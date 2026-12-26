@@ -599,13 +599,13 @@ void Application::initLockScreenAndSession() {
   sessionActionHooks.onShutdown = [afterUpdate](std::function<void(bool)> done) {
     afterUpdate(HookKind::ShuttingDown, "settings.update.lock-shutdown", std::move(done));
   };
-  sessionActionHooks.onBeforePlainSuspend = [this] {
+  sessionActionHooks.onBeforeUnlockedSuspend = [this] {
     m_lockBeforeSleep.setSkipNextLock(true);
     if (m_lockClient != nullptr) {
       m_lockClient->skipLockOnNextSleep(true);
     }
   };
-  sessionActionHooks.onPlainSuspendAborted = [this] {
+  sessionActionHooks.onUnlockedSuspendAborted = [this] {
     m_lockBeforeSleep.setSkipNextLock(false);
     if (m_lockClient != nullptr) {
       m_lockClient->skipLockOnNextSleep(false);

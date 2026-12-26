@@ -68,9 +68,11 @@ public:
   // A glyph found no room.
   [[nodiscard]] bool full() const noexcept { return m_full; }
 
-  // Brings the texture up to date, with the render context current. True when it is a new texture.
+  // Brings the texture up to date, with the render context current. True when the texture is new.
   bool commit(TextureManager& textures);
   [[nodiscard]] bool commitPending() const noexcept;
+  // The last commit could not send its texels; they wait for the next one.
+  [[nodiscard]] bool uploadFailed() const noexcept { return m_uploadFailed; }
   [[nodiscard]] TextureManager* textures() const noexcept { return m_textures; }
   [[nodiscard]] const TextureHandle& texture() const noexcept { return m_texture; }
 
@@ -139,6 +141,7 @@ private:
   // Rows [m_dirtyTop, m_dirtyBottom) are newer than the texture; empty when m_dirtyTop >= m_dirtyBottom.
   int m_dirtyTop = 0;
   int m_dirtyBottom = 0;
+  bool m_uploadFailed = false;
   TextureManager* m_textures = nullptr;
   TextureHandle m_texture;
 };

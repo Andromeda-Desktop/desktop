@@ -19,7 +19,7 @@ int main() {
   // Never saved, and saved as it was before the tools came.
   for (const auto& own : {bar(unset.startWidgets, {}, unset.endWidgets), bar(kStartBefore, {}, kEndBefore),
                           bar(kStart, {}, kEndFirst), bar(kStart, kCenter, kEndTools), bar(kStart, {}, kEndKeyboard),
-                          bar(kStart, kCenter, kEndLanguageless)}) {
+                          bar(kStart, {}, kEndLanguage), bar(kStart, kCenter, kEndToolsKeyboard)}) {
     TEST_CHECK(own.startWidgets == kStart && own.centerWidgets == kCenter && own.endWidgets == kEnd);
   }
 

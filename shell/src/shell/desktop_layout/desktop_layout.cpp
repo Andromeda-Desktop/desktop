@@ -108,8 +108,8 @@ namespace desktop_layout {
     const BarRow* rowFor(std::string_view preset) {
       static const BarRow windows{
           {"stats", "live_places"}, {"start", "search_pill", "task_view", "windows_taskbar"},
-          {"tray", "group:tools", "island_divider", "typing_language", "group:status", "control_center_button", "island_divider",
-           "windows_clock", "notifications", "show_desktop"},
+          {"tray", "group:tools", "island_divider", "typing_language", "group:status", "control_center_button",
+           "island_divider", "windows_clock", "notifications", "show_desktop"},
           48, std::nullopt, 12, 0, 4, 40.0 / 48.0, Tokens::radiusR12
       };
       static const BarRow macos{

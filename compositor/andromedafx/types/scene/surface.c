@@ -582,9 +582,11 @@ static void handle_scene_surface_surface_commit(struct wl_listener* listener, vo
   struct wlr_scene_buffer* scene_buffer = surface->buffer;
 
   surface_reconfigure(surface);
-  // A new input region moves what the pointer hits without a node update; the compositor re-checks hover on the serial.
+  // A new input region moves what the pointer hits without a node update or a frame: the compositor hears of it here.
   if ((surface->surface->current.committed & WLR_SURFACE_STATE_INPUT_REGION) != 0) {
-    scene_node_get_root(&scene_buffer->node)->update_serial++;
+    struct wlr_scene* scene = scene_node_get_root(&scene_buffer->node);
+    scene->hit_serial++;
+    wl_signal_emit_mutable(&scene->events.input_region, surface->surface);
   }
 
   // If the surface has requested a frame done event, honour that. The

@@ -1271,6 +1271,15 @@ namespace term {
     }
     if (TextureManager* textures = m_host.textures ? m_host.textures() : nullptr) {
       m_grid->commit(*textures);
+      if (!m_grid->uploadFailed()) {
+        m_atlasRetryDelay = kFirstAtlasRetryDelay;
+        m_atlasRetryTimer.stop();
+      } else if (m_host.requestFrame) {
+        // The driver refused the glyphs, as it does when memory is short; nothing else sends them again.
+        constexpr std::chrono::milliseconds kLongestRetryDelay{5000};
+        m_atlasRetryTimer.start(m_atlasRetryDelay, [this] { m_host.requestFrame(); });
+        m_atlasRetryDelay = std::min(m_atlasRetryDelay * 2, kLongestRetryDelay);
+      }
     } else if (m_host.requestFrame) {
       m_host.requestFrame(); // the frame tick runs after GL attaches and before the frame renders
     }

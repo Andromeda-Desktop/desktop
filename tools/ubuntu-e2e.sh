@@ -98,7 +98,8 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
     for pid in "${setups[@]}"; do wait "$pid" || exit 10; done
     step "set up" >&3
     # -k0: one run shows every compile error, not only the first.
-    meson compile -C compositor/build-debug --ninja-args=-k0 && step compositor >&3 &&
+    meson compile -C compositor/build-debug --ninja-args=-k0 &&
+      ninja -C compositor/build-debug meson-test-prereq && step compositor >&3 &&
       meson compile -C shell/build-debug --ninja-args=-k0 &&
       ninja -C shell/build-debug meson-test-prereq && step shell >&3 && # what only a test needs, such as the fake NVIDIA library
       meson compile -C indexer/build &&
@@ -107,9 +108,8 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   } 3>&1 > /src/build.log 2>&1 || exit 10
   # Only the first shard: the suites do not depend on the scripts.
   case ${UBUNTU_E2E_SHARD:-1/1} in 1/*)
-    { meson test -C compositor/build-debug --no-rebuild --print-errorlogs
-      meson test -C shell/build-debug --no-rebuild --print-errorlogs
-    } > /src/unit.log 2>&1 || unit=1
+    meson test -C compositor/build-debug --no-rebuild --print-errorlogs > /src/unit.log 2>&1 || unit=1
+    meson test -C shell/build-debug --no-rebuild --print-errorlogs >> /src/unit.log 2>&1 || unit=1
     step "unit suites" ;;
   esac
   # The job log says what failed and why; the whole logs are in the artifact.

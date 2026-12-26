@@ -145,6 +145,23 @@ namespace {
     CHECK((view.asked == std::vector<std::size_t>{0, 0}));
   }
 
+  void readsATurnedPageAsItStands() {
+    View view;
+    view.reader.show({page(0)});
+    view.rest();
+    view.client.finish(picture_text::End::Done);
+    TextKey turned = page(0);
+    turned.turn = 1;
+    view.reader.show({turned});
+    view.rest();
+    view.client.finish(picture_text::End::Done);
+    CHECK((view.asked == std::vector<std::size_t>{0, 0}));
+    CHECK(view.cache.peek(turned) != nullptr && view.cache.peek(page(0)) != nullptr);
+    // Turned back, it is not read again.
+    view.reader.show({page(0)});
+    CHECK(!view.timer);
+  }
+
   void readsAgainWhatMissedAScriptThatArrived() {
     View view;
     view.reader.show({page(0), page(1)});
@@ -182,6 +199,7 @@ int main() {
   readsTheNextPageOnlyWhileAtRest();
   keepsTheLastEightResults();
   readsAChangedPageAnew();
+  readsATurnedPageAsItStands();
   readsAgainWhatMissedAScriptThatArrived();
   doesNotAskAgainUntilTheViewMovesAfterTheServiceFails();
   if (gFailed != 0) {

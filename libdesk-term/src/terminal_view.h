@@ -378,6 +378,9 @@ namespace term {
 
     Host m_host;
     void commitAtlas();
+    static constexpr std::chrono::milliseconds kFirstAtlasRetryDelay{100};
+    std::chrono::milliseconds m_atlasRetryDelay = kFirstAtlasRetryDelay; // doubles with each failed glyph upload on end
+    Timer m_atlasRetryTimer; // one shot: asks for the frame that sends the glyphs again
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     // OSC 52 read permission for this session, shared with the IO thread. The IO thread cannot read the clipboard: it
     // answers from the cache, which the UI thread fills on Allow, on each clipboard change and on window activation (a

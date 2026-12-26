@@ -357,7 +357,8 @@ namespace andromeda {
   using KeybindPayload = std::variant<
       std::monostate, SpawnArg, SubmapArg, FractionArg, WorkspaceArg, OutputArg, KeyboardLayoutArg, ScratchpadArg,
       WindowIdArg, LayoutModeArg, ColumnDisplayArg, TabIndexArg, QuitArg, EffectWindowArg, EffectScreenArg,
-      EffectCursorArg, SdrWhiteArg, WindowMoveToArg, WindowMoveByArg, SnapRegionArg, FrameLimitArg, WindowAsideArg>;
+      EffectCursorArg, SdrWhiteArg, WindowMoveToArg, WindowMoveByArg, SnapRegionArg, FrameLimitArg,
+      WindowAsideArg>;
 
   struct Keybind {
     // What triggers the bind.

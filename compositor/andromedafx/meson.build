@@ -383,6 +383,8 @@ if build_tests
     'blur-tint-fold',
     'blur-fade-source',
     'blur-source-model',
+    'glass-beside-window',
+    'scene-hit-serial',
     'blur-strength-model',
     'blur-strength-partial',
     'blur-probe-grade',
@@ -417,6 +419,7 @@ if build_tests
     'glass-role-partial',
     'glass-role-partial-flat',
     'glass-outline-map',
+    'plane-picture-kept',
     'blur-output-scale',
   ]
     test('effects-' + case_name, andromedafx_effects_test, args: case_name, suite: 'andromedafx')

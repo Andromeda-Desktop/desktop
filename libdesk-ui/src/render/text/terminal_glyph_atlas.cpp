@@ -97,6 +97,17 @@ namespace {
 
 } // namespace
 
+// Fonts in fontconfig's order of preference, without those that add no character to the ones before them.
+struct TerminalGlyphAtlas::Fallbacks {
+  Pattern pattern;
+  FcFontSet* fonts = nullptr;
+  ~Fallbacks() {
+    if (fonts != nullptr) {
+      FcFontSetDestroy(fonts);
+    }
+  }
+};
+
 TerminalGlyphAtlas::TerminalGlyphAtlas() : m_library(std::make_unique<Library>()) {
   FT_Init_FreeType(&m_library->ft);
 }
@@ -223,17 +234,6 @@ TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::faceFor(Face face) {
   }
   return primary;
 }
-
-// Fonts in fontconfig's order of preference, without those that add no character to the ones before them.
-struct TerminalGlyphAtlas::Fallbacks {
-  Pattern pattern;
-  FcFontSet* fonts = nullptr;
-  ~Fallbacks() {
-    if (fonts != nullptr) {
-      FcFontSetDestroy(fonts);
-    }
-  }
-};
 
 TerminalGlyphAtlas::FontFace* TerminalGlyphAtlas::fallbackFor(Face face, char32_t codepoint, bool color) {
   auto& fallbacks = m_fallbacks[static_cast<int>(face)][color ? 1 : 0];
@@ -517,14 +517,21 @@ bool TerminalGlyphAtlas::commit(TextureManager& textures) {
   }
   m_textures = &textures;
   const bool renew = !m_texture.valid() || m_texture.height != m_height;
+  bool sent = true;
   if (renew) {
-    textures.replace(m_texture, m_pixels.get(), kWidth, m_height, TextureDataFormat::Rgba, TextureFilter::Nearest);
+    sent = textures.replace(m_texture, m_pixels.get(), kWidth, m_height, TextureDataFormat::Rgba, TextureFilter::Nearest);
   } else if (m_dirtyTop < m_dirtyBottom) {
     const std::size_t offset = static_cast<std::size_t>(m_dirtyTop) * kWidth * kBytesPerPixel;
-    textures.updateSubImage(m_texture, m_pixels.get() + offset, 0, m_dirtyTop, kWidth, m_dirtyBottom - m_dirtyTop,
-                            TextureDataFormat::Rgba);
+    sent = textures.updateSubImage(m_texture, m_pixels.get() + offset, 0, m_dirtyTop, kWidth,
+                                   m_dirtyBottom - m_dirtyTop, TextureDataFormat::Rgba);
+  }
+  if (!sent) {
+    // The rows stay dirty: the next commit sends them again.
+    m_uploadFailed = true;
+    return false;
   }
   m_dirtyTop = m_height;
   m_dirtyBottom = 0;
+  m_uploadFailed = false;
   return renew;
 }

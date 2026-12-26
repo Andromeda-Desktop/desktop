@@ -850,11 +850,12 @@ void RenderContext::findOccluders(const Node* node, const Mat3& parentTransform,
     }
   }
   if (const std::optional<Radii>& round = node->childClip(); round) {
-    // A mirrored clip has its corners elsewhere.
+    // A mirrored clip has its corners elsewhere, and outside the box the clip shows nothing of a cover.
     const bool upright = world.m[1] == 0.0F && world.m[3] == 0.0F && world.m[0] > 0.0F && world.m[4] > 0.0F;
     const float scale = std::max(world.m[0], world.m[4]);
     for (std::size_t i = 0; i < m_passCount; ++i) {
-      if (!upright || reachesOutsideCorners(bounds, *round, scale, 0.0F, m_passes[i].logical)) {
+      const DamageRect& area = m_passes[i].logical;
+      if (!upright || !bounds.contains(area) || reachesOutsideCorners(bounds, *round, scale, 0.0F, area)) {
         blockedPasses |= 1U << i;
       }
     }

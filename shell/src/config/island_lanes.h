@@ -22,10 +22,6 @@ namespace island_lanes {
   inline const Lane kEnd{"tray", "shelf", "clipboard", "screenshot", "island_break", "typing_language", "island_network",
                          "island_bluetooth", "island_volume", "island_battery", "notifications", "on_screen_keyboard",
                          "control_center_button"};
-  // Without the language button.
-  inline const Lane kEndLanguageless{"tray", "shelf", "clipboard", "screenshot", "island_break", "island_network",
-                                     "island_bluetooth", "island_volume", "island_battery", "notifications",
-                                     "on_screen_keyboard", "control_center_button"};
 
   // Beside the clock: the computer's numbers, the clock (the center island, not the bar's own), what is ahead (user,
   // 2026-12-25: "left can be stats always"). For a bar along the top or the bottom. A center lane written down with what
@@ -36,10 +32,17 @@ namespace island_lanes {
   inline const Lane kStartBefore{"launcher_button", "island_app", "island_divider", "island_workspaces"};
   inline const Lane kEndBefore{"tray", "island_break", "island_network", "island_bluetooth", "island_volume",
                                "island_battery", "notifications", "island_divider", "control_center_button"};
-  // Shipped side by side for a while: the tools without the keyboard, and the keyboard without the tools.
+  // Shipped side by side for a while: the tools without the keyboard or without the language, and these without the
+  // tools.
   inline const Lane kEndTools{"tray", "shelf", "clipboard", "screenshot", "island_break", "island_network",
                               "island_bluetooth", "island_volume", "island_battery", "notifications",
                               "control_center_button"};
+  inline const Lane kEndToolsKeyboard{"tray", "shelf", "clipboard", "screenshot", "island_break", "island_network",
+                                      "island_bluetooth", "island_volume", "island_battery", "notifications",
+                                      "on_screen_keyboard", "control_center_button"};
+  inline const Lane kEndLanguage{"tray", "island_break", "typing_language", "island_network", "island_bluetooth",
+                                 "island_volume", "island_battery", "notifications", "on_screen_keyboard",
+                                 "island_divider", "control_center_button"};
   inline const Lane kEndKeyboard{"tray", "island_break", "island_network", "island_bluetooth", "island_volume",
                                  "island_battery", "notifications", "on_screen_keyboard", "island_divider",
                                  "control_center_button"};
@@ -50,16 +53,13 @@ namespace island_lanes {
     const BarConfig unset;
     return std::ranges::contains(std::array{unset.startWidgets, kStart, kStartBefore}, bar.startWidgets)
         && (bar.centerWidgets == unset.centerWidgets || bar.centerWidgets == kCenter)
-        && std::ranges::contains(
-               std::array{unset.endWidgets, kEnd, kEndLanguageless, kEndTools, kEndKeyboard, kEndBefore, kEndFirst},
-               bar.endWidgets
-        );
+        && std::ranges::contains(std::array{unset.endWidgets, kEnd, kEndTools, kEndToolsKeyboard, kEndLanguage, kEndKeyboard,
+                                            kEndBefore, kEndFirst}, bar.endWidgets);
   }
 
   inline void apply(BarConfig& bar) {
     if (shipped(bar)) {
-      if (bar.startWidgets == kStart
-          && std::ranges::contains(std::array{kEnd, kEndLanguageless, kEndTools}, bar.endWidgets)
+      if (bar.startWidgets == kStart && (bar.endWidgets == kEnd || bar.endWidgets == kEndTools || bar.endWidgets == kEndToolsKeyboard)
           && bar.centerWidgets.empty()) {
         bar.endWidgets = kEnd;
         return; // the newest lanes written down with nothing beside the clock: the user took the pills out
@@ -70,7 +70,7 @@ namespace island_lanes {
         bar.centerWidgets = kCenter;
       }
     } else if (bar.endWidgets == kEndFirst) {
-      bar.endWidgets = kEndKeyboard; // volume has stood with the status symbols since before the tools came
+      bar.endWidgets = kEndLanguage; // volume has stood with the status symbols since before the tools came
     }
   }
 

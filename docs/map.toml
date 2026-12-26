@@ -432,14 +432,6 @@ test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
 [[feature]]
-name = "typing language: switching"
-keywords = ["typing language", "language switcher", "input source", "keyboard layout", "super+space", "win+space"]
-module = "shell"
-entry = ["shell/src/shell/bar/widgets/keyboard_layout_widget.cpp", "shell/src/shell/keyboard_layout_label.cpp", "shell/src/shell/osd/keyboard_layout_osd.cpp", "compositor/src/input/keyboard_layout.cpp"]
-test = "compositor/tests/harness/checks/input/typing_language.sh"
-build = "shell"
-
-[[feature]]
 name = "dock in the panel"
 keywords = ["dock pill", "dock in the panel", "apps in the bar", "+N", "trash in the bar"]
 module = "shell"
@@ -493,6 +485,14 @@ keywords = ["live card", "live panel", "everything live", "+1", "Super+B", "live
 module = "shell"
 entry = ["shell/src/shell/live_activity/live_panel.cpp", "shell/src/shell/bar/widgets/live_faces.cpp", "shell/src/shell/live_activity/live_place_view.cpp"]
 test = "tests/e2e/live_card.sh"
+build = "shell"
+
+[[feature]]
+name = "typing language: switching"
+keywords = ["typing language", "language switcher", "input source", "keyboard layout", "super+space", "win+space"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/keyboard_layout_widget.cpp", "shell/src/shell/keyboard_layout_label.cpp", "shell/src/shell/osd/keyboard_layout_osd.cpp", "compositor/src/input/keyboard_layout.cpp"]
+test = "compositor/tests/harness/checks/input/typing_language.sh"
 build = "shell"
 
 [[feature]]

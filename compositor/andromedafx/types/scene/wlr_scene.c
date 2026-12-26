@@ -188,6 +188,7 @@ static void scene_node_notify_observers(struct wlr_scene_node* node) {
 }
 
 static void scene_node_note_update(struct wlr_scene_node* node) {
+  scene_node_get_root(node)->hit_serial++;
   scene_node_notify_observers(node);
   blur_sources_note(scene_node_get_root(node), node);
 }
@@ -753,7 +754,7 @@ static void scene_tree_init(struct wlr_scene_tree* tree, struct wlr_scene_tree* 
   wl_list_init(&tree->children);
 }
 
-uint64_t wlr_scene_update_serial(const struct wlr_scene* scene) { return scene->update_serial; }
+uint64_t wlr_scene_hit_serial(const struct wlr_scene* scene) { return scene->hit_serial; }
 
 struct wlr_scene* wlr_scene_create(void) {
   struct wlr_scene* scene = calloc(1, sizeof(*scene));
@@ -766,6 +767,7 @@ struct wlr_scene* wlr_scene_create(void) {
   wl_list_init(&scene->outputs);
   wl_list_init(&scene->blur_sources);
   wl_signal_init(&scene->events.buffer_visibility);
+  wl_signal_init(&scene->events.input_region);
   wl_list_init(&scene->linux_dmabuf_v1_destroy.link);
   wl_list_init(&scene->gamma_control_manager_v1_destroy.link);
   wl_list_init(&scene->gamma_control_manager_v1_set_gamma.link);
@@ -1709,6 +1711,31 @@ static int scene_blur_lens_reach(struct wlr_scene_blur* blur, float scale) {
                        scale * blur->content_scale);
 }
 
+// How far, in buffer px, a blur node reads around a pixel it draws.
+struct blur_reads {
+  int blur; // its kernel, for every pixel
+  int lens; // further, for the pixels of a bent edge
+};
+
+// What a node that blurs the live scene reads on an output of `scale`. `blur_data`, the scene's, becomes the blur the
+// node runs: at its own strength, and role glass with its own passes.
+static struct blur_reads blur_node_reads(struct wlr_scene_blur* blur, struct blur_data* blur_data, float scale) {
+  const float strength = blur_node_strength(blur, blur_data, scale);
+  if (strength < 1.0f) {
+    *blur_data = blur_data_apply_strength(blur_data, strength);
+  }
+  struct blur_reads reads = {0};
+  if (!blur->probe_only) {
+    // A bezel pixel reads the backdrop up to the lens reach away (inward, or outward for the lens layer).
+    reads.lens = scene_blur_lens_reach(blur, scale);
+    if (blur->glass.on) {
+      *blur_data = blur_data_role_glass_live(blur_data);
+    }
+  }
+  reads.blur = is_scene_blur_enabled(blur_data) ? blur_data_reach(blur_data) : 0;
+  return reads;
+}
+
 // How far, in layout px, a glass node's edge reads its backdrop away from the pixel it draws, on any output.
 static int scene_blur_lens_reach_logical(struct wlr_scene* scene, struct wlr_scene_blur* blur) {
   int reach = 0;
@@ -2180,6 +2207,7 @@ void wlr_scene_set_effect_light_layer(struct wlr_scene* scene, struct wlr_scene_
 static void scene_update_region(struct wlr_scene* scene, const pixman_region32_t* update_region) {
   // Visibility changes which blur nodes sample the optimized cache.
   scene->update_serial++;
+  scene->hit_serial++;
   pixman_region32_t visible;
   pixman_region32_init(&visible);
   pixman_region32_copy(&visible, update_region);
@@ -3804,8 +3832,13 @@ struct wlr_scene_buffer* wlr_scene_buffer_create(struct wlr_scene_tree* parent, 
   return scene_buffer;
 }
 
-static bool damages_quarter(const struct wlr_buffer* buffer, const pixman_region32_t* damage) {
-  return damage == NULL || (uint64_t)region_area(damage) * 4 >= (uint64_t)buffer->width * buffer->height;
+// A commit that changes this share of its buffer counts toward a plane: scrolling text changes about a fifth of a
+// window, and a caret, a spinner or a typed line far less.
+#define PLANE_CHANGE_SHARE 16
+
+static bool damages_much(const struct wlr_buffer* buffer, const pixman_region32_t* damage) {
+  return damage == NULL
+      || (uint64_t)region_area(damage) * PLANE_CHANGE_SHARE >= (uint64_t)buffer->width * buffer->height;
 }
 
 void wlr_scene_buffer_set_buffer_with_options(
@@ -3876,7 +3909,7 @@ void wlr_scene_buffer_set_buffer_with_options(
     }
   }
 
-  if (buffer != NULL && damages_quarter(buffer, options->damage)) {
+  if (buffer != NULL && damages_much(buffer, options->damage)) {
     scene_buffer->motion_ms[1] = scene_buffer->motion_ms[0];
     scene_buffer->motion_ms[0] = get_current_time_msec();
   }
@@ -8528,7 +8561,23 @@ static void live_blur_reads(
     pixman_region32_t region;
     pixman_region32_init(&region);
     layout_to_buffer_region(&region, &list[i].node->visible, data);
-    wlr_region_expand(&region, &region, blur_data_reach(&data->blur_data) + scene_blur_lens_reach(blur, data->scale));
+    // The reach a redraw gives the node (should_blur_node_extend_damage): its kernel at its own strength, and its lens.
+    struct blur_data own = data->blur_data;
+    const struct blur_reads node_reads = blur_node_reads(blur, &own, data->scale);
+    wlr_region_expand(&region, &region, node_reads.lens);
+    int kernel = node_reads.blur;
+    if (blur->glass.on) {
+      // Role glass bends its backdrop inside its own box only (apply_blur_region).
+      struct wlr_box box = {.x = list[i].x - data->logical.x, .y = list[i].y - data->logical.y};
+      scene_node_get_size(list[i].node, &box.width, &box.height);
+      transform_output_box(&box, data);
+      pixman_region32_intersect_rect(&region, &region, box.x, box.y, box.width, box.height);
+      // A probe's sample frame runs role glass's own kernel, also at a strength that leaves no blur.
+      const struct blur_data role = blur_data_role_glass_live(&own);
+      const int role_reach = blur_data_reach(&role);
+      kernel = role_reach > kernel ? role_reach : kernel;
+    }
+    wlr_region_expand(&region, &region, kernel);
     pixman_region32_union(reads, reads, &region);
     pixman_region32_fini(&region);
   }
@@ -9011,9 +9060,9 @@ static bool scene_output_try_planes(
   }
   const uint64_t open_area = wlr_box_empty(&open) ? 0 : (uint64_t)open.width * open.height;
   bool over = plane_area_pays(open_area, &window_box, output);
-  // A plane above the picture keeps the picture opaque; one under it also serves where something lies on the window's
-  // middle.
-  if ((!over || open_area * 4 < window_area * 3)
+  // A plane above the picture keeps the picture opaque, but the picture draws what the plane leaves of the window and
+  // follows every change there. One under it shows the whole window, also where something lies on its middle.
+  if ((!over || open_area < window_area)
       && window_box.x >= 0
       && window_box.y >= 0
       && window_box.x + window_box.width <= output->width
@@ -9188,12 +9237,6 @@ bool wlr_scene_output_needs_frame(struct wlr_scene_output* scene_output) {
       || scene_output->gamma_lut_changed;
 }
 
-// How far, in buffer px, a blur node reads around a pixel it draws.
-struct blur_reads {
-  int blur; // its kernel, for every pixel
-  int lens; // further, for the pixels of a bent edge
-};
-
 static bool should_blur_node_extend_damage(
     struct wlr_scene_node* node, struct fx_gles_render_pass* fx_pass, struct blur_data* blur_data,
     const struct render_data* data, struct blur_reads* reads
@@ -9208,12 +9251,9 @@ static bool should_blur_node_extend_damage(
       fx_pass->has_blur = true;
       return false;
     }
-    // Apply the blur strength to avoid rendering more blur than
-    // what's needed
-    const float strength = blur_node_strength(blur_node, blur_data, data->scale);
-    if (strength < 1.0f) {
-      *blur_data = blur_data_apply_strength(blur_data, strength);
-    }
+    // The node's own strength: no more blur is drawn than it needs. Damage grows by the lens reach too: a partial
+    // redraw (the pointer) must not bend in last frame's composite of the glass's own content.
+    const struct blur_reads node_reads = blur_node_reads(blur_node, blur_data, data->scale);
     // A probe-only node draws only on the frames its probe samples; between them it needs no offscreen buffers. On a
     // sample frame it widens damage like any blur, so the kernel fringe holds this frame's backdrop.
     if (blur_node->probe_only
@@ -9224,12 +9264,7 @@ static bool should_blur_node_extend_damage(
       fx_pass->has_blur = true;
       break;
     }
-    // A bezel pixel reads the backdrop up to the lens reach away (inward, or outward for the lens layer), so damage
-    // grows by it: a partial redraw (the pointer) must not bend in last frame's composite of the glass's own content.
-    reads->lens = scene_blur_lens_reach(blur_node, data->scale);
-    if (blur_node->glass.on) {
-      *blur_data = blur_data_role_glass_live(blur_data);
-    }
+    reads->lens = node_reads.lens;
     if (!is_scene_blur_enabled(blur_data) && blur_node_is_glass(blur_node)) {
       fx_pass->has_blur = true;
       return reads->lens > 0;
@@ -9717,6 +9752,22 @@ static void scene_output_choose_blur_sources(
       pixman_region32_t under;
       pixman_region32_init(&under);
       pixman_region32_copy(&under, &blur->node.visible);
+      // Role glass draws inside its shape only, and its node keeps room around the shape for the edge. Content there
+      // is beside the glass, like the margin.
+      const struct fx_corner_radii* c = &blur->corners;
+      const bool flared = c->top_left < 0 || c->top_right < 0 || c->bottom_left < 0 || c->bottom_right < 0;
+      if (blur->glass.on
+          && blur->liquid_exact.width > 0
+          && !wlr_box_empty(&blur->liquid_box)
+          && !flared
+          && blur->liquid_merge.count == 0
+          && blur->liquid_rotation == 0.0f
+          && blur->shape_spread <= 0.0f) {
+        pixman_region32_intersect_rect(
+            &under, &under, list[i].x + blur->liquid_box.x, list[i].y + blur->liquid_box.y, blur->liquid_box.width,
+            blur->liquid_box.height
+        );
+      }
       pixman_region32_t hit;
       pixman_region32_init(&hit);
       for (int j = i + 1; j < cache && cached; j++) {
