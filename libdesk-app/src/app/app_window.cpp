@@ -2274,7 +2274,9 @@ std::unique_ptr<Node> AppWindow::buildWindowButtons() {
     add("x", "window.close", true, nullptr);
   }
   add("minus", "window.minimize", false, nullptr);
-  add(maximized ? "minimize" : "square", "window.maximize", false, &m_maximizeButton);
+  if (!m_config.fixedSize) {
+    add(maximized ? "minimize" : "square", "window.maximize", false, &m_maximizeButton);
+  }
   if (!Style::windowButtonsLeft()) {
     add("x", "window.close", true, nullptr);
   }

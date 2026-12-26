@@ -127,6 +127,7 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
   xdg_toplevel_set_app_id(m_toplevel, config.appId != nullptr ? config.appId : "dev.andromeda.Settings");
   m_minWidth = config.minWidth;
   m_minHeight = config.minHeight;
+  m_fixedSize = config.maxWidth > 0 && config.maxHeight > 0 && config.minWidth == config.maxWidth && config.minHeight == config.maxHeight;
   if (config.minWidth > 0 || config.minHeight > 0) {
     sendMinSize();
   }
@@ -234,11 +235,18 @@ void ToplevelSurface::showWindowMenu(std::uint32_t serial, std::int32_t x, std::
 
 bool ToplevelSurface::requestWindowSize(std::uint32_t width, std::uint32_t height) {
   if (m_xdgSurface == nullptr || m_windowWidth == 0 || m_state.maximized || m_state.fullscreen ||
-      m_lastToplevelWidth > 0 || m_lastToplevelHeight > 0) {
+      (!m_fixedSize && (m_lastToplevelWidth > 0 || m_lastToplevelHeight > 0))) {
     return false;
   }
   width = std::max<std::uint32_t>(1, width);
   height = std::max<std::uint32_t>(1, height);
+  if (m_fixedSize) {
+    // Its one size is the smallest and the largest at once.
+    m_minWidth = width;
+    m_minHeight = height;
+    sendMinSize();
+    xdg_toplevel_set_max_size(m_toplevel, static_cast<std::int32_t>(width), static_cast<std::int32_t>(height));
+  }
   m_floatingWidth = width;
   m_floatingHeight = height;
   m_windowWidth = width;
@@ -269,17 +277,21 @@ void ToplevelSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface
   }
   std::uint32_t width = self->m_pendingWidth;
   std::uint32_t height = self->m_pendingHeight;
+  // A compositor names the size it last saw with every change of focus, which for a window that set its own size is an old one.
+  const bool ownSize = self->m_fixedSize && floating && !next.tiled;
+  const bool widthNamed = self->m_lastToplevelWidth > 0 && !ownSize;
+  const bool heightNamed = self->m_lastToplevelHeight > 0 && !ownSize;
   // 0 x 0 = the client picks. After an unmaximize that is the last floating size, not the maximized one.
-  if (floating && self->m_lastToplevelWidth <= 0 && self->m_floatingWidth > 0) {
+  if (floating && !widthNamed && self->m_floatingWidth > 0) {
     width = self->m_floatingWidth;
   }
-  if (floating && self->m_lastToplevelHeight <= 0 && self->m_floatingHeight > 0) {
+  if (floating && !heightNamed && self->m_floatingHeight > 0) {
     height = self->m_floatingHeight;
   }
-  if (self->m_lastToplevelWidth > 0) {
+  if (widthNamed) {
     width = static_cast<std::uint32_t>(self->m_lastToplevelWidth);
   }
-  if (self->m_lastToplevelHeight > 0) {
+  if (heightNamed) {
     height = static_cast<std::uint32_t>(self->m_lastToplevelHeight);
   }
   width = std::max<std::uint32_t>(1, width);

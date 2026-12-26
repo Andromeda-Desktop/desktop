@@ -94,6 +94,7 @@ namespace {
       if (m_appearance != nullptr) m_appearance->setScheme(scheme);
     }
     [[nodiscard]] SessionBus* bus() override { return m_bus.get(); }
+    [[nodiscard]] std::string openSender() const override { return m_instance->lastSender(); }
 
     void showInFolder(const std::vector<std::string>& paths) override {
       if (m_bus == nullptr) return;

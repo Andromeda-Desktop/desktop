@@ -41,6 +41,8 @@ public:
   virtual void setColorScheme(ColorScheme scheme) = 0;
   // Null when the platform has no session bus or it is not reachable.
   [[nodiscard]] virtual SessionBus* bus() = 0;
+  // The unique bus name that sent the last files to open; empty for a launch from the command line.
+  [[nodiscard]] virtual std::string openSender() const { return {}; }
   // Shows the files (absolute paths), selected, in the desktop's file manager.
   virtual void showInFolder(const std::vector<std::string>& paths) = 0;
   // Opens the URI in the app with this id (Linux: its desktop id, macOS: its bundle id), else in the default app.

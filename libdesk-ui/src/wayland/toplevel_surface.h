@@ -96,6 +96,7 @@ private:
   std::uint32_t m_margin = 0;
   std::uint32_t m_minWidth = 0;
   std::uint32_t m_minHeight = 0;
+  bool m_fixedSize = false;
   // configure_bounds, 0 when the compositor sends none; the minimum size never exceeds it.
   std::uint32_t m_boundsWidth = 0;
   std::uint32_t m_boundsHeight = 0;

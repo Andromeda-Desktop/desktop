@@ -100,6 +100,8 @@ public:
   [[nodiscard]] StateStore& state() noexcept { return m_state; }
   // Null when the session bus is not reachable.
   [[nodiscard]] SessionBus* bus() noexcept { return m_services != nullptr ? m_services->bus() : nullptr; }
+  // The unique bus name that sent the last files to open(); empty for a launch from the command line.
+  [[nodiscard]] std::string openSender() const { return m_services != nullptr ? m_services->openSender() : std::string(); }
   // Shows the files (absolute paths), selected, in the desktop's file manager.
   void showInFolder(const std::vector<std::string>& paths) {
     if (m_services != nullptr) m_services->showInFolder(paths);
