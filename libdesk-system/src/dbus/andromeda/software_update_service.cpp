@@ -758,14 +758,17 @@ void SoftwareUpdateService::afterSystemUpdate(std::function<void(bool waited)> t
           if (alive.expired()) {
             return;
           }
-          if (error.has_value() || !value.get<bool>()) {
+          if (error.has_value() || !value.get<bool>() || m_updateHangs) {
             then(false);
             return;
           }
           m_run.runSeen();
           m_updateWaiter = then;
           // A hung transaction must not keep the session from ending forever.
-          m_updateWaitCap.start(std::chrono::minutes(60), [this] { releaseWaiters(); });
+          m_updateWaitCap.start(std::chrono::minutes(60), [this] {
+            releaseWaiters();
+            m_updateHangs = true;
+          });
           if (waiting) {
             waiting();
           }
@@ -780,6 +783,7 @@ void SoftwareUpdateService::afterSystemUpdate(std::function<void(bool waited)> t
 
 void SoftwareUpdateService::releaseWaiters() {
   m_updateWaitCap.stop();
+  m_updateHangs = false;
   if (auto waiter = std::exchange(m_updateWaiter, nullptr)) {
     waiter(true);
   }

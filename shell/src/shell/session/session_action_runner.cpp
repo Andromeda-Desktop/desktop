@@ -300,10 +300,7 @@ void SessionActionRunner::invoke(
     const SessionPanelActionConfig& cfg, std::function<void()> failed, PowerInteraction interaction
 ) const {
   if (cfg.command.has_value() && !StringUtils::trim(*cfg.command).empty()) {
-    if (held(cfg.action, failed)) {
-      return;
-    }
-    runShellCommand(m_aliveGuard, hookFor(cfg.action), StringUtils::trim(*cfg.command), cfg.action, failed);
+    runCommand(cfg, StringUtils::trim(*cfg.command), std::move(failed));
     return;
   }
 
@@ -329,10 +326,7 @@ void SessionActionRunner::invoke(
       : cfg.action == "shutdown"                                     ? m_shutdownCommandOverride
                                                                      : std::nullopt;
   if (failed && endOverride.has_value() && !StringUtils::trim(*endOverride).empty()) {
-    if (held(cfg.action, failed)) {
-      return;
-    }
-    runShellCommand(m_aliveGuard, hookFor(cfg.action), StringUtils::trim(*endOverride), cfg.action, failed);
+    runCommand(cfg, StringUtils::trim(*endOverride), std::move(failed));
     return;
   }
   if (cfg.action == "reboot") {
@@ -374,6 +368,48 @@ bool SessionActionRunner::held(std::string_view action, const std::function<void
     DeferredCall::callLaterIfAlive(m_aliveGuard, failed);
   }
   return true;
+}
+
+void SessionActionRunner::afterWait(
+    const SessionActionHooks::AsyncHook& hook, const SessionPanelActionConfig& run, std::function<void()> go,
+    std::function<void()> drop
+) const {
+  if (!hook || !m_hooks.onWait) {
+    go();
+    return;
+  }
+  m_hooks.onWait(
+      run,
+      [guard = std::weak_ptr<void>(m_aliveGuard), go = std::move(go), drop = std::move(drop)](bool held) {
+        if (!guard.expired()) {
+          if (held) {
+            drop();
+          } else {
+            go();
+          }
+        }
+      }
+  );
+}
+
+void SessionActionRunner::runCommand(
+    const SessionPanelActionConfig& run, std::string command, std::function<void()> failed
+) const {
+  if (held(run.action, failed)) {
+    return;
+  }
+  auto hook = hookFor(run.action);
+  afterWait(
+      hook, run,
+      [guard = std::weak_ptr<void>(m_aliveGuard), hook, command = std::move(command), action = run.action, failed] {
+        runShellCommand(guard, hook, command, action, failed);
+      },
+      [failed] {
+        if (failed) {
+          failed();
+        }
+      }
+  );
 }
 
 SessionActionHooks::AsyncHook SessionActionRunner::hookFor(std::string_view action) const {
@@ -467,7 +503,7 @@ void SessionActionRunner::runQueued(
       });
     });
   };
-  auto runHook = [this, guard, hook = std::move(hook), start = std::move(start), action = std::string(action)] {
+  auto runHook = [guard, hook, start = std::move(start), action = std::string(action)] {
     if (!hook) {
       start();
       return;
@@ -483,25 +519,33 @@ void SessionActionRunner::runQueued(
       start();
     });
   };
-  if (!authorize) {
-    runHook();
-    return;
-  }
-  BlockingPool::instance().run(
-      [this, guard, authorize = std::move(authorize), runHook = std::move(runHook), failed = std::move(failed)] {
-        nameThisThread("dsk-action");
-        const bool granted = authorize();
-        DeferredCall::callLaterIfAlive(guard, [this, granted, runHook, failed] {
-          if (granted) {
-            runHook();
-            return;
-          }
-          m_powerRun = PowerRun::Idle;
-          if (failed) {
-            failed();
-          }
+  const auto refused = [this, failed] {
+    m_powerRun = PowerRun::Idle;
+    if (failed) {
+      failed();
+    }
+  };
+  // The wait comes before the authorization: a password typed now would not count for a restart an hour later.
+  afterWait(
+      hook, {.action = std::string(action)},
+      [guard, authorize = std::move(authorize), runHook = std::move(runHook), refused] {
+        if (!authorize) {
+          runHook();
+          return;
+        }
+        BlockingPool::instance().run([guard, authorize, runHook, refused] {
+          nameThisThread("dsk-action");
+          const bool granted = authorize();
+          DeferredCall::callLaterIfAlive(guard, [granted, runHook, refused] {
+            if (granted) {
+              runHook();
+            } else {
+              refused();
+            }
+          });
         });
-      }
+      },
+      refused
   );
 }
 

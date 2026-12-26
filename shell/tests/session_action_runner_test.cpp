@@ -86,6 +86,34 @@ int main() {
     TEST_CHECK(suspendArms == 1);
   }
 
+  // A restart that the system update holds back ends here, so a sleep still runs meanwhile; whoever held it gets all it
+  // needs to start it again.
+  SessionPanelActionConfig waiting;
+  std::function<void(bool)> waitDone;
+  hooks.onWait = [&](const SessionPanelActionConfig& run, std::function<void(bool held)> done) {
+    waiting = run;
+    waitDone = std::move(done);
+  };
+  runner.setHooks(hooks);
+  runner.setPowerConfig({.suspend = "true", .reboot = "true"});
+  TEST_CHECK(runDeferredUntil([&] {
+    runner.invoke(action("reboot"));
+    return static_cast<bool>(waitDone);
+  }));
+  TEST_CHECK(waiting.action == "reboot");
+  std::exchange(waitDone, {})(true);
+  TEST_CHECK(rebootHooks == 2);
+  runner.requestSuspendWithoutLock();
+  TEST_CHECK(suspendArms == 2);
+  int ended = 0;
+  runner.invoke({.action = "reboot", .command = "true"}, [&] { ++ended; });
+  TEST_CHECK(waiting.command == "true");
+  std::exchange(waitDone, {})(true);
+  TEST_CHECK(ended == 1 && rebootHooks == 2);
+  runner.invoke({.action = "reboot", .command = "true"});
+  std::exchange(waitDone, {})(false);
+  TEST_CHECK(rebootHooks == 3);
+
   // The lock-before-sleep skip is main-loop state: it is never armed from the worker thread.
   TEST_CHECK(!armedOffMain);
   return 0;
