@@ -2546,6 +2546,7 @@ void PlayerWindow::showPlaylist(std::size_t index) {
   if (index >= playlists.size()) {
     return;
   }
+  m_sectionPicked = true;
   m_levels.clear();
   m_levels.push_back({.page = LibraryPage{.kind = LibraryPage::Kind::Playlist, .key = playlists[index].file.native()}});
   m_forward.clear();
