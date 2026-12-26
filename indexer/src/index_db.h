@@ -128,11 +128,12 @@ namespace andromeda::index {
     [[nodiscard]] bool needsContent(std::int64_t id, std::int64_t mtime) const;
     // Keeps the text of a file out of the index: it is found by name only.
     void keepNameOnly(std::int64_t id);
-    // Marks a file as being read before extraction starts, so a crash in an extractor skips the file next time.
+    // Marks a file as being read before extraction starts, so one that takes this program down is skipped in the end.
     void markExtracting(std::int64_t id, std::int64_t mtime);
     // Replaces the text of a file; nullopt records a file that could not be read.
     void storeContent(std::int64_t id, std::int64_t mtime, const std::optional<std::string>& text);
-    // Files left marked by a crashed extraction are recorded as unreadable.
+    // Files this program left marked as being read, by a crash or because it was stopped, are read once more; a file
+    // left marked for the second time is recorded as unreadable.
     void failInterrupted();
     // Gives back the page cache of this connection.
     void releaseMemory();

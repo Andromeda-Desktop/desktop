@@ -31,7 +31,8 @@ namespace andromeda::index {
         UNIQUE (parent, name)
       );
       DROP TABLE IF EXISTS names;
-      -- state: 0 being read, 1 done, 2 unreadable, 3 never read (keepNameOnly)
+      -- state: 0 being read, 1 done, 2 unreadable, 3 never read (keepNameOnly), 4 to be read again as this program
+      -- ended while it was read, 5 being read again
       CREATE TABLE IF NOT EXISTS extracted (id INTEGER PRIMARY KEY, mtime INTEGER NOT NULL, state INTEGER NOT NULL);
       CREATE VIRTUAL TABLE IF NOT EXISTS content USING fts5(body, content='', contentless_delete=1,
                                                             tokenize='unicode61 remove_diacritics 2', prefix='3');
@@ -1017,7 +1018,10 @@ namespace andromeda::index {
 
   void IndexDb::markExtracting(std::int64_t id, std::int64_t mtime) {
     sqlite3_stmt* stmt = nullptr;
-    sqlite3_prepare_v2(m_db, "INSERT OR REPLACE INTO extracted(id, mtime, state) VALUES (?1, ?2, 0)", -1, &stmt, nullptr);
+    sqlite3_prepare_v2(m_db,
+                       "INSERT OR REPLACE INTO extracted(id, mtime, state) "
+                       "VALUES (?1, ?2, iif(EXISTS (SELECT 1 FROM extracted WHERE id = ?1 AND state = 4), 5, 0))",
+                       -1, &stmt, nullptr);
     sqlite3_bind_int64(stmt, 1, id);
     sqlite3_bind_int64(stmt, 2, mtime);
     sqlite3_step(stmt);
@@ -1059,7 +1063,9 @@ namespace andromeda::index {
   void IndexDb::releaseMemory() { sqlite3_db_release_memory(m_db); }
 
   void IndexDb::failInterrupted() {
-    sqlite3_exec(m_db, "UPDATE extracted SET state = 2 WHERE state = 0", nullptr, nullptr, nullptr);
+    // The time -1 is no file's, so the insert puts the file back on the list.
+    run("BEGIN IMMEDIATE; UPDATE extracted SET state = 2 WHERE state = 5; "
+        "INSERT OR REPLACE INTO extracted SELECT id, -1, 4 FROM extracted WHERE state = 0; COMMIT;");
   }
 
   std::vector<FileRow> IndexDb::queryContent(std::string_view text, int limit,

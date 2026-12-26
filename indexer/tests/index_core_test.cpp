@@ -500,6 +500,30 @@ int main() {
 
   contentTasksFollowTheFiles(root / "state/tasks.db");
 
+  // A file that was being read when the program ended is read once more, and not a third time.
+  {
+    const fs::path file = root / "state/interrupted.db";
+    std::int64_t id = 0;
+    const auto listed = [&](const IndexDb& db) { return db.contentTasks(-1).size() == 1 && db.needsContent(id, 5); };
+    {
+      IndexDb db(file);
+      id = db.add(db.add(0, "/home", 0, 0, EntryType::Folder), "long.pdf", 5, 1, EntryType::File);
+      db.markExtracting(id, 5);
+      check(db.contentTasks(-1).empty(), "a file being read is off the list");
+    }
+    {
+      IndexDb db(file);
+      db.failInterrupted();
+      check(listed(db), "a file whose reading was cut off is read again");
+      db.markExtracting(id, 5);
+    }
+    IndexDb db(file);
+    db.failInterrupted();
+    check(db.contentTasks(-1).empty(), "a file cut off twice is not read a third time");
+    db.update(id, 6, 1);
+    check(db.needsContent(id, 6), "but it is after a change");
+  }
+
   // The content worker pauses only for a discharging battery under the limit.
   const fs::path supplies = root / "power_supply";
   const auto supply = [&](const char* name, const char* type, const char* status, const char* capacity) {
