@@ -49,7 +49,8 @@ public:
   PolkitAgent& operator=(const PolkitAgent&) = delete;
 
   // Kicks off asynchronous polkit session lookup + agent registration.
-  // The ReadyCallback (if set) fires once registration succeeds or fails.
+  // The ReadyCallback (if set) fires with true after each registration and with false when there will be none. A
+  // registration that fails is tried again until it works.
   void start();
   [[nodiscard]] bool registered() const noexcept;
 

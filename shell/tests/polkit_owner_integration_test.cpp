@@ -1,3 +1,4 @@
+#include "core/timer_manager.h"
 #include "dbus/name_owner_watch.h"
 #include "dbus/polkit/polkit_agent.h"
 #include "dbus/system_bus.h"
@@ -23,9 +24,16 @@ int main() {
   using Subject = sdbus::Struct<std::string, std::map<std::string, sdbus::Variant>>;
   int registrations = 0;
   int removals = 0;
+  int refusals = 0; // registrations still to refuse
   authority->addVTable(
       sdbus::registerMethod("RegisterAuthenticationAgent").implementedAs(
-          [&](const Subject&, const std::string&, const std::string&) { ++registrations; }),
+          [&](const Subject&, const std::string&, const std::string&) {
+            ++registrations;
+            if (refusals > 0) {
+              --refusals;
+              throw sdbus::Error{sdbus::Error::Name{"org.freedesktop.PolicyKit1.Error.Failed"}, "refused"};
+            }
+          }),
       sdbus::registerMethod("UnregisterAuthenticationAgent").implementedAs(
           [&](const Subject&, const std::string&) { ++removals; })
   ).forInterface("org.freedesktop.PolicyKit1.Authority");
@@ -35,6 +43,7 @@ int main() {
     const auto end = std::chrono::steady_clock::now() + 5s;
     while (!ready() && std::chrono::steady_clock::now() < end) {
       bus.processPendingEvents();
+      TimerManager::instance().tick();
       while (fake->processPendingEvent()) {
       }
       std::this_thread::sleep_for(1ms);
@@ -75,4 +84,14 @@ int main() {
     TEST_CHECK(successes == 3 && registrations == 3);
   }
   pump([&] { return removals == 2; });
+  {
+    // A refused registration is tried again without a polkitd restart, and is not reported as the end of the agent.
+    refusals = 1;
+    PolkitAgent agent(bus);
+    agent.setReadyCallback(ready);
+    agent.start();
+    pump([&] { return registrations == 4; });
+    pump([&] { return agent.registered(); });
+    TEST_CHECK(successes == 4 && registrations == 5);
+  }
 }
