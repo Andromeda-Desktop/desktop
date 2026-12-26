@@ -1560,6 +1560,7 @@ message = [
   "data/agentd/acp-sessions.json",
   "data/agentd/sessions.json",
   "data/files/starred.json",
+  "data/photo-parts/",
   "data/picture-text/",
   "data/shelf/",
   "data/speech/",

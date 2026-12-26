@@ -208,6 +208,9 @@ package_andromeda-system-git() {
   install -Dm644 desktop/system/data/andromeda-speech.service "$pkgdir/usr/lib/systemd/user/andromeda-speech.service"
   install -Dm644 desktop/system/data/org.andromeda.Speech1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.Speech1.xml"
+  # Photos asks for the model when a person first wants it; it is downloaded from the list on their click.
+  install -Dm755 desktop/system/target/release/andromeda-photo-parts "$pkgdir/usr/lib/andromeda/andromeda-photo-parts"
+  install -Dm644 desktop/system/data/photo-parts-models.toml "$pkgdir/usr/share/andromeda/photo-parts/models.toml"
   # The Latin models come with andromeda-picture-text-models; other scripts are downloaded on the user's click.
   install -Dm755 desktop/system/target/release/andromeda-picture-text "$pkgdir/usr/lib/andromeda/andromeda-picture-text"
   install -Dm644 desktop/system/data/picture-text-models.toml "$pkgdir/usr/share/andromeda/picture-text/models.toml"

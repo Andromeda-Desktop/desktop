@@ -31,5 +31,11 @@ recognition, PP-OCRv5 Latin recognition and the PP-LCNet text line orientation c
 andromeda-picture-text-models; PP-OCRv5 recognition of Chinese and Japanese, Devanagari and Cyrillic is downloaded on
 request (system/data/picture-text-models.toml).
 
+The model that andromeda-photo-parts finds things in photos with is MobileSAM by Chaoning Zhang and others
+(https://github.com/ChaoningZhang/MobileSAM), made from Segment Anything by Meta
+(https://github.com/facebookresearch/segment-anything), both Apache-2.0. Changed by Andromeda: written down as ONNX in two
+halves (tools/photo-parts-model.py), the weights unchanged. It is downloaded on request
+(system/data/photo-parts-models.toml).
+
 Contributions are accepted under GPL-3.0-or-later. Sign off each commit (git commit -s) to certify the Developer
 Certificate of Origin: https://developercertificate.org
