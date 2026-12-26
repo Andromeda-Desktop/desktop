@@ -78,7 +78,7 @@ Description: greetd with a GDM-style hand-off
 Package: andromeda-preview
 Architecture: amd64
 Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, gstreamer1.0-plugins-bad, gstreamer1.0-libav, mpv, ffmpeg,
- glycin-loaders
+ glycin-loaders, fonts-urw-base35
 Conflicts: gnome-sushi
 Replaces: andromeda (<= 0.2.8)
 Breaks: andromeda (<= 0.2.8)

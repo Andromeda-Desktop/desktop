@@ -43,6 +43,9 @@ fn thumbnail(kind: Thumb, size: &str, input: &str, output: &str) -> ExitCode {
     } else {
         None
     };
+    if kind == Thumb::Pdf {
+        andromeda_preview_helper::system_fonts::load();
+    }
     // create_new: never write through a file or link already at the output path.
     let mut out = match std::fs::OpenOptions::new().write(true).create_new(true).open(output) {
         Ok(out) => std::io::BufWriter::new(out),
@@ -121,6 +124,9 @@ fn main() -> ExitCode {
     };
     // A font is read whole before the sandbox; FreeType parses it after.
     let font_bytes = if kind == "font" { andromeda_preview_helper::font::Font::read(&mut file).ok() } else { None };
+    if kind == "pdf" {
+        andromeda_preview_helper::system_fonts::load();
+    }
     let profile = if kind == "media" || kind == "media-sw" { sandbox::Profile::Media } else { sandbox::Profile::Document };
     let mut pipeline = None;
     if profile == sandbox::Profile::Media {
