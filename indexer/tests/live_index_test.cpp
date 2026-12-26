@@ -6,15 +6,18 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 
 namespace fs = std::filesystem;
 using namespace andromeda::index;
@@ -117,6 +120,24 @@ int main() {
   check(!found(db, "late-file", "late-file.txt"), "an old folder is not watched");
   live.sweep();
   check(found(db, "late-file", "late-file.txt"), "sweep finds a change in an unwatched folder");
+
+  // A file added while its folder is read: the folder's stored time must not hide it from the next sweep.
+  for (int i = 0; i < 3000; ++i) {
+    std::ofstream(root / "Archive/2001" / ("filler-" + std::to_string(i))) << "x";
+  }
+  const int reads = inotify_init1(IN_CLOEXEC);
+  inotify_add_watch(reads, (root / "Archive/2001").c_str(), IN_CLOSE_NOWRITE);
+  std::thread racer([&] {
+    std::array<char, 4096> event{};
+    if (read(reads, event.data(), event.size()) > 0) {
+      std::ofstream(root / "Archive/2001/raced.txt") << "x";
+    }
+  });
+  live.sweep();
+  racer.join();
+  close(reads);
+  live.sweep();
+  check(found(db, "raced", "raced.txt"), "a file added while its folder is read is found by the next sweep");
 
   fs::create_directories(root / "Documents/repo");
   write(root / "Documents/repo/code-file.c");
