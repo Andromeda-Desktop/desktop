@@ -29,6 +29,12 @@
 namespace {
 
   constexpr int kDisplayConfirmSeconds = 15;
+  // An output change on the compositor's side makes a configuration fail. After these tries the next display that comes
+  // or goes starts them again.
+  constexpr int kDisplayUndoTries = 10;
+  constexpr std::chrono::milliseconds kDisplayUndoRetry{1000};
+  // The compositor lays a new display out itself first.
+  constexpr std::chrono::milliseconds kDisplayUndoAfterPlug{500};
 
   std::vector<OutputHeadConfig> currentDisplayConfigs(const OutputManagement& outputs) {
     std::vector<OutputHeadConfig> configs;
@@ -108,7 +114,7 @@ void SettingsWindow::addDisplaysContent(
                 requestContentRebuild();
               },
           .edit = [this](OutputHeadConfig config) { editDisplay(std::move(config)); },
-          .apply = [this]() { applyDisplays(m_displayEdits, /*confirm=*/true); },
+          .apply = [this]() { applyDisplays(m_displayEdits); },
           .discard =
               [this]() {
                 m_displayEdits = currentDisplayConfigs(*m_outputManagement);
@@ -230,6 +236,14 @@ void SettingsWindow::onDisplaysChanged() {
     }
   }
   m_displayBaseline = std::move(current);
+  std::vector<std::uint64_t> connected;
+  for (const OutputHead& head : m_outputManagement->heads()) {
+    connected.push_back(head.id);
+  }
+  if (std::exchange(m_displayHeads, connected) != connected && !m_displayUndo.empty()) {
+    m_displayUndoTries = 0;
+    m_displayUndoTimer.start(kDisplayUndoAfterPlug, [this] { undoDisplays(); });
+  }
   requestContentRebuild();
 }
 
@@ -244,7 +258,7 @@ void SettingsWindow::editDisplay(OutputHeadConfig config) {
   requestContentRebuild();
 }
 
-void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool confirm) {
+void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config) {
   if (m_outputManagement == nullptr) {
     return;
   }
@@ -255,7 +269,7 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
     if (headConfig.scale <= 0.0) {
       headConfig.scale = 1.0;
     }
-    if (headConfig.mode == nullptr && !headConfig.savedMode.has_value()) {
+    if (headConfig.mode == nullptr) {
       const auto& heads = m_outputManagement->heads();
       if (const auto headIt = std::ranges::find(heads, headConfig.name, &OutputHead::name);
           headIt != heads.end() && !headIt->modes.empty()) {
@@ -264,22 +278,26 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
       }
     }
   }
-  std::vector<OutputHeadConfig> previous;
-  std::vector<std::string> held;
+  std::vector<settings::DisplayBefore> before;
   for (const OutputHead& head : m_outputManagement->heads()) {
-    previous.push_back(OutputManagement::savedConfig(head));
-    if (m_mirrorControl != nullptr && m_mirrorControl->property(head.name, "lid_hold") == "1") {
-      held.push_back(head.name);
+    // A panel that a closed lid holds off is off for the lid: going back leaves it as it is then.
+    if (m_mirrorControl == nullptr || m_mirrorControl->property(head.name, "lid_hold") != "1") {
+      before.push_back(settings::displayBefore(head));
     }
   }
-  const bool sent = m_outputManagement->apply(
-      config, /*testOnly=*/false,
-      [this, previous = std::move(previous), tried = config, held = std::move(held),
-       confirm](OutputApplyResult result) mutable {
-        if (result == OutputApplyResult::Succeeded && confirm) {
-          m_displayRevertTo = std::move(previous);
-          m_displayTried = std::move(tried);
-          m_displayRevertHeld = std::move(held);
+  // Written before the Apply: the picture may be gone right after it. A display that still has to go back from an
+  // earlier Apply keeps that place.
+  std::vector<settings::DisplayBefore> earlier = m_displayUndo;
+  m_displayUndo = settings::joinedDisplays(earlier, before);
+  saveDisplayUndo();
+  const auto forget = [this, earlier = std::move(earlier)] {
+    m_displayUndo = earlier;
+    saveDisplayUndo();
+  };
+  const bool sent =
+      m_outputManagement->apply(config, /*testOnly=*/false, [this, forget, tried = config](OutputApplyResult result) {
+        if (result == OutputApplyResult::Succeeded) {
+          m_displayTried = tried;
           m_displayConfirmSecondsLeft = kDisplayConfirmSeconds;
           m_displayConfirmTimer.startRepeating(std::chrono::seconds(1), [this]() {
             if (--m_displayConfirmSecondsLeft <= 0) {
@@ -295,16 +313,17 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
               requestContentRebuild();
             }
           });
-        } else if (result == OutputApplyResult::Failed) {
-          m_displayError = i18n::tr("settings.displays.failed");
-        } else if (result == OutputApplyResult::Cancelled) {
-          m_displayError = i18n::tr("settings.displays.cancelled");
+        } else {
+          forget();
+          m_displayError = i18n::tr(
+              result == OutputApplyResult::Failed ? "settings.displays.failed" : "settings.displays.cancelled"
+          );
         }
         requestContentRebuild();
         releaseDisplaysAfterClose();
-      }
-  );
+      });
   if (!sent) {
+    forget();
     m_displayError = i18n::tr("settings.displays.busy");
     requestContentRebuild();
   }
@@ -313,27 +332,69 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config, bool co
 void SettingsWindow::finishDisplayConfirm(bool keep) {
   m_displayConfirmTimer.stop();
   m_displayConfirmSecondsLeft = 0;
-  if (!keep) {
-    std::vector<OutputHeadConfig> revert = std::exchange(m_displayRevertTo, {});
-    if (m_outputManagement != nullptr) {
-      revert = settings::revertedDisplays(
-          std::move(revert), m_displayTried, currentDisplayConfigs(*m_outputManagement), m_displayRevertHeld
-      );
-    }
-    applyDisplays(std::move(revert), /*confirm=*/false);
-    m_displayNote = i18n::tr("settings.displays.reverted");
+  if (keep) {
+    std::erase_if(m_displayUndo, [this](const settings::DisplayBefore& display) {
+      return std::ranges::contains(m_displayTried, display.config.name, &OutputHeadConfig::name);
+    });
+    m_displayTried.clear();
+    saveDisplayUndo();
+  } else {
+    m_displayUndoTries = 0;
+    undoDisplays();
   }
-  m_displayRevertTo.clear();
-  m_displayTried.clear();
-  m_displayRevertHeld.clear();
   requestContentRebuild();
   releaseDisplaysAfterClose();
+}
+
+void SettingsWindow::saveDisplayUndo() {
+  if (m_config != nullptr) {
+    m_config->setStateString("displays", "undo", settings::displayUndoText(m_displayUndo));
+  }
+}
+
+void SettingsWindow::undoDisplays() {
+  m_displayUndoTimer.stop();
+  if (m_displayConfirmSecondsLeft != 0 || m_outputManagement == nullptr) {
+    return;
+  }
+  std::vector<OutputHeadConfig> due = settings::connectedDisplays(m_displayUndo, m_outputManagement->heads());
+  if (due.empty()) {
+    return;
+  }
+  due = settings::revertedDisplays(std::move(due), m_displayTried, currentDisplayConfigs(*m_outputManagement));
+  const bool sent = m_outputManagement->apply(due, /*testOnly=*/false, [this, due](OutputApplyResult result) {
+    if (result == OutputApplyResult::Succeeded) {
+      std::erase_if(m_displayUndo, [&due](const settings::DisplayBefore& display) {
+        return std::ranges::contains(due, display.config.name, &OutputHeadConfig::name);
+      });
+      m_displayTried.clear();
+      saveDisplayUndo();
+      m_displayError.clear();
+      m_displayNote = i18n::tr("settings.displays.reverted");
+      requestContentRebuild();
+      releaseDisplaysAfterClose();
+    } else {
+      retryUndoDisplays();
+    }
+  });
+  if (!sent) {
+    retryUndoDisplays();
+  }
+}
+
+void SettingsWindow::retryUndoDisplays() {
+  if (++m_displayUndoTries < kDisplayUndoTries) {
+    m_displayUndoTimer.start(kDisplayUndoRetry, [this] { undoDisplays(); });
+    return;
+  }
+  m_displayError = i18n::tr("settings.displays.failed");
+  requestContentRebuild();
 }
 
 void SettingsWindow::releaseDisplaysAfterClose() {
   // Deferred: the caller may be inside an OutputManagement callback.
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
-    if (isOpen() || m_displayConfirmSecondsLeft != 0 || (m_outputManagement != nullptr && m_outputManagement->busy())) {
+    if (isOpen() || displaysInUse() || (m_outputManagement != nullptr && m_outputManagement->busy())) {
       return;
     }
     m_outputManagement.reset();

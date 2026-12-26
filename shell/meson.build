@@ -757,6 +757,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_page_columns.cpp',
   'src/shell/settings/settings_content_plugins.cpp',
   'src/shell/settings/settings_color_profiles.cpp',
+  'src/shell/settings/display_undo.cpp',
   'src/shell/settings/settings_content_displays.cpp',
   'src/shell/settings/gesture_choices.cpp',
   'src/shell/settings/settings_content_appearance.cpp',
