@@ -48,6 +48,30 @@ namespace viewer {
     };
     constexpr std::array kInks{Ink{0x000000, "black"}, Ink{0x5F6368, "gray"}, Ink{0x1A3A8F, "blue"}, Ink{0xB3261E, "red"},
                                Ink{0x1E6B3A, "green"}, Ink{0xFFFFFF, "white"}};
+    // How far apart two colours are, over the three of them.
+    int apart(std::uint32_t a, std::uint32_t b) {
+      const auto part = [](std::uint32_t rgb, int shift) { return static_cast<int>(rgb >> shift & 0xFF); };
+      return std::abs(part(a, 16) - part(b, 16)) + std::abs(part(a, 8) - part(b, 8)) + std::abs(part(a, 0) - part(b, 0));
+    }
+
+    std::string_view colorName(std::uint32_t rgb) {
+      const auto part = [rgb](int shift) { return static_cast<float>(rgb >> shift & 0xFF) / 255.0F; };
+      const float r = part(16), g = part(8), b = part(0);
+      const float most = std::max({r, g, b}), least = std::min({r, g, b}), span = most - least;
+      if (span < 0.12F) {
+        return "gray";
+      }
+      const float turn = most == r ? (g - b) / span : most == g ? 2.0F + (b - r) / span : 4.0F + (r - g) / span;
+      const float hue = 60.0F * (turn < 0.0F ? turn + 6.0F : turn);
+      if (hue >= 15.0F && hue < 45.0F && most < 0.7F) {
+        return "brown";
+      }
+      constexpr std::array<std::pair<float, std::string_view>, 9> kHues{{{15.0F, "red"}, {42.0F, "orange"}, {68.0F, "yellow"}, {160.0F, "green"},
+                                                                         {195.0F, "teal"}, {255.0F, "blue"}, {290.0F, "purple"}, {340.0F, "pink"},
+                                                                         {361.0F, "red"}}};
+      return std::ranges::find_if(kHues, [hue](const auto& h) { return hue < h.first; })->second;
+    }
+
     constexpr std::array kSizes{8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72};
     constexpr std::array kAligns{std::pair{"align-left", "left"}, std::pair{"align-center", "center"}, std::pair{"align-right", "right"},
                                  std::pair{"align-justified", "both"}};
@@ -187,7 +211,10 @@ namespace viewer {
   void PageEdit::changed() {
     ++m_stamp;
     m_blocks.clear();
-    m_hover.reset();
+    leave();
+    if (!m_wanted) {
+      dropPicture(); // an undo can have put it elsewhere, or taken it away
+    }
   }
 
   void PageEdit::look() {
@@ -212,7 +239,7 @@ namespace viewer {
         return;
       }
       Blocks& now = m_blocks[page];
-      now = {.known = true, .asked = false, .depth = reply.msg.c, .all = {}};
+      now = {.known = true, .asked = false, .depth = reply.msg.c, .all = {}, .colors = {}};
       if (reply.msg.op == preview::op::BlocksReply && reply.data != nullptr) {
         constexpr std::size_t kRecord = 24;
         const auto bytes = reply.data->bytes();
@@ -223,6 +250,10 @@ namespace viewer {
           std::memcpy(&now.all[i].kind, bytes.data() + i * kRecord + 16, 4);
           std::memcpy(&now.all[i].flags, bytes.data() + i * kRecord + 20, 4);
           now.all[i].box = m_host.fromFile(page, now.all[i].box);
+        }
+        now.colors.resize(std::min<std::size_t>(reply.msg.d, (bytes.size() - count * kRecord) / 4));
+        if (!now.colors.empty()) {
+          std::memcpy(now.colors.data(), bytes.data() + count * kRecord, now.colors.size() * 4);
         }
       }
       kLog.debug("page {} has {} blocks", page + 1, now.all.size());
@@ -259,12 +290,17 @@ namespace viewer {
     if (it == m_blocks.end()) {
       return std::nullopt;
     }
+    constexpr std::uint32_t kFillsPage = 2;
+    constexpr std::uint32_t kHidden = 4; // in part
+    constexpr std::uint32_t kSolid = 8;
     std::optional<std::uint32_t> best;
     float least = 0.0F;
     const auto& all = it->second.all;
+    const bool solid = std::ranges::any_of(all, [&](const Block& b) {
+      return b.picture() && (b.flags & (kFillsPage | kSolid)) == kSolid && holds(b.box, at);
+    });
     for (std::size_t i = 0; i < all.size(); ++i) {
-      constexpr std::uint32_t kFillsPage = 2;
-      if (all[i].picture() && (all[i].flags & kFillsPage) != 0) {
+      if (all[i].picture() ? (all[i].flags & kFillsPage) != 0 : solid && (all[i].flags & kHidden) != 0) {
         continue;
       }
       // Text over a picture comes before it, and a small block before the one around it.
@@ -981,23 +1017,23 @@ namespace viewer {
                   });
   }
 
-  void PageEdit::swapPicture() {
+  void PageEdit::choosePicture(const char* title, std::function<void(std::vector<std::uint8_t> body, float shape)> then) {
     desk::FileChooser* chooser = m_host.chooser();
-    if (chooser == nullptr || !m_picture) {
+    if (chooser == nullptr) {
       return;
     }
-    m_host.window->exportHandle([this, chooser, alive = std::weak_ptr<bool>(m_alive)](const std::string& parent) {
+    m_host.window->exportHandle([this, chooser, title, then = std::move(then), alive = std::weak_ptr<bool>(m_alive)](const std::string& parent) {
       if (alive.expired()) {
         return;
       }
-      chooser->openFile(parent, i18n::tr("viewer.edit.replace"), [this, alive](const std::optional<std::filesystem::path>& path) {
-        if (alive.expired() || !path || !m_picture) {
+      chooser->openFile(parent, i18n::tr(title), [this, alive, then](const std::optional<std::filesystem::path>& path) {
+        if (alive.expired() || !path) {
           return;
         }
         constexpr std::uint32_t kLargest = 4096; // px of a side
-        m_decoder.request(path->string(), kLargest, kLargest, [this](const preview::Pixels& pixels) {
+        m_decoder.request(path->string(), kLargest, kLargest, [this, then](const preview::Pixels& pixels) {
           const std::size_t row = static_cast<std::size_t>(pixels.width) * 4;
-          if (!m_picture || pixels.width == 0 || pixels.height == 0 || pixels.stride < row
+          if (pixels.width == 0 || pixels.height == 0 || pixels.stride < row
               || pixels.bytes.size() < static_cast<std::size_t>(pixels.stride) * (pixels.height - 1) + row) {
             m_host.toast(i18n::tr("viewer.edit.no-picture"));
             return;
@@ -1016,12 +1052,72 @@ namespace viewer {
               out[3] = in[3];
             }
           }
-          const std::size_t page = m_picture->page;
-          m_wanted = {page, m_picture->at};
-          m_host.change({.op = preview::op::PictureSwap, .a = static_cast<std::uint32_t>(page), .b = m_picture->block, .c = m_blocks[page].depth},
-                        std::move(body), std::nullopt, nullptr, [this](std::uint32_t error) { refuse(error); });
+          then(std::move(body), static_cast<float>(pixels.width) / static_cast<float>(pixels.height));
         });
       });
+    });
+  }
+
+  void PageEdit::swapPicture() {
+    choosePicture("viewer.edit.replace", [this](std::vector<std::uint8_t> body, float) {
+      if (!m_picture) {
+        return;
+      }
+      const std::size_t page = m_picture->page;
+      m_wanted = {page, m_picture->at};
+      m_host.change({.op = preview::op::PictureSwap, .a = static_cast<std::uint32_t>(page), .b = m_picture->block, .c = m_blocks[page].depth},
+                    std::move(body), std::nullopt, nullptr, [this](std::uint32_t error) { refuse(error); });
+    });
+  }
+
+  void PageEdit::addPicture() {
+    choosePicture("viewer.edit.add-picture", [this](std::vector<std::uint8_t> body, float shape) {
+      // Into the middle of what shows of the page that shows most.
+      const float zoom = m_host.zoom();
+      const float windowHeight = m_host.window->contentSize().second;
+      float most = 0.0F;
+      float middle = 0.0F;
+      std::size_t page = 0;
+      const auto [first, last] = m_host.visible();
+      for (std::size_t i = first; i <= last; ++i) {
+        const Node* sheet = m_host.sheet(i);
+        if (sheet == nullptr || !m_blocks.contains(i)) {
+          continue;
+        }
+        float x = 0.0F;
+        float y = 0.0F;
+        Node::absolutePosition(sheet, x, y);
+        const float top = std::max(0.0F, -y) / zoom;
+        const float bottom = std::min(m_host.size(i).height, (windowHeight - y) / zoom);
+        if (bottom - top > most) {
+          most = bottom - top;
+          middle = (top + bottom) / 2.0F;
+          page = i;
+        }
+      }
+      if (most <= 0.0F) {
+        return;
+      }
+      constexpr float kPart = 0.4F; // of the page
+      const PageSize size = m_host.size(page);
+      float width = size.width * kPart;
+      float height = size.height * kPart;
+      if (width / height > shape) {
+        width = height * shape;
+      } else {
+        height = width / shape;
+      }
+      middle = std::clamp(middle, height / 2.0F, size.height - height / 2.0F);
+      const RectF box{(size.width - width) / 2.0F, middle - height / 2.0F, (size.width + width) / 2.0F, middle + height / 2.0F};
+      finish();
+      dropPicture();
+      m_wanted = {page, box};
+      const RectF into = m_host.toFile(page, box);
+      const auto* bytes = reinterpret_cast<const std::uint8_t*>(&into);
+      body.insert(body.begin(), bytes, bytes + sizeof into);
+      m_host.change({.op = preview::op::PictureAdd, .a = static_cast<std::uint32_t>(page), .c = m_blocks[page].depth}, std::move(body),
+                    std::nullopt, nullptr, [this](std::uint32_t error) { refuse(error); });
+      m_host.reveal(page, box);
     });
   }
 
@@ -1216,6 +1312,7 @@ namespace viewer {
       bar.addChild(ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP8 * s},
                            ui::label({.text = i18n::tr("viewer.edit.hint"), .fontSize = Style::fontSizeBody * s,
                                       .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1})));
+      tool(nullptr, "photo-plus", "viewer.edit.add-picture", false, [this] { addPicture(); });
       return;
     }
     if (m_bar.kind == 2) {
@@ -1327,13 +1424,31 @@ namespace viewer {
 
   void PageEdit::colorMenu() {
     std::vector<ContextMenuControlEntry> entries;
-    for (std::size_t i = 0; i < kInks.size(); ++i) {
-      entries.push_back({.id = static_cast<std::int32_t>(i), .label = i18n::tr("viewer.type." + std::string(kInks[i].name)), .radio = true,
-                         .toggleState = m_bar.look.rgb == kInks[i].rgb ? 1 : 0, .indicatorColor = fixedColorSpec(rgbHex(kInks[i].rgb))});
+    std::vector<std::uint32_t> colors;
+    const auto offer = [&](std::uint32_t rgb, std::string label) {
+      entries.push_back({.id = static_cast<std::int32_t>(colors.size()), .label = std::move(label), .radio = true,
+                         .toggleState = m_bar.look.rgb == rgb ? 1 : 0, .indicatorColor = fixedColorSpec(rgbHex(rgb))});
+      colors.push_back(rgb);
+    };
+    // The page's own come first, so a word can match the heading beside it.
+    if (const auto it = m_open ? m_blocks.find(m_open->page) : m_blocks.end(); it != m_blocks.end()) {
+      constexpr std::size_t kMost = 4;
+      for (const std::uint32_t rgb : it->second.colors) {
+        const auto alike = [rgb](std::uint32_t other) { return apart(rgb, other) < 60; };
+        if (colors.size() < kMost && std::ranges::none_of(colors, alike) && std::ranges::none_of(kInks, alike, &Ink::rgb)) {
+          offer(rgb, i18n::tr("viewer.edit.of-page", "color", i18n::tr("viewer.edit.colors." + std::string(colorName(rgb)))));
+        }
+      }
+      if (!colors.empty()) {
+        entries.push_back({.separator = true});
+      }
     }
-    menuUnder(*m_host.window, m_colorButton, std::move(entries), [this, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
-      if (!alive.expired() && id >= 0 && static_cast<std::size_t>(id) < kInks.size()) {
-        style([rgb = kInks[static_cast<std::size_t>(id)].rgb](annot::Look& look, bool&) { look.rgb = rgb; });
+    for (const Ink& ink : kInks) {
+      offer(ink.rgb, i18n::tr("viewer.type." + std::string(ink.name)));
+    }
+    menuUnder(*m_host.window, m_colorButton, std::move(entries), [this, colors, alive = std::weak_ptr<bool>(m_alive)](std::int32_t id) {
+      if (!alive.expired() && id >= 0 && static_cast<std::size_t>(id) < colors.size()) {
+        style([rgb = colors[static_cast<std::size_t>(id)]](annot::Look& look, bool&) { look.rgb = rgb; });
       }
     });
   }

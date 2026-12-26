@@ -543,9 +543,12 @@ impl Setter<'_> {
                         let made = case.make(doc, text, &self.inks[*ink]).map_err(Refused::Letters)?;
                         let size = self.inks[*ink].look.size;
                         let track = self.track(*ink);
+                        let mut start = x;
                         for m in made {
                             let wide = m.wide * size;
-                            parts.push(Laid { x, part: LaidPart::New(m, *ink) });
+                            // The letters of a word that needs two fonts all count from where it starts.
+                            start = if m.stand_in && wide == 0.0 { start } else { x };
+                            parts.push(Laid { x: start, part: LaidPart::New(m, *ink) });
                             x += if wide > 0.0 { wide + track } else { 0.0 };
                         }
                         before = None;
@@ -795,15 +798,16 @@ impl Setter<'_> {
     fn signs(&self, made: &[Made], glyph: usize, by: (f64, f64), changes: &mut Changes) {
         let g = &self.layout.trace.glyphs[glyph];
         let size = g.size();
-        let mut x = 0.0;
+        let (mut x, mut start) = (0.0, 0.0);
         for made in made {
+            start = if made.stand_in && made.wide == 0.0 { start } else { x };
             let font = match &made.pen {
                 Pen::Page(f) => &self.layout.trace.fonts[*f].font,
                 Pen::Object(_, f) => f,
             };
             let (c, s) = self.block.turn;
             let puts = made.signs.iter().map(|sign| {
-                let (px, py) = (x + sign.x * size, sign.y * size);
+                let (px, py) = (start + sign.x * size, sign.y * size);
                 let m = g.m;
                 Put { code: sign.code, m: [m[0] * sign.scale, m[1] * sign.scale, m[2] * sign.scale, m[3] * sign.scale, m[4] + by.0 + px * c - py * s, m[5] + by.1 + px * s + py * c], wide: font.wide(sign.code) }
             });

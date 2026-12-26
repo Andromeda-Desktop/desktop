@@ -274,6 +274,63 @@ fn another_picture_keeps_its_own_shape() {
 }
 
 #[test]
+fn a_new_picture_stands_upright_on_a_turned_page() {
+    let mut doc = with_picture();
+    let id = doc.pages()[0].id;
+    doc.change(id, |p| p.set("Rotate", 90));
+    doc.commit(vec![0]);
+    let page = doc.pages()[0];
+    let t = trace(&doc, &page);
+    // The left pixel is dark, the right one is nearly white.
+    let wide = Picture { width: 2, height: 1, rgb: vec![40, 40, 40, 250, 250, 250], alpha: vec![255; 2] };
+    pictures::add(&mut doc, &t, page.rect_to_page([200.0, 200.0, 300.0, 300.0]), &wide).unwrap();
+    doc.commit(vec![0]);
+    assert_eq!(pictures::pictures(&trace(&doc, &page)).len(), 2);
+    assert_eq!(dark(&doc, 40), [200, 225, 250, 275]);
+}
+
+#[test]
+fn centered_lines_grow_to_both_sides_and_end_where_they_did() {
+    let mut doc = page(|cr| {
+        text(cr, (50.0, 80.0), 300.0, LONG, false);
+        for (y, line) in [(200.0, "Mabel Rivers"), (213.0, "mabel@rivers.example"), (226.0, "12 Mill Lane")] {
+            let layout = pangocairo::functions::create_layout(cr);
+            layout.set_font_description(Some(&pango::FontDescription::from_string("Liberation Serif 11")));
+            layout.set_text(line);
+            cr.move_to(200.0 - f64::from(layout.pixel_size().0) / 2.0, y);
+            pangocairo::functions::show_layout(cr, &layout);
+        }
+    });
+    put(&mut doc, "mabel@rivers", "mabel.and.everyone.at.the.mill@rivers").unwrap();
+    doc.commit(vec![0]);
+    let (_, layout) = first(&doc);
+    let block = &layout.blocks[at(&layout, "everyone")];
+    assert_eq!(block.lines.iter().map(|l| l.text()).collect::<Vec<_>>(), ["Mabel Rivers", "mabel.and.everyone.at.the.mill@rivers.example", "12 Mill Lane"]);
+    assert!(block.lines.iter().all(|l| (f64::midpoint(l.x0, l.x1) - 200.0).abs() < 1.5));
+}
+
+#[test]
+fn a_picture_over_words_hides_them() {
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, "Under it", false));
+    let page = doc.pages()[0];
+    let area = page.rect_to_page([0.0, 0.0, 300.0, 300.0]);
+    let covered = |doc: &Doc| {
+        let (_, layout) = first(doc);
+        let all = pictures::pictures(&layout.trace);
+        pictures::covers(&layout, all.last().unwrap(), &layout.blocks[0])
+    };
+    let t = trace(&doc, &page);
+    let glass = Picture { width: 1, height: 1, rgb: vec![40; 3], alpha: vec![90] };
+    pictures::add(&mut doc, &t, area, &glass).unwrap();
+    doc.commit(vec![0]);
+    assert!(!covered(&doc));
+    let t = trace(&doc, &page);
+    pictures::add(&mut doc, &t, area, &Picture { alpha: vec![255], ..glass }).unwrap();
+    doc.commit(vec![0]);
+    assert!(covered(&doc));
+}
+
+#[test]
 fn another_alignment_sets_every_line_again() {
     let mut doc = page(|cr| {
         text(cr, (50.0, 80.0), 300.0, LONG, false);
@@ -430,4 +487,14 @@ fn words_that_run_the_other_way_keep_their_order() {
     put(&mut doc, "Hotel", "Old Hotel").unwrap();
     assert_eq!(first(&doc).1.blocks[0].text(), back.replace("Hotel", "Old Hotel"));
     assert!(gaps(&doc) < 6.0, "{}", gaps(&doc));
+}
+
+#[test]
+fn a_word_from_two_fonts_stands_together() {
+    let mut doc = page(|cr| text(cr, (50.0, 80.0), 300.0, "Come early to the hall", false));
+    // No font has all of these.
+    put(&mut doc, "early", "early\u{2611}xyz").unwrap();
+    let (_, layout) = first(&doc);
+    let word = &layout.blocks[0].lines[0].words[1];
+    assert_eq!((word.text().as_str(), layout.blocks[0].lines[0].words.len()), ("early\u{2611}xyz", 5));
 }

@@ -11,7 +11,10 @@ use andromeda_pdf::Page;
 use andromeda_pdf::edit::change::{self, Done, Piece, Refused};
 use andromeda_pdf::edit::layout::{self, Align, Kind, Layout};
 use andromeda_pdf::edit::pictures;
+use andromeda_pdf::edit::trace::Trace;
+use andromeda_pdf::marks::Picture;
 use rustix::fd::OwnedFd;
+use std::collections::HashMap;
 
 const MAX_PIECES: usize = 4096;
 const MAX_WORDS: usize = 1 << 18;
@@ -21,6 +24,10 @@ const PICTURE: u32 = 4;
 const TILTED: u32 = 1;
 /// The page is drawn on it, like a scan.
 const GROUND: u32 = 2;
+/// A picture hides some of it.
+const UNDER: u32 = 4;
+/// Nothing under the picture shows through.
+const SOLID: u32 = 8;
 
 /// What the engine read of a page, for as long as the document is as it was then.
 pub(crate) struct Open {
@@ -77,6 +84,21 @@ fn push_done(out: &mut Vec<u8>, page: &Page, done: &Done) {
     }
 }
 
+/// The colours of the page's words and boxes, those most used first.
+fn colors(trace: &Trace) -> Vec<u32> {
+    const MOST: usize = 12;
+    let mut used: HashMap<u32, usize> = HashMap::new();
+    for g in &trace.glyphs {
+        *used.entry(trace.shows[g.show].ink.rgb).or_default() += 1;
+    }
+    for rgb in trace.shapes.iter().filter_map(|s| s.fill) {
+        *used.entry(rgb).or_default() += 1;
+    }
+    let mut all: Vec<(u32, usize)> = used.into_iter().collect();
+    all.sort_by_key(|(rgb, n)| (std::cmp::Reverse(*n), *rgb));
+    all.into_iter().take(MOST).map(|c| c.0).collect()
+}
+
 impl Pdf {
     /// Reads page `index`, or takes what was read when nothing changed since.
     fn read_page(&mut self, index: u32) -> Result<(), u32> {
@@ -111,17 +133,20 @@ impl Pdf {
                 Kind::Cell => 3,
             };
             push_u32(&mut out, kind);
-            push_u32(&mut out, if b.turn.0 > 0.999 { 0 } else { TILTED });
+            let under = open.shown.iter().any(|p| pictures::covers(&open.layout, p, b));
+            push_u32(&mut out, if b.turn.0 > 0.999 { 0 } else { TILTED } | if under { UNDER } else { 0 });
         }
         for p in &open.shown {
             let [x0, y0, x1, y1] = open.page.rect_to_shown(p.area);
             push_rect(&mut out, x0, y0, x1, y1);
             push_u32(&mut out, PICTURE);
-            push_u32(&mut out, if p.ground { GROUND } else { 0 });
+            push_u32(&mut out, if p.ground { GROUND } else { 0 } | if p.solid { SOLID } else { 0 });
         }
         let all = count(open.layout.blocks.len() + open.shown.len());
+        let colors = colors(&open.layout.trace);
+        colors.iter().for_each(|c| push_u32(&mut out, *c));
         let fd = if out.is_empty() { None } else { Some(sealed("preview-blocks", &out)?) };
-        Ok((Msg::new(OP_BLOCKS_REPLY, index, all, count(open.depth), 0), fd))
+        Ok((Msg::new(OP_BLOCKS_REPLY, index, all, count(open.depth), count(colors.len())), fd))
     }
 
     /// The words of block `block` and how they look, as `blocks` told of it when the document held `depth` edits; from
@@ -290,18 +315,27 @@ impl Pdf {
     /// # Errors
     /// As for `remove_block`, `ERR_BAD_REQUEST` for a malformed picture.
     pub fn swap_picture(&mut self, index: u32, block: u32, depth: u32, fd: Option<OwnedFd>) -> Reply {
-        let body = crate::edit::read_large(fd)?;
-        let mut r = Reader { bytes: &body };
-        let (w, h) = (r.u32()?, r.u32()?);
-        if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
-            return Err(ERR_BAD_REQUEST);
-        }
-        let new = picture(w, h, r.take(w as usize * h as usize * 4)?);
+        let new = sent_picture(&mut Reader { bytes: &crate::edit::read_large(fd)? })?;
         let open = self.taken(index, depth)?;
         let at = (block as usize).checked_sub(open.layout.blocks.len()).ok_or(ERR_RANGE)?;
         let shown = open.shown.get(at).ok_or(ERR_RANGE)?;
         let doc = self.engine()?;
         let result = pictures::replace(doc, &open.layout.trace, shown, &new).map(|_| ());
+        self.end(index, result)
+    }
+
+    /// Puts a picture on a page: the box it goes into (4 f32), then the picture as for `swap_picture`.
+    ///
+    /// # Errors
+    /// As for `swap_picture`.
+    pub fn add_picture(&mut self, index: u32, depth: u32, fd: Option<OwnedFd>) -> Reply {
+        let body = crate::edit::read_large(fd)?;
+        let mut r = Reader { bytes: &body };
+        let into = r.area()?;
+        let new = sent_picture(&mut r)?;
+        let open = self.taken(index, depth)?;
+        let doc = self.engine()?;
+        let result = pictures::add(doc, &open.layout.trace, open.page.rect_to_page(into), &new).map(|_| ());
         self.end(index, result)
     }
 
@@ -323,4 +357,12 @@ impl Pdf {
             }
         }
     }
+}
+
+fn sent_picture(r: &mut Reader) -> Result<Picture, u32> {
+    let (w, h) = (r.u32()?, r.u32()?);
+    if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+        return Err(ERR_BAD_REQUEST);
+    }
+    Ok(picture(w, h, r.take(w as usize * h as usize * 4)?))
 }

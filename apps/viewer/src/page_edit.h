@@ -101,6 +101,7 @@ namespace viewer {
       bool asked = false;
       std::uint32_t depth = 0; // changes the document held
       std::vector<Block> all;
+      std::vector<std::uint32_t> colors; // of its words and boxes, those most used first
     };
     // A part of a page as the document has it now, over the picture of the whole page until that is drawn again.
     struct Piece {
@@ -175,7 +176,9 @@ namespace viewer {
     void lift(); // the look of the picture, off its page
     void dropPicture();
     void placePicture(const RectF& box);
+    void choosePicture(const char* title, std::function<void(std::vector<std::uint8_t> body, float shape)> then); // body as PictureSwap takes it
     void swapPicture();
+    void addPicture();
     void remove(); // the open words or the picture
     void syncBar();
     [[nodiscard]] Bar barNow() const;

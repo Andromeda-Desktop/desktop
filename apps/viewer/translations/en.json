@@ -97,10 +97,24 @@
     "align-both": "Both sides",
     "remove-text": "Remove this text",
     "remove-picture": "Remove this picture",
+    "add-picture": "Add a picture",
     "replace": "Replace…",
     "no-room": "There is no more room for text here",
     "no-letters": "No font on this computer has some of these letters",
     "no-picture": "That file could not be read as a picture",
+    "of-page": "{color} of this page",
+    "colors": {
+      "red": "Red",
+      "orange": "Orange",
+      "yellow": "Yellow",
+      "green": "Green",
+      "teal": "Teal",
+      "blue": "Blue",
+      "purple": "Purple",
+      "pink": "Pink",
+      "brown": "Brown",
+      "gray": "Gray"
+    },
     "refused": "The page can't take that change, so it stays as it was"
   },
   "words": {

@@ -74,6 +74,8 @@ pub struct Changes {
     pub pictures: Vec<(usize, Option<Matrix>)>,
     /// Pictures that go elsewhere, or have another one in their place.
     pub laid: Vec<Laid>,
+    /// Pictures that come on top of the page: the object and the matrix from a square of one.
+    pub added: Vec<(Id, Matrix)>,
     /// New lines under words: the operator whose text they go behind, the box, the colour.
     pub lines: Vec<(usize, Area, u32)>,
 }
@@ -689,6 +691,9 @@ impl Writer<'_> {
                 }
             }
         }
+        for (id, m) in &self.changes.added {
+            self.on_top(*id, *m);
+        }
         for laid in &self.changes.laid {
             self.lay(laid);
         }
@@ -746,9 +751,14 @@ impl Writer<'_> {
         }
         // Something around it would cut it: it goes on top of the page.
         let Some(id) = laid.id.or(d.id) else { return };
-        let bytes = self.draw_object(0, id, laid.to);
         self.patches[d.scope].swap(&d.range, Vec::new());
-        let end = t.scopes[0].data.len();
+        self.on_top(id, laid.to);
+    }
+
+    /// Draws a picture over all of the page.
+    fn on_top(&mut self, id: Id, m: Matrix) {
+        let bytes = self.draw_object(0, id, m);
+        let end = self.trace.scopes[0].data.len();
         self.patches[0].before.entry(0).or_default().splice(0..0, b"q ".iter().copied());
         let last = self.patches[0].after.entry(end).or_default();
         last.extend_from_slice(b" Q ");

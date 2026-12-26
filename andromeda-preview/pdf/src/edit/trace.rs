@@ -158,6 +158,10 @@ pub struct Drawn {
     pub id: Option<Id>,
     /// It is a picture and not a shading.
     pub picture: bool,
+    /// Nothing under it shows through.
+    pub solid: bool,
+    /// So many of [`Trace::shows`] came before it.
+    pub after: usize,
 }
 
 pub struct Trace {
@@ -466,7 +470,20 @@ impl Run<'_, '_> {
     fn drawn(&mut self, range: Range<usize>, id: Option<Id>, picture: bool) {
         let area = if picture { boxed(self.now.at, [0.0, 0.0, 1.0, 1.0]) } else { self.now.clip };
         let clip = self.now.clip;
-        self.walk.out.drawn.push(Drawn { scope: self.scope, range, level: self.level, at: self.now.at, area, clip, id, picture });
+        let after = self.walk.out.shows.len();
+        let solid = picture && self.solid(id);
+        self.walk.out.drawn.push(Drawn { scope: self.scope, range, level: self.level, at: self.now.at, area, clip, id, picture, solid, after });
+    }
+
+    fn solid(&self, id: Option<Id>) -> bool {
+        let doc = self.walk.doc;
+        let states = doc.dict_at(self.resources, "ExtGState");
+        id.is_some_and(|id| doc.get(id).dict().is_some_and(|d| ["SMask", "Mask", "ImageMask"].iter().all(|k| d.get(k).is_none())))
+            && self.now.ink.states.iter().all(|name| {
+                let state = doc.dict_at(&states, &String::from_utf8_lossy(name));
+                let plain = |key: &str, name: &[u8]| matches!(doc.at(&state, key), Obj::Null) || doc.at(&state, key).name() == Some(name);
+                doc.at(&state, "ca").number().is_none_or(|a| a > 0.99) && plain("BM", b"Normal") && plain("SMask", b"None")
+            })
     }
 
     fn down(&mut self, x: f64, y: f64) {

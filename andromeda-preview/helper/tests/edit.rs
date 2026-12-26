@@ -1,5 +1,5 @@
 use andromeda_preview_helper::proto::{
-    self, ERR_RANGE, Msg, OP_ANNOT_ADD, OP_ANNOT_COLOR, OP_ANNOT_REMOVE, OP_COPY_CROP, OP_COPY_HIDDEN, OP_COPY_HIDE, OP_COPY_INFO, OP_COPY_MADE, OP_COPY_MAKE, OP_COPY_OPEN, OP_COPY_PICTURE, OP_COPY_SAVE, OP_EDIT_REPLY, OP_FIELD_SET, OP_FIELDS, OP_HIDE_FIND, OP_HIDE_FOUND, OP_MARKS, OP_MARKS_REPLY, OP_BLOCK_OPEN, OP_BLOCK_REMOVE, OP_BLOCK_REPLY, OP_BLOCK_WRITE, OP_BLOCKS, OP_BLOCKS_REPLY, OP_PICTURE_PLACE,
+    self, ERR_RANGE, Msg, OP_ANNOT_ADD, OP_ANNOT_COLOR, OP_ANNOT_REMOVE, OP_COPY_CROP, OP_COPY_HIDDEN, OP_COPY_HIDE, OP_COPY_INFO, OP_COPY_MADE, OP_COPY_MAKE, OP_COPY_OPEN, OP_COPY_PICTURE, OP_COPY_SAVE, OP_EDIT_REPLY, OP_FIELD_SET, OP_FIELDS, OP_HIDE_FIND, OP_HIDE_FOUND, OP_MARKS, OP_MARKS_REPLY, OP_BLOCK_OPEN, OP_BLOCK_REMOVE, OP_BLOCK_REPLY, OP_BLOCK_WRITE, OP_BLOCKS, OP_BLOCKS_REPLY, OP_PICTURE_ADD, OP_PICTURE_PLACE,
     OP_REDO, OP_SAVE, OP_SAVED, OP_UNDO,
 };
 use command_fds::{CommandFdExt, FdMapping};
@@ -500,7 +500,7 @@ fn the_words_of_a_page_are_changed_key_by_key_and_undone_in_one_step() {
     let file = page_with_words();
     let helper = Helper::start(file.path());
     let (reply, fd) = helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None);
-    assert_eq!((reply.op, reply.b, reply.c), (OP_BLOCKS_REPLY, 3, 0));
+    assert_eq!((reply.op, reply.b, reply.c, reply.d), (OP_BLOCKS_REPLY, 3, 0, 1));
     let blocks = data(fd);
     assert_eq!((0..3).map(|i| word(&blocks, i * 24 + 16)).collect::<Vec<_>>(), [0, 0, 4]);
 
@@ -551,4 +551,16 @@ fn the_words_of_a_page_are_changed_key_by_key_and_undone_in_one_step() {
     let blocks = data(helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None).1);
     let at = |i: usize| f32::from_bits(word(&blocks, 24 + i * 4));
     assert!((at(0) - 100.0).abs() < 0.1 && (at(3) - 160.0).abs() < 0.1, "{:?}", [0, 1, 2, 3].map(at));
+
+    // Two pixels beside each other, into a square: as wide as it, half as high, in its middle.
+    let mut pixels = f32s(&[20.0, 200.0, 60.0, 240.0]);
+    pixels.extend(u32s(&[2, 1]));
+    pixels.extend([255, 0, 0, 255, 0, 0, 255, 255]);
+    let (reply, _) = helper.ask_data(Msg::new(OP_PICTURE_ADD, 0, 0, 2, 0), Some(self::body(&pixels)));
+    assert_eq!((reply.op, reply.c), (OP_EDIT_REPLY, 3));
+    let (reply, fd) = helper.ask_data(Msg::new(OP_BLOCKS, 0, 0, 0, 0), None);
+    assert_eq!(reply.b, 3);
+    let blocks = data(fd);
+    let at = [0, 1, 2, 3].map(|i| f32::from_bits(word(&blocks, 48 + i * 4)));
+    assert!(at.iter().zip([20.0, 210.0, 60.0, 230.0]).all(|(a, b)| (a - b).abs() < 0.1), "{at:?}");
 }

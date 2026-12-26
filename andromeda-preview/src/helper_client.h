@@ -138,6 +138,8 @@ namespace preview {
     inline constexpr std::uint32_t PicturePlace = 53;
     // a, b, c as for PicturePlace; fd = u32 width and height, then the pixels, premultiplied BGRA -> EditReply.
     inline constexpr std::uint32_t PictureSwap = 54;
+    // a, c as for BlockOpen; fd = the box it goes into, 4 f32 in points, then as for PictureSwap -> EditReply.
+    inline constexpr std::uint32_t PictureAdd = 55;
     inline constexpr std::uint32_t InfoReply = 0x81;
     inline constexpr std::uint32_t Page = 0x82;
     inline constexpr std::uint32_t TextReply = 0x83;
@@ -179,8 +181,10 @@ namespace preview {
     // the top, 3..5 at the bottom), f32 letter size, i32 first number, u32 the digit zero, u32 bytes of the pattern, the
     // pattern ("{n} / {all}"). Watermark: u32 0xRRGGBB, f32 strength, u32 1 for slanted, u32 bytes of the words, the words.
     inline constexpr std::uint32_t StampsReply = 0x97;
-    // a = page, b = blocks and pictures, c = the changes the document holds; data (b > 0) = b records of 4 f32 in points,
-    // u32 kBlock*, u32 1 for text that runs another way than the page, 2 for a picture that fills the page.
+    // a = page, b = blocks and pictures, c = the changes the document holds; data (b + d > 0) = b records of 4 f32 in
+    // points, u32 kBlock*, u32 1 for text that runs another way than the page, 2 for a picture that fills the page,
+    // 4 for text that a picture hides some of, 8 for a picture that hides all under it; then d colours of the page,
+    // 0xRRGGBB, those most used first.
     inline constexpr std::uint32_t BlocksReply = 0x9A;
     // a = page, b = the block; data = what readPlaces() reads, u32 alignment, u32 pieces, then for each how it looks as
     // in TypeReply, u32 1 when underlined, u32 bytes, the text; then u32 fonts, for each its id, u32 bytes, its name.

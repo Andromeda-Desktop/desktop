@@ -135,6 +135,10 @@ pub(crate) fn ended(block: &Block, l: usize) -> bool {
         _ => block.lines.iter().map(|l| l.x1).fold(f64::MIN, f64::max).min(block.right) - line.x1,
     };
     let widest = block.lines.iter().map(|l| l.x1 - l.x0).fold(0.0, f64::max);
+    // Centred lines that all stay well inside of their room, like an address, end where a person ended them.
+    if block.align == Align::Center && widest < 0.85 * (block.right - block.left) && room > wide + 0.6 * line.size {
+        return true;
+    }
     let room = if matches!(block.align, Align::Center | Align::Right) { room.min(widest - (line.x1 - line.x0)) } else { room };
     room > wide + 0.6 * line.size
 }
@@ -961,6 +965,13 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
         let down = now.y - next.y;
         lines.iter().any(|(l, _)| (l.x0 - next.x0).abs() < 2.0 && [next.y - l.y, l.y - now.y].iter().any(|d| (d - down).abs() < 0.05 * now.size) && (l.size - now.size).abs() < 0.05 * now.size)
     };
+    // Those about as high as `of`; they are in order from the top.
+    let level = |of: &Line| {
+        let slack = 0.12 * of.size;
+        let from = lines.partition_point(|(l, _)| l.y >= of.y + slack);
+        let to = lines.partition_point(|(l, _)| l.y > of.y - slack);
+        lines[from..to.max(from)].iter().map(|l| &l.0)
+    };
     let numeric = |l: &Line| {
         let text = l.text();
         text.chars().any(|c| c.is_ascii_digit()) && !text.chars().any(char::is_alphabetic)
@@ -973,9 +984,9 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
             return true;
         }
         // A number of a column beside the second line alone.
-        let near = |l: &Line, of: &Line| (l.y - of.y).abs() < 0.12 * of.size && numeric(l) && (l.x1 < of.x0 && of.x0 - l.x1 < 3.0 * of.size);
-        if !lines.iter().any(|(l, _)| near(l, now))
-            && let Some((side, _)) = lines.iter().find(|(l, _)| near(l, next))
+        let near = |l: &Line, of: &Line| numeric(l) && (l.x1 < of.x0 && of.x0 - l.x1 < 3.0 * of.size);
+        if !level(now).any(|l| near(l, now))
+            && let Some(side) = level(next).find(|l| near(l, next))
         {
             let all = columned(side);
             let steps = all.windows(2).filter(|w| (1.0..=10.0).contains(&(w[1] - w[0]))).count();
@@ -983,9 +994,9 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
                 return true;
             }
         }
-        let beside = |l: &Line, of: &Line| (l.y - of.y).abs() < 0.12 * of.size && (l.x0 > of.x1.max(next.x1).max(now.x1) || l.x1 < of.x0.min(next.x0).min(now.x0)) && numeric(l);
-        lines.iter().map(|l| &l.0).filter(|l| beside(l, now)).any(|a| {
-            lines.iter().map(|l| &l.0).filter(|l| beside(l, next)).any(|b| {
+        let beside = |l: &Line| (l.x0 > now.x1.max(next.x1) || l.x1 < now.x0.min(next.x0)) && numeric(l);
+        level(now).filter(|l| beside(l)).any(|a| {
+            level(next).filter(|l| beside(l)).any(|b| {
                 // Numbers that count the lines are no column.
                 let counts = matches!((a.text().trim().parse::<i64>(), b.text().trim().parse::<i64>()), (Ok(a), Ok(b)) if (1..=5).contains(&(b - a)));
                 ((a.x0 - b.x0).abs() < 1.0 || (a.x1 - b.x1).abs() < 1.0) && !counts
@@ -1008,12 +1019,16 @@ fn blocks(trace: &Trace, mut lines: Vec<Line>, rules: &Rules, owners: &Owners, t
             let follows = |j: &usize| {
                 let next = &lines[*j].0;
                 let down = now.y - next.y;
+                // The most that any of these can be apart; most lines of a page are out here.
+                if used[*j] || down <= 0.7 * now.size || down > 3.2 * now.size || lines[*j].1.is_some() {
+                    return false;
+                }
                 let same = owner[*j].is_some() && owner[*j] == owner[group[0]];
                 // Lines set wide apart show that they go together by filling their column.
                 let filled = group.len() > 1 || ((next.x1 - now.x1).abs() < 1.0 && now.words.len() > 3);
                 let apart = if same { 2.6 } else if filled { 3.2 } else { 1.95 };
                 let apart = if down > 1.95 * now.size && !same && lead.is_none() && !regular(now, next) { 1.95 } else { apart };
-                if used[*j] || down <= 0.7 * now.size || down > apart * now.size || lines[*j].1.is_some() {
+                if down > apart * now.size {
                     return false;
                 }
                 let over = now.x1.min(next.x1) - now.x0.max(next.x0);
@@ -1275,7 +1290,13 @@ fn widen(trace: &Trace, blocks: &mut [Block], turn: (f64, f64)) {
         } else {
             // Lines of its column say where that ends; one that has none goes to where the page's text does.
             let column = |j: &usize| *j != i && (frames[*j][0] - b.left).abs() < 1.5 && (blocks[*j].lines[0].size - size).abs() < 0.35 * size && blocks[*j].cell.is_none();
-            let reach = (0..blocks.len()).filter(column).map(|j| frames[j][2]).fold(f[2], f64::max);
+            // Centred lines stand in the middle of theirs.
+            let centre = f64::midpoint(f[0], f[2]);
+            let around = |j: &usize| b.align == Align::Center && (f64::midpoint(frames[*j][0], frames[*j][2]) - centre).abs() < 1.5 && blocks[*j].cell.is_none();
+            let mut reach = (0..blocks.len()).filter(|j| column(j) || around(j)).map(|j| frames[j][2]).fold(f[2], f64::max);
+            if b.align == Align::Center && (f64::midpoint(outer.0, outer.1) - centre).abs() < 1.5 {
+                reach = reach.max(outer.1);
+            }
             let one = blocks[i].lines.len() == 1;
             let alone = one && reach - b.left < 0.35 * (outer.1 - outer.0);
             // Nothing on the page goes further: then as far as its margin on the other side.

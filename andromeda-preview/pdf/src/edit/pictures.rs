@@ -2,6 +2,7 @@
 
 use crate::doc::Doc;
 use crate::edit::change::Refused;
+use crate::edit::layout::{Block, Layout};
 use crate::edit::trace::{Area, Trace, at, back, boxed, common, joined};
 use crate::edit::write::{Changes, Laid, share, write};
 use crate::marks::Picture;
@@ -16,6 +17,8 @@ pub struct Shown {
     pub area: Area,
     /// It is what the page is drawn on, like a scan.
     pub ground: bool,
+    /// Nothing under it shows through.
+    pub solid: bool,
 }
 
 /// The pictures of a page, the topmost last.
@@ -39,14 +42,24 @@ pub fn pictures(trace: &Trace) -> Vec<Shown> {
             Some(o) => {
                 o.parts.push(i);
                 o.area = joined(o.area, area);
+                o.solid &= d.solid;
             }
-            None => out.push(Shown { parts: vec![i], area, ground: false }),
+            None => out.push(Shown { parts: vec![i], area, ground: false, solid: d.solid }),
         }
     }
     for o in &mut out {
         o.ground = share(trace.page.area, o.area) > 0.85;
     }
     out
+}
+
+/// The picture lies over some of the words of a block and hides them.
+#[must_use]
+pub fn covers(layout: &Layout, shown: &Shown, block: &Block) -> bool {
+    let t = &layout.trace;
+    let after = shown.parts.iter().map(|&i| t.drawn[i].after).max().unwrap_or(0);
+    let mut letters = block.lines.iter().flat_map(|l| &l.words).flat_map(|w| &w.letters).flat_map(|l| &l.glyphs);
+    shown.solid && !shown.ground && share(block.area(), shown.area) > 0.01 && letters.all(|&g| t.glyphs[g].show < after)
 }
 
 /// Moves and sizes a picture: its box on the page becomes `to`.
@@ -71,6 +84,31 @@ pub fn place(doc: &mut Doc, trace: &Trace, shown: &Shown, to: Area) -> Result<()
 pub fn remove(doc: &mut Doc, trace: &Trace, shown: &Shown) -> Result<(), Refused> {
     let gone = shown.parts.iter().map(|&i| (i, None)).collect();
     write(doc, trace, &Changes { pictures: gone, ..Changes::default() }).map_err(Refused::Failed)
+}
+
+/// Puts a picture on the page, upright for the reader and as large as fits in `into` without stretching it. The box it has
+/// then.
+///
+/// # Errors
+/// [`Refused`].
+pub fn add(doc: &mut Doc, trace: &Trace, into: Area, picture: &Picture) -> Result<Area, Refused> {
+    let (o, x) = (trace.page.to_page(0.0, 0.0), trace.page.to_page(1.0, 0.0));
+    let long = (x.0 - o.0).hypot(x.1 - o.1);
+    let (c, s) = ((x.0 - o.0) / long, (x.1 - o.1) / long);
+    let own = [c, s, -s, c, 0.0, 0.0];
+    let (Some(out), true) = (back(own), picture.width > 0 && picture.height > 0) else { return Err(Refused::Unknown) };
+    let r = boxed(out, into);
+    let (mut w, mut h) = (r[2] - r[0], r[3] - r[1]);
+    if !(w > 1e-3 && h > 1e-3) {
+        return Err(Refused::Unknown);
+    }
+    let shape = f64::from(picture.width) / f64::from(picture.height);
+    if w / h > shape { w = h * shape } else { h = w / shape }
+    let middle = [1.0, 0.0, 0.0, 1.0, f64::midpoint(into[0], into[2]), f64::midpoint(into[1], into[3])];
+    let to = times([w, 0.0, 0.0, h, -w / 2.0, -h / 2.0], times(own, middle));
+    let id = picture.add(doc);
+    write(doc, trace, &Changes { added: vec![(id, to)], ..Changes::default() }).map_err(Refused::Failed)?;
+    Ok(boxed(to, [0.0, 0.0, 1.0, 1.0]))
 }
 
 /// Puts another picture in the place of one, as large as fits there without stretching it. The box it has then.
