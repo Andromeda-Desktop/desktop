@@ -23,6 +23,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <sys/statvfs.h>
 #include <unordered_map>
 #include <vector>
@@ -1277,6 +1278,20 @@ void SystemMonitorService::samplingLoop() {
   bool wasResting = false;
   bool firstCpu = true;
 
+  // Report on natural sampler turns, never schedule a wake for diagnostics.
+  const char* profileFlag = std::getenv("ANDROMEDA_IDLE_PROFILE");
+  if (profileFlag == nullptr) {
+    profileFlag = std::getenv("NOCTALIA_IDLE_PROFILE");
+  }
+  const bool profileEnabled = profileFlag != nullptr && profileFlag[0] != '\0'
+      && std::string_view(profileFlag) != "0" && std::string_view(profileFlag) != "false";
+  struct IdleProfile {
+    std::uint64_t turns = 0, restingTurns = 0, timed = 0, nudged = 0, updates = 0;
+    std::uint64_t cpu = 0, cores = 0, gpu = 0, memory = 0, network = 0, disk = 0, history = 0;
+    int fullRefs = 0, restingRefs = 0, coreRefs = 0;
+  } profile;
+  auto profileStart = Clock::now();
+
   while (m_running.load()) {
     const std::uint64_t wakeGeneration = m_wakeGeneration.load();
     bool resting = false;
@@ -1285,6 +1300,13 @@ void SystemMonitorService::samplingLoop() {
       std::scoped_lock wakeLock{m_wakeMutex};
       resting = m_samplingRefs == 0 && Clock::now() >= m_samplingLeaseEnd;
       pace = restingInterval(m_onBattery);
+      if (profileEnabled) {
+        ++profile.turns;
+        profile.restingTurns += resting ? 1U : 0U;
+        profile.fullRefs = m_samplingRefs;
+        profile.restingRefs = m_restingRefs;
+        profile.coreRefs = m_cpuCoreRefs.load(std::memory_order_relaxed);
+      }
     }
     // At rest every interval is a whole number of paces, so the readings share their wake-ups.
     const auto every = [resting, pace](std::chrono::seconds interval) {
@@ -1324,6 +1346,9 @@ void SystemMonitorService::samplingLoop() {
     bool statsTouched = false;
 
     if (now >= nextCpu) {
+      if (profileEnabled) {
+        ++profile.cpu;
+      }
       const auto currentCpu = cpu_stat::readTotals();
       if (prevCpu.has_value() && currentCpu.has_value()) {
         if (const auto usage = cpu_stat::usageBetween(*prevCpu, *currentCpu); usage.has_value()) {
@@ -1374,6 +1399,9 @@ void SystemMonitorService::samplingLoop() {
     }
 
     if (cpuCoresEnabled && now >= nextCpuCores) {
+      if (profileEnabled) {
+        ++profile.cores;
+      }
       auto currentCores = cpu_stat::readCoreTotals();
       if (currentCores.has_value()) {
         // A core count change (hotplug / offlining) makes the previous sample unusable: reseed
@@ -1405,6 +1433,9 @@ void SystemMonitorService::samplingLoop() {
     }
 
     if (now >= nextMemory) {
+      if (profileEnabled) {
+        ++profile.memory;
+      }
       if (const auto memKb = readMemoryKb(); memKb.has_value()) {
         std::scoped_lock lock{m_statsMutex};
         m_latest.ramTotalMb = memKb->totalKb / 1024;
@@ -1425,6 +1456,9 @@ void SystemMonitorService::samplingLoop() {
     }
 
     if (now >= nextNetwork) {
+      if (profileEnabled) {
+        ++profile.network;
+      }
       if (const auto currentNetBytes = readNetBytes(); currentNetBytes.has_value()) {
         const double scale = 1.0 / std::max(0.1, std::chrono::duration<double>(now - lastNetwork).count());
         lastNetwork = now;
@@ -1471,6 +1505,9 @@ void SystemMonitorService::samplingLoop() {
     }
 
     if (now >= nextGpu) {
+      if (profileEnabled) {
+        ++profile.gpu;
+      }
       if (gpuRetained) {
         const NvidiaDisplayDeviceState nvidiaDisplayState = detectNvidiaPciDisplayDeviceState();
         // The first probe doubles as source detection: it reports what each retained stat resolved to.
@@ -1535,6 +1572,9 @@ void SystemMonitorService::samplingLoop() {
     }
 
     if (now >= nextDisk) {
+      if (profileEnabled) {
+        ++profile.disk;
+      }
       if (const auto memKb = readMemoryKb(); memKb.has_value()) {
         std::scoped_lock lock{m_statsMutex};
         m_latest.swapTotalMb = memKb->swapTotalKb / 1024;
@@ -1565,12 +1605,18 @@ void SystemMonitorService::samplingLoop() {
     }
 
     if (statsTouched) {
+      if (profileEnabled) {
+        ++profile.updates;
+      }
       std::scoped_lock lock{m_statsMutex};
       m_latest.sampledAt = now;
       m_latest.sampledAtWall = std::chrono::system_clock::now();
     }
 
     if (now >= nextHistory) {
+      if (profileEnabled) {
+        ++profile.history;
+      }
       std::scoped_lock lock{m_statsMutex};
       const auto writeIndex = static_cast<std::size_t>(m_historyHead);
       m_history[writeIndex] = m_latest;
@@ -1589,6 +1635,19 @@ void SystemMonitorService::samplingLoop() {
       nextHistory = now + every(kHistoryInterval);
     }
 
+    if (profileEnabled && now - profileStart >= std::chrono::seconds(10)) {
+      kLog.info(
+          "idle profile sysmon {:.1f}s: turns={} resting={} waits(timeout/nudge)={}/{} updates={} "
+          "due(cpu/cores/gpu/mem/net/disk/history)={}/{}/{}/{}/{}/{}/{} refs(full/rest/cores)={}/{}/{}",
+          std::chrono::duration<double>(now - profileStart).count(), profile.turns, profile.restingTurns,
+          profile.timed, profile.nudged, profile.updates, profile.cpu, profile.cores, profile.gpu,
+          profile.memory, profile.network, profile.disk, profile.history,
+          profile.fullRefs, profile.restingRefs, profile.coreRefs
+      );
+      profile = {};
+      profileStart = now;
+    }
+
     auto nextWake = std::min({nextCpu, nextGpu, nextMemory, nextNetwork, nextDisk, nextHistory});
     if (cpuCoresEnabled) {
       nextWake = std::min(nextWake, nextCpuCores);
@@ -1601,9 +1660,12 @@ void SystemMonitorService::samplingLoop() {
       if (m_samplingRefs == 0 && Clock::now() < m_samplingLeaseEnd) {
         nextWake = std::min(nextWake, m_samplingLeaseEnd);
       }
-      m_wakeCv.wait_until(wakeLock, nextWake, [this, wakeGeneration]() {
+      const bool interrupted = m_wakeCv.wait_until(wakeLock, nextWake, [this, wakeGeneration]() {
         return !m_running.load() || m_wakeGeneration.load() != wakeGeneration;
       });
+      if (profileEnabled) {
+        ++(interrupted ? profile.nudged : profile.timed);
+      }
     }
     if (!wanted()) {
       wakeLock.unlock();
