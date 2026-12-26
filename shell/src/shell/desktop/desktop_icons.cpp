@@ -255,6 +255,10 @@ void DesktopIcons::open() {
     if (m_surface == nullptr || m_surface->width() == 0 || m_surface->height() == 0) {
       return;
     }
+    // A desktop without icons draws nothing: a small buffer the compositor stretches shows the same.
+    constexpr float kEmptyDesktopScale = 1.0F / 16.0F;
+    const bool empty = m_cells.empty() && !m_banding && !m_dragging && !m_systemDrag;
+    m_surface->setResolutionScale(empty ? kEmptyDesktopScale : 1.0F);
     m_renderContext->makeCurrent(m_surface->renderTarget());
     if (m_sceneRoot == nullptr || needsLayout || m_dirty) {
       build();
