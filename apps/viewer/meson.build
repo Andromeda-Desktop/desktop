@@ -18,11 +18,14 @@ endif
 
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
-_model = static_library('viewer_model', 'src/document_model.cpp', 'src/marks.cpp', 'src/reading_list.cpp', 'src/tab_set.cpp', cpp_args: _warnings)
+_model = static_library('viewer_model', 'src/document_model.cpp', 'src/marks.cpp', 'src/reading_list.cpp', 'src/save_file.cpp', 'src/tab_set.cpp', cpp_args: _warnings)
 
 test('document_model', executable('document_model_test', 'tests/document_model_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 test('tab_set', executable('tab_set_test', 'tests/tab_set_test.cpp', link_with: _model,
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
+test('save_file', executable('save_file_test', 'tests/save_file_test.cpp', link_with: _model,
   include_directories: include_directories('src'), cpp_args: _warnings))
 
 test('reading_list', executable('reading_list_test', 'tests/reading_list_test.cpp', link_with: _model,

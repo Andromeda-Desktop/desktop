@@ -6,6 +6,33 @@
 #include <utility>
 #include <wayland-client.h>
 
+namespace {
+
+  // The listed mode with the saved values. A display that still has the id it was saved from lists all its modes, so a
+  // mode that is gone was a custom one. Any other display gets the mode it prefers.
+  void setSavedMode(
+      zwlr_output_configuration_head_v1* configHead, const OutputHead& head, const OutputModeValues& saved
+  ) {
+    auto mode = std::ranges::find_if(head.modes, [&saved](const OutputMode& m) {
+      return m.width == saved.width && m.height == saved.height && m.refreshMhz == saved.refreshMhz;
+    });
+    if (mode == head.modes.end() && head.id == saved.headId && saved.width > 0 && saved.height > 0) {
+      zwlr_output_configuration_head_v1_set_custom_mode(configHead, saved.width, saved.height, saved.refreshMhz);
+      return;
+    }
+    if (mode == head.modes.end()) {
+      mode = std::ranges::find_if(head.modes, &OutputMode::preferred);
+    }
+    if (mode == head.modes.end()) {
+      mode = head.modes.begin();
+    }
+    if (mode != head.modes.end()) {
+      zwlr_output_configuration_head_v1_set_mode(configHead, mode->handle);
+    }
+  }
+
+} // namespace
+
 struct OutputManagementListeners {
   static OutputManagement& self(void* data) { return *static_cast<OutputManagement*>(data); }
 
@@ -149,7 +176,8 @@ struct OutputManagementListeners {
   };
 
   static void managerHead(void* data, zwlr_output_manager_v1* /*manager*/, zwlr_output_head_v1* head) {
-    self(data).m_heads.push_back(OutputHead{.handle = head});
+    OutputManagement& om = self(data);
+    om.m_heads.push_back(OutputHead{.handle = head, .id = ++om.m_lastHeadId});
     zwlr_output_head_v1_add_listener(head, &kHead, data);
   }
 
@@ -259,6 +287,18 @@ OutputHeadConfig OutputManagement::currentConfig(const OutputHead& head) {
   };
 }
 
+OutputHeadConfig OutputManagement::savedConfig(const OutputHead& head) {
+  OutputHeadConfig config = currentConfig(head);
+  config.mode = nullptr;
+  if (const auto mode = std::ranges::find(head.modes, head.currentMode, &OutputMode::handle);
+      mode != head.modes.end()) {
+    config.savedMode = OutputModeValues{
+        .headId = head.id, .width = mode->width, .height = mode->height, .refreshMhz = mode->refreshMhz
+    };
+  }
+  return config;
+}
+
 bool OutputManagement::apply(std::span<const OutputHeadConfig> config, bool testOnly, ResultCallback done) {
   if (m_manager == nullptr || !m_ready || m_configuration != nullptr) {
     return false;
@@ -278,6 +318,8 @@ bool OutputManagement::apply(std::span<const OutputHeadConfig> config, bool test
     m_configurationHeads.push_back(ch);
     if (wanted.mode != nullptr) {
       zwlr_output_configuration_head_v1_set_mode(ch, wanted.mode);
+    } else if (wanted.savedMode.has_value()) {
+      setSavedMode(ch, head, *wanted.savedMode);
     }
     zwlr_output_configuration_head_v1_set_position(ch, wanted.x, wanted.y);
     zwlr_output_configuration_head_v1_set_transform(ch, wanted.transform);

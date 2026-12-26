@@ -243,8 +243,7 @@ bool PtySession::spawnLocal(const SpawnOptions& o) {
   return true;
 }
 
-bool PtySession::attach(std::uint64_t id, std::uint16_t cols, std::uint16_t rows, std::uint16_t cw,
-                        std::uint16_t ch) {
+bool PtySession::attach(std::uint64_t id) {
   if (m_state.load() != SessionState::Idle) return false;
   const int sock = holder::connectSocket();
   if (sock < 0) return false;
@@ -273,6 +272,13 @@ bool PtySession::attach(std::uint64_t id, std::uint16_t cols, std::uint16_t rows
       ghostty_snapshot_decoder_free(decoder);
     }
   }
+  // The replay needs the size the program drew for: at any other width its lines wrap and overwrite each other.
+  winsize ws{};
+  if (fd < 0 || ::ioctl(fd, TIOCGWINSZ, &ws) != 0 || ws.ws_col == 0 || ws.ws_row == 0) ws = makeWinsize(80, 24, 8, 16);
+  const std::uint16_t cols = ws.ws_col;
+  const std::uint16_t rows = ws.ws_row;
+  const auto cw = static_cast<std::uint16_t>(ws.ws_xpixel >= cols ? ws.ws_xpixel / cols : 8);
+  const auto ch = static_cast<std::uint16_t>(ws.ws_ypixel >= rows ? ws.ws_ypixel / rows : 16);
   if (restored) {
     resizeTerminal(cols, rows, cw, ch);
     configureTerminal();
@@ -292,11 +298,7 @@ bool PtySession::attach(std::uint64_t id, std::uint16_t cols, std::uint16_t rows
   {
     std::lock_guard sizeLock(m_sizeMutex);
     m_windowGrid = std::uint64_t{cols} | std::uint64_t{rows} << 16 | std::uint64_t{cw} << 32 | std::uint64_t{ch} << 48;
-  }
-  // A version-3 holder follows Attached with SizeChanged; the size is applied when that arrives.
-  if (m_master >= 0 && version < 3) {
-    const winsize ws = makeWinsize(cols, rows, cw, ch);
-    ::ioctl(m_master, TIOCSWINSZ, &ws);
+    m_tailPending = !m_tail.empty();
   }
   start();
   return true;
@@ -352,7 +354,8 @@ void PtySession::resize(std::uint16_t cols, std::uint16_t rows, std::uint16_t cw
       if (changed && held != nullptr && held->sendsSizes) wantTakeSize();
       return;
     }
-    {
+    // The replayed output was drawn for the old size: finishReplay() applies this one after it.
+    if (!m_tailPending) {
       UiLock lock(*this);
       if (m_terminal != nullptr) resizeTerminal(cols, rows, cw, ch);
     }
@@ -361,6 +364,19 @@ void PtySession::resize(std::uint16_t cols, std::uint16_t rows, std::uint16_t cw
     } else if (m_master >= 0) {
       winsize ws = makeWinsize(cols, rows, cw, ch);
       ::ioctl(m_master, TIOCSWINSZ, &ws);
+    }
+  }
+  signalWake();
+}
+
+void PtySession::finishReplay() {
+  {
+    std::lock_guard sizeLock(m_sizeMutex);
+    m_tailPending = false;
+    if (const std::uint64_t g = m_windowGrid; g != m_grid.load()) {
+      std::lock_guard lock(m_termMutex);
+      resizeTerminal(static_cast<std::uint16_t>(g), static_cast<std::uint16_t>(g >> 16), static_cast<std::uint16_t>(g >> 32),
+                     static_cast<std::uint16_t>(g >> 48));
     }
   }
   signalWake();
@@ -653,6 +669,7 @@ void PtySession::ioLoop() {
   if (!m_tail.empty()) {
     parse(m_tail);
     m_tail = {};
+    finishReplay();
   }
   std::optional<int> heldStatus;
   if (const auto* held = std::get_if<HeldSession>(&m_link)) {

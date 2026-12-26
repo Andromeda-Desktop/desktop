@@ -754,8 +754,9 @@ namespace term {
     ref.setSecureInput(m_keysSecure, m_window.input());
     m_views.push_back({id, std::move(view)});
     const auto* reattach = std::get_if<Reattach>(&origin);
+    const bool reattached = reattach != nullptr && ref.reattach(reattach->held.id);
     std::string joinDir = homeDir();
-    if (reattach == nullptr || !ref.reattach(reattach->heldId)) {
+    if (!reattached) {
       const auto* fresh = std::get_if<NewShell>(&origin);
       std::string cwd = fresh != nullptr ? fresh->cwd : std::string();
       if (cwd.empty() && m_settings.settings().startDir == StartDir::Current) {
@@ -781,11 +782,20 @@ namespace term {
     }
     if (const auto held = ref.session().heldId(); held && m_joinWorkspace) m_joinWorkspace(*held, joinDir);
     apply(session_event::Open{id, SessionKind::Shell, "", ""});
+    if (reattached) {
+      ref.restoreContext(reattach->held);
+    }
     return id;
   }
 
   // Another window or client may take the session first: then nothing opens, and the next table drops its row.
   void TerminalWindow::attachHeld(std::uint64_t held) {
+    holder::SessionInfo known{.id = held};
+    for (holder::SessionInfo& info : m_unheld ? m_unheld() : std::vector<holder::SessionInfo>{}) {
+      if (info.id == held) {
+        known = std::move(info);
+      }
+    }
     const std::uint64_t id = s_nextId++;
     auto view = std::make_unique<TerminalView>(terminalHost(id));
     TerminalView& ref = *view;
@@ -798,6 +808,7 @@ namespace term {
     }
     if (m_joinWorkspace) m_joinWorkspace(held, ref.cwd());
     apply(session_event::Open{id, SessionKind::Shell, "", ""});
+    ref.restoreContext(known);
     apply(session_event::Show{id});
     focusGrid();
   }
@@ -2875,10 +2886,32 @@ fi)", {path, prompt})});
     m_sessionOffer = false;
     m_dragIcon.reset();
     m_dragImage.reset();
+    // The scene is freed, and sessions still report (output, titles) before the next build sets these again.
+    m_rows.clear();
+    m_groups.clear();
+    m_unheldRows.clear();
+    m_barWindows.clear();
+    m_captionLeads.clear();
+    m_builtPanes.clear();
+    m_rowList = nullptr;
+    m_dropLine = nullptr;
+    m_search = nullptr;
+    m_newButton = nullptr;
+    m_prefsButton = nullptr;
+    m_footTrack = nullptr;
+    m_footBar = nullptr;
+    m_agentBar = nullptr;
     m_bandStatus = nullptr;
+    m_backToPanes = nullptr;
+    m_contentSlot = nullptr;
+    m_bannerText = nullptr;
     for (Session& session : m_views) {
       session.view->sceneDestroyed();
     }
+    // After the views let go of their grids: closing a theme preview applies the settings to them.
+    closePalette(true);
+    closeBrowse(true);
+    m_split.reset();
   }
 
   void TerminalWindow::openUri(const std::string& uri) {

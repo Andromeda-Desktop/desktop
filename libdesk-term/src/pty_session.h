@@ -81,9 +81,9 @@ public:
   PtySession& operator=(const PtySession&) = delete;
 
   bool spawn(const SpawnOptions& options);
-  // Takes over an orphaned holder session (holder::listOrphans) and restores its screen.
-  bool attach(std::uint64_t id, std::uint16_t cols, std::uint16_t rows, std::uint16_t cellWidthPx,
-              std::uint16_t cellHeightPx);
+  // Takes over an orphaned holder session (holder::listOrphans) and restores its screen at the pty's size. A resize()
+  // before the stored output is parsed reaches the terminal after it.
+  bool attach(std::uint64_t id);
   // The holder session id, or nullopt when the pty is local.
   std::optional<std::uint64_t> heldId() const;
   // A held session outlives this object: the holder keeps its shell with no client. UI thread only.
@@ -179,6 +179,7 @@ private:
   bool sendSnapshot(const HeldSession& held);
   void sendTakeSize(const HeldSession& held);
   void wantTakeSize();
+  void finishReplay(); // IO thread, after the tail: the terminal takes a size the window asked for meanwhile
   void signalWake();
   void flushOutbound();
   void queueOutbound(std::span<const std::uint8_t> bytes);
@@ -269,6 +270,7 @@ private:
   SizeBy m_sizeBy = SizeBy::Window;           // guarded by m_sizeMutex
   ViewerGrid m_viewerGrid;                    // guarded by m_sizeMutex; meaningful while m_sizeBy is Viewer
   std::uint64_t m_windowGrid = 0;             // guarded by m_sizeMutex; m_grid's packing: the window's last request
+  bool m_tailPending = false;                 // guarded by m_sizeMutex: attach's tail is not parsed yet
   std::vector<std::uint8_t> m_outbound;
 
   std::atomic<SessionState> m_state{SessionState::Idle};

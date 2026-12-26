@@ -1,8 +1,8 @@
 # Faster login, lock, sleep, wake and shutdown
 
-**Most of the waiting is bugs and unneeded waits, not work that has to be done.** Six small fixes remove the worst of it; the rest are tradeoffs to test first.
+**Most of the waiting is bugs and unneeded waits, not work that has to be done.** Six small fixes remove the worst of it, and are written; the rest are tradeoffs to test first.
 
-Findings against main 95467968a · 26 December 2026. Nothing here is implemented yet.
+Findings against main 95467968a · 26 December 2026. The six fixes under "Do first" are in the code but not yet measured on a real computer: the "Now" column and the causes describe the state before them.
 
 Timings come from 40 days of journal on one laptop: 13th-generation Intel, integrated graphics, NVMe, 2240x1400 at 60 Hz, suspend-to-idle only, Ubuntu 26.04, releases up to 2026.12.30. Expect other machines to differ. "Checked" means the cause was confirmed in the code or the journal a second time. "Reported" means it was found once and needs a second look before work starts.
 
@@ -27,6 +27,15 @@ Timings come from 40 days of journal on one laptop: 13th-generation Intel, integ
 | 4 | Apps retry a compositor that is gone for up to 10 s, so shutdown hits the 5 s limit of the user manager (8 of 14) | `RemoveOnStop=yes` on the socket, and a retry loop that can be stopped | About 2.4 s, less when containers are slower | Reconnect after a compositor crash must still work |
 | 5 | The lock request goes out after the desktop capture, a median of about 60 ms later | Send the request first, then capture | The compositor knows about the lock at once | `locked` can arrive during the capture |
 | 6 | The hardware sleep share is wrong for sleeps over 71.6 minutes, so the shallow sleep warning fires after good sleeps | Read `low_power_idle_system_residency_us` on Intel | Correct battery advice | Keep `total_hw_sleep` on AMD |
+
+### What changed
+
+1. **Unlock.** The way back takes 200 ms and ends with its animation, not on a frame callback.
+2. **Fingerprint.** An attempt waits for the replies to `VerifyStop` and `Release`. A reader in use, or back under a new object, is tried again: 1 s after a wake, then 5 s, up to 60 s.
+3. **Login screen.** Its compositor reports ready at once. A compositor that takes the hold during a sleep reads logind's `PreparingForSleep` and joins it.
+4. **Shutdown.** The socket file goes with its unit, and the retry loop ends on a signal.
+5. **Lock order.** The request goes first. The capture has 150 ms, and the compositor waits 350 ms for the lock surfaces instead of 250 ms, so a lock screen that hangs leaves the desktop visible 100 ms longer.
+6. **Hardware sleep.** The Intel residency counter is read where there is one.
 
 ### Causes
 
