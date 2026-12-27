@@ -2596,6 +2596,9 @@ void PlayerWindow::updateSidebar() {
     m_searchInput = nullptr;
     if (!m_rail) {
       side->addChild(buildSearch(s));
+      // The first row is 8 under the search field, not a sidebar's padding under it.
+      const float pad = Tokens::componentSidebarPadding * s;
+      m_sidebar->setPadding(Tokens::spaceP8 * s, pad, pad, pad);
     }
     auto scroll = ui::scrollView({.contentScale = s, .viewportPaddingH = 0.0F, .viewportPaddingV = 0.0F,
                                   .radius = 0.0F, .flexGrow = 1.0F});

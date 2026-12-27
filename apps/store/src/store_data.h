@@ -17,11 +17,23 @@ class StoreData {
 public:
   struct Callbacks {
     std::function<void()> changed; // the pages show something new
+    // One answer that only some parts show is in; `answer` is its pageKey(), offerKey(), pictureKey() or listKey().
+    std::function<void(const std::string& answer)> answered;
     std::function<void()> jobs;    // only the state of installs moved on
     std::function<void(const std::string& name, bool failed)> stayed; // a removal failed, or was taken back
   };
 
   StoreData(SessionBus& bus, Callbacks callbacks);
+
+  [[nodiscard]] static std::string pageKey(const std::string& id) { return "page:" + id; }
+  [[nodiscard]] static std::string offerKey(const std::string& id) { return "offer:" + id; }
+  [[nodiscard]] static std::string pictureKey(const std::string& address) { return "picture:" + address; }
+  [[nodiscard]] static std::string listKey(const std::string& place, const std::string& order) {
+    return "browse:" + order + ":" + place;
+  }
+  // A new page starts to read: reads() tells whether it asked for an answer of that key.
+  void startPage() { m_read.clear(); }
+  [[nodiscard]] bool reads(const std::string& answer) const { return m_read.contains(answer); }
 
   enum class Stock : std::uint8_t { Unknown, Loading, Ready, Failed };
   [[nodiscard]] Stock stock() const noexcept { return m_stock; }
@@ -48,6 +60,11 @@ public:
   };
   // At least `count` apps of a place, or all that it has. `order` as in StoreBusService::browse.
   [[nodiscard]] const List& browse(const std::string& place, const std::string& order, std::uint32_t count);
+  // What browse() has of that list already, asking for nothing; nullptr when nobody asked for it.
+  [[nodiscard]] const List* browsed(const std::string& place, const std::string& order) const {
+    const auto it = m_lists.find(listKey(place, order));
+    return it != m_lists.end() ? &it->second : nullptr;
+  }
   [[nodiscard]] const List& search(const std::string& query);
   // Apps that go with `id`, or with everything installed for "".
   [[nodiscard]] const List& similar(const std::string& id);
@@ -180,6 +197,7 @@ private:
   Callbacks m_callbacks;
   Stock m_stock = Stock::Unknown;
   std::string m_stockReason;
+  std::set<std::string> m_read;
   // Grows when the catalogue changes: an answer from before is dropped.
   std::uint32_t m_generation = 0;
   std::optional<Places> m_places;
