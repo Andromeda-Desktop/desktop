@@ -17,7 +17,7 @@
     Only unsandboxed clients see this global.
   </description>
 
-  <interface name="dsk_surface_manager_v1" version="37">
+  <interface name="dsk_surface_manager_v1" version="38">
     <request name="destroy" type="destructor"/>
 
     <request name="get_surface">
@@ -44,7 +44,7 @@
     </enum>
   </interface>
 
-  <interface name="dsk_surface_v1" version="37">
+  <interface name="dsk_surface_v1" version="38">
     <description summary="shape, elevation and animations of one surface">
       Except for watch_frame and request_attention, requests are double-buffered and apply on the next wl_surface.commit,
       so new pixels and the motion that shows them start in the same frame.
@@ -604,6 +604,33 @@
         are clamped. Double-buffered like the mask and kept until replaced.
       </description>
       <arg name="opacity" type="fixed"/>
+    </request>
+
+    <enum name="cover_edge" since="38">
+      <entry name="none" value="0" summary="no content cover"/>
+      <entry name="top" value="1"/>
+      <entry name="right" value="2"/>
+      <entry name="bottom" value="3"/>
+      <entry name="left" value="4"/>
+    </enum>
+
+    <request name="set_content_cover" since="38">
+      <description summary="scale the content with the clip">
+        x, y, width, height is where the content rests, surface-local. While a
+        clip is set, each frame shows the surface's buffers (sub-surfaces
+        included) scaled by max(clip width / width, clip height / height),
+        at most 1 and at least 0.2, moved so that the middle of the `edge` side
+        of that rectangle lies on the middle of the same side of the clip. A
+        clip equal to the rectangle shows the content unchanged. Only the
+        buffers move and input follows them; clip, glass, stroke, fills and
+        shadows stay where they are. none turns the cover off; a rectangle with
+        no area raises invalid_value with any other edge. Double-buffered.
+      </description>
+      <arg name="edge" type="uint" enum="cover_edge"/>
+      <arg name="x" type="fixed"/>
+      <arg name="y" type="fixed"/>
+      <arg name="width" type="fixed"/>
+      <arg name="height" type="fixed"/>
     </request>
   </interface>
 

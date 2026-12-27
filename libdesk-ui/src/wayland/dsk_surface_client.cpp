@@ -345,6 +345,17 @@ bool DskSurfaceClient::setClipFrom(wl_surface* source, const Value& rect) {
   return true;
 }
 
+bool DskSurfaceClient::setContentCover(CoverEdge edge, const Value& rect) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_CONTENT_COVER_SINCE_VERSION) {
+    return false;
+  }
+  dsk_surface_v1_set_content_cover(
+      m_surface, static_cast<std::uint32_t>(edge), fixed(rect[0]), fixed(rect[1]), fixed(rect[2]), fixed(rect[3])
+  );
+  noteUncommitted(m_wlSurface);
+  return true;
+}
+
 DskSurfaceClient::Curve DskSurfaceClient::compatCurve(Curve curve, uint32_t version) {
   if (curve == Curve::SpringAdapt && version < 30) {
     curve = Curve::SpringEffects;

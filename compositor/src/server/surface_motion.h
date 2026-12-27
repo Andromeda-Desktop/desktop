@@ -95,4 +95,22 @@ namespace andromeda {
     std::vector<Event> m_events;
   };
 
+  // dsk_surface_v1.set_content_cover: where the surface's content rests, and the clip edge it is pinned to.
+  struct ContentCover {
+    // Values match dsk_surface_v1.cover_edge.
+    enum class Edge : uint8_t { None, Top, Right, Bottom, Left };
+    Edge edge = Edge::None;
+    SurfaceMotion::Value rect{}; // x, y, width, height, surface-local
+  };
+
+  // A surface-local point p of the buffer is shown at scale * p + (x, y).
+  struct CoverTransform {
+    double scale = 1.0;
+    double x = 0.0;
+    double y = 0.0;
+  };
+
+  // The content in `cover.rect` scaled to cover `clip`, never above its own size, its facing edge middle on the clip's.
+  CoverTransform contentCoverTransform(const SurfaceMotion::Value& clip, const ContentCover& cover);
+
 } // namespace andromeda
