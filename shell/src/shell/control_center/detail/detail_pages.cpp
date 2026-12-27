@@ -305,7 +305,7 @@ namespace control_center {
     }
     if (m_hotspot != nullptr && !m_hotspot->lastError().empty()) {
       addError(m_hotspot->lastError(), [this] {
-        (void)m_hotspot->setEnabled(m_hotspot->requestedOn());
+        m_hotspot->setEnabled(m_hotspot->requestedOn());
         requestRebuild();
       });
     }
@@ -1225,7 +1225,7 @@ namespace control_center {
   std::unique_ptr<Flex> HotspotDetailPage::createHeaderActions() {
     return headerToggle(m_toggle, m_hotspot != nullptr && m_hotspot->active(), contentScale(), [this](bool on) {
       if (m_hotspot != nullptr) {
-        (void)m_hotspot->setEnabled(on);
+        m_hotspot->setEnabled(on);
         PanelManager::instance().refresh();
       }
     });
@@ -1250,7 +1250,6 @@ namespace control_center {
     if (m_toggle != nullptr) {
       m_toggle->setVisible(m_hotspot != nullptr);
       if (m_hotspot != nullptr) {
-        m_toggle->setEnabled(!m_hotspot->pending());
         m_toggle->setChecked(m_hotspot->active());
       }
     }
@@ -1314,7 +1313,7 @@ namespace control_center {
     }
     if (!m_hotspot->lastError().empty()) {
       addError(m_hotspot->lastError(), [this] {
-        (void)m_hotspot->setEnabled(m_hotspot->requestedOn());
+        m_hotspot->setEnabled(m_hotspot->requestedOn());
         requestRebuild();
       });
     }

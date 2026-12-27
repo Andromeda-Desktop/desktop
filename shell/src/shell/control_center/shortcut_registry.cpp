@@ -101,7 +101,7 @@ namespace {
     bool active() const override { return m_hotspot != nullptr && m_hotspot->active(); }
     void onClick() override {
       if (m_hotspot != nullptr) {
-        (void)m_hotspot->setEnabled(!m_hotspot->active());
+        m_hotspot->setEnabled(!m_hotspot->active());
       }
     }
 
