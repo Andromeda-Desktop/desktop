@@ -1,14 +1,21 @@
 #include "shell/stats/stats_panel.h"
 
+#include "dbus/power/power_profiles_service.h"
 #include "i18n/i18n.h"
 #include "render/scene/node.h"
+#include "shell/activity/activity_ui.h"
 #include "shell/live_activity/stats_pick.h"
+#include "shell/live_activity/stats_symbol.h"
 #include "shell/panel/panel_manager.h"
+#include "shell/stats/stats_card.h"
 #include "system/system_monitor_service.h"
+#include "ui/app_icon.h"
 #include "ui/builders.h"
+#include "ui/controls/box.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/graph.h"
 #include "ui/controls/label.h"
+#include "ui/controls/segmented.h"
 #include "ui/controls/separator.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -17,36 +24,56 @@
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <memory>
 #include <span>
 #include <utility>
 
 namespace {
 
   constexpr const char* kId = "stats";
-  const float& kPadding = Tokens::spaceP16;
-  const float& kGap = Tokens::spaceP12;
-  const float& kLineHeight = Tokens::sizeControlS;
-  constexpr float kLineWidth = Style::borderWidth * 1.5F;
-  constexpr std::chrono::seconds kSpan{180}; // what the lines show
-  constexpr std::size_t kPoints = 90;
+  const float& kPadding = Tokens::spaceP20;
+  constexpr float kLineWidth = Style::borderWidth * 2.0F;
+  constexpr float kAreaOpacity = 0.2F;
+  constexpr std::chrono::seconds kSpan{60}; // what the line shows
+  constexpr std::size_t kPoints = 60;
 
-  // One value of the history as a line over kSpan. The readings are not evenly spaced: the pill reads less often.
-  template <typename Read> std::vector<float> line(std::span<const SystemStats> history, Read read) {
+  // The processor's load over kSpan. The readings are not evenly spaced: the pill reads less often.
+  std::vector<float> loadLine(std::span<const SystemStats> history) {
     std::vector<stats_pick::Sample> samples;
     samples.reserve(history.size());
     for (const SystemStats& stats : history) {
-      if (stats.sampledAt == std::chrono::steady_clock::time_point{}) {
-        continue; // a slot that was never written
-      }
-      if (const std::optional<double> value = read(stats); value.has_value()) {
-        samples.push_back({.at = stats.sampledAt, .share = static_cast<float>(*value / 100.0)});
+      // A slot that was never written has no time.
+      if (stats.sampledAt != std::chrono::steady_clock::time_point{} && stats.cpuUsageAvailable) {
+        samples.push_back({.at = stats.sampledAt, .share = static_cast<float>(stats.cpuUsagePercent / 100.0)});
       }
     }
-    // Soon after the start there is less than kSpan to show, and the line shows only that.
-    const auto now = std::chrono::steady_clock::now();
-    const std::chrono::duration<double> known =
-        samples.empty() ? std::chrono::duration<double>(kSpan) : std::chrono::duration<double>(now - samples.front().at);
-    return stats_pick::series(samples, now, std::clamp(known, std::chrono::duration<double>(1.0), std::chrono::duration<double>(kSpan)), kPoints);
+    // Soon after the start there is less than kSpan to show, and the line starts level.
+    return stats_pick::series(samples, std::chrono::steady_clock::now(), kSpan, kPoints);
+  }
+
+  std::unique_ptr<Label>
+  word(Label** out, std::string text, float size, ColorRole color, FontWeight weight, float grow = 0.0F) {
+    auto label = ui::label({
+        .out = out,
+        .text = std::move(text),
+        .fontSize = size,
+        .fontWeight = weight,
+        .color = colorSpecFromRole(color),
+        .maxLines = 1,
+        .ellipsize = TextEllipsize::End,
+        .flexGrow = grow,
+    });
+    label->setFontFeatures("tnum");
+    return label;
+  }
+
+  std::string heatWord(double celsius) {
+    switch (stats_card::heat(celsius)) {
+    case stats_card::Heat::Cool: return i18n::tr("stats.cool");
+    case stats_card::Heat::Warm: return i18n::tr("stats.warm");
+    case stats_card::Heat::Hot: return i18n::tr("stats.hot");
+    }
+    return {};
   }
 
 } // namespace
@@ -60,84 +87,171 @@ StatsPanel::StatsPanel(SystemMonitorService* monitor, Hooks hooks, GamePart::Hoo
 StatsPanel::~StatsPanel() { retain(false); }
 
 float StatsPanel::preferredWidth() const {
-  return scaled(2.0F * Tokens::componentIslandCenterRestWidth + kPadding); // as wide as the other cards under the pills
+  return scaled(2.0F * (Tokens::componentIslandCenterRestWidth + Tokens::spaceP16));
 }
 
 float StatsPanel::preferredHeight() const { return 12.0F * preferredWidth(); } // the screen ends it
 
 float StatsPanel::contentPadding() const noexcept { return kPadding; }
 
-StatsPanel::Row StatsPanel::addRow(Flex& column, stats_pick::Metric metric, std::string name) {
+std::unique_ptr<Flex> StatsPanel::createHead(float width) {
   const float scale = contentScale();
-  Row row{.name = name};
-  auto root = ui::column({.out = &row.root, .align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
-  auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-  row.symbol = std::make_unique<StatsSymbol>(metric, scale); // the one of the pill
-  head->addChild(row.symbol->takeRoot());
-  const auto word = [scale](Label** out, std::string text, ColorRole color, FontWeight weight, float grow) {
-    return ui::label({
-        .out = out,
-        .text = std::move(text),
-        .fontSize = Style::fontSizeBody * scale,
-        .fontWeight = weight,
-        .color = colorSpecFromRole(color),
-        .maxLines = 1,
-        .ellipsize = TextEllipsize::End,
-        .flexGrow = grow,
-    });
+  const float body = Style::fontSizeBody * scale;
+  auto head = ui::column({.out = &m_head, .align = FlexAlign::Stretch});
+  head->addChild(word(nullptr, i18n::tr("stats.this-computer"), body, ColorRole::Label2, FontWeight::Medium));
+  auto now = ui::row({.align = FlexAlign::End, .gap = Tokens::spaceP8 * scale});
+  now->addChild(word(&m_large, {}, Tokens::typeDisplay.size * scale, ColorRole::Label1, FontWeight::Bold));
+  // The small words stand on the baseline of the large value.
+  const auto onBaseline = [scale](std::unique_ptr<Label> label, float grow) {
+    auto box = ui::column({.align = FlexAlign::Stretch, .flexGrow = grow});
+    box->setPadding(0.0F, 0.0F, Tokens::spaceP4 * scale, 0.0F);
+    box->addChild(std::move(label));
+    return box;
   };
-  head->addChild(word(nullptr, std::move(name), ColorRole::Label1, FontWeight::SemiBold, 1.0F));
-  head->addChild(word(&row.value, {}, ColorRole::Label1, FontWeight::SemiBold, 0.0F));
-  head->addChild(word(&row.caption, {}, ColorRole::Label2, FontWeight::Normal, 0.0F));
-  row.caption->setFontFeatures("tnum");
-  row.value->setFontFeatures("tnum");
-  root->addChild(std::move(head));
+  now->addChild(onBaseline(word(&m_word, {}, body, ColorRole::Label1, FontWeight::Medium), 1.0F));
+  now->addChild(onBaseline(word(&m_draw, {}, body, ColorRole::Label2, FontWeight::Medium), 0.0F));
+  head->addChild(std::move(now));
+
+  auto below = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale});
+  below->setPadding(Tokens::spaceP8 * scale, 0.0F, 0.0F, 0.0F);
   auto graph = std::make_unique<Graph>();
-  graph->setColor(colorSpecFromRole(ColorRole::Label2));
+  graph->setColor(colorSpecFromRole(ColorRole::Label1));
   graph->setLineWidth(kLineWidth * scale);
-  graph->setFillOpacity(0.0F);
-  graph->setSize(preferredWidth() - (kPadding + kPadding) * scale, kLineHeight * scale);
-  row.graph = static_cast<Graph*>(root->addChild(std::move(graph)));
-  column.addChild(std::move(root));
+  graph->setFillOpacity(kAreaOpacity);
+  graph->setSize(width, (Tokens::sizeControlL + Tokens::spaceP4) * scale);
+  m_history = static_cast<Graph*>(below->addChild(std::move(graph)));
+  below->addChild(word(
+      nullptr, i18n::tr("stats.history"), Tokens::typeFootnote.size * scale, ColorRole::Label2, FontWeight::Medium
+  ));
+  head->addChild(std::move(below));
+  return head;
+}
+
+std::unique_ptr<Flex> StatsPanel::createPieces() {
+  const float scale = contentScale();
+  auto row = ui::row({.out = &m_pieces, .align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
+  const auto add = [&](Piece& piece, stats_pick::Metric metric, std::string name) {
+    piece = {.name = name};
+    auto root = ui::column({
+        .out = &piece.root,
+        .align = FlexAlign::Stretch,
+        .gap = Tokens::spaceP4 * scale,
+        .fill = colorSpecFromRole(ColorRole::Fill1),
+        .radius = Style::scaledRadius(Tokens::radiusR12, scale),
+    });
+    root->setPadding(
+        Tokens::spaceP8 * scale, Tokens::spaceP12 * scale, Tokens::spaceP12 * scale, Tokens::spaceP12 * scale
+    );
+    auto title = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale});
+    title->addChild(ui::glyph({
+        .glyph = StatsSymbol::glyphName(metric),
+        .glyphSize = Tokens::sizeSymbolInline * scale,
+        .color = colorSpecFromRole(ColorRole::Label2),
+    }));
+    title->addChild(word(
+        nullptr, std::move(name), Tokens::typeFootnote.size * scale, ColorRole::Label2, FontWeight::Medium, 1.0F
+    ));
+    root->addChild(std::move(title));
+    root->addChild(word(&piece.value, {}, Tokens::typeTitle2.size * scale, ColorRole::Label1, FontWeight::Bold));
+    // A row and a box, so that the level starts on the right in a right-to-left language.
+    auto level = ui::row({
+        .out = &piece.level,
+        .fill = colorSpecFromRole(ColorRole::Fill2),
+        .radius = Tokens::spaceP2 * scale,
+        .height = Tokens::spaceP4 * scale,
+    });
+    level->addChild(ui::box({
+        .out = &piece.fill,
+        .fill = colorSpecFromRole(ColorRole::Label1),
+        .radius = Tokens::spaceP2 * scale,
+        .width = 0.0F,
+        .height = Tokens::spaceP4 * scale,
+    }));
+    root->addChild(std::move(level));
+    row->addChild(std::move(root));
+  };
+  add(m_processor, stats_pick::Metric::Cpu, i18n::tr("stats.processor"));
+  add(m_graphics, stats_pick::Metric::Gpu, i18n::tr("stats.graphics"));
+  add(m_memory, stats_pick::Metric::Memory, i18n::tr("stats.memory"));
+  m_pieceCount = 0;
   return row;
+}
+
+std::unique_ptr<Flex> StatsPanel::createPower() {
+  const float scale = contentScale();
+  auto power = ui::column({.out = &m_power, .align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale});
+  auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+  const float size = Style::fontSizeBody * scale;
+  head->addChild(word(nullptr, i18n::tr("stats.power"), size, ColorRole::Label2, FontWeight::SemiBold));
+  auto why = word(&m_powerWhy, {}, size, ColorRole::Label2, FontWeight::Medium, 1.0F);
+  m_powerWhy->setTextAlign(TextAlign::End);
+  head->addChild(std::move(why));
+  power->addChild(std::move(head));
+  power->addChild(ui::segmented({
+      .out = &m_mode,
+      .scale = scale,
+      .equalSegmentWidths = true,
+      .onChange =
+          [this](std::size_t index) {
+            PowerProfilesService* profiles = m_hooks.profiles ? m_hooks.profiles() : nullptr;
+            if (!m_syncing && profiles != nullptr && index < m_modes.size()) {
+              (void)profiles->setActiveProfile(m_modes[index]);
+            }
+          },
+  }));
+  m_modes.clear();
+  return power;
+}
+
+std::unique_ptr<Flex> StatsPanel::createApps() {
+  const float scale = contentScale();
+  const float size = Style::fontSizeBody * scale;
+  auto list = ui::column({.out = &m_appList, .align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * scale});
+  auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+  head->addChild(word(nullptr, i18n::tr("stats.most"), size, ColorRole::Label2, FontWeight::SemiBold, 1.0F));
+  head->addChild(word(nullptr, i18n::tr("stats.memory"), size, ColorRole::Label2, FontWeight::Medium));
+  list->addChild(std::move(head));
+  for (AppRow& row : m_apps) {
+    row = {};
+    auto root = ui::row({
+        .out = &row.root,
+        .align = FlexAlign::Center,
+        .gap = Tokens::spaceP12 * scale,
+        .minHeight = Tokens::sizeControlM * scale,
+    });
+    auto room = std::make_unique<Node>();
+    room->setSize(Tokens::sizeControlS * scale, Tokens::sizeControlS * scale);
+    row.iconRoom = root->addChild(std::move(room));
+    root->addChild(word(&row.name, {}, size, ColorRole::Label1, FontWeight::Medium, 1.0F));
+    const auto column = [&](Label** out, float width, ColorRole color) {
+      auto label = word(out, {}, size, color, FontWeight::Medium);
+      label->setMinWidth(width * scale);
+      label->setTextAlign(TextAlign::End);
+      root->addChild(std::move(label));
+    };
+    column(&row.cpu, Tokens::spaceP40, ColorRole::Label2);
+    column(&row.memory, Tokens::spaceP64, ColorRole::Label1);
+    list->addChild(std::move(root));
+  }
+  return list;
 }
 
 void StatsPanel::create() {
   const float scale = contentScale();
-  auto column = ui::column({.out = &m_column, .align = FlexAlign::Stretch, .gap = kGap * scale});
-  column->addChild(m_game.create(scale, preferredWidth() - (kPadding + kPadding) * scale));
+  const float width = preferredWidth() - (kPadding + kPadding) * scale;
+  auto column = ui::column({.out = &m_column, .align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale});
+  column->addChild(m_game.create(scale, width));
   m_gameEnd = column->addChild(ui::separator({}));
-  m_processor = addRow(*column, stats_pick::Metric::Cpu, i18n::tr("stats.processor"));
-  m_graphics = addRow(*column, stats_pick::Metric::Gpu, i18n::tr("stats.graphics"));
-  m_memory = addRow(*column, stats_pick::Metric::Memory, i18n::tr("stats.memory"));
-
-  auto busy = ui::column({.out = &m_busyRow, .align = FlexAlign::Stretch, .gap = kGap * scale});
-  busy->addChild(ui::separator({}));
-  auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-  const auto word = [scale](Label** out, std::string text, ColorRole color, FontWeight weight, float grow) {
-    return ui::label({
-        .out = out,
-        .text = std::move(text),
-        .fontSize = Tokens::typeFootnote.size * scale,
-        .fontWeight = weight,
-        .color = colorSpecFromRole(color),
-        .maxLines = 1,
-        .ellipsize = TextEllipsize::End,
-        .flexGrow = grow,
-    });
-  };
-  line->addChild(word(nullptr, i18n::tr("stats.busiest"), ColorRole::Label2, FontWeight::Medium, 1.0F));
-  line->addChild(word(&m_busyName, {}, ColorRole::Label1, FontWeight::SemiBold, 0.0F));
-  line->addChild(word(&m_busyValue, {}, ColorRole::Label2, FontWeight::Medium, 0.0F));
-  m_busyValue->setFontFeatures("tnum");
-  busy->addChild(std::move(line));
-  column->addChild(std::move(busy));
-
-  column->addChild(ui::button({
+  column->addChild(createHead(width));
+  column->addChild(createPieces());
+  column->addChild(createPower());
+  auto end = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale});
+  end->addChild(createApps());
+  end->addChild(ui::button({
       .text = i18n::tr("stats.open-activity"),
       .variant = ButtonVariant::Tonal,
-      .radius = Style::scaledRadius(Tokens::componentTileRadius, scale),
-      .height = Tokens::sizeControlM * scale,
+      .radius = Tokens::sizeControlL * 0.5F * scale,
+      .height = Tokens::sizeControlL * scale,
       .onClick =
           [this] {
             PanelManager::instance().closePanelById(kId);
@@ -146,6 +260,7 @@ void StatsPanel::create() {
             }
           },
   }));
+  column->addChild(std::move(end));
   setRoot(std::move(column));
   if (m_animations != nullptr) {
     root()->setAnimationManager(m_animations);
@@ -188,34 +303,169 @@ void StatsPanel::onClose() {
   m_game.reset();
   m_gameEnd = nullptr;
   m_column = nullptr;
-  m_busyRow = nullptr;
+  m_head = nullptr;
+  m_large = nullptr;
+  m_word = nullptr;
+  m_draw = nullptr;
+  m_history = nullptr;
+  m_pieces = nullptr;
   m_processor = {};
   m_graphics = {};
   m_memory = {};
+  m_power = nullptr;
+  m_powerWhy = nullptr;
+  m_mode = nullptr;
+  m_modes.clear();
+  m_appList = nullptr;
+  m_apps = {};
   clearReleasedRoot();
 }
 
-void StatsPanel::show(Row& row, const std::string& value, const std::string& caption, std::vector<float> line) {
-  const bool shown = !value.empty();
-  row.root->setVisible(shown);
-  row.root->setParticipatesInLayout(shown);
-  if (!shown) {
+void StatsPanel::setText(Label* label, const std::string& text) {
+  if (label->text() != text) {
+    label->setText(text);
+    PanelManager::instance().requestLayout();
+  }
+}
+
+void StatsPanel::setShown(Node* node, bool shown) {
+  if (node->visible() != shown || node->participatesInLayout() != shown) {
+    node->setVisible(shown);
+    node->setParticipatesInLayout(shown);
+    PanelManager::instance().requestLayout();
+  }
+}
+
+void StatsPanel::syncHead(const SystemStats& now) {
+  const std::optional<double> temperature = now.cpuTempAvailable ? now.cpuTempC : std::nullopt;
+  const std::string load = now.cpuUsageAvailable ? stats_pick::percent(now.cpuUsagePercent) : std::string("–");
+  setText(m_large, temperature ? stats_pick::degrees(*temperature) : load);
+  setText(m_word, temperature ? heatWord(*temperature) : std::string());
+  const std::optional<double> watts = m_hooks.batteryDraw ? m_hooks.batteryDraw() : std::nullopt;
+  setText(m_draw, watts ? std::format("{} W", std::lround(*watts)) : std::string());
+  m_history->setValues(loadLine(m_monitor->history()));
+}
+
+void StatsPanel::syncPieces(const SystemStats& now) {
+  const float scale = contentScale();
+  m_hasGraphics = m_hasGraphics || now.gpuUsagePercent.has_value();
+  const auto share = [](const std::optional<double>& percent) {
+    return percent ? std::optional(std::clamp(*percent / 100.0, 0.0, 1.0)) : std::nullopt;
+  };
+  struct Read {
+    Piece* piece;
+    bool present;
+    std::string value;
+    std::optional<double> level;
+  };
+  const std::optional<double> cpu = now.cpuUsageAvailable ? std::optional(now.cpuUsagePercent) : std::nullopt;
+  const bool memory = now.ramTotalMb > 0;
+  const std::array<Read, 3> reads{{
+      {&m_processor, cpu.has_value(), cpu ? stats_pick::percent(*cpu) : std::string(), share(cpu)},
+      {&m_graphics, m_hasGraphics, now.gpuUsagePercent ? stats_pick::percent(*now.gpuUsagePercent) : std::string("–"),
+       share(now.gpuUsagePercent)},
+      {&m_memory, memory,
+       memory ? std::format("{} GB", std::lround(static_cast<double>(now.ramUsedMb) / 1024.0)) : std::string(),
+       memory ? share(now.ramUsagePercent) : std::nullopt},
+  }};
+  const auto count = static_cast<std::size_t>(std::ranges::count(reads, true, &Read::present));
+  const float width = preferredWidth() - (kPadding + kPadding) * scale;
+  const float gap = Tokens::spaceP8 * scale;
+  const float each = count > 0 ? std::floor((width - gap * static_cast<float>(count - 1)) / static_cast<float>(count)) : 0.0F;
+  setShown(m_pieces, count > 0);
+  for (const Read& read : reads) {
+    Piece& piece = *read.piece;
+    setShown(piece.root, read.present);
+    if (!read.present) {
+      continue;
+    }
+    if (count != m_pieceCount) {
+      piece.root->setMinWidth(each);
+      piece.root->setMaxWidth(each);
+      PanelManager::instance().requestLayout();
+    }
+    setText(piece.value, read.value);
+    const float filled = std::round((each - 2.0F * Tokens::spaceP12 * scale) * static_cast<float>(read.level.value_or(0.0)));
+    if (piece.fill->width() != filled) {
+      piece.fill->setSize(filled, Tokens::spaceP4 * scale);
+      PanelManager::instance().requestLayout();
+    }
+  }
+  m_pieceCount = count;
+}
+
+void StatsPanel::syncPower() {
+  PowerProfilesService* profiles = m_hooks.profiles ? m_hooks.profiles() : nullptr;
+  std::vector<std::string> modes;
+  if (profiles != nullptr) {
+    for (const std::string_view mode : powerProfileOrder()) {
+      if (std::ranges::contains(profiles->profiles(), mode)) {
+        modes.emplace_back(mode);
+      }
+    }
+    for (const std::string& mode : profiles->profiles()) {
+      if (!std::ranges::contains(modes, mode)) {
+        modes.push_back(mode);
+      }
+    }
+  }
+  setShown(m_power, !modes.empty());
+  if (modes.empty()) {
     return;
   }
-  if (row.value->text() != value || row.caption->text() != caption) {
-    row.value->setText(value);
-    row.caption->setText(caption);
-    row.caption->setVisible(!caption.empty());
-    row.caption->setParticipatesInLayout(!caption.empty());
+  m_syncing = true;
+  if (modes != m_modes) {
+    m_modes = std::move(modes);
+    m_mode->clearOptions();
+    for (const std::string& mode : m_modes) {
+      m_mode->addOption(profileLabel(mode));
+    }
+    setText(
+        m_powerWhy,
+        std::ranges::contains(m_modes, "power-saver")
+            ? i18n::tr("stats.saver-why", "mode", profileLabel("power-saver"))
+            : std::string()
+    );
     PanelManager::instance().requestLayout();
   }
-  row.symbol->set(line.empty() ? 0.0F : line.back(), false);
-  if (const bool history = !m_game.shown(); row.graph->visible() != history) {
-    row.graph->setVisible(history);
-    row.graph->setParticipatesInLayout(history);
-    PanelManager::instance().requestLayout();
+  const auto active = static_cast<std::size_t>(std::ranges::find(m_modes, profiles->activeProfile()) - m_modes.begin());
+  if (active >= m_modes.size()) {
+    m_mode->clearSelection();
+  } else if (m_mode->selectedIndex() != active) {
+    m_mode->setSelectedIndex(active);
   }
-  row.graph->setValues(std::move(line));
+  m_syncing = false;
+}
+
+void StatsPanel::syncApps() {
+  const std::vector<App> apps = m_hooks.busiest ? m_hooks.busiest() : std::vector<App>{};
+  setShown(m_appList, !apps.empty());
+  const float scale = contentScale();
+  const float size = Tokens::sizeControlS * scale;
+  for (std::size_t i = 0; i < m_apps.size(); ++i) {
+    AppRow& row = m_apps[i];
+    setShown(row.root, i < apps.size());
+    if (i >= apps.size()) {
+      continue;
+    }
+    const App& app = apps[i];
+    setText(row.name, app.name);
+    setText(row.cpu, stats_pick::percent(app.cpuPercent));
+    setText(row.memory, activity_ui::memoryText(app.memoryBytes));
+    const int px = static_cast<int>(std::ceil(size));
+    std::string path = app.icon.empty() ? std::string() : m_icons.resolve(app.icon, px);
+    if (path.empty()) {
+      path = m_icons.resolve("application-x-executable", px);
+    }
+    if (path != row.iconPath) {
+      if (row.icon != nullptr) {
+        row.iconRoom->removeChild(row.icon);
+      }
+      row.iconPath = path;
+      row.icon = row.iconRoom->addChild(std::make_unique<AppIconNode>(path, size));
+      PanelManager::instance().requestLayout();
+    }
+  }
 }
 
 void StatsPanel::sync() {
@@ -224,51 +474,19 @@ void StatsPanel::sync() {
   }
   const SystemStats now = m_monitor->latest();
   m_game.sync(now);
-  if (m_gameEnd->visible() != m_game.shown()) {
-    m_gameEnd->setVisible(m_game.shown());
-    m_gameEnd->setParticipatesInLayout(m_game.shown());
-    PanelManager::instance().requestLayout();
+  const bool game = m_game.shown();
+  setShown(m_gameEnd, game);
+  setShown(m_head, !game);
+  if (!game) {
+    syncHead(now);
   }
-  const std::vector<SystemStats> history = m_monitor->history();
-  const auto busy = [](double percent) { return i18n::tr("stats.in-use", "percent", std::to_string(std::lround(percent))); };
-  // With a sensor the temperature is the value and the load stands beside it; without one the load is the value.
-  const auto part = [&](const std::optional<double>& temperature, const std::optional<double>& load) {
-    if (temperature.has_value()) {
-      return std::pair(std::format("{} °C", std::lround(*temperature)), load.has_value() ? busy(*load) : std::string());
-    }
-    return std::pair(load.has_value() ? stats_pick::percent(*load) : std::string(), std::string());
-  };
-  const auto [cpuValue, cpuCaption] = part(
-      now.cpuTempAvailable ? now.cpuTempC : std::nullopt,
-      now.cpuUsageAvailable ? std::optional(now.cpuUsagePercent) : std::nullopt
-  );
-  show(m_processor, cpuValue, cpuCaption, line(history, [](const SystemStats& stats) {
-         return stats.cpuUsageAvailable ? std::optional(stats.cpuUsagePercent) : std::nullopt;
-       }));
-  const auto [gpuValue, gpuCaption] = part(now.gpuTempC, now.gpuUsagePercent);
-  show(m_graphics, gpuValue, gpuCaption, line(history, [](const SystemStats& stats) { return stats.gpuUsagePercent; }));
-  const auto gigabytes = [](std::uint64_t megabytes) { return std::format("{:.1f} GB", static_cast<double>(megabytes) / 1024.0); };
-  show(
-      m_memory, now.ramTotalMb > 0 ? gigabytes(now.ramUsedMb) : std::string(),
-      i18n::tr("stats.of", "total", std::format("{} GB", std::lround(static_cast<double>(now.ramTotalMb) / 1024.0))),
-      line(history, [](const SystemStats& stats) {
-        return stats.ramTotalMb > 0 ? std::optional(stats.ramUsagePercent) : std::nullopt;
-      })
-  );
-
-  const std::optional<Busiest> app = m_hooks.busiest && !m_game.shown() ? m_hooks.busiest() : std::nullopt;
-  if (m_busyRow->visible() != app.has_value()) {
-    m_busyRow->setVisible(app.has_value());
-    m_busyRow->setParticipatesInLayout(app.has_value());
-    PanelManager::instance().requestLayout();
-  }
-  if (app.has_value()) {
-    const std::string percent = stats_pick::percent(app->cpuPercent);
-    if (m_busyName->text() != app->name || m_busyValue->text() != percent) {
-      m_busyName->setText(app->name);
-      m_busyValue->setText(percent);
-      PanelManager::instance().requestLayout();
-    }
+  syncPieces(now);
+  if (game) {
+    setShown(m_power, false);
+    setShown(m_appList, false);
+  } else {
+    syncPower();
+    syncApps();
   }
   PanelManager::instance().requestRedraw();
 }
@@ -278,13 +496,30 @@ std::string StatsPanel::describe() const {
     return "none";
   }
   std::string out = m_game.describe();
-  for (const Row* row : {&m_processor, &m_graphics, &m_memory}) {
-    if (row->root->visible()) {
-      out += std::format("{}{}|{}|{}", out.empty() || out.ends_with('\n') ? "" : "\n", row->name, row->value->text(), row->caption->text());
+  const auto line = [&out](std::string_view name, std::string_view value, std::string_view caption) {
+    out += std::format("{}{}|{}|{}", out.empty() || out.ends_with('\n') ? "" : "\n", name, value, caption);
+  };
+  if (m_head->visible()) {
+    line(i18n::tr("stats.this-computer"), m_large->text(), m_word->text());
+    if (!m_draw->text().empty()) {
+      line("draw", m_draw->text(), "");
     }
   }
-  if (m_busyRow->visible()) {
-    out += std::format("\nbusiest|{}|{}", m_busyName->text(), m_busyValue->text());
+  for (const Piece* piece : {&m_processor, &m_graphics, &m_memory}) {
+    if (piece->root->visible()) {
+      line(piece->name, piece->value->text(), "");
+    }
+  }
+  if (m_power->visible()) {
+    const std::size_t selected = m_mode->selectedIndex();
+    line("power", selected < m_modes.size() ? m_modes[selected] : std::string(), "");
+  }
+  if (m_appList->visible()) {
+    for (const AppRow& row : m_apps) {
+      if (row.root->visible()) {
+        line("app", row.name->text(), std::format("{}|{}", row.cpu->text(), row.memory->text()));
+      }
+    }
   }
   return out;
 }
@@ -310,9 +545,7 @@ void StatsPanel::doLayout(Renderer& renderer, float width, float height) {
 void StatsPanel::doUpdate(Renderer& renderer) {
   sync();
   m_game.syncGraph(renderer);
-  for (Row* row : {&m_processor, &m_graphics, &m_memory}) {
-    if (row->graph != nullptr) {
-      row->graph->sync(renderer);
-    }
+  if (m_history != nullptr) {
+    m_history->sync(renderer);
   }
 }
