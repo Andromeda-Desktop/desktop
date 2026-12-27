@@ -5,6 +5,7 @@
 #include <functional>
 #include <list>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -39,7 +40,10 @@ namespace andromeda::ov {
     // by this cache, which may drop it once the event loop runs again: whoever keeps it longer locks it.
     [[nodiscard]] wlr_buffer* get(std::string_view appId, int px);
 
-    // `changed` runs on the event loop each time an icon finished loading, until unsubscribe(id).
+    // Reads which icon theme is set, for a surface about to show icons. A new one drops the icons of the old.
+    void refreshTheme();
+
+    // `changed` runs on the event loop each time an icon finished loading or all were dropped, until unsubscribe(id).
     [[nodiscard]] std::uint64_t subscribe(std::function<void()> changed);
     void unsubscribe(std::uint64_t id);
 
@@ -51,6 +55,10 @@ namespace andromeda::ov {
     };
 
     void keep(std::string key, wlr_buffer* buffer);
+    // The worker found `theme` set. True when it replaced another, whose icons are gone.
+    bool noteTheme(std::string theme);
+    void notify();
+    void dropAll();
 
     std::unordered_set<std::string> m_loading; // keys on the worker, which nothing evicts
     std::list<Entry> m_entries;                // most recently used first
@@ -59,6 +67,7 @@ namespace andromeda::ov {
     std::size_t m_misses = 0;
     std::vector<std::pair<std::uint64_t, std::function<void()>>> m_listeners;
     std::uint64_t m_nextListener = 1;
+    std::optional<std::string> m_theme; // of the icons kept; unset before the first load
     std::unique_ptr<MainLoopWorker> m_worker; // last: joined before the entries its results write go away
   };
 
