@@ -444,6 +444,13 @@
     "keep-both": "Keep Both",
     "replace": "Replace"
   },
+  "unsaved": {
+    "back": "Your unsaved changes from last time are back.",
+    "title": "Bring back the unsaved changes to “{name}”?",
+    "body": "Viewer closed the last time it tried.",
+    "again": "Try Again",
+    "discard": "Discard"
+  },
   "repair": {
     "title": "“{name}” stopped responding",
     "body": "Your unsaved changes are still here, but the document could not be opened again to save them.",

@@ -1,6 +1,8 @@
 #include "annotations.h"
 #include "marks.h"
 #include "opened_file.h"
+#include "protocols/async_file_writer.h"
+#include "unsaved_changes.h"
 
 #include <algorithm>
 #include <cairo-pdf.h>
@@ -13,11 +15,12 @@
 #include <iterator>
 #include <optional>
 #include <print>
+#include <semaphore>
 #include <string>
 #include <sys/mman.h>
 #include <unistd.h>
 
-// The real helper on a real PDF: what a person changed is there again after the helper was killed.
+// The real helper on a real PDF: what a person changed is there again after the helper, or the Viewer, was killed.
 namespace fs = std::filesystem;
 namespace op = preview::op;
 using Client = preview::HelperClient;
@@ -97,6 +100,28 @@ namespace {
     return got.b;
   }
 
+  // As the next Viewer reads them from the disk.
+  std::vector<Client::Sent> throughDisk(const fs::path& folder, int document, const std::vector<Client::Sent>& changes) {
+    std::binary_semaphore done{0};
+    std::function<void()> answer;
+    andromeda::setFileWriteDonePoster([&](std::function<void()> run) {
+      answer = std::move(run);
+      done.release();
+    });
+    viewer::UnsavedChanges({folder}).keep({.path = "a.pdf", .savedDepth = 0, .file = std::nullopt}, document, changes, true);
+    std::vector<Client::Sent> out;
+    viewer::UnsavedChanges next({folder});
+    next.find([&](std::unique_ptr<viewer::UnsavedChanges::Found> found) {
+      if (found) {
+        out = std::move(found->changes);
+      }
+    });
+    done.acquire();
+    answer();
+    andromeda::setFileWriteDonePoster({});
+    return out;
+  }
+
   bool same(const std::vector<viewer::Mark>& a, const std::vector<viewer::Mark>& b) {
     return std::ranges::equal(a, b, [](const viewer::Mark& x, const viewer::Mark& y) { return x.id == y.id && x.kind == y.kind && x.rgb == y.rgb; });
   }
@@ -142,6 +167,9 @@ int main() {
   std::erase_if(again, [](const Client::Sent& sent) { return sent.msg.op == op::AnnotRemove; }); // to look at the rest
 
   for (int round = 0; round < 2; ++round) {
+    if (round == 1) {
+      again = throughDisk(dir / "kept", file->fd(), again);
+    }
     helper = openPdf(file->path());
     std::uint32_t now = 0;
     for (const Client::Sent& sent : again) {
@@ -159,6 +187,23 @@ int main() {
     expect(kept.size() == again.size() + 1 && kept.back().msg.op == op::Undo, "the next helper would not get everything");
     killHelpers();
   }
+
+  // The pages of another document, which is gone by then.
+  helper = openPdf(file->path());
+  {
+    const auto other = viewer::OpenedFile::open(path);
+    helper->request({.op = op::PagesIn, .a = 2}, other->fd(), [](const preview::HelperReply& reply) { expect(reply.msg.op == op::EditReply, "pages of another file"); });
+    helper->drain();
+  }
+  fs::remove(path);
+  again = throughDisk(dir / "pages", file->fd(), helper->takeChanges());
+  helper = openPdf(file->path());
+  expect(again.size() == 1, "the pages are not on the disk");
+  for (const Client::Sent& sent : again) {
+    helper->request(sent, [](const preview::HelperReply& reply) { expect(reply.msg.op == op::EditReply, "the pages are refused the second time"); });
+    helper->drain();
+  }
+  expect(pages(*helper) == 4, "the pages of another document are not there again");
 
   // What ended two helpers is not asked again.
   helper = openPdf(file->path());

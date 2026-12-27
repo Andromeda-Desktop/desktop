@@ -54,6 +54,7 @@ namespace viewer {
         }
       }
       m_depth = depth;
+      keepUnsaved();
       std::vector<std::size_t> pages;
       std::vector<std::uint32_t> was;
       if (reply.data != nullptr) {

@@ -15,6 +15,7 @@
 #include "office_places.h"
 #include "opened_file.h"
 #include "tab_set.h"
+#include "unsaved_changes.h"
 #include "file_kind.h"
 #include "helper_client.h"
 #include "image_loader.h"
@@ -728,6 +729,9 @@ namespace viewer {
     // Saves once the save under way is done, or the document has a helper again.
     void saveLater(const SaveTo& to, std::function<void()> then);
     void saveWaiting();
+    void lookForUnsaved();
+    void bringBack(std::unique_ptr<UnsavedChanges::Found> found);
+    void keepUnsaved(); // on disk is what a new Viewer needs, or nothing when all is saved
     void sayNotSaved(const char* why = "no reason known"); // `why` for the log
     void askScans();
     void cleanPages(std::vector<std::size_t> pages);
@@ -790,6 +794,13 @@ namespace viewer {
     std::vector<preview::HelperClient::Sent> m_again;
     std::size_t m_repeated = 0; // how many of them the helper has answered
     bool m_leftOut = false;     // and one it did not take
+    // The unsaved changes on disk, for when the Viewer ends (viewer_window_unsaved.cpp).
+    std::unique_ptr<UnsavedChanges> m_kept;
+    std::size_t m_keptCount = 0; // of the helper's changes, how many are there
+    UnsavedChanges::State m_keptState;
+    bool m_keeps = false;        // what was there before is known and dealt with
+    bool m_bringingBack = false; // the changes made again are from an earlier Viewer
+    bool m_discard = false;      // the person wants none of them
     struct Losses {
       std::chrono::steady_clock::time_point last{};
       int count = 0; // in a row
@@ -1196,5 +1207,8 @@ namespace viewer {
   // The colour of a page, and of what is written on it.
   [[nodiscard]] ColorSpec paperSpec(ViewerWindow::Paper paper);
   [[nodiscard]] ColorSpec inkSpec(ViewerWindow::Paper paper);
+
+  // Where the unsaved changes of all documents are.
+  [[nodiscard]] std::filesystem::path unsavedFolder(const StateStore& state);
 
 } // namespace viewer
