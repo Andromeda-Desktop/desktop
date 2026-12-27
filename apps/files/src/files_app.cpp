@@ -319,12 +319,14 @@ void FilesApp::startup() {
                 },
         },
         std::filesystem::path(g_get_user_state_dir()) / "andromeda" / "print.ini");
+    m_openFoldersOfFiles = std::make_unique<open_folders::Client>(*bus(), kAppId, [this] { foldersChanged(); });
     scheduleIdleQuit();
     return;
   }
   if (bus() != nullptr) {
     m_linkShare = std::make_unique<LinkShare>(*bus());
     m_linkShare->setChanged([this] { refreshPlaces(); });
+    m_openFolders = std::make_unique<open_folders::Service>(*bus(), [this] { return openFolders(); });
     m_fileManager = std::make_unique<FileManager1>(
         *bus(), [this](FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId) {
           SingleInstance::requireLiveOwner(quitting());
@@ -672,9 +674,47 @@ void FilesApp::tagWhenWritten(const fs::path& file, std::vector<std::string> tag
   });
 }
 
+std::vector<fs::path> FilesApp::openFolders() const {
+  if (m_openFoldersOfFiles != nullptr) {
+    return m_openFoldersOfFiles->folders();
+  }
+  std::vector<fs::path> open;
+  for (const auto& [window, files] : m_windows) {
+    if (!files->isPicker() && !files->isPhotos() && window->isOpen()) {
+      open.append_range(files->folders());
+    }
+  }
+  // A tab in a vault that was locked from elsewhere still shows its folder, which is an empty one outside the vault now.
+  std::erase_if(open, [this](const fs::path& folder) {
+    return std::ranges::any_of(m_vaults.list(), [&](const Vaults::Vault& vault) {
+      return std::ranges::mismatch(vault.mount, folder).in1 == vault.mount.end() && !Vaults::unlocked(vault);
+    });
+  });
+  return m_folderUse.order(std::move(open));
+}
+
+void FilesApp::folderUsed(const fs::path& folder) {
+  m_folderUse.used(folder);
+  foldersChanged();
+}
+
+void FilesApp::foldersChanged() {
+  if (m_openFolders != nullptr) {
+    m_openFolders->check();
+  }
+  for (auto& [window, files] : m_windows) {
+    if (files->isPicker()) {
+      files->openFoldersChanged();
+    }
+  }
+}
+
 void FilesApp::refreshPlaces() {
   for (auto& [window, files] : m_windows) {
     files->refreshPlaces();
+  }
+  if (!m_picker) {
+    foldersChanged(); // a vault was locked, a drive is gone
   }
 }
 
@@ -777,6 +817,7 @@ void FilesApp::windowClosed(AppWindow& window) {
       }
     }
     m_windows.erase(it);
+    foldersChanged();
   }
 }
 

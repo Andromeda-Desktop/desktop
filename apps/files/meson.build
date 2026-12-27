@@ -70,6 +70,7 @@ _files_app = shared_library('andromeda-files',
     'src/folder_sizes.cpp',
     'src/git_status.cpp',
     'src/file_manager1.cpp',
+    'src/open_folders.cpp',
     'src/phone_page.cpp',
     'src/storage_page.cpp',
     'src/vaults.cpp',
@@ -151,6 +152,9 @@ if _dbus_run_session.found()
     cpp_args: _warnings)
   test('picker_portal_dbus', _dbus_run_session, args: ['--', _picker_portal_dbus_exe.full_path()],
     depends: _picker_portal_dbus_exe)
+  _open_folders_exe = executable('open_folders_test', 'tests/open_folders_test.cpp', 'src/open_folders.cpp',
+    dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings)
+  test('open_folders', _dbus_run_session, args: ['--', _open_folders_exe.full_path()], depends: _open_folders_exe)
   _print_portal_dbus_exe = executable('print_portal_dbus_test', 'tests/print_portal_dbus_test.cpp',
     'src/print_portal.cpp', 'src/print_jobs.cpp', link_with: _files_lib,
     dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings)

@@ -171,6 +171,16 @@ namespace {
     return home.filename().string();
   }
 
+  // The user's own folders in the sidebar: the label's key and the picture, which is also the row's name in files.toml.
+  constexpr std::pair<GUserDirectory, std::pair<const char*, const char*>> kUserFolders[] = {
+      {G_USER_DIRECTORY_DESKTOP, {"file-browser.place.desktop", "desktop"}},
+      {G_USER_DIRECTORY_DOCUMENTS, {"file-browser.place.documents", "documents"}},
+      {G_USER_DIRECTORY_DOWNLOAD, {"file-browser.place.downloads", "downloads"}},
+      {G_USER_DIRECTORY_PICTURES, {"file-browser.place.pictures", "pictures"}},
+      {G_USER_DIRECTORY_MUSIC, {"file-browser.place.music", "music"}},
+      {G_USER_DIRECTORY_VIDEOS, {"file-browser.place.videos", "videos"}},
+  };
+
   // A full path, displayed from the home folder ("sitish › Documents"), or from / outside home.
   std::vector<std::pair<std::string, fs::path>> pathSegments(const fs::path& dir, bool full) {
     std::vector<std::pair<std::string, fs::path>> out;
@@ -242,7 +252,7 @@ namespace {
   // The two places draw the same sidebar row (SidebarRow keeps its place's callbacks apart from its look).
   bool sameLook(const FileBrowser::Place& a, const FileBrowser::Place& b) {
     return a.label == b.label && a.glyph == b.glyph && a.caption == b.caption && a.art == b.art && a.dot == b.dot
-        && a.usage == b.usage && (a.eject && a.onEject) == (b.eject && b.onEject)
+        && a.tooltip == b.tooltip && a.usage == b.usage && (a.eject && a.onEject) == (b.eject && b.onEject)
         && static_cast<bool>(a.onReorder) == static_cast<bool>(b.onReorder);
   }
 
@@ -1552,6 +1562,22 @@ void FileBrowser::releaseHeaderPath() {
   m_ui->pathShown.reset();
 }
 
+FileBrowser::Place FileBrowser::placeFor(const fs::path& folder) {
+  Place place{.label = folder.has_filename() ? folder.filename().string() : folder.string(), .glyph = "folder", .path = folder, .art = "folder"};
+  if (folder == fs::path(g_get_home_dir())) {
+    place.label = homeName();
+    place.glyph = place.art = "home";
+    return place;
+  }
+  for (const auto& [dir, label] : kUserFolders) {
+    if (const char* path = g_get_user_special_dir(dir); path != nullptr && folder == fs::path(path)) {
+      place.label = i18n::tr(label.first);
+      place.art = label.second;
+    }
+  }
+  return place;
+}
+
 void FileBrowser::refreshSidebar() {
   Flex* list = m_ui->sidebarList;
   if (list == nullptr) {
@@ -1583,21 +1609,15 @@ void FileBrowser::refreshSidebar() {
       }
     }
   };
+  rowsOf(Place::Group::OpenNow, i18n::tr("file-browser.place.open-now"));
+  const std::size_t openNow = entries.size();
   caption(i18n::tr("file-browser.place.favourites"));
   rowsOf(Place::Group::Favourites, std::nullopt);
   const fs::path home = g_get_home_dir();
   if (!m_behavior.hiddenPlaces.contains("home")) {
     row({.label = homeName(), .glyph = "home", .path = home, .art = "home", .group = Place::Group::Favourites});
   }
-  const std::pair<GUserDirectory, std::pair<const char*, const char*>> dirs[] = {
-      {G_USER_DIRECTORY_DESKTOP, {"file-browser.place.desktop", "desktop"}},
-      {G_USER_DIRECTORY_DOCUMENTS, {"file-browser.place.documents", "documents"}},
-      {G_USER_DIRECTORY_DOWNLOAD, {"file-browser.place.downloads", "downloads"}},
-      {G_USER_DIRECTORY_PICTURES, {"file-browser.place.pictures", "pictures"}},
-      {G_USER_DIRECTORY_MUSIC, {"file-browser.place.music", "music"}},
-      {G_USER_DIRECTORY_VIDEOS, {"file-browser.place.videos", "videos"}},
-  };
-  for (const auto& [dir, label] : dirs) {
+  for (const auto& [dir, label] : kUserFolders) {
     const char* path = g_get_user_special_dir(dir);
     std::error_code ec;
     // An unset XDG user dir falls back to $HOME, which is already listed.
@@ -1605,8 +1625,8 @@ void FileBrowser::refreshSidebar() {
       row({.label = i18n::tr(label.first), .glyph = "folder", .path = path, .art = label.second, .group = Place::Group::Favourites});
     }
   }
-  if (entries.size() == 1) {
-    entries.clear(); // every row under the title is hidden
+  if (entries.size() == openNow + 1) {
+    entries.pop_back(); // every row under the title is hidden
   }
   rowsOf(Place::Group::Locations, i18n::tr("file-browser.place.locations"));
   rowsOf(Place::Group::Tags, i18n::tr("file-browser.place.tags"));
@@ -1817,7 +1837,7 @@ void FileBrowser::fillSidebarRow(Node& node, const Place& place) {
   }
   row.glyph = nullptr;
   row.dropLine = nullptr;
-  row.area->setTooltip(rail ? place.label : std::string()); // the rail shows no labels
+  row.area->setTooltip(!place.tooltip.empty() ? place.tooltip : rail ? place.label : std::string()); // the rail shows no labels
   row.area->accessibleState().name = place.label;
   if (place.dot.has_value()) {
     // Tags: a 12 px dot centred in the 20 px icon slot.

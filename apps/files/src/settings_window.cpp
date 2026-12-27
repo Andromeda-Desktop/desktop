@@ -7,6 +7,7 @@
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
 #include "ui/builders.h"
+#include "util/file_utils.h"
 #include "ui/controls/label.h"
 #include "ui/files/file_icon.h"
 #include "ui/palette.h"
@@ -21,11 +22,6 @@ namespace fs = std::filesystem;
 
 namespace {
   constexpr Logger kLog("files-settings");
-
-  std::string tildePath(const std::string& path) {
-    const std::string home = g_get_home_dir();
-    return path == home || path.starts_with(home + "/") ? "~" + path.substr(home.size()) : path;
-  }
 
   std::unique_ptr<Node> ghostButton(std::string text, float s, std::function<void()> onClick) {
     return ui::button({.text = std::move(text),
@@ -225,7 +221,7 @@ std::vector<SettingsWindow::Group> SettingsWindow::groups() {
                           .keywords = words({"files.settings.click-double", "files.settings.click-single"})});
   opening.rows.push_back(
       {.label = i18n::tr("files.settings.start"),
-       .detail = now.start == FilesSettings::Start::Folder ? tildePath(now.startFolder) : std::string(),
+       .detail = now.start == FilesSettings::Start::Folder ? FileUtils::contractUserPath(now.startFolder) : std::string(),
        .control = PrefsInspector::select(
            {i18n::tr("files.settings.start-last"), i18n::tr("files.settings.start-home"), i18n::tr("files.settings.start-folder")},
            static_cast<std::size_t>(now.start),
@@ -315,7 +311,7 @@ std::vector<SettingsWindow::Group> SettingsWindow::groups() {
                        now.keys.empty() ? std::string() : i18n::trp("files.settings.keyboard-changed", static_cast<long>(now.keys.size())),
                        kKeyboardPane, "files.settings.keyboard-words"),
                   {.label = i18n::tr("files.settings.file"),
-                   .detail = tildePath(m_host.file.string()),
+                   .detail = FileUtils::contractUserPath(m_host.file.string()),
                    .control = [this](float s, float) { return ghostButton(i18n::tr("files.settings.open-file"), s, m_host.openFile); }}}});
   out.push_back(sidebarGroup());
   std::ranges::move(keyboardGroups(), std::back_inserter(out));
