@@ -42,7 +42,7 @@ namespace settings {
                 scale,
                 [net, wiredUp] {
                   if (wiredUp) {
-                    net->disconnect();
+                    net->deactivateWiredConnection();
                   } else {
                     net->activateWiredConnection();
                   }
