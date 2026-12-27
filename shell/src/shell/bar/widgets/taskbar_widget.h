@@ -6,6 +6,7 @@
 #include "render/scene/input_area.h"
 #include "shell/bar/widget.h"
 #include "shell/dock/clock_icon.h"
+#include "shell/dock/drag_hold.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
 #include "system/window_state.h"
@@ -39,7 +40,9 @@ class ProgressBar;
 class TaskbarPreview;
 class WindowMenuWidget;
 class TaskbarWidgetTestAccess;
+struct DragPoint;
 struct wl_output;
+struct wl_surface;
 struct zwlr_foreign_toplevel_handle_v1;
 
 enum class WorkspaceLabelPlacement {
@@ -154,8 +157,9 @@ public:
   [[nodiscard]] std::string describeDock() const;
   // What a dock's pill adds to its places, both ends together.
   [[nodiscard]] float endRoom() const noexcept;
-  // Files are held over the app at the bar's (x, y), or over none.
-  void showDropOn(std::optional<std::pair<float, float>> at);
+  // A drag from any app over the bar `surface`, in its coordinates; null when it left. Resting on an app opens it, so the
+  // drop can go in its window.
+  void dragOver(const DragPoint* at, wl_surface* surface);
   [[nodiscard]] bool vacant() const noexcept override { return isDock() && m_tasks.empty(); }
   // The app a file held at the bar's (x, y) would open with, and what a drop there does.
   [[nodiscard]] std::optional<DesktopEntry> appTakingFilesAt(float x, float y) const;
@@ -234,6 +238,8 @@ private:
   struct TaskTile {
     std::size_t taskIndex = 0;
     InputArea* area = nullptr;
+    // It stands for every window of its app, not for one.
+    bool wholeApp = false;
     // Flat mode with visible titles; null otherwise.
     Label* titleLabel = nullptr;
     // Present when m_showActiveIndicator; visibility tracks task.active.
@@ -304,7 +310,13 @@ private:
   void updateModels(bool combineWhenFull = false);
   // The pointer entered or left a task button: opens, moves or closes the window previews.
   void hoverTaskPreview(TaskRef ref, InputArea& area, bool entered);
-  void openTaskPreview(TaskRef ref, PopupAnchorRect anchor);
+  // Over the bar the pointer is on, or over `surface`.
+  void openTaskPreview(TaskRef ref, PopupAnchorRect anchor, wl_surface* surface = nullptr);
+  void closePreviewSoon();
+  [[nodiscard]] std::string previewKey(const TaskModel& task) const;
+  [[nodiscard]] const TaskTile* tileAt(float x, float y) const;
+  [[nodiscard]] static std::string placeName(const TaskTile& tile, const TaskModel& task);
+  void openHeldTile(const std::string& place, wl_surface* surface);
   // Running-bar mode (board desktop-layouts.html section 1): 6 x 4 label_3 bar, focused 16 x 4 accent on a fill_1 cell.
   // The progress under each icon, from what runs now.
   void syncProgress();
@@ -482,6 +494,7 @@ private:
   TouchHold m_touchHold;
   Timer m_previewOpenTimer;
   Timer m_previewCloseTimer;
+  shell::dock::DragHold m_dragHold;
   std::vector<zwlr_foreign_toplevel_handle_v1*> m_contextMenuHandles;
   zwlr_foreign_toplevel_handle_v1* m_contextMenuPrimaryHandle = nullptr;
   // Exact-identity ext-foreign-toplevel tasks close through ToplevelInfo rather

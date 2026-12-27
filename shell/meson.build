@@ -1639,6 +1639,7 @@ if build_tests
     'note_reminders',
     'notes_service',
     'disk_mounts',
+    'dock_drag_hold',
     'dock_drop_launch',
     'dock_edge_overlap',
     'dock_launch',

@@ -2,6 +2,8 @@
 # A GTK 4 window for drag and drop tests: the left half drags <file> out as a file list (text/uri-list), the right
 # half takes file drops and prints "dropped <uri>" per file. While a file is dragged out it prints "action <n>": what the
 # place under the pointer does with it, 0 when it takes nothing. Usage: dnd_app.py <title> <file>.
+# $DND_APP_ID names the app of the window.
+import os
 import sys
 
 import gi
@@ -64,6 +66,9 @@ def on_activate(app):
     print("ready", flush=True)
 
 
-app = Gtk.Application(application_id="dev.andromeda.DndTest", flags=Gio.ApplicationFlags.NON_UNIQUE)
+app_id = os.environ.get("DND_APP_ID", "dev.andromeda.DndTest")
+if "DND_APP_ID" in os.environ:
+    GLib.set_prgname(app_id)
+app = Gtk.Application(application_id=app_id, flags=Gio.ApplicationFlags.NON_UNIQUE)
 app.connect("activate", on_activate)
 app.run([])

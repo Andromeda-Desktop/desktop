@@ -127,27 +127,27 @@ namespace {
     });
   }
 
-  // Files dropped on the bar's Shelf widget are held, as on the dock's Shelf. A bar that holds the dock also takes them on
-  // an app, which opens them, and on the Trash. The rest of the bar takes no drop.
-  void attachDrops(CompositorPlatform& platform, BarInstance& instance, shelf::Store* store) {
+  // Files dropped on the bar's Shelf widget are held, as on the dock's Shelf. A bar that holds the dock also takes them
+  // on an app, which opens them, and on the Trash. The rest of the bar takes no drop. `over` hears of every drag.
+  void attachDrops(
+      CompositorPlatform& platform, BarInstance& instance, shelf::Store* store,
+      std::function<void(const DragPoint*)> over
+  ) {
     DragAndDrop* dnd = platform.wayland().dragAndDrop();
-    if (dnd == nullptr || instance.surface == nullptr || (store == nullptr && dockPill(instance) == nullptr)) {
+    if (dnd == nullptr || instance.surface == nullptr) {
       return;
     }
     BarInstance* inst = &instance;
     const auto onShelf = [inst, store](float x, float y) {
       return store != nullptr && store->canReceive() ? shelfAt(*inst, x, y) : nullptr;
     };
-    const auto show = [inst](const ShelfWidget* shelf, const DockTrashWidget* trash, std::optional<std::pair<float, float>> app) {
+    const auto show = [inst](const ShelfWidget* shelf, const DockTrashWidget* trash) {
       showShelfHover(*inst, shelf);
       if (auto* symbol = findIn<DockTrashWidget>(*inst, [](const auto&) { return true; }); symbol != nullptr) {
         symbol->setDropHover(symbol == trash);
       }
-      if (auto* dock = dockPill(*inst); dock != nullptr) {
-        dock->showDropOn(app);
-      }
     };
-    const auto settle = [show] { show(nullptr, nullptr, std::nullopt); };
+    const auto settle = [show] { show(nullptr, nullptr); };
     DragAndDrop::Receiver receiver;
     if (store != nullptr) {
       receiver = store->receiver([onShelf](float x, float y) { return onShelf(x, y) != nullptr; });
@@ -164,7 +164,7 @@ namespace {
               const DockTrashWidget* trash = shelf == nullptr ? trashAt(*inst, x, y) : nullptr;
               const auto* dock = dockPill(*inst);
               const bool app = dock != nullptr && dock->appTakingFilesAt(x, y).has_value();
-              show(shelf, trash, app ? std::optional(std::pair(x, y)) : std::nullopt);
+              show(shelf, trash);
               if (trash != nullptr) {
                 return DragAndDrop::Move;
               }
@@ -186,6 +186,7 @@ namespace {
                   const auto entry = dock != nullptr ? dock->appTakingFilesAt(x, y) : std::nullopt;
                   done(entry.has_value() && dock->openWithFiles(*entry, data));
                 },
+            .over = std::move(over),
         },
         std::move(receiver)
     );
@@ -224,6 +225,19 @@ namespace {
   }
 
 } // namespace
+
+void Bar::dragOver(BarInstance& instance, const DragPoint* at) {
+  // A bar that hides shows for a drag, as for the pointer.
+  instance.dragAt = at != nullptr ? std::optional(std::pair(at->x, at->y)) : std::nullopt;
+  updateHiding(instance);
+  for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+    for (const auto& widget : *lane) {
+      if (auto* apps = dynamic_cast<TaskbarWidget*>(widget.get()); apps != nullptr) {
+        apps->dragOver(at, instance.surface->wlSurface());
+      }
+    }
+  }
+}
 
 void Bar::syncInstances() {
   const auto& outputs = m_platform->outputs();
@@ -413,7 +427,9 @@ void Bar::createInstance(const WaylandOutput& output, std::size_t barIndex, cons
     );
   }
 
-  attachDrops(*m_platform, *instance, m_widgetFactory->shelf());
+  attachDrops(*m_platform, *instance, m_widgetFactory->shelf(), [this, inst = instance.get()](const DragPoint* at) {
+    dragOver(*inst, at);
+  });
 
   m_surfaceMap[instance->surface.get()] = instance.get();
   instance->transitionId = m_transition.add(output.name);

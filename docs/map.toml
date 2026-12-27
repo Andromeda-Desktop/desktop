@@ -432,6 +432,14 @@ test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "a held drag opens an app"
+keywords = ["drag over the dock", "hold a file over an app", "spring-loaded", "drag to a window"]
+module = "shell"
+entry = ["shell/src/shell/dock/drag_hold.h", "shell/src/shell/dock/dock.cpp", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/taskbar_preview.cpp", "andromeda-ui/src/wayland/drag_and_drop.cpp"]
+test = "tests/e2e/drag_opens_app.sh"
+build = "shell"
+
+[[feature]]
 name = "dock in the panel"
 keywords = ["dock pill", "dock in the panel", "apps in the bar", "+N", "trash in the bar"]
 module = "shell"
