@@ -37,6 +37,8 @@ namespace {
     zwp_virtual_keyboard_manager_v1* keyboardManager = nullptr;
     ext_session_lock_manager_v1* lockManager = nullptr;
     wl_output* output = nullptr;
+    wl_data_device_manager* dataManager = nullptr;
+    uint32_t buttonSerial = 0;
     bool lockedSession = false;
     zwp_input_method_manager_v2* inputMethodManager = nullptr;
     unsigned grabbedModifiers = 0;
@@ -88,8 +90,9 @@ namespace {
     static_cast<State*>(data)->pointerInside = false;
   }
   void motion(void*, wl_pointer*, uint32_t, wl_fixed_t, wl_fixed_t) {}
-  void button(void* data, wl_pointer*, uint32_t, uint32_t, uint32_t, uint32_t) {
+  void button(void* data, wl_pointer*, uint32_t serial, uint32_t, uint32_t, uint32_t) {
     auto& s = *static_cast<State*>(data);
+    s.buttonSerial = serial;
     s.buttonModifiers = s.modifiers;
     ++s.buttons;
   }
@@ -144,6 +147,9 @@ namespace {
       s.keyboardManager = static_cast<zwp_virtual_keyboard_manager_v1*>(
           wl_registry_bind(registry, name, &zwp_virtual_keyboard_manager_v1_interface, 1)
       );
+    } else if (std::strcmp(interface, wl_data_device_manager_interface.name) == 0) {
+      s.dataManager =
+          static_cast<wl_data_device_manager*>(wl_registry_bind(registry, name, &wl_data_device_manager_interface, 1));
     } else if (std::strcmp(interface, wl_output_interface.name) == 0 && s.output == nullptr) {
       s.output = static_cast<wl_output*>(wl_registry_bind(registry, name, &wl_output_interface, 1));
     }
@@ -388,6 +394,29 @@ int main() {
   const auto before = s.modifierEvents;
   mods(logo, 0, 0, 0);
   require(s.modifierEvents == before + 1, "duplicate modifiers for keyboard-focused pointer client");
+  // A drag inside that client: wlroots sends no modifiers while it lasts, and Ctrl or Shift picks copy or move.
+  mods(0, 0, 0, 0);
+  require(s.dataManager != nullptr, "data device manager");
+  auto* dataDevice = wl_data_device_manager_get_data_device(s.dataManager, s.seat);
+  click(WL_POINTER_BUTTON_STATE_PRESSED);
+  auto* source = wl_data_device_manager_create_data_source(s.dataManager);
+  wl_data_source_offer(source, "text/plain");
+  wl_data_device_start_drag(dataDevice, source, s.surface, nullptr, s.buttonSerial);
+  sync(s);
+  move(120, 60);
+  const auto dragEvents = s.modifierEvents;
+  mods(shift, 0, 0, 0);
+  require(s.modifiers[0] == shift, "drag inside the keyboard-focused client: modifier press");
+  mods(0, 0, 0, 0);
+  require(s.modifiers[0] == 0, "drag inside the keyboard-focused client: modifier release");
+  require(s.modifierEvents == dragEvents + 2, "drag inside the keyboard-focused client: one event per change");
+  click(WL_POINTER_BUTTON_STATE_RELEASED);
+  wl_data_source_destroy(source);
+  wl_data_device_destroy(dataDevice);
+  moveInside(true);
+  const auto afterDrag = s.modifierEvents;
+  mods(logo, 0, 0, 0);
+  require(s.modifierEvents == afterDrag + 1, "duplicate modifiers after the drag");
   moveInside(false);
   require(s.modifiers[0] == logo, "pointer leave cleared keyboard-focused client");
   zwlr_layer_surface_v1_set_keyboard_interactivity(layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);

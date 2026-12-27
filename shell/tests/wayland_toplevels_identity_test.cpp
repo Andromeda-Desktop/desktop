@@ -190,15 +190,28 @@ int main() {
   TEST_CHECK(extToplevels.extHandleForIdentifier("50") == extHandle);
   TEST_CHECK(extToplevels.extHandleForIdentifier("52") == duplicateHandle);
 
+  // An app id or title that is not UTF-8 reaches its readers with U+FFFD for the wrong byte.
+  toplevels.onHandleAppId(handle, "caf\xE9");
+  toplevels.onHandleTitle(handle, "r\xE9sum\xE9");
+  toplevels.onHandleDone(handle);
+  TEST_CHECK(toplevels.windowsForApp("caf\uFFFD", "").size() == 1);
+  TEST_CHECK(toplevels.windowsForApp("caf\uFFFD", "")[0].title == "r\uFFFDsum\uFFFD");
+  extToplevels.onHandleAppId(duplicateHandle, "caf\xE9");
+  extToplevels.onHandleTitle(duplicateHandle, "r\xE9sum\xE9");
+  extToplevels.onHandleDone(duplicateHandle);
+  TEST_CHECK(changeCount == 4);
+  TEST_CHECK(extToplevels.windowsForApp("caf\uFFFD", "").size() == 1);
+  TEST_CHECK(extToplevels.windowsForApp("caf\uFFFD", "")[0].title == "r\uFFFDsum\uFFFD");
+
   // State removal is safe for both ready and not-yet-ready handles.
   extToplevels.removeHandle(duplicateHandle);
-  TEST_CHECK(changeCount == 4);
+  TEST_CHECK(changeCount == 5);
   TEST_CHECK(extToplevels.windowsForApp("com.mitchellh.ghostty", "ghostty").size() == 1);
   TEST_CHECK(extToplevels.extHandleForIdentifier("52") == nullptr);
   auto* pendingHandle = reinterpret_cast<ext_foreign_toplevel_handle_v1*>(0x32);
   extToplevels.m_handles.try_emplace(pendingHandle, WaylandExtForeignToplevels::ToplevelState{});
   extToplevels.removeHandle(pendingHandle);
-  TEST_CHECK(changeCount == 5);
+  TEST_CHECK(changeCount == 6);
   TEST_CHECK(!extToplevels.m_handles.contains(pendingHandle));
 
   return 0;

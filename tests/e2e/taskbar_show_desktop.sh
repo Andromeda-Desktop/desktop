@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Desktop Layouts, Windows: the taskbar row's Show Desktop strip at the far end minimizes the workspace's windows on a
-# click and brings them back on the next one (DESIGN.md "Desktop Layouts"; .agent/TASK-overview.md DL2, DL4).
+# Desktop Layouts, Windows: the taskbar row's Show Desktop button (the eye of the logo) at the far end minimizes the
+# workspace's windows on a click and brings them back on the next one (DESIGN.md "Desktop Layouts";
+# .agent/TASK-overview.md DL2, DL4).
 # Fails when the show_desktop widget is missing from the bar, does not take the click, or the shell has no
 # show-desktop command.
 set -euo pipefail
@@ -48,7 +49,7 @@ with_noctalia '
   APP_ID=desk-a FILL_COLOR=0xFF3060C0 "'"$UNMAP"'" desk-a 600 400 > "$OUT/client.log" 2>&1 &
   WAIT_S=5 wait_for "the window did not map" minimized_is false
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
-  # Wait for the bar to reserve its row, then click the 8 px strip at the far end of the flush row.
+  # Wait for the bar to reserve its row, then click the corner past the eye at the far end of the flush row.
   bar_reserved() {
     area=$("$ANDROMEDA" outputs --json | jq -r ".[0].usable_area.height // empty" 2> /dev/null || true)
     [[ -n $area && $area -lt 720 ]]
@@ -57,16 +58,16 @@ with_noctalia '
   y=$(( (720 + area) / 2 ))
   grim "$OUT/before.png"
   row="0,$area 1280x$((720 - area))"
-  # Hover states (board section 1). The tray group centre comes from the trailing widths: Show Desktop 8, bell cell
-  # 40, clock about 72, 4 apart, then the 80 wide status group.
-  "'"$POINTER"'" 1280 720 move 1108 "$y" > /dev/null
+  # Hover states (board section 1). The tray group centre comes from the trailing widths: Show Desktop 40 (the
+  # eye 28 and 12 after it), bell cell 40, clock about 72, 4 apart, then the 80 wide status group.
+  "'"$POINTER"'" 1280 720 move 1072 "$y" > /dev/null
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim -g "$row" "$OUT/hover-tray.png"
   "'"$POINTER"'" 1280 720 move 1276 "$y" > /dev/null
   "$NOCTALIA" msg status > /dev/null; "$ANDROMEDA" settle > /dev/null
   grim -g "$row" "$OUT/hover-show-desktop.png"
   "'"$POINTER"'" 1280 720 move 1276 "$y" click 272 > /dev/null
-  wait_minimized true || fail "the Show Desktop strip did not minimize the window"
+  wait_minimized true || fail "the Show Desktop button did not minimize the window"
   grim "$OUT/shown.png"
   "'"$POINTER"'" 1280 720 move 1276 "$y" click 272 > /dev/null
   wait_minimized false || fail "a second click did not bring the window back"

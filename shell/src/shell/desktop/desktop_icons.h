@@ -187,6 +187,8 @@ private:
   // The content region last sent (x, y, width, height); nullopt = the whole surface (the default).
   std::optional<std::vector<std::array<int, 4>>> m_contentRects;
   void syncContentRegion();
+  // A desktop with nothing to draw shows as one transparent pixel and holds no buffer.
+  void syncPlain();
   std::unique_ptr<Node> m_sceneRoot;
   InputDispatcher m_input;
   std::unique_ptr<ContextMenuPopup> m_menu;
@@ -206,6 +208,8 @@ private:
   float m_bandY1 = 0.0F;
   bool m_dirty = false;
   std::pair<std::uint32_t, std::uint32_t> m_configuredSize; // last configure that rebuilt the cells
+  bool m_plain = false;
+  std::pair<std::uint32_t, std::uint32_t> m_plainSize; // surface size the plain pixel was stretched to
   // Grid geometry in px at the interface scale; rebuildCells sets it.
   float m_scale = 1.0F;
   int m_icon = 64;

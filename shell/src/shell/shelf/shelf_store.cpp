@@ -20,14 +20,6 @@ namespace shelf {
   namespace {
     fs::path state() { return fs::path(FileUtils::stateDir()) / "shelf.json"; }
     fs::path payloads() { return fs::path(xdg::dataHome()) / "andromeda" / "shelf"; }
-    std::vector<Id> missing(const std::vector<Held>& items) {
-      std::vector<Id> ids;
-      for (const auto& item : items) {
-        std::error_code ec;
-        if (fs::symlink_status(item.path, ec).type() == fs::file_type::not_found) ids.push_back(item.id);
-      }
-      return ids;
-    }
     using Details = std::map<fs::path, Detail>;
 
     Reason overLimit(std::string_view mime) {
@@ -58,6 +50,7 @@ namespace shelf {
       HeldFiles files;
       bool changed = false;
       Details details;
+      std::set<fs::path> away;
     };
   }
 
@@ -86,14 +79,18 @@ namespace shelf {
         bool trusted = false;
         auto files = HeldFiles::read(state(), payloads(), &trusted);
         if (trusted) recoverImports(payloads(), files);
-        auto removed = files.remove(missing(files.entries()), std::time(nullptr));
+        auto found = look(files.entries());
+        const bool moved = files.onDrives(found.drives);
+        auto removed = files.remove(found.gone, std::time(nullptr));
         const auto expired = purge(payloads(), files.captures(), std::time(nullptr));
         files.forget(expired);
         auto details = describeAll(describable(files, {}, {}));
-        return Loaded{std::move(files), !removed.empty() || !expired.empty(), std::move(details)};
+        return Loaded{std::move(files), moved || !removed.empty() || !expired.empty(), std::move(details),
+                      std::move(found.away)};
       }, [this](Loaded result) {
         m_files = std::move(result.files);
         m_details = std::move(result.details);
+        m_away = std::move(result.away);
         m_ready = true;
         if (result.changed) changed();
         else { syncWatches(); updateFan(); scheduleExpiry(); m_changed(); }
@@ -140,11 +137,18 @@ namespace shelf {
       m_validateAgain = true;
       return;
     }
-    BlockingPool::instance().run<std::vector<Id>>(
-      m_alive, [snapshot = m_files.entries()] { return missing(snapshot); },
-      [this](auto ids) {
+    BlockingPool::instance().run<Presence>(
+      m_alive, [snapshot = m_files.entries()] { return look(snapshot); },
+      [this](auto found) {
         m_validating = false;
-        if (!m_files.remove(ids, std::time(nullptr)).empty()) changed();
+        // Files whose drive came back: their facts are read again and their folders watched again.
+        const bool back = std::ranges::any_of(m_away, [&](const auto& path) { return !found.away.contains(path); });
+        std::erase_if(m_details, [&](const auto& entry) {
+          return m_away.contains(entry.first) && !found.away.contains(entry.first);
+        });
+        m_away = std::move(found.away);
+        const bool moved = m_files.onDrives(found.drives);
+        if (!m_files.remove(found.gone, std::time(nullptr)).empty() || moved || back) changed();
         if (std::exchange(m_validateAgain, false)) validate();
       });
   }
@@ -252,6 +256,7 @@ namespace shelf {
       const bool held = !result->paths.empty() && std::ranges::all_of(result->paths, [this](const auto& path) { return m_files.has(path); });
       if (!evicted.empty()) m_notice(Reason::Unpinned, evicted.front().filename().string(), {});
       changed();
+      validate(); // records the drives of the new files
       if (!held) m_notice(Reason::SomeRefused, {}, {});
       else if (result->refusal != Reason::None) m_notice(result->refusal, {}, {});
       if (!held || (result->imported.empty() && result->captures.empty())) return done(held);

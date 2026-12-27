@@ -4,6 +4,7 @@
 #   - F2 does not open the field on the selected item, or typing does not replace only the stem,
 #   - F2 twice does not select the whole name, a "/" does not show the inline error,
 #   - Tab does not rename and move to the next item, Escape does not cancel,
+#   - the answer to a slow rename closes the field opened for another file,
 #   - Ctrl+Z does not undo the rename, or Ctrl+Shift+N does not create "New Folder" in rename.
 # Shots go to $OUT (default ./artifacts/files-rename).
 set -euo pipefail
@@ -28,7 +29,8 @@ BUS_PID=$(sed -n 2p <<< "$bus_info")
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
 ENVS=(DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_DATA_HOME="$HOME_DIR/.local/share"
   XDG_STATE_HOME="$HOME_DIR/.local/state" XDG_CONFIG_HOME="$HOME_DIR/.config" LC_ALL=C.UTF-8)
-run env "${ENVS[@]}" "$FILEOPS" > "$OUT/fileops.log" 2>&1 &
+spawn env "${ENVS[@]}" "$FILEOPS" > "$OUT/fileops.log" 2>&1
+FILEOPS_PID=$!
 run env "${ENVS[@]}" ANDROMEDA_LOG_LEVEL=debug "$FILES" "$SRC" > "$OUT/files.log" 2>&1 &
 
 win() { run "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"$APP\")][0] // empty"; }
@@ -100,6 +102,30 @@ m=$(mark); keys tap 15
 wait_log "$m" "rename lima.txt" || fail "Tab did not move the field to lima.txt"
 wait_file '[[ -f $SRC/kz.txt ]]' || fail "Tab did not rename kilo.txt to kz.txt"
 keys tap 1
+
+# An answer that comes late (a slow drive) leaves the field that was opened meanwhile alone.
+sleep 1.1
+m=$(mark); type_word kz
+wait_log "$m" "cursor kz.txt " || fail "type-ahead did not reach kz.txt"
+kill -STOP "$FILEOPS_PID"
+sleep 1.1
+m=$(mark); keys tap 60
+wait_log "$m" "rename kz.txt" || fail "F2 did not open the field on kz.txt"
+type_word late
+keys tap 28 tap 1
+sleep 1.1
+m=$(mark); type_word li
+wait_log "$m" "cursor lima.txt " || fail "type-ahead did not reach lima.txt"
+sleep 1.1
+m=$(mark); keys tap 60
+wait_log "$m" "rename lima.txt" || fail "F2 did not open the field on lima.txt"
+type_word lo
+kill -CONT "$FILEOPS_PID"
+wait_file '[[ -f $SRC/late.txt ]]' || fail "the slow rename did not end"
+run "$ANDROMEDA" settle > /dev/null
+type_word ng
+keys tap 28
+wait_file '[[ -f $SRC/long.txt && ! -e $SRC/lima.txt ]]' || fail "the answer to an earlier rename took the open field away"
 
 # New Folder opens in rename.
 m=$(mark); keys mod control+shift tap 49 mod none

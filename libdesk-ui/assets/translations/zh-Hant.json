@@ -145,6 +145,7 @@
     "name": "截圖",
     "options": "選項",
     "other-folder": "在設定中選擇其他…",
+    "page": "頁面",
     "photo": "相片",
     "pointer": "指標",
     "preview": {
@@ -176,6 +177,18 @@
     "shown": "顯示",
     "stop-timer": "停止計時，剩餘 {seconds} 秒",
     "timer": "計時器",
+    "whole-page": {
+      "close": "關閉",
+      "done": "完成",
+      "full": "頁面已達最大長度",
+      "lost": "請稍微往回捲動",
+      "page-end": "頁面結尾",
+      "scroll": "請捲動頁面",
+      "scroll-itself": "自動捲動",
+      "scrolling": "正在捲動…",
+      "stop": "停止",
+      "title": "整頁"
+    },
     "window": "視窗"
   },
   "clipboard": {

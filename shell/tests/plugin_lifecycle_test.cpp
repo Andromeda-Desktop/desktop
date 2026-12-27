@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -25,6 +26,7 @@
 #include <string_view>
 #include <thread>
 #include <poll.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -218,6 +220,52 @@ int main() {
         && ok;
   }
 
+  // Both runtimes below are busy in a call when the reload comes, so it waits in the queue.
+  const std::string busyCall = "function busy()\n"
+                               "  andromeda.state.set('busy', true)\n"
+                               "  local finish = os.clock() + 0.015\n"
+                               "  while os.clock() < finish do end\n"
+                               "end\n"
+                               "andromeda.state.set('loaded', true)\n";
+
+  {
+    scripting::ScriptRuntime runtime("test/reload-full:service", {}, api, {});
+    runtime.start("=before-full-reload", busyCall, {});
+    ok = expect(waitForState("test/reload-full", "loaded"), "busy service did not load") && ok;
+    (void)runtime.enqueueCall("busy", {});
+    ok = expect(waitForState("test/reload-full", "busy"), "busy service was not called") && ok;
+    for (int calls = 0; calls < 1000 && runtime.enqueueCall("absent", {}); ++calls) {
+    }
+    runtime.reload("=after-full-reload", "andromeda.state.set('reloaded', true)\n", {});
+    ok = expect(waitForState("test/reload-full", "reloaded"), "a full queue refused a reload") && ok;
+  }
+
+  {
+    scripting::ScriptRuntime runtime("test/reload-watch:service", {}, api, {});
+    runtime.start("=before-watch-reload", "andromeda.state.watch('before', function() end)\n" + busyCall, {});
+    ok = expect(waitForState("test/reload-watch", "loaded"), "watching service did not load") && ok;
+    (void)runtime.enqueueCall("busy", {});
+    ok = expect(waitForState("test/reload-watch", "busy"), "watching service was not called") && ok;
+    runtime.reload(
+        "=after-watch-reload",
+        "andromeda.state.watch('after', function()\n"
+        "  andromeda.state.set('crossed', true)\n"
+        "end)\n"
+        "function mark()\n"
+        "  andromeda.state.set('marked', true)\n"
+        "end\n",
+        {}
+    );
+    scripting::PluginStateStore::instance().set("test/reload-watch", "before", "1");
+    ok = expect(runtime.enqueueCall("mark", {}), "could not call the reloaded watching service") && ok;
+    ok = expect(waitForState("test/reload-watch", "marked"), "watching service did not reload") && ok;
+    ok = expect(
+             !scripting::PluginStateStore::instance().get("test/reload-watch", "crossed").has_value(),
+             "a change watched before the reload called another callback after it"
+         )
+        && ok;
+  }
+
   {
     scripting::ScriptRuntime runtime("test/shutdown:service", {}, api, {});
     runtime.start(
@@ -318,6 +366,37 @@ int main() {
   std::error_code moduleDirEc;
   const auto canonicalModuleDir = std::filesystem::canonical(modulePluginDir, moduleDirEc);
   ok = expect(!moduleDirEc, "failed to canonicalize the module fixture directory") && ok;
+
+  {
+    // A script blocked in a host call does not hold the caller of stop(), and still ends once the call returns.
+    const auto pipe = modulePluginDir / "pipe";
+    TEST_CHECK(::mkfifo(pipe.c_str(), 0600) == 0);
+    {
+      scripting::ScriptRuntime runtime("test/blocked:service", {}, api, modulePluginDir);
+      runtime.start(
+          "=blocked",
+          "function onExit(_signal, reason)\n"
+          "  andromeda.state.set('exit_reason', reason)\n"
+          "end\n"
+          "andromeda.state.set('reading', true)\n"
+          "andromeda.readFile('pipe')\n",
+          {}
+      );
+      ok = expect(waitForState("test/blocked", "reading"), "blocked service did not load") && ok;
+      runtime.stop(scripting::ScriptExitReason::Disable);
+    }
+    ok = expect(
+             !scripting::PluginStateStore::instance().get("test/blocked", "exit_reason").has_value(),
+             "the blocked service ended before its call returned"
+         )
+        && ok;
+    const int writer = ::open(pipe.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    ok = expect(writer >= 0, "the blocked service was not reading its pipe") && ok;
+    if (writer >= 0) {
+      ::close(writer);
+    }
+    ok = expect(waitForState("test/blocked", "exit_reason"), "the blocked service never ran onExit") && ok;
+  }
 
   {
     std::vector<std::filesystem::path> modulePaths;
@@ -881,6 +960,36 @@ int main() {
                    "function onEnable()\n"
                    "  andromeda.state.set('enabled', true)\n"
                    "end\n"
+               )
+               && writeText(
+                   root / "path-plugins/settings/plugin.toml",
+                   "id = \"test/settings\"\n"
+                   "name = \"Service with a setting\"\n"
+                   "version = \"1.0.0\"\n"
+                   "plugin_api = 17\n"
+                   "[[setting]]\n"
+                   "key = \"mode\"\n"
+                   "type = \"string\"\n"
+                   "label_key = \"settings.mode.label\"\n"
+                   "default = \"good\"\n"
+                   "[[service]]\n"
+                   "id = \"service\"\n"
+                   "entry = \"service.luau\"\n"
+               )
+               && writeText(
+                   root / "path-plugins/settings/service.luau",
+                   "local failures = 0\n"
+                   "andromeda.state.set('loaded_mode', andromeda.getConfig('mode'))\n"
+                   "function onConfigChanged()\n"
+                   "  andromeda.state.set('changed_mode', andromeda.getConfig('mode'))\n"
+                   "end\n"
+                   "function onOutputsChanged()\n"
+                   "  if andromeda.getConfig('mode') == 'bad' then\n"
+                   "    failures = failures + 1\n"
+                   "    andromeda.state.set('failures', failures)\n"
+                   "    error('deliberate failure')\n"
+                   "  end\n"
+                   "end\n"
                ),
            "failed to create service API fixtures"
        )
@@ -888,12 +997,13 @@ int main() {
 
   {
     ConfigService config;
-    config.addPluginSource(
-        {.kind = PluginSourceKind::Path,
-         .name = "lifecycle-test",
-         .location = (root / "path-plugins").string(),
-         .enabled = true}
-    );
+    const PluginSourceConfig lifecycleSource{
+        .kind = PluginSourceKind::Path,
+        .name = "lifecycle-test",
+        .location = (root / "path-plugins").string(),
+        .enabled = true
+    };
+    config.addPluginSource(lifecycleSource);
     scripting::PluginManager manager(config);
     manager.refresh();
     // The plugin store reads install state straight off disk, so a plugin whose files
@@ -927,6 +1037,24 @@ int main() {
            )
           && ok;
     });
+
+    // Enabling reads the source in the background: what the user does meanwhile wins.
+    const auto isEnabled = [&] { return std::ranges::contains(config.config().plugins.enabled, "test/plugin"); };
+    const auto settle = [] {
+      const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+      (void)drainUntil([&] { return std::chrono::steady_clock::now() >= until; });
+    };
+    ok = expect(manager.enable("test/plugin").ok, "enable request before a disable failed") && ok;
+    manager.disable("test/plugin");
+    ok = expect(!manager.isEnabling("test/plugin"), "a disabled plugin is still being enabled") && ok;
+    settle();
+    ok = expect(!isEnabled() && enables.empty(), "a plugin disabled while it was being enabled came on") && ok;
+    ok = expect(manager.enable("test/plugin").ok, "enable request before a source removal failed") && ok;
+    config.removePluginSource("lifecycle-test");
+    settle();
+    ok = expect(!isEnabled() && enables.empty(), "a plugin came on after its source was removed") && ok;
+    ok = expect(!manager.isEnabling("test/plugin"), "an enable without its source never ended") && ok;
+    config.addPluginSource(lifecycleSource);
 
     const auto firstEnable = manager.enable("test/plugin");
     ok = expect(firstEnable.ok, "first enable request failed") && ok;
@@ -1080,6 +1208,45 @@ int main() {
              "manager enable did not deliver onEnable to the API 17 service after refresh"
          )
         && ok;
+
+    // A wrong setting gets a service stopped for its errors; the right one brings it back.
+    const auto setting = [](std::string_view key) {
+      return scripting::PluginStateStore::instance().get("test/settings", std::string(key));
+    };
+    const auto settingsWith = [](std::string mode) {
+      return scripting::PluginSettingsMap{{"test/settings", {{"mode", std::move(mode)}}}};
+    };
+    ok = expect(manager.enable("test/settings").ok, "settings service enable request failed") && ok;
+    ok = expect(drainUntil([&] { return setting("loaded_mode") == R"("good")"; }), "settings service did not load")
+        && ok;
+    // Known to have onConfigChanged only once the load is over.
+    ok = expect(
+             drainUntil([&] {
+               host.refresh(settingsWith("fine"));
+               host.refresh(settingsWith("bad"));
+               return setting("changed_mode") == R"("bad")";
+             }),
+             "a healthy service did not take a changed setting in place"
+         )
+        && ok;
+    for (int failure = 1; failure <= 5; ++failure) {
+      host.onOutputChange();
+      ok = expect(
+               drainUntil([&] { return setting("failures") == std::to_string(failure); }),
+               "the wrong setting did not make the service fail"
+           )
+          && ok;
+    }
+    // The verdict comes right after the fifth failure.
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    host.onOutputChange();
+    host.refresh(settingsWith("better"));
+    ok = expect(
+             drainUntil([&] { return setting("loaded_mode") == R"("better")"; }),
+             "a stopped service did not start again with the corrected setting"
+         )
+        && ok;
+    ok = expect(setting("failures") == "5", "the service kept running after it was stopped for its errors") && ok;
   }
 
   struct WallpaperMaskRequest {
@@ -1089,7 +1256,8 @@ int main() {
     std::string wallpaperPath;
   };
   std::vector<WallpaperMaskRequest> wallpaperMaskRequests;
-  std::vector<std::uint64_t> clearedWallpaperMaskOwners;
+  std::uint64_t wallpaperDisabledBy = 0;
+  std::vector<std::uint64_t> releasedWallpaperOwners;
   api.setWallpaperPaths({{"DP-1", "/wallpapers/current.png"}});
   api.setConfigSnapshot(std::make_shared<const toml::table>(toml::parse("[shell]\noffline_mode = true")));
   api.setWallpaperMaskHook([&](std::uint64_t ownerId, const std::string& outputName, const std::string& path,
@@ -1101,7 +1269,12 @@ int main() {
         .wallpaperPath = wallpaperPath,
     });
   });
-  api.setClearWallpaperMasksHook([&](std::uint64_t ownerId) { clearedWallpaperMaskOwners.push_back(ownerId); });
+  api.setWallpaperEnabledHook([&](std::uint64_t ownerId, const std::string& connector, bool enabled) {
+    if (connector == "DP-1" && !enabled) {
+      wallpaperDisabledBy = ownerId;
+    }
+  });
+  api.setReleaseWallpaperHook([&](std::uint64_t ownerId) { releasedWallpaperOwners.push_back(ownerId); });
   const auto maskPluginDir = root / "wallpaper-mask-plugin";
   {
     scripting::ScriptRuntime runtime("test/wallpaper-mask:service", {}, api, maskPluginDir);
@@ -1110,6 +1283,7 @@ int main() {
         "assert(andromeda.getSetting('shell.offline_mode'))\n"
         "assert(andromeda.wallpaperPath('DP-1') == '/wallpapers/current.png')\n"
         "assert(andromeda.wallpaperPath('missing') == nil)\n"
+        "andromeda.setWallpaperEnabled('DP-1', false)\n"
         "andromeda.setWallpaperMask('DP-1', {\n"
         "  path = 'cache/mask.png',\n"
         "  wallpaperPath = '/wallpapers/current.png',\n"
@@ -1144,14 +1318,19 @@ int main() {
     }
   }
   ok = expect(
-           drainUntil([&] { return clearedWallpaperMaskOwners.size() == 1; }),
-           "wallpaper mask runtime did not clear its owned masks"
+           drainUntil([&] { return releasedWallpaperOwners.size() == 1; }),
+           "a runtime that is gone did not release the wallpaper"
        )
       && ok;
-  if (!wallpaperMaskRequests.empty() && !clearedWallpaperMaskOwners.empty()) {
+  if (!wallpaperMaskRequests.empty() && !releasedWallpaperOwners.empty()) {
     ok = expect(
-             clearedWallpaperMaskOwners.front() == wallpaperMaskRequests.front().ownerId,
+             releasedWallpaperOwners.front() == wallpaperMaskRequests.front().ownerId,
              "wallpaper mask cleanup used the wrong runtime owner"
+         )
+        && ok;
+    ok = expect(
+             wallpaperDisabledBy == releasedWallpaperOwners.front(),
+             "a disabled wallpaper was not released by the runtime that disabled it"
          )
         && ok;
   }

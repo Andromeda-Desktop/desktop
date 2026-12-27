@@ -2,7 +2,6 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
-#include "core/files/resource_paths.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/keybind_matcher.h"
 #include "design_tokens.h"
@@ -400,6 +399,7 @@ void PolkitPanel::doUpdate(Renderer& renderer) {
     return;
   }
   const PolkitRequest request = agent->pendingRequest();
+  m_shownCookie = request.cookie;
   if (m_titleLabel != nullptr) {
     m_titleLabel->setText(i18n::tr("auth.polkit.title"));
   }
@@ -568,15 +568,6 @@ void PolkitPanel::resolveIcon(Renderer& renderer, const PolkitRequest& request) 
     m_iconContainer->setSize(iconSize, iconSize);
   }
 
-  if (request.isInternal) {
-    const auto logoPath = paths::assetPath("andromeda.svg");
-    m_fallbackIcon->setVisible(false);
-    m_icon->setSize(iconSize, iconSize);
-    m_icon->load(renderer, logoPath.string(), {.targetSize = static_cast<int>(std::round(iconSize)), .mipmap = true});
-    m_icon->setVisible(true);
-    return;
-  }
-
   if (!request.iconName.empty()) {
     const std::string& resolved = m_iconResolver.resolve(request.iconName, static_cast<int>(std::round(iconSize)));
     if (!resolved.empty()) {
@@ -608,7 +599,7 @@ void PolkitPanel::submit(std::string_view response) {
     return;
   }
   PolkitAgent* agent = m_agentProvider != nullptr ? m_agentProvider() : nullptr;
-  if (agent == nullptr || m_input == nullptr) {
+  if (agent == nullptr || m_input == nullptr || agent->pendingRequest().cookie != m_shownCookie) {
     return;
   }
   std::string password = response.empty() ? m_input->value() : std::string(response);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: [DEB_VERSION=x.y.z] [ANDROMEDA_APP=libdesk] [UBUNTU_DEB_CHECK=1] tools/ubuntu-deb.sh [--clean | --trim-cache] [ubuntu-version | debian-suite]
-# UBUNTU_DEB_CHECK=1 (check-ubuntu): no debug info and no fat LTO objects (debian/rules), so its ccache stays small.
+# UBUNTU_DEB_CHECK=1 (check-ubuntu): no debug info (debian/rules), so its ccache stays small.
 # --trim-cache only trims the CI ccache to UBUNTU_DEB_CCACHE_SIZE (default 1.5G) and gives the caches back to the
 # user: a CI step runs it under always(), so a cancelled build saves no untrimmed cache.
 # Builds the Ubuntu or Debian (a suite name, e.g. testing) .deb packages (debian/) from the working tree in a container, then installs them with apt to
@@ -127,7 +127,9 @@ docker run --rm --network host --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v 
     [ "$ANDROMEDA_APP" != libdesk ] || debs="$debs $(ls /o/andromeda-files_*.deb /o/andromeda-terminal_*.deb /o/andromeda-player_*.deb /o/andromeda-viewer_*.deb /o/andromeda-calculator_*.deb /o/andromeda-time_*.deb /o/andromeda-store_*.deb /o/andromeda-editor_*.deb /o/andromeda-notes_*.deb /o/andromeda-markup_*.deb)"
   else
     debs=$(ls /o/*.deb /o/extra/*.deb 2> /dev/null | grep -v "/andromeda_\|/andromeda-dbgsym_")
-    [ -z "$ANDROMEDA_CORE" ] || debs=$(echo "$debs" | grep -v "/andromeda-\(files\|player\|viewer\|calculator\|editor\|time\|store\|notes\|markup\|terminal\|libdesk\)_")
+    # The shell needs andromeda-markup, which needs libdesk: their empty debs of this build stand in for the real ones,
+    # which release.yml builds beside the core. Its gate checks the dependency against the merged repository.
+    [ -z "$ANDROMEDA_CORE" ] || debs=$(echo "$debs" | grep -v "/andromeda-\(files\|player\|viewer\|calculator\|editor\|time\|store\|notes\|terminal\)_")
   fi
   apt-get install -y -qq $debs 2>&1 | tee /o/install.log || exit 12
 ' || status=$?

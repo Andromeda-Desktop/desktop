@@ -24,4 +24,29 @@ namespace andromeda::index {
     return std::ranges::contains(kMarkers, name);
   }
 
+  bool programFile(std::string_view folded) {
+    static constexpr std::array<std::string_view, 14> kNames{
+        "package.json", "cargo.toml", "pyproject.toml", "cmakelists.txt", "meson.build", "makefile", "go.mod",
+        "build.gradle", "pom.xml", "composer.json", "project.godot", "pyvenv.cfg", "androidmanifest.xml", "data.win",
+    };
+    // Libraries, the data packs of games, and the projects of sound, film and 3D programs.
+    static constexpr std::array<std::string_view, 31> kExtensions{
+        "dll", "so", "dylib", "asar", "pak", "pck", "vpk", "bsa", "ba2", "rpa", "uasset", "unity3d", "assets", "xcodeproj",
+        "als", "flp", "rpp", "ardour", "mmpz", "aup", "aup3", "band", "ptx",
+        "kdenlive", "prproj", "aep", "drp", "blend", "c4d", "uproject", "sln",
+    };
+    const std::size_t dot = folded.rfind('.');
+    const bool versioned = !folded.empty() && folded.back() >= '0' && folded.back() <= '9'; // libm.so.6
+    return std::ranges::contains(kNames, folded) || (versioned && folded.contains(".so."))
+        || (dot != std::string_view::npos && dot != 0 && std::ranges::contains(kExtensions, folded.substr(dot + 1)));
+  }
+
+  bool programFolder(std::string_view folded) {
+    static constexpr std::array<std::string_view, 8> kNames{
+        "steamapps", "ringtones", "notifications", "alarms", "ui_sounds",
+        "whatsapp voice notes", "whatsapp stickers", "whatsapp animated gifs",
+    };
+    return std::ranges::contains(kNames, folded);
+  }
+
 } // namespace andromeda::index

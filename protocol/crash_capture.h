@@ -665,8 +665,12 @@ namespace andromeda::crash {
 
   // The first writable of <XDG_STATE_HOME>/andromeda/crashes, ~/.local/state/andromeda/crashes and, for the greeter
   // user whose home is /, /var/lib/andromeda-greeter/crashes (session/greetd/andromeda-greeter.tmpfiles). Creates it;
-  // empty when none is writable.
+  // empty when none is writable. Once install() has chosen one, that stays the directory of this process, whatever its
+  // environment says later.
   inline std::string crashDirectory() {
+    if (detail::gDir[0] != '\0') {
+      return detail::gDir;
+    }
     std::string candidates[2];
     // HOME=/ is a system user (the greeter): it uses the greeter directory.
     if (const std::string state = xdg::stateHome(); !state.empty() && xdg::home() != "/") {
@@ -681,6 +685,9 @@ namespace andromeda::crash {
     }
     return {};
   }
+
+  // The last line of the freeze report of a process that ended itself because it hung (stall_watch.h).
+  inline constexpr std::string_view kFrozenEnd = "it ended itself after ";
 
   // Gives the calling thread its own alternate signal stack, so a stack overflow on it still writes a report. Call at
   // the start of each long-lived thread; the stack is freed when the thread exits.

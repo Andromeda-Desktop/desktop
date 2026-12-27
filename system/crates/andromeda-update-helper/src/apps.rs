@@ -1,11 +1,14 @@
 //! `org.andromeda.UpdateHelper1.Apps`: installs and removes one app of the distribution for the app store. The caller
 //! names an app by its `AppStream` id; the package comes from the distribution's own catalogue, so no call can name any
-//! other package. The administrator's password each time, and one change of the system at a time.
+//! other package. The other way in is a Debian package that a person downloaded: the caller hands over the open file with
+//! the hash of what the person saw, and only a package that came this way can be removed by its name. The administrator's
+//! password each time, and one change of the system at a time.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -21,6 +24,8 @@ use crate::transaction;
 
 pub const PATH: &str = "/org/andromeda/UpdateHelper1/Apps";
 const EMIT_INTERVAL: Duration = Duration::from_millis(100);
+/// What Progress calls the install of a downloaded file.
+const FILE: &str = "file";
 
 /// (bytes here, bytes in all) of the download.
 pub type Report = Rc<dyn Fn(u64, u64)>;
@@ -52,7 +57,29 @@ fn failed(e: &anyhow::Error) -> CallError {
     zbus::fdo::Error::Failed(format!("{}: {e:#}", reason_of(e))).into()
 }
 
-pub struct Apps(pub Helper);
+pub struct Apps {
+    helper: Helper,
+    /// The person took back the install from a file that runs.
+    stop: Arc<AtomicBool>,
+    /// Who asked for it, by their name on the bus.
+    asker: Arc<Mutex<String>>,
+}
+
+/// One change of the system: what the password question says, and the work.
+struct Task {
+    action: &'static str,
+    message: String,
+    /// For whoever wants to shut down meanwhile.
+    why: &'static str,
+    /// What Progress calls it.
+    id: String,
+    /// Set when the person takes it back; only the install from a file can be.
+    stop: Arc<AtomicBool>,
+    work: Work,
+}
+
+type Commit<'a> = &'a mut dyn FnMut(&[String]) -> Result<guard::Journal>;
+type Work = Box<dyn FnOnce(&Path, &Report, Commit) -> Result<()> + Send>;
 
 /// Gives the turn back also when the call is dropped.
 struct Turn(Arc<AtomicBool>, Arc<AtomicBool>);
@@ -69,6 +96,10 @@ fn busy() -> anyhow::Error {
 }
 
 impl Apps {
+    pub fn new(helper: Helper) -> Self {
+        Self { helper, stop: Arc::default(), asker: Arc::default() }
+    }
+
     async fn change(
         &self,
         id: &str,
@@ -77,11 +108,8 @@ impl Apps {
         conn: &Connection,
         emitter: &SignalEmitter<'_>,
     ) -> Result<(), CallError> {
-        self.0.touch();
-        // Before the password too, so that nobody types it for nothing.
-        if self.0.running.load(Ordering::SeqCst) {
-            return Err(failed(&busy()));
-        }
+        let _call = self.helper.call();
+        self.free()?;
         let package = {
             let wanted = id.to_owned();
             let find = move || {
@@ -91,39 +119,66 @@ impl Apps {
             let found = tokio::task::spawn_blocking(find).await.map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
             found.ok_or_else(|| failed(&Stop::error("gone", format!("the distribution has no app {id}"))))?
         };
-        let (action, verb) = if install { ("install", "install") } else { ("remove", "remove") };
+        let verb = if install { "install" } else { "remove" };
         let message = format!("Authentication is required to {verb} {package}");
-        let details = HashMap::from([("polkit.message", message.as_str())]);
-        authorize_for(conn, header, &format!("org.andromeda.store.{action}"), &details).await?;
-        if self.0.running.swap(true, Ordering::SeqCst) {
+        let (id, stop) = (id.to_owned(), Arc::default());
+        let task = if install {
+            let work: Work = Box::new(move |_, report, commit| transaction::install(&package, report, commit));
+            Task { action: "org.andromeda.store.install", message, why: "Installing an app", id, stop, work }
+        } else {
+            let work: Work = Box::new(move |_, _, commit| transaction::remove(&package, commit));
+            Task { action: "org.andromeda.store.remove", message, why: "Removing an app", id, stop, work }
+        };
+        self.run(task, header, conn, emitter).await
+    }
+
+    /// Before the password too, so that nobody types it for nothing.
+    fn free(&self) -> Result<(), CallError> {
+        if self.helper.running.load(Ordering::SeqCst) { Err(failed(&busy())) } else { Ok(()) }
+    }
+
+    fn asked_by(&self) -> std::sync::MutexGuard<'_, String> {
+        self.asker.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    async fn run(
+        &self,
+        task: Task,
+        header: &Header<'_>,
+        conn: &Connection,
+        emitter: &SignalEmitter<'_>,
+    ) -> Result<(), CallError> {
+        self.free()?;
+        let details = HashMap::from([("polkit.message", task.message.as_str())]);
+        authorize_for(conn, header, task.action, &details, &task.stop).await?;
+        if self.helper.running.swap(true, Ordering::SeqCst) {
             return Err(failed(&busy()));
         }
-        self.0.app.store(true, Ordering::SeqCst);
-        let turn = Turn(self.0.running.clone(), self.0.app.clone());
+        self.helper.app.store(true, Ordering::SeqCst);
+        let turn = Turn(self.helper.running.clone(), self.helper.app.clone());
         let login = LoginProxy::new(conn).await.map_err(zbus::fdo::Error::from)?;
-        let why = if install { "Installing an app" } else { "Removing an app" };
         let inhibitor =
-            login.inhibit("shutdown:sleep", "Andromeda", why, "block").await.map_err(zbus::fdo::Error::from)?;
+            login.inhibit("shutdown:sleep", "Andromeda", task.why, "block").await.map_err(zbus::fdo::Error::from)?;
 
         let progress = Arc::new((AtomicU64::new(0), AtomicU64::new(0)));
-        let (state_dir, name, told) = (self.0.state_dir.clone(), package.clone(), progress.clone());
+        let (state_dir, told) = (self.helper.state_dir.clone(), progress.clone());
+        let change = task.work;
         let work = tokio::task::spawn_blocking(move || -> Result<()> {
             // Held here: the change goes on when the caller is gone.
             let _held = (turn, inhibitor);
-            guard::recover(&state_dir)?;
+            let questions = guard::recover(&state_dir, &[])?;
+            if !questions.is_empty() {
+                return Err(Stop::error("update-first", format!("the last update asks: {}", questions.join("; "))));
+            }
             let mut begin = |targets: &[String]| {
                 guard::boot_mounted()?;
                 guard::begin(&state_dir, targets)
             };
-            let answer = if install {
-                let report = move |done, total| {
-                    told.1.store(total, Ordering::Relaxed);
-                    told.0.store(done, Ordering::Relaxed);
-                };
-                transaction::install(&name, &(Rc::new(report) as Report), &mut begin)
-            } else {
-                transaction::remove(&name, &mut begin)
+            let report = move |done, total| {
+                told.1.store(total, Ordering::Relaxed);
+                told.0.store(done, Ordering::Relaxed);
             };
+            let answer = change(&state_dir, &(Rc::new(report) as Report), &mut begin);
             // Only a change that was cut off is finished later. One that failed was one app, and the system is as whole as
             // before: a journal of it would try the same install again before every update.
             guard::end(&state_dir);
@@ -139,14 +194,13 @@ impl Apps {
                     let now = (progress.0.load(Ordering::Relaxed), progress.1.load(Ordering::Relaxed));
                     if now != last {
                         last = now;
-                        Self::progress(emitter, id, now.0, now.1).await.logged("emit Progress");
+                        Self::progress(emitter, &task.id, now.0, now.1).await.logged("emit Progress");
                     }
                 }
             }
         };
-        self.0.touch();
         let answer = answer.unwrap_or_else(|e| Err(e.into()));
-        log::info!("{verb} {package}: {}", answer.as_ref().map_or_else(|e| format!("{e:#}"), |()| "done".to_owned()));
+        log::info!("{}: {}", task.message, answer.as_ref().map_or_else(|e| format!("{e:#}"), |()| "done".to_owned()));
         answer.map_err(|e| failed(&e))
     }
 }
@@ -175,6 +229,70 @@ impl Apps {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), CallError> {
         self.change(id, false, &header, conn, &emitter).await
+    }
+
+    /// Installs the Debian package in `file`, with what it needs. `sha256`: of the file that the person looked at; another
+    /// one is refused ("changed"). `accepted`: what the person agreed to, "remove NAME" for each package that goes and
+    /// "downgrade" for an older version than the one here; without it the install fails with "conflict". When it fails or
+    /// is cancelled, everything is as before, or the reason is "half". Progress names it `file`.
+    async fn install_file(
+        &self,
+        file: zbus::OwnedFd,
+        sha256: &str,
+        accepted: Vec<String>,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<(), CallError> {
+        let _call = self.helper.call();
+        self.free()?;
+        let hash = sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit());
+        if !hash || accepted.len() > 256 || accepted.iter().any(|a| a.len() > 256) {
+            return Err(zbus::fdo::Error::InvalidArgs("a hash and at most 256 answers".into()).into());
+        }
+        self.stop.store(false, Ordering::SeqCst);
+        header.sender().map(ToString::to_string).unwrap_or_default().clone_into(&mut self.asked_by());
+        let (stop, stopped, sha256) = (self.stop.clone(), self.stop.clone(), sha256.to_ascii_lowercase());
+        let file = std::fs::File::from(std::os::fd::OwnedFd::from(file));
+        let work: Work = Box::new(move |state_dir, report, commit| {
+            transaction::file::install(file, &sha256, &accepted, state_dir, &stopped, report, commit)
+        });
+        let message = "Authentication is required to install a downloaded app".to_owned();
+        let action = "org.andromeda.store.install-file";
+        let task = Task { action, message, why: "Installing an app", id: FILE.to_owned(), stop, work };
+        self.run(task, &header, conn, &emitter).await
+    }
+
+    /// Takes back the install of `InstallFile` that the caller asked for. Its call then fails with "cancelled", once
+    /// everything is as before.
+    #[allow(clippy::needless_pass_by_value)] // zbus hands the header by value
+    fn cancel_file(&self, #[zbus(header)] header: Header<'_>) {
+        let _call = self.helper.call();
+        if header.sender().is_some_and(|sender| *self.asked_by() == sender.as_str()) {
+            self.stop.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Removes a package that came with `InstallFile`, its settings, and what came with it and nothing else needs.
+    async fn remove_file(
+        &self,
+        package: &str,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] conn: &Connection,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> Result<(), CallError> {
+        let _call = self.helper.call();
+        self.free()?;
+        let folder = self.helper.state_dir.join("files");
+        if andromeda_packages::files::Record::get(&folder, package).is_none() {
+            return Err(failed(&Stop::error("gone", format!("{package} did not come from a file"))));
+        }
+        let name = package.to_owned();
+        let work: Work = Box::new(move |state_dir, _, commit| transaction::file::remove(&name, state_dir, commit));
+        let message = format!("Authentication is required to remove {package}");
+        let (id, stop) = (FILE.to_owned(), Arc::default());
+        let task = Task { action: "org.andromeda.store.remove", message, why: "Removing an app", id, stop, work };
+        self.run(task, &header, conn, &emitter).await
     }
 
     /// Bytes of the running install that are here, and in all.

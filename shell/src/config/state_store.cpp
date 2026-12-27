@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <sstream>
 #include <utility>
 
@@ -40,6 +41,38 @@ namespace {
     return out.str();
   }
 
+  // The state file under the first free name beside it, so an earlier damaged copy stays too.
+  std::filesystem::path freeDamagedPath(const std::filesystem::path& file) {
+    for (int number = 1;; ++number) {
+      std::filesystem::path side = file;
+      side += number == 1 ? std::string(".broken") : std::format(".broken-{}", number);
+      std::error_code ec;
+      if (!std::filesystem::exists(std::filesystem::symlink_status(side, ec))) {
+        return side;
+      }
+    }
+  }
+
+  // Moves a state file that cannot be read out of the way of the next write. False when it is still there.
+  bool keepDamagedFile(const std::filesystem::path& path) {
+    const auto target = resolveAtomicWriteTarget(path);
+    if (!target.has_value()) {
+      return false;
+    }
+    const std::filesystem::path side = freeDamagedPath(target->path);
+    std::error_code ec;
+    std::filesystem::rename(target->path, side, ec);
+    if (ec == std::errc::no_such_file_or_directory) {
+      return true;
+    }
+    if (ec) {
+      kLog.warn("cannot keep the damaged {} as {}: {}", target->path.string(), side.string(), ec.message());
+      return false;
+    }
+    kLog.warn("{} was damaged; it is kept as {} and a new one starts", target->path.string(), side.string());
+    return true;
+  }
+
   void secureStateFile(const std::filesystem::path& path) {
     std::error_code ec;
     if (!FileUtils::setPrivateFilePermissions(path, ec)) {
@@ -51,6 +84,8 @@ namespace {
 StateStore::StateStore(std::filesystem::path path) : m_path(std::move(path)) {}
 
 void StateStore::setPath(std::filesystem::path path) { m_path = std::move(path); }
+
+void StateStore::setSavedCallback(std::function<void(bool ok)> callback) { m_saved = std::move(callback); }
 
 void StateStore::load() {
   m_state = toml::table{};
@@ -181,7 +216,6 @@ bool StateStore::setStringArray(std::string_view owner, std::string_view key, co
     m_state = std::move(previous);
     return false;
   }
-  m_parseError.clear();
   return true;
 }
 
@@ -194,6 +228,7 @@ bool StateStore::setBool(std::string_view owner, std::string_view key, bool valu
     return false;
   }
 
+  auto previous = m_state;
   auto* table = ensureTable(m_state, owner);
   if (table == nullptr) {
     return false;
@@ -205,11 +240,11 @@ bool StateStore::setBool(std::string_view owner, std::string_view key, bool valu
 
   table->insert_or_assign(key, value);
   if (!write()) {
+    m_state = std::move(previous);
     kLog.warn("failed to write {}", m_path.string());
     return false;
   }
 
-  m_parseError.clear();
   return true;
 }
 
@@ -239,7 +274,6 @@ bool StateStore::setString(std::string_view owner, std::string_view key, std::st
     return false;
   }
 
-  m_parseError.clear();
   return true;
 }
 
@@ -261,7 +295,6 @@ bool StateStore::clearOwner(std::string_view owner) {
     return false;
   }
 
-  m_parseError.clear();
   return true;
 }
 
@@ -280,7 +313,6 @@ bool StateStore::setOwnerTable(std::string_view owner, toml::table table) {
     kLog.warn("failed to write {}", m_path.string());
     return false;
   }
-  m_parseError.clear();
   return true;
 }
 
@@ -288,7 +320,13 @@ bool StateStore::write() {
   if (m_path.empty()) {
     return false;
   }
+  if (!m_parseError.empty()) {
+    if (!keepDamagedFile(m_path)) {
+      return false;
+    }
+    m_parseError.clear();
+  }
 
-  writeTextFileAtomicAsync(m_path, formatToml(m_state), FileUtils::privateFileMode());
+  writeTextFileAtomicAsync(m_path, formatToml(m_state), FileUtils::privateFileMode(), m_saved);
   return true;
 }

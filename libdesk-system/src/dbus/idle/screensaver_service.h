@@ -55,6 +55,7 @@ private:
   std::unique_ptr<sdbus::IConnection> m_connection;
   NameOwnerWatch m_ownerWatch;
   std::unique_ptr<sdbus::IProxy> m_logindProxy;
+  NameOwnerWatch m_system1Watch;
   std::int64_t m_inhibitLocks = 0;
   std::uint32_t m_nextCookieId = 1337;
   bool m_active = false;

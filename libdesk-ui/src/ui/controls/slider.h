@@ -13,6 +13,11 @@
 class InputArea;
 class RectNode;
 
+// The stop of a stepped range nearest to `value`: whole steps from the minimum, and the maximum itself. Step 0: any value.
+[[nodiscard]] double nearestStop(double value, double minValue, double maxValue, double step) noexcept;
+// The stop `count` steps from `from`. From a maximum between two steps, the first step down is the last whole one.
+[[nodiscard]] double stopsAway(double from, double count, double minValue, double step) noexcept;
+
 class Slider : public Flex {
 public:
   Slider();

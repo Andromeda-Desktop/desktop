@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dbus/name_owner_watch.h"
+
 #include <functional>
 #include <map>
 #include <memory>
@@ -26,7 +28,8 @@ namespace xdpu {
     SessionTable(const SessionTable&) = delete;
     SessionTable& operator=(const SessionTable&) = delete;
 
-    // Closes a session already at `path` from the same owner; nullptr when another owner holds `path` open.
+    // Closes a session already at `path` from the same owner; nullptr when another owner holds `path` open. The session
+    // ends with its owner's bus connection: nobody else may close it.
     std::shared_ptr<Session> create(const std::string& path, const std::string& appId, const std::string& owner);
     // nullptr when no open session has this handle.
     [[nodiscard]] std::shared_ptr<Session> find(const std::string& path) const;
@@ -37,9 +40,12 @@ namespace xdpu {
     void addClosedListener(ClosedListener listener);
 
   private:
+    void watchOwner(const std::string& owner);
+
     sdbus::IConnection& m_connection;
     std::map<std::string, std::shared_ptr<Session>> m_sessions;
     std::vector<ClosedListener> m_closedListeners;
+    std::map<std::string, NameOwnerWatch> m_owners;
     std::shared_ptr<const void> m_alive = std::make_shared<char>(); // expires with the table
   };
 

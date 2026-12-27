@@ -17,7 +17,8 @@ class AmbientLightService {
 public:
   using ReadingCallback = std::function<void(double lux, int kelvin)>;
 
-  AmbientLightService(SystemBus& bus, ReadingCallback onReading);
+  // `onNoSensor` runs when System1 first says that there is no sensor.
+  AmbientLightService(SystemBus& bus, ReadingCallback onReading, std::function<void()> onNoSensor = {});
   ~AmbientLightService();
 
   AmbientLightService(const AmbientLightService&) = delete;
@@ -25,6 +26,8 @@ public:
 
   // Paused: no sampling; resuming samples at once.
   void setPaused(bool paused);
+  // System1 answered that there is no sensor to read.
+  [[nodiscard]] bool noSensor() const noexcept { return m_noSensor; }
 
 private:
   void sample();
@@ -32,9 +35,11 @@ private:
 
   std::unique_ptr<sdbus::IProxy> m_proxy;
   ReadingCallback m_onReading;
+  std::function<void()> m_onNoSensor;
   Timer m_nextSample;
   bool m_paused = false;
   bool m_readFailed = false;
+  bool m_noSensor = false;
   double m_lastLux = -1.0;
   std::chrono::seconds m_interval{3};
   std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);

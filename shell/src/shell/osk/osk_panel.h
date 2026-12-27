@@ -96,6 +96,8 @@ private:
   void refreshLayouts();
   void show();
   void destroyWindow();
+  // Shows an open keyboard on a new surface. One that a tap opened still closes with the field.
+  void rebuild();
   void prepareFrame(Window& window);
   void place(Window& window);
   using Position = std::pair<std::int32_t, std::int32_t>;

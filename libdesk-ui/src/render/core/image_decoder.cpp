@@ -1,6 +1,7 @@
 #include "render/core/image_decoder.h"
 
 #include "render/core/codec_libraries.h"
+#include "render/core/color_profile.h"
 #include "render/core/heif_library.h"
 #include "render/core/image_orientation.h"
 
@@ -414,6 +415,7 @@ std::expected<DecodedRasterImage, std::string> decodeRasterImage(const std::uint
     return decoded;
   }
 
+  convertToSrgb(data, size, decoded->pixels, 4);
   applyImageOrientation(decoded->pixels, decoded->width, decoded->height, exifOrientation(data, size));
   return decoded;
 }

@@ -1,9 +1,13 @@
 #include "viewer_tabs.h"
+#include "comparison.h"
 #include "keep_reading.h"
+#include "many_copies.h"
+#include "new_scans.h"
 
 #include "protocols/uri.h"
 #include "app/app_loop.h"
 #include "app/app_window.h"
+#include "app/file_chooser.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/cursor_shape.h"
@@ -16,11 +20,13 @@
 #include "ui/controls/flex.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "protocols/dwindle_tree.h"
 #include "viewer_window.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <gio/gio.h>
@@ -108,6 +114,7 @@ namespace viewer {
     m_window.setContentSizeCallback([this](float width, float height) {
       if (ViewerWindow* tab = active()) {
         tab->syncFindButton();
+        tab->fitWords(width);
       }
       m_split.resize(width, height);
       m_toast.resize(width, height);
@@ -156,10 +163,19 @@ namespace viewer {
     dnd->setAcceptedTypes({uri::kUriListMime});
     dnd->setTarget(surface, {
         .enter = [](const std::vector<std::string>&) { return true; },
-        .motion = [](float, float) -> std::uint32_t { return DragAndDrop::Copy; },
-        .leave = [] {},
+        .motion = [this](float x, float y) -> std::uint32_t {
+          if (ViewerWindow* tab = active()) {
+            (void)tab->aimFiles(x, y);
+          }
+          return DragAndDrop::Copy;
+        },
+        .leave = [this] {
+          if (ViewerWindow* tab = active()) {
+            tab->endAim();
+          }
+        },
         .drop =
-            [this](float, float, std::uint32_t, const std::string& mime, std::string data, DropTarget::Done done) {
+            [this](float x, float y, std::uint32_t, const std::string& mime, std::string data, DropTarget::Done done) {
               if (mime != uri::kUriListMime) return done(false);
               std::istringstream lines(data);
               std::vector<std::filesystem::path> paths;
@@ -175,9 +191,23 @@ namespace viewer {
                 }
               }
               if (paths.empty() || !openDropped) return done(false);
+              if (ViewerWindow* tab = active(); tab != nullptr && tab->dropFiles(paths, x, y)) {
+                if (done.take()) done(true);
+                return;
+              }
               if (done.take()) done(openDropped(paths));
             },
     });
+  }
+
+  std::vector<OpenPdf> ViewerTabs::pdfsBeside(std::uint64_t id) const {
+    std::vector<OpenPdf> out;
+    for (const std::uint64_t other : m_set.tabs()) {
+      if (other != id && m_docs.at(other)->holdsPdf()) {
+        out.push_back(m_docs.at(other)->asOpenPdf());
+      }
+    }
+    return out;
   }
 
   std::optional<std::uint64_t> ViewerTabs::reuse(const std::filesystem::path& path, FileId file,
@@ -196,7 +226,7 @@ namespace viewer {
     return existing;
   }
 
-  std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
+  std::uint64_t ViewerTabs::add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group, bool later) {
     auto tab = std::make_unique<ViewerWindow>(m_loop, m_window, m_state, m_budget, m_text);
     const std::uint64_t id = m_nextId++;
     tab->setTitleChanged([this] { updateTitle(); });
@@ -204,7 +234,39 @@ namespace viewer {
     tab->setToast([this](std::string text, std::string actionLabel, std::function<void()> action) {
       showToast(std::move(text), std::move(actionLabel), std::move(action));
     });
-    tab->open(path, file, group);
+    tab->setPagesFrom([this, id] { return pdfsBeside(id); }, chooser);
+    tab->setOpenBeside([this, alive = std::weak_ptr<bool>(m_alive)](const std::filesystem::path& beside) {
+      if (!alive.expired() && openDropped) {
+        openDropped({beside});
+      }
+    });
+    tab->setCompareWith([this, id, alive = std::weak_ptr<bool>(m_alive)](const std::filesystem::path& older) {
+      if (!alive.expired() && m_docs.contains(id)) {
+        compare(tabFor(older), id);
+      }
+    });
+    tab->setGoTo([this, id](const std::filesystem::path& there) {
+      const auto file = FileId::read(there);
+      const auto other = file ? m_set.findFile(*file, [this](std::uint64_t one) { return m_docs.at(one)->identity(); }) : std::nullopt;
+      if (!other || *other == id) {
+        return false;
+      }
+      DeferredCall::callLaterIfAlive(m_alive, [this, id, there = *other] {
+        if (m_docs.contains(there)) {
+          select(there);
+          closeRows({id});
+        }
+      });
+      return true;
+    });
+    tab->setMakePdf([this](const DocumentGroup& pictures) { newFromScans(pictures, false); });
+    tab->setOpened([this, id] {
+      if (m_comparison && (&m_comparison->side(0) == m_docs.at(id).get() || &m_comparison->side(1) == m_docs.at(id).get())) {
+        m_comparison->again();
+      }
+      syncCompareLater();
+    });
+    later ? tab->openLater(path, file, group) : tab->open(path, file, group);
     if (ViewerWindow* old = active() != nullptr ? active() : m_blank.get()) {
       old->detach();
     }
@@ -284,7 +346,7 @@ namespace viewer {
       if (it == m_docs.end()) {
         continue;
       }
-      if (it->second->unsaved()) {
+      if (it->second->losesWork()) {
         it->second->askSaveBeforeClose([this, id, rows = std::move(rows), alive = std::weak_ptr<bool>(m_alive)] {
           if (alive.expired() || !m_docs.contains(id)) {
             return;
@@ -307,7 +369,7 @@ namespace viewer {
 
   std::optional<std::uint64_t> ViewerTabs::firstUnsaved() const {
     const auto& tabs = m_set.tabs();
-    const auto it = std::ranges::find_if(tabs, [this](std::uint64_t id) { return m_docs.at(id)->unsaved(); });
+    const auto it = std::ranges::find_if(tabs, [this](std::uint64_t id) { return m_docs.at(id)->losesWork(); });
     return it != tabs.end() ? std::optional(*it) : std::nullopt;
   }
 
@@ -341,6 +403,9 @@ namespace viewer {
       m_window.finishClose();
       return;
     }
+    if (m_comparison && (idOf(&m_comparison->side(0)) == id || idOf(&m_comparison->side(1)) == id)) {
+      dropComparison();
+    }
     m_split.noteClosing(id);
     m_set.apply(tab_event::Close{id});
     m_closed.push_back(std::move(m_docs.extract(id).mapped()));
@@ -349,6 +414,12 @@ namespace viewer {
 
   void ViewerTabs::changed() {
     updateTitle();
+    syncCompareLater();
+    DeferredCall::callLaterIfAlive(m_alive, [this] {
+      for (const std::uint64_t id : m_set.visible()) {
+        m_docs.at(id)->wake();
+      }
+    });
     // A split and a lone document differ in the window's frame (its header and card): the window rebuilds and fills the slot.
     if (const bool cards = m_set.visible().size() > 1; cards != m_window.contentCards()) {
       m_window.setContentCards(cards);
@@ -450,6 +521,176 @@ namespace viewer {
     }
   }
 
+  std::uint64_t ViewerTabs::tabFor(const std::filesystem::path& path) {
+    const auto file = FileId::read(path);
+    const auto open = file ? reuse(path, *file, {path}) : std::nullopt;
+    return open ? *open : add(path, file, {path});
+  }
+
+  void ViewerTabs::newFromScans(const std::vector<std::filesystem::path>& pictures, bool folder) {
+    if (m_newScans || pictures.empty()) {
+      return;
+    }
+    if (pictures.size() > 1) {
+      showToast(i18n::tr("viewer.scans.making", "count", pictures.size()), {}, {});
+    }
+    m_newScans = std::make_unique<NewScans>(m_loop, pictures, NewScans::place(pictures, folder), [this](const std::filesystem::path& path, std::size_t left) {
+      DeferredCall::callLater([old = std::shared_ptr<NewScans>(std::move(m_newScans))] {}); // it is what called this
+      if (path.empty()) {
+        showToast(i18n::tr("viewer.scans.failed"), {}, {});
+        return;
+      }
+      const std::uint64_t id = add(path, FileId::read(path), {path});
+      m_docs.at(id)->cleanWhenOpen();
+      select(id);
+      if (left > 0) {
+        showToast(i18n::tr(left == 1 ? "viewer.scans.left-one" : "viewer.scans.left", "count", left), {}, {});
+      }
+    });
+    m_newScans->start();
+  }
+
+  bool ViewerTabs::canChangeAll() const {
+    return std::ranges::count_if(m_set.tabs(), [this](std::uint64_t id) { return m_docs.at(id)->holdsPdf(); }) > 1;
+  }
+
+  void ViewerTabs::changeAll() {
+    if (!m_manyCopies) {
+      m_manyCopies = std::make_unique<ManyCopies>(ManyCopies::Host{
+          .loop = &m_loop,
+          .window = &m_window,
+          .items =
+              [this] {
+                std::vector<ManyCopies::Item> items;
+                for (const std::uint64_t id : m_set.tabs()) {
+                  if (ViewerWindow& doc = *m_docs.at(id); doc.holdsPdf()) {
+                    OpenPdf pdf = doc.asOpenPdf();
+                    items.push_back({.name = pdf.path.filename().string(), .path = pdf.path, .sealed = doc.sealed(), .unlocked = doc.unlocked(), .copy = std::move(pdf.copy)});
+                  }
+                }
+                return items;
+              },
+          .anchor = [this]() -> const Node* { return m_manyRow != nullptr ? m_manyRow : m_slot; },
+          .toast = [this](std::string text, std::string action, std::function<void()> run) { showToast(std::move(text), std::move(action), std::move(run)); }});
+    }
+    m_manyCopies->open();
+  }
+
+  void ViewerTabs::compareByTime(std::uint64_t a, std::uint64_t b) {
+    const auto time = [this](std::uint64_t id) {
+      const auto file = m_docs.at(id)->identity();
+      return file ? file->mtimeNs : 0;
+    };
+    time(b) < time(a) ? compare(b, a) : compare(a, b);
+  }
+
+  void ViewerTabs::compare(std::uint64_t older, std::uint64_t newer) {
+    if (older == newer) {
+      showToast(i18n::tr("viewer.compare.itself"), {}, {});
+      return;
+    }
+    dropComparison();
+    m_toCompare = {older, newer};
+    if (const auto* split = m_set.splitOf(newer); split != nullptr && split == m_set.splitOf(older)) {
+      select(newer);
+      syncCompareLater();
+      return;
+    }
+    if (ViewerWindow* old = active()) {
+      old->detach();
+    }
+    m_set.apply(tab_event::Leave{older});
+    m_set.apply(tab_event::Leave{newer});
+    m_set.apply(tab_event::Join{.target = newer, .joining = older, .before = true});
+    m_set.apply(tab_event::Focus{newer});
+    m_split.pendJoin({.target = newer, .joining = older, .edge = andromeda::tiling::EdgeLeft}, std::nullopt);
+    changed();
+  }
+
+  void ViewerTabs::compareWith() {
+    const auto id = m_set.focused();
+    if (!id || !active()->isPdf()) {
+      return;
+    }
+    const std::vector<std::uint64_t> shown = m_set.visible();
+    if (shown.size() == 2 && m_docs.at(shown[0])->isPdf() && m_docs.at(shown[1])->isPdf()) {
+      compare(shown[0], shown[1]);
+      return;
+    }
+    desk::FileChooser* dialog = chooser ? chooser() : nullptr;
+    if (dialog == nullptr) {
+      return;
+    }
+    m_window.exportHandle([this, dialog, id = *id, alive = std::weak_ptr<bool>(m_alive)](const std::string& parent) {
+      if (alive.expired()) {
+        return;
+      }
+      dialog->openFile(parent, i18n::tr("viewer.compare.choose"), [this, id, alive](std::optional<std::filesystem::path> path) {
+        if (!alive.expired() && path && m_docs.contains(id)) {
+          compareByTime(tabFor(*path), id);
+        }
+      });
+    });
+  }
+
+  void ViewerTabs::dropComparison() {
+    if (!m_comparison) {
+      return;
+    }
+    const std::array docs{&m_comparison->side(0), &m_comparison->side(1)};
+    m_comparison.reset();
+    for (ViewerWindow* doc : docs) {
+      doc->comparisonChanged();
+    }
+  }
+
+  void ViewerTabs::endCompare() {
+    dropComparison();
+    syncCompare();
+  }
+
+  void ViewerTabs::stepChange(int by) {
+    if (m_comparison) {
+      m_comparison->step(by);
+    }
+  }
+
+  void ViewerTabs::syncCompareLater() {
+    DeferredCall::callLaterIfAlive(m_alive, [this] { syncCompare(); });
+  }
+
+  void ViewerTabs::syncCompare() {
+    const auto beside = [this](std::uint64_t a, std::uint64_t b) { return m_set.splitOf(a) != nullptr && m_set.splitOf(a) == m_set.splitOf(b); };
+    if (m_comparison) {
+      const auto older = idOf(&m_comparison->side(0));
+      const auto newer = idOf(&m_comparison->side(1));
+      if (!older || !newer || !beside(*older, *newer)) {
+        dropComparison();
+      }
+    }
+    if (m_toCompare) {
+      const auto [older, newer] = *m_toCompare;
+      if (!m_docs.contains(older) || !m_docs.contains(newer) || !beside(older, newer)) {
+        m_toCompare.reset();
+      } else if (m_docs.at(older)->isPdf() && m_docs.at(newer)->isPdf()) {
+        m_toCompare.reset();
+        m_comparison = std::make_unique<Comparison>(m_loop, *m_docs.at(older), *m_docs.at(newer), [this] { endCompare(); });
+      }
+    }
+    const std::vector<std::uint64_t> shown = m_set.visible();
+    const bool two = !m_comparison && !m_toCompare && shown.size() == 2 && m_docs.at(shown[0])->isPdf() && m_docs.at(shown[1])->isPdf();
+    for (const auto& [id, doc] : m_docs) {
+      // The left one is taken for the older: so they were put.
+      doc->setCompareOffer(two && id == shown[1] ? std::function<void()>([this, older = shown[0], newer = id] {
+        DeferredCall::callLaterIfAlive(m_alive, [this, older, newer] {
+          if (m_docs.contains(older) && m_docs.contains(newer)) {
+            compare(older, newer);
+          }
+        });
+      }) : nullptr);
+    }
+  }
+
   void ViewerTabs::schedulePane(std::uint64_t id, unsigned parts) {
     const auto [pending, inserted] = m_pendingPanes.try_emplace(id, parts);
     pending->second |= parts;
@@ -548,8 +789,14 @@ namespace viewer {
   }
 
   void ViewerTabs::openRowMenu(std::uint64_t id, float sceneX, float sceneY) {
-    enum : std::int32_t { kSplit = 1, kLeave, kClose, kOthers };
+    enum : std::int32_t { kSplit = 1, kCompare, kCompareWith, kLeave, kClose, kOthers };
     std::vector<ContextMenuControlEntry> entries{{.id = kSplit, .label = i18n::tr("viewer.tabs.split"), .enabled = canJoin(id)}};
+    if (m_docs.at(id)->holdsPdf()) {
+      // The row of the document that shows has none to be compared with but one that is chosen.
+      const bool shown = m_set.focused() == id;
+      entries.push_back({.id = shown ? kCompareWith : kCompare, .label = i18n::tr(shown ? "viewer.commands.compare" : "viewer.tabs.compare"),
+                         .enabled = shown || active()->isPdf()});
+    }
     if (m_set.splitOf(id) != nullptr) {
       entries.push_back({.id = kLeave, .label = i18n::tr("viewer.tabs.leave-split")});
     }
@@ -567,6 +814,10 @@ namespace viewer {
         closeRows(std::move(others));
       } else if (item == kSplit && canJoin(id)) {
         join(id, std::nullopt);
+      } else if (item == kCompare && m_set.focused()) {
+        compareByTime(id, *m_set.focused());
+      } else if (item == kCompareWith) {
+        compareWith();
       } else if (item == kLeave) {
         leave(id);
       }
@@ -671,8 +922,25 @@ namespace viewer {
   }
 
   void ViewerTabs::showToast(std::string text, std::string actionLabel, std::function<void()> action) {
+    if (text.empty()) { // what it offered is out of date
+      m_toast.hide();
+      return;
+    }
+    ViewerWindow* tab = active();
+    // About a document that only just opens: its text is worth more now than the bar over it.
+    const bool opens = tab != nullptr && tab->loading();
+    if (opens) {
+      tab->coverBars(true);
+    }
+    m_toast.setBottom(tab != nullptr ? tab->barSpace() : 0.0F);
+    m_toast.setInstead(opens ? tab->barBottom() : 0.0F);
     m_toast.show(std::move(text), std::move(actionLabel), std::move(action));
-    m_toastTimer.start(kToastTime, [this] { m_toast.hide(); });
+    m_toastTimer.start(kToastTime, [this] {
+      m_toast.hide();
+      for (const auto& [id, one] : m_docs) {
+        one->coverBars(false);
+      }
+    });
     syncToast();
   }
 
@@ -693,10 +961,11 @@ namespace viewer {
     const float pad = Tokens::spaceP8 * s;
     auto side = ui::column({.align = FlexAlign::Stretch, .gap = pad, .padding = pad, .width = width});
     ViewerWindow* tab = active();
+    m_manyRow = nullptr;
     if (tab == nullptr) {
       return side;
     }
-    if (auto search = tab->buildSearch()) {
+    if (auto search = tab->buildSearch(width)) {
       side->addChild(std::move(search));
     }
     if (m_set.tabs().size() >= 2 || !tab->isPdf()) {
@@ -718,8 +987,13 @@ namespace viewer {
     auto head = ui::row({.align = FlexAlign::Center});
     head->setPadding(0.0F, Tokens::spaceP8 * s);
     const ColorSpec footnote = colorSpecFromRole(ColorRole::Label2);
-    head->addChild(ui::label({.text = i18n::tr("viewer.tabs.documents"), .fontSize = Tokens::typeFootnote.size * s,
-                              .fontWeight = FontWeight::SemiBold, .color = footnote, .flexGrow = 1.0F}));
+    // Among glyphs alone there is no room for a name.
+    const bool named = width >= 100.0F * s;
+    head->setJustify(FlexJustify::Center);
+    if (named) {
+      head->addChild(ui::label({.text = i18n::tr("viewer.tabs.documents"), .fontSize = Tokens::typeFootnote.size * s,
+                                .fontWeight = FontWeight::SemiBold, .color = footnote, .maxLines = 1, .flexGrow = 1.0F}));
+    }
     head->addChild(ui::label({.text = std::to_string(tabs.size()), .fontSize = Tokens::typeFootnote.size * s,
                               .fontWeight = FontWeight::Medium, .color = footnote}));
     group->addChild(std::move(head));
@@ -825,6 +1099,11 @@ namespace viewer {
         t.m_allDocuments = !t.m_allDocuments;
         t.m_window.rebuildSidebar();
       }, text);
+    }
+    if (const auto pdfs = std::ranges::count_if(tabs, [this](std::uint64_t id) { return m_docs.at(id)->holdsPdf(); }); pdfs > 1) {
+      const std::string text = i18n::tr("viewer.many.row", "count", pdfs);
+      row("wand", text, false, ColorRole::Label2, [](ViewerTabs& t) { t.changeAll(); }, text);
+      m_manyRow = group->children().back().get();
     }
     return group;
   }

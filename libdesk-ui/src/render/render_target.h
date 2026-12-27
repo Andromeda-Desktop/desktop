@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -156,10 +157,13 @@ public:
   void releaseIdleBuffers(std::chrono::steady_clock::time_point before);
   // The surface the user works in keeps its buffers however long it is still.
   void setKeepsBuffers(bool keeps);
+  // Runs in the idle sweep when the target drew nothing for the idle period: its owner drops what only a redraw needs.
+  void setIdleCallback(std::function<void()> callback) { m_idleCallback = std::move(callback); }
   void forgetIdleOwner() noexcept { m_idleOwner = nullptr; }
 
 private:
   RenderContext* m_idleOwner = nullptr;
+  std::function<void()> m_idleCallback;
   std::chrono::steady_clock::time_point m_lastDraw;
   bool m_keepsBuffers = false;
   std::unique_ptr<RenderSurfaceTarget> m_surfaceTarget;

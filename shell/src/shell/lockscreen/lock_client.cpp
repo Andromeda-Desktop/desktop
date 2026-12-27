@@ -59,6 +59,8 @@ void LockClient::onOwner(bool owned) {
   } else if (!owned && m_state.seen()) {
     kLog.warn("the lock process left the bus; keeping the last lock state until it returns");
   }
+  m_plain = false;
+  m_plainTold = false;
   // With an owner, resolution waits for its state (readState), so the first relock sees it.
   apply(LockClientState::OwnerChanged{.owned = owned});
 }
@@ -94,6 +96,20 @@ void LockClient::apply(LockClientState::Event event) {
       fn();
     }
   }
+  tellPlain();
+}
+
+void LockClient::tellPlain() {
+  if (plain() && !m_plainTold && !active() && m_plainCallback) {
+    m_plainTold = true;
+    m_plainCallback();
+  }
+}
+
+void LockClient::leavePlain() {
+  if (plain()) {
+    call("LeavePlain");
+  }
 }
 
 void LockClient::readState() {
@@ -114,6 +130,7 @@ void LockClient::readState() {
           const auto it = props.find(key);
           return it != props.end() && it->second.get<bool>();
         };
+        m_plain = get("Plain");
         apply(LockClientState::StateRead{.ok = true, .active = get("Active"), .locked = get("Locked")});
       });
 }

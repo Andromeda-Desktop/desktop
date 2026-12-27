@@ -3,9 +3,12 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iterator>
 
 namespace {
-  constexpr int kPad = 1; // empty texels around each glyph, so linear filtering never reads a neighbour
+  // Two glyphs that both cover this much of a pixel show as a mark when drawn one over the other in a see-through colour;
+  // the softer edges of letters that only touch do not.
+  constexpr std::uint8_t kInkCoverage = 64;
 } // namespace
 
 std::size_t TextGlyphAtlas::KeyHash::operator()(const Key& k) const noexcept {
@@ -22,6 +25,7 @@ void TextGlyphAtlas::forgetGlyphs() {
     cairo_scaled_font_destroy(key.font);
   }
   m_glyphs.clear();
+  m_ink.clear();
   m_shelves.clear();
   m_nextShelfY = 0;
   ++m_generation;
@@ -63,6 +67,23 @@ bool TextGlyphAtlas::place(int width, int height, int& x, int& y) {
   y = best->y;
   best->x += width;
   return true;
+}
+
+bool TextGlyphAtlas::inkMeets(const Glyph& a, const Glyph& b, int dx, int dy) const noexcept {
+  const int x0 = std::max(0, dx) + kPad;
+  const int y0 = std::max(0, dy) + kPad;
+  const int x1 = std::min<int>(a.width, dx + b.width) - kPad;
+  const int y1 = std::min<int>(a.height, dy + b.height) - kPad;
+  for (int y = y0; y < y1; ++y) {
+    for (int x = x0; x < x1; ++x) {
+      const auto inA = static_cast<std::size_t>(y * a.width + x);
+      const auto inB = static_cast<std::size_t>((y - dy) * b.width + x - dx);
+      if (m_ink[a.ink + inA] && m_ink[b.ink + inB]) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 const TextGlyphAtlas::Glyph*
@@ -126,6 +147,10 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
     }
     cairo_surface_destroy(surface);
     textures.updateSubImage(m_texture, m_scratch.data(), x, y, width, height, m_format);
+    const auto inkStart = static_cast<std::uint32_t>(m_ink.size());
+    if (!rgba) {
+      std::ranges::transform(m_scratch, std::back_inserter(m_ink), [](std::uint8_t c) { return c >= kInkCoverage; });
+    }
     slot.ink = true;
     slot.glyph = Glyph{
         .x = static_cast<std::uint16_t>(x),
@@ -134,6 +159,7 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
         .height = static_cast<std::uint16_t>(height),
         .left = static_cast<std::int16_t>(left),
         .top = static_cast<std::int16_t>(top),
+        .ink = inkStart,
     };
   }
   auto [it, inserted] = m_glyphs.emplace(Key{.font = cairo_scaled_font_reference(font), .glyph = glyphIndex, .phase = phase}, slot);

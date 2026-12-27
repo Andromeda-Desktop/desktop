@@ -47,7 +47,7 @@ struct LivePlaceFace {
   bool operator==(const LivePlaceFace&) const = default;
 };
 
-// Draws one place. Its size never follows its content; a new face fades in where the old one fades out (rulebook 7.3).
+// Draws one place in the size its owner gives it; a new face fades in where the old one fades out (rulebook 7.3).
 // Every bar that has live places draws them with this.
 class LivePlaceView {
 public:
@@ -72,6 +72,8 @@ public:
   bool show(std::optional<LivePlaceFace> face);
   // As wide as high: only the symbol, with its ring while something counts.
   void layout(Renderer& renderer, float x, float width, float height);
+  // What a pill needs to show its symbol and words whole.
+  [[nodiscard]] float pillWidth(Renderer& renderer);
   // In a card the keyboard reaches the row and its buttons.
   void takeKeys();
   [[nodiscard]] InputArea* focusArea() const noexcept { return m_root; }
@@ -80,6 +82,9 @@ public:
   [[nodiscard]] const std::optional<LivePlaceFace>& face() const noexcept { return m_face; }
 
 private:
+  struct Side;
+  void setPillWords(Side& side);
+
   // One of the two faces that cross.
   struct Side {
     Node* root = nullptr;

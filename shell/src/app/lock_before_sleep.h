@@ -68,7 +68,7 @@ public:
       return;
     }
     m_hooks.prepareLockForSleep();
-    // A deferred lock (no outputs yet) never reaches SessionLocked: the compositor locks behind its blank.
+    // A lock that ended again (refused, aborted): the compositor locks behind its blank.
     if (m_phase == Phase::LockingForSleep && !m_hooks.lockHeldOrQueued()) {
       ready();
     }

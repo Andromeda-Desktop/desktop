@@ -11,6 +11,8 @@ anyhow.workspace = true
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 log.workspace = true
 quick-xml = "0.41"
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

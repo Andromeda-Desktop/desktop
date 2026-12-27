@@ -24,7 +24,10 @@ public:
     std::function<void()> answered;
     // A saved VPN is connected, whoever connected it.
     std::function<void(const std::string& profilePath)> cameUp;
-    // It is no longer; nullopt when the user turned it off.
+    // One that was turned off before NetworkManager answered is on its way after all.
+    std::function<void(const std::string& profilePath)> unwanted;
+    // It is no longer, or an attempt ended without a failure; nullopt when the user turned it off, here or in another
+    // program, or removed the profile.
     std::function<void(const std::string& profilePath, std::optional<VpnFailureKind> kind)> ended;
   };
 
@@ -39,6 +42,8 @@ public:
 
   // False when the request could not be sent.
   bool activate(const std::string& profilePath);
+  // The requests for this profile that NetworkManager has not answered yet are no longer wanted.
+  void turnOff(const std::string& profilePath);
 
   struct TrialHooks {
     // NetworkManager holds the unsaved profile at this path.
@@ -78,5 +83,7 @@ private:
   // them.
   std::map<std::string, Early> m_early;
   int m_unanswered = 0;
+  // By profile, the requests sent while one was unanswered; true once the profile was turned off after the request.
+  std::multimap<std::string, std::shared_ptr<bool>> m_waiting;
   std::shared_ptr<int> m_alive;
 };

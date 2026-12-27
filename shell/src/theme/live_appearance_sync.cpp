@@ -63,6 +63,7 @@ LiveAppearance readLiveAppearance(const std::function<std::string(std::string_vi
       .blurEnabled = value("appearance.blur.enabled") == "true",
       .developerDiagnostics = value("general.developer_diagnostics") == "true",
       .titleBarButtonsLeft = value("appearance.title_bar.button_position") == "left",
+      .titleBarStyle = Style::parseWindowButtonStyle(value("appearance.title_bar.style")),
   };
 }
 

@@ -221,7 +221,7 @@ impl People {
         for (uid, at) in last.iter() {
             let _ = writeln!(text, "{uid} {at}");
         }
-        if let Err(e) = tokio::fs::write(&self.state, text).await {
+        if let Err(e) = crate::store::replace(&self.state, &text) {
             log::warn!("people: {}: {e}", self.state.display());
         }
     }

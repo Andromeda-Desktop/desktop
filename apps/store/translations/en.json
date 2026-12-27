@@ -114,7 +114,10 @@
     "snap-box": "Runs in Snap's sandbox",
     "packaged": "Looked after by {name}",
     "published": "Published by {name}",
-    "password": "Asks for your password"
+    "password": "Asks for your password",
+    "file": "A file",
+    "file-packed": "Installed from a file you opened",
+    "file-stays": "No updates from the App Store"
   },
   "access": {
     "title": "What it can touch",
@@ -171,6 +174,15 @@
     "elsewhere-timeout": "The download took too long.",
     "elsewhere-signature": "The signature doesn't match, so nothing was installed.",
     "elsewhere-gone": "It isn't there any more.",
+    "changed": "The file changed since you opened it.",
+    "script": "One of the app's own scripts failed.",
+    "half": "Not everything could be put back. Installing it again can repair that.",
+    "broken": "The file is damaged.",
+    "distribution": "It is made for another system.",
+    "architecture": "It is made for another kind of processor.",
+    "file-gone": "The file isn't there any more.",
+    "file-update-first": "It needs something that this computer can't get.",
+    "file-conflict": "It would remove or replace something you were not asked about.",
     "other": "Something went wrong."
   },
   "stayed": "It wasn't removed.",
@@ -258,7 +270,6 @@
     "system-news": "{packages}. There is news to read first.",
     "system-failed": "The last update didn't finish.",
     "system-asks": "It has a question before it goes on.",
-    "system-restart": "Restart the computer to finish the update.",
     "tonight": "Tonight at 02:00",
     "not-tonight": "Not tonight",
     "settings": "Open Settings",
@@ -401,5 +412,101 @@
     "publish": "Publish",
     "published": "Your review is published",
     "failed": "The ratings service didn't take it. Try again later."
+  },
+  "file": {
+    "version": "Version {version}",
+    "by": "By {name}",
+    "this-system": "another system",
+    "looking": "Looking inside the file",
+    "installing": "Installing",
+    "installed": "Installed, and in the launcher",
+    "installed-plain": "Installed",
+    "starting": "Starting",
+    "downloading": "Downloading",
+    "downloading-parts": "Downloading the parts it needs",
+    "way": {
+      "store": "App Store",
+      "file": "This file"
+    },
+    "get": "Get it from App Store",
+    "install-this": "Install this file",
+    "remove-and-install": "Remove it and install",
+    "install": "Install",
+    "install-again": "Install again",
+    "update": "Update",
+    "go-back": "Go back to this version",
+    "once": "Open once",
+    "once-long": "Open once without installing",
+    "opening": "Opening",
+    "show": "Show",
+    "hide": "Hide",
+    "close": "Close",
+    "trash": "Move to Trash",
+    "trash-file": "Move the file to Trash",
+    "trashed": "The file is in the Trash",
+    "download-page": "Open download page",
+    "website": "Open its website",
+    "fact": {
+      "updates": "Gets updates",
+      "maker-updates": "Gets updates from its maker, with the system's own",
+      "removes-nothing": "Removes nothing",
+      "only-you": "Only for you, no password",
+      "here": "On this computer already",
+      "store-newer": "{version}, newer than this file",
+      "store-same": "{version}, the same version",
+      "store-older": "{version}, older than this file",
+      "removes": "Removes {name}",
+      "here-newer": "Takes the place of {version}, which is here",
+      "here-same": "You have this version",
+      "here-older": "Older than {version}, which is here",
+      "no-app": "Brings no app to open, like a driver or a command",
+      "stays": "Stays at {version}",
+      "stays-until": "Stays at {version} until you open a newer file",
+      "stays-plain": "Stays as it is until you open a newer file",
+      "everyone": "For everyone here, asks for your password",
+      "everyone-here": "For everyone on this computer, asks for your password",
+      "brings": "Brings 1 more part, {size}",
+      "brings-plural": "Brings {count} more parts, {size}",
+      "brings-needed": "Brings 1 part it needs, {size} to download",
+      "brings-needed-plural": "Brings {count} parts it needs, {size} to download",
+      "reach": "Can reach all your files",
+      "reach-all": "Can reach all your files, like any app outside App Store"
+    },
+    "other-system": "This file is made for Ubuntu and Debian, and you have {system}.",
+    "other-processor": "This file is made for another kind of processor, so it can't run on this computer.",
+    "missing": "It needs {names}, and {system} doesn't have that. Nothing was installed.",
+    "store-has": "App Store has {name} for you, with updates.",
+    "cut": {
+      "title": "This download isn't complete",
+      "arrived": "{done} of {total} arrived",
+      "why": "Nothing was installed. Download it again to get the rest."
+    },
+    "page": {
+      "title": "This is a web page, not an app",
+      "why": "The website sent a page in place of the file. Often it wants you to sign in or to press its download button again."
+    },
+    "empty": {
+      "title": "This file is empty",
+      "why": "The download didn't start properly. Download it again."
+    },
+    "other": {
+      "title": "This isn't an app",
+      "why": "There is no AppImage and no Debian package in it, whatever its name says."
+    },
+    "broken": {
+      "title": "This file can't be read",
+      "why": "It is damaged, or it isn't there any more. Download it again."
+    },
+    "failed": {
+      "title": "It didn't install",
+      "as-before": "Your computer is as it was before."
+    },
+    "foot": {
+      "from": "Downloaded from {host}",
+      "from-by": "Downloaded from {host}, opened by {name}",
+      "by": "{file}, opened by {name}",
+      "cancel": "If you cancel, nothing is left behind",
+      "remove": "Remove it any time in App Store"
+    }
   }
 }

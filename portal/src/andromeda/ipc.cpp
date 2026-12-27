@@ -2,15 +2,16 @@
 
 #include "core/fd_watch.h"
 #include "core/poll_loop.h"
+#include "core/timer_manager.h"
 #include "protocols/ipc_channel.h"
 #include "protocols/xdg_dirs.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fcntl.h>
 #include <nlohmann/json.hpp>
 #include <string_view>
 #include <poll.h>
@@ -23,6 +24,8 @@ namespace xdpu {
   namespace {
 
     constexpr std::size_t kMaxEventBytes = 1024U * 1024U; // one event line: a window list with many windows
+    constexpr auto kFirstRetry = std::chrono::milliseconds(250);
+    constexpr auto kLastRetry = std::chrono::milliseconds(8000);
 
     std::string socketPath() {
       if (const char* configured = std::getenv("ANDROMEDA_SOCKET"); configured != nullptr && configured[0] != '\0') {
@@ -51,8 +54,12 @@ namespace xdpu {
     FocusHandler focusedWindowHandler;
     FocusHandler focusedOutputHandler;
     CaptureBlockedHandler captureBlockedHandler;
+    const std::string path = socketPath();
     int fd = -1;
     std::unique_ptr<FdWatch> watch;
+    Timer retry;
+    std::chrono::milliseconds retryDelay = kFirstRetry;
+    bool sharing = false;
     ipc::LineReader input{kMaxEventBytes};
     std::string output;
     size_t writeOffset = 0;
@@ -64,34 +71,14 @@ namespace xdpu {
         : loop(loop), screenCastHandler(std::move(screenCastHandler)),
           focusedWindowHandler(std::move(focusedWindowHandler)), focusedOutputHandler(std::move(focusedOutputHandler)),
           captureBlockedHandler(std::move(captureBlockedHandler)) {
-      const std::string path = socketPath();
       if (path.empty()) {
         std::fprintf(stderr, "andromeda-ipc: compositor socket path is unavailable\n");
         return;
       }
-      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-      ipc::Fd conn = ipc::connectTo(path, deadline);
-      if (!conn) {
-        std::fprintf(stderr, "andromeda-ipc: cannot connect to %s\n", path.c_str());
-        return;
+      if (!connect(std::chrono::steady_clock::now() + std::chrono::seconds(2))) {
+        std::fprintf(stderr, "andromeda-ipc: cannot connect to %s: %s\n", path.c_str(), std::strerror(errno));
+        retryLater();
       }
-      constexpr std::string_view request =
-          "{\"cmd\":\"subscribe\",\"events\":[\"screencast\",\"windows\",\"workspaces\"]}\n";
-      if (!ipc::writeAll(conn.get(), request, deadline)) {
-        std::fprintf(stderr, "andromeda-ipc: subscribe failed: %s\n", std::strerror(errno));
-        return;
-      }
-      fd = conn.release();
-
-      const int flags = fcntl(fd, F_GETFL, 0);
-      if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
-        std::fprintf(stderr, "andromeda-ipc: failed to make socket nonblocking: %s\n", std::strerror(errno));
-        closeFd(fd);
-        fd = -1;
-        return;
-      }
-
-      watch = std::make_unique<FdWatch>(loop, fd, POLLIN, [this](short events) { readable(events); });
     }
 
     ~Impl() {
@@ -99,12 +86,45 @@ namespace xdpu {
       closeFd(fd);
     }
 
+    bool connect(ipc::Deadline deadline) {
+      ipc::Fd conn = ipc::connectTo(path, deadline, SOCK_STREAM | SOCK_NONBLOCK);
+      constexpr std::string_view request =
+          "{\"cmd\":\"subscribe\",\"events\":[\"screencast\",\"windows\",\"workspaces\"]}\n";
+      if (!conn || !ipc::writeAll(conn.get(), request, deadline)) {
+        return false;
+      }
+      fd = conn.release();
+      input = ipc::LineReader{kMaxEventBytes};
+      watch = std::make_unique<FdWatch>(loop, fd, POLLIN, [this](short events) { readable(events); });
+      // The compositor took the lost connection for the end of every share.
+      if (sharing) {
+        sendSharing();
+      }
+      return true;
+    }
+
+    // A share outlives this connection, so it comes back: the target commands and the compositor's own view of the
+    // share depend on it.
+    void retryLater() {
+      retry.start(retryDelay, [this]() {
+        if (!connect(ipc::Deadline{})) {
+          retryLater();
+        }
+      });
+      retryDelay = std::min(retryDelay * 2, kLastRetry);
+    }
+
     void disconnect() {
+      if (fd < 0) {
+        return;
+      }
+      std::fprintf(stderr, "andromeda-ipc: connection lost\n");
       watch.reset();
       closeFd(fd);
       fd = -1;
       output.clear();
       writeOffset = 0;
+      retryLater();
     }
 
     void flushOutput() {
@@ -133,10 +153,14 @@ namespace xdpu {
     }
 
     void setScreenCastActive(bool active) {
-      if (fd < 0) {
-        return;
+      sharing = active;
+      if (fd >= 0) {
+        sendSharing();
       }
-      output += nlohmann::json{{"cmd", "screencast-session"}, {"active", active}}.dump();
+    }
+
+    void sendSharing() {
+      output += nlohmann::json{{"cmd", "screencast-session"}, {"active", sharing}}.dump();
       output.push_back('\n');
       flushOutput();
     }
@@ -232,6 +256,8 @@ namespace xdpu {
       if (eventName != "screencast" || !data->is_object()) {
         return;
       }
+      // The last line of the state sent on connect: this connection works.
+      retryDelay = kFirstRetry;
 
       ScreenCastCommand command;
       if (const auto serial = data->find("serial"); serial != data->end() && serial->is_number_unsigned()) {

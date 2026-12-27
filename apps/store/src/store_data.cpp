@@ -92,6 +92,8 @@ void StoreData::askInstalled() {
       return;
     }
     m_installed = std::move(*apps);
+    // An app that came here another way since then: the refusal is over, also once the app is removed again.
+    std::erase_if(m_refusedInstalls, [this](const auto& refusal) { return installed(refusal.first) != nullptr; });
     m_listed = std::move(ended);
     std::erase_if(m_leaving, [this](const std::string& id) { return state(id).kind != State::Kind::Removing; });
     m_lists.erase("similar:");
@@ -490,7 +492,7 @@ StoreData::State StoreData::state(const std::string& id) const {
   if (const auto refused = m_refusedRemovals.find(id); here && refused != m_refusedRemovals.end()) {
     return {.kind = Kind::Installed, .reason = refused->second, .stayed = true};
   }
-  if (const auto refused = m_refusedInstalls.find(id); refused != m_refusedInstalls.end()) {
+  if (const auto refused = m_refusedInstalls.find(id); !here && refused != m_refusedInstalls.end()) {
     return {.kind = Kind::Failed, .reason = refused->second};
   }
   // The newest job of the app says it, while it says more than the list of installed apps.

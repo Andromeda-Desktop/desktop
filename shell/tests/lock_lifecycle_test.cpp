@@ -33,9 +33,9 @@ namespace {
       Compositor compositor;
       for (int step = 0; step < 40; ++step) {
         const bool wasActive = machine.active();
-        const auto pick = std::uniform_int_distribution<int>(0, 9)(rng);
+        const auto pick = std::uniform_int_distribution<int>(0, 8)(rng);
         LockLifecycle::Step result;
-        if (pick == 8) {
+        if (pick == 7) {
           const auto kind = static_cast<Relock>(std::uniform_int_distribution<int>(1, 4)(rng));
           const auto before = machine.queuedRelock();
           (void)machine.queueRelock({.reason = kind});
@@ -45,7 +45,7 @@ namespace {
           }
           continue;
         }
-        if (pick == 9) {
+        if (pick == 8) {
           continue;
         }
         const auto event = static_cast<Event>(pick);
@@ -62,8 +62,7 @@ namespace {
         }
         const auto queued = machine.queuedRelock();
         const auto reasonBefore = machine.reason();
-        result = event == Event::Start || event == Event::Defer ? machine.on(event, static_cast<Relock>(1 + (rng() % 3)))
-                                                                : machine.on(event);
+        result = event == Event::Start ? machine.on(event, static_cast<Relock>(1 + (rng() % 3))) : machine.on(event);
         // A running lock never weakens: a phone lock stays password-only until it ends.
         if (machine.phase() != Phase::Idle) {
           TEST_CHECK(machine.reason() >= reasonBefore && machine.reason() != Relock::None);
@@ -106,6 +105,23 @@ namespace {
     TEST_CHECK(machine.phase() == Phase::Cancelling);
     TEST_CHECK(machine.on(Event::Locked).wire == Wire::UnlockAndDestroy);
     TEST_CHECK(machine.phase() == Phase::Idle);
+  }
+
+  // The lock process died while locked and the new one cannot make a surface: the session stays locked. A first lock
+  // that fails the same way gives the session back.
+  void testFailedRelockNeverUnlocks() {
+    LockLifecycle relock;
+    (void)relock.begin(Event::Start, {.reason = Relock::Plain, .relock = true}, 1000);
+    (void)relock.on(Event::Requested);
+    TEST_CHECK(relock.on(Event::Fail).wire == Wire::None);
+    TEST_CHECK(relock.on(Event::Locked).wire == Wire::None);
+    TEST_CHECK(relock.phase() == Phase::Locked);
+
+    LockLifecycle first;
+    (void)first.begin(Event::Start, {.reason = Relock::Plain}, 1000);
+    (void)first.on(Event::Requested);
+    (void)first.on(Event::Fail);
+    TEST_CHECK(first.on(Event::Locked).wire == Wire::UnlockAndDestroy);
   }
 
   void testRelockQueuedDuringUnlockSurvivesFinished() {
@@ -178,12 +194,8 @@ namespace {
     LockLifecycle relock;
     (void)relock.begin(Event::Start, {.reason = Relock::Plain, .relock = true}, 1000);
     TEST_CHECK(relock.relockMode() && !relock.graceOpenedAt().has_value());
-    TEST_CHECK(relock.request().grace == LockLifecycle::Grace::Revoked);
-
-    LockLifecycle deferred;
-    (void)deferred.begin(Event::Defer, {.reason = Relock::Plain}, 1000);
-    (void)deferred.begin(Event::Start, {.reason = Relock::Plain, .relock = true}, 2000);
-    TEST_CHECK(deferred.relockMode() && !deferred.graceOpenedAt().has_value());
+    relock.openGrace(2000);
+    TEST_CHECK(!relock.graceOpenedAt().has_value());
   }
 
   // The compositor refuses a phone lock: the next plain lock offers grace and biometrics again.
@@ -206,59 +218,19 @@ namespace {
     TEST_CHECK(machine.on(Event::Abandon).wire == Wire::None);
   }
 
-  // A lock that waits for an output and then resumes, the way LockScreen::onOutputChange takes it up again.
-  LockLifecycle::Request resumeDeferred(LockLifecycle& machine) {
-    const LockLifecycle::Request request = machine.request();
-    (void)machine.on(Event::Fail);
-    (void)machine.on(Event::Start, request.reason);
-    machine.resume(request);
-    return request;
-  }
-
-  // Sleep revokes the grace of a deferred lock; the output that later lets it start does not open a new window.
-  void testGraceRevokedWhileDeferredStaysRevoked() {
+  // The lock's end clears every request fact.
+  void testRelockModeEndsWithTheLock() {
     LockLifecycle machine;
-    (void)machine.on(Event::Defer, Relock::Plain);
-    machine.openGrace(1000);
-    TEST_CHECK(machine.graceOpenedAt() == std::optional<std::int64_t>{1000});
-    machine.revokeGrace();
-    (void)resumeDeferred(machine);
-    machine.openGrace(9000);
-    TEST_CHECK(!machine.graceOpenedAt().has_value());
+    (void)machine.begin(Event::Start, {.reason = Relock::Plain, .relock = true}, 1000);
     (void)machine.on(Event::Requested);
     (void)machine.on(Event::Locked);
-    TEST_CHECK(!machine.graceOpenedAt().has_value());
-  }
-
-  // An open grace keeps the time of the request, not the time an output appeared.
-  void testGraceOfADeferredLockCountsFromTheRequest() {
-    LockLifecycle machine;
-    (void)machine.on(Event::Defer, Relock::Plain);
-    machine.openGrace(1000);
-    (void)resumeDeferred(machine);
-    machine.openGrace(9000);
-    TEST_CHECK(machine.graceOpenedAt() == std::optional<std::int64_t>{1000});
-  }
-
-  // A relock stays a relock through a deferral, and the lock's end clears every request fact.
-  void testRelockModeSurvivesDeferralAndEndsWithTheLock() {
-    LockLifecycle machine;
-    (void)machine.on(Event::Defer, Relock::Plain);
-    machine.resume({.reason = Relock::Plain, .relock = true});
-    machine.openGrace(1000);
-    (void)resumeDeferred(machine);
     TEST_CHECK(machine.relockMode());
-    (void)machine.on(Event::Requested);
-    (void)machine.on(Event::Locked);
-    machine.revokeGrace();
     (void)machine.on(Event::Unlock);
     (void)machine.on(Event::UnlockDone);
     TEST_CHECK(!machine.relockMode());
-    TEST_CHECK(machine.request().grace == LockLifecycle::Grace::None);
     machine.openGrace(5000);
     TEST_CHECK(!machine.graceOpenedAt().has_value());
-    (void)machine.on(Event::Start, Relock::Plain);
-    machine.openGrace(5000);
+    (void)machine.begin(Event::Start, {.reason = Relock::Plain}, 5000);
     TEST_CHECK(machine.graceOpenedAt() == std::optional<std::int64_t>{5000});
   }
 
@@ -267,6 +239,7 @@ namespace {
 int main() {
   testRandomSequencesKeepProtocolLegal();
   testUnlockWhilePendingWaitsForTheAnswer();
+  testFailedRelockNeverUnlocks();
   testRelockQueuedDuringUnlockSurvivesFinished();
   testStrongerRelockReplacesQueuedPlain();
   testQueuedRelockKeepsItsModeWhenAStrongerRequestJoins();
@@ -274,8 +247,6 @@ int main() {
   testRelockStartsWithGraceRevoked();
   testFinishedPhoneLockLeavesNoReason();
   testAbandonWhileLockedNeverUnlocks();
-  testGraceRevokedWhileDeferredStaysRevoked();
-  testGraceOfADeferredLockCountsFromTheRequest();
-  testRelockModeSurvivesDeferralAndEndsWithTheLock();
+  testRelockModeEndsWithTheLock();
   return 0;
 }

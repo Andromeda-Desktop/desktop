@@ -362,6 +362,30 @@ namespace capture_selection {
     return found == desktop.windows.end() ? nullptr : &*found;
   }
 
+  std::optional<ScreenArea> onOneScreen(const Desktop& desktop, const LogicalRect& area) {
+    std::optional<ScreenArea> most;
+    long long held = 0;
+    for (const Screen& screen : desktop.screens) {
+      const LogicalRect& s = screen.logical;
+      const int left = std::max(area.x, s.x);
+      const int top = std::max(area.y, s.y);
+      const LogicalRect part{
+          .x = left,
+          .y = top,
+          .width = std::max(0, std::min(area.x + area.width, s.x + s.width) - left),
+          .height = std::max(0, std::min(area.y + area.height, s.y + s.height) - top),
+      };
+      if (const long long pixels = static_cast<long long>(part.width) * part.height; pixels > held) {
+        held = pixels;
+        most = ScreenArea{.output = screen.output, .rect = part};
+      }
+    }
+    if (most && (most->rect.width < kMinSide || most->rect.height < kMinSide)) {
+      return std::nullopt;
+    }
+    return most;
+  }
+
   Transition transition(State state, const Event& event, const Desktop& desktop) {
     Action action = Action::None;
     Selection& selection = state.selection;

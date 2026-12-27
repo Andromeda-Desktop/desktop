@@ -1,0 +1,20 @@
+[package]
+name = "andromeda-photo-parts"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+andromeda-models = { path = "../andromeda-models" }
+andromeda-sandbox = { path = "../andromeda-sandbox" }
+anyhow.workspace = true
+env_logger.workspace = true
+log.workspace = true
+rten.workspace = true
+rten-tensor.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

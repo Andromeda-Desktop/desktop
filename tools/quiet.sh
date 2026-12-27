@@ -2,6 +2,7 @@
 # Usage: tools/quiet.sh build <module> [--force]   module: compositor shell portal files player viewer editor calculator time store notes markup system link
 #        tools/quiet.sh test <module> [filter] [--force]
 #        tools/quiet.sh check   tests each module that differs from its green record
+#        tools/quiet.sh dir <module>   prints "meson <build dir>" or "cargo <crate dir>"
 # Runs the job with its full output in /tmp/andromeda-{build,test}/<module>.log and prints only a short summary.
 # A linked worktree uses /tmp/andromeda-<worktree>-{build,test}, and a build dir it lacks is set up first.
 # When nothing changed since the last run, prints that run's summary as "cached:" lines; --force reruns.
@@ -472,6 +473,7 @@ case ${1:-} in
   build) cached build "${@:2}" ;;
   test) cached test "${@:2}" ;;
   check) cmd_check ;;
+  dir) if d=$(meson_dir "${2:-}"); then echo "meson $d"; elif d=$(cargo_dir "${2:-}"); then echo "cargo $d"; fi ;;
   parse-build) parse_build "$2" "$3" ;;
   parse-meson) parse_meson "$2" ;;
   parse-cargo) parse_cargo "$2" "$3" ;;
