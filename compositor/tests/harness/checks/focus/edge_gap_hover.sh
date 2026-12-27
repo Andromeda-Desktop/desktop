@@ -54,6 +54,8 @@ await_count 1
 spawn_client "edge-right"
 await_count 2
 await_active "edge-right"
+# Sloppy hover focuses a window the pointer enters: the left tile must have left the pointer's old position.
+"$ANDROMEDA" settle > /dev/null
 
 # x = 1 is inside the 8 px gap left of the left tile.
 pointer move 1 360
