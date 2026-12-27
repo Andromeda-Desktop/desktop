@@ -319,12 +319,14 @@ void FilesApp::startup() {
                 },
         },
         std::filesystem::path(g_get_user_state_dir()) / "andromeda" / "print.ini");
+    m_openFoldersOfFiles = std::make_unique<open_folders::Client>(*bus(), kAppId, [this] { foldersChanged(); });
     scheduleIdleQuit();
     return;
   }
   if (bus() != nullptr) {
     m_linkShare = std::make_unique<LinkShare>(*bus());
     m_linkShare->setChanged([this] { refreshPlaces(); });
+    m_openFolders = std::make_unique<open_folders::Service>(*bus(), [this] { return openFolders(); });
     m_fileManager = std::make_unique<FileManager1>(
         *bus(), [this](FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId) {
           SingleInstance::requireLiveOwner(quitting());
@@ -672,22 +674,77 @@ void FilesApp::tagWhenWritten(const fs::path& file, std::vector<std::string> tag
   });
 }
 
+std::vector<fs::path> FilesApp::openFolders() const {
+  if (m_openFoldersOfFiles != nullptr) {
+    return m_openFoldersOfFiles->folders();
+  }
+  std::vector<fs::path> open;
+  for (const auto& [window, files] : m_windows) {
+    if (!files->isPicker() && !files->isPhotos() && window->isOpen()) {
+      open.append_range(files->folders());
+    }
+  }
+  // A tab in a vault that was locked from elsewhere still shows its folder, which is an empty one outside the vault now.
+  std::erase_if(open, [this](const fs::path& folder) {
+    return std::ranges::any_of(m_vaults.list(), [&](const Vaults::Vault& vault) {
+      return std::ranges::mismatch(vault.mount, folder).in1 == vault.mount.end() && !Vaults::unlocked(vault);
+    });
+  });
+  return m_folderUse.order(std::move(open));
+}
+
+void FilesApp::folderUsed(const fs::path& folder) {
+  m_folderUse.used(folder);
+  foldersChanged();
+}
+
+void FilesApp::foldersChanged() {
+  if (m_openFolders != nullptr) {
+    m_openFolders->check();
+  }
+  for (auto& [window, files] : m_windows) {
+    if (files->isPicker()) {
+      files->openFoldersChanged();
+    }
+  }
+}
+
 void FilesApp::refreshPlaces() {
   for (auto& [window, files] : m_windows) {
     files->refreshPlaces();
   }
+  if (!m_picker) {
+    foldersChanged(); // a vault was locked, a drive is gone
+  }
 }
 
-void FilesApp::unmounted(const std::filesystem::path& mount, const std::string& error) {
-  if (!error.empty()) {
-    if (FilesWindow* active = activeFilesWindow()) {
-      active->unmounted(mount, error);
-    }
-    return;
+void FilesApp::ejecting(const std::filesystem::path& mount) {
+  if (FilesWindow* active = activeFilesWindow()) {
+    active->ejecting(mount);
   }
+}
+
+void FilesApp::unmounted(const std::filesystem::path& mount, const std::string& error, bool unplug) {
+  const FilesWindow* active = activeFilesWindow();
   for (auto& [window, files] : m_windows) {
-    files->unmounted(mount, error);
+    files->unmounted(mount, error, unplug, files.get() == active);
   }
+}
+
+void FilesApp::setCopiedEdit(CopiedEdit edit) {
+  m_copiedEdit = std::move(edit);
+  for (const auto& [surface, window] : m_windows) {
+    window->copiedEditChanged();
+  }
+}
+
+photo_copy::Want FilesApp::sendAs() {
+  return {.smaller = state().get<bool>("/photos/send_smaller", false), .place = state().get<bool>("/photos/send_place", true)};
+}
+
+void FilesApp::setSendAs(photo_copy::Want want) {
+  state().set("/photos/send_smaller", want.smaller);
+  state().set("/photos/send_place", want.place);
 }
 
 AppWindow& FilesApp::createWindow() {
@@ -697,9 +754,9 @@ AppWindow& FilesApp::createWindow() {
       .appId = photos ? std::string("dev.andromeda.Photos") : info().id,
       .title = photos ? i18n::tr("files.window.photos") : info().name,
       .stateKey = photos ? std::string("photos") : std::string("main"),
-      .navigation = true,
+      .navigation = !photos,
       .sidebarWidth = 240.0F,
-      .moreMenu = true,
+      .moreMenu = !photos,
       .moreTop = {"file.new-tab", "view.split", std::string(AppWindow::kFindCommand), "window.shortcuts", "app.settings"},
       .sidebarToggle = !photos,
       .sidebarResizable = !photos,
@@ -777,6 +834,7 @@ void FilesApp::windowClosed(AppWindow& window) {
       }
     }
     m_windows.erase(it);
+    foldersChanged();
   }
 }
 
@@ -1199,6 +1257,10 @@ void FilesApp::addCommands() {
        [](FilesWindow& w) { w.duplicateSelection(); }},
       {"file.copy-text", i18n::tr("files.commands.file-copy-text"), "File", std::nullopt,
        [](const FilesWindow& w) { return w.canCopyText(); }, [](FilesWindow& w) { w.copyText(); }},
+      {"photo.copy-edit", i18n::tr("files.commands.photo-copy-edit"), "Edit", chord(XKB_KEY_C, KeyMod::Ctrl | KeyMod::Shift),
+       [](const FilesWindow& w) { return w.canCopyEdit(); }, [](FilesWindow& w) { w.copyEdit(); }},
+      {"photo.paste-edit", i18n::tr("files.commands.photo-paste-edit"), "Edit", chord(XKB_KEY_V, KeyMod::Ctrl | KeyMod::Shift),
+       [](const FilesWindow& w) { return w.canPasteEdit(); }, [](FilesWindow& w) { w.pasteEdit(); }},
       {"file.copy-to", i18n::tr("files.commands.file-copy-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(false); }},
       {"file.move-to", i18n::tr("files.commands.file-move-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(true); }},
       {"edit.find", i18n::tr("files.commands.edit-find"), "Edit", chord(XKB_KEY_f, KeyMod::Ctrl), [](const FilesWindow&) { return true; },

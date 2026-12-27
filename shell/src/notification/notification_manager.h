@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "core/timer_manager.h"
 #include "notification/app_mutes.h"
+#include "notification/one_alert.h"
 #include "notification.h"
 #include "notification/focus.h"
 #include "security/storage_key_provider.h"
@@ -244,6 +245,8 @@ public:
   [[nodiscard]] std::vector<AppMute> mutedApps() const;
   [[nodiscard]] std::string storeMutes() const { return m_mutes.store(); }
   void restoreMutes(std::string_view stored);
+  // One alert for an app that is here and on the phone (one_alert.h).
+  void setOneAlert(bool on) { m_oneAlert.setOn(on); }
   void setMutesChangedCallback(std::function<void()> callback) { m_mutesChangedCallback = std::move(callback); }
   void setScreenShared(bool shared) noexcept { m_screenShared = shared; }
   [[nodiscard]] bool screenShared() const noexcept { return m_screenShared; }
@@ -336,6 +339,7 @@ private:
   std::unordered_set<uint32_t> m_popupClaims;
   std::vector<NotificationFilterConfig> m_filters;
   AppMutes m_mutes;
+  OneAlert m_oneAlert;
   std::function<void()> m_mutesChangedCallback;
   /// Expired notifications with actions: NotificationClosed deferred until dismiss, action, or history removal.
   /// The deferred signal still reaches the notification's sender, and its owner can still close it.

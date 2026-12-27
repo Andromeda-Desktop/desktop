@@ -1,4 +1,5 @@
 #include "render/core/thumbnail_pipeline.h"
+#include "render/core/color_profile.h"
 
 #include "core/files/directory_scanner.h"
 #include "core/freedesktop_thumbnails.h"
@@ -8,6 +9,7 @@
 #include "protocols/xdg_dirs.h"
 #include "render/core/codec_libraries.h"
 #include "render/core/image_decoder.h"
+#include "render/core/raw_preview.h"
 #include "util/file_utils.h"
 
 #include <algorithm>
@@ -28,7 +30,7 @@ namespace thumbnail_pipeline {
 
     constexpr float kThumbnailWebPQuality = 82.0F;
     constexpr int kMaxCachedPx = 512;
-    constexpr std::string_view kThumbnailCacheVersion = "thumbnail-service-v3";
+    constexpr std::string_view kThumbnailCacheVersion = "thumbnail-service-v4";
     constexpr float kCopyWebPQuality = 92.0F;
     constexpr std::string_view kCopyCacheVersion = "small-copy-v1";
     constexpr Logger kLog("thumbnail");
@@ -139,7 +141,8 @@ namespace thumbnail_pipeline {
     using Decoder = std::expected<DecodedRasterImage, std::string> (*)(const std::uint8_t*, std::size_t);
 
     std::optional<std::vector<std::uint8_t>> decodeFitted(
-        const std::vector<std::uint8_t>& bytes, int targetPx, int& width, int& height, Decoder decode = decodeWuffsImage
+        const std::vector<std::uint8_t>& bytes, int targetPx, int& width, int& height, Decoder decode = decodeWuffsImage,
+        ImageOrientation still = ImageOrientation::Normal
     ) {
       if (bytes.empty()) {
         return std::nullopt;
@@ -148,12 +151,14 @@ namespace thumbnail_pipeline {
       if (!decoded) {
         return std::nullopt;
       }
+      applyImageOrientation(decoded->pixels, decoded->width, decoded->height, still);
       width = decoded->width;
       height = decoded->height;
       auto rgb = rgbaToRgb(decoded->pixels);
       if (!resizeThumbnail(rgb, width, height, targetPx)) {
         return std::nullopt;
       }
+      convertToSrgb(bytes.data(), bytes.size(), rgb, 3); // small by now, so it costs next to nothing
       return rgb;
     }
 
@@ -209,6 +214,10 @@ namespace thumbnail_pipeline {
     std::optional<std::vector<std::uint8_t>> rgb;
     if (decodesInProcess(path)) {
       rgb = decodeFitted(FileUtils::readBinaryFile(path), targetPx, out.width, out.height);
+    } else if (raw_preview::isRaw(path)) {
+      if (const auto taken = raw_preview::read(path)) {
+        rgb = decodeFitted(taken->jpeg, targetPx, out.width, out.height, decodeWuffsImage, taken->orientation);
+      }
     }
     if (!rgb) {
       if (thumbnailer && thumbnailer(path, targetPx)) {

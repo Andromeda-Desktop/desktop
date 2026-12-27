@@ -136,3 +136,5 @@ S1 | shell/src/shell/settings/settings_content_setup.cpp | kHeadPictureWidth = |
 S1 | shell/src/shell/settings/settings_content_setup.cpp | kHeadPictureHeight = | import sheet desktop picture 176 x 112 (.agent/mockups/setup-file.png)
 S1 | shell/src/shell/settings/settings_content_setup.cpp | kChangeNameWidth = | name column of the import change list 136 (.agent/mockups/setup-file.png)
 S1 | shell/src/shell/settings/settings_window_setup.cpp | kImportBodyHeight = | import sheet body height, so that the dry run's answer does not resize the sheet (.agent/mockups/setup-file.png)
+S1 | andromeda-ui/src/ui/files/photo_grid.cpp | kRowHeight = | a row of the photo library is about 144 high (rulebook 9.20)
+S1 | andromeda-ui/src/ui/files/photo_grid.cpp | kRailWidth = | the years take the last 72 of the photo library (rulebook 9.20)

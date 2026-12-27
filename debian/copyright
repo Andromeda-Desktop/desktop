@@ -5,6 +5,8 @@ Source: https://github.com/Andromeda-Desktop/desktop
 Files: *
 Copyright: 2026 The Andromeda authors
 License: GPL-3.0+
+Comment: The programs also link Rust crates. Each package lists its own, with their licence texts, in
+ /usr/share/licenses/<package>/rust-crates.txt, beside the texts of the licences below.
 
 Files: compositor/* shell/* portal/*
 Copyright: 2026 Noctalia (noctalia-dev)
@@ -35,17 +37,120 @@ Files: shell/third_party/material_color_utilities/*
 Copyright: Google LLC
 License: Apache-2.0
 
-Files: apps/editor/subprojects/tree-sitter-*
-Copyright: 2014 Max Brunsfeld (tree-sitter-c, tree-sitter-cpp)
-           2016 Max Brunsfeld (tree-sitter-python)
-           2017 Maxim Sokolov (tree-sitter-rust)
-License: Expat
+Files: apps/editor/subprojects/tree-sitter-* apps/editor/queries/*
+Copyright: 2014-2018 Max Brunsfeld (bash, c, cpp, css, go, html, javascript, json, python, typescript)
+           2017 Maxim Sokolov (rust)
+           2019-2021 Ika (toml, yaml)
+           2021 Alexandre A. Muller (make)
+           2021 Matthias Deiml (markdown)
+           2021 Michael Davis (diff)
+           2021 Munif Tanjim (lua)
+           2024 tree-sitter-grammars contributors (yaml)
+           Justin M. Keyes (ini)
+           2026 The Andromeda authors (queries)
+License: GPL-3.0+ and Expat and Apache-2.0
 Comment: The Text Editor links the generated parsers of these grammars statically; the build downloads them from the
- pinned wraps in apps/editor/subprojects.
+ pinned wraps in apps/editor/subprojects. The INI grammar is Apache-2.0, the others are Expat. The queries started from
+ those of the grammars.
 
-Files: portal/data/interfaces/* compositor/protocols/kde-appmenu.xml
-Copyright: 2017 Red Hat, Inc.
+Files: compositor/subprojects/*
+Copyright: 2017, 2018 Drew DeVault (wlroots)
+           2014 Jari Vetoniemi (wlroots)
+           2019 Simon Ser (libliftoff)
+License: Expat
+Comment: The compositor package ships wlroots and libliftoff, which the build downloads from the pinned wraps, with the
+ patches in compositor/subprojects/packagefiles.
+
+Files: session/greetd/patches/*
+Copyright: Kenny Levinsen
+           2026 The Andromeda authors
+License: GPL-3.0
+Comment: andromeda-greetd is greetd, which the build downloads from https://git.sr.ht/~kennylevinsen/greetd at the
+ commit pinned in pkg/PKGBUILD, with these patches.
+
+Files: andromeda-term/libghostty-patches/* apps/terminal/data/andromeda.terminfo apps/terminal/ptyd-proto/src/status.rs
+Copyright: 2024 Mitchell Hashimoto, Ghostty contributors
+           2026 The Andromeda authors
+License: GPL-3.0+ and Expat
+Comment: Terminal and Files link libghostty-vt, which the build downloads (tools/build-libghostty.sh), with its parts:
+ Highway (BSD-3-Clause), simdutf, uucode and Wuffs (Expat). Their notices are in licenses/libghostty-vt.txt.
+
+Files: apps/terminal/agentd/*
+Copyright: 2026 Haruki Tosa, Kyle Kestell
+           2026 The Andromeda authors
+License: Expat
+Comment: A fork of https://github.com/kkestell/claude-code-acp.
+
+Files: andromeda-ui/src/util/fuzzy_match.h
+Copyright: 2026 Rach Pradhan
+           2026 The Andromeda authors
+License: GPL-3.0+ and Expat
+Comment: The typo distance follows https://github.com/justrach/nanolight.
+
+Files: andromeda-ui/src/render/galaxy/*
+Copyright: Ingo Berg
+           2026 The Andromeda authors
+License: GPL-3.0+ and BSD-2-Clause
+Comment: The model follows https://github.com/beltoforion/Galaxy-Renderer.
+
+Files: system/crates/andromeda-sound/src/dax2.rs system/crates/andromeda-sound/src/sonitude.rs
+ system/crates/andromeda-sound/src/surface.rs
+Copyright: 2026 Antoine Cellerier
+           2026 The Andromeda authors
+License: GPL-3.0+ and Expat
+Comment: Ports from https://github.com/antoinecellerier/speaker-tuning-to-easyeffects.
+
+Files: system/data/picture-text/keys/*
+Copyright: PaddlePaddle Authors
+License: Apache-2.0
+
+Files: andromeda-ui/assets/fonts/noctalia-tabler.ttf
+Copyright: 2020-2025 Paweł Kuna
+License: Expat
+
+Files: andromeda-ui/assets/fonts/Outfit-Black.ttf andromeda-ui/assets/fonts/lock/*
+Copyright: 2021 The Outfit Project Authors
+           The authors that the OFL file beside each font names
+License: OFL-1.1
+Comment: andromeda-shell installs each font with its licence in /usr/share/noctalia/assets/fonts.
+
+Files: andromeda-preview/fonts/*.ttf
+Copyright: 2019 Google Inc.
+License: OFL-1.1
+Comment: Made from Noto Serif Devanagari by andromeda-preview/fonts/make.py. andromeda-preview installs them with their
+ licence in /usr/share/fonts/andromeda.
+
+Files: andromeda-ui/assets/emoji.json andromeda-ui/assets/unicode.json
+Copyright: 1991-2026 Unicode, Inc.
+License: Unicode-3.0
+
+Files: andromeda-preview/pdf/data/glyphs.txt
+Copyright: 2002-2019 Adobe (http://www.adobe.com/)
+License: BSD-3-Clause
+Comment: The Adobe Glyph List 2.0, from https://github.com/adobe-type-tools/agl-aglfn, with other separators.
+
+Files: andromeda-ui/assets/geo/places.tsv
+Copyright: GeoNames
+License: CC-BY-4.0
+Comment: Only place, name and country are kept, from https://www.geonames.org/.
+
+Files: andromeda-ui/assets/geo/land.txt andromeda-ui/assets/geo/borders.txt
+Copyright: Natural Earth
+License: public-domain
+ Natural Earth, https://www.naturalearthdata.com/, puts its map data in the public domain.
+
+Files: protocol/*.xml compositor/protocols/*.xml shell/protocols/*.xml andromeda-ui/protocols/*.xml
+Copyright: 2008-2024 the authors that each file names
+           2026 The Andromeda authors
+License: Expat and HPND-sell-variant and BSD-3-Clause
+Comment: The notices of the protocols that Andromeda did not write are in licenses/wayland-protocols.txt.
+
+Files: portal/data/interfaces/* compositor/protocols/kde-appmenu.xml compositor/protocols/server-decoration.xml
+ compositor/protocols/gtk-shell.xml
+Copyright: 2016, 2017 Red Hat, Inc.
            2017 David Edmundson
+           2015 Martin Gräßlin
+           The GTK authors (gtk-shell.xml)
 License: LGPL-2.1+
 
 Files: andromeda-ui/assets/andromeda-wallpaper.png
@@ -79,3 +184,192 @@ License: Apache-2.0
 
 License: LGPL-2.1+
  On Debian systems, the full text is in /usr/share/common-licenses/LGPL-2.1.
+
+License: GPL-3.0
+ On Debian systems, the full text is in /usr/share/common-licenses/GPL-3.
+
+License: BSD-2-Clause
+ Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+ following conditions are met:
+ .
+ 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+ disclaimer.
+ .
+ 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+ disclaimer in the documentation and/or other materials provided with the distribution.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+ INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+ WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: BSD-3-Clause
+ Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+ following conditions are met:
+ .
+ 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+ disclaimer.
+ .
+ 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following
+ disclaimer in the documentation and/or other materials provided with the distribution.
+ .
+ 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote
+ products derived from this software without specific prior written permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+ INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+ WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: HPND-sell-variant
+ Permission to use, copy, modify, distribute, and sell this software and its documentation for any purpose is hereby
+ granted without fee, provided that the above copyright notice appear in all copies and that both that copyright notice
+ and this permission notice appear in supporting documentation, and that the name of the copyright holders not be used in
+ advertising or publicity pertaining to distribution of the software without specific, written prior permission. The
+ copyright holders make no representations about the suitability of this software for any purpose. It is provided "as is"
+ without express or implied warranty.
+ .
+ THE COPYRIGHT HOLDERS DISCLAIM ALL WARRANTIES WITH REGARD TO THIS SOFTWARE, INCLUDING ALL IMPLIED WARRANTIES OF
+ MERCHANTABILITY AND FITNESS, IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE FOR ANY SPECIAL, INDIRECT OR
+ CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF
+ CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+ SOFTWARE.
+
+License: CC-BY-4.0
+ The full text is at https://creativecommons.org/licenses/by/4.0/legalcode
+
+License: Unicode-3.0
+ UNICODE LICENSE V3
+ .
+ COPYRIGHT AND PERMISSION NOTICE
+ .
+ Copyright © 2015-2024 Unicode, Inc.
+ .
+ NOTICE TO USER: Carefully read the following legal agreement. BY
+ DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+ SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+ TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+ DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+ .
+ Permission is hereby granted, free of charge, to any person obtaining a
+ copy of data files and any associated documentation (the "Data Files") or
+ software and any associated documentation (the "Software") to deal in the
+ Data Files or Software without restriction, including without limitation
+ the rights to use, copy, modify, merge, publish, distribute, and/or sell
+ copies of the Data Files or Software, and to permit persons to whom the
+ Data Files or Software are furnished to do so, provided that either (a)
+ this copyright and permission notice appear with all copies of the Data
+ Files or Software, or (b) this copyright and permission notice appear in
+ associated Documentation.
+ .
+ THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+ KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+ THIRD PARTY RIGHTS.
+ .
+ IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+ BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+ OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+ WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+ FILES OR SOFTWARE.
+ .
+ Except as contained in this notice, the name of a copyright holder shall
+ not be used in advertising or otherwise to promote the sale, use or other
+ dealings in these Data Files or Software without prior written
+ authorization of the copyright holder.
+ .
+ SPDX-License-Identifier: Unicode-3.0
+
+License: OFL-1.1
+ SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+ -----------------------------------------------------------
+ .
+ PREAMBLE
+ The goals of the Open Font License (OFL) are to stimulate worldwide
+ development of collaborative font projects, to support the font creation
+ efforts of academic and linguistic communities, and to provide a free and
+ open framework in which fonts may be shared and improved in partnership
+ with others.
+ .
+ The OFL allows the licensed fonts to be used, studied, modified and
+ redistributed freely as long as they are not sold by themselves. The
+ fonts, including any derivative works, can be bundled, embedded,
+ redistributed and/or sold with any software provided that any reserved
+ names are not used by derivative works. The fonts and derivatives,
+ however, cannot be released under any other type of license. The
+ requirement for fonts to remain under this license does not apply
+ to any document created using the fonts or their derivatives.
+ .
+ DEFINITIONS
+ "Font Software" refers to the set of files released by the Copyright
+ Holder(s) under this license and clearly marked as such. This may
+ include source files, build scripts and documentation.
+ .
+ "Reserved Font Name" refers to any names specified as such after the
+ copyright statement(s).
+ .
+ "Original Version" refers to the collection of Font Software components as
+ distributed by the Copyright Holder(s).
+ .
+ "Modified Version" refers to any derivative made by adding to, deleting,
+ or substituting -- in part or in whole -- any of the components of the
+ Original Version, by changing formats or by porting the Font Software to a
+ new environment.
+ .
+ "Author" refers to any designer, engineer, programmer, technical
+ writer or other person who contributed to the Font Software.
+ .
+ PERMISSION & CONDITIONS
+ Permission is hereby granted, free of charge, to any person obtaining
+ a copy of the Font Software, to use, study, copy, merge, embed, modify,
+ redistribute, and sell modified and unmodified copies of the Font
+ Software, subject to the following conditions:
+ .
+ 1) Neither the Font Software nor any of its individual components,
+ in Original or Modified Versions, may be sold by itself.
+ .
+ 2) Original or Modified Versions of the Font Software may be bundled,
+ redistributed and/or sold with any software, provided that each copy
+ contains the above copyright notice and this license. These can be
+ included either as stand-alone text files, human-readable headers or
+ in the appropriate machine-readable metadata fields within text or
+ binary files as long as those fields can be easily viewed by the user.
+ .
+ 3) No Modified Version of the Font Software may use the Reserved Font
+ Name(s) unless explicit written permission is granted by the corresponding
+ Copyright Holder. This restriction only applies to the primary font name as
+ presented to the users.
+ .
+ 4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+ Software shall not be used to promote, endorse or advertise any
+ Modified Version, except to acknowledge the contribution(s) of the
+ Copyright Holder(s) and the Author(s) or with their explicit written
+ permission.
+ .
+ 5) The Font Software, modified or unmodified, in part or in whole,
+ must be distributed entirely under this license, and must not be
+ distributed under any other license. The requirement for fonts to
+ remain under this license does not apply to any document created
+ using the Font Software.
+ .
+ TERMINATION
+ This license becomes null and void if any of the above conditions are
+ not met.
+ .
+ DISCLAIMER
+ THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+ OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+ COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+ OTHER DEALINGS IN THE FONT SOFTWARE.

@@ -44,6 +44,7 @@ _warning_args = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedan
 _loop_sources = files(
   'protocols/async_file_writer.cpp',
   'protocols/log.cpp',
+  'src/calendar/bikram_sambat.cpp',
   'src/core/deferred_call.cpp',
   'src/core/fd_watch.cpp',
   'src/core/log_platform.cpp',
@@ -281,9 +282,11 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/backend/render_backend.cpp',
   'src/render/core/async_texture_cache.cpp',
   'src/render/core/color.cpp',
+  'src/render/core/color_profile.cpp',
   'src/render/core/damage_region.cpp',
   'src/render/core/glass_shape.cpp',
   'src/render/core/heif_library.cpp',
+  'src/render/core/raw_preview.cpp',
   'src/render/core/image_decoder.cpp',
   'src/render/core/image_encoder.cpp',
   'src/render/core/icon_color_scheme.cpp',
@@ -414,10 +417,17 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/files/file_columns.cpp',
   'src/ui/files/file_gallery.cpp',
   'src/ui/files/photo_edit.cpp',
+  'src/ui/files/photo_grid.cpp',
+  'src/ui/files/photo_rows.cpp',
   'src/ui/files/photo_dial.cpp',
   'src/ui/files/photo_editor.cpp',
+  'src/ui/files/photo_editor_parts.cpp',
+  'src/ui/files/photo_editor_remove.cpp',
   'src/ui/files/photo_ink.cpp',
   'src/ui/files/photo_marks.cpp',
+  'src/ui/files/photo_fill.cpp',
+  'src/ui/files/photo_parts.cpp',
+  'src/ui/files/photo_parts_bar.cpp',
   'src/ui/files/photo_shader.cpp',
   'src/ui/files/tab_strip.cpp',
   'src/ui/files/this_pc.cpp',
@@ -527,7 +537,11 @@ if is_wayland and not meson.is_subproject()
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
   test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))
+  test('raw_preview', executable('raw_preview_test', 'tests/raw_preview_test.cpp', dependencies: desk_ui_dep))
+  test('photo_rows', executable('photo_rows_test', 'tests/photo_rows_test.cpp', dependencies: desk_ui_dep))
   test('photo_marks', executable('photo_marks_test', 'tests/photo_marks_test.cpp', dependencies: desk_ui_dep))
+  test('photo_parts', executable('photo_parts_test', 'tests/photo_parts_test.cpp', dependencies: desk_ui_dep))
+  test('photo_fill', executable('photo_fill_test', 'tests/photo_fill_test.cpp', dependencies: desk_ui_dep))
   test('path_fold', executable('path_fold_test', 'tests/path_fold_test.cpp', dependencies: desk_ui_dep))
   test('tooltip_rebuild', executable('tooltip_rebuild_test', 'tests/tooltip_rebuild_test.cpp', dependencies: desk_ui_dep))
   test('virtual_grid_reflow', executable('virtual_grid_reflow_test', 'tests/virtual_grid_reflow_test.cpp',

@@ -42,6 +42,7 @@ helper_path = get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'a
 _core = static_library('preview_core',
   'src/file_kind.cpp',
   'src/helper_client.cpp',
+  'src/office_file.cpp',
   'src/text_card.cpp',
   'src/text_card_view.cpp',
   'protocols/ipc_channel.cpp',
@@ -95,6 +96,21 @@ executable('andromeda-preview',
   install: true,
 )
 install_subdir('translations', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'preview', strip_directory: true)
+
+# Stand-ins for Preeti and the other Nepali fonts from before Unicode, for every program that asks for one that is not
+# installed. fonts/make.py makes them.
+_old_nepali = '30-andromeda-old-nepali.conf'
+install_data(
+  'fonts/AndromedaPreetiKeys-Regular.ttf', 'fonts/AndromedaPreetiKeys-Bold.ttf',
+  'fonts/AndromedaHimaliKeys-Regular.ttf', 'fonts/AndromedaHimaliKeys-Bold.ttf',
+  'fonts/AndromedaBishallKeys-Regular.ttf', 'fonts/AndromedaBishallKeys-Bold.ttf', 'fonts/OFL.txt',
+  install_dir: get_option('datadir') / 'fonts' / 'andromeda',
+)
+install_data('fonts' / _old_nepali, install_dir: get_option('datadir') / 'fontconfig' / 'conf.avail')
+install_symlink(_old_nepali,
+  install_dir: get_option('sysconfdir') / 'fonts' / 'conf.d',
+  pointing_to: get_option('prefix') / get_option('datadir') / 'fontconfig' / 'conf.avail' / _old_nepali,
+)
 
 configure_file(
   input: 'data/org.gnome.NautilusPreviewer.service.in',
@@ -153,6 +169,8 @@ configure_file(
 )
 
 test('file_kind', executable('file_kind_test', 'tests/file_kind_test.cpp', link_with: _core,
+  dependencies: [desk_app_dep, gio_dep]))
+test('office_file', executable('office_file_test', 'tests/office_file_test.cpp', link_with: _core,
   dependencies: [desk_app_dep, gio_dep]))
 test('text_card', executable('text_card_test', 'tests/text_card_test.cpp', link_with: _core,
   dependencies: [desk_app_dep, gio_dep]), env: ['ANDROMEDA_PREVIEW_HELPER=' + helper_bin.full_path()],

@@ -23,6 +23,10 @@ public:
   // thread.
   static void setDeveloperDiagnostics(bool on);
 
+  // Watches this thread from the start of the process until run(): a start that hangs ends the process, as a hung pass
+  // does (app/frozen_end.h). Call it when the crash reports are set up.
+  static void watchStart();
+
 private:
   WaylandConnection& m_wayland;
   PollSourcesProvider m_sourcesProvider;

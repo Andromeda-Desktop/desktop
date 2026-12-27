@@ -67,7 +67,8 @@ namespace scripting {
       if (ec) {
         break;
       }
-      if (!sub.is_directory()) {
+      std::error_code typeEc;
+      if (!sub.is_directory(typeEc)) {
         continue;
       }
       const std::filesystem::path manifestPath = sub.path() / "plugin.toml";

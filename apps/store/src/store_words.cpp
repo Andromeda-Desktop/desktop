@@ -1,6 +1,7 @@
 #include "store_words.h"
 
 #include "i18n/i18n.h"
+#include "protocols/uri.h"
 
 #include <algorithm>
 #include <array>
@@ -77,6 +78,13 @@ namespace store_words {
     return std::string(address);
   }
 
+  std::optional<std::string> pathOf(std::string_view address) {
+    if (address.starts_with('/')) {
+      return std::string(address);
+    }
+    return uri::pathFromFileUri(address);
+  }
+
   std::string appOfUnit(std::string_view name) {
     constexpr std::string_view kFlatpak = "app-flatpak-";
     if (!name.starts_with(kFlatpak) || !name.ends_with(".scope")) {
@@ -123,7 +131,13 @@ namespace store_words {
 
   std::string failure(std::string_view reason, std::string_view source) {
     constexpr std::array kKnown{"network", "timeout", "space",        "signature", "denied", "gone",
-                                "old",     "busy",    "update-first", "conflict",  "needed", "permissions"};
+                                "old",     "busy",    "update-first", "conflict",  "needed", "permissions",
+                                "changed", "script",  "half",         "broken",    "distribution", "architecture"};
+    // Of a file that somebody opened, they mean something else.
+    constexpr std::array kFile{"gone", "update-first", "conflict"};
+    if (source == "file" && std::ranges::contains(kFile, reason)) {
+      return tr("failed.file-" + std::string(reason));
+    }
     // These sentences name Flathub.
     constexpr std::array kFlathub{"network", "timeout", "signature", "gone"};
     const bool elsewhere = !source.empty() && source != "flathub" && std::ranges::contains(kFlathub, reason);

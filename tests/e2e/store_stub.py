@@ -7,10 +7,12 @@ were updated lately.
 With DIR/many there are more apps on the computer, and with DIR/undo-seconds a removal waits that long, not as long as
 the store asks. DIR/places holds the distribution's name: its packages have every app but VLC, and snaps are set up,
 which have GIMP, Krita and VLC. An install from there waits for the "password", the file DIR/password.
+DIR/files.json has the downloaded files by their name, each with the answer of LookInside; a .deb waits for the password.
 DIR/opinions holds the answer about ratings and download counts, and with DIR/silent both services are away.
 
 Usage: store_stub.py DIR [ICONS [SHOTS]]    ICONS: <app id>.png or .svg; SHOTS: <app id>.jpg
 """
+import json
 import sys
 import time
 from pathlib import Path
@@ -179,8 +181,17 @@ def listed(ids):
     return dbus.Array([described(app) for app in ids], signature="a{sv}")
 
 
+def file_named(path, keys=None):
+    """The file's answer to LookInside, or only some keys of it."""
+    file = json.loads((folder / "files.json").read_text())[Path(path).name]
+    typed = {bool: dbus.Boolean, int: dbus.UInt64, str: dbus.String, list: lambda v: dbus.Array(v, signature="s")}
+    return dbus.Dictionary({k: typed[type(v)](v) for k, v in file.items() if keys is None or k in keys}, signature="sv")
+
+
 class Store(dbus.service.Object):
     jobs = []
+    # The apps here that came from a file, by id.
+    brought = {}
     here = ["org.kde.krita", "org.videolan.VLC"]
     refused = {}
     updates = {}
@@ -355,6 +366,11 @@ class Store(dbus.service.Object):
                           permissions=dbus.Array(["full"] if i in self.origin else
                                                  [w for w in APPS[i][5] if w not in self.refused.get(i, set())], signature="s"))
                 for i in sorted(self.here, key=lambda i: APPS[i][0].lower())]
+        for app, file in self.brought.items():
+            row = {k: file[k] for k in ("name", "summary", "version", "icon") if k in file}
+            row |= {"id": app, "developer": file.get("maker", ""), "source": "file", "launch": app.split("/")[1], "since": since,
+                    "mine": dbus.Boolean(app.startswith("appimage/")), "bytes": file["size"]}
+            rows.append(dbus.Dictionary(row, signature="sv"))
         return dbus.Array(rows, signature="a{sv}")
 
     @dbus.service.method(NAME, in_signature="as", out_signature="at")
@@ -462,6 +478,36 @@ class Store(dbus.service.Object):
         size = sum(APPS[i][4] for i in ids if i not in self.here)
         return dbus.UInt64(size * 1000 * 1000 + 380_000_000), dbus.UInt64(size * 2_400_000)
 
+    @dbus.service.method(NAME, in_signature="s", out_signature="a{sv}")
+    def LookAt(self, path):
+        return file_named(path, ("kind", "size", "whole", "cut", "name", "summary", "version", "maker", "stamp", "system"))
+
+    @dbus.service.method(NAME, in_signature="s", out_signature="a{sv}")
+    def LookInside(self, path):
+        return file_named(path)
+
+    @dbus.service.method(NAME, in_signature="ssas", out_signature="u")
+    def InstallFile(self, path, stamp, accepted):
+        self.note(" ".join(["InstallFile", Path(path).name, stamp, *accepted]))
+        file = file_named(path)
+        app = f"{file['kind']}/{file['name'].lower().replace(' ', '-')}"
+        self.sources[len(self.jobs) + 1] = "file"
+
+        def arrived():
+            self.brought[app] = file
+            self.launcher(app.split("/")[1], file["name"])
+
+        return self.start("install", app, int(file["size"]), arrived)
+
+    @dbus.service.method(NAME, in_signature="sss")
+    def OpenOnce(self, path, stamp, token):
+        self.note(f"OpenOnce {Path(path).name} {stamp}")
+
+    def launcher(self, app, name):
+        (folder / "applications").mkdir(exist_ok=True)
+        (folder / "applications" / f"{app}.desktop").write_text(
+            f"[Desktop Entry]\nType=Application\nName={name}\nExec=sh -c 'echo {app} >> {folder}/started'\n")
+
     def bring(self, app, source, call):
         self.note(call)
         if source != "flathub":
@@ -470,9 +516,7 @@ class Store(dbus.service.Object):
         def arrived():
             if source != "flathub":
                 self.origin[app] = source
-            (folder / "applications").mkdir(exist_ok=True)
-            (folder / "applications" / f"{app}.desktop").write_text(
-                f"[Desktop Entry]\nType=Application\nName={APPS[app][0]}\nExec=sh -c 'echo {app} >> {folder}/started'\n")
+            self.launcher(app, APPS[app][0])
             self.here.append(app)
 
         return self.start("install", app, APPS[app][4] * {"system": 810_000, "snap": 1_600_000}.get(source, 1_000_000), arrived)
@@ -493,7 +537,7 @@ class Store(dbus.service.Object):
                 return True
             elif job[2] != "running":
                 return False
-            if job[0] in self.sources and not (folder / "password").exists():
+            if job[0] in self.sources and not app.startswith("appimage/") and not (folder / "password").exists():
                 return True
             job[4] = total
             stop = total if (folder / "go").exists() else total * 62 // 100

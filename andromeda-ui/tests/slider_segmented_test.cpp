@@ -1,6 +1,7 @@
 #include "core/input/input_codes.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
+#include "ui/controls/range_slider.h"
 #include "ui/controls/segmented.h"
 #include "ui/controls/slider.h"
 
@@ -97,6 +98,38 @@ namespace {
     area.dispatchPress(12.0F + 500.0F, y, BTN_LEFT, false);
   }
 
+  // 0 to 100 in steps of 30: the last stop is the maximum, past the last whole step.
+  void sliderReachesTheMaximum(StubRenderer& renderer) {
+    Slider slider;
+    slider.setRange(0.0, 100.0);
+    slider.setStep(30.0);
+    slider.setSize(204.0F, 32.0F);
+    slider.layout(renderer);
+    InputArea& area = *slider.inputArea();
+    slider.setValue(100.0);
+    expectNear("a stored maximum stays", slider.value(), 100.0);
+    slider.setValue(92.0);
+    expectNear("a value near the last whole step", slider.value(), 90.0);
+    area.dispatchKey(XKB_KEY_Right, 0, 0, true);
+    expectNear("an arrow up from the last whole step", slider.value(), 100.0);
+    area.dispatchKey(XKB_KEY_Left, 0, 0, true);
+    expectNear("an arrow down from the maximum", slider.value(), 90.0);
+    area.dispatchKey(XKB_KEY_End, 0, 0, true);
+    expectNear("End", slider.value(), 100.0);
+    slider.setValue(0.0);
+    const float y = area.height() * 0.5F;
+    area.dispatchPress(12.0F, y, BTN_LEFT, true);
+    area.dispatchMotion(500.0F, y);
+    expectNear("a drag past the end", slider.value(), 100.0);
+    area.dispatchPress(500.0F, y, BTN_LEFT, false);
+
+    RangeSlider range;
+    range.setRange(0.0, 100.0);
+    range.setStep(30.0);
+    range.setValues(0.0, 100.0);
+    expectNear("the high knob at the maximum", range.highValue(), 100.0);
+  }
+
   void selectionKeepsTheWidth(StubRenderer& renderer) {
     Segmented segmented;
     segmented.addOption("Icons");
@@ -114,6 +147,7 @@ int main() {
   StubRenderer renderer;
   sliderKeepsTheGrab(renderer);
   sliderStepsByRatio(renderer);
+  sliderReachesTheMaximum(renderer);
   selectionKeepsTheWidth(renderer);
   return failed ? 1 : 0;
 }

@@ -65,12 +65,21 @@ void TextureShaderProgram::draw(const TextureShaderDraw& d) {
   glUniform2f(e.quadSize, d.quadWidth, d.quadHeight);
   glUniformMatrix3fv(e.transform, 1, GL_FALSE, d.transform.m.data());
   glUniform1f(e.opacity, std::clamp(d.opacity, 0.0F, 1.0F));
-  for (const ShaderUniform& u : d.uniforms) {
-    auto it = std::ranges::find(e.uniforms, u.name, &std::pair<std::string, GLint>::first);
+  const auto location = [&](std::string_view name) {
+    auto it = std::ranges::find(e.uniforms, name, &std::pair<std::string, GLint>::first);
     if (it == e.uniforms.end()) {
-      it = e.uniforms.insert(e.uniforms.end(), {std::string(u.name), glGetUniformLocation(id, std::string(u.name).c_str())});
+      it = e.uniforms.insert(e.uniforms.end(), {std::string(name), glGetUniformLocation(id, std::string(name).c_str())});
     }
-    glUniform1f(it->second, u.value);
+    return it->second;
+  };
+  for (const ShaderUniform& u : d.uniforms) {
+    glUniform1f(location(u.name), u.value);
+  }
+  for (std::size_t i = 0; i < std::min(d.textures.size(), kMostShaderTextures); ++i) {
+    const auto unit = static_cast<GLint>(i) + 1;
+    glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(d.textures[i].texture.value()));
+    glUniform1i(location(d.textures[i].name), unit);
   }
   glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(d.texture.value()));

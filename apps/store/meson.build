@@ -26,7 +26,7 @@ _desk_app_sp = subproject('andromeda-app-kit', default_options: ['shared_app_lib
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
-_store_sources = files('src/app_main.cpp', 'src/desktop_file.cpp', 'src/store_data.cpp', 'src/store_pages.cpp', 'src/store_parts.cpp',
+_store_sources = files('src/app_main.cpp', 'src/desktop_file.cpp', 'src/file_window.cpp', 'src/store_data.cpp', 'src/store_pages.cpp', 'src/store_parts.cpp',
   'src/store_reviews.cpp', 'src/store_sets.cpp', 'src/store_sidebar.cpp', 'src/store_updates.cpp', 'src/store_window.cpp', 'src/store_words.cpp', 'src/store_yours.cpp')
 _store_app = shared_library('andromeda-app-store',
   sources: _store_sources,

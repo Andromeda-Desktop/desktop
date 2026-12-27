@@ -80,6 +80,8 @@ public:
   // while this instance has its own lock pending or held, everything stays in process.
   void setRemote(LockClient* client);
   [[nodiscard]] bool remote() const noexcept;
+  // After crashes (lock_recovery.h): no account picture, and a card that says why the lock screen looks simple.
+  void setPlain(bool plain) { m_plain = plain; }
   void setNoticeProvider(LockNoticeProvider notices);
   // Call requestUpdate() when the list changes.
   void setTimers(LockTimers timers);
@@ -375,6 +377,7 @@ private:
   PasswordRequirement m_passwordRequirement;
   Timer m_passwordAgeTimer;
   bool m_away = false;
+  bool m_plain = false;
   Timer m_leavingTimer; // from lockForSwitch() until AtScreen says who came, or the switch has failed
   // A reader answered in this process: only then does the lock screen explain why face and fingerprint are off.
   bool m_biometricsSeen = false;

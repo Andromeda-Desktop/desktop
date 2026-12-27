@@ -34,6 +34,7 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <glib.h>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -125,6 +126,20 @@ namespace {
   }
 
   Color resolved(const Node* node, ColorRole role, float alpha = 1.0F) { return colorForRole(role, alpha, node); }
+
+  // Whether text cut before `at` would tear a letter from its marks: a vowel sign, or a consonant joined to the one
+  // before it, as in Nepali.
+  bool insideLetter(std::string_view text, std::size_t at) {
+    constexpr int kVirama = 9; // the canonical combining class of the sign that joins two consonants
+    if (at == 0 || at >= text.size()) {
+      return false;
+    }
+    const char* from = text.data() + at;
+    const gunichar next = g_utf8_get_char(from);
+    const gunichar previous = g_utf8_get_char(g_utf8_prev_char(from));
+    constexpr gunichar kJoiner = 0x200D;
+    return g_unichar_ismark(next) || next == kJoiner || previous == kJoiner || g_unichar_combining_class(previous) == kVirama;
+  }
 
   bool isUtf8ContinuationByte(unsigned char value) noexcept { return (value & 0xC0U) == 0x80U; }
 
@@ -1266,6 +1281,9 @@ std::size_t Input::visibleLabelStartByte() const {
       break;
     }
   }
+  while (insideLetter(m_value, startByte)) {
+    startByte = prevCharPos(m_value, startByte);
+  }
   return startByte;
 }
 
@@ -1276,7 +1294,7 @@ std::size_t Input::visibleLabelEndByte(float contentWidth, std::size_t startByte
   const float originX = stopXForByte(startByte);
   const float endX = originX + contentWidth;
   for (std::size_t i = 1; i < m_stopByte.size(); ++i) {
-    if (m_stopX[i] >= endX - 0.5F) {
+    if (m_stopX[i] >= endX - 0.5F && !insideLetter(m_value, m_stopByte[i])) {
       return m_stopByte[i];
     }
   }
@@ -2641,6 +2659,7 @@ void Input::revealCursor() {
 
 void Input::restartCursorBlink() {
   m_cursorBlinkVisible = true;
+  m_cursorBlinkSince = std::chrono::steady_clock::now();
   updateCursorVisibility();
   markPaintDirty();
   if (m_caretShown && m_windowActive && m_inputArea != nullptr && m_inputArea->focused()) {
@@ -2676,6 +2695,12 @@ void Input::startCursorBlink() {
     m_cursorBlinkVisible = !m_cursorBlinkVisible;
     updateCursorVisibility();
     markPaintDirty();
+    // Each blink wakes the panel out of self refresh, so a field left alone keeps a steady caret, as the terminal does.
+    // The next key, click or focus blinks it again.
+    const auto timeout = std::chrono::milliseconds(static_cast<int>(Tokens::componentTerminalCursorBlinkTimeoutMs));
+    if (m_cursorBlinkVisible && std::chrono::steady_clock::now() - m_cursorBlinkSince >= timeout) {
+      m_cursorBlinkTimer.stop();
+    }
   });
 }
 

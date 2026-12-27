@@ -1045,6 +1045,16 @@ namespace noctalia::cli {
         "config-diagnostics", "Show the compositor's configuration problems (the compositor sends it)", {}, {}, {}, {},
         {}, true
     };
+    inline constexpr Command plainStart{
+        "plain-start",
+        "Say that the compositor left the user's extras out: on or off (the compositor sends it)",
+        {},
+        {},
+        {},
+        {},
+        {},
+        true
+    };
     inline constexpr Command reportSave{
         "report-save", "Save what just happened (logs, crashes, versions) in one text file and open it", {}, {}, {}, {},
         {}, false
@@ -1520,6 +1530,7 @@ namespace noctalia::cli {
       msg::gameTools,
       msg::powerOverlay,
       msg::configDiagnostics,
+      msg::plainStart,
       msg::reportSave,
       msg::settingsOpen,
       msg::settingsOpenPlugin,

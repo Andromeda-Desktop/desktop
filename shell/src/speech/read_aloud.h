@@ -1,6 +1,6 @@
 #pragma once
 
-#include "dbus/andromeda/speech_client.h"
+#include "dbus/speech/speech_client.h"
 
 #include <chrono>
 #include <cstddef>

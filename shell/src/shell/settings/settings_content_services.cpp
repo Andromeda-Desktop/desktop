@@ -22,7 +22,12 @@ namespace settings {
     const float scale = ctx.scale;
 
     const RowPieces page(*ctx.factory, ctx.rows);
-    page.line(content, page.row("shell.automount_drives"), text("drives"), "device-usb");
+    auto top = pieces::pairs(scale);
+    page.line(*top, page.row("shell.automount_drives"), text("drives"), "device-usb");
+    if (auto android = ctx.androidApps ? ctx.androidApps() : nullptr; android != nullptr) {
+      top->addChild(std::move(android));
+    }
+    content.addChild(std::move(top));
 
     content.addChild(pieces::heading(text("background"), scale));
     auto background = pieces::pairs(scale);

@@ -37,11 +37,12 @@ epoch=1
 pkgver=2026.12.14.r18527
 pkgrel=1
 arch=(x86_64)
-license=(GPL-3.0-or-later MIT Apache-2.0)
+license=(GPL-3.0-or-later GPL-3.0-only LGPL-2.1-or-later MIT Apache-2.0 BSD-2-Clause BSD-3-Clause ISC MPL-2.0 Zlib
+  OFL-1.1 Unicode-3.0 CC-BY-4.0 CDLA-Permissive-2.0)
 # The debug packages hold every binary's symbols, several times the desktop's size: only a release build
 # (ANDROMEDA_SYMBOLS=1) makes them, from the binaries it ships; tools/symbols-pack.sh keeps them out of the repository.
 if [[ -n ${ANDROMEDA_SYMBOLS:-} ]]; then options=(debug); else options=(!debug); fi
-makedepends=(git python meson ninja wayland-protocols xorg-xwayland poppler-glib libcups nlohmann-json stb
+makedepends=(git python meson ninja wayland-protocols xorg-xwayland poppler-glib qpdf gnutls libcups nlohmann-json stb
   wlroots0.20 wayland libinput libei libxkbcommon libdrm pixman mesa cairo pango lcms2 jemalloc tomlplusplus
   curl fontconfig freetype2 glib2 harfbuzz libglvnd libical libjxl libpipewire libqalculate librsvg
   libsndfile libsodium libwebp libwireplumber libxml2 md4c pam polkit qrencode sdbus-cpp xdg-desktop-portal gtk4 cargo protobuf
@@ -73,6 +74,28 @@ prepare() {
   cargo fetch --locked --manifest-path greetd/Cargo.toml
 }
 
+# The licence texts of the Rust crates that a unit links, written after its cargo build: _crates UNIT Cargo.toml...
+_crates() { python3 desktop/tools/rust-notices.py "crates-$1.txt" "${@:2}"; }
+_app_crates() { [[ $1 != terminal ]] || _crates terminal desktop/apps/terminal/Cargo.toml desktop/apps/terminal/agentd/Cargo.toml; }
+
+# The credits and the licence texts of what a package holds, in /usr/share/licenses on every distribution (Settings >
+# About > Legal notices opens that folder): names from licenses/, "ui" for what andromeda-ui holds, crates-UNIT for _crates.
+_notices() {
+  local dir=$pkgdir/usr/share/licenses/$pkgname text
+  install -Dm644 -t "$dir" desktop/NOTICE desktop/CREDITS.md desktop/licenses/header-only.txt
+  for text; do
+    case $text in
+      crates-*) install -m644 "$text.txt" "$dir/rust-crates.txt" ;;
+      ui)
+        install -m644 desktop/licenses/{nanolight,galaxy-renderer,wayland-protocols}.txt "$dir/"
+        install -m644 desktop/andromeda-ui/third_party/fzy/LICENSE "$dir/fzy.txt"
+        install -m644 desktop/andromeda-ui/third_party/wuffs/LICENSE-MIT "$dir/wuffs.txt"
+        ;;
+      *) install -m644 "desktop/licenses/$text.txt" "$dir/" ;;
+    esac
+  done
+}
+
 build() {
   # The host makepkg.conf (CachyOS) sets -march=native and -O3; packages must run on any x86-64 CPU and match the
   # release builds (Arch makepkg.conf: -O2; -O3 adds 11 % shell code and no measured speed).
@@ -99,6 +122,7 @@ build() {
     for app in "${_app_units[@]}"; do
       arch-meson "desktop/apps/$app" "build-$app" -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false $(_app_wrap "$app")
       _compile "build-$app"
+      _app_crates "$app"
     done
     return
   fi
@@ -121,10 +145,14 @@ build() {
   for part in compositor shell portal preview; do _want $part && _compile build-$part; done
   _want shell || ! _want greeter || _compile build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
   [[ -n ${ANDROMEDA_ONLY:-} ]] || _compile build-indexer
-  for app in "${_apps[@]}"; do _compile build-$app; done
+  for app in "${_apps[@]}"; do _compile build-$app; _app_crates $app; done
+  _want preview && _crates preview desktop/andromeda-preview/helper/Cargo.toml desktop/andromeda-preview/pdf/Cargo.toml desktop/andromeda-preview/thumbnailer/Cargo.toml
+  [[ -n ${ANDROMEDA_ONLY:-} ]] || _crates index desktop/indexer/extract/Cargo.toml
   [[ -n ${ANDROMEDA_ONLY:-} ]] || echo "$stamp" > meson.stamp
   _want system && CFLAGS="${CFLAGS//-flto=auto/}" CXXFLAGS="${CXXFLAGS//-flto=auto/}" cargo build --frozen --release --manifest-path desktop/system/Cargo.toml --workspace --exclude andromeda-app-updater
+  _want system && _crates system desktop/system/Cargo.toml
   _want greetd && cargo build --frozen --release --manifest-path greetd/Cargo.toml -p greetd
+  _want greetd && _crates greetd greetd/greetd/Cargo.toml
   return 0
 }
 
@@ -173,13 +201,15 @@ package_andromeda-greetd() {
   # The cache dir of the greeter user this package creates (shader cache for greeter mode).
   install -Dm644 desktop/session/greetd/andromeda-greeter.tmpfiles "$pkgdir/usr/lib/tmpfiles.d/andromeda-greeter.conf"
   install -Dm644 greetd/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  _notices crates-greetd
 }
 
 package_andromeda-system-git() {
   pkgdesc='Andromeda system daemon: one API (org.andromeda.System1) for power, battery, thermal, memory, storage and network'
   # NetworkManager connection sharing (the hotspot) starts dnsmasq for DHCP and DNS.
   # andromeda-speech loads espeak-ng at run time and plays and records with PipeWire's pw-cat, pw-dump and pw-link.
-  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak espeak-ng pipewire-audio)
+  # andromeda-raw loads LibRaw at run time.
+  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak espeak-ng libraw pipewire-audio)
   backup=(etc/UPower/UPower.conf.d/50-andromeda.conf)
   optdepends=('networkmanager: network state' 'networkmanager-vpn-plugin-openvpn: OpenVPN files' 'fwupd: firmware updates')
   install=andromeda-system.install
@@ -209,6 +239,12 @@ package_andromeda-system-git() {
   install -Dm644 desktop/system/data/andromeda-speech.service "$pkgdir/usr/lib/systemd/user/andromeda-speech.service"
   install -Dm644 desktop/system/data/org.andromeda.Speech1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.Speech1.xml"
+  # Photos asks for a model when a person first wants it, if the list has one; it is downloaded on their click.
+  install -Dm755 desktop/system/target/release/andromeda-photo-parts "$pkgdir/usr/lib/andromeda/andromeda-photo-parts"
+  install -Dm644 desktop/system/data/photo-parts-models.toml "$pkgdir/usr/share/andromeda/photo-parts/models.toml"
+  # Photos starts it to edit a camera's raw file, the thumbnailer for one without a picture of the camera's.
+  install -Dm755 desktop/system/target/release/andromeda-raw "$pkgdir/usr/lib/andromeda/andromeda-raw"
+  install -Dm644 desktop/system/data/andromeda-raw.thumbnailer "$pkgdir/usr/share/thumbnailers/andromeda-raw.thumbnailer"
   # The Latin models come with andromeda-picture-text-models; other scripts are downloaded on the user's click.
   install -Dm755 desktop/system/target/release/andromeda-picture-text "$pkgdir/usr/lib/andromeda/andromeda-picture-text"
   install -Dm644 desktop/system/data/picture-text-models.toml "$pkgdir/usr/share/andromeda/picture-text/models.toml"
@@ -228,6 +264,8 @@ package_andromeda-system-git() {
   install -Dm644 desktop/system/data/org.andromeda.FileOps1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.FileOps1.xml"
   install -Dm755 desktop/system/target/release/andromeda-store "$pkgdir/usr/lib/andromeda/andromeda-store"
+  # Reads downloaded app files for the store, shut off from everything else.
+  install -Dm755 desktop/system/target/release/andromeda-app-file "$pkgdir/usr/lib/andromeda/andromeda-app-file"
   install -Dm644 desktop/system/data/org.andromeda.Store1.service \
     "$pkgdir/usr/share/dbus-1/services/org.andromeda.Store1.service"
   install -Dm644 desktop/system/data/andromeda-store.service "$pkgdir/usr/lib/systemd/user/andromeda-store.service"
@@ -263,6 +301,10 @@ package_andromeda-system-git() {
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
   ln -s ../andromeda-update-recover.service \
     "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/andromeda-update-recover.service"
+  install -Dm755 desktop/system/data/andromeda-memory "$pkgdir/usr/lib/andromeda/andromeda-memory"
+  install -Dm644 desktop/system/data/andromeda-memory.service \
+    "$pkgdir/usr/lib/systemd/system/andromeda-memory.service"
+  ln -s ../andromeda-memory.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/andromeda-memory.service"
   install -Dm644 desktop/system/data/andromeda-update-tonight.service \
     "$pkgdir/usr/lib/systemd/system/andromeda-update-tonight.service"
   install -Dm644 desktop/system/data/andromeda-update-tonight.timer \
@@ -284,6 +326,7 @@ package_andromeda-system-git() {
     "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants/andromeda-system-session.service"
   install -Dm644 -t "$pkgdir/usr/share/andromeda/system/rules" desktop/system/data/rules/*.toml
   install -Dm644 desktop/system/data/upower-50-andromeda.conf "$pkgdir/etc/UPower/UPower.conf.d/50-andromeda.conf"
+  _notices crates-system speaker-tuning-to-easyeffects Apache-2.0
   _pin_depends
 }
 
@@ -308,6 +351,7 @@ package_andromeda() {
   for unit in andromeda-index.socket andromeda-index.service; do
     ln -s ../$unit "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants/$unit"
   done
+  _notices crates-index
   _pin_depends
 }
 
@@ -316,12 +360,13 @@ _app_libs=(cairo pango fontconfig freetype2 glib2 harfbuzz libglvnd libjxl librs
 
 package_andromeda-preview-git() {
   pkgdesc='Andromeda Quick Look: previews, thumbnailers and the sandboxed media helper used by Files and Viewer'
-  depends=("${_app_libs[@]}" glycin gstreamer gst-plugin-va gst-libav libpulse poppler-glib mpv
-    ffmpeg)
-  optdepends=('libreoffice-fresh: Quick Look for Office documents')
+  depends=("${_app_libs[@]}" glycin gstreamer gst-plugin-va gst-libav libpulse poppler-glib qpdf gnutls mpv
+    ffmpeg gsfonts)
+  optdepends=('libreoffice-fresh: Quick Look for Office documents, and PDFs of them in the Viewer')
   # Quick Look serves org.gnome.NautilusPreviewer, the bus name sushi owns.
   conflicts=(sushi)
   meson install --no-rebuild -C build-preview --destdir "$pkgdir"
+  _notices ui crates-preview adobe-glyph-list
   _pin_depends
 }
 
@@ -348,6 +393,7 @@ package_andromeda-kit-git() {
   install -d "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants"
   ln -s ../andromeda-appd.service \
     "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants/andromeda-appd.service"
+  _notices ui
   _pin_depends
 }
 
@@ -375,22 +421,25 @@ package_andromeda-files-git() {
   install -d "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants"
   ln -s ../andromeda-files-reconnect.service \
     "$pkgdir/usr/lib/systemd/user/andromeda-session.target.wants/andromeda-files-reconnect.service"
+  _notices libghostty-vt unicode
   _pin_depends
 }
 
 package_andromeda-player-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Player: media player and library'
-  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" mpv ffmpeg icu)
+  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" mpv ffmpeg icu curl)
   python3 desktop/tools/stage-app.py player build-player "$pkgdir" "$_libdesk_abi" "$pkgname" || return 1
+  _notices
   _pin_depends
 }
 
 package_andromeda-viewer-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Viewer: image and PDF viewer'
-  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" andromeda-preview-git glycin)
+  depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" andromeda-preview-git glycin gnutls)
   meson install --no-rebuild -C build-viewer --destdir "$pkgdir" --skip-subprojects
+  _notices
   _pin_depends
 }
 
@@ -399,6 +448,7 @@ package_andromeda-calculator-git() {
   pkgdesc='Andromeda Calculator: calculator with live preview, history and the launcher math'
   depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi")
   meson install --no-rebuild -C build-calculator --destdir "$pkgdir" --skip-subprojects
+  _notices
   _pin_depends
 }
 
@@ -407,6 +457,7 @@ package_andromeda-time-git() {
   pkgdesc='Andromeda Time: your day, and the time where your people are'
   depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" tzdata)
   meson install --no-rebuild -C build-time --destdir "$pkgdir" --skip-subprojects
+  _notices
   _pin_depends
 }
 
@@ -416,6 +467,7 @@ package_andromeda-store-git() {
   # The appstream data tells which of Arch's packages holds which app.
   depends=("${_app_libs[@]}" "andromeda-kit-abi=$_libdesk_abi" andromeda-system-git archlinux-appstream-data)
   meson install --no-rebuild -C build-store --destdir "$pkgdir" --skip-subprojects
+  _notices
   _pin_depends
 }
 
@@ -431,6 +483,7 @@ package_andromeda-editor-git() {
   done
   install -Dm644 desktop/apps/editor/subprojects/tree-sitter-lua-*/LICENSE.md \
     "$pkgdir/usr/share/licenses/$pkgname/tree-sitter-lua-LICENSE"
+  _notices
   _pin_depends
 }
 
@@ -458,6 +511,9 @@ package_andromeda-terminal-git() {
   meson install --no-rebuild -C build-terminal --destdir "$pkgdir" --skip-subprojects
   install -Dm644 desktop/andromeda-term/libghostty-vt/prefix/LICENSE \
     "$pkgdir/usr/share/licenses/$pkgname/libghostty-vt-LICENSE"
+  install -Dm644 desktop/apps/terminal/agentd/LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/claude-code-acp-LICENSE"
+  _notices crates-terminal libghostty-vt unicode
   _pin_depends
 }
 
@@ -484,8 +540,11 @@ package_andromeda-compositor-git() {
   done
   install -Dm644 desktop/session/memory/user-session.slice.conf \
     "$pkgdir/usr/lib/systemd/user/session.slice.d/andromeda-ui-memory.conf"
+  install -Dm644 desktop/session/memory/user-background.slice.conf \
+    "$pkgdir/usr/lib/systemd/user/background.slice.d/andromeda-memory.conf"
   install -Dm644 desktop/session/memory/user-app.slice.conf \
     "$pkgdir/usr/lib/systemd/user/app.slice.d/andromeda-qos.conf"
+  install -Dm644 desktop/session/memory/user-scope.conf "$pkgdir/usr/lib/systemd/user/scope.d/andromeda-memory.conf"
   install -Dm644 desktop/session/memory/user-service.conf \
     "$pkgdir/usr/lib/systemd/system/user@.service.d/andromeda-ui-memory.conf"
   install -Dm644 desktop/session/memory/user-delegate.conf \
@@ -499,7 +558,7 @@ package_andromeda-compositor-git() {
   ln -s ../systemd-oomd.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/systemd-oomd.service"
   ln -s ../systemd-oomd.socket "$pkgdir/usr/lib/systemd/system/sockets.target.wants/systemd-oomd.socket"
   install -Dm644 desktop/compositor/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 desktop/NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  _notices wlroots libliftoff wayland-protocols LGPL-2.1
   _pin_depends
 }
 
@@ -538,7 +597,11 @@ package_andromeda-shell-git() {
   install -Dm644 desktop/session/power/org.andromeda.biometrics.policy \
     "$pkgdir/usr/share/polkit-1/actions/org.andromeda.biometrics.policy"
   install -Dm644 desktop/shell/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 desktop/NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  install -m644 desktop/shell/third_party/luau/LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/luau.txt"
+  install -m644 desktop/shell/third_party/luau/lua_LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/lua.txt"
+  install -m644 desktop/shell/third_party/material_color_utilities/LICENSE \
+    "$pkgdir/usr/share/licenses/$pkgname/material-color-utilities.txt"
+  _notices ui unicode
   _pin_depends
 }
 
@@ -550,7 +613,7 @@ package_xdg-desktop-portal-andromeda-git() {
   replaces=(xdg-desktop-portal-umbriel-git)
   meson install --no-rebuild -C build-portal --destdir "$pkgdir"
   install -Dm644 desktop/portal/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 desktop/NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  _notices ui LGPL-2.1
   _pin_depends
 }
 
@@ -593,6 +656,6 @@ package_andromeda-greeter-git() {
     "$pkgdir/usr/lib/systemd/system/greetd.service.d/andromeda-greeter.conf"
   install -Dm644 desktop/session/greetd/andromeda-login-fallback.service \
     "$pkgdir/usr/lib/systemd/system/andromeda-login-fallback.service"
-  install -Dm644 desktop/NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  _notices ui
   _pin_depends
 }

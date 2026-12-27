@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
 #include "store_words.h"
+#include "system/icon_resolver.h"
 #include "ui/builders.h"
 #include "ui/controls/focus_ring.h"
 #include "ui/style.h"
@@ -203,17 +204,24 @@ std::unique_ptr<Button> StoreParts::installButton(const std::string& id, bool pr
 }
 
 std::unique_ptr<Node> StoreParts::icon(const StoreApp& app, float size) {
-  const float side = size * m_scale;
-  if (app.icon.empty()) {
+  return picture(*m_renderer, app.icon, size * m_scale, "package");
+}
+
+std::unique_ptr<Node> StoreParts::picture(Renderer& renderer, const std::string& file, float side, const std::string& stand) {
+  if (file.empty()) {
     auto none = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::Center,
                          .fill = colorSpecFromRole(ColorRole::Fill2), .radius = side / 4.0F, .width = side, .height = side});
-    none->addChild(ui::glyph({.glyph = std::string("package"), .glyphSize = side / 2.0F,
-                              .color = colorSpecFromRole(ColorRole::Label2)}));
+    none->addChild(ui::glyph({.glyph = stand, .glyphSize = side / 2.0F, .color = colorSpecFromRole(ColorRole::Label2)}));
     return none;
   }
   auto picture = std::make_unique<Picture>(side, side, 0.0F, false, ImageFit::Contain);
-  picture->load(*m_renderer, app.icon);
+  picture->load(renderer, file);
   return picture;
+}
+
+std::unique_ptr<Node> StoreParts::ownIcon(Renderer& renderer, float side) {
+  static IconResolver icons;
+  return picture(renderer, icons.resolve("dev.andromeda.AppStore", static_cast<int>(std::ceil(side))), side, "apps");
 }
 
 std::unique_ptr<Node> StoreParts::screenshot(const std::string& address, float width, float height, bool whole) {

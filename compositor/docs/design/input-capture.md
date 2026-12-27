@@ -1,6 +1,6 @@
 # Portal input capture
 
-Andromeda owns input interception, approval, barrier geometry, and the EIS server. `xdg-desktop-portal-andromeda` implements `org.freedesktop.impl.portal.InputCapture` version 2, which the standard desktop portal frontend exposes to applications. The portal passes the approved EIS connection FD to the application; it does not process input events or require libeis at runtime.
+Andromeda owns input interception, approval, barrier geometry, and the EIS server. The portal half is not in `portal/` yet: `xdg-desktop-portal-andromeda` is to implement `org.freedesktop.impl.portal.InputCapture` version 2, which the standard desktop portal frontend exposes to applications. The portal passes the approved EIS connection FD to the application; it does not process input events or require libeis at runtime.
 
 The private `andromeda_input_capture_v1` Wayland protocol provides version 2 of the compositor bridge. This version is independent of the public D-Bus portal version. Its XML lives in both repositories and must stay identical. It transports session control, logical zones, barrier results, activation IDs, permission grants, and the EIS FD. Input events use standard EI rather than this Wayland protocol. The portal requires bridge version 2; version 1 bridge clients retain session-only approval.
 

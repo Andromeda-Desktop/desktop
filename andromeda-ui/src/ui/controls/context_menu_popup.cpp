@@ -130,6 +130,7 @@ void ContextMenuPopup::open(ContextMenuPopupRequest request) {
   m_scrollState = {};
   m_scrollView = nullptr;
   m_menu = nullptr;
+  m_inputDispatcher.pointerLeave(); // where the pointer was on the last menu says nothing about this one
   m_highlightedIndex = request.initialHighlight;
 
   m_popupConfig = {

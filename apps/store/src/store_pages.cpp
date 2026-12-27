@@ -403,13 +403,15 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
   StoreApp made = app;
   made.verified = app.verified && data.source(app.id).source == "flathub";
   words->addChild(m_parts.maker(made, Tokens::typeBody.size));
-  if (data.opinions() == StoreData::Opinions::Yes) {
+  const StoreInstalled* installed = data.installed(app.id);
+  const bool file = installed != nullptr && installed->source == "file"; // no other place knows it
+  if (!file && data.opinions() == StoreData::Opinions::Yes) {
     words->addChild(standing(app, wide));
   }
   head->addChild(std::move(words));
 
-  const auto* offer = data.offer(app.id);
-  const StoreSource from = data.source(app.id);
+  const auto* offer = file ? nullptr : data.offer(app.id);
+  const StoreSource from = file ? StoreSource{.source = "file"} : data.source(app.id);
   const std::uint64_t bytes = from.source != "flathub" ? from.downloadBytes
       : offer != nullptr && offer->has_value()         ? (*offer)->downloadBytes
                                                        : 0;
@@ -439,7 +441,6 @@ std::unique_ptr<Flex> StorePages::appHeader(const StoreApp& app, bool wide) {
     });
     buttons->addChild(std::move(update));
   }
-  const StoreInstalled* installed = data.installed(app.id);
   const std::int64_t until = installed != nullptr ? installed->until : 0;
   if (until > 0 && !data.leaving(app.id)) {
     buttons->addChild(ui::button({.text = tr("try.keep"), .controlHeight = Tokens::sizeControlL * s,
@@ -777,10 +778,35 @@ std::unique_ptr<Flex> StorePages::facts(const StorePage& page) {
   return box;
 }
 
+// An app that came from a file: the store knows nothing about it but what the file said.
+void StorePages::fromFile(Flex& page, const StoreInstalled& here, float width) {
+  const float s = m_parts.scale();
+  page.addChild(appHeader(here.app, width >= kTwoColumns * s));
+  auto box = m_parts.plate(tr("source.title"));
+  box->addChild(fact("file", ColorRole::Label2, tr("source.file-packed")));
+  box->addChild(line());
+  box->addChild(fact("clock", ColorRole::Label2, tr("source.file-stays")));
+  box->addChild(line());
+  box->addChild(fact("lock-open", ColorRole::Warning, tr("source.no-box")));
+  auto facts = m_parts.plate(tr("fact.title"));
+  facts->addChild(pair(tr("fact.version"), here.app.version.empty() ? tr("unknown") : here.app.version));
+  facts->addChild(line());
+  facts->addChild(pair(tr("fact.on-disk"), formatFileSize(here.bytes)));
+  std::vector<std::unique_ptr<Flex>> both;
+  both.push_back(std::move(box));
+  both.push_back(std::move(facts));
+  const float gap = Tokens::spaceP16 * s;
+  page.addChild(m_parts.grid(std::move(both), StoreParts::columnsFor(width, 280.0F * s, gap, 2), width, gap, gap));
+}
+
 void StorePages::app(Flex& page, StoreVisit& visit, float width) {
   const float s = m_parts.scale();
   StoreData& data = m_parts.data();
   const std::string& id = visit.route.about;
+  if (const StoreInstalled* here = data.installed(id); here != nullptr && here->source == "file") {
+    fromFile(page, *here, width);
+    return;
+  }
   const auto* known = data.page(id);
   if (known == nullptr) {
     return;

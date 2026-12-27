@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::fs::{
     AtFlags, Dir, FileType, Mode, OFlags, RenameFlags, Stat, fchmod, fstat, mkdirat, openat, readlinkat, renameat_with,
-    statat, symlinkat, unlinkat,
+    statat, symlinkat, syncfs, unlinkat,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -222,6 +222,8 @@ fn transfer(sources: &[String], dest: &str, keep_source: bool) -> Result<u64, St
         }
         count += copy_at(&from, &name, &to, &name, source)?;
         if !keep_source {
+            // The original goes only once the other drive holds the copy.
+            syncfs(&to).map_err(err_at(&dest))?;
             delete_at(&from, &name, source)?;
         }
     }

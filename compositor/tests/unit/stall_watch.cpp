@@ -166,4 +166,42 @@ ANDROMEDA_TEST(twoWatchesOfOneThreadReportOneFreeze) {
   CHECK(text.find("signal: freeze") == text.rfind("signal: freeze"));
 }
 
+ANDROMEDA_TEST(aHungProcessEndsAfterItsReport) {
+  const Home home;
+  const pid_t hung = child([&home] {
+    Watch watch("loop-test", Timing::Lazy, kLimitNs);
+    watch.endFrozen(70, [looks = 0](std::uint64_t) mutable { return ++looks == 2; });
+    watch.arm(monotonicNs());
+    waitForALock(home.root / "lock");
+  });
+  int status = 0;
+  waitpid(hung, &status, 0);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 70);
+  const std::string text = home.reports(1, 0);
+  CHECK(text.contains("signal: freeze\n") && text.contains(" flock\n"));
+  // The limit and one look a second later.
+  CHECK(text.contains("\nit ended itself after 13"));
+  CHECK(text.ends_with(" ms, for a new start\n"));
+}
+
+ANDROMEDA_TEST(aPassThatComesBackKeepsItsProcess) {
+  const Home home;
+  const pid_t slow = child([] {
+    Watch watch("loop-test", Timing::Lazy, kLimitNs);
+    // Finds each pass hung, but only once it is over.
+    watch.endFrozen(70, [](std::uint64_t) {
+      usleep(500'000);
+      return true;
+    });
+    watch.arm(monotonicNs());
+    busyFor(500'000'000);
+    watch.disarm();
+    usleep(700'000);
+  });
+  int status = 0;
+  waitpid(slow, &status, 0);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  CHECK(home.reports(1, 0).contains("\nit went on after 5"));
+}
+
 int main() { return RUN_TESTS(); }

@@ -92,6 +92,22 @@ enum class LinkPhotosState : std::uint8_t {
 
 enum class LinkSaveResult : std::uint8_t { Saved, Denied, Failed };
 
+// Why a phone did not give what was asked of it.
+enum class LinkRefusal : std::uint8_t {
+  NotAllowed, // its switch for this is off
+  NotFound, // nothing there; also from a phone whose Link does not know such a thing yet
+  TooOld, // its Link cannot ask its user
+  Away,
+  Failed,
+};
+
+// An entry of a folder on a phone.
+struct LinkFile {
+  std::string name;
+  bool folder = false;
+  std::uint64_t size = 0;
+};
+
 // A LocalSend device on the LAN, which takes files like a Link device does.
 struct LinkNearby {
   std::string id;
@@ -232,6 +248,21 @@ public:
   // The decoded thumbnail of a listed photo, or null while it loads (asked on the first call).
   [[nodiscard]] std::shared_ptr<const NotificationImageData>
   photoThumbnail(const std::string& deviceId, const std::string& path, std::uint16_t size);
+  // A folder on a phone, a part of a file (at most 1 MiB), and asking its user to turn a switch on ("browse", "apps");
+  // the answer to that comes through the sharing callback. `done` runs once.
+  void listFiles(
+      const std::string& deviceId, const std::string& path,
+      std::function<void(std::optional<LinkRefusal>, std::vector<LinkFile>)> done
+  );
+  void readFile(
+      const std::string& deviceId, const std::string& path, std::uint64_t offset, std::uint32_t length,
+      std::function<void(std::optional<LinkRefusal>, std::vector<std::uint8_t>)> done
+  );
+  void askSharing(
+      const std::string& deviceId, const std::string& feature, std::function<void(std::optional<LinkRefusal>)> done
+  );
+  using SharingCallback = std::function<void(const std::string& deviceId, const std::string& feature, bool allowed)>;
+  void setSharingCallback(SharingCallback callback) { m_sharingCallback = std::move(callback); }
   // Copies a listed photo into the downloads folder; `done` runs once.
   void savePhoto(const std::string& deviceId, const std::string& path, std::function<void(LinkSaveResult)> done);
   [[nodiscard]] bool phoneRinging(const std::string& deviceId) const { return m_phonesRinging.contains(deviceId); }
@@ -304,6 +335,7 @@ private:
   std::unordered_map<std::string, Transfer> m_transfers;
   std::uint64_t m_progressVersion = 0;
   ChangeCallback m_activityCallback;
+  SharingCallback m_sharingCallback;
   std::unordered_map<std::uint32_t, TransferAction> m_transferActions;
   std::vector<std::string> m_autoAccept;
   std::set<std::string> m_paused;

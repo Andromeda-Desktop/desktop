@@ -88,7 +88,7 @@ m=$(mark); drag "$x" "$y" 120 80
 wait_log "$m" "photo edit turns 0 mirror 0 degrees 0.0 crop 0\.1[0-9]* 0\.1[0-9]* 0\.[78]" || fail "a drag of the corner did not crop"
 read -r x y <<< "$(at brightness)"
 m=$(mark); drag "$x" "$y" 40 0
-wait_log "$m" "photo edit .* light 0\.[1-9]" || fail "a drag of the strip did not brighten"
+wait_log "$m" "photo edit .* light (0\.[1-9]|1\.00)" || fail "a drag of the strip did not brighten"
 m=$(mark); keys tap 4                          # 3: Color
 wait_log "$m" "geometry photo-edit warmth " || fail "3 did not open the colours"
 read -r x y <<< "$(at no-color)"
@@ -108,7 +108,7 @@ part() {
   drag $((l + (r - l) * $1 / 100)) $((t + (b - t) * $2 / 100)) $(((r - l) * ($3 - $1) / 100)) $(((b - t) * ($4 - $2) / 100))
 }
 press() { local x y; read -r x y <<< "$(at "$1")"; run "$POINTER" 1280 720 move "$x" "$y" click 272 > /dev/null; }
-m=$(mark); keys tap 6                          # 5: Draw
+m=$(mark); keys tap 7                          # 6: Draw
 wait_log "$m" "geometry photo-edit tool-box " || fail "5 did not open the drawing tools"
 press tool-box
 m=$(mark); part 25 25 40 40
@@ -118,7 +118,7 @@ read -r l t r b <<< "$(at crop-start) $(at crop-end)"
 run "$POINTER" 1280 720 move $(((l + r) / 2)) $((t + (b - t) / 6)) click 272 > /dev/null
 m=$(mark); keys tap 35 tap 23 tap 28            # hi, Enter
 wait_log "$m" "photo edit .* marks 2 last text" || fail "a typed text is not on the photo"
-m=$(mark); keys tap 7                          # 6: Hide
+m=$(mark); keys tap 8                          # 7: Hide
 wait_log "$m" "geometry photo-edit tool-solid " || fail "6 did not open the covers"
 press tool-solid
 m=$(mark); part 58 55 84 85

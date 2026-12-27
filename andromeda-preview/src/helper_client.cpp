@@ -87,7 +87,7 @@ namespace preview {
 
   MappedFd::~MappedFd() { munmap(const_cast<std::uint8_t*>(m_data), m_size); }
 
-  std::unique_ptr<HelperClient> HelperClient::start(HelperKind kind, const std::string& path) {
+  std::unique_ptr<HelperClient> HelperClient::start(HelperKind kind, const std::string& path, std::chrono::seconds timeout) {
     std::array<int, 2> sv{-1, -1};
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv.data()) != 0) {
       kLog.warn("socketpair: {}", std::strerror(errno));
@@ -97,6 +97,8 @@ namespace preview {
     const std::string kindArg = kind == HelperKind::Pdf ? "pdf" : kind == HelperKind::Media ? "media"
         : kind == HelperKind::MediaSoftware                         ? "media-sw"
         : kind == HelperKind::Font                                  ? "font"
+        : kind == HelperKind::Compare                               ? "compare"
+        : kind == HelperKind::Copy                                  ? "copy"
                                                                     : "text";
     std::vector<process::EnvOverride> env;
     // GST_DEBUG lets a test see which decoder the helper picked.
@@ -119,7 +121,7 @@ namespace preview {
       ::close(sv[0]);
       return nullptr;
     }
-    return std::unique_ptr<HelperClient>(new HelperClient(sv[0], child->pid));
+    return std::unique_ptr<HelperClient>(new HelperClient(sv[0], child->pid, timeout));
   }
 
   HelperClient::~HelperClient() {
@@ -144,7 +146,7 @@ namespace preview {
     std::vector<std::uint8_t> bytes(head.begin(), head.end());
     bytes.insert(bytes.end(), payload.begin(), payload.end());
     const auto sent = send(m_fd, bytes.data(), bytes.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
-    if (msg.op == op::Info && !payload.empty()) {
+    if ((msg.op == op::Info || msg.op == op::CopyMake) && !payload.empty()) { // they carry a password
       util::secureWipe(bytes.data() + kMsgSize, payload.size());
     }
     if (sent != static_cast<ssize_t>(bytes.size())) {
@@ -153,7 +155,7 @@ namespace preview {
       return;
     }
     if (m_pending.empty()) {
-      m_deadline = std::chrono::steady_clock::now() + kRequestTimeout;
+      m_deadline = std::chrono::steady_clock::now() + m_timeout;
     }
     m_pending.push_back(std::move(callback));
   }
@@ -171,7 +173,7 @@ namespace preview {
       return;
     }
     if (m_pending.empty()) {
-      m_deadline = std::chrono::steady_clock::now() + kRequestTimeout;
+      m_deadline = std::chrono::steady_clock::now() + m_timeout;
     }
     m_pending.push_back(std::move(callback));
   }
@@ -220,7 +222,7 @@ namespace preview {
     }
     auto callback = std::move(m_pending.front());
     m_pending.pop_front();
-    m_deadline = std::chrono::steady_clock::now() + kRequestTimeout;
+    m_deadline = std::chrono::steady_clock::now() + m_timeout;
     callback(reply);
   }
 

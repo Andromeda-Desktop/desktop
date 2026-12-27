@@ -28,9 +28,11 @@ system:
     dbus-run-session -- system/tests/store_bus.py || [ $? = 77 ]
     system/tests/gpu_power_rules.py
     system/tests/mock_bus.sh
+    system/tests/closed_bus.sh
     system/tests/sleep_report_bus.sh
     system/tests/boot_report_bus.sh
     system/tests/people_bus.sh
+    system/tests/memory_service.sh
 
 # Known faults (RustSec) and withdrawn versions in the crates of every Cargo.lock here (deny.toml).
 rust-advisories:
@@ -62,7 +64,7 @@ wait *args:
 where word:
     @tools/where.sh {{quote(word)}}
 
-# Build, test and scenario of one feature from docs/map.toml: one ok line, or the first failure with its log.
+# Build, test and scenario of one feature from docs/map.toml: one line that starts with PASS, FAIL (with the first failure and its log), SKIPPED, NOT RUN or NO TEST; only PASS exits 0.
 verify +feature:
     @tools/verify.sh {{quote(feature)}}
 

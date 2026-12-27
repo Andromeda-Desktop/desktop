@@ -433,6 +433,7 @@ void SettingsWindow::addServicesContent(
             }
             return node;
           },
+          .androidApps = [this, scale] { return androidEntry(scale); },
       }
   );
 }

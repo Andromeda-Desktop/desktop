@@ -374,9 +374,15 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
     );
   };
 
-  const ExternalNotificationDispatch dispatch = evaluateExternalDispatch(
+  ExternalNotificationDispatch dispatch = evaluateExternalDispatch(
       origin, urgency, appName, category, desktopEntry, summary, body, transient, persistInHistory
   );
+  if (dispatch.showToast && replacesId == 0
+      && m_oneAlert.told(OneAlert::side(desktopEntry.value_or("")), appName, summary, std::time(nullptr))) {
+    dispatch.showToast = false;
+    dispatch.playSound = false;
+    dispatch.fullySuppress = !dispatch.saveHistory;
+  }
   if (dispatch.bypassDnd) {
     dndPolicy = NotificationDndPolicy::Bypass;
   }
