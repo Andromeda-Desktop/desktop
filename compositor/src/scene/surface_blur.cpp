@@ -277,6 +277,7 @@ namespace andromeda {
     if (!fx_corner_radii_eq(m_node->corners, corners)) {
       wlr_scene_blur_set_corner_radii(m_node, corners);
     }
+    applyGlass();
     wlr_scene_blur_set_shape(m_node, m_maskSpread, m_maskThickness);
     wlr_scene_blur_set_flare_across(m_node, m_flareAcross);
     wlr_scene_blur_set_liquid(m_node, m_liquid);
@@ -287,7 +288,6 @@ namespace andromeda {
     wlr_scene_blur_set_backdrop_sampling(m_node, m_backdropSampling);
     wlr_scene_blur_set_probe_only(m_node, probeOnly);
     wlr_scene_blur_set_fade_from_source(m_node, m_fadeFromSource);
-    applyGlass();
     // The rim follows the client's blur region (the drawn shape), not the node box: a panel surface is larger than
     // its sheet. The radius is where the staircase first reaches the full width (a rectangle, e.g. a settings
     // sidebar: 0; the launcher pill: half its height).

@@ -135,12 +135,12 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.blur2_with_effects_glass_composite_flares.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_glass_composite_interior.blur.base.program);
   glDeleteProgram(renderer->shaders.blur2_with_effects_glass_composite_interior.blur.base.program);
-  for (int source = GLASS_FINISHED; source <= GLASS_TONED; ++source) {
-    for (int part = GLASS_WHOLE; part <= GLASS_MAPPED; ++part) {
-      glDeleteProgram(renderer->shaders.glass[source][part].program);
-    }
+  for (int part = GLASS_INTERIOR; part < GLASS_PARTS; ++part) {
+    glDeleteProgram(renderer->shaders.glass[part].program);
   }
-  glDeleteProgram(renderer->shaders.glass_outline.program);
+  for (int i = 0; i < 12; ++i) {
+    glDeleteProgram(renderer->shaders.window_glass[i / 4][i / 2 % 2][i % 2].program);
+  }
   glDeleteProgram(renderer->effect_light_program);
   pop_fx_debug(renderer);
 }
@@ -148,6 +148,7 @@ static inline void free_shaders(struct fx_renderer* renderer) {
 static void fx_renderer_destroy(struct wlr_renderer* wlr_renderer) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
   program_warmup_destroy(renderer->warmup);
+  renderer->warmup = NULL;
   fx_render_thread_destroy(renderer->render_thread);
   renderer->render_thread = NULL;
   if (renderer->color_curve_idle != NULL) {
@@ -198,6 +199,10 @@ static void fx_renderer_destroy(struct wlr_renderer* wlr_renderer) {
     close(renderer->drm_fd);
   }
 
+  for (size_t i = 0; i < renderer->program_waits_len; ++i) {
+    pixman_region32_fini(&renderer->program_waits[i].damage);
+  }
+  free(renderer->program_waits);
   free(renderer->gl_garbage);
   free(renderer);
 }
@@ -520,6 +525,7 @@ void fx_renderer_set_event_loop(struct wlr_renderer* wlr_renderer, struct wl_eve
     renderer->color_curve_idle = NULL;
   }
   renderer->loop = loop;
+  program_warmup_set_loop(renderer->warmup, loop);
 }
 
 bool fx_renderer_start_render_thread(struct wlr_renderer* wlr_renderer, struct wl_event_loop* loop) {
@@ -762,7 +768,18 @@ static bool link_shaders(struct fx_renderer* renderer) {
   renderer->shaders.tex_content_rgbx.variant =
       (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_RGBX, .content = true};
   renderer->shaders.tex_content_effects_rgbx.variant =
-      (struct tex_shader_variant){.source = SHADER_SOURCE_TEXTURE_RGBX, .effects = true, .content = true};
+      (struct tex_shader_variant){
+          .source = SHADER_SOURCE_TEXTURE_RGBX, .effects = true, .content = true, .window_glass = true
+      };
+  for (int i = 0; i < 12; ++i) {
+    renderer->shaders.window_glass[i / 4][i / 2 % 2][i % 2].variant = (struct tex_shader_variant){
+        .source = (enum fx_tex_shader_source)(i / 4 + 1),
+        .effects = true,
+        .sample_clamp = i / 2 % 2 != 0,
+        .flares = i % 2 != 0,
+        .window_glass = true,
+    };
+  }
   renderer->shaders.blur2_composite_flares.variant = (struct blur2_composite_variant){false, true, true, false};
   renderer->shaders.blur2_with_effects_composite_flares.variant = (struct blur2_composite_variant){true, true, true, false};
   // Glass nodes: the composite applies the glass block, in place of a full-resolution level plus a tex draw.
@@ -773,14 +790,9 @@ static bool link_shaders(struct fx_renderer* renderer) {
   renderer->shaders.blur2_glass_composite_interior.variant = (struct blur2_composite_variant){false, true, false, true, true};
   renderer->shaders.blur2_with_effects_glass_composite_interior.variant =
       (struct blur2_composite_variant){true, true, false, true, true};
-  for (int source = GLASS_FINISHED; source <= GLASS_TONED; ++source) {
-    for (int part = GLASS_WHOLE; part <= GLASS_MAPPED; ++part) {
-      struct glass_shader* shader = &renderer->shaders.glass[source][part];
-      shader->variant.source = (enum glass_source)source;
-      shader->variant.part = (enum glass_part)part;
-    }
+  for (int part = GLASS_INTERIOR; part < GLASS_PARTS; ++part) {
+    renderer->shaders.glass[part].variant.part = (enum glass_part)part;
   }
-  renderer->shaders.glass_outline.variant.part = GLASS_OUTLINE;
   renderer->shaders.probe_cell.cell = true;
 
   return true;
@@ -971,8 +983,249 @@ static bool warm_tex(void* shader) { return ensure_tex_program(shader); }
 static bool warm_glass(void* shader) { return ensure_glass_program(shader); }
 static bool warm_composite(void* shader) { return ensure_blur2_composite_program(shader); }
 static bool warm_probe(void* shader) { return ensure_probe_program(shader); }
+static bool fill_tex(void* shader) { return fill_tex_program(shader); }
 static bool fill_glass(void* shader) { return fill_glass_program(shader); }
 static bool fill_composite(void* shader) { return fill_blur2_composite_program(shader); }
+
+static void handle_warmup_wake(void* data) {
+  struct fx_renderer* renderer = data;
+  bool again = true;
+  while (again) {
+    again = false;
+    program_warmup_set_watch(renderer->warmup, false);
+    bool waiting = false;
+    size_t i = 0;
+    while (i < renderer->program_waits_len) {
+      struct fx_program_wait* wait = &renderer->program_waits[i];
+      const enum program_state state = atomic_load_explicit(wait->state, memory_order_seq_cst);
+      if (state == PROGRAM_READY || state == PROGRAM_FAILED) {
+        struct fx_offscreen_buffers* fbos = wait->fbos;
+        pixman_region32_t damage;
+        pixman_region32_init(&damage);
+        if (state == PROGRAM_READY) {
+          pixman_region32_copy(&damage, &wait->damage);
+        }
+        pixman_region32_fini(&wait->damage);
+        *wait = renderer->program_waits[--renderer->program_waits_len];
+        if (state == PROGRAM_READY
+            && fbos != NULL
+            && fbos->program_ready_cb != NULL
+            && pixman_region32_not_empty(&damage)) {
+          fbos->program_ready_cb(fbos->screen, &damage, fbos->program_ready_data);
+        }
+        pixman_region32_fini(&damage);
+      } else {
+        waiting = true;
+        ++i;
+      }
+    }
+    if (waiting) {
+      program_warmup_set_watch(renderer->warmup, true);
+      for (size_t j = 0; j < renderer->program_waits_len; ++j) {
+        const enum program_state state = atomic_load_explicit(renderer->program_waits[j].state, memory_order_seq_cst);
+        if (state == PROGRAM_READY || state == PROGRAM_FAILED) {
+          again = true;
+          break;
+        }
+      }
+    }
+  }
+}
+
+static void add_program_wait(
+    struct fx_offscreen_buffers* fbos, _Atomic(enum program_state)* state, const pixman_region32_t* damage
+) {
+  struct fx_renderer* renderer = fbos->renderer;
+  for (size_t i = 0; i < renderer->program_waits_len; ++i) {
+    struct fx_program_wait* wait = &renderer->program_waits[i];
+    if (wait->fbos == fbos && wait->state == state) {
+      pixman_region32_union(&wait->damage, &wait->damage, damage);
+      return;
+    }
+  }
+  if (renderer->program_waits_len == renderer->program_waits_cap) {
+    const size_t cap = renderer->program_waits_cap == 0 ? 8 : renderer->program_waits_cap * 2;
+    struct fx_program_wait* grown = realloc(renderer->program_waits, cap * sizeof(*grown));
+    if (grown == NULL) {
+      wlr_log(WLR_ERROR, "out of memory: cannot record damage for deferred shader redraw");
+      return;
+    }
+    renderer->program_waits = grown;
+    renderer->program_waits_cap = cap;
+  }
+  struct fx_program_wait* wait = &renderer->program_waits[renderer->program_waits_len++];
+  wait->fbos = fbos;
+  wait->state = state;
+  pixman_region32_init(&wait->damage);
+  pixman_region32_copy(&wait->damage, damage);
+}
+
+static bool record_program_wait(
+    struct fx_gles_render_pass* pass, const pixman_region32_t* damage, _Atomic(enum program_state)* state
+) {
+  if (pass->group_depth != 0) {
+    pixman_region32_t whole;
+    pixman_region32_init_rect(
+        &whole, 0, 0, pass->fx_offscreen_buffers->screen->width, pass->fx_offscreen_buffers->screen->height
+    );
+    add_program_wait(pass->fx_offscreen_buffers, state, &whole);
+    pixman_region32_fini(&whole);
+    return true;
+  }
+  if (pixman_region32_not_empty(damage)) {
+    add_program_wait(pass->fx_offscreen_buffers, state, damage);
+    return true;
+  }
+  return false;
+}
+
+bool fx_renderer_output_uses_fp16(
+    const struct fx_renderer* renderer, uint32_t output_format, bool has_color_transform
+) {
+  const bool ten_bit_output =
+      output_format == DRM_FORMAT_XRGB2101010 || output_format == DRM_FORMAT_XBGR2101010;
+  const bool fp16_renderable = renderer->wlr_renderer.features.output_color_transform;
+  return has_color_transform || (ten_bit_output && fp16_renderable && renderer->exts.half_float_linear);
+}
+
+struct tex_shader* fx_renderer_select_window_glass(
+    struct fx_renderer* renderer, enum fx_tex_shader_source source, bool clamp, bool flares
+) {
+  return &renderer->shaders.window_glass[source - 1][clamp][flares];
+}
+
+struct blur2_composite_shader* fx_renderer_select_blur2_glass_composite(
+    struct fx_renderer* renderer, bool effects, bool flares
+) {
+  return effects ? (flares ? &renderer->shaders.blur2_with_effects_glass_composite_flares
+                           : &renderer->shaders.blur2_with_effects_glass_composite)
+                 : (flares ? &renderer->shaders.blur2_glass_composite_flares : &renderer->shaders.blur2_glass_composite);
+}
+
+static void queue_if_unlinked(
+    struct program_job* jobs, size_t* count, _Atomic(enum program_state)* state, bool (*ensure)(void*), void* shader
+) {
+  if (atomic_load_explicit(state, memory_order_acquire) == PROGRAM_UNLINKED) {
+    jobs[(*count)++] = (struct program_job){ensure, shader};
+  }
+}
+
+void fx_renderer_warm_window_glass(
+    struct wlr_renderer* wlr_renderer, uint32_t output_format, bool has_color_transform, bool effects, bool flares,
+    bool optimized, bool live, bool sharp
+) {
+  if (!wlr_renderer_is_fx(wlr_renderer)) {
+    return;
+  }
+  struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  if (renderer->warmup == NULL || !renderer->glass_warmed) {
+    return;
+  }
+  struct program_job jobs[6];
+  size_t count = 0;
+  const bool use_rgba = fx_renderer_output_uses_fp16(renderer, output_format, has_color_transform) || sharp;
+  if (optimized) {
+    if (!flares && !sharp && !use_rgba) {
+      queue_if_unlinked(
+          jobs, &count, &renderer->shaders.tex_content_rgbx.variant.state, warm_tex, &renderer->shaders.tex_content_rgbx
+      );
+      queue_if_unlinked(
+          jobs, &count, &renderer->shaders.tex_content_effects_rgbx.variant.state, warm_tex,
+          &renderer->shaders.tex_content_effects_rgbx
+      );
+    }
+    struct tex_shader* window = fx_renderer_select_window_glass(
+        renderer, use_rgba ? SHADER_SOURCE_TEXTURE_RGBA : SHADER_SOURCE_TEXTURE_RGBX, false, flares
+    );
+    queue_if_unlinked(jobs, &count, &window->variant.state, warm_tex, window);
+  }
+  if (live) {
+    if (sharp) {
+      struct tex_shader* window =
+          fx_renderer_select_window_glass(renderer, SHADER_SOURCE_TEXTURE_RGBA, false, flares);
+      queue_if_unlinked(jobs, &count, &window->variant.state, warm_tex, window);
+    } else {
+      struct blur2_composite_shader* composite = fx_renderer_select_blur2_glass_composite(renderer, effects, flares);
+      queue_if_unlinked(jobs, &count, &composite->variant.state, warm_composite, composite);
+      if (!flares) {
+        struct blur2_composite_shader* interior = effects
+            ? &renderer->shaders.blur2_with_effects_glass_composite_interior
+            : &renderer->shaders.blur2_glass_composite_interior;
+        queue_if_unlinked(jobs, &count, &interior->variant.state, warm_composite, interior);
+      }
+    }
+  }
+  for (size_t i = 0; i < count; ++i) {
+    if (!program_warmup_add_unique(renderer->warmup, &jobs[i])) {
+      wlr_log(WLR_ERROR, "Could not queue window glass program to link; it links on first draw");
+    }
+  }
+}
+
+void fx_renderer_wait_program(
+    struct fx_renderer* renderer, struct fx_gles_render_pass* pass, const pixman_region32_t* damage,
+    _Atomic(enum program_state)* state
+) {
+  if (renderer->warmup == NULL || damage == NULL || pass == NULL || pass->fx_offscreen_buffers == NULL) {
+    return;
+  }
+  program_warmup_set_watch(renderer->warmup, true);
+  // Re-check after arming wake_wanted so a settle between the two loads is never missed.
+  const enum program_state seen = atomic_load_explicit(state, memory_order_seq_cst);
+  if (seen == PROGRAM_FAILED) {
+    return;
+  }
+  if (record_program_wait(pass, damage, state) && seen == PROGRAM_READY) {
+    // The link thread settled before wake_wanted was armed, so schedule handle_warmup_wake ourselves.
+    program_warmup_wake(renderer->warmup);
+  }
+}
+
+bool fx_renderer_use_program(
+    struct fx_renderer* renderer, struct fx_gles_render_pass* pass, const pixman_region32_t* damage,
+    _Atomic(enum program_state)* state, bool (*ensure)(void* shader), void* shader
+) {
+  const enum program_state seen = atomic_load_explicit(state, memory_order_acquire);
+  if (seen == PROGRAM_READY) {
+    return true;
+  }
+  if (seen == PROGRAM_FAILED) {
+    return false;
+  }
+  if (renderer->warmup == NULL) {
+    return ensure(shader);
+  }
+  if (seen == PROGRAM_UNLINKED) {
+    const struct program_job job = {ensure, shader};
+    if (!program_warmup_add_unique(renderer->warmup, &job)) {
+      return ensure(shader);
+    }
+  }
+  if (damage != NULL && pass != NULL && pass->fx_offscreen_buffers != NULL) {
+    program_warmup_set_watch(renderer->warmup, true);
+    const enum program_state after = atomic_load_explicit(state, memory_order_seq_cst);
+    if (after == PROGRAM_READY) {
+      return true;
+    }
+    if (after == PROGRAM_FAILED) {
+      return false;
+    }
+    record_program_wait(pass, damage, state);
+  }
+  return false;
+}
+
+void fx_renderer_drop_program_waits(struct fx_renderer* renderer, struct fx_offscreen_buffers* fbos) {
+  size_t i = 0;
+  while (i < renderer->program_waits_len) {
+    if (renderer->program_waits[i].fbos == fbos) {
+      pixman_region32_fini(&renderer->program_waits[i].damage);
+      renderer->program_waits[i] = renderer->program_waits[--renderer->program_waits_len];
+    } else {
+      ++i;
+    }
+  }
+}
 
 const struct wlr_drm_format_set* fx_renderer_get_render_formats(struct wlr_renderer* wlr_renderer) {
   return fx_get_render_formats(wlr_renderer);
@@ -986,7 +1239,7 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   if (renderer->warmup != NULL) {
     return true;
   }
-  struct program_job jobs[40];
+  struct program_job jobs[24];
   size_t count = 0;
   struct tex_shader* tex[] = {
       &renderer->shaders.tex_rgba,
@@ -1001,46 +1254,33 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   for (size_t i = 0; i < sizeof(tex) / sizeof(tex[0]); ++i) {
     jobs[count++] = (struct program_job){warm_tex, tex[i]};
   }
-  // The level sources first: the bar and the dock draw with them in the first frames.
-  for (int source = GLASS_TONED; glass_programs && source >= GLASS_FINISHED; --source) {
-    for (int part = GLASS_WHOLE; part <= GLASS_MAPPED; ++part) {
-      if (part == GLASS_FLARED || part == GLASS_SHAPED || part == GLASS_FRONTED) {
-        continue;
-      }
-      jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[source][part]};
-    }
-  }
   if (glass_programs) {
-    jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass_outline};
-  }
-  struct blur2_composite_shader* glass[] = {
-      &renderer->shaders.blur2_glass_composite,
-      &renderer->shaders.blur2_with_effects_glass_composite,
-      &renderer->shaders.blur2_glass_composite_interior,
-      &renderer->shaders.blur2_with_effects_glass_composite_interior,
-  };
-  for (size_t i = 0; glass_programs && i < sizeof(glass) / sizeof(glass[0]); ++i) {
-    jobs[count++] = (struct program_job){warm_composite, glass[i]};
-  }
-  if (glass_programs) {
+    jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[GLASS_EDGE]};
+    jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[GLASS_INTERIOR]};
     jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_point};
     jobs[count++] = (struct program_job){warm_probe, &renderer->shaders.probe_cell};
-    jobs[count++] = (struct program_job){warm_tex, &renderer->shaders.tex_content_rgbx};
-    jobs[count++] = (struct program_job){warm_tex, &renderer->shaders.tex_content_effects_rgbx};
-  }
-  if (glass_programs && program_cache_usable()) {
-    for (int source = GLASS_TONED; source >= GLASS_FINISHED; --source) {
-      jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[source][GLASS_FLARED]};
-      jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[source][GLASS_SHAPED]};
-      jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[source][GLASS_FRONTED]};
+    if (program_cache_usable()) {
+      jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[GLASS_SHAPED]};
+      struct blur2_composite_shader* window[] = {
+          &renderer->shaders.blur2_glass_composite,
+          &renderer->shaders.blur2_glass_composite_interior,
+          &renderer->shaders.blur2_with_effects_glass_composite,
+          &renderer->shaders.blur2_with_effects_glass_composite_interior,
+      };
+      for (size_t i = 0; i < sizeof(window) / sizeof(window[0]); ++i) {
+        jobs[count++] = (struct program_job){fill_composite, window[i]};
+      }
+      jobs[count++] = (struct program_job){fill_tex, &renderer->shaders.tex_content_rgbx};
+      jobs[count++] = (struct program_job){fill_tex, &renderer->shaders.tex_content_effects_rgbx};
+      jobs[count++] = (struct program_job){fill_tex, &renderer->shaders.window_glass[SHADER_SOURCE_TEXTURE_RGBA - 1][0][0]};
+      jobs[count++] = (struct program_job){fill_tex, &renderer->shaders.window_glass[SHADER_SOURCE_TEXTURE_RGBX - 1][0][0]};
     }
-    jobs[count++] = (struct program_job){fill_composite, &renderer->shaders.blur2_glass_composite_flares};
-    jobs[count++] = (struct program_job){fill_composite, &renderer->shaders.blur2_with_effects_glass_composite_flares};
   }
   assert(count <= sizeof(jobs) / sizeof(jobs[0]));
-  renderer->warmup = program_warmup_start(renderer->egl, jobs, count);
+  renderer->warmup = program_warmup_start(renderer->egl, renderer->loop, handle_warmup_wake, renderer, jobs, count);
   if (renderer->warmup != NULL && glass_programs) {
-    renderer->deferred_glass = 1u << FX_GLASS_FLARED | 1u << FX_GLASS_SHAPED | 1u << FX_GLASS_FRONTED;
+    renderer->glass_warmed = true;
+    renderer->deferred_glass = 1u << FX_GLASS_SHAPED;
   }
   return renderer->warmup != NULL;
 }
@@ -1050,24 +1290,17 @@ void fx_renderer_warm_glass_part(struct wlr_renderer* wlr_renderer, enum fx_glas
     return;
   }
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
-  if ((renderer->deferred_glass & 1u << variant) == 0) {
+  if (renderer->warmup == NULL || (renderer->deferred_glass & 1u << variant) == 0) {
     return;
   }
   renderer->deferred_glass &= ~(1u << variant);
-  static const enum glass_part parts[] = {
-      [FX_GLASS_FLARED] = GLASS_FLARED,
-      [FX_GLASS_SHAPED] = GLASS_SHAPED,
-      [FX_GLASS_FRONTED] = GLASS_FRONTED,
-  };
-  struct program_job jobs[5];
+  struct program_job jobs[1];
   size_t count = 0;
-  for (int source = GLASS_TONED; source >= GLASS_FINISHED; --source) {
-    jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[source][parts[variant]]};
+  switch (variant) {
+  case FX_GLASS_SHAPED:
+    jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[GLASS_SHAPED]};
+    break;
   }
-  if (variant == FX_GLASS_FLARED) {
-    jobs[count++] = (struct program_job){warm_composite, &renderer->shaders.blur2_glass_composite_flares};
-    jobs[count++] = (struct program_job){warm_composite, &renderer->shaders.blur2_with_effects_glass_composite_flares};
-  }
-  assert(count <= sizeof(jobs) / sizeof(jobs[0]));
+  assert(count > 0 && count <= sizeof(jobs) / sizeof(jobs[0]));
   program_warmup_add(renderer->warmup, jobs, count);
 }

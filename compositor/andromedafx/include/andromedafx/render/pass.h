@@ -92,6 +92,8 @@ struct fx_gles_render_pass {
   // The target's unfiltered composition was copied into the output buffer's
   // effect capture; it becomes readable once the pass submits.
   bool effect_capture_saved;
+  // Set while fx_render_pass_add_blur falls back from an unready glass composite program.
+  struct blur2_composite_shader* glass_composite_wait;
 #ifdef TRACY_ENABLE
   // Spans the pass's GPU work from begin to the end of submit's commands.
   struct tracy_gpu_zone_context frame_gpu_zone;

@@ -120,16 +120,8 @@ static void set_liquid_merge(GLint count, GLint shapes, GLint radii, GLint reach
 }
 
 static uint32_t offscreen_buffer_format(const struct fx_gles_render_pass* pass, bool alpha) {
-  struct fx_renderer* renderer = pass->buffer->renderer;
-  const bool ten_bit_output = pass->output_buffer != NULL
-      && (pass->output_buffer->drm_format == DRM_FORMAT_XRGB2101010
-          || pass->output_buffer->drm_format == DRM_FORMAT_XBGR2101010);
-
-  const bool fp16_renderable = renderer->wlr_renderer.features.output_color_transform;
-  const bool sdr10_fp16 = ten_bit_output && fp16_renderable && renderer->exts.half_float_linear;
-
-  const bool use_fp16 = pass->has_color_transform || sdr10_fp16;
-  if (use_fp16) {
+  const uint32_t output_format = pass->output_buffer != NULL ? pass->output_buffer->drm_format : 0;
+  if (fx_renderer_output_uses_fp16(pass->buffer->renderer, output_format, pass->has_color_transform)) {
     return DRM_FORMAT_ABGR16161616F;
   }
 
@@ -2906,6 +2898,37 @@ static void bind_content(
   glActiveTexture(GL_TEXTURE0);
 }
 
+static bool ensure_tex_job(void* shader) { return ensure_tex_program(shader); }
+static bool ensure_glass_job(void* shader) { return ensure_glass_program(shader); }
+static bool ensure_blur2_composite_job(void* shader) { return ensure_blur2_composite_program(shader); }
+
+static struct tex_shader* select_ready_window_glass(
+    struct fx_renderer* renderer, enum fx_tex_shader_source source, bool clamp, bool flares
+) {
+  const enum fx_tex_shader_source sources[2] = {
+      source, source == SHADER_SOURCE_TEXTURE_RGBA ? SHADER_SOURCE_TEXTURE_RGBX : SHADER_SOURCE_TEXTURE_RGBA
+  };
+  const int source_count = source == SHADER_SOURCE_TEXTURE_EXTERNAL ? 1 : 2;
+  const bool clamps[2] = {clamp, false};
+  const int clamp_count = clamp ? 2 : 1;
+  const bool flare_opts[2] = {flares, false};
+  const int flare_count = flares ? 2 : 1;
+  // Prefer the same shape/clamp across 2D formats (RGBA is identical for XBGR8888; RGBX keeps edge light on opaque
+  // blur targets) before dropping flares or clamp. Never mix EXTERNAL with 2D samplers.
+  for (int f = 0; f < flare_count; ++f) {
+    for (int c = 0; c < clamp_count; ++c) {
+      for (int s = 0; s < source_count; ++s) {
+        struct tex_shader* candidate =
+            fx_renderer_select_window_glass(renderer, sources[s], clamps[c], flare_opts[f]);
+        if (program_ready(&candidate->variant.state)) {
+          return candidate;
+        }
+      }
+    }
+  }
+  return NULL;
+}
+
 void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct fx_render_texture_options* fx_options) {
   if (render_texture_corner_split(pass, fx_options) || render_texture_glass_split(pass, fx_options)) {
     return;
@@ -2915,12 +2938,14 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   struct fx_renderer* renderer = pass->buffer->renderer;
   struct fx_texture* texture = texture_to_draw(options);
 
+  const bool is_window_glass = fx_is_window_glass(
+      fx_options->liquid, fx_options->rim, fx_options->merge.count, fx_options->liquid_rotation
+  );
+  const bool is_special_shape = fx_options->merge.count >= 2 || fx_options->liquid_rotation != 0.0f;
   bool use_effects = !fx_corner_fradii_is_empty(&fx_options->corners)
       || clipped_fregion_is_valid(&fx_options->clipped_region)
       || fx_options->liquid_exact_clip
-      || fx_options->liquid > 0.0f
-      || fx_options->rim > 0.0f
-      || fx_options->liquid_rotation != 0.0f;
+      || is_window_glass;
   // A non-empty sample box selects the clamp variant. Everything else runs
   // the same fetch as before the clamp existed, so a driver only ever sees
   // the extra uniform on fractionally cropped surfaces.
@@ -2938,18 +2963,13 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     shader = select_tex_shader(renderer, texture, texture_alpha, use_effects, use_clamp, false, false);
   }
   // Glass of a joined shape: a blur texture has no sample box; the strength and optimized blur buffers are RGBX.
-  if (corners_flared(&fx_options->corners)) {
+  const bool flares = corners_flared(&fx_options->corners);
+  if (flares) {
     if (shader == &renderer->shaders.tex_effects_rgba) {
       shader = &renderer->shaders.tex_effects_flares_rgba;
     } else if (shader == &renderer->shaders.tex_effects_rgbx) {
       shader = &renderer->shaders.tex_effects_flares_rgbx;
     }
-  }
-  if (content != NULL) {
-    shader = use_effects ? &renderer->shaders.tex_content_effects_rgbx : &renderer->shaders.tex_content_rgbx;
-  }
-  if (!ensure_tex_program(shader)) {
-    return;
   }
 
   struct wlr_box dst_box;
@@ -2961,6 +2981,67 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   const struct wlr_box* clip_box = &dst_box;
   if (!wlr_box_empty(fx_options->clip_box)) {
     clip_box = fx_options->clip_box;
+  }
+
+  pixman_region32_t clip_region;
+  if (options->clip) {
+    pixman_region32_init(&clip_region);
+    pixman_region32_copy(&clip_region, options->clip);
+  } else {
+    pixman_region32_init_rect(&clip_region, dst_box.x, dst_box.y, dst_box.width, dst_box.height);
+  }
+  const struct wlr_box clipped_region_box = fx_options->clipped_region.area;
+  struct fx_corner_fradii clipped_region_corners = fx_options->clipped_region.corners;
+  apply_clip_region(&clip_region, &clipped_region_box, &clipped_region_corners);
+
+  bool draw_glass = false;
+  if (content != NULL) {
+    shader = use_effects ? &renderer->shaders.tex_content_effects_rgbx : &renderer->shaders.tex_content_rgbx;
+    draw_glass = use_effects;
+    if (!fx_renderer_use_program(renderer, pass, NULL, &shader->variant.state, ensure_tex_job, shader)) {
+      pixman_region32_fini(&clip_region);
+      return;
+    }
+  } else if (is_window_glass) {
+    const enum fx_tex_shader_source source = texture->target != GL_TEXTURE_2D ? SHADER_SOURCE_TEXTURE_EXTERNAL
+        : texture_alpha                                                     ? SHADER_SOURCE_TEXTURE_RGBA
+                                                                            : SHADER_SOURCE_TEXTURE_RGBX;
+    struct tex_shader* exact_shader = fx_renderer_select_window_glass(renderer, source, use_clamp, flares);
+    struct blur2_composite_shader* composite_wait = pass->glass_composite_wait;
+    const bool waiting_composite = composite_wait != NULL
+        && atomic_load_explicit(&composite_wait->variant.state, memory_order_acquire) != PROGRAM_FAILED;
+    struct tex_shader* ready_window = NULL;
+    if (waiting_composite) {
+      if (program_ready(&exact_shader->variant.state)) {
+        ready_window = exact_shader;
+      } else {
+        fx_renderer_wait_program(renderer, pass, &clip_region, &composite_wait->variant.state);
+        ready_window = select_ready_window_glass(renderer, source, use_clamp, flares);
+      }
+    } else if (renderer->split_blur_composite_for_test ? ensure_tex_program(exact_shader)
+                                                       : fx_renderer_use_program(
+                                                             renderer, pass, &clip_region, &exact_shader->variant.state,
+                                                             ensure_tex_job, exact_shader
+                                                         )) {
+      ready_window = exact_shader;
+    } else {
+      ready_window = select_ready_window_glass(renderer, source, use_clamp, flares);
+    }
+    if (ready_window != NULL) {
+      shader = ready_window;
+      draw_glass = true;
+    } else if (is_special_shape) {
+      pixman_region32_fini(&clip_region);
+      return;
+    }
+    if (!draw_glass
+        && !fx_renderer_use_program(renderer, pass, &clip_region, &shader->variant.state, ensure_tex_job, shader)) {
+      pixman_region32_fini(&clip_region);
+      return;
+    }
+  } else if (!ensure_tex_program(shader)) {
+    pixman_region32_fini(&clip_region);
+    return;
   }
 
   src_fbox.x /= options->texture->width;
@@ -2996,6 +3077,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
 
   if (options->wait_timeline != NULL
       && !fx_render_pass_wait_timeline(pass, options->wait_timeline, options->wait_point)) {
+    pixman_region32_fini(&clip_region);
     TRACY_BOTH_ZONES_END_FAIL;
     return;
   }
@@ -3008,16 +3090,6 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     glBlendFunc(GL_ZERO, GL_ONE_MINUS_SRC_ALPHA);
   }
 
-  pixman_region32_t clip_region;
-  if (options->clip) {
-    pixman_region32_init(&clip_region);
-    pixman_region32_copy(&clip_region, options->clip);
-  } else {
-    pixman_region32_init_rect(&clip_region, dst_box.x, dst_box.y, dst_box.width, dst_box.height);
-  }
-  const struct wlr_box clipped_region_box = fx_options->clipped_region.area;
-  struct fx_corner_fradii clipped_region_corners = fx_options->clipped_region.corners;
-  apply_clip_region(&clip_region, &clipped_region_box, &clipped_region_corners);
   render_pass_mark_updated(pass, &dst_box, &clip_region);
 
   const struct tex_common_state common = {
@@ -3059,41 +3131,43 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     glUniform2f(shader->effects.clip_size, clipped_region_box.width, clipped_region_box.height);
     glUniform2f(shader->effects.clip_position, clipped_region_box.x, clipped_region_box.y);
     uniform_corner_radii_set(&shader->effects.clip_radius, &clipped_region_corners);
-    glUniform1f(shader->effects.liquid, fx_options->liquid);
-    glUniform1f(shader->effects.rim, fx_options->rim);
-    const bool liquid_shape = !wlr_box_empty(&fx_options->liquid_box);
-    const struct wlr_box liquid_box = liquid_shape ? fx_options->liquid_box : *clip_box;
-    const float* lfrac = liquid_shape ? fx_options->liquid_frac : (const float[4]){0.0f, 0.0f, 0.0f, 0.0f};
-    glUniform2f(shader->effects.liquid_size, liquid_box.width + lfrac[2], liquid_box.height + lfrac[3]);
-    glUniform2f(shader->effects.liquid_position, liquid_box.x + lfrac[0], liquid_box.y + lfrac[1]);
-    glUniform1f(shader->effects.liquid_radius, liquid_shape ? fx_options->liquid_radius : -1.0f);
-    const float effects_rotation = liquid_shape ? fx_options->liquid_rotation : 0.0f;
-    glUniform2f(shader->effects.liquid_rotation, cosf(effects_rotation), sinf(effects_rotation));
-    glUniform1f(shader->effects.liquid_scale, fx_options->liquid_scale > 0.0f ? fx_options->liquid_scale : 1.0f);
-    glUniform4fv(shader->effects.light, 1, fx_options->light);
-    set_liquid_merge(shader->effects.liquid_count, shader->effects.liquid_shapes, shader->effects.liquid_radii,
-                     shader->effects.liquid_merge, shader->effects.liquid_size, &fx_options->merge);
-    const int texel_size = fx_options->texel_size > 0 ? fx_options->texel_size : 1;
-    glUniform2f(
-        shader->effects.liquid_texel, 1.0f / (float)(texture->wlr_texture.width * texel_size),
-        1.0f / (float)(texture->wlr_texture.height * texel_size)
-    );
-    // Unit 2: units 0 and 1 hold the source and the colour LUT.
-    glUniform1i(shader->effects.lens_tex, 2);
-    const bool lens = fx_options->lens_texture != NULL && fx_options->lens > 0.0f;
-    glUniform1f(shader->effects.lens, lens ? fx_options->lens : 0.0f);
-    float grade[16];
-    blur_grade_matrix(lens ? fx_options->lens_grade : NULL, grade);
-    glUniformMatrix4fv(shader->effects.lens_grade, 1, GL_FALSE, grade);
-    glUniform1i(shader->effects.lens_grade_tf, linear_sdr_tf(pass));
-    glUniform1i(shader->effects.bend_inside, fx_options->bend_inside);
-    if (lens) {
-      struct fx_texture* lens_texture = fx_get_texture(fx_options->lens_texture);
-      glActiveTexture(GL_TEXTURE2);
-      glBindTexture(GL_TEXTURE_2D, lens_texture->tex);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-      glActiveTexture(GL_TEXTURE0);
+    if (draw_glass) {
+      glUniform1f(shader->effects.liquid, fx_options->liquid);
+      glUniform1f(shader->effects.rim, fx_options->rim);
+      const bool liquid_shape = !wlr_box_empty(&fx_options->liquid_box);
+      const struct wlr_box liquid_box = liquid_shape ? fx_options->liquid_box : *clip_box;
+      const float* lfrac = liquid_shape ? fx_options->liquid_frac : (const float[4]){0.0f, 0.0f, 0.0f, 0.0f};
+      glUniform2f(shader->effects.liquid_size, liquid_box.width + lfrac[2], liquid_box.height + lfrac[3]);
+      glUniform2f(shader->effects.liquid_position, liquid_box.x + lfrac[0], liquid_box.y + lfrac[1]);
+      glUniform1f(shader->effects.liquid_radius, liquid_shape ? fx_options->liquid_radius : -1.0f);
+      const float effects_rotation = liquid_shape ? fx_options->liquid_rotation : 0.0f;
+      glUniform2f(shader->effects.liquid_rotation, cosf(effects_rotation), sinf(effects_rotation));
+      glUniform1f(shader->effects.liquid_scale, fx_options->liquid_scale > 0.0f ? fx_options->liquid_scale : 1.0f);
+      glUniform4fv(shader->effects.light, 1, fx_options->light);
+      set_liquid_merge(shader->effects.liquid_count, shader->effects.liquid_shapes, shader->effects.liquid_radii,
+                       shader->effects.liquid_merge, shader->effects.liquid_size, &fx_options->merge);
+      const int texel_size = fx_options->texel_size > 0 ? fx_options->texel_size : 1;
+      glUniform2f(
+          shader->effects.liquid_texel, 1.0f / (float)(texture->wlr_texture.width * texel_size),
+          1.0f / (float)(texture->wlr_texture.height * texel_size)
+      );
+      // Unit 2: units 0 and 1 hold the source and the colour LUT.
+      glUniform1i(shader->effects.lens_tex, 2);
+      const bool lens = fx_options->lens_texture != NULL && fx_options->lens > 0.0f;
+      glUniform1f(shader->effects.lens, lens ? fx_options->lens : 0.0f);
+      float grade[16];
+      blur_grade_matrix(lens ? fx_options->lens_grade : NULL, grade);
+      glUniformMatrix4fv(shader->effects.lens_grade, 1, GL_FALSE, grade);
+      glUniform1i(shader->effects.lens_grade_tf, linear_sdr_tf(pass));
+      glUniform1i(shader->effects.bend_inside, fx_options->bend_inside);
+      if (lens) {
+        struct fx_texture* lens_texture = fx_get_texture(fx_options->lens_texture);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, lens_texture->tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glActiveTexture(GL_TEXTURE0);
+      }
     }
   }
 
@@ -3112,7 +3186,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   }
   pixman_region32_fini(&clip_region);
 
-  if (use_effects && fx_options->lens_texture != NULL) {
+  if (draw_glass && fx_options->lens_texture != NULL) {
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
@@ -4264,8 +4338,9 @@ static void set_glass_tone(
 
 // The upsample of blur2 that also gives its result the colours of `glass`.
 static struct blur_shader use_toned_upsample(const struct fx_gles_render_pass* pass, const struct fx_glass* glass) {
-  const struct glass_shader* shader = &pass->buffer->renderer->shaders.glass[GLASS_LEVEL][GLASS_INTERIOR];
+  const struct glass_shader* shader = &pass->buffer->renderer->shaders.glass[GLASS_INTERIOR];
   glUseProgram(shader->program);
+  glUniform1i(shader->reads, GLASS_LEVEL);
   glUniform1f(shader->alpha, 1.0f);
   set_glass_tone(pass, shader, glass);
   return (struct blur_shader){
@@ -4777,7 +4852,8 @@ blur_composite_is_copy(const struct fx_gles_render_pass* pass, const struct fx_r
 // blending and the clip.
 static void render_blur_composite(
     struct fx_gles_render_pass* pass, struct fx_render_blur_pass_options* fx_options, struct fx_framebuffer* level,
-    struct fx_texture* texture, struct blur_data* blur_data, bool glass, struct wlr_texture* lens_texture
+    struct fx_texture* texture, struct blur_data* blur_data, bool glass, struct wlr_texture* lens_texture,
+    struct blur2_composite_shader* composite_wait, struct blur2_composite_shader* composite_fallback
 ) {
   const struct fx_render_texture_options* tex_options = &fx_options->tex_options;
   const struct wlr_render_texture_options* options = &tex_options->base;
@@ -4788,30 +4864,18 @@ static void render_blur_composite(
   const bool corners = glass || fx_options->liquid_exact_clip
       || !fx_corner_fradii_is_empty(&tex_options->corners) || clipped_fregion_is_valid(&fx_options->clipped_region);
   const bool flares = corners_flared(&tex_options->corners);
-  struct blur2_composite_shader* shader = glass
-      ? (effects ? (flares ? &renderer->shaders.blur2_with_effects_glass_composite_flares
-                           : &renderer->shaders.blur2_with_effects_glass_composite)
-                 : (flares ? &renderer->shaders.blur2_glass_composite_flares : &renderer->shaders.blur2_glass_composite))
-      : effects
-      ? (flares    ? &renderer->shaders.blur2_with_effects_composite_flares
-             : corners ? &renderer->shaders.blur2_with_effects_composite_corners
-                       : &renderer->shaders.blur2_with_effects_composite)
-      : (flares    ? &renderer->shaders.blur2_composite_flares
-             : corners ? &renderer->shaders.blur2_composite_corners
-                       : &renderer->shaders.blur2_composite);
-  if (!ensure_blur2_composite_program(shader)) {
-    return;
-  }
+  struct blur2_composite_shader* shader = glass ? fx_renderer_select_blur2_glass_composite(renderer, effects, flares)
+      : effects                                 ? (flares    ? &renderer->shaders.blur2_with_effects_composite_flares
+                                                     : corners ? &renderer->shaders.blur2_with_effects_composite_corners
+                                                               : &renderer->shaders.blur2_with_effects_composite)
+                                                : (flares    ? &renderer->shaders.blur2_composite_flares
+                                                     : corners ? &renderer->shaders.blur2_composite_corners
+                                                               : &renderer->shaders.blur2_composite);
 
   const int width = pass->buffer->buffer->width;
   const int height = pass->buffer->buffer->height;
   const struct wlr_box dst_box = {.width = width, .height = height};
   const struct wlr_box* clip_box = wlr_box_empty(tex_options->clip_box) ? &dst_box : tex_options->clip_box;
-
-  TRACY_BOTH_ZONES_START(renderer);
-  push_fx_debug(renderer);
-
-  setup_blending(options->blend_mode);
 
   pixman_region32_t clip_region;
   if (options->clip) {
@@ -4823,6 +4887,27 @@ static void render_blur_composite(
   const struct wlr_box clipped_region_box = fx_options->clipped_region.area;
   struct fx_corner_fradii clipped_region_corners = fx_options->clipped_region.corners;
   apply_clip_region(&clip_region, &clipped_region_box, &clipped_region_corners);
+
+  if (glass && composite_wait != NULL) {
+    fx_renderer_wait_program(renderer, pass, &clip_region, &composite_wait->variant.state);
+    if (composite_fallback == NULL) {
+      pixman_region32_fini(&clip_region);
+      return;
+    }
+    shader = composite_fallback;
+  } else if (glass
+                 ? !fx_renderer_use_program(
+                       renderer, pass, NULL, &shader->variant.state, ensure_blur2_composite_job, shader
+                   )
+                 : !ensure_blur2_composite_program(shader)) {
+    pixman_region32_fini(&clip_region);
+    return;
+  }
+
+  TRACY_BOTH_ZONES_START(renderer);
+  push_fx_debug(renderer);
+
+  setup_blending(options->blend_mode);
   render_pass_mark_updated(pass, &dst_box, &clip_region);
 
   // The glass interior draws with a variant that skips the rim band and corner terms; the rest with the full one.
@@ -4846,7 +4931,9 @@ static void render_blur_composite(
   };
   pixman_region32_t plain;
   if (glass && !renderer->whole_corner_textures_for_test && glass_interior(&plain, &interior_shape)) {
-    if (ensure_blur2_composite_program(interior_shader)) {
+    if (fx_renderer_use_program(
+            renderer, pass, NULL, &interior_shader->variant.state, ensure_blur2_composite_job, interior_shader
+        )) {
       pixman_region32_intersect(&interior, &plain, &clip_region);
       pixman_region32_subtract(&clip_region, &clip_region, &interior);
     }
@@ -4976,14 +5063,6 @@ static struct wlr_render_color glass_plain_color(const struct fx_glass* glass, f
   return (struct wlr_render_color){tone, tone, tone, a};
 }
 
-// The glass program that draws the outline.
-static enum glass_part glass_outline_part(const struct fx_render_blur_pass_options* options) {
-  if (options->shape_spread > 0.0f) {
-    return options->shape_front != NULL ? GLASS_FRONTED : GLASS_SHAPED;
-  }
-  return corners_flared(&options->tex_options.corners) ? GLASS_FLARED : GLASS_WHOLE;
-}
-
 static void set_glass_shape(const struct glass_shader* shader, const struct fx_render_blur_pass_options* fx_options) {
   const struct wlr_render_texture_options* options = &fx_options->tex_options.base;
   const struct fx_texture* shape = fx_get_texture(options->texture);
@@ -5007,123 +5086,9 @@ static void set_glass_shape(const struct glass_shader* shader, const struct fx_r
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(shader->front_tex, 3);
     glUniform1f(shader->front_strength, fx_options->shape_front_strength);
+  } else {
+    glUniform1f(shader->front_strength, 0.0f);
   }
-}
-
-// Half floats step by 1/32 px at a bend of 32 px, which shows in a sharp backdrop.
-#define GLASS_OUTLINE_FORMAT DRM_FORMAT_ABGR16161616
-
-// No outline of `key` bends further, render px: `turn` in glass_bend (glass.frag) stays under tan(90 - asin(1 / 1.5)).
-static float glass_outline_reach(const struct fx_glass_outline_key* key) {
-  return (1.12f * key->bend + key->bezel + 1.0f) * key->scale;
-}
-
-// Draws the outline of `entry`'s key into its map.
-static bool glass_outline_fill(struct fx_gles_render_pass* pass, struct fx_glass_outline* entry) {
-  struct fx_renderer* renderer = pass->buffer->renderer;
-  const struct fx_glass_outline_key* key = &entry->key;
-  struct glass_shader* shader = &renderer->shaders.glass_outline;
-  if (!ensure_glass_program(shader)) {
-    return false;
-  }
-  const struct wlr_box local = {.width = 2 * key->width, .height = key->height};
-  bool failed = false;
-  fx_framebuffer_get_or_create_custom(
-      renderer, pass->fx_offscreen_buffers->allocator, (local.width + 63) & ~63, (local.height + 63) & ~63,
-      GLASS_OUTLINE_FORMAT, &entry->buffer, &failed
-  );
-  if (!failed) {
-    fx_framebuffer_bind(entry->buffer);
-    glViewport(0, 0, local.width, local.height);
-    setup_blending(WLR_RENDER_BLEND_MODE_NONE);
-    glUseProgram(shader->program);
-    glUniform1f(shader->scale, key->scale);
-    glUniform4f(shader->edge, key->bezel, key->bend, 0.0f, 0.0f);
-    glUniform2f(shader->line, key->line_width, key->side);
-    glUniform2f(shader->up, key->up[0], key->up[1]);
-    glUniform1i(shader->count, 1);
-    glUniform4fv(shader->shapes, 1, key->shape);
-    glUniform1fv(shader->radii, 1, &key->radius);
-    glUniform2f(shader->rotation, 1.0f, 0.0f);
-    glUniform1f(shader->outline_width, (float)key->width);
-    glUniform1f(shader->outline_reach, glass_outline_reach(key));
-    float projection[9];
-    matrix_projection(projection, local.width, local.height, WL_OUTPUT_TRANSFORM_FLIPPED_180);
-    set_proj_matrix(shader->proj, projection, &local);
-    set_tex_matrix(shader->tex_proj, WL_OUTPUT_TRANSFORM_NORMAL, &(struct wlr_fbox){.width = 1, .height = 1});
-    pixman_region32_t whole;
-    pixman_region32_init_rect(&whole, 0, 0, local.width, local.height);
-    render(&local, &whole, shader->pos_attrib);
-    pixman_region32_fini(&whole);
-    glViewport(0, 0, pass->buffer->buffer->width, pass->buffer->buffer->height);
-    entry->filled = true;
-  }
-  fx_framebuffer_bind(pass->buffer);
-  return entry->filled;
-}
-
-// A map of the outline of `shape` (render px) and in `box` what it covers, or NULL when the outline is drawn directly
-// this time (glass_outlines).
-static const struct fx_glass_outline*
-glass_outline_map(struct fx_gles_render_pass* pass, const struct fx_glass_outline_key* shape, struct wlr_box* box) {
-  struct fx_offscreen_buffers* fbos = pass->fx_offscreen_buffers;
-  const struct fx_renderer* renderer = pass->buffer->renderer;
-  if (fbos == NULL
-      || !renderer->exts.EXT_texture_norm16
-      || wlr_drm_format_set_get(wlr_egl_get_dmabuf_render_formats(renderer->egl), GLASS_OUTLINE_FORMAT) == NULL) {
-    return NULL;
-  }
-  struct fx_glass_outline_key key;
-  memset(&key, 0, sizeof(key)); // memcmp compares the padding too
-  key.radius = shape->radius;
-  key.scale = shape->scale;
-  key.bezel = shape->bezel;
-  key.bend = shape->bend;
-  key.side = shape->side;
-  key.line_width = shape->line_width;
-  key.up[0] = shape->up[0] + 0.0f; // -0 becomes 0
-  key.up[1] = shape->up[1] + 0.0f;
-  // The dark line fades below 1/1000 in 2.7 of its half widths.
-  const int reach = (int)ceilf((0.2f + 2.7f * key.line_width) * key.scale) + 1;
-  const float extent = fminf(
-      key.radius * (1.0f + 0.88f * (float)TOKEN_RADIUS_SMOOTHING), fminf(shape->shape[2], shape->shape[3]) * 0.5f
-  );
-  const int edge = reach + (int)ceilf(fmaxf(extent, fmaxf(key.bezel, 11.0f) * key.scale)) + 2;
-  int* const map_size[2] = {&key.width, &key.height};
-  int start[2], length[2];
-  for (int i = 0; i < 2; ++i) {
-    const float at = shape->shape[i], size = shape->shape[2 + i];
-    start[i] = (int)floorf(at) - reach;
-    length[i] = (int)ceilf(at + size) + reach - start[i];
-    *map_size[i] = length[i] < 2 * edge + 1 ? length[i] : 2 * edge + 1;
-    // Whole 1/1024 px, so a shape finds its map wherever on the output it lies.
-    key.shape[i] = roundf((at - (float)start[i]) * 1024.0f) / 1024.0f;
-    key.shape[2 + i] = roundf((size - (float)(length[i] - *map_size[i])) * 1024.0f) / 1024.0f;
-  }
-  *box = (struct wlr_box){start[0], start[1], length[0], length[1]};
-
-  const uint64_t frame = fbos->frame;
-  struct fx_glass_outline* entry = NULL;
-  struct fx_glass_outline* oldest = &fbos->glass_outlines[0];
-  for (size_t i = 0; i < sizeof(fbos->glass_outlines) / sizeof(fbos->glass_outlines[0]) && entry == NULL; i++) {
-    struct fx_glass_outline* e = &fbos->glass_outlines[i];
-    if (e->last_used != 0 && memcmp(&e->key, &key, sizeof(key)) == 0) {
-      entry = e;
-    } else if (e->last_used < oldest->last_used) {
-      oldest = e;
-    }
-  }
-  if (entry == NULL) {
-    if (oldest->last_used == 0 || frame - oldest->last_used > 2) {
-      oldest->key = key;
-      oldest->filled = false;
-      oldest->last_used = frame;
-    }
-    return NULL;
-  }
-  const bool repeated = frame != entry->last_used && frame - entry->last_used <= 2;
-  entry->last_used = frame;
-  return entry->filled || (repeated && glass_outline_fill(pass, entry)) ? entry : NULL;
 }
 
 // Draws role glass from `texture`: a blur to read once per pixel, or the half-resolution level of the blur `level` (its
@@ -5181,9 +5146,21 @@ static void render_glass(
   const float side = short_side / scale;
   const float bezel = glass_bezel(glass, side);
 
-  struct glass_shader* shaders = renderer->shaders.glass[reads];
-  struct glass_shader* whole = &shaders[glass_outline_part(fx_options)];
-  if (!ensure_glass_program(whole)) {
+  pixman_region32_t clip_region;
+  if (options->clip) {
+    pixman_region32_init(&clip_region);
+    pixman_region32_copy(&clip_region, options->clip);
+  } else {
+    pixman_region32_init_rect(&clip_region, dst_box.x, dst_box.y, dst_box.width, dst_box.height);
+  }
+  const struct wlr_box cut_box = fx_options->clipped_region.area;
+  const struct fx_corner_fradii cut_corners = fx_options->clipped_region.corners;
+  apply_clip_region(&clip_region, &cut_box, &cut_corners);
+
+  struct glass_shader* flat = &renderer->shaders.glass[GLASS_INTERIOR];
+  struct glass_shader* whole = &renderer->shaders.glass[shaped ? GLASS_SHAPED : GLASS_EDGE];
+  if (!fx_renderer_use_program(renderer, pass, &clip_region, &whole->variant.state, ensure_glass_job, whole)) {
+    pixman_region32_fini(&clip_region);
     if (shaped) {
       return;
     }
@@ -5200,16 +5177,6 @@ static void render_glass(
   TRACY_BOTH_ZONES_START(renderer);
   push_fx_debug(renderer);
 
-  pixman_region32_t clip_region;
-  if (options->clip) {
-    pixman_region32_init(&clip_region);
-    pixman_region32_copy(&clip_region, options->clip);
-  } else {
-    pixman_region32_init_rect(&clip_region, dst_box.x, dst_box.y, dst_box.width, dst_box.height);
-  }
-  const struct wlr_box cut_box = fx_options->clipped_region.area;
-  const struct fx_corner_fradii cut_corners = fx_options->clipped_region.corners;
-  apply_clip_region(&clip_region, &cut_box, &cut_corners);
   render_pass_mark_updated(pass, &dst_box, &clip_region);
 
   const struct fx_corner_fradii quad_corners = exact ? (struct fx_corner_fradii){0} : tex_options->corners;
@@ -5230,7 +5197,7 @@ static void render_glass(
   };
   pixman_region32_t plain;
   if (!shaped && !renderer->whole_corner_textures_for_test && glass_interior(&plain, &interior_shape)) {
-    if (ensure_glass_program(&shaders[GLASS_INTERIOR])) {
+    if (fx_renderer_use_program(renderer, pass, NULL, &flat->variant.state, ensure_glass_job, flat)) {
       pixman_region32_intersect(&interior, &plain, &clip_region);
       pixman_region32_subtract(&clip_region, &clip_region, &interior);
     }
@@ -5246,50 +5213,10 @@ static void render_glass(
   const float up[2] = {fx_options->glass_up[0], upright ? 1.0f : fx_options->glass_up[1]};
   const float rotation = own_shape ? fx_options->liquid_rotation : 0.0f;
 
-  const struct fx_glass_outline* outline = NULL;
-  struct wlr_texture* outline_texture = NULL;
-  struct wlr_box outline_box;
-  // One upright shape that only the outline clips.
-  if (own_shape
-      && !shaped
-      && fx_corner_fradii_is_empty(&quad_corners)
-      && merge_count == 0
-      && rotation == 0.0f
-      && wlr_box_empty(&cut_box)
-      && options->blend_mode == WLR_RENDER_BLEND_MODE_PREMULTIPLIED
-      && !renderer->whole_corner_textures_for_test
-      && pixman_region32_not_empty(&clip_region)
-      && ensure_glass_program(&shaders[GLASS_MAPPED])) {
-    outline = glass_outline_map(
-        pass,
-        &(struct fx_glass_outline_key){
-            .shape = {shapes[0], shapes[1], shapes[2], shapes[3]},
-            .radius = radii[0],
-            .scale = scale,
-            .bezel = bezel,
-            .bend = glass->bend,
-            .side = side,
-            .line_width = line_width,
-            .up = {up[0], up[1]},
-        },
-        &outline_box
-    );
-    outline_texture = outline != NULL ? fx_texture_from_buffer(&renderer->wlr_renderer, outline->buffer->buffer) : NULL;
-  }
-  if (outline_texture != NULL) {
-    whole = &shaders[GLASS_MAPPED];
-    pixman_region32_intersect_rect(
-        &clip_region, &clip_region, outline_box.x, outline_box.y, outline_box.width, outline_box.height
-    );
-    pixman_region32_intersect_rect(
-        &clip_region, &clip_region, clip_box->x, clip_box->y, clip_box->width, clip_box->height
-    );
-  }
-
   const struct {
     struct glass_shader* shader;
     const pixman_region32_t* region;
-  } parts[] = {{&shaders[GLASS_INTERIOR], &interior}, {whole, &clip_region}};
+  } parts[] = {{flat, &interior}, {whole, &clip_region}};
   for (size_t part = 0; part < sizeof(parts) / sizeof(parts[0]); ++part) {
     if (pixman_region32_empty(parts[part].region)) {
       continue;
@@ -5298,6 +5225,7 @@ static void render_glass(
     const bool replaces = shader != whole && alpha >= 1.0f && !texture->has_alpha;
     setup_blending(replaces ? WLR_RENDER_BLEND_MODE_NONE : options->blend_mode);
     glUseProgram(shader->program);
+    glUniform1i(shader->reads, reads);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(texture->target, texture->tex);
     glTexParameteri(texture->target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -5347,34 +5275,10 @@ static void render_glass(
       glUniform2f(shader->clip_size, cut_box.width, cut_box.height);
       glUniform2f(shader->clip_position, cut_box.x, cut_box.y);
       uniform_corner_radii_set(&shader->clip_corners, &cut_corners);
-      if (outline_texture != NULL) {
-        const struct fx_glass_outline_key* key = &outline->key;
-        const struct wlr_box* box = &outline_box;
-        glUniform2f(
-            shader->outline_texel, 1.0f / (float)outline->buffer->buffer->width,
-            1.0f / (float)outline->buffer->buffer->height
-        );
-        glUniform4f(
-            shader->outline_place, box->x, box->y, box->x + box->width - key->width, box->y + box->height - key->height
-        );
-        glUniform3f(shader->outline_size, key->width * 0.5f, key->height * 0.5f, key->width);
-        glUniform1f(shader->outline_reach, glass_outline_reach(key));
-        glUniform1i(shader->outline_map, 1);
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, fx_get_texture(outline_texture)->tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glActiveTexture(GL_TEXTURE0);
-      }
     }
     set_proj_matrix(shader->proj, pass->projection_matrix, &dst_box);
     set_tex_matrix(shader->tex_proj, WL_OUTPUT_TRANSFORM_NORMAL, &(struct wlr_fbox){.width = 1, .height = 1});
     render(&dst_box, parts[part].region, shader->pos_attrib);
-    if (shader == whole && outline_texture != NULL) {
-      glActiveTexture(GL_TEXTURE1);
-      glBindTexture(GL_TEXTURE_2D, 0);
-      glActiveTexture(GL_TEXTURE0);
-    }
     if (source != NULL && reads == GLASS_FINISHED) {
       glActiveTexture(GL_TEXTURE2);
       glBindTexture(GL_TEXTURE_2D, 0);
@@ -5390,9 +5294,6 @@ static void render_glass(
       glActiveTexture(GL_TEXTURE0);
     }
     glBindTexture(texture->target, 0);
-  }
-  if (outline_texture != NULL) {
-    wlr_texture_destroy(outline_texture);
   }
   pixman_region32_fini(&interior);
   pixman_region32_fini(&clip_region);
@@ -5457,9 +5358,18 @@ static bool glass_takes_content(
       return false;
     }
   }
+  if (pass->glass_composite_wait != NULL) {
+    return false;
+  }
   struct fx_renderer* renderer = pass->buffer->renderer;
-  return ensure_tex_program(&renderer->shaders.tex_content_rgbx)
-      && ensure_tex_program(&renderer->shaders.tex_content_effects_rgbx);
+  return fx_renderer_use_program(
+             renderer, NULL, NULL, &renderer->shaders.tex_content_rgbx.variant.state, ensure_tex_job,
+             &renderer->shaders.tex_content_rgbx
+         )
+      && fx_renderer_use_program(
+             renderer, NULL, NULL, &renderer->shaders.tex_content_effects_rgbx.variant.state, ensure_tex_job,
+             &renderer->shaders.tex_content_effects_rgbx
+         );
 }
 
 // Draws finished glass, and the window over it in the same draw where both show (fx_render_blur_pass_options.content).
@@ -5591,7 +5501,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   // Glass whose strength leaves no blur pass (clear Liquid) tints and bends the sharp backdrop.
   const bool sharp_glass = glass && !is_scene_blur_enabled(&applied);
   // A run of live nodes blurred together (fx_render_pass_begin_shared_blur); a probe reads the shared blur.
-  const bool shared = pass->shared_blur.active
+  bool shared = pass->shared_blur.active
       && !use_optimized
       && !lightest
       && !sharp_glass
@@ -5648,22 +5558,56 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   }
   // Fading in from the sharp source: one opaque draw, so nothing under the node needs drawing.
   const bool fades_in = fx_options->fade_from_source && buffer_cached != NULL && !has_strength;
-  const bool fuse = shared ? pass->shared_blur.fused
-                           : buffer_cached == NULL
+  bool fuse = shared ? pass->shared_blur.fused
+                     : buffer_cached == NULL
           && !(glass && !glass_fuse)
           && !sharp_glass
           && !fx_options->probe_only
           && blur_composite_is_copy(pass, tex_options);
+  struct blur2_composite_shader* composite_wait = NULL;
+  struct blur2_composite_shader* composite_fallback = NULL;
+  if (fuse && !fx_options->glass.on && glass) {
+    const bool effects = blur_data_should_parameters_blur_effects(&applied);
+    const bool flares = corners_flared(&tex_options->corners);
+    struct blur2_composite_shader* composite =
+        fx_renderer_select_blur2_glass_composite(renderer, effects, flares);
+    if (!fx_renderer_use_program(
+            renderer, pass, NULL, &composite->variant.state, ensure_blur2_composite_job, composite
+        )) {
+      composite_wait = composite;
+      if (flares) {
+        struct blur2_composite_shader* plain =
+            fx_renderer_select_blur2_glass_composite(renderer, effects, false);
+        if (program_ready(&plain->variant.state)) {
+          composite_fallback = plain;
+        }
+      }
+      if (composite_fallback == NULL) {
+        fuse = false;
+        if (shared) {
+          shared = false;
+          fx_render_pass_end_shared_blur(pass);
+          sharp = NULL;
+        }
+      }
+    }
+  }
   // A blur no other node reads takes the glass's colours on its half-resolution level, a quarter of the pixels. The
   // probe reads the backdrop's own.
-  struct glass_shader(*glass_shaders)[GLASS_PARTS] = renderer->shaders.glass;
+  const bool shaped = fx_options->shape_spread > 0.0f;
   const bool toned = fuse
       && !shared
       && !probe_due
       && fx_options->glass.on
       && blur_reads_once(&applied)
-      && ensure_glass_program(&glass_shaders[GLASS_LEVEL][GLASS_INTERIOR])
-      && ensure_glass_program(&glass_shaders[GLASS_TONED][glass_outline_part(fx_options)]);
+      && fx_renderer_use_program(
+          renderer, pass, NULL, &renderer->shaders.glass[GLASS_INTERIOR].variant.state, ensure_glass_job,
+          &renderer->shaders.glass[GLASS_INTERIOR]
+      )
+      && fx_renderer_use_program(
+          renderer, pass, NULL, &renderer->shaders.glass[shaped ? GLASS_SHAPED : GLASS_EDGE].variant.state,
+          ensure_glass_job, &renderer->shaders.glass[shaped ? GLASS_SHAPED : GLASS_EDGE]
+      );
   struct blur_data final_upsample = shared ? pass->shared_blur.final_upsample : (struct blur_data){0};
   TRACY_ZONE_TEXT_f("Use Optimized Blur: %d", fx_options->use_optimized_blur);
   TRACY_ZONE_TEXT_f("Fused Composite: %d", fuse);
@@ -5743,7 +5687,16 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
   }
   struct fx_texture* blur_texture = fx_get_texture(wlr_texture);
 
-  if (probe_due) {
+  // A fallback from an unready glass composite draws from a full-size buffer; wait so the probe samples the half-res level.
+  const bool probe_wait = probe_due
+      && !fuse
+      && composite_wait != NULL
+      && atomic_load_explicit(&composite_wait->variant.state, memory_order_acquire) != PROGRAM_FAILED;
+  if (probe_wait) {
+    fx_backdrop_probe_mark_stale(fx_options->backdrop_probe);
+    fx_renderer_wait_program(renderer, pass, tex_options->base.clip, &composite_wait->variant.state);
+  }
+  if (probe_due && !probe_wait) {
     // The half-resolution level holds the probe's box at half the coordinates.
     const int texel = buffer->buffer->width < pass->buffer->buffer->width ? 2 : 1;
     const int left = probe_box.x / texel, top = probe_box.y / texel;
@@ -5835,7 +5788,9 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       wlr_texture_destroy(source);
     }
   } else if (fuse) {
-    render_blur_composite(pass, fx_options, buffer, blur_texture, &final_upsample, glass, lens);
+    render_blur_composite(
+        pass, fx_options, buffer, blur_texture, &final_upsample, glass, lens, composite_wait, composite_fallback
+    );
   } else {
     // Draw the blurred texture
     tex_options->base.dst_box = (struct wlr_box){
@@ -5892,11 +5847,13 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
         tex_options->base.alpha = &opaque;
       }
     }
+    pass->glass_composite_wait = composite_wait;
     if (source == NULL && !masked) {
       render_glass_with_content(pass, fx_options, tex_options);
     } else {
       fx_render_pass_add_texture(pass, tex_options);
     }
+    pass->glass_composite_wait = NULL;
     if (source != NULL) {
       wlr_texture_destroy(source);
       tex_options->source_texture = NULL;

@@ -196,7 +196,7 @@ void program_settle(_Atomic(enum program_state)* state, bool linked) {
   // Other contexts of the share group see the program once its commands are submitted.
   glFlush();
   pthread_mutex_lock(&settle_lock);
-  atomic_store(state, linked ? PROGRAM_READY : PROGRAM_FAILED);
+  atomic_store_explicit(state, linked ? PROGRAM_READY : PROGRAM_FAILED, memory_order_seq_cst);
   pthread_cond_broadcast(&settled);
   pthread_mutex_unlock(&settle_lock);
 }
@@ -460,18 +460,20 @@ static const char kContentDefine[] = "#define CONTENT\n";
 // `curve`: the colour conversion is only the fitted BT.1886 to sRGB curve (tex.frag CURVE).
 static bool link_tex_program(
     struct tex_shader* shader, enum fx_tex_shader_source source, bool effects, bool sample_clamp, bool flares,
-    enum fx_tex_perspective perspective, bool content, bool curve
+    enum fx_tex_perspective perspective, bool content, bool curve, bool window_glass
 ) {
   const bool projected = perspective != FX_TEX_FLAT;
   const bool card = perspective == FX_TEX_PERSPECTIVE_CARD;
   if (projected) {
     effects = false;
     flares = false;
+    window_glass = false;
   }
   GLchar frag_src_part[sizeof(tex_frag_src)];
   GLchar frag_src[sizeof(frag_src_part) + sizeof(kFlaresDefine) + sizeof(corner_alpha_frag_src) + 3];
+  const int effect_kind = !effects ? 0 : window_glass ? 2 : 1;
   // The body of a card is a plain texture: only its vertices are projected.
-  snprintf(frag_src_part, sizeof(frag_src_part), tex_frag_src, source, effects, sample_clamp, card, content, curve);
+  snprintf(frag_src_part, sizeof(frag_src_part), tex_frag_src, source, effect_kind, sample_clamp, card, content, curve);
   snprintf(
       frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, effects && flares ? kFlaresDefine : "",
       (effects || card) ? corner_alpha_frag_src : ""
@@ -551,6 +553,27 @@ static bool link_tex_program(
   shader->effects.clip_radius.top_right = glGetUniformLocation(prog, "clip_radius_top_right");
   shader->effects.clip_radius.bottom_left = glGetUniformLocation(prog, "clip_radius_bottom_left");
   shader->effects.clip_radius.bottom_right = glGetUniformLocation(prog, "clip_radius_bottom_right");
+  if (!window_glass) {
+    shader->effects.liquid = -1;
+    shader->effects.rim = -1;
+    shader->effects.lens = -1;
+    shader->effects.lens_tex = -1;
+    shader->effects.lens_grade = -1;
+    shader->effects.lens_grade_tf = -1;
+    shader->effects.bend_inside = -1;
+    shader->effects.liquid_texel = -1;
+    shader->effects.liquid_size = -1;
+    shader->effects.liquid_position = -1;
+    shader->effects.liquid_radius = -1;
+    shader->effects.liquid_rotation = -1;
+    shader->effects.liquid_scale = -1;
+    shader->effects.light = -1;
+    shader->effects.liquid_count = -1;
+    shader->effects.liquid_shapes = -1;
+    shader->effects.liquid_radii = -1;
+    shader->effects.liquid_merge = -1;
+    return true;
+  }
   shader->effects.liquid = glGetUniformLocation(prog, "liquid");
   shader->effects.rim = glGetUniformLocation(prog, "rim");
   shader->effects.lens = glGetUniformLocation(prog, "lens");
@@ -779,18 +802,11 @@ static bool link_blur2_composite_program(
 static bool link_glass_program(struct glass_shader* shader) {
   GLchar frag_src_part[sizeof(glass_frag_src)];
   GLchar frag_src[sizeof(frag_src_part) + sizeof(kFlaresDefine) + sizeof(corner_alpha_frag_src) + 3];
-  static const int edges[] = {
-      [GLASS_WHOLE] = 1,    [GLASS_FLARED] = 1, [GLASS_SHAPED] = 1,  [GLASS_FRONTED] = 1,
-      [GLASS_INTERIOR] = 0, [GLASS_MAPPED] = 2, [GLASS_OUTLINE] = 3,
-  };
-  const enum glass_source source = shader->variant.source;
+  static const int edges[] = {[GLASS_INTERIOR] = 0, [GLASS_EDGE] = 1, [GLASS_SHAPED] = 1};
   const enum glass_part part = shader->variant.part;
+  snprintf(frag_src_part, sizeof(frag_src_part), glass_frag_src, edges[part], part == GLASS_SHAPED);
   snprintf(
-      frag_src_part, sizeof(frag_src_part), glass_frag_src, source != GLASS_FINISHED, edges[part], source == GLASS_TONED,
-      part == GLASS_SHAPED || part == GLASS_FRONTED, part == GLASS_FRONTED
-  );
-  snprintf(
-      frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, part == GLASS_FLARED ? kFlaresDefine : "",
+      frag_src, sizeof(frag_src), "%s\n%s%s\n", frag_src_part, part == GLASS_EDGE ? kFlaresDefine : "",
       part != GLASS_INTERIOR ? corner_alpha_frag_src : ""
   );
   GLuint prog = link_program(frag_src);
@@ -802,6 +818,7 @@ static bool link_glass_program(struct glass_shader* shader) {
   shader->tex_proj = glGetUniformLocation(prog, "tex_proj");
   shader->pos_attrib = glGetAttribLocation(prog, "pos");
   shader->tex = glGetUniformLocation(prog, "tex");
+  shader->reads = glGetUniformLocation(prog, "glass_reads");
   shader->alpha = glGetUniformLocation(prog, "alpha");
   shader->radius = glGetUniformLocation(prog, "radius");
   shader->halfpixel = glGetUniformLocation(prog, "halfpixel");
@@ -846,12 +863,6 @@ static bool link_glass_program(struct glass_shader* shader) {
   shader->clip_corners.top_right = glGetUniformLocation(prog, "clip_radius_top_right");
   shader->clip_corners.bottom_left = glGetUniformLocation(prog, "clip_radius_bottom_left");
   shader->clip_corners.bottom_right = glGetUniformLocation(prog, "clip_radius_bottom_right");
-  shader->outline_map = glGetUniformLocation(prog, "outline_map");
-  shader->outline_texel = glGetUniformLocation(prog, "outline_texel");
-  shader->outline_place = glGetUniformLocation(prog, "outline_place");
-  shader->outline_size = glGetUniformLocation(prog, "outline_size");
-  shader->outline_width = glGetUniformLocation(prog, "outline_width");
-  shader->outline_reach = glGetUniformLocation(prog, "outline_reach");
   return true;
 }
 
@@ -859,9 +870,7 @@ bool ensure_glass_program(struct glass_shader* shader) {
   if (program_claim(&shader->variant.state)) {
     const bool linked = link_glass_program(shader);
     if (!linked) {
-      wlr_log(
-          WLR_ERROR, "Could not link glass shader (source %d part %d)", shader->variant.source, shader->variant.part
-      );
+      wlr_log(WLR_ERROR, "Could not link glass shader (part %d)", shader->variant.part);
     }
     program_settle(&shader->variant.state, linked);
   }
@@ -872,12 +881,13 @@ bool ensure_tex_program(struct tex_shader* shader) {
   struct tex_shader_variant* v = &shader->variant;
   if (program_claim(&v->state)) {
     const bool linked = link_tex_program(
-        shader, v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content, v->curve
+        shader, v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content, v->curve, v->window_glass
     );
     if (!linked) {
       wlr_log(
-          WLR_ERROR, "Could not link tex shader (source %d effects %d clamp %d flares %d persp %d content %d curve %d)",
-          v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content, v->curve
+          WLR_ERROR,
+          "Could not link tex shader (source %d effects %d clamp %d flares %d persp %d content %d curve %d glass %d)",
+          v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content, v->curve, v->window_glass
       );
     }
     program_settle(&v->state, linked);
@@ -885,8 +895,20 @@ bool ensure_tex_program(struct tex_shader* shader) {
   return v->state == PROGRAM_READY;
 }
 
+bool fill_tex_program(struct tex_shader* shader) {
+  const struct tex_shader_variant* v = &shader->variant;
+  struct tex_shader scratch = {0};
+  fill_only = true;
+  link_tex_program(
+      &scratch, v->source, v->effects, v->sample_clamp, v->flares, v->perspective, v->content, v->curve, v->window_glass
+  );
+  fill_only = false;
+  glDeleteProgram(scratch.program);
+  return true;
+}
+
 bool fill_glass_program(struct glass_shader* shader) {
-  struct glass_shader scratch = {.variant = {.source = shader->variant.source, .part = shader->variant.part}};
+  struct glass_shader scratch = {.variant = {.part = shader->variant.part}};
   fill_only = true;
   link_glass_program(&scratch);
   fill_only = false;

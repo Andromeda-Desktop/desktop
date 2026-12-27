@@ -10,6 +10,9 @@
 #include <wlr/util/addon.h>
 #include <wlr/util/box.h>
 
+// Called on the event loop when a deferred program finishes linking, with the region drawn without it.
+typedef void (*fx_program_damage_fn)(struct wlr_output* output, const pixman_region32_t* damage, void* data);
+
 // Scratch buffers sized to the current render target.
 struct fx_target_buffers {
   // Half of the target's width and height: blur swaps between the two every time it scales the image, and a draw makes
@@ -105,22 +108,8 @@ struct fx_offscreen_buffers {
     bool filled;
     uint64_t last_used; // frame
   } shadows[32];
-  // The outline of role glass by its shape (glass.frag), drawn once: the band along an edge costs ten times the face,
-  // and only its colours change from frame to frame. The middle of a side is one px, so shapes that differ in length
-  // alone share a map. Filled when its key repeats within two passes, as a shadow is.
-  struct fx_glass_outline {
-    struct fx_glass_outline_key {
-      int width, height; // of one of the map's two halves
-      float shape[4];    // x, y, width, height on the map
-      float radius;
-      float scale;
-      float bezel, bend, side, line_width; // logical px
-      float up[2];
-    } key;
-    struct fx_framebuffer* buffer;
-    bool filled;
-    uint64_t last_used; // frame
-  } glass_outlines[16];
+  fx_program_damage_fn program_ready_cb;
+  void* program_ready_data;
   uint64_t frame; // output render passes begun
   // Contains the original pixels to draw over the areas where artifact are visible
   struct fx_framebuffer* blur_saved_pixels_buffer;
@@ -135,6 +124,10 @@ void fx_offscreen_buffers_destroy(struct fx_offscreen_buffers* fbos);
 void fx_offscreen_buffers_clear_group(struct fx_offscreen_buffers* fbos);
 struct fx_offscreen_buffers* fx_offscreen_buffers_try_get(struct wlr_output* output);
 void fx_offscreen_buffers_invalidate_blend(struct wlr_output* output);
+void fx_offscreen_buffers_set_damage_cb(
+    struct fx_offscreen_buffers* fbos, fx_program_damage_fn cb, void* data
+);
+void fx_offscreen_buffers_clear_damage_cb(struct wlr_output* output, void* data);
 void fx_renderer_clear_animation_buffers(struct wlr_output* output);
 
 #endif

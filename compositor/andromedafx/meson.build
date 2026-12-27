@@ -424,7 +424,6 @@ if build_tests
     'glass-role-appear',
     'glass-role-partial',
     'glass-role-partial-flat',
-    'glass-outline-map',
     'plane-picture-kept',
     'blur-output-scale',
   ]

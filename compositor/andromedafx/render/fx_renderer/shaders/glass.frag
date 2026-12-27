@@ -1,13 +1,7 @@
-#define UPSAMPLE % d
-// 0 draws only the flat face, past the bezel and the corners (glass_interior); 1 also the outline; 2 takes the outline
-// from its map; 3 draws that map (glass_outline_fill).
+// 0 draws only the flat face, past the bezel and the corners (glass_interior); 1 also the outline.
 #define EDGE % d
-// The half-resolution level already holds the face's colours (GLASS_TONED).
-#define TONED % d
-// The outline comes from a texture (glass in the shape of digits), not from rounded boxes.
+// The outline comes from a texture (glass in the shape of digits), not from rounded boxes; may also have a front.
 #define SHAPE % d
-// Something of the backdrop stands in front of the shape and hides the glass there (SHAPE only).
-#define FRONT % d
 
 // Every glass surface: one brightness curve, one bent edge and two edge lines over a blurred backdrop.
 // protocol/glass_role.cpp holds the values and the CPU twin of glass_tone. corner_alpha.frag follows this file.
@@ -19,8 +13,9 @@ varying highp vec2 v_texcoord;
 
 uniform sampler2D tex;
 uniform float alpha;
+// enum glass_source: 0 finished blur, 1 half-resolution level, 2 half-resolution level already toned.
+uniform int glass_reads;
 
-#if UPSAMPLE
 // tex holds the half-resolution blur level: the last upsample of blur2.frag happens here.
 uniform float radius;
 uniform vec2 halfpixel;
@@ -29,11 +24,9 @@ uniform vec4 sample_bounds;
 uniform vec2 level_scale;
 // The level is smooth enough to be read once per pixel (blur_reads_once).
 uniform bool single_tap;
-#else
 // The blur's sharp source, mixed over it by source_mix.
 uniform sampler2D source_tex;
 uniform float source_mix;
-#endif
 
 // Darkest and brightest tone, curve, colour boost: under white ink, under black ink.
 uniform vec4 glass_white;
@@ -98,29 +91,7 @@ vec2 lens_mirror(vec2 uv);
 float pointer_near(vec2 p, vec4 light);
 #endif
 
-#if EDGE >= 2
-// The most the outline bends, render px. The map holds a shift as a part of it, in 16 bits with an exact 0.
-uniform float outline_reach;
-const float kStill = 32768.0 / 65535.0;
-const float kShift = 32767.0 / 65535.0;
-#endif
-
-#if EDGE == 2
-// The outline's `bend` in the left half and its `line` in the right.
-uniform sampler2D outline_map;
-uniform vec2 outline_texel;
-// Where the map's first px lies, and where that would lie for the map to end where the shape does.
-uniform vec4 outline_place;
-// The map's middle px, which stands for every px between the edges, and the width of a half.
-uniform vec3 outline_size;
-
-void glass_outline(vec2 p, out vec4 bend, out vec4 line) {
-  vec2 at = max(min(p - outline_place.xy, outline_size.xy), p - outline_place.zw);
-  bend = texture2D(outline_map, at * outline_texel);
-  bend.xy = (bend.xy - kStill) / kShift * outline_reach;
-  line = texture2D(outline_map, vec2(at.x + outline_size.z, at.y) * outline_texel);
-}
-#elif EDGE
+#if EDGE
 // Render px per logical px.
 uniform float glass_scale;
 // Logical hairline half width, logical short side.
@@ -176,11 +147,9 @@ vec2 shape_uv(vec2 p) {
 
 vec4 shape_at(vec2 p) { return texture2D(shape_tex, shape_uv(p)); }
 
-#if FRONT
 // Alpha: how much stands in front, over the same box as shape_tex.
 uniform sampler2D front_tex;
 uniform float front_strength;
-#endif
 
 float shape_distance(vec4 s) { return (1.0 - 2.0 * dot(s.ar, vec2(65280.0, 255.0) / 65535.0)) * shape_spread; }
 
@@ -306,10 +275,9 @@ vec3 glass_lit(vec3 c, vec4 bend, vec4 line, float near) {
 }
 #endif
 
-#if UPSAMPLE
 vec4 sample_texel(vec2 uv) { return texture2D(tex, clamp(uv, sample_bounds.xy, sample_bounds.zw)); }
 
-vec4 backdrop(vec2 texcoord) {
+vec4 upsampled(vec2 texcoord) {
   vec2 uv = texcoord * level_scale;
   if (single_tap) {
     return sample_texel(uv);
@@ -324,27 +292,19 @@ vec4 backdrop(vec2 texcoord) {
   sum += sample_texel(uv + vec2(-halfpixel.x, -halfpixel.y) * radius) * 2.0;
   return sum / 12.0;
 }
-#else
-vec4 backdrop(vec2 texcoord) {
+
+vec4 finished(vec2 texcoord) {
   vec4 blurred = texture2D(tex, texcoord);
   return source_mix > 0.0 ? mix(blurred, texture2D(source_tex, texcoord), source_mix) : blurred;
 }
-#endif
 
-#if EDGE == 3
-// The width of a half.
-uniform float outline_width;
-
-void main() {
-  vec2 p = gl_FragCoord.xy;
-  bool right = p.x > outline_width;
-  vec4 bend;
-  vec4 line;
-  glass_outline(right ? vec2(p.x - outline_width, p.y) : p, bend, line);
-  bend.xy = bend.xy / outline_reach * kShift + kStill;
-  gl_FragColor = right ? line : bend;
+vec4 backdrop(vec2 texcoord) {
+  if (glass_reads != 0) {
+    return upsampled(texcoord);
+  }
+  return finished(texcoord);
 }
-#else
+
 void main() {
 #if EDGE
   vec2 p = gl_FragCoord.xy;
@@ -353,25 +313,12 @@ void main() {
   glass_outline(p, bend, line);
   // Squared, as the blur's size is (surface_blur.cpp applyStrength): a bend that outlasts the blur smears a sharp backdrop.
   vec4 color = backdrop(lens_mirror(v_texcoord + bend.xy * glass_state.y * glass_state.y * glass_texel));
-#else
-  vec4 color = backdrop(v_texcoord);
-#endif
-
-#if EDGE || !TONED
   vec3 face = glass_encoded(color.rgb / max(color.a, 1e-4));
-#endif
-#if !TONED
-  face = glass_face(face);
-#endif
-
-#if EDGE
+  if (glass_reads != 2) {
+    face = glass_face(face);
+  }
   face = glass_lit(face, bend, line, pointer_near(p, light));
   float dark = glass_edge.w * glass_state.y * line.z;
-#if EDGE == 2
-  float clip = 1.0;
-  float cover = line.w;
-  float over = cover + (1.0 - cover) * dark;
-#else
   float quad = surface_alpha(size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right);
   float clip = corner_alpha(
       clip_size - 1.0, clip_position + 0.5, true, clip_radius_top_left, clip_radius_top_right, clip_radius_bottom_left,
@@ -386,15 +333,19 @@ void main() {
     cover = line.w;
     over = cover + (1.0 - cover) * dark;
   }
-#endif
   gl_FragColor = vec4(glass_decoded(face * (1.0 - dark)) * cover, over) * alpha * color.a * clip;
-#if FRONT
-  gl_FragColor *= 1.0 - front_strength * texture2D(front_tex, shape_uv(p)).a;
+#if SHAPE
+  if (front_strength > 0.0) {
+    gl_FragColor *= 1.0 - front_strength * texture2D(front_tex, shape_uv(p)).a;
+  }
 #endif
-#elif TONED
-  gl_FragColor = color * alpha;
 #else
+  vec4 color = backdrop(v_texcoord);
+  if (glass_reads == 2) {
+    gl_FragColor = color * alpha;
+    return;
+  }
+  vec3 face = glass_face(glass_encoded(color.rgb / max(color.a, 1e-4)));
   gl_FragColor = vec4(glass_decoded(face), 1.0) * alpha * color.a;
 #endif
 }
-#endif
