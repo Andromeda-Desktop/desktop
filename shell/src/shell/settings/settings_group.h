@@ -15,6 +15,8 @@ class Node;
 // hairlines between them.
 namespace settings::group {
 
+  // The line that names a group, the one look of a section heading; `trailing` at its end.
+  [[nodiscard]] std::unique_ptr<Flex> name(std::string title, float scale, std::unique_ptr<Node> trailing = nullptr);
   // The name and the empty card, under `content`; `trailing` stands at the end of the name's line. Returns the card.
   Flex& add(Flex& content, std::string title, float scale, std::unique_ptr<Node> trailing = nullptr);
   // A group's card without a name line.
