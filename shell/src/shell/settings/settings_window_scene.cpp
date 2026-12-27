@@ -1305,6 +1305,17 @@ void SettingsWindow::addDesktopLayoutContent(
   settings::addSettingsDesktopLayout(*m_contentContainer, ctx);
 }
 
+settings::OpenPart SettingsWindow::openParts() {
+  return {
+      .open = &m_openPart,
+      .highlight = m_highlightKey,
+      .rebuild = [this] {
+        m_highlightKey.clear();
+        requestContentRebuild();
+      },
+  };
+}
+
 void SettingsWindow::addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext) {
   if (m_buildPart != "windows") {
     return;
@@ -1317,9 +1328,7 @@ void SettingsWindow::addWindowsContent(const std::function<settings::SettingsCon
           .factory = &factory,
           .renderer = &m_surface->renderTarget().renderer(),
           .wallpaper = pictureWallpaper(),
-          .open = &m_windowsPart,
-          .highlight = m_highlightKey,
-          .rebuild = [this] { requestContentRebuild(); },
+          .parts = openParts(),
       }
   );
 }

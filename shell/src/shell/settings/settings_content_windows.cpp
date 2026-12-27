@@ -84,32 +84,6 @@ namespace settings {
       return page.row("andromeda.hot_corners." + std::string(corner) + ".action");
     }
 
-    // A row that opens its part under it. The part opens by itself for a search result inside it.
-    void addPart(
-        Flex& card, const SettingsWindowsContext& ctx, float scale, std::string_view key, std::string value,
-        std::initializer_list<const SettingEntry*> rows, const std::function<void(Flex&)>& fill
-    ) {
-      if (std::ranges::all_of(rows, [](const SettingEntry* row) { return row == nullptr; })) {
-        return;
-      }
-      const bool sought = !ctx.highlight.empty() && std::ranges::any_of(rows, [&](const SettingEntry* row) {
-        return row != nullptr && settingEntryKey(*row) == ctx.highlight;
-      });
-      if (sought) {
-        *ctx.open = std::string(key);
-      }
-      card.addChild(group::link(
-          text(key), std::move(value), scale,
-          [open = ctx.open, part = std::string(key), rebuild = ctx.rebuild] {
-            *open = *open == part ? std::string{} : part;
-            rebuild();
-          }
-      ));
-      if (*ctx.open == key) {
-        fill(card);
-      }
-    }
-
   } // namespace
 
   void addSettingsWindows(Flex& content, SettingsWindowsContext ctx) {
@@ -162,6 +136,7 @@ namespace settings {
       content.addChild(pieces::note(text("title-bars-note"), scale));
     }
 
+    const OpenPart& open = ctx.parts;
     auto parts = group::card(scale);
     const auto* snap = page.row("andromeda.input.window_snapping");
     const auto* hover = page.row("andromeda.input.snap_layouts_hover");
@@ -171,8 +146,8 @@ namespace settings {
     const auto* floating = page.row("andromeda.input.focus.follows_mouse_floating");
     const auto* dim = page.row("andromeda.animation.dim_unfocused.enabled");
     const auto* dark = page.row("andromeda.animation.dim_unfocused.dim");
-    addPart(
-        *parts, ctx, scale, "snapping-part",
+    page.part(
+        *parts, open, "snapping-part", text("snapping-part"),
         snap != nullptr ? text(std::get<ToggleSetting>(snap->control).checked ? "snaps" : "snaps-off") : std::string{},
         {snap, hover, groups, center, follows, floating, dim, dark},
         [&](Flex& card) {
@@ -195,7 +170,8 @@ namespace settings {
     const auto* overview = page.row("andromeda.overview.style");
     const auto* closes = page.row("shell.andromeda_overview_close_on_launch_enabled");
     const auto* each = page.row("andromeda.workspaces.per-workspace");
-    addPart(*parts, ctx, scale, "overview-part", chosen(overview), {overview, closes, each}, [&](Flex& card) {
+    page.part(*parts, open, "overview-part", text("overview-part"), chosen(overview), {overview, closes, each},
+              [&](Flex& card) {
       page.words(card, overview, text("overview"), {"spaces", "taskview", "strip", "deck"});
       page.control(card, closes, text("overview-closes"));
       if (each != nullptr) {
@@ -213,7 +189,8 @@ namespace settings {
     const auto* recent = page.row("shell.window_switcher.mru");
     const auto* workspace = page.row("shell.window_switcher.current_workspace_only");
     const auto* displays = page.row("shell.window_switcher.show_all_outputs");
-    addPart(*parts, ctx, scale, "switcher", chosen(look), {look, recent, workspace, displays}, [&](Flex& card) {
+    page.part(*parts, open, "switcher", text("switcher"), chosen(look), {look, recent, workspace, displays},
+              [&](Flex& card) {
       page.control(card, look, text("switcher-look"));
       page.control(card, recent, text("switcher-recent"));
       page.control(card, workspace, text("switcher-workspace"));
@@ -225,8 +202,9 @@ namespace settings {
       const auto* select = row != nullptr ? std::get_if<SelectSetting>(&row->control) : nullptr;
       return select != nullptr && !select->selectedValue.empty() && select->selectedValue != "none";
     });
-    addPart(
-        *parts, ctx, scale, "corners", i18n::tr("settings.windows-page.corners-used", "count", std::to_string(used)),
+    page.part(
+        *parts, open, "corners", text("corners"),
+        i18n::tr("settings.windows-page.corners-used", "count", std::to_string(used)),
         {cornerRow(page, kCorners[0]), cornerRow(page, kCorners[1]), cornerRow(page, kCorners[2]),
          cornerRow(page, kCorners[3])},
         [&](Flex& card) {

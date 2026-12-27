@@ -1,6 +1,7 @@
 #pragma once
 
-#include <functional>
+#include "shell/settings/settings_row_pieces.h"
+
 #include <string>
 #include <vector>
 
@@ -17,11 +18,7 @@ namespace settings {
     SettingsControlFactory* factory = nullptr;
     Renderer* renderer = nullptr;
     std::string wallpaper; // empty for none
-    // The part standing open; the window clears it on leaving.
-    std::string* open = nullptr;
-    // A search result's row, which may stand in a closed part.
-    std::string highlight;
-    std::function<void()> rebuild;
+    OpenPart parts;
   };
 
   // The Windows page: how windows stand as pictures, the room between them and their title bars, then a row for each

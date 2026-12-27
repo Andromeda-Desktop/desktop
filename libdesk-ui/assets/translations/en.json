@@ -8270,6 +8270,7 @@
       "shown": "Show",
       "export-config": "Export Config…",
       "export-config-saved": "Config export saved.",
+      "fewer": "Fewer",
       "legacy-config-warning": "Legacy setting: {issue}. Edit this source entry; Andromeda is applying the replacement only temporarily. Run andromeda-shell config validate to list every required change.",
       "more": "More",
       "native-title": "Settings",

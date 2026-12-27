@@ -129,6 +129,47 @@ namespace settings {
     }
   }
 
+  bool RowPieces::opened(
+      const OpenPart& parts, std::string_view key, std::initializer_list<const SettingEntry*> rows
+  ) const {
+    if (!parts.highlight.empty() && std::ranges::any_of(rows, [&](const SettingEntry* row) {
+          return row != nullptr && settingEntryKey(*row) == parts.highlight;
+        })) {
+      *parts.open = std::string(key);
+    }
+    return *parts.open == key;
+  }
+
+  namespace {
+    std::function<void()> toggle(const OpenPart& parts, std::string_view key) {
+      return [open = parts.open, part = std::string(key), rebuild = parts.rebuild] {
+        *open = *open == part ? std::string{} : part;
+        rebuild();
+      };
+    }
+  } // namespace
+
+  std::unique_ptr<Node> RowPieces::more(const OpenPart& parts, std::string_view key, std::string name) const {
+    return group::more(
+        i18n::tr(*parts.open == key ? "settings.window.fewer" : "settings.window.more"), std::move(name), m_scale,
+        toggle(parts, key)
+    );
+  }
+
+  void RowPieces::part(
+      Flex& card, const OpenPart& parts, std::string_view key, std::string title, std::string value,
+      std::initializer_list<const SettingEntry*> rows, const std::function<void(Flex&)>& fill
+  ) const {
+    if (std::ranges::all_of(rows, [](const SettingEntry* row) { return row == nullptr; })) {
+      return;
+    }
+    const bool shows = opened(parts, key, rows);
+    card.addChild(group::link(std::move(title), std::move(value), m_scale, toggle(parts, key)));
+    if (shows) {
+      fill(card);
+    }
+  }
+
   std::unique_ptr<Flex> RowPieces::sliderRow(std::string title, pieces::Amount amount) const {
     constexpr float kSliderWidth = 400.0F;
     auto slot = ui::row({.align = FlexAlign::Center, .width = kSliderWidth * m_scale});

@@ -40,6 +40,7 @@
 #include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_content_sound.h"
 #include "shell/settings/settings_content_wifi.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/wifi_join_form.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/wallpaper_selection.h"
@@ -546,6 +547,7 @@ private:
   void applyDisplays(std::vector<OutputHeadConfig> config);
   void finishDisplayConfirm(bool keep);
   void startDisplayConfirm();
+  [[nodiscard]] settings::OpenPart openParts();
   void showOnDisplay(const std::string& target, const std::string& source);
   // Mirroring or HDR: writes the way back, makes the change and asks the same question as an Apply.
   void changeAndAsk(
@@ -773,7 +775,7 @@ private:
   settings::DisplaysPageState m_displaysPage;
   settings::DockPageState m_dockPage;
   bool m_barMore = false; // the System bar page shows its rare rows
-  std::string m_windowsPart; // the part of the Windows page standing open
+  std::string m_openPart; // the part of the page standing open
   Timer m_displayUndoTimer;
   int m_displayUndoTries = 0;
   std::vector<std::uint64_t> m_displayHeads; // connected at the last change, by OutputHead::id
