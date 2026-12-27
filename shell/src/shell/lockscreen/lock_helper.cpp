@@ -60,6 +60,7 @@ namespace {
     std::unique_ptr<LockShader> shader;
     // Set with shader for a `video` slot: the shader draws its frames.
     std::unique_ptr<LockVideo> video;
+    bool videoStarted = false; // the shader holds a video frame
     // A widget slot sending dmabufs: copies each renderer frame into the buffer the shell does not show.
     std::unique_ptr<LockShader> copy;
     std::chrono::steady_clock::time_point lastShaderFrame;
@@ -165,6 +166,12 @@ namespace {
             slot.dirty = false;
             return;
           }
+          slot.videoStarted = true;
+        }
+        // The player also wakes the slot for its own messages, before the first frame.
+        if (!slot.videoStarted) {
+          slot.dirty = false;
+          return;
         }
       }
       slot.dirty = false;
