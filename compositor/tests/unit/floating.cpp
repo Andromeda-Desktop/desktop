@@ -549,4 +549,23 @@ ANDROMEDA_TEST(openingContentFitLeavesUnusableAreasAlone) {
   CHECK(!andromeda::fitFloatingOpeningContent(0, 200, 0, 0, kUsable));
 }
 
+ANDROMEDA_TEST(aSmallWindowGrowsAwayFromItsCornerAndGoesBack) {
+  const wlr_box area{0, 40, 1000, 700}; // 40 to 740
+  const FloatingPoint tall = andromeda::nearEdgeOrigin({624, 620, 360, 104}, 360, 250, area);
+  CHECK_EQ(tall.x, 624);
+  CHECK_EQ(tall.y, 474);
+  const FloatingPoint back = andromeda::nearEdgeOrigin({tall.x, tall.y, 360, 250}, 360, 104, area);
+  CHECK_EQ(back.y, 620);
+  const FloatingPoint top = andromeda::nearEdgeOrigin({16, 56, 360, 104}, 400, 250, area);
+  CHECK_EQ(top.x, 16);
+  CHECK_EQ(top.y, 56);
+}
+
+ANDROMEDA_TEST(aSmallWindowThatOutgrowsTheScreenStaysReachable) {
+  const wlr_box area{0, 40, 1000, 700};
+  const FloatingPoint origin = andromeda::nearEdgeOrigin({900, 700, 360, 104}, 1200, 250, area);
+  CHECK_EQ(origin.x, 0);
+  CHECK_EQ(origin.y, 490);
+}
+
 int main() { return RUN_TESTS(); }

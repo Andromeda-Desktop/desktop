@@ -15,11 +15,13 @@ struct DecodedRasterImage {
   int height = 0;
 };
 
+// Any format, upright and in sRGB: ready to show. (JPEG XL keeps the colours its file names.)
 [[nodiscard]] std::expected<DecodedRasterImage, std::string>
 decodeRasterImage(const std::uint8_t* data, std::size_t size);
 
 // Memory-safe formats only (wuffs: PNG, JPEG, GIF, BMP), EXIF orientation applied; for untrusted files decoded in
-// process.
+// process. This one and the next two leave the pixels in the file's own colours: convertToSrgb (color_profile.h) before
+// they are shown.
 [[nodiscard]] std::expected<DecodedRasterImage, std::string>
 decodeWuffsImage(const std::uint8_t* data, std::size_t size);
 

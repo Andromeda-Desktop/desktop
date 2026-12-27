@@ -264,6 +264,9 @@ namespace settings {
             : entry.note == "stopped" ? "settings.power.event-memory-guard-stopped"
                                       : "settings.power.event-memory-guard-resumed";
       }
+      if (entry.rule == "memory.closed") {
+        return "settings.power.event-memory-closed";
+      }
       return nullptr;
     }
 
@@ -288,8 +291,8 @@ namespace settings {
         }
         std::string title;
         if (const char* process = processEventKey(entry); process != nullptr) {
-          // A process episode names its process "<comm> <pid>".
-          const std::size_t space = entry.instance.rfind(' ');
+          // A process episode names its process "<comm> <pid>", a closed app has its own name.
+          const std::size_t space = entry.rule == "memory.closed" ? std::string::npos : entry.instance.rfind(' ');
           title = i18n::tr(process, "app", entry.instance.substr(0, space));
           if (space != std::string::npos) {
             sub += " · " + i18n::tr("settings.power.process-pid", "pid", entry.instance.substr(space + 1));

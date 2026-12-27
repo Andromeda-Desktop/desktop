@@ -1,3 +1,4 @@
+#include "app/safe_mode.h"
 #include "shell/bar/bar.h"
 
 #include "shell/bar/bar_internal.h"
@@ -43,6 +44,7 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <linux/input-event-codes.h>
@@ -431,6 +433,32 @@ void Bar::populateWidgets(BarInstance& instance) {
   if (m_platform->wayland().stickyModifiers().any()) {
     instance.endWidgets.insert(instance.endWidgets.begin(), makeStickyKeysWidget(instance));
   }
+
+  // The mark of safe mode: an island of its own before the last ones, or a cell before the symbols of a full-width bar,
+  // whose readings and live things come first.
+  if (safe_mode::active()) {
+    const auto place = instance.barConfig.islands
+        ? instance.endWidgets.begin()
+        : std::ranges::find_if_not(instance.endWidgets, [](const auto& widget) {
+            constexpr std::array<std::string_view, 3> kBefore{"debug_indicator", "stats", "live_capsules"};
+            return std::ranges::contains(kBefore, widget->configName());
+          });
+    const auto at = place - instance.endWidgets.begin();
+    for (const char* type : {"island_break", "safe_mode"}) {
+      if (type == std::string_view("island_break") && !instance.barConfig.islands) {
+        continue;
+      }
+      auto widget = m_widgetFactory->create(
+          type, instance.output, instance.barConfig.scale, instance.barConfig.position, instance.barConfig.name,
+          static_cast<float>(instance.barConfig.widgetSpacing)
+      );
+      if (widget != nullptr) {
+        widget->setConfigName(type);
+        widget->create();
+        instance.endWidgets.insert(instance.endWidgets.begin() + at, std::move(widget));
+      }
+    }
+  }
 }
 
 std::unique_ptr<Widget> Bar::makeStickyKeysWidget(const BarInstance& instance) const {
@@ -454,9 +482,12 @@ void Bar::syncStickyModifiers() {
       auto widget = makeStickyKeysWidget(*instance);
       widget->setAnimationManager(&instance->animations);
       widget->create();
-      instance->endSection->insertChildAt(0, widget->releaseRoot());
+      // Behind the mark of safe mode and the gap after it.
+      const std::size_t at =
+          instance->barConfig.islands && !widgets.empty() && widgets.front()->configName() == "safe_mode" ? 2 : 0;
+      instance->endSection->insertChildAt(at, widget->releaseRoot());
       instance->widgetByRoot[widget->outerNode()] = widget.get();
-      widgets.insert(widgets.begin(), std::move(widget));
+      widgets.insert(widgets.begin() + static_cast<std::ptrdiff_t>(at), std::move(widget));
     } else if (!any && found != widgets.end()) {
       Node* node = (*found)->outerNode();
       instance->widgetByRoot.erase(node);

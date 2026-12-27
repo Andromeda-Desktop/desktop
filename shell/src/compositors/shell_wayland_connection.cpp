@@ -322,6 +322,11 @@ void ShellWaylandConnection::setShellActionCallback(
     std::function<void(const std::string& command, std::uint32_t grant)> callback
 ) {
   m_shellActionCallback = std::move(callback);
+  if (m_shellActionCallback) {
+    for (const std::string& command : std::exchange(m_earlyShellActions, {})) {
+      m_shellActionCallback(command, 0);
+    }
+  }
 }
 
 void ShellWaylandConnection::setShellBellCallback(std::function<void(const std::string& appId)> callback) {
@@ -611,6 +616,8 @@ void ShellWaylandConnection::onShellRecovered() {
 void ShellWaylandConnection::onShellAction(const std::string& command, std::uint32_t grant) {
   if (m_shellActionCallback) {
     m_shellActionCallback(command, grant);
+  } else if (grant == 0 && m_earlyShellActions.size() < kEarlyShellActions) {
+    m_earlyShellActions.push_back(command);
   }
 }
 

@@ -3,6 +3,7 @@
 #include "config/fields.h"
 #include "config/keybind_parse.h"
 #include "config/managed_settings.h"
+#include "config/plain_start.h"
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "andromeda_data_dir.h"
@@ -317,6 +318,9 @@ namespace andromeda {
   ConfigReloadResult
   ConfigStore::commit(Config&& config, toml::table&& effective, std::filesystem::path rootPath, bool fileMissing) {
     m_resolved = config;
+    if (m_plain) {
+      applyPlainStart(config);
+    }
     applyLiveAppearance(config);
     applyAnimationSpeed(config.animation);
     // Computed before the move, and only after the first load: everything is new

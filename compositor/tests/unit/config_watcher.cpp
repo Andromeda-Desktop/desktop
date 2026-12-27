@@ -3,6 +3,7 @@
 #include "check.h"
 #include "config/store.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -130,7 +131,10 @@ namespace {
   };
 
   bool dispatchUntil(wl_event_loop* loop, int& reloads, int expected) {
-    for (int attempt = 0; attempt < 20 && reloads < expected; ++attempt) {
+    // A limit in time, not in dispatches: with HOME=/tmp the store watches /tmp, and each file that another test writes
+    // there ends a dispatch.
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (reloads < expected && std::chrono::steady_clock::now() < end) {
       if (wl_event_loop_dispatch(loop, 50) < 0) {
         return false;
       }

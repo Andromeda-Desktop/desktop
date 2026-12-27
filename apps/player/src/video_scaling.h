@@ -22,6 +22,15 @@ struct VideoShape {
 
   bool operator==(const VideoShape&) const = default;
 
+  // Width / height as it is seen, 0 while unknown.
+  [[nodiscard]] constexpr float aspect() const {
+    if (shownWidth <= 0 || shownHeight <= 0) {
+      return 0.0F;
+    }
+    const auto ratio = static_cast<float>(shownWidth) / static_cast<float>(shownHeight);
+    return rotation % 180 != 0 ? 1.0F / ratio : ratio;
+  }
+
   // mpv fits the picture into the view and keeps its aspect.
   [[nodiscard]] constexpr VideoScaling scalingFor(int viewWidth, int viewHeight) const {
     if (hdr || rotation % 90 != 0 || width <= 0 || height <= 0 ||

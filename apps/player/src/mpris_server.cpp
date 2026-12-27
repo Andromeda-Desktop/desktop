@@ -5,7 +5,6 @@
 #include "dbus/session_bus.h"
 #include "dbus/caller.h"
 #include "dbus/mpris/native_player_present.h"
-#include "mpv_player.h"
 
 #include <algorithm>
 #include <cmath>
@@ -31,6 +30,9 @@ namespace {
       return path;
     }
     return path.starts_with('/') ? uri::fileUri(path) : path;
+  }
+  const char* loopName(MpvPlayer::Repeat repeat) {
+    return repeat == MpvPlayer::Repeat::One ? "Track" : repeat == MpvPlayer::Repeat::All ? "Playlist" : "None";
   }
 } // namespace
 
@@ -117,8 +119,21 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
             meta["mpris:trackid"] = sdbus::Variant(s.idle ? kNoTrack : trackId());
             if (!s.idle) {
               meta["mpris:length"] = sdbus::Variant(micros(s.duration));
-              meta["xesam:title"] = sdbus::Variant(s.title);
+              const NowPlaying& now = m_actions.nowPlaying();
+              meta["xesam:title"] = sdbus::Variant(now.title);
               meta["xesam:url"] = sdbus::Variant(uriFor(s.path));
+              if (!now.artist.empty()) {
+                meta["xesam:artist"] = sdbus::Variant(std::vector{now.artist});
+              }
+              if (!now.album.empty()) {
+                meta["xesam:album"] = sdbus::Variant(now.album);
+              }
+              if (now.track > 0) {
+                meta["xesam:trackNumber"] = sdbus::Variant(static_cast<std::int32_t>(now.track));
+              }
+              if (!now.art.empty()) {
+                meta["mpris:artUrl"] = sdbus::Variant(uri::fileUri(now.art.string()));
+              }
             }
             return meta;
           }),
@@ -128,8 +143,21 @@ MprisServer::MprisServer(SessionBus& bus, MpvPlayer& player, Actions actions)
           sdbus::registerProperty("Position").withGetter([this] { return micros(m_player.get().state().progress().elapsed()); }),
           sdbus::registerProperty("CanGoNext").withGetter([this] {
             const MpvPlayer::State& st = m_player.get().state();
-            return st.queuePos >= 0 && st.queuePos + 1 < st.queueCount;
+            return st.queuePos >= 0 && (st.queuePos + 1 < st.queueCount || (st.repeat == MpvPlayer::Repeat::All && st.queueCount > 1));
           }),
+          sdbus::registerProperty("Shuffle").withGetter([this] { return m_player.get().state().shuffled; }).withSetter([this](bool shuffle) {
+            m_actions.shuffle(shuffle);
+            update(false); // the order of a queue of one does not change, so mpv reports nothing
+          }),
+          sdbus::registerProperty("LoopStatus")
+              .withGetter([this] { return std::string(loopName(m_player.get().state().repeat)); })
+              .withSetter([this](const std::string& loop) {
+                for (const auto repeat : {MpvPlayer::Repeat::Off, MpvPlayer::Repeat::One, MpvPlayer::Repeat::All}) {
+                  if (loop == loopName(repeat)) {
+                    m_player.get().setRepeat(repeat);
+                  }
+                }
+              }),
           sdbus::registerProperty("CanGoPrevious").withGetter([this] { return !m_player.get().state().idle; }),
           sdbus::registerProperty("CanPlay").withGetter(loaded),
           sdbus::registerProperty("CanPause").withGetter(loaded),
@@ -188,13 +216,14 @@ void MprisServer::update(bool seeked) {
     changed.emplace_back("CanPlay");
     changed.emplace_back("CanPause");
   }
-  if (m_rebound || s.path != m_lastPath || s.title != m_lastTitle || s.duration != m_lastDuration) {
+  const NowPlaying& now = m_actions.nowPlaying();
+  if (m_rebound || s.path != m_lastPath || now != m_lastNow || s.duration != m_lastDuration) {
     if (m_rebound || s.path != m_lastPath) {
       m_rebound = false;
       ++m_track; // a new track id per loaded file (spec: unique per track)
     }
     m_lastPath = s.path;
-    m_lastTitle = s.title;
+    m_lastNow = now;
     m_lastDuration = s.duration;
     changed.emplace_back("Metadata");
   }
@@ -202,7 +231,16 @@ void MprisServer::update(bool seeked) {
     m_lastCanSeek = s.canSeek();
     changed.emplace_back("CanSeek");
   }
-  if (s.queuePos != m_lastQueuePos || s.queueCount != m_lastQueueCount) {
+  if (s.shuffled != m_lastShuffled) {
+    m_lastShuffled = s.shuffled;
+    changed.emplace_back("Shuffle");
+  }
+  const bool looped = s.repeat != m_lastRepeat;
+  if (looped) {
+    m_lastRepeat = s.repeat;
+    changed.emplace_back("LoopStatus");
+  }
+  if (looped || s.queuePos != m_lastQueuePos || s.queueCount != m_lastQueueCount) {
     m_lastQueuePos = s.queuePos;
     m_lastQueueCount = s.queueCount;
     changed.emplace_back("CanGoNext");
