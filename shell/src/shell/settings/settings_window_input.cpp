@@ -79,6 +79,8 @@ void SettingsWindow::addInputContent(
           .renderer = &m_surface->renderTarget().renderer(),
           .wallpaper = pictureWallpaper(),
           .pointer = pointer,
+          .layoutInUse = !pointer && m_platform != nullptr ? m_platform->currentKeyboardLayoutName()
+                                                           : std::string{},
           .tryText = &m_keyTryText,
           .openPage = [this](std::string page) { navigateTo(std::move(page)); },
       }
