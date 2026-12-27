@@ -724,6 +724,17 @@ std::unique_ptr<Node> Node::removeChild(Node* child) {
   return removed;
 }
 
+void Node::moveChildToEnd(Node* child) {
+  uiAssertSceneMutationAllowed("Node::moveChildToEnd");
+  const auto it = std::ranges::find_if(m_children, [child](const auto& ptr) { return ptr.get() == child; });
+  if (it == m_children.end() || std::next(it) == m_children.end()) {
+    return;
+  }
+  std::rotate(it, std::next(it), m_children.end());
+  m_paintOrderValid = false;
+  bumpAccessibleGeneration();
+}
+
 void Node::markPaintDirty() {
   m_selfPaintDirty = true;
   propagatePaintDirty();

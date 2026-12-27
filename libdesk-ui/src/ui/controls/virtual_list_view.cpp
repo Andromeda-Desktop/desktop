@@ -1,6 +1,7 @@
 #include "ui/controls/virtual_list_view.h"
 
 #include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/style.h"
 
@@ -175,6 +176,81 @@ void VirtualListView::scrollToIndex(std::size_t index) {
   markLayoutDirty();
 }
 
+void VirtualListView::setHeader(std::unique_ptr<Node> header) {
+  m_header = m_scroll->content()->insertChildAt(0, std::move(header));
+  m_scroll->content()->setAlign(FlexAlign::Stretch);
+  markLayoutDirty();
+}
+
+void VirtualListView::setEndRoom(float height) {
+  if (m_endRoom != height) {
+    m_endRoom = height;
+    markLayoutDirty();
+  }
+}
+
+const VirtualListView::Slot* VirtualListView::slotOf(const Node* node) const noexcept {
+  while (node != nullptr && node->parent() != m_canvas) {
+    node = node->parent();
+  }
+  return static_cast<const Slot*>(node);
+}
+
+std::vector<std::size_t> VirtualListView::wantedItems(std::size_t first, std::size_t end) const {
+  std::vector<std::size_t> wanted;
+  for (std::size_t index = first; index < end; ++index) {
+    wanted.push_back(index);
+  }
+  const InputDispatcher* input = InputDispatcher::owning(this);
+  const Slot* held = input != nullptr ? slotOf(input->focusedArea()) : nullptr;
+  if (held == nullptr || !held->boundIndex().has_value() || *held->boundIndex() >= m_itemCount) {
+    return wanted;
+  }
+  const std::size_t at = *held->boundIndex();
+  for (std::size_t index = at == 0 ? 0 : at - 1; index < std::min(at + 2, m_itemCount); ++index) {
+    if (index < first || index >= end) {
+      wanted.push_back(index);
+    }
+  }
+  return wanted;
+}
+
+void VirtualListView::orderSlots() {
+  std::vector<std::pair<std::size_t, Slot*>> shown;
+  for (const auto& child : m_canvas->children()) {
+    auto* slot = static_cast<Slot*>(child.get());
+    if (slot->visible() && slot->boundIndex().has_value()) {
+      shown.emplace_back(*slot->boundIndex(), slot);
+    }
+  }
+  const auto byIndex = &std::pair<std::size_t, Slot*>::first;
+  if (std::ranges::is_sorted(shown, {}, byIndex)) {
+    return;
+  }
+  std::ranges::sort(shown, {}, byIndex);
+  for (const auto& [index, slot] : shown) {
+    m_canvas->moveChildToEnd(slot);
+  }
+}
+
+void VirtualListView::keyboardFocusEntered(const Node& focused) {
+  const Slot* slot = slotOf(&focused);
+  if (slot == nullptr || !slot->boundIndex().has_value() || *slot->boundIndex() >= m_itemCount) {
+    return;
+  }
+  const std::size_t index = *slot->boundIndex();
+  // With room for the focus ring; the first item brings the header with it.
+  const float ring = Style::focusRingGap + Style::focusRingWidth;
+  const float top = index == 0 ? 0.0F : m_headerHeight + m_itemOffsets[index] - ring;
+  const float bottom = m_headerHeight + m_itemOffsets[index] + m_itemHeights[index] + ring;
+  const float view = std::max(0.0F, height() - 2.0F * m_scroll->viewportPaddingV());
+  if (top < m_scroll->scrollOffset()) {
+    m_scroll->setScrollOffset(top);
+  } else if (bottom > m_scroll->scrollOffset() + view) {
+    m_scroll->setScrollOffset(bottom - view);
+  }
+}
+
 void VirtualListView::doLayout(Renderer& renderer) {
   if (m_adapter == nullptr || m_scroll == nullptr || m_canvas == nullptr) {
     Flex::doLayout(renderer);
@@ -183,6 +259,8 @@ void VirtualListView::doLayout(Renderer& renderer) {
 
   const float ourW = std::max(0.0F, width());
   const float ourH = std::max(0.0F, height());
+  // The view's width caps its content column, so it is set before the padding is read.
+  m_scroll->setFrameSize(ourW, ourH);
   const float padH = m_scroll->viewportPaddingLeft();
   const float padV = m_scroll->viewportPaddingV();
   const float viewportW = std::max(0.0F, ourW - padH - m_scroll->viewportPaddingRight());
@@ -195,11 +273,16 @@ void VirtualListView::doLayout(Renderer& renderer) {
     }
     m_virtualHeight = viewportH;
   }
-  m_canvas->setVirtualSize(m_virtualWidth, m_virtualHeight);
+  m_canvas->setVirtualSize(m_virtualWidth, m_virtualHeight + m_endRoom);
+  if (m_header != nullptr) {
+    LayoutConstraints asWide;
+    asWide.setExactWidth(viewportW);
+    m_headerHeight = m_header->measure(renderer, asWide).height;
+  }
   std::vector<float> marks;
   for (const std::size_t index : m_markedItems) {
     if (index < m_itemCount && m_virtualHeight > 0.0F) {
-      marks.push_back(m_itemOffsets[index] / m_virtualHeight);
+      marks.push_back((m_headerHeight + m_itemOffsets[index]) / (m_headerHeight + m_virtualHeight + m_endRoom));
     }
   }
   m_scroll->setMarks(std::move(marks));
@@ -207,11 +290,12 @@ void VirtualListView::doLayout(Renderer& renderer) {
   if (m_pendingScrollToIndex) {
     m_pendingScrollToIndex = false;
     if (m_pendingScrollIndex < m_itemCount && m_pendingScrollIndex < m_itemOffsets.size()) {
-      m_scroll->requestScrollToOffset(m_itemOffsets[m_pendingScrollIndex]);
+      m_scroll->requestScrollToOffset(m_headerHeight + m_itemOffsets[m_pendingScrollIndex]);
     }
   }
 
-  const float scrollY = m_scroll->scrollOffset();
+  // Where the view is over the items, which start under the header.
+  const float scrollY = m_scroll->scrollOffset() - m_headerHeight;
   const float scrollBottom = scrollY + viewportH;
   std::size_t first = firstVisibleIndex(scrollY);
   std::size_t end = visibleEndIndex(first, scrollBottom);
@@ -222,8 +306,8 @@ void VirtualListView::doLayout(Renderer& renderer) {
   }
   end = std::min(m_itemCount, end + m_overscanItems);
 
-  const std::size_t desiredPoolSize = end > first ? end - first : 0;
-  while (m_pool.size() < desiredPoolSize) {
+  const std::vector<std::size_t> wanted = wantedItems(first, end);
+  while (m_pool.size() < wanted.size()) {
     auto item = m_adapter->createItem();
     if (item == nullptr) {
       break;
@@ -260,19 +344,44 @@ void VirtualListView::doLayout(Renderer& renderer) {
     m_slotBoundHovered.push_back(false);
   }
 
+  // A slot that has a wanted item keeps it, so what stays in view is not bound again; the others take the new ones.
   std::vector<bool> slotActive(m_pool.size(), false);
-  if (!m_pool.empty() && end > first) {
+  std::vector<std::size_t> slotOfItem(wanted.size(), m_pool.size());
+  for (std::size_t i = 0; i < wanted.size(); ++i) {
+    for (std::size_t slotIndex = 0; slotIndex < m_pool.size(); ++slotIndex) {
+      if (!slotActive[slotIndex] && m_pool[slotIndex]->boundIndex() == wanted[i]) {
+        slotOfItem[i] = slotIndex;
+        slotActive[slotIndex] = true;
+        break;
+      }
+    }
+  }
+  for (std::size_t i = 0, next = 0; i < wanted.size(); ++i) {
+    if (slotOfItem[i] != m_pool.size()) {
+      continue;
+    }
+    while (next < m_pool.size() && slotActive[next]) {
+      ++next;
+    }
+    if (next < m_pool.size()) {
+      slotOfItem[i] = next;
+      slotActive[next] = true;
+    }
+  }
+
+  if (!wanted.empty()) {
     const int bindWidthKey = widthCacheKey(viewportW);
     // Item heights vary, so the width alone keys the shared inputs; a height change resizes the slot and dirties it.
     const SlotLayoutInputs slotInputs = SlotLayoutInputs::of(renderer, viewportW, 0.0F);
     const bool layoutAllSlots = slotInputs != m_slotLayoutInputs;
     m_slotLayoutInputs = slotInputs;
-    for (std::size_t index = first; index < end; ++index) {
-      const std::size_t slotIndex = index % m_pool.size();
-      Slot* slot = m_pool[slotIndex];
-      if (slot == nullptr || index >= m_itemHeights.size() || index >= m_itemOffsets.size()) {
+    for (std::size_t i = 0; i < wanted.size(); ++i) {
+      const std::size_t index = wanted[i];
+      const std::size_t slotIndex = slotOfItem[i];
+      if (slotIndex >= m_pool.size() || index >= m_itemHeights.size() || index >= m_itemOffsets.size()) {
         continue;
       }
+      Slot* slot = m_pool[slotIndex];
 
       const float itemH = m_itemHeights[index];
       const float itemY = m_itemOffsets[index];
@@ -286,7 +395,6 @@ void VirtualListView::doLayout(Renderer& renderer) {
           || m_slotBoundWidthKey[slotIndex] != bindWidthKey
           || m_slotBoundHovered[slotIndex] != hovered;
 
-      slotActive[slotIndex] = true;
       slot->setBoundIndex(index);
       slot->setEnabled(m_adapter->itemInteractive(index));
       slot->setPosition(0.0F, itemY);
@@ -318,6 +426,7 @@ void VirtualListView::doLayout(Renderer& renderer) {
     m_pool[slotIndex]->setEnabled(false);
     m_slotBoundIndex[slotIndex].reset();
   }
+  orderSlots();
 
   Flex::doLayout(renderer);
 }

@@ -35,6 +35,12 @@ namespace {
     return area != nullptr && area->enabled() && area->focusable() && area->tabStop() && nodeVisibleInScene(area);
   }
 
+  void tellKeyboardFocus(const InputArea* area) {
+    for (Node* node = area != nullptr ? area->parent() : nullptr; node != nullptr; node = node->parent()) {
+      node->keyboardFocusEntered(*area);
+    }
+  }
+
   void collectTabFocusTargets(Node* node, std::vector<InputArea*>& out) {
     if (node == nullptr || !node->visible() || node->excludeSubtreeFromTabOrder()) {
       return;
@@ -576,22 +582,16 @@ bool InputDispatcher::cycleTabFocusInSubtree(Node* subtree, bool reverse) {
   s_focusVisible = true;
 
   auto it = std::ranges::find(order, m_focusedArea);
+  InputArea* next = nullptr;
   if (it == order.end()) {
-    setFocus(reverse ? order.back() : order.front());
-    return true;
-  }
-
-  if (reverse) {
-    if (it == order.begin()) {
-      setFocus(order.back());
-    } else {
-      setFocus(*std::prev(it));
-    }
-  } else if (std::next(it) == order.end()) {
-    setFocus(order.front());
+    next = reverse ? order.back() : order.front();
+  } else if (reverse) {
+    next = it == order.begin() ? order.back() : *std::prev(it);
   } else {
-    setFocus(*std::next(it));
+    next = std::next(it) == order.end() ? order.front() : *std::next(it);
   }
+  setFocus(next);
+  tellKeyboardFocus(m_focusedArea);
   return true;
 }
 
@@ -630,22 +630,16 @@ bool InputDispatcher::cycleTabFocus(bool reverse) {
   s_focusVisible = true;
 
   auto it = std::ranges::find(order, m_focusedArea);
+  InputArea* next = nullptr;
   if (it == order.end()) {
-    setFocus(reverse ? order.back() : order.front());
-    return true;
-  }
-
-  if (reverse) {
-    if (it == order.begin()) {
-      setFocus(order.back());
-    } else {
-      setFocus(*std::prev(it));
-    }
-  } else if (std::next(it) == order.end()) {
-    setFocus(order.front());
+    next = reverse ? order.back() : order.front();
+  } else if (reverse) {
+    next = it == order.begin() ? order.back() : *std::prev(it);
   } else {
-    setFocus(*std::next(it));
+    next = std::next(it) == order.end() ? order.front() : *std::next(it);
   }
+  setFocus(next);
+  tellKeyboardFocus(m_focusedArea);
   return true;
 }
 
