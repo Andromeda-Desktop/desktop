@@ -81,12 +81,16 @@ namespace {
       std::println("config: ok ({})", andromeda::configRootPath().string());
       return EXIT_SUCCESS;
     }
+    // One write a line: the log thread writes to stderr too and would land inside a line written in parts.
+    const auto report = [](std::string_view severity, const std::string& loc, const std::string& message) {
+      std::fputs(std::format("{}: {}{}{}\n", severity, loc, loc.empty() ? "" : ": ", message).c_str(), stderr);
+    };
     for (const auto& d : diags) {
       const std::string loc = d.location();
       if (d.severity == andromeda::ConfigDiagnostic::Severity::Error) {
-        std::println(stderr, "error: {}{}", loc.empty() ? "" : loc + ": ", d.message);
+        report("error", loc, d.message);
       } else {
-        std::println(stderr, "warning: {}{}", loc.empty() ? "" : loc + ": ", d.message);
+        report("warning", loc, d.message);
       }
     }
     std::println(stderr, "configuration invalid");
