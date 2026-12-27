@@ -1416,6 +1416,7 @@ void SettingsWindow::rebuildSettingsContent() {
   m_sessionActionsEditState.reset();
   ControlMotion controlMotion;
   controlMotion.capture(*m_contentContainer);
+  releaseHostedContent(m_searchQuery.empty() && m_selectedSection == "wifi");
   while (!m_contentContainer->children().empty()) {
     m_contentContainer->removeChild(m_contentContainer->children().back().get());
   }

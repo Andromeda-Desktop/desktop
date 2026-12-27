@@ -37,6 +37,10 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   m_detail = entry.detail;
   m_wifiJoin.close();
   closeSignIn();
+  if (entry.page != "wifi") {
+    m_wifiPage.reset();
+  }
+  m_wifiPage.forget.clear();
   m_contentScrollState.offset = 0.0F;
   m_scrollSection.clear();
   // Swap, initramfs and logind can change outside Settings; the page shows them as they are now.

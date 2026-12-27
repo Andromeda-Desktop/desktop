@@ -307,6 +307,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setSystemBus(m_systemBus.get());
   m_settingsWindow.setSessionBus(m_bus.get());
   m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
+  m_settingsWindow.setHotspotProvider([this] { return m_hotspot.get(); });
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
   m_settingsWindow.setBrightnessProvider([this] { return m_brightnessService.get(); });
   m_settingsWindow.setSpeechModels([this] { return m_speech ? &m_speech->models() : nullptr; });

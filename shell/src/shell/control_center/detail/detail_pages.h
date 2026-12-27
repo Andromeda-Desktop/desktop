@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/network/network_qr.h"
+#include "shell/network/wifi_share.h"
 #include "dbus/network/network_types.h"
 #include "dbus/network/nm_hotspot.h"
 #include "dbus/bluetooth/bluetooth_search.h"
@@ -211,7 +212,7 @@ namespace control_center {
     void setActive(bool active) override;
 
   private:
-    struct View;
+    using View = wifi_share::Code;
 
     [[nodiscard]] std::string structureKey() const override;
     void build() override;
