@@ -160,6 +160,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -942,12 +943,7 @@ void Application::initServices() {
   });
   syncStorageKeyProvider();
   m_configService.addReloadCallback(
-      [this] {
-        if (m_configService.lastChange().storage) {
-          syncStorageKeyProvider();
-        }
-      },
-      "storage-key"
+      [](const ConfigChangeSet& change) { return change.storage; }, [this] { syncStorageKeyProvider(); }, "storage-key"
   );
   m_secretStore.retryAvailabilityCheck();
   initStyleThemeAndWayland();
@@ -1041,26 +1037,61 @@ void Application::initStyleThemeAndWayland() {
   applyInputConfig();
   m_httpClient.setOfflineMode(m_configService.config().shell.offlineMode);
   m_scriptApi.setConfigSnapshot(m_configService.configTable());
-  m_configService.addReloadCallback(applyStyleConfig);
-  m_configService.addReloadCallback(applyPasswordMaskStyle);
-  m_configService.addReloadCallback(applyInputConfig);
-  m_configService.addReloadCallback([this] {
-    m_httpClient.setOfflineMode(m_configService.config().shell.offlineMode);
-    m_scriptApi.setConfigSnapshot(m_configService.configTable());
-  });
-  m_configService.addReloadCallback([this] { syncClipboardService(); });
-  m_configService.addReloadCallback([this] { syncScreenTimeService(); });
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) {
+          return std::tie(config.shell.cornerRadiusScale, config.shell.borders, config.accessibility.uiScale);
+        });
+      },
+      applyStyleConfig, "style"
+  );
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) { return std::tie(config.shell.passwordMaskStyle); });
+      },
+      applyPasswordMaskStyle, "password-mask"
+  );
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) { return std::tie(config.shell.offlineMode); });
+      },
+      [this] { m_httpClient.setOfflineMode(m_configService.config().shell.offlineMode); }, "offline-mode"
+  );
+  // Plugin scripts read the whole table.
+  m_configService.addReloadCallback(
+      kEverySetting, [this] { m_scriptApi.setConfigSnapshot(m_configService.configTable()); }, "script-config"
+  );
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) {
+          return std::tie(config.shell.clipboardEnabled, config.shell.clipboardHistoryMaxEntries);
+        });
+      },
+      [this] { syncClipboardService(); }, "clipboard"
+  );
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) { return std::tie(config.shell.screenTimeEnabled); });
+      },
+      [this] { syncScreenTimeService(); }, "screen-time"
+  );
 
   // i18n has no dependencies on other services and must be ready before any
   // UI construction reads a translated string.
   i18n::Service::instance().init(m_configService.config().shell.lang);
   setDesktopEntryLanguage(i18n::Service::instance().requestedLanguage());
   m_liveAppearance.setLanguage(i18n::Service::instance().language());
-  m_configService.addReloadCallback([this] {
-    i18n::Service::instance().setLanguage(m_configService.config().shell.lang);
-    setDesktopEntryLanguage(i18n::Service::instance().requestedLanguage());
-    m_liveAppearance.setLanguage(i18n::Service::instance().language());
-  });
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) { return std::tie(config.shell.lang); });
+      },
+      [this] {
+        i18n::Service::instance().setLanguage(m_configService.config().shell.lang);
+        setDesktopEntryLanguage(i18n::Service::instance().requestedLanguage());
+        m_liveAppearance.setLanguage(i18n::Service::instance().language());
+      },
+      "language"
+  );
 
   // Apply theme before any UI constructs palette-dependent scene nodes.
   auto syncScriptApiWallpaperDirectory = [this] {
@@ -1255,38 +1286,59 @@ void Application::initStyleThemeAndWayland() {
       m_settingsPortal->publish();
     };
     publishAppSettings();
-    m_configService.addReloadCallback(publishAppSettings);
+    m_configService.addReloadCallback(
+        [](const ConfigChangeSet& change) {
+          return change.changed([](const Config& config) {
+            return std::tie(
+                config.accessibility.uiScale, config.accessibility.textScale, config.shell.cornerRadiusScale,
+                config.shell.lang, config.shell.timeFormat, config.notes.reminders,
+                config.shell.pictureText.keepLineBreaks, config.shell.pictureText.selectInViewer
+            );
+          });
+        },
+        publishAppSettings, "app-settings"
+    );
   }
   syncToolkitTheme();
   m_configService.addReloadCallback(
-      [this, last = std::pair{m_configService.config().theme.toolkitThemes, m_configService.config().theme.pureBlackDark}] mutable {
-        const auto& theme = m_configService.config().theme;
-        if (std::exchange(last, std::pair{theme.toolkitThemes, theme.pureBlackDark}) != last) {
-          syncToolkitTheme();
-        }
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) {
+          return std::tie(config.theme.toolkitThemes, config.theme.pureBlackDark);
+        });
       },
-      "toolkit-themes"
+      [this] { syncToolkitTheme(); }, "toolkit-themes"
   );
   syncScriptApiWallpaperDirectory();
   syncScriptApiShellTimeFormats();
-  m_configService.addReloadCallback([this] { m_themeService.onConfigReload(); }, "theme");
-  m_configService.addReloadCallback(syncScriptApiWallpaperDirectory, "wallpaper");
-  m_configService.addReloadCallback(syncScriptApiShellTimeFormats, "shell-time-formats");
-  {
-    static ShellAppIconColorizationSettings lastAppIconColorization =
-        shellAppIconColorizationSettings(m_configService.config().shell);
-    m_configService.addReloadCallback(
-        [this] {
-          const auto current = shellAppIconColorizationSettings(m_configService.config().shell);
-          if (current == lastAppIconColorization) {
-            return;
-          }
-          lastAppIconColorization = current;
-          notifyShellAppIconColorizationChanged();
-        },
-        "app-icon-colorization"
-    );
-  }
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.theme
+            || change.location
+            || change.changed([](const Config& config) { return std::tie(config.accessibility.highContrast); });
+      },
+      [this] { m_themeService.onConfigReload(); }, "theme"
+  );
+  m_configService.addReloadCallback(
+      // The directory follows the light or dark mode too.
+      [](const ConfigChangeSet& change) { return change.wallpaper || change.theme || change.location; },
+      syncScriptApiWallpaperDirectory, "wallpaper-directory"
+  );
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) {
+          return std::tie(config.shell.timeFormat, config.shell.dateFormat);
+        });
+      },
+      syncScriptApiShellTimeFormats, "shell-time-formats"
+  );
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) {
+          return std::tie(config.shell.appIconColorize, config.shell.appIconColor);
+        });
+      },
+      [] { notifyShellAppIconColorizationChanged(); }, "app-icon-colorization"
+  );
 
   startAudioServices();
   // EGL init loads Mesa (30 ms idle, 110 ms at login); it starts before the first round trip, which waits until the
@@ -1389,7 +1441,13 @@ void Application::initWallpaperDepth() {
     m_editorDepthWallpaper = path;
     syncWallpaperDepth();
   });
-  m_configService.addReloadCallback([this] { syncWallpaperDepth(); });
+  m_configService.addReloadCallback(
+      // Accessibility and theme decide reduced transparency.
+      [](const ConfigChangeSet& change) {
+        return change.lockscreen || change.wallpaper || change.accessibility || change.theme;
+      },
+      [this] { syncWallpaperDepth(); }, "wallpaper-depth"
+  );
   syncWallpaperDepth();
 }
 
@@ -1647,12 +1705,8 @@ void Application::initAuxServicesAndHooks() {
   m_hookManager.setAsyncCommandRunner(HookManager::shellCommandRunner());
   m_hookManager.reload(m_configService.config().hooks);
   m_configService.addReloadCallback(
-      [this] {
-        if (m_configService.lastChange().hooks) {
-          m_hookManager.reload(m_configService.config().hooks);
-        }
-      },
-      "hooks"
+      [](const ConfigChangeSet& change) { return change.hooks; },
+      [this] { m_hookManager.reload(m_configService.config().hooks); }, "hooks"
   );
   m_gammaService.setLocationResolving(m_locationService.resolving());
   m_gammaService.reload(m_configService.config().nightlight, m_configService.config().location);
@@ -1668,19 +1722,20 @@ void Application::initAuxServicesAndHooks() {
   m_gammaService.setStateFeedbackCallback([this] {
     m_osdOverlay.show(nightLightOsdContent(m_gammaService));
   });
-  m_configService.addReloadCallback([this] {
-    m_gammaService.reload(m_configService.config().nightlight, m_configService.config().location);
-    syncAmbientLight();
-  });
+  m_configService.addReloadCallback(
+      // Automatic brightness decides with night light whether the sensor is followed.
+      [](const ConfigChangeSet& change) { return change.nightlight || change.location || change.brightness; },
+      [this] {
+        m_gammaService.reload(m_configService.config().nightlight, m_configService.config().location);
+        syncAmbientLight();
+      },
+      "night-light"
+  );
 
   // Register all wallpaper consumers in the single-callback slot.
   refreshWallpaperAccent();
   m_configService.addReloadCallback(
-      [this] {
-        if (m_configService.lastChange().theme) {
-          refreshWallpaperAccent();
-        }
-      },
+      [](const ConfigChangeSet& change) { return change.theme; }, [this] { refreshWallpaperAccent(); },
       "wallpaper-accent"
   );
   m_configService.setWallpaperChangeCallback([this] {
@@ -1739,22 +1794,23 @@ void Application::initAuxServicesAndHooks() {
   try {
     m_systemMonitor = std::make_unique<SystemMonitorService>();
     m_scriptApi.setSystemMonitor(m_systemMonitor.get());
-    m_configService.addReloadCallback([this, shouldRefreshControlCenter] {
-      if (m_systemMonitor == nullptr) {
-        return;
-      }
-
-      m_bar.refresh();
-      m_desktopWidgetsController.requestLayout();
-      if (shouldRefreshControlCenter()) {
-        m_panelManager.refresh();
-      }
-    });
   } catch (const std::exception& e) {
     kLog.warn("system monitor service disabled: {}", e.what());
     m_scriptApi.setSystemMonitor(nullptr);
     m_systemMonitor.reset();
   }
+  // Bar widgets, desktop widgets and the control center read settings from any section as they draw.
+  m_configService.addReloadCallback(
+      kEverySetting,
+      [this, shouldRefreshControlCenter] {
+        m_bar.refresh();
+        m_desktopWidgetsController.requestLayout();
+        if (shouldRefreshControlCenter()) {
+          m_panelManager.refresh();
+        }
+      },
+      "redraw"
+  );
 }
 
 LockBeforeSleep::Hooks Application::lockBeforeSleepHooks() {
@@ -1939,6 +1995,9 @@ void Application::initSystemBusServices() {
         m_udisksService = std::make_unique<UDisksService>(*m_systemBus);
         m_udisksService->setAutomount(m_configService.config().shell.automountDrives);
         m_configService.addReloadCallback(
+            [](const ConfigChangeSet& change) {
+              return change.changed([](const Config& config) { return std::tie(config.shell.automountDrives); });
+            },
             [this] {
               if (m_udisksService != nullptr) {
                 m_udisksService->setAutomount(m_configService.config().shell.automountDrives);
@@ -2182,10 +2241,18 @@ void Application::initSystemBusServices() {
       m_modemManagerService.reset();
     }
 
-    m_configService.addReloadCallback([this] { syncPolkitAgent(); });
+    m_configService.addReloadCallback(
+        // An agent that failed to register is tried again at the next reload.
+        [this](const ConfigChangeSet& change) {
+          return (m_configService.config().shell.polkitAgent && m_polkitAgent == nullptr)
+              || change.changed([](const Config& config) { return std::tie(config.shell.polkitAgent); });
+        },
+        [this] { syncPolkitAgent(); }, "polkit-agent"
+    );
   }
 
   m_configService.addReloadCallback(
+      [this](const ConfigChangeSet& change) { return m_services.reads(change); },
       [this] { m_services.reload(m_configService.config(), m_configService.lastChange()); }, "service-modules"
   );
 }
@@ -2240,8 +2307,10 @@ void Application::initBrightnessAndPipewire() {
       }
     });
     m_configService.addReloadCallback(
+        // The schedule also reads the sunrise and sunset settings.
+        [](const ConfigChangeSet& change) { return change.brightness || change.location; },
         [this, shouldRefreshControlCenter] {
-          if (m_brightnessService == nullptr || !m_configService.lastChange().brightness) {
+          if (m_brightnessService == nullptr) {
             return;
           }
           m_brightnessService->reload(m_configService.config().brightness);
@@ -2293,6 +2362,11 @@ void Application::initBrightnessAndPipewire() {
     };
     applyAndromedaAudioConfig();
     m_configService.addReloadCallback(
+        [](const ConfigChangeSet& change) {
+          return change.changed([](const Config& config) {
+            return std::tie(config.shell.andromedaAudioProviderEnabled);
+          });
+        },
         [this, applyAndromedaAudioConfig] {
           if (m_andromedaAudioProvider != nullptr) {
             applyAndromedaAudioConfig();
@@ -2320,12 +2394,7 @@ void Application::initBrightnessAndPipewire() {
     };
     applySoundConfig();
     m_configService.addReloadCallback(
-        [this, applySoundConfig] {
-          if (m_configService.lastChange().audio) {
-            applySoundConfig();
-          }
-        },
-        "sound"
+        [](const ConfigChangeSet& change) { return change.audio; }, applySoundConfig, "sound"
     );
   } catch (const std::exception& e) {
     kLog.warn("pipewire disabled: {}", e.what());
@@ -3210,7 +3279,15 @@ void Application::initSessionBusServices() {
 
     installNotificationBusNameWatch();
     syncNotificationDaemon();
-    m_configService.addReloadCallback([this] { syncNotificationDaemon(); });
+    m_configService.addReloadCallback(
+        // A lost or never made bus registration is tried again at the next reload.
+        [this](const ConfigChangeSet& change) {
+          return change.changed<NotificationSettings>()
+              || m_notificationDaemonMode == NotificationDaemonMode::Unset
+              || (m_notificationDaemonMode == NotificationDaemonMode::Owner && !m_notificationDbus->isHealthy());
+        },
+        [this] { syncNotificationDaemon(); }, "notification-daemon"
+    );
     m_secretServiceWatch.start(*m_bus, secretServiceConsumers());
   }
 
@@ -3262,22 +3339,14 @@ void Application::initSessionBusServices() {
   // network sync; seed from it so missed reminders fire at startup rather than after a refresh.
   m_calendarReminderMonitor.onSnapshotChanged(m_calendarService.snapshot());
   m_configService.addReloadCallback(
-      [this] {
-        if (m_configService.lastChange().calendar) {
-          m_calendarReminderMonitor.onConfigReload();
-        }
-      },
-      "calendar-reminders"
+      [](const ConfigChangeSet& change) { return change.calendar; },
+      [this] { m_calendarReminderMonitor.onConfigReload(); }, "calendar-reminders"
   );
   if (m_calendarBusService != nullptr) {
     m_configService.addReloadCallback(
-        [this] {
-          // The Nepali calendar switch is one of the control center's.
-          if (m_configService.lastChange().controlCenter) {
-            m_calendarBusService->changed();
-          }
-        },
-        "calendar-bus"
+        // The Nepali calendar switch is one of the control center's.
+        [](const ConfigChangeSet& change) { return change.controlCenter; },
+        [this] { m_calendarBusService->changed(); }, "calendar-bus"
     );
     m_weatherService.addChangeCallback([this] { m_calendarBusService->changed(); });
   }
@@ -3329,11 +3398,7 @@ void Application::initSessionBusServices() {
 
   m_noteReminders.initialize();
   m_configService.addReloadCallback(
-      [this] {
-        if (m_configService.lastChange().notes) {
-          m_noteReminders.onConfigReload();
-        }
-      },
+      [](const ConfigChangeSet& change) { return change.notes; }, [this] { m_noteReminders.onConfigReload(); },
       "note-reminders"
   );
 

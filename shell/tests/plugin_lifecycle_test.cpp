@@ -1013,26 +1013,30 @@ int main() {
     ok = expect(manager.isMaterialized("test/plugin"), "path-source plugin on disk should report materialized") && ok;
     ok = expect(!manager.isMaterialized("test/absent"), "missing plugin should not report materialized") && ok;
     ok = expect(!manager.isMaterialized("not-an-id"), "invalid plugin id should not report materialized") && ok;
-    config.addReloadCallback([&]() { manager.refresh(); });
+    config.addReloadCallback(kEverySetting, [&]() { manager.refresh(); }, "plugin-registry");
     scripting::PluginServiceHost host(api, nullptr, nullptr, nullptr);
     host.start(config.config().features.get<settings::PluginSettings>().byPlugin);
-    config.addReloadCallback([&]() {
-      if (config.lastChange().features.changed<PluginsConfig>()
-          || config.lastChange().features.changed<settings::PluginSettings>()) {
-        host.refresh(config.config().features.get<settings::PluginSettings>().byPlugin);
-      }
-    });
+    config.addReloadCallback(
+        [](const ConfigChangeSet& change) {
+          return change.changed<PluginsConfig>() || change.changed<settings::PluginSettings>();
+        },
+        [&]() { host.refresh(config.config().features.get<settings::PluginSettings>().byPlugin); }, "plugin-services"
+    );
     std::vector<std::string> enables;
     std::unique_ptr<scripting::ScriptRuntime> lifecycleRuntime;
     std::string lifecyclePluginId;
-    config.addReloadCallback([&]() {
-      if (lifecycleRuntime != nullptr
-          && !std::ranges::contains(
-              config.config().features.get<PluginsConfig>().enabled, std::string_view(lifecyclePluginId)
-          )) {
-        lifecycleRuntime.reset();
-      }
-    });
+    config.addReloadCallback(
+        kEverySetting,
+        [&]() {
+          if (lifecycleRuntime != nullptr
+              && !std::ranges::contains(
+                  config.config().features.get<PluginsConfig>().enabled, std::string_view(lifecyclePluginId)
+              )) {
+            lifecycleRuntime.reset();
+          }
+        },
+        "plugin-lifecycle"
+    );
     manager.setOnEnabled([&](std::string_view pluginId) {
       enables.emplace_back(pluginId);
       host.enablePlugin(pluginId);

@@ -1653,6 +1653,7 @@ if build_tests
     'config_notices',
     'config_override_mutation',
     'config_path_resolution',
+    'config_reload_readers',
     'config_schema_roundtrip',
     'config_system_layer',
     'config_wallpaper_precedence',

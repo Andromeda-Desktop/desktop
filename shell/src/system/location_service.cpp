@@ -75,7 +75,9 @@ LocationService::LocationService(ConfigService& configService, HttpClient& httpC
 
 void LocationService::initialize() {
   m_config = m_configService.config().location;
-  m_configService.addReloadCallback([this] { onConfigReload(); });
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.location; }, [this] { onConfigReload(); }, "location"
+  );
   loadCache();
   if (m_systemBus != nullptr) {
     // A GeoClue restart drops our client: forget it, so the next refresh asks the new instance.

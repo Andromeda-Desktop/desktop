@@ -298,7 +298,9 @@ CalendarService::~CalendarService() {
 void CalendarService::initialize() {
   m_activeConfig = m_configService.config().calendar;
   loadLastSynced();
-  m_configService.addReloadCallback([this] { onConfigReload(); });
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.calendar; }, [this] { onConfigReload(); }, "calendar"
+  );
   m_credentials.setChangeCallback([this] {
     // A Google account's authorization may have changed (accountStatus).
     ++m_syncStatusRevision;

@@ -266,6 +266,7 @@ ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
   return ConfigChangeSet{
       .wallpaper = !(prev.wallpaper == next.wallpaper),
       .lockscreen = !(prev.lockscreen == next.lockscreen),
+      .desktopIcons = !(prev.desktopIcons == next.desktopIcons),
       .shell = !(prev.shell == next.shell),
       .osd = !(prev.osd == next.osd),
       .weather = !(prev.weather == next.weather),

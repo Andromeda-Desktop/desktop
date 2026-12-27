@@ -416,8 +416,8 @@ ConfigService::~ConfigService() {
 
 // ── Public interface ─────────────────────────────────────────────────────────
 
-void ConfigService::addReloadCallback(ReloadCallback callback, std::string_view label) {
-  m_reloadCallbacks.push_back({std::move(callback), std::string(label)});
+void ConfigService::addReloadCallback(ReloadReads reads, ReloadCallback callback, std::string_view label) {
+  m_reloadCallbacks.push_back({std::move(reads), std::move(callback), std::string(label)});
 }
 
 void ConfigService::setNotices(ConfigNotices notices) {
@@ -488,9 +488,14 @@ void ConfigService::reloadAllSections() {
 void ConfigService::fireReloadCallbacks() {
   // One added during this walk has read the new config already.
   const std::size_t subscribers = m_reloadCallbacks.size();
+  // A reload inside a callback replaces m_lastChange; this walk keeps asking about its own.
+  const ConfigChangeSet change = m_lastChange;
+  m_lastChange.before.reset(); // the old config lives no longer than the walk
   if (!noctalia::profiling::enabled()) {
     for (std::size_t i = 0; i < subscribers; ++i) {
-      m_reloadCallbacks[i].callback();
+      if (m_reloadCallbacks[i].reads(change)) {
+        m_reloadCallbacks[i].callback();
+      }
     }
     return;
   }
@@ -507,6 +512,7 @@ void ConfigService::fireReloadCallbacks() {
     add(m_lastChange.onScreenKeyboard, "onScreenKeyboard");
     add(m_lastChange.wallpaper, "wallpaper");
     add(m_lastChange.lockscreen, "lockscreen");
+    add(m_lastChange.desktopIcons, "desktopIcons");
     add(m_lastChange.shell, "shell");
     add(m_lastChange.osd, "osd");
     add(m_lastChange.weather, "weather");
@@ -530,8 +536,13 @@ void ConfigService::fireReloadCallbacks() {
   }
 
   noctalia::profiling::StopWatch total;
+  std::size_t ran = 0;
   for (std::size_t i = 0; i < subscribers; ++i) {
     const auto& sub = m_reloadCallbacks[i];
+    if (!sub.reads(change)) {
+      continue;
+    }
+    ++ran;
     noctalia::profiling::StopWatch one;
     sub.callback();
     const double ms = one.elapsedMs();
@@ -539,7 +550,7 @@ void ConfigService::fireReloadCallbacks() {
       kLog.info("reload[{}]: {:.1F} ms", sub.label.empty() ? std::format("#{}", i) : sub.label, ms);
     }
   }
-  kLog.info("reload: all subscribers {:.1F} ms", total.elapsedMs());
+  kLog.info("reload: {} of {} subscribers ran, {:.1F} ms", ran, subscribers, total.elapsedMs());
 }
 
 bool ConfigService::shouldRunSetupWizard() const {
@@ -1293,6 +1304,10 @@ void ConfigService::loadConfigFiles() {
 
   if (semanticError.empty()) {
     m_lastChange = computeConfigChangeSet(m_config, nextConfig);
+    if (!m_reloadCallbacks.empty()) {
+      m_lastChange.before = std::make_shared<const Config>(std::move(m_config));
+      m_lastChange.after = &m_config;
+    }
     m_config = std::move(nextConfig);
     m_loaded = true;
     m_configFileTables = std::move(configFileTables);
@@ -1309,18 +1324,22 @@ void ConfigService::loadConfigFiles() {
         m_overridesTable = std::move(previousOverrides);
       }
     }
-  } else if (!m_loaded) {
-    m_lastChange = ConfigChangeSet{};
-    m_config = makeDefaultConfig();
-    m_loaded = true;
-    m_configFileTables.clear();
-    m_configFileCalendarAccountNames.clear();
-    m_defaultWallpaperPath.clear();
-    m_lastWallpaperPath.clear();
-    m_monitorWallpaperPaths.clear();
   } else {
-    // Parse error with a usable previous config retained — fan out conservatively.
-    m_lastChange = ConfigChangeSet{};
+    if (!m_loaded) {
+      m_lastChange = ConfigChangeSet{};
+      m_config = makeDefaultConfig();
+      m_loaded = true;
+      m_configFileTables.clear();
+      m_configFileCalendarAccountNames.clear();
+      m_defaultWallpaperPath.clear();
+      m_lastWallpaperPath.clear();
+      m_monitorWallpaperPaths.clear();
+    } else {
+      // The running config stays, so no value changed.
+      m_lastChange = computeConfigChangeSet(m_config, m_config);
+      m_lastChange.before = std::shared_ptr<const Config>(std::shared_ptr<const Config>(), &m_config);
+      m_lastChange.after = &m_config;
+    }
   }
 
   // semanticError already absorbed the merge / overrides / migration errors above.

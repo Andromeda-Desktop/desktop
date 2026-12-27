@@ -123,7 +123,20 @@ void LockscreenWidgetsController::initialize(const LockscreenWidgetsControllerSe
   applyVisibility();
 
   if (m_config != nullptr) {
-    m_config->addReloadCallback([this] { handleConfigReload(); }, "lockscreen-widgets");
+    m_config->addReloadCallback(
+        [this](const ConfigChangeSet& change) {
+          // The editor and a shown lock draw any setting.
+          return isEditing()
+              || (m_lockScreen != nullptr && m_lockScreen->isActive())
+              || change.lockscreen
+              || change.wallpaper
+              || change.accessibility
+              || change.changed<LockscreenWidgetsConfig>()
+              || change.changed<PluginsConfig>()
+              || change.changed<settings::PluginSettings>();
+        },
+        [this] { handleConfigReload(); }, "lockscreen-widgets"
+    );
   }
 }
 

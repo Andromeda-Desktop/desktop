@@ -523,7 +523,9 @@ bool Wallpaper::initialize(
   removeStaleSourceCopies();
 
   // Register reload callback unconditionally so toggling enabled in config works.
-  m_config->addReloadCallback([this] { reload(); }, "wallpaper");
+  m_config->addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.wallpaper; }, [this] { reload(); }, "wallpaper"
+  );
   m_paletteConn = paletteChanged().connect([this] {
     for (auto& inst : m_instances) {
       updateRendererState(*inst);
@@ -553,10 +555,6 @@ bool Wallpaper::initialize(
 void Wallpaper::reload() {
   const auto& wallpaperConfig = m_config->config().wallpaper;
   const bool nowEnabled = wallpaperConfig.enabled;
-
-  if (nowEnabled && m_wallpaperEnabled && wallpaperConfig == m_lastWallpaperConfig) {
-    return;
-  }
 
   kLog.info("reloading config");
 

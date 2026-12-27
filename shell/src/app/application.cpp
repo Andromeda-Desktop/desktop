@@ -400,7 +400,8 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     // re-apply on reload. Registered first so the registry updates ahead of bar /
     // control-center rebuilds when a plugin is enabled or disabled.
     m_pluginManager.refresh();
-    m_configService.addReloadCallback([this] { m_pluginManager.refresh(); });
+    // Also picks up plugin manifests edited on disk, which no setting holds.
+    m_configService.addReloadCallback(kEverySetting, [this] { m_pluginManager.refresh(); }, "plugin-registry");
     // Opt-in auto-update: pull each flagged git source in the background, once now
     // and then every 6h so a long-running session isn't stuck on the startup snapshot.
     runPluginAutoUpdate();
@@ -414,18 +415,20 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
       m_syncScriptApiOutputs();
     }
     m_pluginServiceHost.start(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
-    // Reconcile services when plugin settings change (start new, stop removed, re-seed
-    // changed). Guarded by the plugins change flag so unrelated reloads don't churn.
-    m_configService.addReloadCallback([this] {
-      const ConfigChangeSet& change = m_configService.lastChange();
-      if (change.features.changed<PluginsConfig>() || change.features.changed<settings::PluginSettings>()) {
-        m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
-        reloadPluginLauncherProviders();
-        reloadPluginPanels();
-        reloadPluginLayers();
-        m_settingsWindow.onPluginsChanged();
-      }
-    });
+    // Reconcile services when plugin settings change (start new, stop removed, re-seed changed).
+    m_configService.addReloadCallback(
+        [](const ConfigChangeSet& change) {
+          return change.changed<PluginsConfig>() || change.changed<settings::PluginSettings>();
+        },
+        [this] {
+          m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
+          reloadPluginLauncherProviders();
+          reloadPluginPanels();
+          reloadPluginLayers();
+          m_settingsWindow.onPluginsChanged();
+        },
+        "plugin-services"
+    );
     // Plugins materialized after the bar was built (first-run clone/export) or a git
     // update() advance a source without a config change, so they bypass the config-reload
     // path. reload() rebuilds the bar widget tree against the now-populated registry —

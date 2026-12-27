@@ -96,7 +96,7 @@ namespace {
     DirectoryWatcher dirs;
     ConfigService config(&dirs);
     int reloads = 0;
-    config.addReloadCallback([&reloads] { ++reloads; });
+    config.addReloadCallback(kEverySetting, [&reloads] { ++reloads; }, "echo-test");
     const auto kept = [&] {
       return enabled(config, "me/own") && config.getDefaultWallpaperPath() == "/pictures/own.png";
     };
