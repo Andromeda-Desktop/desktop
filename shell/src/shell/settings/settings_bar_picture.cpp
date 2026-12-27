@@ -27,6 +27,7 @@ namespace settings {
   namespace {
 
     constexpr std::array<std::string_view, 3> kLanes{"start", "center", "end"};
+    constexpr float kPanelTint = 0.75F;
 
     // The drawing: the wallpaper covers whatever height the chips take.
     class Stage final : public Flex {
@@ -34,14 +35,54 @@ namespace settings {
       Node* backdrop = nullptr;
 
     protected:
+      // A parent lays a Flex out through either of these.
       void doLayout(Renderer& renderer) override {
         Flex::doLayout(renderer);
+        cover();
+      }
+      void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+        Flex::doArrange(renderer, rect);
+        cover();
+      }
+
+    private:
+      void cover() {
         if (backdrop != nullptr) {
           backdrop->setPosition(0.0F, 0.0F);
           backdrop->setSize(width(), height());
         }
       }
     };
+
+    // The narrowest a lane stands: room for a long name, and a place to drop into when it holds nothing.
+    constexpr float kLaneMin = 176.0F;
+
+    // The panel's width shared by what the lanes hold, none under the narrowest.
+    std::array<float, 3> laneWidths(const std::array<std::size_t, 3>& held, float room) {
+      std::array<float, 3> widths{};
+      float left = room;
+      float weights = 0.0F;
+      for (const std::size_t count : held) {
+        weights += static_cast<float>(count + 1); // "+" takes a place too
+      }
+      std::array<bool, 3> narrow{};
+      float shared = weights;
+      for (std::size_t i = 0; i < held.size(); ++i) {
+        const auto weight = static_cast<float>(held[i] + 1);
+        if (room * weight / weights < kLaneMin) {
+          narrow[i] = true;
+          widths[i] = kLaneMin;
+          left -= kLaneMin;
+          shared -= weight;
+        }
+      }
+      for (std::size_t i = 0; i < held.size(); ++i) {
+        if (!narrow[i]) {
+          widths[i] = std::max(kLaneMin, left * static_cast<float>(held[i] + 1) / shared);
+        }
+      }
+      return widths;
+    }
 
     struct Lane {
       Flex* column = nullptr;
@@ -166,10 +207,21 @@ namespace settings {
         .align = FlexAlign::Stretch,
         .gap = Tokens::spaceP12 * scale,
         .padding = Tokens::spaceP12 * scale,
-        .fill = colorSpecFromRole(ColorRole::Popover),
+        // See-through over the wallpaper, as the bar's own glass is.
+        .fill = colorSpecFromRole(materialRole(), Style::reduceTransparency() ? 1.0F : kPanelTint),
         .radius = Style::scaledRadius(Tokens::radiusR12, scale),
         .fillWidth = true,
     });
+
+    std::array<std::size_t, 3> holds{};
+    for (std::size_t i = 0; i < kLanes.size(); ++i) {
+      std::vector<std::string> path = first;
+      path.back() = std::string(kLanes[i]);
+      holds[i] = shownLane(cfg, path).size();
+    }
+    // Inside the drawing's padding, the panel's and the two gaps between lanes.
+    const auto widths =
+        laneWidths(holds, metrics::liveContentWidth() - 2.0F * Tokens::spaceP16 - 4.0F * Tokens::spaceP12);
 
     const auto lanes = std::make_shared<Lanes>();
     for (std::size_t laneIndex = 0; laneIndex < kLanes.size(); ++laneIndex) {
@@ -182,7 +234,9 @@ namespace settings {
           : laneIndex == 1                    ? FlexJustify::Center
                                               : FlexJustify::End;
 
-      auto column = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .flexGrow = 1.0F});
+      auto column = ui::column(
+          {.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .width = widths[laneIndex] * scale}
+      );
       auto caption = ui::row({.justify = side, .fillWidth = true});
       caption->addChild(
           ui::label({
