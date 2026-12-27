@@ -5,6 +5,7 @@
 #include "dbus/logind/power_config_service.h"
 #include "i18n/i18n.h"
 #include "shell/settings/android_model.h"
+#include "shell/settings/settings_content_problems.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_group.h"
@@ -15,6 +16,7 @@
 #include "shell/settings/settings_search.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_window.h"
+#include "util/file_utils.h"
 #include "system/easyeffects_service.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
@@ -22,6 +24,7 @@
 #include "ui/style.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <variant>
@@ -134,6 +137,21 @@ bool SettingsWindow::addPartRow(const settings::SettingsPart& part, Flex*& card,
             : shot.saveToFile                   ? "settings.window.shot-save"
                                                 : "settings.window.shot-neither"
     );
+  } else if (part.id == "update-options") {
+    std::error_code error;
+    const bool off = std::filesystem::exists(
+        FileUtils::expandXdgBaseDir("$XDG_CONFIG_HOME/andromeda/update-check-off"), error
+    );
+    value = i18n::tr(off ? "settings.window.check-off-value" : "settings.window.check-daily-value");
+  } else if (part.id == "problems") {
+    loadCrashRecords();
+    if (m_crashRecords.has_value() && !m_crashRecordsLoading) {
+      value = m_crashRecords->empty()
+          ? i18n::tr("settings.window.none")
+          : i18n::trp("settings.window.report-count", static_cast<long>(m_crashRecords->size()));
+    }
+  } else if (part.id == "your-setup") {
+    value = i18n::tr("settings.window.export-or-import");
   } else if (part.id == "services") {
     loadBackgroundGrants();
     if (m_backgroundLoaded) {

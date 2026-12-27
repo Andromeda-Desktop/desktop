@@ -13,12 +13,7 @@ namespace {
   constexpr std::string_view kReportsMark = "-- andromeda reports --";
 }
 
-void SettingsWindow::addProblemsContent(
-    float scale, const std::function<settings::SettingsContentContext()>& contentContext
-) {
-  if (m_buildPart != "problems" || !m_detail.empty()) {
-    return;
-  }
+void SettingsWindow::loadCrashRecords() {
   if (!m_crashRecords.has_value() && !m_crashRecordsLoading) {
     m_crashRecordsLoading = true;
     const bool started = process::runAsync(
@@ -62,6 +57,15 @@ void SettingsWindow::addProblemsContent(
       m_crashRecords.emplace();
     }
   }
+}
+
+void SettingsWindow::addProblemsContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
+  if (m_buildPart != "problems" || !m_detail.empty()) {
+    return;
+  }
+  loadCrashRecords();
   settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsProblems(
       *m_contentContainer,

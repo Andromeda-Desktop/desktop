@@ -19,6 +19,7 @@
 #include "shell/settings/settings_home.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/vpn_page.h"
 #include "system/default_apps.h"
@@ -444,10 +445,10 @@ void SettingsWindow::openNeighbourPage(int delta) {
   navigateTo(std::string(m_pages[static_cast<std::size_t>((from + delta + count) % count)]->id));
 }
 
-void SettingsWindow::addResetPageRow(float scale) {
+std::unique_ptr<Flex> SettingsWindow::resetPageControl(float scale) {
   auto paths = currentPageResetPaths();
   if (paths.empty()) {
-    return;
+    return nullptr;
   }
   const std::string scope = resetPageScope();
   const auto button = [scale](std::string text, ButtonVariant variant, std::function<void()> onClick) {
@@ -477,5 +478,42 @@ void SettingsWindow::addResetPageRow(float scale) {
       requestResetPageConfirmation();
     }));
   }
-  m_contentContainer->addChild(std::move(row));
+  return row;
+}
+
+void SettingsWindow::addResetPageRow(float scale) {
+  // Updates and about keeps it in its own card, with the support report.
+  if (m_selectedSection == "updates-about") {
+    return;
+  }
+  if (auto row = resetPageControl(scale); row != nullptr) {
+    m_contentContainer->addChild(std::move(row));
+  }
+}
+
+void SettingsWindow::addSupportContent(float scale) {
+  if (m_buildPart != "support" || !m_detail.empty()) {
+    return;
+  }
+  auto card = settings::group::card(scale);
+  card->addChild(settings::group::row(
+      i18n::tr("settings.window.support-report"),
+      settings::group::button(
+          i18n::tr("settings.window.support-save"), ButtonVariant::Default, scale, [this] { saveSupportReport(); }
+      ),
+      scale
+  ));
+  card->addChild(settings::group::row(
+      i18n::tr("settings.window.export-config"),
+      settings::group::button(
+          i18n::tr("settings.window.support-export"), ButtonVariant::Default, scale,
+          [this] { openConfigExportDialog(); }
+      ),
+      scale
+  ));
+  if (auto reset = resetPageControl(scale); reset != nullptr) {
+    card->addChild(settings::group::row(i18n::tr("settings.window.reset-page"), std::move(reset), scale));
+  }
+  settings::group::rule(*card, scale);
+  m_contentContainer->addChild(std::move(card));
 }

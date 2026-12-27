@@ -414,6 +414,9 @@ private:
   [[nodiscard]] std::string resetPageScope() const;
   // The page's last row: puts its settings back, after a second press.
   void addResetPageRow(float scale);
+  [[nodiscard]] std::unique_ptr<Flex> resetPageControl(float scale);
+  void addSupportContent(float scale);
+  void loadCrashRecords();
   [[nodiscard]] bool changedInThisWindow() const;
   // From search to the page, from a detail to its page, from a page to the first screen.
   void goBack();

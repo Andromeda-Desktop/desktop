@@ -1689,6 +1689,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addProblemsContent(scale, content);
       addChangesContent(scale);
       addSoftwareUpdateContent(scale);
+      addSupportContent(scale);
       addSetupContent(scale);
     }
     const bool detailRows = std::ranges::contains(m_settingsRegistry, m_detail, &settings::SettingEntry::detail);
