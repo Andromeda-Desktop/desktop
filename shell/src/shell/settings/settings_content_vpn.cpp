@@ -918,7 +918,7 @@ namespace settings {
       r->addChild(twoLines(vpn.name, status.words, status.wrong ? ColorRole::DangerText : ColorRole::Label2, scale));
       r->addChild(
           ui::toggle({
-              .checked = vpn.active,
+              .checked = net->vpnWanted(vpn),
               .scale = scale,
               .onChange =
                   [net, vpn](bool on) {
@@ -963,7 +963,7 @@ namespace settings {
     ));
     top->addChild(
         ui::toggle({
-            .checked = vpn.active,
+            .checked = net->vpnWanted(vpn),
             .scale = scale,
             .onChange =
                 [net, vpn](bool on) {

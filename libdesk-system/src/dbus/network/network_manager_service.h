@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/latest_request.h"
+#include "core/requested.h"
 #include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/network/nm_vpn_activation.h"
@@ -78,6 +79,10 @@ public:
   // aborts a connection that is stuck activating.
   bool activateVpnConnection(const VpnConnectionInfo& vpn) override;
   bool deactivateVpnConnection(const VpnConnectionInfo& vpn) override;
+  [[nodiscard]] bool vpnWanted(const VpnConnectionInfo& vpn) const override {
+    const auto wish = m_vpnWishes.find(vpn.path);
+    return wish != m_vpnWishes.end() ? wish->second.value(vpn.active) : vpn.active;
+  }
   [[nodiscard]] VpnSetup* vpnSetup() noexcept override { return m_vpnSetup.get(); }
   [[nodiscard]] bool canActivateWiredConnection() const noexcept override;
   bool activateWiredConnection() override;
@@ -120,6 +125,8 @@ private:
   void onVpnFailed(const std::string& profilePath, VpnFailureKind kind);
   void onVpnDropped(const std::string& profilePath);
   void tellVpnFailed(const std::string& profilePath, VpnFailureKind kind);
+  Requested<bool>& vpnWish(const std::string& profilePath);
+  void publishVpnWish();
   [[nodiscard]] VpnKeeper::Link vpnLink() const;
   void reconcileVpnActiveWatchers(const std::set<std::string>& activePaths);
   void finishSavedConnections(
@@ -226,6 +233,7 @@ private:
   std::vector<AccessPointInfo> m_accessPoints;
   std::vector<VpnConnectionInfo> m_vpnConnections;
   std::map<std::string, VpnFailureKind> m_vpnFailures; // by profile path
+  std::map<std::string, Requested<bool>> m_vpnWishes; // by profile path
   VpnKeeper m_vpnKeeper;
   std::vector<std::string> m_savedSsids;
   std::vector<std::string> m_savedWiredConnectionPaths;

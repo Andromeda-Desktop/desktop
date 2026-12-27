@@ -223,19 +223,10 @@ namespace control_center {
   bool WifiDetailPage::available() const { return m_network != nullptr && m_network->available(); }
 
   std::unique_ptr<Flex> WifiDetailPage::createHeaderActions() {
-    return headerToggle(m_toggle, available() && m_network->state().wirelessEnabled, contentScale(), [this](bool on) {
-      if (!available()) {
-        return;
+    return headerToggle(m_toggle, available() && m_network->wirelessWanted(), contentScale(), [this](bool on) {
+      if (available()) {
+        m_network->setWirelessEnabled(on);
       }
-      m_pendingEnabled = on;
-      m_pendingSince = std::chrono::steady_clock::now();
-      const auto ticket = m_toggleRequest.begin();
-      m_network->setWirelessEnabled(on, [this, alive = std::weak_ptr<int>(m_lifetime), ticket](bool success) {
-        if (!alive.expired() && m_toggleRequest.current(ticket) && !success) {
-          m_pendingEnabled.reset();
-          sync();
-        }
-      });
     });
   }
 
@@ -269,15 +260,7 @@ namespace control_center {
       return;
     }
     m_toggle->setEnabled(available());
-    const bool enabled = available() && m_network->state().wirelessEnabled;
-    if (m_pendingEnabled.has_value()) {
-      if (*m_pendingEnabled == enabled || std::chrono::steady_clock::now() - m_pendingSince > kPendingTimeout) {
-        m_pendingEnabled.reset();
-      } else {
-        return;
-      }
-    }
-    m_toggle->setChecked(enabled);
+    m_toggle->setChecked(available() && m_network->wirelessWanted());
   }
 
   std::string WifiDetailPage::structureKey() const {
@@ -3284,7 +3267,7 @@ namespace control_center {
     }
     std::string key;
     for (const VpnConnectionInfo& vpn : m_network->vpnConnections()) {
-      key += std::format("|{}:{}{}{}", vpn.name, vpn.active, vpn.connected, vpn.dropped);
+      key += std::format("|{}:{}{}{}{}", vpn.name, vpn.active, m_network->vpnWanted(vpn), vpn.connected, vpn.dropped);
       key += vpn.failure.has_value() ? static_cast<char>('a' + static_cast<int>(*vpn.failure)) : '-';
     }
     return key;
@@ -3305,7 +3288,7 @@ namespace control_center {
           : vpn.dropped             ? tr("control-center.detail.vpn.dropped")
           : vpn.failure.has_value() ? tr("control-center.detail.vpn.failed")
                                     : std::string{};
-      row.toggle = vpn.active;
+      row.toggle = m_network->vpnWanted(vpn);
       row.onToggle = [this, vpn](bool on) {
         if (!on) {
           (void)m_network->deactivateVpnConnection(vpn);

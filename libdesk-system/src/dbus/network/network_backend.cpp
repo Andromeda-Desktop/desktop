@@ -13,8 +13,8 @@ namespace {
 NetworkBackend::NetworkBackend(std::unique_ptr<INetworkService> networkManager, StandaloneFactory standalone)
     : m_networkManager(std::move(networkManager)), m_makeStandalone(std::move(standalone)) {
   m_networkManager->setChangeCallback([this](const NetworkState& state, NetworkChangeOrigin origin) {
-    if (m_active != Active::Standalone && m_callback) {
-      m_callback(state, origin);
+    if (m_active != Active::Standalone) {
+      forward(state, origin);
     }
   });
 }
@@ -65,15 +65,15 @@ void NetworkBackend::useStandalone() {
   }
   m_active = Active::Standalone;
   m_standalone->setChangeCallback([this](const NetworkState& state, NetworkChangeOrigin origin) {
-    if (m_active == Active::Standalone && m_callback) {
-      m_callback(state, origin);
+    if (m_active == Active::Standalone) {
+      forward(state, origin);
     }
   });
   emitCurrent();
 }
 
 void NetworkBackend::cancelWirelessRequest() {
-  m_wirelessRequest.cancel();
+  m_wireless.reset();
   if (auto done = std::exchange(m_wirelessCompletion, {})) {
     done(false);
   }
@@ -82,14 +82,16 @@ void NetworkBackend::cancelWirelessRequest() {
 void NetworkBackend::setWirelessEnabled(bool enabled, WirelessEnabledCompletion onComplete) {
   cancelWirelessRequest();
   m_wirelessCompletion = std::move(onComplete);
-  const auto ticket = m_wirelessRequest.begin();
+  const auto ticket = m_wireless.request(enabled);
   current().setWirelessEnabled(enabled, [this, standalone = m_active == Active::Standalone, ticket](bool success) {
-    if (!m_wirelessRequest.current(ticket)) {
+    if (!m_wireless.current(ticket)) {
       return;
     }
-    m_wirelessRequest.cancel();
     auto done = std::exchange(m_wirelessCompletion, {});
-    if (!success) {
+    if (success) {
+      m_wireless.accepted(ticket, current().state().wirelessEnabled);
+    } else {
+      m_wireless.end(ticket);
       if (standalone) {
         service_notice::actionFailed(i18n::tr("notifications.internal.network"),
                                      i18n::tr("notifications.internal.network-wireless-failed"));
@@ -100,6 +102,24 @@ void NetworkBackend::setWirelessEnabled(bool enabled, WirelessEnabledCompletion 
       done(success);
     }
   });
+  if (m_wireless.open()) {
+    emitCurrent();
+  }
+}
+
+void NetworkBackend::giveUpWirelessRequest() {
+  auto done = std::exchange(m_wirelessCompletion, {});
+  emitCurrent();
+  if (done) {
+    done(false);
+  }
+}
+
+void NetworkBackend::forward(const NetworkState& state, NetworkChangeOrigin origin) {
+  m_wireless.observe(state.wirelessEnabled);
+  if (m_callback) {
+    m_callback(state, origin);
+  }
 }
 
 void NetworkBackend::emitCurrent() {

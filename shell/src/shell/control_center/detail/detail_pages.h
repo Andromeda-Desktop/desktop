@@ -92,9 +92,6 @@ namespace control_center {
     bool m_showAll = false;
     std::string m_passwordSsid;
     std::string m_error;
-    std::optional<bool> m_pendingEnabled;
-    std::chrono::steady_clock::time_point m_pendingSince;
-    LatestRequest m_toggleRequest;
     std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
   };
 

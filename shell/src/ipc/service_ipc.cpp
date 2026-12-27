@@ -146,7 +146,7 @@ void registerNetworkIpc(IpcService& ipc, INetworkService& service, const std::fu
     if (!service.hasStateSnapshot()) {
       return "error: network state unavailable\n";
     }
-    if (service.state().wirelessEnabled == enabled) {
+    if (service.wirelessWanted() == enabled) {
       return "ok\n";
     }
     service.setWirelessEnabled(enabled, [wirelessFeedback, enabled](bool success) {
@@ -178,7 +178,7 @@ void registerNetworkIpc(IpcService& ipc, INetworkService& service, const std::fu
     if (!service.hasStateSnapshot()) {
       return "error: network state unavailable\n";
     }
-    return setWifi(!service.state().wirelessEnabled);
+    return setWifi(!service.wirelessWanted());
   });
 
   ipc.bind(

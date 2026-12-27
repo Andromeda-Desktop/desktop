@@ -20,6 +20,10 @@ public:
   explicit Requested(std::function<void()> onTimeout = {}, std::chrono::milliseconds timeout = kTimeout)
       : m_onTimeout(std::move(onTimeout)), m_timeout(timeout) {}
 
+  // The timeout callback holds `this`.
+  Requested(const Requested&) = delete;
+  Requested& operator=(const Requested&) = delete;
+
   // A newer request replaces an open one; replies to the older one are ignored.
   Ticket request(T wanted) {
     const Ticket ticket = m_latest.begin();
@@ -34,10 +38,17 @@ public:
   }
 
   // The backend took the request and the real value may still be on its way: open until observe() sees it.
-  void accepted(Ticket ticket, const T& actual) {
+  void accepted(Ticket ticket) {
     if (auto* sent = std::get_if<Sent>(&m_state); sent != nullptr && m_latest.current(ticket)) {
       Accepted next{std::move(sent->wanted)};
       m_state = std::move(next);
+    }
+  }
+
+  // As above, for a backend that may have changed the value before it answered.
+  void accepted(Ticket ticket, const T& actual) {
+    accepted(ticket);
+    if (current(ticket)) {
       observe(actual);
     }
   }

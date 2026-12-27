@@ -1085,7 +1085,7 @@ std::optional<SettingsWindow::PageSwitch> SettingsWindow::pageSwitch() {
     }
     return PageSwitch{
         .name = i18n::tr("settings.window.on"),
-        .on = network->state().wirelessEnabled,
+        .on = network->wirelessWanted(),
         .set = [network](bool on) { network->setWirelessEnabled(on); },
     };
   }
