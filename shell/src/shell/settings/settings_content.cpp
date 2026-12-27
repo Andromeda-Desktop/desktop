@@ -289,7 +289,7 @@ namespace settings {
       normalizeNotificationFilterNames(*state);
       const auto commit = [setOverride = ctx.setOverride, path = entry.path, state, req = ctx.requestContentRebuild] {
         normalizeNotificationFilterNames(*state);
-        setOverride(path, *state);
+        setOverride(path, overrideRows(*state));
         req();
       };
 

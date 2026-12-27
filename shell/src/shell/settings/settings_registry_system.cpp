@@ -329,7 +329,7 @@ namespace settings {
         if (restored.has_value()) {
           entries.back().linkedPaths = {rulesPath};
           if (*restored != *baseline) {
-            entries.back().resetWrites = {{rulesPath, std::move(*restored)}};
+            entries.back().resetWrites = {{rulesPath, overrideRows(*restored)}};
           }
         }
       };
@@ -356,7 +356,7 @@ namespace settings {
                                    std::string_view value, const std::vector<std::string>& /*primaryPath*/
                                ) {
           const auto seconds = StringUtils::parseDotDecimal<double>(value);
-          return Writes{{rulesPath, seconds ? idle_times::write(rules, kind, target, *seconds) : rules}};
+          return Writes{{rulesPath, overrideRows(seconds ? idle_times::write(rules, kind, target, *seconds) : rules)}};
         };
 
         std::optional<Rules> restored;
@@ -405,7 +405,7 @@ namespace settings {
       const bool dims = idle_times::dims(rules, battery);
       ToggleSetting dim{.checked = dims};
       dim.groupedCommit = [rules, rulesPath, battery](bool on) {
-        return Writes{{rulesPath, idle_times::setDim(rules, on, battery)}};
+        return Writes{{rulesPath, overrideRows(idle_times::setDim(rules, on, battery))}};
       };
       std::optional<Rules> restored;
       if (baseline.has_value() && idle_times::dims(*baseline, battery) != dims) {

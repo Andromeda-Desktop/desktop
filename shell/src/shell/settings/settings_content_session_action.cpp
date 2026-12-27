@@ -58,7 +58,7 @@ namespace settings {
       ctx.bindSessionActionsEditState(state);
     }
     const auto commit = [setOverride = ctx.setOverride, path = entry.path, state, rebuild = ctx.requestContentRebuild] {
-      setOverride(path, *state);
+      setOverride(path, overrideRows(*state));
       rebuild();
     };
 

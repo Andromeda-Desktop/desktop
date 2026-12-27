@@ -526,7 +526,10 @@ namespace desktop_layout {
         out.emplace_back(Path{"bar", first, "start"}, list(row->start));
         out.emplace_back(Path{"bar", first, "center"}, list(row->center));
         out.emplace_back(Path{"bar", first, "end"}, list(row->end));
-        out.emplace_back(Path{"bar", first, "capsule_group"}, std::vector<BarCapsuleGroupStyle>{toolsGroup(), statusGroup()});
+        out.emplace_back(
+            Path{"bar", first, "capsule_group"},
+            overrideRows(std::vector<BarCapsuleGroupStyle>{toolsGroup(), statusGroup()})
+        );
         out.emplace_back(Path{"bar", first, "capsule_thickness"}, row->capsuleThickness);
         out.emplace_back(Path{"bar", first, "capsule_radius"}, row->capsuleRadius);
         if (row->solidOpacity) {

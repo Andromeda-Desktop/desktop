@@ -4,6 +4,7 @@
 #include "config/config_limits.h"
 #include "config/enum_option.h"
 #include "config/feature_values.h"
+#include "config/override_value.h"
 #include "config/widget_setting_value.h"
 #include "core/input/key_chord.h"
 #include "core/input/keybind_matcher.h"
@@ -59,6 +60,8 @@ struct BarCapsuleGroupStyle {
 
   bool operator==(const BarCapsuleGroupStyle&) const = default;
 };
+
+[[nodiscard]] OverrideRows overrideRows(const std::vector<BarCapsuleGroupStyle>& groups);
 
 // A lane entry referencing a capsule group is the literal "group:" prefix + the group id. The colon
 // cannot appear in a widget instance id, so group tokens never collide with widget references.
@@ -165,6 +168,8 @@ struct SessionPanelActionConfig {
   bool operator==(const SessionPanelActionConfig&) const = default;
 };
 
+[[nodiscard]] OverrideRows overrideRows(const std::vector<SessionPanelActionConfig>& actions);
+
 struct ShellSessionConfig {
   std::vector<SessionPanelActionConfig> actions;
   // Optional overrides for built-in session power commands. Empty = auto-detect at runtime.
@@ -212,6 +217,8 @@ struct IdleBehaviorConfig {
   bool operator==(const IdleBehaviorConfig&) const = default;
 };
 
+[[nodiscard]] OverrideRows overrideRows(const std::vector<IdleBehaviorConfig>& behaviors);
+
 struct NotificationFilterConfig {
   std::string name;
   bool enabled = true;
@@ -230,6 +237,8 @@ struct NotificationFilterConfig {
 
   bool operator==(const NotificationFilterConfig&) const = default;
 };
+
+[[nodiscard]] OverrideRows overrideRows(const std::vector<NotificationFilterConfig>& filters);
 
 // [notification.focus_trigger.<name>] (docs/focus.md §1): what turns a Focus on without the user. Without `focus` a
 // table named after a Focus turns on that one.
@@ -310,11 +319,6 @@ void normalizeIdleBehaviorAction(IdleBehaviorConfig& behavior);
 [[nodiscard]] ResolvedIdleBehavior resolveIdleBehaviorActions(const IdleBehaviorConfig& behavior);
 
 [[nodiscard]] std::vector<KeyChord> defaultKeybindSet(KeybindAction action);
-
-using ConfigOverrideValue = std::variant<
-    bool, std::int64_t, double, std::string, std::vector<std::string>,
-    std::vector<SessionPanelActionConfig>, std::vector<IdleBehaviorConfig>, std::vector<NotificationFilterConfig>,
-    std::vector<BarCapsuleGroupStyle>>;
 
 // Keeps the user's own override values at `paths` and outside values at `outside` across grouped commits (a Desktop
 // Layout row): Save copies them to the state file once the commit lands, Restore puts `paths` back inside the commit

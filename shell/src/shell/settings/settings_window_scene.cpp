@@ -225,7 +225,8 @@ namespace {
   }
 
   bool patchSettingEntryValue(
-      settings::SettingEntry& entry, const std::vector<std::string>& path, const ConfigOverrideValue& value
+      settings::SettingEntry& entry, const Config& cfg, const std::vector<std::string>& path,
+      const ConfigOverrideValue& value
   ) {
     if (entry.path != path) {
       return false;
@@ -299,20 +300,19 @@ namespace {
       list->items = *items;
       return true;
     }
+    // Rows are not read back from the value: the committed config holds them.
     if (auto* sessionActions = std::get_if<settings::SessionPanelActionsSetting>(&entry.control)) {
-      const auto* items = std::get_if<std::vector<SessionPanelActionConfig>>(&value);
-      if (items == nullptr) {
+      if (!std::holds_alternative<OverrideRows>(value)) {
         return false;
       }
-      sessionActions->items = *items;
+      sessionActions->items = cfg.shell.session.actions;
       return true;
     }
     if (auto* filters = std::get_if<settings::NotificationFiltersSetting>(&entry.control)) {
-      const auto* items = std::get_if<std::vector<NotificationFilterConfig>>(&value);
-      if (items == nullptr) {
+      if (!std::holds_alternative<OverrideRows>(value)) {
         return false;
       }
-      filters->items = *items;
+      filters->items = cfg.notification.filters;
       return true;
     }
     if (auto* multi = std::get_if<settings::MultiSelectSetting>(&entry.control)) {
@@ -348,7 +348,7 @@ namespace {
   }
 
   bool patchSettingsRegistryValue(
-      std::vector<settings::SettingEntry>& registry, const std::vector<std::string>& path,
+      std::vector<settings::SettingEntry>& registry, const Config& cfg, const std::vector<std::string>& path,
       const ConfigOverrideValue& value
   ) {
     if (settingPathMayReshapeRegistry(path)) {
@@ -360,7 +360,7 @@ namespace {
       if (entry.path != path) {
         continue;
       }
-      if (!patchSettingEntryValue(entry, path, value)) {
+      if (!patchSettingEntryValue(entry, cfg, path, value)) {
         return false;
       }
       patched = true;
@@ -523,7 +523,7 @@ namespace {
         return false;
       }
       auto value = configOverrideValueFromNode(*node);
-      if (!value.has_value() || !patchSettingsRegistryValue(registry, path, *value)) {
+      if (!value.has_value() || !patchSettingsRegistryValue(registry, cfg, path, *value)) {
         return false;
       }
     }
@@ -2592,8 +2592,12 @@ std::vector<std::vector<std::string>> SettingsWindow::currentPageResetPaths() co
 bool SettingsWindow::tryPatchSettingsRegistryValue(
     const std::vector<std::string>& path, const ConfigOverrideValue& value
 ) {
+  if (m_config == nullptr) {
+    return false;
+  }
+
   std::vector<settings::SettingEntry> patchedRegistry = m_settingsRegistry;
-  if (!patchSettingsRegistryValue(patchedRegistry, path, value)) {
+  if (!patchSettingsRegistryValue(patchedRegistry, m_config->config(), path, value)) {
     return false;
   }
   m_settingsRegistry = std::move(patchedRegistry);
@@ -2603,9 +2607,13 @@ bool SettingsWindow::tryPatchSettingsRegistryValue(
 bool SettingsWindow::tryPatchSettingsRegistryOverrides(
     const std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>& overrides
 ) {
+  if (m_config == nullptr) {
+    return false;
+  }
+
   std::vector<settings::SettingEntry> patchedRegistry = m_settingsRegistry;
   for (const auto& [path, value] : overrides) {
-    if (!patchSettingsRegistryValue(patchedRegistry, path, value)) {
+    if (!patchSettingsRegistryValue(patchedRegistry, m_config->config(), path, value)) {
       return false;
     }
   }

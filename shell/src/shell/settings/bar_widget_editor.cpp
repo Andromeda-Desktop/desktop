@@ -696,7 +696,7 @@ namespace settings {
       if (groupsTouched) {
         const std::vector<std::string> groupPath = capsuleGroupPathForLanePath(laneListPath);
         if (!groupPath.empty()) {
-          batch.emplace_back(groupPath, groups);
+          batch.emplace_back(groupPath, overrideRows(groups));
         }
       }
       if (batch.size() == 1) {
@@ -802,7 +802,7 @@ namespace settings {
         batch.emplace_back(dz.lanePath, draggedLane);
         batch.emplace_back(tz.lanePath, targetLane);
       }
-      batch.emplace_back(groupPath, groups);
+      batch.emplace_back(groupPath, overrideRows(groups));
       setOverrides(batch);
     }
 
@@ -1416,7 +1416,7 @@ namespace settings {
       if (emptied) {
         groups.erase(group);
       }
-      setOverrides({{lanePath, lane}, {groupPath, groups}});
+      setOverrides({{lanePath, lane}, {groupPath, overrideRows(groups)}});
     }
 
     // A row whose rare buttons come while the pointer is on it; everything they do is also in the settings its name
@@ -1940,7 +1940,7 @@ namespace settings {
             break;
           }
         }
-        setOverride(groupPath, updated);
+        setOverride(groupPath, overrideRows(updated));
       };
 
       // Controls use the standard settings row (ctx.makeRow), matching the per-widget settings editor.
@@ -2139,7 +2139,7 @@ namespace settings {
                     remaining.push_back(gx);
                   }
                 }
-                batch.emplace_back(groupPath, remaining);
+                batch.emplace_back(groupPath, overrideRows(remaining));
                 setOverrides(std::move(batch));
                 if (closeHostedEditor) {
                   closeHostedEditor();
@@ -2718,7 +2718,7 @@ namespace settings {
                           remaining.push_back(x);
                         }
                       }
-                      setOverrides({{lanePath, laneEntries}, {groupPath, remaining}});
+                      setOverrides({{lanePath, laneEntries}, {groupPath, overrideRows(remaining)}});
                     }
                 ),
                 ctx.scale
@@ -2739,7 +2739,7 @@ namespace settings {
                     }
                     const std::vector<std::string> groupPath = capsuleGroupPathForLanePath(lanePathCopy);
                     if (!groupPath.empty()) {
-                      setOverrides({{groupPath, updated}});
+                      setOverrides({{groupPath, overrideRows(updated)}});
                       if (requestRebuild) {
                         requestRebuild();
                       }
