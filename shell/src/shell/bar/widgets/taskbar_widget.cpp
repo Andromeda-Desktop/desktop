@@ -1635,7 +1635,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     return;
   }
   const float effectiveIconScale =
-      m_groupByWorkspace && m_workspaceGroupContent != WorkspaceGroupContent::Icons ? kTaskbarBarIconScale
+      m_groupByWorkspace && m_workspaceGroupContent != WorkspaceGroupContent::Icons ? taskbarBarIconScale()
                                                                                     : m_configOptions.iconScale;
   float iconSize = std::round(Style::baseGlyphSize * effectiveIconScale * m_contentScale);
   float tilePadding = Style::spaceXs * 0.35F * m_contentScale;
