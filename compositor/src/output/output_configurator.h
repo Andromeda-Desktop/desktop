@@ -59,6 +59,10 @@ namespace andromeda {
       virtual void publish() = 0;
       // Post-completion hook for non-test applies (step 10); `request` is null for client requests.
       virtual void afterApply(const OutputRequest* request, bool ok) = 0;
+      // Applies the output part of the active config to every output.
+      virtual void applyConfig() = 0;
+      // Publishes the display properties after a config that waited was applied; nothing else reports it.
+      virtual void waitingConfigApplied() = 0;
       // Notifies configured-work waiters once queue advancement returns (step 11).
       virtual void queueSettled() = 0;
     };
@@ -93,7 +97,17 @@ namespace andromeda {
     bool submitClient(wlr_output_configuration_v1* config, bool testOnly);
     bool submitPolicy(OutputRequest request);
 
+    // Applies the active config's output part now, or once no display change is in flight, queued or being saved: until
+    // then the config lacks what the user just changed, and the change would overwrite what the config sets.
+    void applyConfig();
+    // Applies the config that waited, if nothing holds it up any more. Call after abort(), once the output is gone.
+    void applyWaitingConfig();
+    // Brackets the write of a finished change to displays.toml, up to the reload that reads it back.
+    void saveStarted() { ++m_savesInFlight; }
+    void saveEnded() { --m_savesInFlight; }
+
     [[nodiscard]] bool pending() const { return m_apply != nullptr || !m_queue.empty(); }
+    [[nodiscard]] bool configWaiting() const { return m_configWaiting; }
     [[nodiscard]] bool applying() const { return m_apply != nullptr; }
     [[nodiscard]] bool publicationHeld() const { return m_deferPublication; }
     // Saves and restores the single hold flag so nested reloads preserve an apply's hold.
@@ -133,6 +147,8 @@ namespace andromeda {
     std::deque<QueuedRequest> m_queue;
     bool m_startingQueue = false;
     bool m_deferPublication = false;
+    bool m_configWaiting = false;
+    int m_savesInFlight = 0;
     bool m_stopping = false;
     int m_failNextCommitStallMs = 0;
   };

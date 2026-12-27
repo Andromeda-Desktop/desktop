@@ -535,6 +535,27 @@ namespace andromeda {
       }
     }
     m_startingQueue = false;
+    applyWaitingConfig();
+    m_policy->queueSettled();
+  }
+
+  void OutputConfigurator::applyConfig() {
+    if (pending() || m_savesInFlight > 0) {
+      m_configWaiting = true;
+      m_policy->noteRequest();
+      return;
+    }
+    m_configWaiting = false;
+    m_policy->applyConfig();
+  }
+
+  void OutputConfigurator::applyWaitingConfig() {
+    if (!m_configWaiting || pending() || m_savesInFlight > 0 || m_stopping) {
+      return;
+    }
+    m_configWaiting = false;
+    m_policy->applyConfig();
+    m_policy->waitingConfigApplied();
     m_policy->queueSettled();
   }
 
