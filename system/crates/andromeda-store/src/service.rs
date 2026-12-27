@@ -1,6 +1,8 @@
 //! `org.andromeda.Store1` on the session bus at `/org/andromeda/Store1`: Flathub's catalogue, the apps on this
 //! computer, and one line of installs and removals that every window shows. Closing a window stops nothing.
 
+mod from_file;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -22,6 +24,7 @@ use andromeda_rt::logged::Logged;
 use andromeda_rt::network::metered;
 use andromeda_rt::notify;
 
+use crate::app_files::{Files, Seen};
 use crate::catalogue::{self, App, Catalogue, valid_id};
 use crate::data;
 use crate::flatpak::{self, Installed};
@@ -86,6 +89,10 @@ struct Shared {
     overrides: Mutex<()>,
     /// Held while the file of the trials changes, and while a trial's removal looks and removes. Taken before `queue`.
     trials: Mutex<()>,
+    /// The downloaded files that a window shows.
+    files: Mutex<Files>,
+    /// The file of each install from one that is in line, by the job's number. Taken before `queue`.
+    installing: Mutex<HashMap<u32, Seen>>,
 }
 
 /// An app of the catalogue that is on this computer, but not from Flathub.
@@ -193,6 +200,8 @@ impl Store {
             trials_moved: Notify::new(),
             overrides: Mutex::default(),
             trials: Mutex::default(),
+            files: Mutex::default(),
+            installing: Mutex::default(),
         }))
     }
 
@@ -335,8 +344,8 @@ impl Store {
         found
     }
 
-    /// Puts the removal of apps in line, each where it came from. Only Flathub's wait `wait`: the others ask for the
-    /// password, which is the time to think again.
+    /// Puts the removal of apps in line, each where it came from. Only this user's own wait `wait`: the others ask for
+    /// the password, which is the time to think again.
     async fn take_away(
         &self,
         ids: &[String],
@@ -346,16 +355,24 @@ impl Store {
     ) -> Result<Vec<u32>, Error> {
         let flathub: HashSet<String> = self.installed().await?.into_iter().map(|app| app.0).collect();
         let mut elsewhere = Vec::new();
-        if ids.iter().any(|id| !flathub.contains(id)) {
+        let (from_file, others): (Vec<_>, Vec<_>) =
+            ids.iter().filter(|id| !flathub.contains(*id)).cloned().partition(|id| id.contains('/'));
+        if !others.is_empty() {
             let (this, catalogue) = (self.clone(), self.catalogue());
             elsewhere = blocking(move || Ok(this.elsewhere(&catalogue))).await.map_err(|e| failed(&e))?;
         }
+        let this = self.clone();
+        let from_file =
+            blocking(move || Ok(from_file.into_iter().filter(|id| this.is_from_file(id)).collect::<Vec<_>>()));
+        let from_file = from_file.await.map_err(|e| failed(&e))?;
         let mut plan = Vec::new();
         for id in ids {
             if flathub.contains(id) {
                 plan.push((Source::Flathub, id, String::new()));
             } else if let Some(app) = elsewhere.iter().find(|app| app.id == *id) {
                 plan.push((app.source, id, app.reference.clone()));
+            } else if from_file.contains(id) {
+                plan.push((Source::File, id, String::new()));
             } else {
                 return Err(Error::NotInstalled(format!("{id} is not installed")));
             }
@@ -364,7 +381,7 @@ impl Store {
             let mut queue = lock(&self.0.queue);
             let mut add = |(source, id, reference): (Source, &String, String)| {
                 let number = queue.add_from(source, Kind::Remove { data }, id, &reference);
-                if source == Source::Flathub && !wait.is_zero() {
+                if from_file::waits(source, id) && !wait.is_zero() {
                     queue.hold(number, wait);
                 }
                 number
@@ -635,6 +652,9 @@ impl Store {
         let mut work: Pin<Box<dyn Future<Output = Option<State>> + Send>> = if job.source == Source::System {
             let (id, install) = (job.app.clone(), job.kind == Kind::Install);
             Box::pin(async move { Some(packages::change(&id, install, progress).await) })
+        } else if job.source == Source::File {
+            let (this, job) = (self.clone(), job.clone());
+            Box::pin(async move { Some(this.run_file(&job, cancel, progress).await) })
         } else {
             let name = format!("{} {}", job.kind.name(), job.app);
             let (this, job, stop) = (self.clone(), job.clone(), cancel.clone());
@@ -1080,6 +1100,7 @@ impl Store {
         let app = self.app(id)?;
         let source = Source::from_name(source).ok_or_else(|| Error::Failed(format!("gone: no source {source}")))?;
         let reference = match source {
+            Source::File => return Err(Error::Failed("other: InstallFile takes files".to_owned())),
             Source::Flathub => app.reference.clone(),
             Source::System => {
                 let (this, id) = (self.clone(), app.id.clone());
@@ -1098,6 +1119,36 @@ impl Store {
         self.0.added.notify_one();
         self.emit_jobs(conn).await;
         Ok(number)
+    }
+
+    /// What a downloaded file is, as far as its start tells, at once: the keys of `LookInside` without a plan, an icon and
+    /// the store's side.
+    async fn look_at(&self, path: &str) -> Result<Dict, Error> {
+        self.look_at_file(path).await
+    }
+
+    /// Reads a downloaded file whole, without running anything of it, and tells what an install would do here. Seconds for
+    /// a large Debian package.
+    async fn look_inside(&self, path: &str) -> Result<Dict, Error> {
+        self.look_inside_file(path).await
+    }
+
+    /// Puts the install of a file that `LookInside` told about in line. `stamp`: of its answer; a file that changed since
+    /// is refused. `accepted`: the "accept" of its answer, once the person agreed to that.
+    async fn install_file(
+        &self,
+        path: &str,
+        stamp: &str,
+        accepted: Vec<String>,
+        #[zbus(connection)] conn: &Connection,
+    ) -> Result<u32, Error> {
+        self.enqueue_file(path, stamp, accepted, conn).await
+    }
+
+    /// Starts an `AppImage` from a copy that is deleted when the app is closed. `token`: of the window that asks, so that
+    /// the app comes to the front.
+    async fn open_once(&self, path: &str, stamp: &str, token: &str) -> Result<(), Error> {
+        self.open_file_once(path, stamp, token).await
     }
 
     /// Puts a removal in line. `delete_data`: also the app's own files (~/.var/app/<id>), for good.
@@ -1202,7 +1253,8 @@ impl Store {
     /// The apps on this computer by name: the keys of `Search`, with "version" the one here, and mine (installed for
     /// this user), bytes (on disk), permissions (what it may touch now), since (when the store first saw it here), until (when its
     /// day is over, only of an app somebody tries). Of the
-    /// distribution's packages and the snaps only apps that the catalogue knows; their "source" is system or snap.
+    /// distribution's packages and the snaps only apps that the catalogue knows; their "source" is system or snap. The
+    /// ones that came from a file have the source file and launch.
     async fn yours(&self) -> Result<Vec<Dict>, Error> {
         let (catalogue, this) = (self.catalogue(), self.clone());
         blocking(move || {
@@ -1225,7 +1277,12 @@ impl Store {
             let flathub = updates::yours(&updates::Notes::file()?, now())?;
             let ids: HashSet<String> = flathub.iter().map(|app| app.id.clone()).collect();
             let mut rows: Vec<Dict> = flathub.into_iter().map(row).collect();
-            for app in this.elsewhere(&catalogue).into_iter().filter(|app| !ids.contains(&app.id)) {
+            let files = this.yours_from_files();
+            let started: HashSet<String> =
+                files.iter().filter_map(|dict| <&str>::try_from(dict.get("launch")?).ok()).map(Into::into).collect();
+            rows.extend(files);
+            let again = |app: &Elsewhere| app.source == Source::System && started.contains(&app.launch);
+            for app in this.elsewhere(&catalogue).into_iter().filter(|app| !ids.contains(&app.id) && !again(app)) {
                 let mut dict = known(&catalogue, &app.id);
                 put(&mut dict, "source", app.source.name());
                 put(&mut dict, "version", app.version);
@@ -1257,8 +1314,11 @@ impl Store {
         self.used();
         {
             let cancel = lock(&self.0.cancel);
-            if lock(&self.0.queue).cancel(job) == Cancel::Stop {
-                cancel.cancel();
+            let found = lock(&self.0.queue).cancel(job);
+            match found {
+                Cancel::Stop => cancel.cancel(),
+                Cancel::Dropped => drop(lock(&self.0.installing).remove(&job)),
+                Cancel::Nothing => {}
             }
         }
         self.emit_jobs(conn).await;

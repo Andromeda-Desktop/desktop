@@ -44,6 +44,10 @@ public:
   [[nodiscard]] std::unique_ptr<Button> installButton(const std::string& id, bool primary = false, const std::string& size = {});
 
   [[nodiscard]] std::unique_ptr<Node> icon(const StoreApp& app, float size);
+  // A picture from a file, `side` px on each side; `stand` is the symbol on a plate that stands in for a missing one.
+  [[nodiscard]] static std::unique_ptr<Node> picture(Renderer& renderer, const std::string& file, float side, const std::string& stand);
+  // The store's own icon.
+  [[nodiscard]] static std::unique_ptr<Node> ownIcon(Renderer& renderer, float side);
   // A picture of an app at `address`, w x h; a plain plate until it is here.
   [[nodiscard]] std::unique_ptr<Node> screenshot(const std::string& address, float width, float height, bool whole = false);
   // The first screenshot of an app.

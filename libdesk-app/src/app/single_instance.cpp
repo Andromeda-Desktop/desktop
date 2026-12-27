@@ -141,6 +141,8 @@ void SingleInstance::serve() {
               .withInputParamNames("uris", "platform_data")
               .implementedAs([this](const std::vector<std::string>& uris, const PlatformData& data) {
                 checkOwner();
+                const char* sender = m_object->getCurrentlyProcessedMessage().getSender();
+                m_sender = sender != nullptr ? sender : "";
                 if (m_handlers.open) {
                   m_handlers.open(uris, tokenFrom(data));
                 } else if (m_handlers.activate) {

@@ -1562,6 +1562,7 @@ message = [
   "config/app-graphics.conf",
   "data/agentd/acp-sessions.json",
   "data/agentd/sessions.json",
+  "data/apps/",
   "data/files/starred.json",
   "data/photo-parts/",
   "data/picture-text/",

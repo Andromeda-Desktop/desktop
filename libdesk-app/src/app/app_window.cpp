@@ -2379,7 +2379,9 @@ std::unique_ptr<Node> AppWindow::buildWindowButtons() {
     add("x", "window.close", true, nullptr);
   }
   add("minus", "window.minimize", false, nullptr);
-  add(maximized ? "minimize" : "square", "window.maximize", false, &m_maximizeButton);
+  if (!m_config.fixedSize) {
+    add(maximized ? "minimize" : "square", "window.maximize", false, &m_maximizeButton);
+  }
   if (!Style::windowButtonsLeft()) {
     add("x", "window.close", true, nullptr);
   }
@@ -3197,6 +3199,11 @@ void AppWindow::onPinchEvent(const PinchEvent& event) {
 bool AppWindow::requestSize(std::uint32_t width, std::uint32_t height) {
   if (m_surface == nullptr) {
     return false;
+  }
+  if (m_config.fixedSize) {
+    // setUiScale() scales the size the window has now, not the one it opened with.
+    m_config.width = width;
+    m_config.height = height;
   }
   if (m_surface->requestWindowSize(scaled(width), scaled(height))) {
     return true;

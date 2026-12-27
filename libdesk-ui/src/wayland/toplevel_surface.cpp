@@ -250,6 +250,11 @@ bool ToplevelSurface::requestWindowSize(std::uint32_t width, std::uint32_t heigh
   }
   width = std::max<std::uint32_t>(1, width);
   height = std::max<std::uint32_t>(1, height);
+  if (oneSize()) {
+    // Its one size is the smallest and the largest at once.
+    setMinSize(width, height);
+    setMaxSize(width, height);
+  }
   m_floatingWidth = width;
   m_floatingHeight = height;
   m_windowWidth = width;

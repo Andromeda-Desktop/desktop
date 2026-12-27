@@ -1,4 +1,4 @@
-# Andromeda's own apps open folders, text and source files, images (Photos = the Files Gallery), PDFs, audio and video in an Andromeda session (XDG_CURRENT_DESKTOP=andromeda).
+# Andromeda's own apps open folders, text and source files, images (Photos = the Files Gallery), PDFs, audio, video and downloaded app files in an Andromeda session (XDG_CURRENT_DESKTOP=andromeda).
 # The user's ~/.config/mimeapps.list wins over it. text/html stays with the browser.
 [Default Applications]
 inode/directory=dev.andromeda.Files.desktop
@@ -77,3 +77,7 @@ video/mp2t=dev.andromeda.Player.desktop
 video/x-ms-wmv=dev.andromeda.Player.desktop
 audio/x-mpegurl=dev.andromeda.Player.desktop
 audio/mpegurl=dev.andromeda.Player.desktop
+application/vnd.debian.binary-package=dev.andromeda.AppStore.desktop
+application/x-deb=dev.andromeda.AppStore.desktop
+application/vnd.appimage=dev.andromeda.AppStore.desktop
+application/x-iso9660-appimage=dev.andromeda.AppStore.desktop
