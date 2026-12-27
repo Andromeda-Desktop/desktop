@@ -96,7 +96,7 @@ wait_for "the video does not play" status Playing
 wait_for "the library was not listed" logged "videos in"
 
 key x
-wait_for "X did not open the pieces" logged "cutting "
+wait_for "X did not open the pieces" logged "cutting /"
 wait_for "the video goes on under them" status Paused
 
 # Pictures 62 to 154, then 271 to 331: begin, end, split and remove at the picture that is shown, none of them a key frame.
@@ -131,7 +131,7 @@ echo "PASS cut two parts out of a video"
 
 # The pointer drags the beginning. The new copy goes beside the first one.
 key x
-wait_for "X did not open the pieces again" logged "cutting "
+wait_for "X did not open the pieces again" logged "cutting /"
 sleep 1
 read -r W <<< "$(win | jq -r .w)"
 PANEL=$(awk -v w="$W" 'BEGIN { p = w * 0.83; if (p < 720) p = 720; if (p > w - 48) p = w - 48; print int(p) }')
@@ -152,7 +152,8 @@ echo "PASS drag an end"
 
 # Three clips that share neither size, rate, turn nor sound. Escape keeps the pieces for the button in the message.
 key x
-wait_for "X did not open the pieces a third time" logged "cutting "
+wait_for "X did not open the pieces a third time" logged "cutting /" # not the "cutting ended" of the copy before
+sleep 1
 go 1
 pieces 1 1.033 "end at 1 s" o
 mark
@@ -187,7 +188,7 @@ wait_for "the long clip does not play" plays Long
 wait_for "the long clip does not play" status Playing
 mark
 key x
-wait_for "X did not open the long clip" logged "cutting "
+wait_for "X did not open the long clip" logged "cutting /"
 go 1
 key -k Right -k Right -k Right; sleep 0.5
 pieces 1 118.900 "begin after 1.1 s" i

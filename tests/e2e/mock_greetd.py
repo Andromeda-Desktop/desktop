@@ -4,6 +4,7 @@
 Each create_session plays the next scenario from MOCK_SCENARIOS (comma separated), standing in for a PAM stack of
 pam_gaze (sequential) then pam_unix:
   face     info "Look at the camera", then success once the info is acknowledged
+  look     as face, and the check takes a second, as a camera does
   noface   info, a 2 s face check, info "Face not detected...", then a secret "Password:" prompt
   plain    a secret "Password:" prompt at once (nothing enrolled)
   race     pam_gaze simultaneous for a marker host: GAZE_MSG_LOOK_OR_PASSWORD, then the prompt at once
@@ -57,6 +58,8 @@ def steps(name):
     """The replies of one PAM run: each is sent after the previous request, a callable judges the password."""
     if name == "face":
         return [info("Look at the camera"), SUCCESS]
+    if name == "look":
+        return [info("Look at the camera"), ("sleep", 1.0), SUCCESS]
     if name == "nopass":
         return [SUCCESS]
     if name == "race":

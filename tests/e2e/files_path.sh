@@ -64,6 +64,7 @@ m=$(mark); run "$POINTER" 1280 720 move "$px" "$y" click 272 > /dev/null
 wait_log "$m" "location $A\$" || fail "a click on alpha did not go there"
 keys mod alt tap 105 mod none
 wait_log "$m" "location $A/beta\$" || fail "Alt+Left did not come back to beta"
+settle # the path is drawn again
 m=$(mark); run "$POINTER" 1280 720 move $(seg "$A") click 274 > /dev/null
 wait_log "$m" "tab new 2 of 2" || fail "a middle click on alpha opened no tab"
 wait_log "$m" "location $A\$" || fail "the new tab is not on alpha"
