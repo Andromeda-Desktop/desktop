@@ -17,7 +17,9 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <ctime>
 #include <format>
 #include <fstream>
@@ -27,9 +29,36 @@
 
 namespace settings {
 
+  std::string zoneCity() {
+    try {
+      std::string name(std::chrono::current_zone()->name());
+      name = name.substr(name.rfind('/') + 1);
+      std::ranges::replace(name, '_', ' ');
+      return name;
+    } catch (const std::exception&) {
+      return {};
+    }
+  }
+
   namespace {
 
     using namespace page_rows;
+
+    // "Kathmandu, UTC+5:45": the place and how far it is from UTC now, since a short code names several zones.
+    std::string zonePlace(std::time_t when) {
+      std::tm tm{};
+      localtime_r(&when, &tm);
+      const long minutes = std::labs(tm.tm_gmtoff) / 60;
+      std::string offset = "UTC";
+      if (minutes != 0) {
+        offset += std::format("{}{}", tm.tm_gmtoff < 0 ? '-' : '+', minutes / 60);
+        if (minutes % 60 != 0) {
+          offset += std::format(":{:02}", minutes % 60);
+        }
+      }
+      const std::string city = zoneCity();
+      return city.empty() || city == offset ? offset : city + ", " + offset;
+    }
 
     constexpr float kSelectWidth = 240.0F;
     constexpr float kInputWidth = kSelectWidth * 0.7F;
@@ -150,6 +179,7 @@ namespace settings {
       // True when it reads differently now.
       bool show() {
         const std::time_t now = std::time(nullptr);
+        tzset(); // localtime_r alone keeps the zone it first read
         std::string time = formatLocal(m_timeFormat.c_str(), now);
         if (time == m_shown) {
           return false;
@@ -157,7 +187,7 @@ namespace settings {
         m_shown = std::move(time);
         m_time->setText(m_shown);
         m_date->setText(formatLocal("%A, %e %B %Y", now));
-        m_zone->setText(formatLocal("%Z", now));
+        m_zone->setText(zonePlace(now));
         return true;
       }
 

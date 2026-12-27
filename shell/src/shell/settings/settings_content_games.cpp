@@ -101,7 +101,8 @@ namespace settings {
                       card.setGap(Tokens::spaceP8 * scale);
                       card.setMinWidth(wide * scale);
                       Picture drawing(
-                          inner * scale, kSceneUnits, kSceneHeight, Tokens::radiusR8 * kSceneUnits / inner
+                          inner * scale, kSceneUnits, kSceneHeight,
+                          Style::scaledRadius(Tokens::radiusR8, kSceneUnits / inner)
                       );
                       drawing.art([feel] { return sceneBody(feel); });
                       drawing.root().setHitTestVisible(false);

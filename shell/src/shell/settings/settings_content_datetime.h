@@ -41,6 +41,9 @@ namespace settings {
     OpenPart parts;
   };
 
+  // "Kathmandu" for "Asia/Kathmandu": this computer's zone by its place; empty where it cannot be told.
+  [[nodiscard]] std::string zoneCity();
+
   // The clock, the zone, the calendar accounts and, behind "More", how dates and the calendar behave.
   void addSettingsDateTime(Flex& content, const SettingsDateTimeContext& ctx);
   // The weather, which stands under the language: `entries` are the date and time part's rows.

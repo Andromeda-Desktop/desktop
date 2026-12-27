@@ -16,6 +16,7 @@
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
 #include "shell/settings/settings_content_changes.h"
+#include "shell/settings/settings_content_datetime.h"
 #include "shell/settings/settings_home.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
@@ -54,18 +55,6 @@ namespace {
   std::string minutesText(double seconds) {
     const auto minutes = static_cast<std::int64_t>(std::lround(seconds / 60.0));
     return i18n::trp("settings.home.after-minutes", minutes);
-  }
-
-  // "Kathmandu" for "Asia/Kathmandu".
-  std::string zoneCity() {
-    try {
-      std::string name(std::chrono::current_zone()->name());
-      name = name.substr(name.rfind('/') + 1);
-      std::ranges::replace(name, '_', ' ');
-      return name;
-    } catch (const std::exception&) {
-      return {};
-    }
   }
 
   std::string joined(std::string first, const std::string& second) {
@@ -202,7 +191,7 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return sessionDisplayName();
   }
   if (page == "date-language") {
-    return joined(zoneCity(), homeText(formatIs24Hour(cfg.shell.timeFormat) ? "24-hour" : "12-hour"));
+    return joined(settings::zoneCity(),homeText(formatIs24Hour(cfg.shell.timeFormat) ? "24-hour" : "12-hour"));
   }
   if (page == "updates-about") {
     const SoftwareUpdateService* updates = m_softwareUpdateProvider ? m_softwareUpdateProvider() : nullptr;
