@@ -4213,10 +4213,16 @@ namespace viewer {
     // A temp file next to the original, renamed over it once complete: a failed save leaves the original intact.
     // The real file behind a symlink is the one replaced; the link stays a link.
     std::error_code ec;
-    const std::filesystem::path target = std::filesystem::canonical(m_path, ec);
+    std::filesystem::path target = std::filesystem::canonical(m_path, ec);
     struct stat st{};
-    if (ec || stat(target.c_str(), &st) != 0) {
-      kLog.warn("cannot save {}: {}", m_path.string(), ec ? ec.message() : std::strerror(errno));
+    if (ec == std::errc::no_such_file_or_directory && m_file && fstat(m_file->fd(), &st) == 0) {
+      // Deleted or moved while it was open: it is written again.
+      target = std::filesystem::canonical(m_path.parent_path(), ec) / m_path.filename();
+    } else if (!ec && stat(target.c_str(), &st) != 0) {
+      ec.assign(errno, std::generic_category());
+    }
+    if (ec) {
+      sayNotSaved(ec.message().c_str());
       return;
     }
     if (!to.copy) {
@@ -4228,7 +4234,7 @@ namespace viewer {
     std::string tmp = (target.parent_path() / ("." + target.filename().string() + ".XXXXXX")).string();
     const int fd = mkostemp(tmp.data(), O_CLOEXEC);
     if (fd < 0) {
-      kLog.warn("cannot save {}: {}", m_path.string(), std::strerror(errno));
+      sayNotSaved(std::strerror(errno));
       return;
     }
     // Same mode and owner as the original (mkostemp makes 0600); the owner change works only for our own files.
@@ -4243,7 +4249,7 @@ namespace viewer {
           if (reply.msg.op == 0) {
             m_saving = false;
             if (m_losses.saves > 1) {
-              sayNotSaved();
+              sayNotSaved("the document reader ended twice over it");
             } else {
               saveLater(to, then);
             }
@@ -4307,8 +4313,8 @@ namespace viewer {
     close(fd);
   }
 
-  void ViewerWindow::sayNotSaved() {
-    kLog.warn("saving {} failed", m_path.string());
+  void ViewerWindow::sayNotSaved(const char* why) {
+    kLog.warn("saving {} failed: {}", m_path.string(), why);
     m_waitingSave.reset();
     m_losses.saves = 0;
     if (m_toast) {
