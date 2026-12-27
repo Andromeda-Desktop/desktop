@@ -38,6 +38,7 @@ void SettingsWindow::addWallpaperContent(const std::function<settings::SettingsC
           .factory = &factory,
           .renderer = &m_surface->renderTarget().renderer(),
           .wallpaper = pictureWallpaper(),
+          .parts = openParts(),
       }
   );
 }

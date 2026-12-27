@@ -196,6 +196,8 @@ public:
   void onExternalOptionsChanged();
   // A setting changed anywhere: the open page shows the new value.
   void onConfigReloaded();
+  // The notification service changed: an open Notifications page follows a Focus changed elsewhere.
+  void onNotificationStateChanged();
   void onPluginsChanged();
   // Drop cached plugin-store files for a source that just advanced its git revision.
   void invalidatePluginSourceCache(const std::string& sourceName);
@@ -452,6 +454,8 @@ private:
   void scheduleDeferredRebuild();
   void markPluginListDirty();
   void refreshPluginListIfNeeded();
+  void loadBackgroundGrants();
+  [[nodiscard]] int backgroundAppCount() const;
   void addDisplaysContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] bool hasPendingDisplayEdits() const;
   void onDisplaysChanged();
@@ -509,8 +513,6 @@ private:
   AndroidModel& androidModel();
   [[nodiscard]] settings::SettingsAndroidContext androidContext(float scale);
   void addAndroidContent(float scale);
-  // Null without the runner.
-  [[nodiscard]] std::unique_ptr<Flex> androidEntry(float scale);
   void chooseAndroidFile();
   [[nodiscard]] bool androidShown() const;
   void openPrinterAddressSheet();
@@ -641,6 +643,8 @@ private:
   const noctalia::theme::ThemeService* m_themeService = nullptr;
   WallpaperScanner m_wallpaperScanner;
   std::string m_wallpaperDisplay;
+  std::uint64_t m_shownFocusRevision = 0; // of the Focus the Notifications page shows
+  std::string m_keyTryText;               // typed into Keyboard's try box
   std::string m_wallpaperDayPart = "morning";
   std::vector<wallpaper::ReplacedSelection> m_replacedWallpapers;
   ConfigService* m_config = nullptr;
@@ -784,6 +788,10 @@ private:
   settings::DisplaysPageState m_displaysPage;
   settings::DockPageState m_dockPage;
   bool m_barMore = false; // the System bar page shows its rare rows
+  // The part opened from its row; kept while the page stays.
+  std::string m_openPagePart;
+  // The row of a part that opens from a row, in `card` with its neighbours; true while the part stands open.
+  [[nodiscard]] bool addPartRow(const settings::SettingsPart& part, Flex*& card, float scale);
   std::string m_openPart; // the part of the page standing open
   Timer m_displayUndoTimer;
   int m_displayUndoTries = 0;

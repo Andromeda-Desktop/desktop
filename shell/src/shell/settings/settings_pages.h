@@ -33,6 +33,8 @@ namespace settings {
     std::string_view id;
     std::string_view page;
     std::span<const SettingsSection> sections = {};
+    // Set for a part that opens from a row: it is closed until its row is pressed, and this is the row's symbol.
+    std::string_view rowGlyph = {};
   };
 
   [[nodiscard]] std::span<const SettingsPage> settingsPages();

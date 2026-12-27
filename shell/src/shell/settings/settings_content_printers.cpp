@@ -4,7 +4,9 @@
 #include "printing/print_settings.h"
 #include "render/scene/accessible.h"
 #include "shell/settings/printers_model.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
@@ -24,20 +26,12 @@ namespace settings {
 
     using namespace page_rows;
 
-    TOKENS_LIVE(kStatusDotSize, Tokens::componentListStatusDot);
     constexpr std::size_t kJobsOnPage = 5;
 
     std::string text(std::string_view key) { return i18n::tr("settings.printers." + std::string(key)); }
 
     // Detail ids carry the name for the title and the queue to find the printer again.
     std::string detailId(const PrinterInfo& p) { return "printer:" + p.label + "\t" + p.name; }
-
-    ColorRole dotRole(const PrinterInfo& p) {
-      if (p.state == PrinterState::NeedsAttention) {
-        return ColorRole::Warning;
-      }
-      return p.state == PrinterState::Offline ? ColorRole::Label3 : ColorRole::Success;
-    }
 
     std::string statusText(const PrinterInfo& p) {
       if (p.paused) {
@@ -69,53 +63,10 @@ namespace settings {
       }
     }
 
-    std::unique_ptr<Node> printerSymbol(float scale, ColorRole role) {
-      return symbol("printer", Tokens::spaceP20 * scale, role);
-    }
-
-    std::unique_ptr<Flex> quietLine(std::string words, float scale, ColorRole role = ColorRole::Label2) {
-      auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-      line->setMinHeight(Tokens::sizeControlM * scale);
-      line->addChild(
-          ui::label({
-              .text = std::move(words),
-              .fontSize = Style::fontSizeCaption * scale,
-              .color = colorSpecFromRole(role),
-              .maxLines = 1,
-              .ellipsize = TextEllipsize::End,
-              .flexGrow = 1.0F,
-          })
-      );
-      return line;
-    }
-
     std::unique_ptr<Node> resumeButton(const PrinterInfo& p, const SettingsPrintersContext& ctx) {
       return plainButton(text("resume"), ButtonVariant::Primary, ctx.scale, [model = ctx.model, name = p.name] {
         model->act(name, [name] { return resumePrinter(name); });
       });
-    }
-
-    // How it is doing, or why the last thing asked of it failed.
-    std::unique_ptr<Flex> stateLine(const PrinterInfo& p, const SettingsPrintersContext& ctx) {
-      const float scale = ctx.scale;
-      const std::string* error = ctx.model->error(p.name);
-      auto line = quietLine(
-          error != nullptr ? *error : statusText(p), scale,
-          error != nullptr                              ? ColorRole::DangerText
-              : p.state == PrinterState::NeedsAttention ? ColorRole::WarningText
-                                                        : ColorRole::Label2
-      );
-      const float dot = kStatusDotSize * scale;
-      line->insertChildAt(
-          0, ui::box({.fill = colorSpecFromRole(dotRole(p)), .radius = dot * 0.5F, .width = dot, .height = dot})
-      );
-      if (p.isDefault) {
-        line->addChild(pieces::amountWord(text("default"), scale));
-      }
-      if (p.paused) {
-        line->addChild(resumeButton(p, ctx));
-      }
-      return line;
     }
 
     std::vector<JobInfo> jobsOf(const PrintersModel& model, const std::string& printer) {
@@ -124,6 +75,40 @@ namespace settings {
         return job.printer == printer;
       });
       return out;
+    }
+
+    // A printer in the list: what it is used for or has waiting under its name, how it is doing at the end.
+    std::unique_ptr<Flex> printerRow(const PrinterInfo& p, const SettingsPrintersContext& ctx) {
+      const float scale = ctx.scale;
+      const std::string* error = ctx.model->error(p.name);
+      const std::size_t waiting = jobsOf(*ctx.model, p.name).size();
+      std::string under = p.isDefault ? text("default") : std::string{};
+      if (waiting > 0) {
+        under += (under.empty() ? "" : " · ")
+            + i18n::tr("settings.printers.waiting", "count", std::to_string(waiting));
+      }
+      auto end = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+      end->addChild(
+          ui::label({
+              .text = error != nullptr ? *error : statusText(p),
+              .fontSize = Style::fontSizeBody * scale,
+              .color = colorSpecFromRole(
+                  error != nullptr                              ? ColorRole::DangerText
+                      : p.state == PrinterState::NeedsAttention ? ColorRole::WarningText
+                      : p.state == PrinterState::Offline        ? ColorRole::Label3
+                                                                : ColorRole::Success
+              ),
+              .maxWidth = 260.0F * scale,
+              .maxLines = 2,
+          })
+      );
+      if (p.paused) {
+        end->addChild(resumeButton(p, ctx));
+      }
+      end->addChild(chevronButton(p.label, scale, [open = ctx.openDetail, id = detailId(p)] { open(id); }));
+      auto row = group::row(p.label, std::move(end), scale, std::move(under));
+      lead(*row, "printer", scale);
+      return row;
     }
 
     // `printer` names where it prints, for a list that holds more than one printer's.
@@ -181,60 +166,50 @@ namespace settings {
       return list;
     }
 
-    void addPaper(Flex& content, const PrinterInfo& p, const SettingsPrintersContext& ctx) {
+    void addPaper(Flex& card, const PrinterInfo& p, const SettingsPrintersContext& ctx) {
       const float scale = ctx.scale;
       PrintersModel* model = ctx.model;
-      auto grid = pieces::pairs(scale);
       if (!p.media.empty()) {
         std::vector<std::string> labels;
         std::ranges::transform(p.media, std::back_inserter(labels), mediaLabel);
         const auto it = std::ranges::find(p.media, p.defaultMedia);
-        grid->addChild(
-            pieces::titled(
-                text("paper"),
-                ui::select({
-                    .options = std::move(labels),
-                    .selectedIndex =
-                        it == p.media.end() ? std::optional<std::size_t>{} : std::size_t(it - p.media.begin()),
-                    .fontSize = Style::fontSizeBody * scale,
-                    .glyphSize = Tokens::sizeSymbolInline * scale,
-                    .onSelectionChanged =
-                        [model, name = p.name, media = p.media](std::size_t i, std::string_view) {
-                          model->act(name, [name, value = media[i]] {
-                            return setPrinterDefault(name, "media", value);
-                          });
-                        },
-                }),
-                scale
-            )
-        );
+        card.addChild(group::row(
+            text("paper"),
+            ui::select({
+                .options = std::move(labels),
+                .selectedIndex =
+                    it == p.media.end() ? std::optional<std::size_t>{} : std::size_t(it - p.media.begin()),
+                .fontSize = Style::fontSizeBody * scale,
+                .glyphSize = Tokens::sizeSymbolInline * scale,
+                .onSelectionChanged =
+                    [model, name = p.name, media = p.media](std::size_t i, std::string_view) {
+                      model->act(name, [name, value = media[i]] { return setPrinterDefault(name, "media", value); });
+                    },
+            }),
+            scale
+        ));
       }
       if (p.duplex) {
         static constexpr std::array<const char*, 3> kSides = {
             "one-sided", "two-sided-long-edge", "two-sided-short-edge"
         };
         const auto it = std::ranges::find(kSides, p.defaultSides);
-        grid->addChild(
-            pieces::titled(
-                text("two-sided"),
-                ui::segmented({
-                    .options =
-                        std::vector<ui::SegmentedOption>{
-                            {.label = text("sides-off")}, {.label = text("sides-long")}, {.label = text("sides-short")}
-                        },
-                    .selectedIndex = it == kSides.end() ? 0 : std::size_t(it - kSides.begin()),
-                    .scale = scale,
-                    .onChange =
-                        [model, name = p.name](std::size_t i) {
-                          model->act(name, [name, i] { return setPrinterDefault(name, "sides", kSides[i]); });
-                        },
-                }),
-                scale
-            )
-        );
-      }
-      if (!grid->children().empty()) {
-        content.addChild(std::move(grid));
+        card.addChild(group::row(
+            text("two-sided"),
+            ui::segmented({
+                .options =
+                    std::vector<ui::SegmentedOption>{
+                        {.label = text("sides-off")}, {.label = text("sides-long")}, {.label = text("sides-short")}
+                    },
+                .selectedIndex = it == kSides.end() ? 0 : std::size_t(it - kSides.begin()),
+                .scale = scale,
+                .onChange =
+                    [model, name = p.name](std::size_t i) {
+                      model->act(name, [name, i] { return setPrinterDefault(name, "sides", kSides[i]); });
+                    },
+            }),
+            scale
+        ));
       }
     }
 
@@ -251,56 +226,50 @@ namespace settings {
       }
       const PrinterInfo& p = *it;
 
-      auto figures = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
-      figures->addChild(pieces::figure(p.uri, text("address"), scale));
+      const std::string* error = model->error(p.name);
+      Flex& about = group::add(
+          content, error != nullptr ? *error : statusText(p), scale, p.paused ? resumeButton(p, ctx) : nullptr
+      );
+      about.addChild(group::row(text("address"), valueText(p.uri, scale), scale));
       if (!p.location.empty()) {
-        figures->addChild(pieces::figure(p.location, text("place"), scale));
+        about.addChild(group::row(text("place"), valueText(p.location, scale), scale));
       }
       if (!p.colour) {
-        figures->addChild(pieces::figure(text("mono-only"), text("colour"), scale));
+        about.addChild(group::row(text("colour"), valueText(text("mono-only"), scale), scale));
       }
-      const std::string* error = model->error(p.name);
-      content.addChild(
-          pieces::titled(
-              error != nullptr ? *error : statusText(p), std::move(figures), scale, pieces::Room::Full,
-              p.paused ? resumeButton(p, ctx) : nullptr
-          )
-      );
+      group::rule(about, scale);
 
-      auto use = pieces::pairs(scale);
-      use->addChild(
-          pieces::line(
-              {}, text("default-printer"),
-              ui::toggle({
-                  .checked = model->defaultWanted(p),
-                  .scale = scale,
-                  .onChange = [model, name](bool on) { model->setDefault(name, on); },
-              }),
-              scale
-          )
-      );
-      use->addChild(
-          pieces::line(
-              {}, text("test-page"),
-              plainButton(
-                  text("print"), ButtonVariant::Default, scale,
-                  [model, name] { model->act(name, [name] { return printTestPage(name); }); }
-              ),
-              scale
-          )
-      );
+      auto use = group::card(scale);
+      use->addChild(group::row(
+          text("default-printer"),
+          ui::toggle({
+              .checked = model->defaultWanted(p),
+              .scale = scale,
+              .onChange = [model, name](bool on) { model->setDefault(name, on); },
+          }),
+          scale
+      ));
+      use->addChild(group::row(
+          text("test-page"),
+          group::button(
+              text("print"), ButtonVariant::Default, scale,
+              [model, name] { model->act(name, [name] { return printTestPage(name); }); }
+          ),
+          scale
+      ));
+      addPaper(*use, p, ctx);
+      group::rule(*use, scale);
       content.addChild(std::move(use));
-      addPaper(content, p, ctx);
 
       const std::vector<JobInfo> jobs = jobsOf(*model, p.name);
       auto acts = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
       if (jobs.size() > 1) {
-        acts->addChild(plainButton(text("cancel-all"), ButtonVariant::Default, scale, [model, name] {
+        acts->addChild(group::button(text("cancel-all"), ButtonVariant::Default, scale, [model, name] {
           model->act(name, [name] { return cancelAllJobs(name); });
         }));
       }
       if (!p.paused) {
-        acts->addChild(plainButton(text("pause"), ButtonVariant::Default, scale, [model, name] {
+        acts->addChild(group::button(text("pause"), ButtonVariant::Default, scale, [model, name] {
           model->act(name, [name] { return pausePrinter(name); });
         }));
       }
@@ -312,92 +281,71 @@ namespace settings {
       );
 
       auto remove = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .fillWidth = true});
-      remove->addChild(plainButton(text("remove"), ButtonVariant::Destructive, scale, [model, name, back = ctx.back] {
+      remove->addChild(group::button(text("remove"), ButtonVariant::Destructive, scale, [model, name, back = ctx.back] {
         model->act(name, [name] { return removePrinter(name); }, back);
       }));
       content.addChild(std::move(remove));
     }
 
-    // A press adds it.
-    std::unique_ptr<Node> foundButton(const FoundPrinter& found, bool enabled, const SettingsPrintersContext& ctx) {
-      const float scale = ctx.scale;
-      return ui::button({
-          .enabled = enabled,
-          .contentAlign = ButtonContentAlign::Start,
-          .variant = ButtonVariant::Ghost,
-          .customPalette = rovingRowPalette(),
-          .tooltip = found.uri,
-          .minHeight = Tokens::sizeRow * scale,
-          .paddingV = 0.0F,
-          .paddingH = Tokens::spaceP8 * scale,
-          .gap = Tokens::spaceP8 * scale,
-          .radius = Style::scaledRadius(Tokens::radiusR8, scale),
-          .onClick = [model = ctx.model, found] { (void)model->add(found); },
-          .configure =
-              [&](Button& button) {
-                button.setAccessible({
-                    .role = AccessibleRole::Button,
-                    .name = i18n::tr("settings.printers.add-named", "name", found.label),
-                    .actionName = "press",
-                });
-                button.addChild(symbol("printer", Tokens::sizeSymbol * scale, ColorRole::Label2));
-                button.addChild(
-                    ui::label({
-                        .text = found.label,
-                        .fontSize = Style::fontSizeBody * scale,
-                        .color = colorSpecFromRole(ColorRole::Label1),
-                        .maxLines = 1,
-                        .ellipsize = TextEllipsize::End,
-                        .flexGrow = 1.0F,
-                    })
-                );
-                button.addChild(pieces::amountWord(text("add"), scale));
-              },
-      });
-    }
-
     // The one being set up, or why that failed.
-    std::unique_ptr<Flex> addingPiece(const PrintersModel::Adding& adding, const SettingsPrintersContext& ctx) {
+    std::unique_ptr<Flex> addingRow(const PrintersModel::Adding& adding, const SettingsPrintersContext& ctx) {
       const float scale = ctx.scale;
-      auto foot =
-          adding.error ? quietLine(*adding.error, scale, ColorRole::DangerText) : quietLine(text("adding"), scale);
+      std::unique_ptr<Node> end;
       if (adding.error) {
-        foot->addChild(
-            plainButton(text("retry"), ButtonVariant::Default, scale, [model = ctx.model, found = adding.printer] {
-              (void)model->add(found);
-            })
-        );
+        end = group::button(text("retry"), ButtonVariant::Default, scale, [model = ctx.model, found = adding.printer] {
+          (void)model->add(found);
+        });
       } else {
-        foot->addChild(ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true}));
+        end = ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true});
       }
-      return pieces::app(
-          printerSymbol(scale, ColorRole::Label2), adding.printer.label, nullptr, std::move(foot), scale
+      auto row = group::row(
+          adding.printer.label, std::move(end), scale, adding.error ? *adding.error : text("adding")
       );
+      lead(*row, "printer", scale);
+      return row;
     }
 
+    // What the network shows, ready to add, then adding one by its address.
     void addNearby(Flex& content, const SettingsPrintersContext& ctx) {
       const float scale = ctx.scale;
       PrintersModel* model = ctx.model;
       const bool looking = model->discovery() == PrintersModel::Discovery::Running;
-      auto trailing = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+      std::unique_ptr<Node> trailing;
       if (looking) {
-        trailing->addChild(ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true}));
+        trailing = ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true});
       } else {
-        trailing->addChild(iconButton("refresh", text("scan"), scale, [model] { model->discover(); }));
+        trailing = iconButton("refresh", text("scan"), scale, [model] { model->discover(); });
       }
-      trailing->addChild(plainButton(text("add-by-address"), ButtonVariant::Default, scale, ctx.addByAddress));
-
-      auto grid = pieces::pairs(scale);
-      grid->setGap(Tokens::spaceP8 * scale);
+      Flex& card = group::add(content, text("add-printer"), scale, std::move(trailing));
       const bool busy = model->adding() && !model->adding()->error;
       for (const FoundPrinter& found : model->nearby()) {
-        grid->addChild(foundButton(found, !busy, ctx));
+        const std::string name = i18n::tr("settings.printers.add-named", "name", found.label);
+        auto add = ui::button({
+            .text = text("add"),
+            .fontSize = Style::fontSizeBody * scale,
+            .enabled = !busy,
+            .variant = ButtonVariant::Default,
+            .minHeight = Tokens::sizeControlS * scale,
+            .paddingV = 0.0F,
+            .paddingH = Tokens::spaceP16 * scale,
+            .radius = Tokens::sizeControlS * scale * 0.5F,
+            .onClick = [model, found] { (void)model->add(found); },
+            .configure =
+                [&name](Button& button) {
+                  button.setAccessible({.role = AccessibleRole::Button, .name = name, .actionName = "press"});
+                },
+        });
+        auto row = group::row(found.label, std::move(add), scale, text("found"));
+        lead(*row, "printer", scale);
+        card.addChild(std::move(row));
       }
-      std::unique_ptr<Flex> body = std::move(grid);
-      if (body->children().empty()) {
-        body = pieces::note(text(looking ? "looking" : "none-found"), scale);
+      if (model->nearby().empty()) {
+        card.addChild(group::row(text(looking ? "looking" : "none-found"), nullptr, scale));
       }
-      content.addChild(pieces::titled(text("nearby"), std::move(body), scale, pieces::Room::Full, std::move(trailing)));
+      card.addChild(group::row(
+          text("add-by-address"), chevronButton(text("add-by-address"), scale, ctx.addByAddress, "plus"), scale
+      ));
+      group::rule(card, scale);
       content.addChild(pieces::note(text("driverless"), scale));
     }
 
@@ -419,22 +367,17 @@ namespace settings {
       return;
     }
 
-    auto printers = pieces::pairs(scale);
+    auto printers = group::card(scale);
     for (const PrinterInfo& p : model->printers()) {
-      printers->addChild(
-          pieces::app(
-              printerSymbol(scale, p.state == PrinterState::Printing ? ColorRole::AccentText : ColorRole::Label2),
-              p.label, chevronButton(p.label, scale, [open = ctx.openDetail, id = detailId(p)] { open(id); }),
-              stateLine(p, ctx), scale
-          )
-      );
+      printers->addChild(printerRow(p, ctx));
     }
     if (const auto& adding = model->adding()) {
-      printers->addChild(addingPiece(*adding, ctx));
+      printers->addChild(addingRow(*adding, ctx));
     }
     if (printers->children().empty()) {
       content.addChild(pieces::note(text("no-printers-hint"), scale));
     } else {
+      group::rule(*printers, scale);
       content.addChild(std::move(printers));
     }
     if (!model->jobs().empty()) {

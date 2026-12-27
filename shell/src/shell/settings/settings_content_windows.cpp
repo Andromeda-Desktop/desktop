@@ -36,7 +36,7 @@ namespace settings {
     std::string sheets(std::initializer_list<Place> places) {
       std::string out;
       for (const Place& at : places) {
-        out += rect(at, 2.5F, picture::fill(picture::sheetColor()));
+        out += rect(at, 2.5F, picture::fill(picture::sheetColor()) + picture::paleEdge());
       }
       return out;
     }

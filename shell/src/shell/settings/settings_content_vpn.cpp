@@ -4,6 +4,8 @@
 #include "render/core/texture_manager.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_content_network.h"
+#include "shell/settings/settings_group.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_vpn_route.h"
@@ -900,23 +902,23 @@ namespace settings {
       }
       return;
     }
-    auto head = pieces::heading(text("saved"), scale);
-    if (net->vpnSetup() != nullptr) {
-      head->addChild(ui::spacer());
-      head->addChild(plainButton(text("add"), ButtonVariant::Default, scale, [open = ctx.openDetail] {
-        open(std::string(VpnPage::kAddDetail));
-      }));
+    // What goes through the one that is on, once that is read.
+    if (const auto on = std::ranges::find_if(vpns, &VpnConnectionInfo::connected); on != vpns.end()) {
+      if (const auto& details = ctx.vpn->connected(on->path); details.has_value()) {
+        std::string networks;
+        for (const std::string& network : details->networks) {
+          networks += (networks.empty() ? "" : ", ") + network;
+        }
+        content.addChild(
+            traffic(on->name, details->everything, nullptr, details->everything ? std::string{} : networks, scale)
+        );
+      }
     }
-    content.addChild(std::move(head));
-    Flex* card = addCard(content, scale);
+    Flex& card = group::add(content, text("saved"), scale);
     for (const VpnConnectionInfo& vpn : vpns) {
       const Status status = statusOf(vpn);
-      auto r = row(scale);
-      r->setGap(Tokens::spaceP12 * scale);
-      r->setMinHeight(Tokens::sizeRowTwo * scale);
-      r->addChild(shieldOf(status, scale));
-      r->addChild(twoLines(vpn.name, status.words, status.wrong ? ColorRole::DangerText : ColorRole::Label2, scale));
-      r->addChild(
+      auto ends = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+      ends->addChild(
           ui::toggle({
               .checked = net->vpnWanted(vpn),
               .scale = scale,
@@ -931,13 +933,24 @@ namespace settings {
           })
       );
       if (net->vpnSetup() != nullptr) {
-        r->addChild(chevronButton(vpn.name, scale, [open = ctx.openDetail, vpn] {
+        ends->addChild(chevronButton(vpn.name, scale, [open = ctx.openDetail, vpn] {
           open(std::string(VpnPage::kVpnDetail) + vpn.name + "\t" + vpn.path);
         }));
       }
-      card->addChild(std::move(r));
+      auto line = group::row(vpn.name, std::move(ends), scale, status.words);
+      lead(*line, status.wrong ? "alert-triangle" : status.up ? "shield-check" : "shield", scale);
+      card.addChild(std::move(line));
     }
-    addSettingsRowSeparators(*card, scale);
+    if (net->vpnSetup() != nullptr) {
+      card.addChild(group::row(
+          text("add"),
+          chevronButton(
+              text("add"), scale, [open = ctx.openDetail] { open(std::string(VpnPage::kAddDetail)); }, "plus"
+          ),
+          scale, text(ctx.dropping ? "drop-now" : "drop-note")
+      ));
+    }
+    group::rule(card, scale);
   }
 
   void addVpnDetails(Flex& content, const SettingsNetworkContext& ctx) {

@@ -79,6 +79,8 @@ void SettingsWindow::addInputContent(
           .renderer = &m_surface->renderTarget().renderer(),
           .wallpaper = pictureWallpaper(),
           .pointer = pointer,
+          .tryText = &m_keyTryText,
+          .openPage = [this](std::string page) { navigateTo(std::move(page)); },
       }
   );
   if (pointer) {

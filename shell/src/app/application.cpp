@@ -340,6 +340,7 @@ Application::Application()
     if (m_andromedaShellService != nullptr) {
       m_andromedaShellService->notificationStateChanged();
     }
+    m_settingsWindow.onNotificationStateChanged();
     scheduleNotificationShellRefresh();
   });
 }

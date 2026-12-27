@@ -30,6 +30,7 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/profile/avatar_path.h"
+#include "shell/settings/android_model.h"
 #include "shell/settings/font_family_catalog.h"
 #include "shell/settings/printers_model.h"
 #include "shell/settings/settings_alert.h"
@@ -1010,6 +1011,9 @@ bool SettingsWindow::pageHasPart(std::string_view part) const {
 }
 
 bool SettingsWindow::partVisible(const settings::SettingsPart& part) const {
+  if (part.id == "android") {
+    return AndroidModel::available();
+  }
   return part.sections.empty() || std::ranges::any_of(part.sections, [this](settings::SettingsSection section) {
            return section == settings::SettingsSection::Bar ? m_config != nullptr && !m_config->config().bars.empty()
                                                             : std::ranges::contains(m_sections, section);
@@ -1288,6 +1292,7 @@ void SettingsWindow::addLauncherContent(const std::function<settings::SettingsCo
           .factory = &factory,
           .renderer = &m_surface->renderTarget().renderer(),
           .wallpaper = pictureWallpaper(),
+          .parts = openParts(),
       }
   );
 }
@@ -1361,10 +1366,36 @@ void SettingsWindow::addNotificationsContent(const std::function<settings::Setti
     return;
   }
   settings::SettingsControlFactory factory(contentContext());
-  settings::addSettingsNotifications(
-      *m_contentContainer,
-      settings::SettingsNotificationsContext{.rows = shownRows(), .factory = &factory, .detail = m_detail}
-  );
+  settings::SettingsNotificationsContext ctx{
+      .rows = shownRows(),
+      .factory = &factory,
+      .detail = m_detail,
+      .parts = openParts(),
+      .openPage = [this](std::string page) { navigateTo(std::move(page)); },
+  };
+  if (NotificationManager* manager = m_notificationManager; manager != nullptr) {
+    m_shownFocusRevision = manager->doNotDisturbRevision();
+    const auto& active = manager->focus().active();
+    ctx.focusOn = manager->doNotDisturb() && active.has_value() ? active->focusId : std::string{};
+    ctx.setFocus = [this, manager](const std::string& id) {
+      if (id.empty()) {
+        manager->endFocus();
+      } else {
+        (void)manager->startFocus(id, std::nullopt, "user");
+      }
+      requestContentRebuild();
+    };
+  }
+  settings::addSettingsNotifications(*m_contentContainer, std::move(ctx));
+}
+
+void SettingsWindow::onNotificationStateChanged() {
+  if (isOpen()
+      && pageHasPart("notifications")
+      && m_notificationManager != nullptr
+      && m_notificationManager->doNotDisturbRevision() != m_shownFocusRevision) {
+    requestContentRebuild();
+  }
 }
 
 void SettingsWindow::addAccessibilityContent(const std::function<settings::SettingsContentContext()>& contentContext) {
@@ -1421,7 +1452,9 @@ void SettingsWindow::addAppearanceContent(const std::function<settings::Settings
       .rows = shownRows(),
       .factory = &factory,
       .renderer = &m_surface->renderTarget().renderer(),
-      .wallpaper = pictureWallpaper()
+      .wallpaper = pictureWallpaper(),
+      .parts = openParts(),
+      .openDesktop = [this] { navigateTo("desktop-layout"); },
   };
   settings::addSettingsAppearance(*m_contentContainer, ctx);
 }
@@ -1528,13 +1561,18 @@ void SettingsWindow::rebuildSettingsContent() {
   }
   const auto parts = m_searchQuery.empty() ? settings::settingsPartsOf(m_selectedSection)
                                            : std::vector<const settings::SettingsPart*>{};
+  Flex* partRows = nullptr;
   for (const settings::SettingsPart* part : parts) {
     if (!partVisible(*part) && parts.size() > 1) {
       continue;
     }
     m_buildPart = part->id;
+    const bool fromRow = pageRows && !part->rowGlyph.empty();
+    if (fromRow && !addPartRow(*part, partRows, scale)) {
+      continue;
+    }
     // Users and password names its own groups, and its two parts interleave.
-    if (pageRows && parts.size() > 1 && m_selectedSection != "users-password") {
+    if (pageRows && !fromRow && parts.size() > 1 && m_selectedSection != "users-password") {
       addPartHeading(*part, scale);
     }
     if (pageRows) {

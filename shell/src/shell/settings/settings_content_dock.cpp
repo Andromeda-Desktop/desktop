@@ -100,7 +100,7 @@ namespace settings {
     std::unique_ptr<Flex> panelStrip(const SettingsDockContext& ctx, float scale) {
       const float height = Tokens::sizeControlS * scale;
       const auto pill = [&] {
-        return ui::row({
+        auto part = ui::row({
             .align = FlexAlign::Center,
             .gap = Tokens::spaceP8 * scale,
             .paddingH = Tokens::spaceP8 * scale,
@@ -108,6 +108,10 @@ namespace settings {
             .radius = height * 0.5F,
             .height = height,
         });
+        if (isResolvedLightTheme()) {
+          part->setBorder(colorSpecFromRole(ColorRole::Label3), scale);
+        }
+        return part;
       };
       const auto symbol = [&](Flex& into, std::string_view glyph) {
         into.addChild(
@@ -166,6 +170,9 @@ namespace settings {
           .radius = Style::scaledRadius(static_cast<float>(dock.radius) * kStripShrink, scale),
           .opacity = dock.enabled ? 1.0F : 0.4F,
       });
+      if (isResolvedLightTheme()) {
+        pill->setBorder(colorSpecFromRole(ColorRole::Label3), scale);
+      }
       const auto cell = [&](std::unique_ptr<Node> content, std::size_t windows) {
         // The mark hangs into the pill's padding, as on the dock.
         auto box = std::make_unique<PictureBox>();

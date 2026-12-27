@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shell/settings/settings_registry.h"
+#include "shell/settings/settings_row_pieces.h"
 
 #include <string>
 #include <vector>
@@ -18,9 +19,12 @@ namespace settings {
     SettingsControlFactory* factory = nullptr;
     Renderer* renderer = nullptr;
     std::string wallpaper;
+    OpenPart parts;
+    std::function<void()> openDesktop;
   };
 
-  // The Appearance page: light or dark, the main color and sizes, then glass and shape, then the rare ones.
+  // The Appearance page: the look as pictures and the main color, the text, then glass, corners and motion; "More" by a
+  // group holds the rare ones.
   void addSettingsAppearance(Flex& content, const SettingsAppearanceContext& ctx);
 
 } // namespace settings

@@ -23,6 +23,9 @@ namespace settings {
     std::string wallpaper; // under the pointers of each size
     // The mouse, touchpad and pointer; otherwise the keyboard.
     bool pointer = false;
+    // What was typed into the try box, kept so a rebuild does not take it.
+    std::string* tryText = nullptr;
+    std::function<void(std::string)> openPage;
   };
 
   void addSettingsInput(Flex& content, const SettingsInputContext& ctx);

@@ -14,8 +14,9 @@ namespace {
 
   std::size_t rowsWith(std::vector<std::string> values) {
     Flex page;
+    std::string part = "game-bar"; // the bar's values stand open
     settings::addSettingsGames(
-        page, {.values = settings::StatsValueRows{
+        page, {.parts = {.open = &part, .highlight = {}, .rebuild = [] {}}, .values = settings::StatsValueRows{
                    .keys = std::move(values), .game = true, .setOverride = [](auto, auto) {}, .changed = [] {}
                }}
     );

@@ -599,5 +599,6 @@ void SettingsWindow::addGamesContent(
     constexpr std::string_view kSteam = "steam_app_";
     return appId.starts_with(kSteam) ? appIcon(DesktopEntry{.icon = "steam_icon_" + appId.substr(kSteam.size())}, size) : nullptr;
   };
+  page.parts = openParts();
   settings::addSettingsGames(*m_contentContainer, page);
 }
