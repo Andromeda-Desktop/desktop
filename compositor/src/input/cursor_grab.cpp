@@ -2,8 +2,10 @@
 
 #include "input/cursor_internal.h"
 #include "input/gestures.h"
+#include "input/input_settings.h"
 #include "input/seat.h"
 #include "output/output.h"
+#include "scene/appearance_settings.h"
 #include "scene/hint_rect.h"
 #include "server/server.h"
 #include "view/snap_assist.h"
@@ -256,7 +258,7 @@ namespace andromeda {
         || grab->pending
         || grab->target != DragTarget::Floating
         || m_toplevelDrag
-        || !config().input.windowSnapping
+        || !inputSettings().windowSnapping
         || m_server->seat()->wlr()->drag != nullptr
         || !grab->view->canSnap()) {
       clearSnapPreview();
@@ -344,14 +346,14 @@ namespace andromeda {
     grab->snapOutput = output;
     // The scheme's own pane unless the config picks a colour for drop targets.
     m_server->insertHint().show(
-        output, *content, windowCornerRadius(), config().colors.insertHint ? HintLook::Fill : HintLook::Pane, WLR_EDGE_NONE,
+        output, *content, windowCornerRadius(), colorSettings().insertHint ? HintLook::Fill : HintLook::Pane, WLR_EDGE_NONE,
         HintRect::Point{m_cursor->x, m_cursor->y}
     );
   }
 
   void Cursor::finishFloatMove(int x, int y) {
     const auto* grab = std::get_if<MoveGrab>(&m_grab);
-    const auto snap = grab != nullptr && config().input.windowSnapping ? grab->snap : std::nullopt;
+    const auto snap = grab != nullptr && inputSettings().windowSnapping ? grab->snap : std::nullopt;
     Output* snapOutput = grab != nullptr ? grab->snapOutput : nullptr;
     const int preDragX = grab != nullptr ? grab->preDragX : x;
     const int preDragY = grab != nullptr ? grab->preDragY : y;

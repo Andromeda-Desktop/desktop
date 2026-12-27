@@ -1,5 +1,7 @@
 #include "config/resolve.h"
 
+#include "config/config.h"
+
 #include <algorithm>
 #include <array>
 #include <optional>

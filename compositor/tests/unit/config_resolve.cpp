@@ -1,4 +1,5 @@
 #include "check.h"
+#include "config/config.h"
 #include "config/resolve.h"
 
 #include <algorithm>
