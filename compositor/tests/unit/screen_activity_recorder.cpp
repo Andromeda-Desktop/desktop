@@ -3,6 +3,7 @@
 
 #include "check.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <memory>
@@ -64,7 +65,12 @@ namespace {
     void pass(std::int64_t seconds, std::int64_t step) {
       running += seconds;
       wall += seconds + step;
-      wl_event_loop_dispatch(loop, 1000);
+      // A message on the system bus can end a dispatch before the countdown does.
+      const auto fired = [this] { return delays.size() + static_cast<std::size_t>(timeouts); };
+      const std::size_t before = fired();
+      for (int i = 0; i < 20 && fired() == before; ++i) {
+        wl_event_loop_dispatch(loop, 50);
+      }
     }
 
     wl_event_loop* loop = nullptr;
