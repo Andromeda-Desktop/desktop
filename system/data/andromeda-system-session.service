@@ -6,6 +6,8 @@ After=andromeda-session.target
 [Service]
 Type=notify
 Slice=background.slice
+# Its memory guard acts while memory is full; background.slice carries the floor (session/memory).
+MemoryMin=32M
 ExecStart=/usr/lib/andromeda/andromeda-system --session
 Restart=on-failure
 RestartSec=2

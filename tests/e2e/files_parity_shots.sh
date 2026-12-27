@@ -137,6 +137,10 @@ with_noctalia '
   shot d-split
   m=$(mark); keys tap 61
   wait_log "$m" "split view off" || fail "F3 did not close the split view"
+  # Nothing is selected in the pane that stays, so the details went with the split. A selection brings them back, and
+  # Alt+P then keeps them away for the shots below.
+  m=$(mark); keys tap 38 tap 30 tap 22
+  wait_log "$m" "details pane on" || fail "a selection did not bring the details pane back"
   m=$(mark); keys mod alt tap 25 mod none
   wait_log "$m" "details pane off" || fail "Alt+P did not close the details pane"
 

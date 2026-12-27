@@ -1,9 +1,6 @@
 #include "output/output.h"
-#include "view/popup.h"
 
 #include "config/config.h"
-#include "protocols/async_file_writer.h"
-#include "server/desktop_shell.h"
 #include "config/resolve.h"
 #include "core/animation.h"
 #include "core/log.h"
@@ -23,27 +20,31 @@
 #include "output/identity.h"
 #include "output/magnifier.h"
 #include "output/mirror.h"
-#include "output/zoom.h"
 #include "output/mode_selection.h"
-#include "qos/holds.h"
 #include "output/rendered_state_commit.h"
 #include "output/screen_freeze.h"
 #include "output/sdr_format.h"
+#include "output/zoom.h"
 #include "overview/overview.h"
+#include "protocols/async_file_writer.h"
+#include "qos/holds.h"
 #include "scene/config_banner.h"
 #include "scene/fps_overlay.h"
 #include "scene/glass_panel.h"
 #include "scene/node.h"
 #include "scene/quit_confirm.h"
 #include "scene/screen_corners.h"
+#include "scene/shell_notice.h"
 #include "server/color_manager.h"
 #include "server/desktop_output_manager.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/fifo.h"
 #include "server/greeter_mode.h"
 #include "server/ipc.h"
 #include "server/server.h"
 #include "server/still_capture.h"
+#include "view/popup.h"
 #include "view/snap_flyout.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -3440,6 +3441,9 @@ namespace andromeda {
     } else if (m_server->configBanner() != nullptr && m_server->configBanner()->visible()) {
       tearingFrameEligible = false;
       m_tearingFallbackReason = "configuration banner visible";
+    } else if (m_server->shellNotice() != nullptr && m_server->shellNotice()->visible()) {
+      tearingFrameEligible = false;
+      m_tearingFallbackReason = "missing shell notice visible";
     } else if (m_server->quitConfirm() != nullptr && m_server->quitConfirm()->visible()) {
       tearingFrameEligible = false;
       m_tearingFallbackReason = "quit confirmation visible";

@@ -877,8 +877,7 @@ namespace andromeda {
 #endif
 
   void Server::addKeyboard(wlr_input_device* device) {
-    wlr_seat* seat = m_seat->wlr();
-    const bool seatHasKeyboard = wlr_seat_get_keyboard(seat) != nullptr;
+    const bool seatHasKeyboard = m_seat->keyboard() != nullptr;
     auto entry = std::make_unique<Keyboard>(*this, device);
     Keyboard* keyboard = entry.get();
     m_keyboards.push_back(std::move(entry));
@@ -900,7 +899,7 @@ namespace andromeda {
     // Keep the same guard for physical-keymap setup failures so wlroots never
     // broadcasts a transient no-keymap event from this path.
     if (!seatHasKeyboard && keyboard->wlr()->keymap != nullptr) {
-      wlr_seat_set_keyboard(seat, keyboard->wlr());
+      m_seat->setKeyboard(keyboard->wlr());
     }
     m_keyboardLeds->add(keyboard->wlr(), keyboard->virtualDevice(), config().input.keyboard.numlockToggle);
     if (m_inputCapture != nullptr && !keyboard->virtualDevice()) {
@@ -1731,10 +1730,9 @@ namespace andromeda {
     if (m_largeText != nullptr) {
       m_largeText->reset();
     }
-    wlr_seat* seat = m_seat->wlr();
     const bool physical = !keyboard->virtualDevice() && !AssistKeyboard::owns(keyboard->wlr());
     const auto source = reinterpret_cast<uintptr_t>(keyboard);
-    const bool seatKeyboardRemoved = wlr_seat_get_keyboard(seat) == keyboard->wlr();
+    const bool seatKeyboardRemoved = m_seat->keyboard() == keyboard->wlr();
     const bool sourceRemoved = m_keyboardLayoutSource == keyboard;
     if (m_keyboardInputSource == keyboard) {
       m_keyboardInputSource = nullptr;
@@ -1754,9 +1752,9 @@ namespace andromeda {
         }
       }
       // Detach wlroots' later destroy listener so it cannot clear the replacement.
-      wlr_seat_set_keyboard(seat, replacement);
+      m_seat->setKeyboard(replacement);
       // Publish the replacement keymap before its masks, or neutralize the
-      // pointer-only client before removing the final keyboard capability.
+      // pointer-only client once the last keyboard is gone.
       m_seat->notifyPointerModifiers(replacement == nullptr);
     }
     if (sourceRemoved) {

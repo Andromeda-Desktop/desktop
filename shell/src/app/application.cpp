@@ -1,7 +1,6 @@
 #include "core/sys/sys.h"
 #include "application.h"
 #include "protocols/async_file_writer.h"
-#include "protocols/crash_capture.h"
 #include "protocols/heap.h"
 #include "protocols/run_record.h"
 #include "protocols/xdg_dirs.h"
@@ -105,6 +104,7 @@
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/safe_mode/safe_mode_panel.h"
 #include "shell/setup/setup_folder.h"
 #include "shell/setup/setup_keep_prompt.h"
 #include "shell/setup/setup_steps.h"
@@ -193,7 +193,8 @@ namespace {
 void Application::writeShellHandoff() const {
   const std::filesystem::path path = runtimePath("andromeda/handoff.json");
   const std::string& panel = m_panelManager.activePanelId();
-  if (path.empty() || panel.empty() || m_panelManager.activePanel() == nullptr) {
+  // Only safe mode has its card, and shows it by itself.
+  if (path.empty() || panel.empty() || panel == SafeModePanel::kPanelId || m_panelManager.activePanel() == nullptr) {
     return;
   }
   const nlohmann::json handoff{
@@ -378,7 +379,6 @@ Application::~Application() {
 void Application::run(const std::function<void()>& startupReadyCallback) {
   const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("shell/noctalia.log");
   initLogFile("shell/noctalia.log");
-  andromeda::crash::install("andromeda-shell", noctalia::build_info::displayVersion());
   andromeda::run_record::RunRecord runRecord("andromeda-shell", noctalia::build_info::displayVersion(), lastLog);
   initLogLevelFromEnvironment();
   kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());

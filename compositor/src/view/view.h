@@ -217,7 +217,8 @@ namespace andromeda {
     // Whether the window is a game (view/game_identity.h). The process and the desktop entry are read once per app id.
     [[nodiscard]] bool game();
     [[nodiscard]] bool confinePointer();
-    [[nodiscard]] double touchpadScrollFactor();
+    // What a window rule multiplies a touchpad's scrolling by; without one the app's own scale applies (FingerScroll).
+    [[nodiscard]] std::optional<double> touchpadScrollFactor();
     [[nodiscard]] bool allowsShortcutsInhibit();
     // A `background_render` rule applies, or the window declares the `game` content type: while hidden, the window
     // stays unsuspended and gets frame callbacks at its output's refresh rate.

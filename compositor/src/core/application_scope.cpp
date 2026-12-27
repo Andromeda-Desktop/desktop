@@ -17,16 +17,6 @@
 
 namespace andromeda {
 
-  bool isDirectSystemdService(pid_t currentPid, const char* systemdExecPid) {
-    if (currentPid <= 0 || systemdExecPid == nullptr || systemdExecPid[0] == '\0') {
-      return false;
-    }
-    pid_t parsed = 0;
-    const std::string_view value(systemdExecPid);
-    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
-    return error == std::errc{} && end == value.data() + value.size() && parsed == currentPid;
-  }
-
   std::string systemdUnitFromCgroup(std::string_view cgroup) {
     std::string_view unit;
     size_t unitDepth = 0;

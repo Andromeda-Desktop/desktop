@@ -294,7 +294,7 @@ namespace andromeda {
   }
 
   void InputMethodRelay::handleInputMethodGrabKeyboard(wlr_input_method_keyboard_grab_v2* grab) {
-    wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_server->seat()->wlr());
+    wlr_keyboard* keyboard = m_server->seat()->keyboard();
     const bool capturing = m_server->inputCapture() != nullptr && (m_server->inputCapture()->capabilities() & 1U) != 0;
     if (!capturing && keyboard != nullptr && grabForKeyboard(keyboard) == grab) {
       wlr_input_method_keyboard_grab_v2_set_keyboard(grab, keyboard);

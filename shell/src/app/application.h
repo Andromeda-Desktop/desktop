@@ -278,6 +278,10 @@ private:
   // `activationToken` is one already minted from that input; it replaces the request `userInput` makes.
   void openActivityWindow(const std::string& rowKey, bool userInput, std::string activationToken = {});
   void initNotificationAndOsd();
+  // Safe mode (app/safe_mode.h): its card, and the way back.
+  void initSafeMode();
+  void showSafeModeCard(); // once per shell, not over the lock screen
+  void leaveSafeMode();
   void offerWindowsSpeakerTuning();
   void initBarDockAndLayout();
   void initWidgetControllersAndCallbacks();
@@ -429,6 +433,7 @@ private:
   NotificationManager m_notificationManager;
   std::optional<std::uint32_t> m_configNotice; // the notice for the compositor's configuration problems
   std::string m_configNoticeText; // the problem list that notice shows
+  std::optional<std::uint32_t> m_plainStartNotice; // while the compositor runs plain after crashes
   CalendarService m_calendarService;
   CalendarReminderMonitor m_calendarReminderMonitor{m_configService, m_notificationManager};
   CountdownService m_countdownService{m_configService, m_notificationManager};
@@ -592,6 +597,7 @@ private:
   std::unique_ptr<NmHotspot> m_hotspot;
   std::unique_ptr<LinkService> m_linkService;
   std::unique_ptr<LockClient> m_lockClient;
+  Timer m_relockTimer; // a crashed lock process has this long to come back
   std::unique_ptr<QuickShareService> m_quickShareService;
   std::unique_ptr<ScreenRecorder> m_screenRecorder;
   std::map<std::uint32_t, std::pair<std::string, std::string>> m_driveNotifications;
@@ -759,9 +765,14 @@ private:
   RuleDnd m_ruleDnd = RuleDnd::Off;
   void endAutomaticFocus();
   Timer m_speakerOfferTimer;
+  Timer m_plainStartTimer;
   Timer m_panelPrewarmTimer;
   Timer m_handoffTimer;
   Timer m_serviceReadyFallbackTimer;
+  Timer m_safeModeCardTimer;
+  bool m_safeModeCardDue = false;
+  bool m_safeModeCardShown = false;
+  std::vector<std::string> m_safeModePlugins; // on when safe mode started: what the card lists
   Timer m_polkitIdleCloseTimer;
   GreeterSync m_greeterSync{
       m_configService, m_themeService, m_compositorPlatform,

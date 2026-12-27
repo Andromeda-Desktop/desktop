@@ -9,7 +9,9 @@
 #include "app_chooser_portal.h"
 #include "app_chooser_sheet.h"
 #include "file_manager1.h"
+#include "open_folders.h"
 #include "files_settings.h"
+#include "photo_copy.h"
 #include "system/index_search.h"
 #include "share/link_share.h"
 #include "picker_portal.h"
@@ -80,6 +82,10 @@ public:
   [[nodiscard]] FilesWindow* activeFilesWindow() const;
   [[nodiscard]] bool adoptLateDropJob(const std::string& path);
   void refreshPlaces(); // sidebar drives and Trash count in every window
+  // The folders of every tab of every Files window, the one used last first; in the picker, what Files told.
+  [[nodiscard]] std::vector<std::filesystem::path> openFolders() const;
+  void folderUsed(const std::filesystem::path& folder); // it is in front of the user now
+  void foldersChanged();                                // a window or tab opened, closed or went to another folder
   // A Save picker chose tags: set them once the asking app has written the file (polled up to kTagWaitTime).
   void tagWhenWritten(const std::filesystem::path& file, std::vector<std::string> tags);
   // An eject still writes to the drive: the active window says so until `unmounted`.
@@ -95,6 +101,16 @@ public:
   [[nodiscard]] PhotoImport& imports() noexcept { return m_imports; }
   // Search in Home: every window pane gets the answer (FILES-UI-SPEC §15).
   [[nodiscard]] IndexSearch& index() noexcept { return m_index; }
+  // The light, color and look that Paste Edit puts on other photos: of the photo saved or copied last, while the app runs.
+  struct CopiedEdit {
+    std::filesystem::path photo;
+    photo_edit::Grade grade;
+  };
+  [[nodiscard]] const std::optional<CopiedEdit>& copiedEdit() const noexcept { return m_copiedEdit; }
+  void setCopiedEdit(CopiedEdit edit);
+  // How photos go out of Share.
+  [[nodiscard]] photo_copy::Want sendAs();
+  void setSendAs(photo_copy::Want want);
   [[nodiscard]] LinkShare* linkShare() noexcept { return m_linkShare.get(); } // null without a session bus
   // The reader of text in pictures and its settings, made on first use; null without a session bus.
   [[nodiscard]] picture_text::Client* pictureText();
@@ -107,6 +123,7 @@ public:
                  std::filesystem::path start = {}); // start: the folder it opens at; empty = the usual one
   // A pane's typed search below `folder` (empty = This PC); it replaces that pane's one before.
   void search(const void* pane, const std::filesystem::path& folder, const std::string& text, std::string_view kind);
+  void showFromFileManager(FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId);
 
 protected:
   void startup() override;
@@ -169,12 +186,15 @@ private:
   std::map<const void*, std::shared_ptr<bool>> m_searchWalks;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   std::unique_ptr<FileManager1> m_fileManager;
+  open_folders::Recency m_folderUse;
+  std::unique_ptr<open_folders::Service> m_openFolders;       // not in the picker
+  std::unique_ptr<open_folders::Client> m_openFoldersOfFiles; // only in the picker
   std::unique_ptr<LinkShare> m_linkShare;
+  std::optional<CopiedEdit> m_copiedEdit;
   // pickFiles requests by id; ids start high so they never meet a portal request id.
   std::map<std::uint64_t, std::function<void(std::vector<std::filesystem::path>)>> m_localPicks;
   std::map<std::uint64_t, std::function<void(std::optional<pdfSave::Target>)>> m_localSavePicks;
   std::uint64_t m_nextLocalPick = std::uint64_t{1} << 62;
-  void showFromFileManager(FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId);
   struct Dialog { // an Open With or Access window and its portal request
     std::uint64_t id = 0;
     std::unique_ptr<AppChooserSheet> chooser;

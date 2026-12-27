@@ -276,6 +276,12 @@ int main() {
     return EXIT_FAILURE;
   }
 
+  // No keyboard is connected yet. The protocol sends a keymap with every wl_keyboard all the same: Electron apps crash
+  // at their first window without one.
+  if (!expectFreshKeymap(state, XKB_KEY_y, "with no keyboard connected")) {
+    return EXIT_FAILURE;
+  }
+
   zwp_virtual_keyboard_v1* pendingKeyboard =
       zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(state.keyboardManager, state.seat);
   state.phase = Phase::BeforeUpload;
@@ -332,9 +338,13 @@ int main() {
   }
 
   // The seat keeps the keyboard capability with no device, so the client's wl_keyboard gets the next keymap first.
+  // Until then it has the configured layout, not the one that left.
   zwp_virtual_keyboard_v1_destroy(virtualKeyboard);
   if (!roundtripTwice(state) || state.keyboard == nullptr) {
     std::println(stderr, "keyboard-keymap-client: keyboard capability went away with the last device");
+    return EXIT_FAILURE;
+  }
+  if (!expectFreshKeymap(state, XKB_KEY_y, "after the last keyboard left")) {
     return EXIT_FAILURE;
   }
   virtualKeyboard = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(state.keyboardManager, state.seat);

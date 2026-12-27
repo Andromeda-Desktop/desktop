@@ -55,6 +55,9 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
   xkb-data gdb systemd procps iproute2 tesseract-ocr tesseract-ocr-eng attr libnotify-bin libjpeg-turbo-progs python3-cairo bc xdg-desktop-portal xdg-utils gstreamer1.0-plugins-ugly at-spi2-core gir1.2-atspi-2.0
 # The container runs as the caller's uid; dbus-daemon and id need it in the passwd database.
 RUN groupadd -o -g $(id -g) e2e && useradd -o -u $(id -u) -g $(id -g) -d /tmp -M e2e
+# A password to type, for the scripts that unlock (lock_plain.sh). Only in this throwaway image.
+RUN echo e2e:andromeda-e2e | chpasswd && \
+  printf 'auth required pam_unix.so\\naccount required pam_unix.so\\n' > /etc/pam.d/andromeda-lock
 EOF
 
 status=0
@@ -71,7 +74,7 @@ done
 # quickshare and link_mirror unshare a user and net namespace; the default seccomp profile refuses it.
 docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
   -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=3G -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/src/system/target" "${build_env[@]}" \
-  -e USER="$(id -un)" -e NOCTALIA -e SCRIPTS="${scripts[*]}" -e UBUNTU_E2E_SHARD -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
+  -e USER="$(id -un)" -e E2E_PASSWORD=andromeda-e2e -e NOCTALIA -e SCRIPTS="${scripts[*]}" -e UBUNTU_E2E_SHARD -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
   set -o pipefail
   step() { echo "time: $((SECONDS / 60))m$((SECONDS % 60))s $1"; }
   # A setup that failed halfway leaves a dir without build.ninja; remove it and set up again. Setups mostly wait on one
@@ -114,7 +117,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   esac
   # The job log says what failed and why; the whole logs are in the artifact.
   [ -z "${unit:-}" ] || grep -aE "^ *[0-9]+/[0-9]+ .* (FAIL|TIMEOUT|ERROR) " /src/unit.log | sort -u
-  [ -z "${unit:-}" ] || grep -aE "check failed|FAIL: |Assertion|terminate called|what\(\)|AddressSanitizer|runtime error" /src/unit.log | sort -u | head -n 20 | cut -c 1-400
+  [ -z "${unit:-}" ] || grep -aE "check failed|CHECK.*failed|FAIL: |Assertion|terminate called|what\(\)|AddressSanitizer|runtime error" /src/unit.log | sort -u | head -n 20 | cut -c 1-400
   for t in $SCRIPTS; do
     if [ "${t##*/}" = logout.sh ]; then
       { [ -f compositor/build-asan/build.ninja ] || { rm -rf compositor/build-asan &&

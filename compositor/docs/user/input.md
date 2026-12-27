@@ -87,6 +87,8 @@ options = "grp:alt_shift_toggle"
 
 `options` accepts XKB options such as `caps:escape` or `compose:ralt`. Invalid layouts, variants, and models are reported in the log and fall back to the system default. Run `xkbcli list` to inspect available values.
 
+Caps Lock lets go when it is pressed, not when the key comes up, so fast typing gives "Hello" and not "HEllo". Options that turn the key into something else keep their own behavior.
+
 When `[input.keyboard]` sets none of `layout`, `variant`, `options`, and `model`, Andromeda uses the X11 keymap configured with `localectl set-x11-keymap`, read from systemd-localed at startup and on every config reload. Run `andromeda msg config-reload` to apply a keymap changed with `localectl`. Without systemd-localed, the `XKB_DEFAULT_*` environment variables apply, then `us`. A `[[input.device]]` rule that sets any of these keys uses only its own and `[input.keyboard]`'s values.
 
 Run `andromeda keyboard-layouts` to list the configured layouts. The active one is prefixed with `*`.
@@ -174,6 +176,14 @@ scroll_factor = { horizontal = 2.0, vertical = 1.5 }
 ```
 
 This factor changes continuous two-finger application scrolling. Overview navigation uses the factors documented in [Workspaces Overview](workspaces-overview.md#settings-and-behavior).
+
+Chrome, Brave, Edge and Electron apps make almost five times the distance of a touchpad movement that other apps make. Andromeda sends them less, so a page there moves as far as one in Files. A version whose own fix is on gets the full distance. The wheel of a mouse is not touched. To give one of them the speed it has on other desktops, set its window rule, here by its app id as `andromeda windows` lists it:
+
+```toml
+[[window_rule]]
+match.app_id = "^google-chrome$"
+touchpad_scroll_factor = 1.0
+```
 
 #### Gestures
 

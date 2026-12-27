@@ -41,6 +41,7 @@ namespace {
   constexpr const char* kBrowser = "app-org.example.Browser-600.scope";
   constexpr const char* kLaunch = "app-andromeda-launch.sh-22.scope";
   constexpr const char* kNested = "dev-headless-1a2b.scope";
+  constexpr const char* kSnap = "snap.firefox.firefox-3f1c0a5e-7d0b-4a0e-9a53-6b1b8a1f2c4d.scope";
 
   class FakeUnits : public SystemdUnits {
   public:
@@ -68,7 +69,7 @@ namespace {
   // started a windowed app (pid 400) and a build (pid 201). The editor (pid 300) has its own scope; a shell started
   // from it (pid 500) runs there too. The browser (pid 600) moved into its own scope after it forked its renderer host
 // (pid 601), which stays in the launch scope; its audio service (pid 602) was forked after the move. A nested session
-// (pid 700, `just dev-nested`) runs in its tools/scope.sh scope.
+// (pid 700, `just dev-nested`) runs in its tools/scope.sh scope, a snap (pid 800) in the one snapd made.
   struct Fixture {
     Fixture() {
       root = std::filesystem::temp_directory_path() / std::format("qos-controller-{}", getpid());
@@ -91,6 +92,7 @@ namespace {
       process(601, kLaunch);
       process(602, kBrowser);
       process(700, kNested);
+      process(800, kSnap);
       write(root / "power/BAT0/type", "Battery\n");
       write(root / "power/BAT0/status", "Discharging\n");
       setenv("ANDROMEDA_QOS_TEST_POWER_SUPPLY", (root / "power").c_str(), 1);
@@ -307,6 +309,44 @@ ANDROMEDA_TEST(focusRaisesAThrottledAppAtOnce) {
   controller.focus(300);
   wl_event_loop_dispatch_idle(fixture.loop);
   CHECK(registry().apps.at(kEditor).tier == Tier::Focus);
+}
+
+ANDROMEDA_TEST(aSnapIsAnAppAndItsEndIsRemembered) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(800, false, Rule::Normal, false, "firefox")};
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.focus(800);
+  controller.schedule();
+  CHECK(reaches(fixture, kSnap, Tier::Focus));
+  CHECK_EQ(registry().apps.at(kSnap).windows, 1);
+  CHECK(!units.started.contains(800));
+  std::filesystem::remove_all(fixture.root / std::format("sys/fs/cgroup{}{}", kAppSlice, kSnap));
+  snapshot.windows.clear();
+  controller.schedule();
+  CHECK(fixture.runUntil([] { return !registry().apps.contains(kSnap); }));
+  CHECK(registry().ended.find(kSnap) == "firefox");
+}
+
+ANDROMEDA_TEST(anAppWithoutWindowsKnowsSinceWhen) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(300, false)};
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.schedule();
+  CHECK(fixture.runUntil([] { return registry().apps.contains(kEditor); }));
+  CHECK_EQ(registry().apps.at(kEditor).windowlessSinceMs, 0U);
+  snapshot.windows.clear();
+  controller.schedule();
+  CHECK(fixture.runUntil([] { return registry().apps.at(kEditor).windowlessSinceMs != 0; }));
+  CHECK_EQ(registry().apps.at(kEditor).windows, 0);
+  const std::uint64_t since = registry().apps.at(kEditor).windowlessSinceMs;
+  fixture.run(20);
+  controller.schedule();
+  fixture.run(20);
+  CHECK_EQ(registry().apps.at(kEditor).windowlessSinceMs, since);
 }
 
 ANDROMEDA_TEST(aShellInsideAnAppUnitTakesThatUnitOutOfQos) {

@@ -47,7 +47,7 @@ public:
   void setToplevelTitleCallback(std::function<void(bool active)> callback);
   // dsk_shell_v1: keybind actions, lock-key state, and system bells from the compositor. grant is nonzero when the
   // user's own input ran the command (version 8 user_action); nameActivationToken hands it back with the token the
-  // command made.
+  // command made. What the compositor itself sent before (its configuration problems, a plain start) comes at once.
   void setShellActionCallback(std::function<void(const std::string& command, std::uint32_t grant)> callback);
   void nameActivationToken(std::uint32_t grant, const std::string& token);
   void registerSettings(wl_surface* surface);
@@ -302,6 +302,9 @@ private:
   dsk_shell_v1* m_desktopShell = nullptr;
   std::vector<WaylandGlobalShortcutsSession*> m_globalShortcutsSessions;
   std::function<void(const std::string&, std::uint32_t)> m_shellActionCallback;
+  // A process that takes no actions (the lock screen) never empties it.
+  static constexpr std::size_t kEarlyShellActions = 8;
+  std::vector<std::string> m_earlyShellActions;
   std::function<wl_surface*()> m_settingsShortcut;
   std::function<wl_surface*()> m_activityShortcut;
   std::function<wl_surface*()> m_wallpaperShortcut;

@@ -2368,6 +2368,10 @@
     "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
     "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
+    "plain": {
+      "body": "Yours kept closing. Same password.",
+      "title": "Simple lock screen"
+    },
     "phone-lock": {
       "body": "Face unlock is off until you type your password",
       "title": "Locked from your phone"
@@ -2598,8 +2602,14 @@
       "screen-time-reset": "Screen Time",
       "screen-time-reset-success": "Usage history cleared.",
       "session-bus-unavailable": "Session bus unavailable",
+      "lock-plain": "Your lock screen kept closing",
+      "lock-plain-again": "Use mine again",
+      "lock-plain-body": "It opened in a simple form this time. Your settings are safe.",
       "shell-restarted": "The desktop shell restarted",
       "shell-restarted-body": "It stopped unexpectedly. Your windows were not affected.",
+      "desktop-plain": "Your desktop kept stopping",
+      "desktop-plain-body": "It started without effects and window rules. Your settings are safe.",
+      "desktop-plain-again": "Use mine again",
       "desktop-restarted": "The desktop restarted after a problem",
       "desktop-restarted-body": "{count} apps closed.",
       "desktop-restarted-none": "Your apps kept their windows.",
@@ -2692,6 +2702,17 @@
     "sign-in": "Sign In",
     "unlock": "Unlock"
   },
+  "photo-grid": {
+    "count": "{count} selected",
+    "count-plural": "{count} selected",
+    "delete": "Delete",
+    "done": "Clear selection",
+    "paste": "Paste Edit",
+    "paste-tip": "Light, color and look of this photo (Ctrl+Shift+V)",
+    "send": "Send",
+    "star": "Star",
+    "video": "Video"
+  },
   "plugins": {
     "auto-disabled": {
       "body-errors": "{plugin} hit too many errors and was disabled. Reload it after fixing the issue.",
@@ -2758,6 +2779,20 @@
       "hours": "hour|hours|hr|hrs",
       "days": "day|days",
       "weeks": "week|weeks"
+    }
+  },
+  "safe-mode": {
+    "title": "Safe mode",
+    "body": "Andromeda kept closing, so it started without your plugins and extras. Your settings are safe.",
+    "report": "Save a report",
+    "leave": "Try normal again",
+    "setting-is-off": "This is off in safe mode. Leave safe mode to change it.",
+    "off": {
+      "title": "What is off",
+      "count": "{count} plugin and more",
+      "count-plural": "{count} plugins and more",
+      "plugins": "Plugins to use when you go back",
+      "others": "Also off for now: desktop widgets, changes to your bar, your own commands, clipboard and notification history."
     }
   },
   "session": {
@@ -3730,6 +3765,7 @@
       "event-memory-guard-paused": "{app} paused to keep memory free",
       "event-memory-guard-resumed": "{app} resumed",
       "event-memory-guard-stopped": "{app} stopped: memory ran out",
+      "event-memory-closed": "{app} was closed: memory ran out",
       "process-pid": "process {pid}",
       "event-on": "{rule} on",
       "event-off": "{rule} off",
@@ -9355,7 +9391,8 @@
         "draw": "Draw",
         "hide": "Hide",
         "light": "Light",
-        "looks": "Looks"
+        "looks": "Looks",
+        "remove": "Remove"
       },
       "groups": "What to change",
       "hide-how": "Drag over what others shouldn’t see",
@@ -9388,7 +9425,40 @@
       "note-kept": "The original is kept",
       "note-new": "Saves as a new photo",
       "note-pictures": "Saves to Pictures",
+      "note-raw": "Raw, stays as it is",
+      "note-raw-reading": "Reading the raw file…",
       "original-kept": "Original kept",
+      "parts": {
+        "add": "Part",
+        "add-tip": "Change only a part of the photo (P)",
+        "again": "Try again",
+        "brush-less": "Brush over what doesn’t belong to it",
+        "brush-more": "Brush over what belongs to it",
+        "brush-new": "Brush over the part you mean",
+        "done": "Done",
+        "failed": "One press doesn’t work now. Brush over it instead",
+        "get": "Find it with one press ({size})",
+        "less": "Take away",
+        "less-tip": "Take something out of this part",
+        "loading": "Downloading, {percent}%. You can brush meanwhile",
+        "looking": "Finding it…",
+        "more": "Add",
+        "more-tip": "Add to this part",
+        "no-memory": "Too little free memory for one press. Brush over it instead",
+        "no-space": "There is no room for the download",
+        "nothing": "Nothing to find there. Brush over it instead",
+        "offline": "The download didn’t get through",
+        "part": "Part {number}",
+        "press-less": "Press or brush what doesn’t belong to it",
+        "press-more": "Press or brush what belongs to it",
+        "press-new": "Press the part you mean, or brush over it",
+        "remove": "Remove this part’s changes (Delete)",
+        "rest": "Everything else",
+        "rest-tip": "Turn this part around: change all but this",
+        "stop": "Stop the download",
+        "title": "What the sliders change",
+        "whole": "Whole photo"
+      },
       "redo": "Redo (Ctrl+Shift+Z)",
       "remove": "Remove (Delete)",
       "save": "Save",
@@ -9396,6 +9466,7 @@
       "save-copy-note": "A new photo beside this one",
       "save-more": "More ways to save",
       "save-note": "Replaces the photo, keeps the original",
+      "save-photo": "Save as Photo",
       "save-tip": "Save (Ctrl+S)",
       "saving": "Saving…",
       "shadows": "Shadows",
@@ -9406,6 +9477,17 @@
       },
       "straighten": "Straighten",
       "strength": "Strength",
+      "take-out": {
+        "again": "Try again",
+        "again-tip": "Fill the place in another way",
+        "back": "Bring back",
+        "back-tip": "Put back what was there (Delete)",
+        "brush": "Brush",
+        "brush-over": "Brush over what should go",
+        "note": "Filled in from the rest of the photo, on this computer",
+        "press": "Press what should go, or brush over it",
+        "unfilled": "Too little of the photo is left to fill that from"
+      },
       "text": "Text on the photo",
       "text-size": "Size",
       "thickness": "Thickness",
@@ -9425,7 +9507,9 @@
       "turn-left-tip": "Turn left (Shift+R)",
       "turn-tip": "Turn right (R)",
       "undo": "Undo (Ctrl+Z)",
-      "warmth": "Warmth"
+      "warmth": "Warmth",
+      "unshown": "This photo can’t be shown",
+      "zoom-fit": "Show the whole photo (Ctrl+0)"
     },
     "edit": {
       "copy": "Copy",
@@ -9586,6 +9670,7 @@
       "no-tags": "No Tags"
     },
     "place": {
+      "open-now": "Open now",
       "favourites": "Favourites",
       "home": "Home",
       "desktop": "Desktop",

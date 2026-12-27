@@ -38,7 +38,7 @@ namespace {
   constexpr float kEditAmbientOpacity = 0.16F; // behind an edit the wash steps back: the crop is judged against it
   constexpr int kAmbientPx = 64; // DESIGN.md: the cached 64 px thumbnail, scaled up
   constexpr int kFilmPx = 96;
-  constexpr int kPhotoMaxPx = 2048;
+  constexpr int kPhotoMaxPx = 4096;
   constexpr std::size_t kFilmSide = 7; // neighbours shown on each side of the current photo
   constexpr auto kChromeIdle = std::chrono::seconds(2);
 
@@ -149,7 +149,7 @@ namespace {
 
   // Fixed decode sizes: a live resize must not start a decode (and a disk cache file) per frame.
   int photoBucket(float px) {
-    for (const int bucket : {512, 1024, kPhotoMaxPx}) {
+    for (const int bucket : {512, 1024, 2048, kPhotoMaxPx}) {
       if (px <= static_cast<float>(bucket)) {
         return bucket;
       }
@@ -313,6 +313,14 @@ FileGallery::FileGallery(float scale, ThumbnailService* thumbnails, AnimationMan
                             .color = role(ColorRole::Label2), .maxLines = 1}));
   title->addChild(std::move(text));
   m_title = static_cast<Flex*>(addChild(std::move(title)));
+
+  auto unshown = std::make_unique<Flex>();
+  unshown->setDirection(FlexDirection::Vertical);
+  unshown->setAlign(FlexAlign::Center);
+  unshown->setGap(Tokens::spaceP12 * s);
+  unshown->addChild(ui::glyph({.glyph = "photo", .glyphSize = Tokens::spaceP48 * s, .color = role(ColorRole::Label3)}));
+  unshown->addChild(ui::label({.text = i18n::tr("desk.photo.unshown"), .fontSize = Style::fontSizeBody * s, .color = role(ColorRole::Label2)}));
+  m_unshown = static_cast<Flex*>(addChild(std::move(unshown)));
 
   const auto step = [this](int delta) {
     if (m_items.empty()) {
@@ -1095,6 +1103,7 @@ void FileGallery::doLayout(Renderer& renderer) {
     m_photo->setVisible(false);
     m_photoShadow->setVisible(false);
     m_ambient->setVisible(false);
+    m_unshown->setVisible(false);
     releaseAll(m_held);
     return;
   }
@@ -1102,7 +1111,7 @@ void FileGallery::doLayout(Renderer& renderer) {
   // Textures: the photo at the stage size, its 64 px wash, the filmstrip crops; the old holds go after the new ones.
   std::vector<Held> next;
   const std::string current = m_items[m_current].string();
-  const int photoPx = photoBucket(std::ceil(std::max(w, h) * s));
+  const int photoPx = photoBucket(std::ceil(std::max(w, h) * renderer.renderScale()));
   hold(current, photoPx, next, true);
   if (enlarged) {
     hold(current, kZoomPx, next, true); // full resolution while zoomed; the stage-size one shows until it is ready
@@ -1229,6 +1238,17 @@ void FileGallery::doLayout(Renderer& renderer) {
   m_free = {.x = side, .y = top, .width = availW, .height = availH};
   if (photo.id == 0) {
     placeVideo();
+  }
+  const bool unread = photo.id == 0 && !video && !editing && m_thumbs != nullptr &&
+      std::ranges::none_of(std::array{photoPx, static_cast<int>(kAmbientPx), static_cast<int>(kFilmPx)}, [&](int px) { return m_thumbs->pending(current, px); });
+  if (unread && !m_unshown->visible()) {
+    kLog.debug("gallery photo cannot be shown"); // tests/e2e/files_photo_raw.sh
+  }
+  m_unshown->setVisible(unread);
+  if (unread) {
+    const LayoutSize size = m_unshown->measure(renderer, LayoutConstraints::available(availW, availH));
+    m_unshown->arrange(renderer, LayoutRect{.x = std::round(side + ((availW - size.width) / 2.0F)), .y = std::round(top + ((availH - size.height) / 2.0F)),
+                                            .width = size.width, .height = size.height});
   }
   if (photo.id != 0) {
     const float aspect = static_cast<float>(photo.width) / static_cast<float>(std::max(1, photo.height));

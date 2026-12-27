@@ -267,6 +267,11 @@ public:
   // Asks for a new window size (logical px before ui scale). False when the compositor sizes the window: then the
   // size becomes the minimum, so the compositor grows it.
   bool requestSize(std::uint32_t width, std::uint32_t height);
+  // Gives a floating window the shape of what it shows, `aspect` = width / height: the largest such size inside the size
+  // the user gave it. That size stays the remembered one, and returnSize() goes back to it. False, and nothing changes,
+  // while the window is maximized, fullscreen, or sized by the user since or by the compositor.
+  bool borrowShape(float aspect);
+  void returnSize();
   // Saves the current geometry under the old key, then remembers size and state under this one.
   void setStateKey(std::string stateKey);
   // Config::contentFollowsSize, for an owner that sets the content builder after the window was added.
@@ -351,8 +356,8 @@ public:
   void clearDragGhost();
   // A context menu at a point in window (scene) coordinates; `activated` gets the entry id, after the menu closed.
   // Pointer and PopupButton: the menu's top-left at the point (a pop-up button passes its bottom-left).
-  // Button: the menu centred below the point.
-  enum class ContextMenuOrigin : std::uint8_t { Pointer, Button, PopupButton };
+  // Button: the menu centred below the point. Above: centred over it (a bar at the bottom of the window).
+  enum class ContextMenuOrigin : std::uint8_t { Pointer, Button, PopupButton, Above };
   void openContextMenu(std::vector<ContextMenuControlEntry> entries, float sceneX, float sceneY,
                        std::function<void(std::int32_t id)> activated, ContextMenuOrigin origin = ContextMenuOrigin::Pointer);
   [[nodiscard]] bool contextMenuOpen() const noexcept;
@@ -434,6 +439,17 @@ private:
   // HeaderAccessoryWidths::line. Returns how much the line's height changed.
   float fitHeaderLine(Renderer& renderer, float width);
   void saveGeometry();
+  struct Size {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    bool operator==(const Size&) const = default;
+  };
+  struct BorrowedSize {
+    Size own;   // the user's
+    Size shown; // the shape of the content
+  };
+  std::optional<BorrowedSize> m_borrowed;
+  bool m_sizeDue = false; // returnSize() waits for the window to float again
   // xdg_toplevel resize edges under the pointer, 0 outside the band or while maximized.
   [[nodiscard]] std::uint32_t resizeEdgesAt(float x, float y) const;
   void onClosedByCompositor();
@@ -578,6 +594,7 @@ private:
   std::array<std::optional<std::chrono::steady_clock::time_point>, 5> m_scenePulses{}; // by ScenePulse
   bool m_sceneTicking = false; // a scene step waits on its present or the step timer
   Timer m_sceneTimer;
+  Timer m_sizeTimer;
   ShownTimers m_shownTimers;
   // The scene draws on its own subsurface below the window at reduced resolution: its frames repaint only that layer,
   // and the window's own frames stay as cheap as without a scene.
