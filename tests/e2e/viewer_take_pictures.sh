@@ -3,7 +3,7 @@
 # Fails when:
 #   - a photo in it does not come out as the same JPEG, or one that is on two pages comes out twice,
 #   - a picture that fades loses how, or its colours,
-#   - they are not in a folder of their own, named by their pages.
+#   - they are not in a folder of their own, named by their pages, or Email attaches something else than them.
 # Writes viewer.log, portal.log and the pictures 1-found.png and 2-saved.png to $OUT (default ./artifacts/viewer-take-pictures).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/viewer-take-pictures}
@@ -84,7 +84,11 @@ action() {
   DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d "$APP" -o /dev/andromeda/Viewer \
     -m org.freedesktop.Application.ActivateAction "$1" "[]" '{}' > /dev/null
 }
-run env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" ANDROMEDA_LOG_LEVEL=debug \
+mkdir -p "$RUNTIME/bin"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s"\n' "$OUT/mail.txt" > "$RUNTIME/bin/xdg-email"
+chmod +x "$RUNTIME/bin/xdg-email"
+rm -f "$OUT/mail.txt"
+run env PATH="$RUNTIME/bin:$PATH" DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" ANDROMEDA_LOG_LEVEL=debug \
   "$VIEWER" "$FILE" > "$OUT/viewer.log" 2>&1 &
 wait_for "no Viewer window" mapped
 wait_for "page 1 was not rendered" logged "shown pdf page 1"
@@ -99,3 +103,11 @@ came_out || fail "the pictures are not what is in the document"
 sleep 0.3
 run grim "$OUT/2-saved.png"
 echo "PASS the pictures inside a PDF are saved as they are in it"
+
+action file.take-pictures
+wait_for "it did not look again" eval '[[ $(grep -c "2 pictures inside" "$OUT/viewer.log") == 2 ]]'
+sleep 0.5
+run wtype -k Tab -s 200 -k Return
+wait_for "no mail" test -s "$OUT/mail.txt"
+[[ $(sed 's#.*/##' "$OUT/mail.txt" | tr '\n' ';') == "--attach;Page 1, picture 1.jpg;--attach;Page 2, picture 1.png;" ]] || fail "the mail has $(cat "$OUT/mail.txt")"
+echo "PASS they go into a mail"

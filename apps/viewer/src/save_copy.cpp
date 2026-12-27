@@ -528,21 +528,32 @@ namespace viewer {
       return;
     }
     const std::string stem = m_host.path.stem().string();
-    if (m_as == As::Pictures && m_inside) {
-      const auto& found = m_insides[m_all ? 0 : 1];
-      if (!found || found->empty()) {
-        if (found) {
-          m_host.toast(i18n::tr(m_all ? "viewer.copy.inside-none" : "viewer.copy.inside-none-here"), {}, {});
-        }
-        return;
-      }
-      const bool many = found->size() > 1;
-      choose(many ? stem : stem + (found->front().photo ? ".jpg" : ".png"), many);
+    if (nothingInside()) {
       return;
     }
-    const bool folder = m_as == As::Pictures && m_all && m_host.widths.size() > 1;
-    const std::string name = office() ? stem + officeExtension(m_as == As::Excel) : m_as == As::Pdf ? i18n::tr("viewer.copy.name", "name", stem) + ".pdf" : folder ? stem : stem + (m_photo ? ".jpg" : ".png");
+    const bool folder = m_as == As::Pictures && manyPictures();
+    const std::string name = office() ? stem + officeExtension(m_as == As::Excel) : m_as == As::Pdf ? i18n::tr("viewer.copy.name", "name", stem) + ".pdf" : folder ? stem : stem + pictureExtension();
     choose(name, folder);
+  }
+
+  bool SaveCopy::nothingInside() {
+    if (m_as != As::Pictures || !m_inside) {
+      return false;
+    }
+    const auto& found = m_insides[m_all ? 0 : 1];
+    if (found && found->empty()) {
+      m_host.toast(i18n::tr(m_all ? "viewer.copy.inside-none" : "viewer.copy.inside-none-here"), {}, {});
+    }
+    return !found || found->empty();
+  }
+
+  bool SaveCopy::manyPictures() const {
+    return m_inside ? m_insides[m_all ? 0 : 1] && m_insides[m_all ? 0 : 1]->size() > 1 : m_all && m_host.widths.size() > 1;
+  }
+
+  const char* SaveCopy::pictureExtension() const {
+    const auto& found = m_insides[m_all ? 0 : 1];
+    return (m_inside ? found && !found->empty() && found->front().photo : m_photo) ? ".jpg" : ".png";
   }
 
   void SaveCopy::choose(const std::string& name, bool folder) {
@@ -559,7 +570,8 @@ namespace viewer {
                                      return;
                                    }
                                    if (m_as == As::Pictures) {
-                                     m_inside ? writeInside(*path) : writePictures(*path);
+                                     const Pictured done = [this](bool ok, const std::filesystem::path& shown) { ended(ok, shown); };
+                                     m_inside ? writeInside(*path, done) : writePictures(*path, done);
                                      return;
                                    }
                                    if (office()) {
@@ -701,7 +713,7 @@ namespace viewer {
     }
   }
 
-  void SaveCopy::writePictures(const std::filesystem::path& target) {
+  void SaveCopy::writePictures(const std::filesystem::path& target, Pictured done) {
     const char* extension = m_photo ? ".jpg" : ".png";
     std::vector<std::pair<std::size_t, std::filesystem::path>> pages;
     std::filesystem::path shown;
@@ -710,7 +722,7 @@ namespace viewer {
       std::error_code ec;
       std::filesystem::create_directory(folder, ec);
       if (ec) {
-        ended(false, folder);
+        done(false, folder);
         return;
       }
       const std::size_t digits = std::to_string(m_host.widths.size()).size();
@@ -732,9 +744,9 @@ namespace viewer {
       m_host.toast(i18n::tr("viewer.copy.saving-pictures", "count", pages.size()), {}, {});
     }
     const std::size_t count = pages.size();
-    writePicture(std::move(pages), count, [this, shown](bool ok) {
+    writePicture(std::move(pages), count, [this, shown, done = std::move(done)](bool ok) {
       m_writing = false;
-      ended(ok, shown);
+      done(ok, shown);
     });
   }
 
@@ -783,10 +795,10 @@ namespace viewer {
     }
   }
 
-  void SaveCopy::writeInside(const std::filesystem::path& target) {
+  void SaveCopy::writeInside(const std::filesystem::path& target, Pictured done) {
     const auto& found = m_insides[m_all ? 0 : 1];
     if (!found || found->empty() || !m_helper || !m_helper->alive()) {
-      ended(false, target);
+      done(false, target);
       return;
     }
     std::vector<std::pair<std::size_t, std::filesystem::path>> files;
@@ -802,7 +814,7 @@ namespace viewer {
       std::error_code ec;
       std::filesystem::create_directory(shown, ec);
       if (ec) {
-        ended(false, shown);
+        done(false, shown);
         return;
       }
       const std::size_t digits = std::to_string(m_host.widths.size()).size();
@@ -830,9 +842,9 @@ namespace viewer {
     m_helper->request({.op = preview::op::CopyInside, .b = m_all ? 0U : static_cast<std::uint32_t>(m_host.page),
                        .c = m_all ? static_cast<std::uint32_t>(m_host.widths.size()) : 1U}, [](const preview::HelperReply&) {});
     const std::size_t count = files.size();
-    writePicture(std::move(files), count, [this, shown](bool ok) {
+    writePicture(std::move(files), count, [this, shown, done = std::move(done)](bool ok) {
       m_writing = m_lifting = false;
-      ended(ok, shown);
+      done(ok, shown);
     });
   }
 
@@ -873,6 +885,9 @@ namespace viewer {
   }
 
   void SaveCopy::send(const std::string& device) {
+    if (nothingInside()) {
+      return;
+    }
     // The mail app or the phone reads the file later: it stays in the cache until the next one.
     std::error_code ec;
     const std::filesystem::path folder = std::filesystem::path(g_get_user_cache_dir()) / "andromeda" / "viewer" / "sent";
@@ -880,13 +895,34 @@ namespace viewer {
     std::filesystem::permissions(folder, std::filesystem::perms::owner_all, ec);
     for (const auto& old : std::filesystem::directory_iterator(folder, ec)) {
       if (std::filesystem::file_time_type::clock::now() - old.last_write_time(ec) > std::chrono::hours(24)) {
-        std::filesystem::remove(old.path(), ec);
+        std::filesystem::remove_all(old.path(), ec);
       }
     }
-    const char* extension = office() ? officeExtension(m_as == As::Excel) : ".pdf";
+    const char* extension = office() ? officeExtension(m_as == As::Excel) : m_as == As::Pdf ? ".pdf" : manyPictures() ? "" : pictureExtension();
     const std::filesystem::path path = freeName(folder / (m_host.path.stem().string() + extension));
     DeferredCall::callLaterIfAlive(m_alive, [this, path, device] {
       m_host.window->closePopover();
+      if (m_as == As::Pictures) {
+        const Pictured made = [this, device](bool ok, const std::filesystem::path& shown) {
+          std::vector<std::filesystem::path> files;
+          std::error_code failed;
+          if (ok && std::filesystem::is_directory(shown, failed)) {
+            for (const auto& one : std::filesystem::directory_iterator(shown, failed)) {
+              files.push_back(one.path());
+            }
+            std::ranges::sort(files);
+          } else if (ok) {
+            files.push_back(shown);
+          }
+          if (files.empty()) {
+            m_host.toast(i18n::tr("viewer.copy.not-saved"), {}, {});
+          } else {
+            hand(device, files);
+          }
+        };
+        m_inside ? writeInside(path, made) : writePictures(path, made);
+        return;
+      }
       const auto write = [this, &path](Written done) {
         if (office()) {
           writeOffice(path, [done = std::move(done)](bool ok, const std::vector<OfficePlace>&) { done(ok); });
@@ -899,20 +935,24 @@ namespace viewer {
           m_host.toast(i18n::tr(std::exchange(m_noTables, false) ? "viewer.copy.no-tables" : "viewer.copy.not-saved"), {}, {});
           return;
         }
-        if (device.empty()) {
-          if (const std::string error = share::sendByEmail({path}); !error.empty()) {
-            m_host.toast(error, {}, {});
-          }
-          return;
-        }
-        const LinkShare::Device* phone = m_host.link->device(device);
-        const std::string name = phone != nullptr ? phone->name : std::string{};
-        m_host.link->send(device, {path}, [this, name, alive = std::weak_ptr<bool>(m_alive)](const std::string&, const std::string& error) {
-          if (!alive.expired()) {
-            m_host.toast(error.empty() ? i18n::tr("viewer.copy.sent", "name", name) : error, {}, {});
-          }
-        });
+        hand(device, {path});
       });
+    });
+  }
+
+  void SaveCopy::hand(const std::string& device, const std::vector<std::filesystem::path>& files) {
+    if (device.empty()) {
+      if (const std::string error = share::sendByEmail(files); !error.empty()) {
+        m_host.toast(error, {}, {});
+      }
+      return;
+    }
+    const LinkShare::Device* phone = m_host.link->device(device);
+    const std::string name = phone != nullptr ? phone->name : std::string{};
+    m_host.link->send(device, files, [this, name, alive = std::weak_ptr<bool>(m_alive)](const std::string&, const std::string& error) {
+      if (!alive.expired()) {
+        m_host.toast(error.empty() ? i18n::tr("viewer.copy.sent", "name", name) : error, {}, {});
+      }
     });
   }
 

@@ -96,13 +96,19 @@ namespace viewer {
     // A Word or Excel file. `places`: what to look at in it.
     void writeOffice(const std::filesystem::path& target, std::function<void(bool ok, std::vector<OfficePlace> places)> done);
     void stopOffice();
-    void writePictures(const std::filesystem::path& target);
+    // `done`: whether they were written, and what to show: their folder, or the one there is.
+    using Pictured = std::function<void(bool ok, const std::filesystem::path& shown)>;
+    void writePictures(const std::filesystem::path& target, Pictured done);
     void askInside(); // which pictures the document has
-    void writeInside(const std::filesystem::path& target);
+    void writeInside(const std::filesystem::path& target, Pictured done);
     [[nodiscard]] std::string insideText() const;
     void writePicture(std::vector<std::pair<std::size_t, std::filesystem::path>> left, std::size_t count, Written done);
     void ended(bool ok, const std::filesystem::path& shown);
     void send(const std::string& device); // empty: by mail
+    void hand(const std::string& device, const std::vector<std::filesystem::path>& files);
+    [[nodiscard]] bool manyPictures() const;            // they go into a folder
+    [[nodiscard]] const char* pictureExtension() const; // of the one that does not
+    [[nodiscard]] bool nothingInside(); // says so when the pictures are asked for and there are none
 
     Host m_host;
     std::unique_ptr<preview::HelperClient> m_helper;
