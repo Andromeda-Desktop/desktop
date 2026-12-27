@@ -254,6 +254,15 @@ void VideoSurface::setGeometry(std::int32_t x, std::int32_t y, std::int32_t widt
       wl_surface_set_buffer_scale(m_surface, whole);
     }
     wl_egl_window_resize(m_window, m_bufferWidth, m_bufferHeight, 0, 0);
+    if (m_frames == 0 && m_eglSurface != EGL_NO_SURFACE) {
+      // mpv may have touched the drawing buffer while it set itself up. Without a graphics card Mesa keeps that one until
+      // it is shown, small as it was: the first picture would be its lower left corner, and a paused video stay so.
+      eglDestroySurface(m_gl.display(), m_eglSurface);
+      m_eglSurface = EGL_NO_SURFACE;
+      if (!createEglSurface()) {
+        return;
+      }
+    }
     m_player.setViewSize(m_bufferWidth, m_bufferHeight);
     wl_region* opaque = wl_compositor_create_region(m_wayland.compositor());
     wl_region_add(opaque, 0, 0, width, height);
