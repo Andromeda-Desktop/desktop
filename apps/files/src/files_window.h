@@ -24,6 +24,7 @@
 #include "service_menus.h"
 #include "system/launch_context.h"
 #include "phone_page.h"
+#include "photo_copy.h"
 #include "photo_save.h"
 #include "storage_page.h"
 #include "app/window_toast.h"
@@ -118,9 +119,10 @@ public:
   void editSmartFolder();
   void removeSmartFolder();
   void goSmart(const std::string& name);
-  // Photos (dev.andromeda.Photos.desktop): every image under Pictures, subfolders included, newest first, in the
-  // Gallery view; a search kept as a listing (not saved as a sidebar place).
+  // Photos (dev.andromeda.Photos.desktop): every photo and video under Pictures, subfolders included, the one
+  // taken last first, in the Gallery view.
   void showPhotos();
+  [[nodiscard]] bool inPhotos() const;
   [[nodiscard]] bool inSmartFolder() const;
   [[nodiscard]] bool canSaveSearch() const;
   [[nodiscard]] class SmartFolderSheet* smartSheet() const;
@@ -232,6 +234,11 @@ public:
   void renameSelection();
   void focusSearch();
   void compressSelection();
+  void copiedEditChanged(); // the bar of the library shows it
+  [[nodiscard]] bool canCopyEdit() const; // one photo that was edited here
+  void copyEdit();
+  [[nodiscard]] bool canPasteEdit() const;
+  void pasteEdit(); // on every picked photo
   [[nodiscard]] bool canCopyText() const; // the selection is pictures
   void copyText();                        // the text in them to the clipboard
   void makeLink(); // symlinks to the selection, next to it
@@ -258,18 +265,36 @@ public:
   void phoneImport(bool all);
   void shareByEmail();
   // The Share rows as a menu at a scene point (the details pane Share button).
-  void showShareMenu(float sceneX, float sceneY);
+  void showShareMenu(float sceneX, float sceneY, AppWindow::ContextMenuOrigin origin = AppWindow::ContextMenuOrigin::Button);
   // The Always Open With rows for `file` under a button; `changed` runs after a pick wrote the default.
   void showAlwaysOpenWithMenu(const std::filesystem::path& file, float sceneX, float sceneY, std::function<void()> changed);
   void setDefaultApp(const std::filesystem::path& file, const std::string& id, std::function<void()> changed);
   // The Open With sheet; `alwaysUse` presets its "Always use" switch.
   void presentOpenWith(std::vector<std::filesystem::path> paths, bool alwaysUse);
-  void galleryAction(std::string_view action, float sceneX, float sceneY); // the Gallery actions capsule
+  void galleryAction(std::string_view action, float sceneX, float sceneY);
+  void photosAction(std::string_view action, float sceneX, float sceneY); // what the library's bar does with the picked ones // the Gallery actions capsule
   // Photo edits in the Gallery (files_window_photo.cpp).
   // `left`: an edit people left unsaved, to go on with.
   [[nodiscard]] bool canEditPhoto(const std::filesystem::path& photo) const;
   void editPhoto(const std::filesystem::path& photo, std::shared_ptr<const PhotoEditor::Session> left = nullptr);
   void photoEditAsks(FileBrowser& browser, std::shared_ptr<PhotoEditor::Session> session, PhotoEditor::Ask ask);
+  // files_window_photos.cpp: several photos at once
+  struct PhotoJob;
+  void startPhotoJob(PhotoJob job);
+  void stepPhotoJob(const std::shared_ptr<PhotoJob>& job);
+  void showPhotoJob();
+  void undoPaste();
+  [[nodiscard]] bool pasteIsLast() const noexcept; // no file was moved or renamed since
+  [[nodiscard]] bool sharesPhotos() const;
+  void addCopyRows(ContextMenuControlEntry& share, std::vector<std::string>& ids) const;
+  void withCopies(std::vector<std::filesystem::path> paths, std::function<void(std::vector<std::filesystem::path> files, std::filesystem::path folder)> then);
+  void makeCopies(std::vector<std::filesystem::path> paths, const std::filesystem::path& folder, photo_copy::Want want,
+                  std::function<void(std::vector<std::filesystem::path>)> then);
+  void saveCopies();
+  void toggleSendAs(bool smaller);
+  [[nodiscard]] static std::filesystem::path picturesFolder();
+  void placeToast(); // over what floats at the bottom of the window
+  void developPhoto(const std::shared_ptr<PhotoEditor::Session>& session);
   void savePhoto(FileBrowser& browser, const std::shared_ptr<PhotoEditor::Session>& session, bool copy);
   void photoToOriginal(const std::filesystem::path& photo);
   void undoPhotoSave(const std::filesystem::path& photo, const photo_save::Undo& undo);
@@ -588,11 +613,20 @@ private:
   WindowToast m_toast;
   void syncToast();
   void refreshSearches();
+  std::unique_ptr<class PhotosPage> m_photosPage; // the Photos window
   Timer m_searchTimer;
   Timer m_toastTimer;
   // Copy Text: the job runs under its progress notice; the decoder first, the job uses it.
   std::unique_ptr<preview::ImageDecoder> m_textDecoder;
   std::unique_ptr<CopyTextJob> m_copyText;
+  std::shared_ptr<PhotoJob> m_photoJob;
+  std::vector<photo_save::Saved> m_pasted; // by the last Paste Edit, for its Undo
+  std::size_t m_pastedAfter = 0;           // file operations that can be undone at that time
+  struct {
+    float x = 0.0F;
+    float y = 0.0F;
+    AppWindow::ContextMenuOrigin origin = AppWindow::ContextMenuOrigin::Button;
+  } m_shareAt; // where the menu with the ways to send stood last
   std::size_t m_copyTextAt = 0;
   std::size_t m_copyTextCount = 0;
   // Job pill (FILES-UI-SPEC §14): this window's unfinished jobs older than kPillDelay.

@@ -244,15 +244,18 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 |---|---|
 | photo | contained in the stage: 80 from the top, 48 from the sides, 16 above the ruler; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out |
 | crop | in every group but Draw and Hide, where the photo stands alone, cropped: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs |
-| straighten | in the same groups: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0 |
+| straighten | in the same groups, while the whole photo is chosen: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0 |
 | top left | capsule 40: X, the file name (body, semibold), where a save goes (caption): "The original is kept", "Saves as a new photo", "Saves to Pictures" |
-| top middle | capsule 40, the groups: Crop, Light, Color, Looks, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first |
+| top middle | capsule 40, the groups: Crop, Light, Color, Looks, Remove, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first |
 | top right | capsule 40: undo, redo, hold to see it before; then an accent capsule 40: Save, a 1 x 16 line, a menu with Save a Copy and the way back to the original; "Save a Copy" alone where the photo cannot be written |
 | bar | capsule r 20, inset 16, padding 12 / 16 / 16; each control 16 name row + 8 + 48 |
 | strip | the photo itself, r 8, in every setting of the value from left to right, with the rest of its light as it is now; a 36 x 52 white ring on the one in use, a 4 px dot over the middle ("as taken"). 24 apart, at least 88 wide |
 | tile | r 8, 64 wide (Auto and No color 72, a look 80, a drawing tool 56, a cover 96), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it |
 | ink | a 32 round in the middle of its tile, a hairline around it; the chosen one has a 2 px accent ring, 2 outside it. "Ink" stands over the first |
 | size | a strip whose track is the line itself, thin to thick; for a text the track runs from a small A to a large one |
+| parts | in Light, Color and Looks, a capsule 40, 12 above the bar, at the start: Whole photo, a 28 round picture of each part, and "+ Part". The one the sliders change has the lens |
+| part in hand | in the ruler's place, a capsule 40: what a press does now, then Add, Take away, Everything else, Remove and Done, each a symbol with its name in the tip |
+| remove | in the bar, 24 apart with lines between: what to do and where the filling comes from (240 to 336 wide), the brush as a strip thin to thick (at least 152), then two tiles, Try again and Bring back. What goes has the wash and the white line of a part until its place is filled |
 | chosen mark | a 1 px white frame with a dark edge, 10 round handles on its corners (an arrow: on its two ends), and a 24 round X outside its upper right |
 
 | Group | Controls |
@@ -261,6 +264,7 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 | Light | Auto, Brightness, Contrast, Highlights, Shadows |
 | Color | No color, Color, Warmth, Tint |
 | Looks | None, Clear, Gold, Dusk, Film, Soft, Mono, Ink, then a line and Strength |
+| Remove | Brush (4 to 80, 24), Try again, Bring back |
 | Draw | Pen, Marker, Arrow, Text, Box, a line, seven inks (white, black, red, orange, green, blue, purple), a line, Thickness (1 to 20; for a text Size, 15 to 150) in thousandths of the photo's longer side |
 | Hide | Blur (its tile shows the photo blurred), Solid, and beside them what it does: "Drag over what others shouldn't see", "It's gone for good in the saved photo. Your original keeps it." |
 
@@ -271,6 +275,27 @@ Rules:
 - Auto and No color pressed again bring the photo back as it was taken.
 - A look lies under the values of Light and Color, so they keep working on top of it. It starts at full strength. A saved
   edit holds the look's name: a look that has shipped keeps its mix, and a better one gets a new name.
+- A part is a thing in the photo or what was brushed, with a light of its own on top of the whole photo's. "+ Part" (P),
+  then a press on the thing: the pointer shows beforehand what a press would take, as a wash with a white line around it.
+  After that the same sliders, looks and Auto change only the part; the photo's other groups stay as they were. A second
+  press adds, "Take away" takes out, a drag is a brush that stops at edges. Up to 8 parts, the later one on top.
+- A part's edge follows the photo's own edges: hair, branches and wires stay on their side (`photo_parts::Edges`). Its mask
+  belongs to the untouched photo, so it turns, tilts and crops with it, and the next edit can still change it.
+- What finds things is a model that runs on this computer, in a process without files or network. It comes as a download,
+  offered with its size where it is needed, and never by itself. Its makers must have had the right to all that it learned
+  from. Without it, the brush does all of the above. Where a press finds nothing, or too little memory is free to look at the
+  photo, the hint says so and leads to the brush.
+- Remove takes out what is pressed or brushed as soon as the finger lifts, and fills the place from the rest of the photo
+  (`photo_fill`): pieces of it are matched from coarse to fine, then the seams are evened out. No model draws anything, so
+  nothing appears that the photo doesn't hold, and it works without a download. Thin things
+  that hang from what goes before a plain sky, wall or water, like a wire, go with it, and so does the soft rim of something out
+  of focus; a line that goes on and what stands beside it stay. Strokes line up while a place is being
+  filled, and Save waits for them. Try again shows the next best filling, Bring back returns that place alone; a press on
+  a place chooses it, otherwise both mean the last one. Light, looks, parts, marks and the crop all see the photo without
+  the thing. Up to 100 places. Where hardly anything is left to fill from, the hint says so.
+- The photo zooms while it is edited: the wheel and a pinch at the pointer, Ctrl + and Ctrl -, Ctrl 0 back to all of it, a
+  double click between all of it and its own pixels. A drag or two fingers move it; while a part is being picked the drag is
+  the brush, and two fingers or the middle button move it.
 - Drawing starts with the first drag, with no button before it. Pen and Marker keep drawing; an arrow, a box and a cover
   are chosen as soon as they are drawn, a text once it is typed (a press on the photo starts one). A press on a mark
   chooses it, a drag moves it, a handle changes its size, and the inks and the strip then change that mark. Each drag is
@@ -282,16 +307,68 @@ Rules:
   is hidden give the same file. Previews, the camera's own note and unknown text inside the file go too
   (`photo_marks::blurred`, `photo_meta.cpp`), and a photo is not saved when one of its marks cannot be. A blur lies under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
   covered stays covered the way it is.
+- A camera's raw file opens like any photo, at once, on the picture the camera keeps inside it (`raw_preview`). While that is
+  already being edited, a process without files or network makes the photo from the raw data (LibRaw, `andromeda-raw`) and
+  matches it to the camera's picture, so nothing jumps when it takes its place, with every change made so far. From then on
+  Highlights, Shadows, Brightness and Auto reach light and detail that the camera's picture has lost; at rest the photo looks
+  as the camera showed it. A raw file is never written to: "Raw, stays as it is" stands under its name, and Save as Photo, which
+  works without a change too, puts a JPEG beside it with its date, place and camera. A save made early waits for the raw data.
+  The next edit goes on from the last one. Where the raw data can't be used, the camera's picture is what is edited.
 - A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
   and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
   "are you sure".
 - Date, place, camera and captions stay in the file, and the photo keeps its place among the others.
 - Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
-  Ctrl+Backspace goes back to the original, 1 to 6 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
+  Ctrl+Backspace goes back to the original, 1 to 7 open the groups, P starts a part, R and Shift+R turn, M mirrors, A is Auto. Tab
   reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
-  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it.
+  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it. In Remove, [ and ] change the brush and
+  Delete brings back.
 - A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when
   there is no room.
-- Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, then
+- Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, or Remove's words, then
   makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
   stands in the middle of the bar. The title keeps only its X when its words don't fit.
+
+### 9.20 Photo library
+
+- Photos opens on the library: every photo and video on this computer and the drives in it, by the day it was taken, the
+  newest first. There is no folder to add and nothing to set up. The day is the file's own date, then the date in its
+  name, then the file's time. A file that comes, goes or changes shows by itself, and the photo at the top of the view
+  stays where it is.
+- Everything in Pictures shows. From everywhere else come the photos and videos that a camera or a phone took, and a picture
+  saved from a chat (`photo_rule.cpp`): the file names its camera or place, lies in a camera's folder (DCIM) or has a name
+  that cameras give. Not there: screenshots, wallpapers, small pictures, picture shops' photos, all that a chat app
+  received, films, and what belongs to a program, a game or a project. A copy of a photo shows once.
+- Where they are comes from the file index that search uses, so nothing reads the disks twice. Hidden and private folders and
+  network drives are not in it. A drive's photos go when it is pulled out and are back when it is. Without the index,
+  Pictures shows.
+- The header is one row: the title, the tabs All, Starred, Videos and Places in the middle of the window, and the search
+  at the end, 212 wide and not under 120. The title gives way first. Under it there are only photos: no sidebar, no
+  toolbar.
+- Photos keep their own shapes, from 9:16 to 2.4:1, in rows about 144 high with 4 between them, 24 from the edge. A full
+  row is as wide as the page; the last row of a day keeps the usual height and ends early.
+- A day's heading is 32 high: the day in semibold, up to two places after it in label_2. Today and Yesterday have their
+  word; a year shows only when it is not this one.
+- The years stand in the last 72 of the page: the year, and a mark for each month with photos, the current one in accent.
+  A press or a drag there goes to that month, and a chip beside the pointer names it.
+- A click opens a photo; Escape or its back button comes back to it. A video plays where it is.
+- The round mark in a photo's corner picks it, and a drag from there picks a run. Once one is picked every mark shows, a
+  click picks more, and a bar 48 high stands 20 above the bottom: the count, Send, Star, Paste Edit, Delete, and X to let
+  go. Its menu opens above it, and a message stands over it, never on it.
+- Paste Edit is there once a photo was edited, with a small picture of that photo in the symbol's place, so it is plain
+  what comes. It puts the light, the color and the look of the photo saved last, or of the one whose edit was copied
+  (Ctrl+Shift+C, Ctrl+Shift+V), on every photo that is picked. Each keeps its own crop, parts, marks and what was removed;
+  a raw file gets a photo beside it. One Undo takes all of it back, until files are changed in another way.
+- Send works with the photos as they are. Two marks in its menu change that and stay as they were left: Smaller (at most
+  2048 pixels on the longer side) and Without the Place. The menu stays open while they are set. They hold for mail, phones
+  and Save Copies…, which puts copies in a folder. The photos themselves never change. Without the Place takes the
+  position out of photos and films, with every text that could name it; where that can't be done for sure, nothing is sent
+  and the message names the file.
+- Work on many photos runs beside everything else. After 400 ms a message counts and offers Stop, which keeps what is done.
+- Places shows the five newest photos of each place with their count; its heading opens the place. A place is the photo's
+  own position looked up in the bundled list: nothing leaves the computer.
+- The search looks for every word in the month, the year, the place, the camera, the folder and the name. Typing starts
+  it, Escape clears it.
+- Keys: arrows move, Shift extends, Space picks, Enter opens, Ctrl+A picks all, Delete moves to Trash.
+- The menu of a photo holds what people do with photos. The rest of what Files has for a file is under More.
+- An empty page names what is missing and how it gets there (9.13).

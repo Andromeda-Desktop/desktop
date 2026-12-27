@@ -35,13 +35,27 @@ public:
     }
     markPaintDirty();
   }
+  // One more texture of the shader; none for a sampler that it does not read now.
+  void setTexture(std::string_view name, TextureId texture) {
+    const auto it = std::ranges::find(m_textures, name, &ShaderTexture::name);
+    if (it == m_textures.end()) {
+      m_textures.push_back({.name = name, .texture = texture});
+    } else if (it->texture == texture) {
+      return;
+    } else {
+      it->texture = texture;
+    }
+    markPaintDirty();
+  }
 
   [[nodiscard]] std::string_view fragment() const noexcept { return m_fragment; }
   [[nodiscard]] TextureId texture() const noexcept { return m_texture; }
   [[nodiscard]] std::span<const ShaderUniform> uniforms() const noexcept { return m_uniforms; }
+  [[nodiscard]] std::span<const ShaderTexture> textures() const noexcept { return m_textures; }
 
 private:
   std::string_view m_fragment;
   TextureId m_texture;
   std::vector<ShaderUniform> m_uniforms;
+  std::vector<ShaderTexture> m_textures;
 };

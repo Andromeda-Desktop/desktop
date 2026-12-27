@@ -730,6 +730,22 @@ void FilesApp::unmounted(const std::filesystem::path& mount, const std::string& 
   }
 }
 
+void FilesApp::setCopiedEdit(CopiedEdit edit) {
+  m_copiedEdit = std::move(edit);
+  for (const auto& [surface, window] : m_windows) {
+    window->copiedEditChanged();
+  }
+}
+
+photo_copy::Want FilesApp::sendAs() {
+  return {.smaller = state().get<bool>("/photos/send_smaller", false), .place = state().get<bool>("/photos/send_place", true)};
+}
+
+void FilesApp::setSendAs(photo_copy::Want want) {
+  state().set("/photos/send_smaller", want.smaller);
+  state().set("/photos/send_place", want.place);
+}
+
 AppWindow& FilesApp::createWindow() {
   // Photos shares this process but is its own app: its own dock icon and window, nothing saved into Files.
   const bool photos = std::exchange(m_nextPhotos, false);
@@ -737,9 +753,9 @@ AppWindow& FilesApp::createWindow() {
       .appId = photos ? std::string("dev.andromeda.Photos") : info().id,
       .title = photos ? i18n::tr("files.window.photos") : info().name,
       .stateKey = photos ? std::string("photos") : std::string("main"),
-      .navigation = true,
+      .navigation = !photos,
       .sidebarWidth = 240.0F,
-      .moreMenu = true,
+      .moreMenu = !photos,
       .moreTop = {"file.new-tab", "view.split", std::string(AppWindow::kFindCommand), "window.shortcuts", "app.settings"},
       .sidebarToggle = !photos,
       .sidebarResizable = !photos,
@@ -1240,6 +1256,10 @@ void FilesApp::addCommands() {
        [](FilesWindow& w) { w.duplicateSelection(); }},
       {"file.copy-text", i18n::tr("files.commands.file-copy-text"), "File", std::nullopt,
        [](const FilesWindow& w) { return w.canCopyText(); }, [](FilesWindow& w) { w.copyText(); }},
+      {"photo.copy-edit", i18n::tr("files.commands.photo-copy-edit"), "Edit", chord(XKB_KEY_C, KeyMod::Ctrl | KeyMod::Shift),
+       [](const FilesWindow& w) { return w.canCopyEdit(); }, [](FilesWindow& w) { w.copyEdit(); }},
+      {"photo.paste-edit", i18n::tr("files.commands.photo-paste-edit"), "Edit", chord(XKB_KEY_V, KeyMod::Ctrl | KeyMod::Shift),
+       [](const FilesWindow& w) { return w.canPasteEdit(); }, [](FilesWindow& w) { w.pasteEdit(); }},
       {"file.copy-to", i18n::tr("files.commands.file-copy-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(false); }},
       {"file.move-to", i18n::tr("files.commands.file-move-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(true); }},
       {"edit.find", i18n::tr("files.commands.edit-find"), "Edit", chord(XKB_KEY_f, KeyMod::Ctrl), [](const FilesWindow&) { return true; },

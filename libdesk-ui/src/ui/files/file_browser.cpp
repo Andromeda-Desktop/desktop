@@ -2280,6 +2280,11 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       if (page.custom != nullptr) {
         page.icons->setVisible(false);
         page.listBox->setVisible(false);
+        if (m_listing.has_value() && m_listing->pageOfRows && m_options.view == View::Gallery) {
+          page.root->setVisible(false);
+          continue;
+        }
+        page.root->setVisible(true);
         page.custom->arrange(renderer, LayoutRect{.x = 0.0F, .y = top, .width = w, .height = h - top});
         continue;
       }
@@ -2307,12 +2312,12 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
       page.skeleton->setSize(w, h);
       page.skeleton->layout(renderer);
     }
-    const bool galleryShown = m_options.view == View::Gallery && m_ui->cur().custom == nullptr;
+    const bool galleryShown = m_options.view == View::Gallery && !ownPageShown();
     m_ui->gallery->setVisible(galleryShown);
     if (galleryShown) {
       m_ui->gallery->arrange(renderer, LayoutRect{.x = 0.0F, .y = 0.0F, .width = w, .height = h});
     }
-    const bool columns = m_options.view == View::Columns && m_ui->cur().custom == nullptr;
+    const bool columns = m_options.view == View::Columns && !ownPageShown();
     m_ui->columnsNode->setVisible(columns);
     if (columns) {
       m_columns->setRenderer(&renderer);
@@ -2426,7 +2431,8 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
 }
 
 void FileBrowser::syncPathBar() {
-  const bool shown = m_ui->pathBarWanted && (m_ui->pathBarAbove || m_options.view != View::Gallery);
+  const bool shown = m_ui->pathBarWanted && (m_ui->pathBarAbove || m_options.view != View::Gallery) &&
+      !(m_listing.has_value() && m_listing->pageOfRows);
   m_ui->pathBar->setVisible(shown);
   m_ui->pathRule->setVisible(shown);
 }
@@ -3114,7 +3120,9 @@ void FileBrowser::showListing(Listing listing) {
   if (m_listingId == listing.id && m_listing.has_value()) {
     m_listing = std::move(listing);
     // The new listing's page and banner may differ (a status page that changed): build them again.
-    m_ui->cur().customId.clear();
+    if (!m_listing->pageOfRows) {
+      m_ui->cur().customId.clear();
+    }
     m_ui->cur().bannerId.clear();
     refreshRows();
     return;
@@ -3187,6 +3195,10 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
       m_applyingView = false;
     }
   }
+  if (m_listing.has_value() && m_listing->sort.has_value()) {
+    m_sort = *m_listing->sort;
+    m_sort.foldersFirst = m_behavior.foldersFirst;
+  }
   m_searchRows.clear();
   m_searchText.clear();
   if (!m_filter.empty()) { // a filter belongs to the folder it was typed in
@@ -3218,6 +3230,9 @@ void FileBrowser::navigate(HistoryEntry target, Motion motion, std::vector<std::
   m_skeletonTimer.stop();
   kLog.debug("location {}", Private{m_listing.has_value() ? m_listingId : m_location.string()});
   attachModel();
+  if (m_ui->pathBar != nullptr) {
+    syncPathBar();
+  }
   refreshSidebar();
   if (m_tabs.size() > 1 || m_tabsAlways) {
     refreshTabs();
@@ -3834,6 +3849,10 @@ void FileBrowser::groupRows() {
   page.groups = std::move(groups);
 }
 
+bool FileBrowser::ownPageShown() const {
+  return m_ui->cur().custom != nullptr && !(m_listing.has_value() && m_listing->pageOfRows && m_options.view == View::Gallery);
+}
+
 void FileBrowser::syncCustomPage(Page& page) {
   if (page.root == nullptr) {
     return;
@@ -4356,6 +4375,14 @@ std::optional<std::size_t> FileBrowser::indexOf(const std::string& name) const {
   return std::nullopt;
 }
 
+// A listing's rows are named by their whole path, a folder's by their file name: the path finds either.
+std::optional<std::size_t> FileBrowser::indexOfPath(const fs::path& path) const {
+  const auto it = std::ranges::find_if(m_rows, [&](const auto& row) {
+    return std::string_view(row->name).ends_with(path.filename().native()) && pathOf(*row) == path;
+  });
+  return it != m_rows.end() ? std::optional(static_cast<std::size_t>(it - m_rows.begin())) : std::nullopt;
+}
+
 std::optional<std::size_t> FileBrowser::cursorIndex() const {
   return m_cursor.has_value() ? indexOf(*m_cursor) : std::nullopt;
 }
@@ -4388,14 +4415,16 @@ void FileBrowser::syncGallery() {
     return text;
   };
   // Live Photos: a video with an image's name (IMG_0412.HEIC + IMG_0412.MOV) is that photo's motion, not an item.
-  std::map<std::string, fs::path> pairedVideo; // lower-case stem -> video
+  // A listing holds several folders, and phones count their names again in each: the folder is part of the key.
+  const auto key = [&lower](const fs::path& p) { return (p.parent_path() / lower(p.stem().string())).string(); };
+  std::map<std::string, fs::path> pairedVideo; // key -> video
   std::set<std::string> imageStems;
   for (const auto& row : m_rows) {
     const fs::path p = pathOf(*row);
     if (row->contentType.starts_with("image/")) {
-      imageStems.insert(lower(p.stem().string()));
+      imageStems.insert(key(p));
     } else if (row->contentType.starts_with("video/")) {
-      pairedVideo.emplace(lower(p.stem().string()), p);
+      pairedVideo.emplace(key(p), p);
     }
   }
   std::erase_if(pairedVideo, [&](const auto& entry) { return !imageStems.contains(entry.first); });
@@ -4409,7 +4438,7 @@ void FileBrowser::syncGallery() {
       continue;
     }
     const fs::path p = pathOf(*m_rows[i]);
-    const std::string stem = lower(p.stem().string());
+    const std::string stem = key(p);
     if (type.starts_with("video/") && pairedVideo.contains(stem)) {
       continue;
     }
@@ -4418,7 +4447,8 @@ void FileBrowser::syncGallery() {
     }
     FileGallery::ItemInfo item;
     item.video = type.starts_with("video/");
-    const std::time_t t = static_cast<std::time_t>(m_rows[i]->mtimeNs / 1'000'000'000);
+    const std::int64_t when = m_sort.key == FileSortKey::Added ? m_rows[i]->addedNs : m_rows[i]->mtimeNs;
+    const std::time_t t = static_cast<std::time_t>(when / 1'000'000'000);
     std::tm local{};
     if (localtime_r(&t, &local) != nullptr) {
       item.day = (local.tm_year + 1900) * 1000 + local.tm_yday;
@@ -4434,6 +4464,24 @@ void FileBrowser::syncGallery() {
     }
     items.push_back(p);
     info.push_back(std::move(item));
+  }
+  if (!cursor.has_value() && !m_galleryItems.empty() && !items.empty()) {
+    // The photo in view went away (deleted, renamed): the next one takes its place, or the one before at the end.
+    const std::map<fs::path, std::size_t> left = [&] {
+      std::map<fs::path, std::size_t> out;
+      for (std::size_t i = 0; i < items.size(); ++i) {
+        out.emplace(items[i], i);
+      }
+      return out;
+    }();
+    const auto here = m_galleryItems.begin() + static_cast<std::ptrdiff_t>(std::min(m_galleryCurrent, m_galleryItems.size() - 1));
+    const auto stays = [&](const fs::path& p) { return left.contains(p); };
+    if (const auto next = std::find_if(here, m_galleryItems.end(), stays); next != m_galleryItems.end()) {
+      current = left.at(*next);
+    } else if (const auto before = std::find_if(std::reverse_iterator(here), m_galleryItems.rend(), stays);
+               before != m_galleryItems.rend()) {
+      current = left.at(*before);
+    }
   }
   if (items == m_galleryItems && current == m_galleryCurrent) {
     return;
@@ -4469,23 +4517,32 @@ void FileBrowser::showInGallery(const std::string& name) {
 }
 
 bool FileBrowser::openInGallery(const fs::path& file) {
-  if (m_options.view == View::Gallery || m_listing.has_value() || file.parent_path() != m_location) {
+  if (m_options.view == View::Gallery || (m_listing.has_value() && !m_listing->activatable)) {
     return false;
   }
-  const auto index = indexOf(file.filename().string());
+  const auto index = indexOfPath(file);
   if (!index.has_value()) {
     return false;
   }
-  if (!m_rows[*index]->contentType.starts_with("image/")) {
-    return false; // videos open in the Player
+  const bool photo = m_rows[*index]->contentType.starts_with("image/");
+  if (!photo && !(m_listing.has_value() && m_listing->pageOfRows)) {
+    return false; // videos open in the Player; from the photo library they play here
   }
   select(*index, 0);
   m_galleryTransient = true;
   setView(View::Gallery);
+  if (!photo && m_ui->gallery != nullptr) {
+    m_ui->gallery->togglePlay();
+  }
   return true;
 }
 
-void FileBrowser::leaveGallery() { setView(m_beforeGallery == View::Gallery ? View::Icons : m_beforeGallery); }
+void FileBrowser::leaveGallery() {
+  if (m_host.leaveGallery && m_host.leaveGallery()) {
+    return;
+  }
+  setView(m_beforeGallery == View::Gallery ? View::Icons : m_beforeGallery);
+}
 
 void FileBrowser::galleryVideoProgress(bool playing, float progress, const std::string& time) {
   if (m_ui != nullptr && m_ui->gallery != nullptr) {
@@ -4545,8 +4602,7 @@ void FileBrowser::galleryStep(int delta) {
   if (next < 0 || next >= static_cast<std::ptrdiff_t>(m_galleryItems.size())) {
     return;
   }
-  const std::string name = m_galleryItems[static_cast<std::size_t>(next)].filename().string();
-  if (const auto index = indexOf(name)) {
+  if (const auto index = indexOfPath(m_galleryItems[static_cast<std::size_t>(next)])) {
     m_selected = {m_rows[*index]->name};
     m_anchor = m_rows[*index]->name;
     setCursor(*index, false);
@@ -5233,6 +5289,13 @@ void FileBrowser::revealNames(const std::vector<std::string>& names) {
     m_model->reload();
   }
   selectMatching(names, true);
+}
+
+void FileBrowser::setSelection(std::set<std::string> names) {
+  m_selected = std::move(names);
+  m_anchor = m_selected.empty() ? std::nullopt : std::optional(*m_selected.begin());
+  m_cursor = m_anchor;
+  notifyChanged();
 }
 
 void FileBrowser::selectNames(const std::vector<std::string>& names) { selectMatching(names, false); }
