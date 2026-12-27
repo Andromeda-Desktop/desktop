@@ -68,7 +68,12 @@ desk_ui_asset_desktop_entries = files(
   'assets/dev.andromeda.Activity.desktop',
   'assets/dev.andromeda.Wallpaper.desktop',
 )
-desk_ui_asset_app_icons = files('assets/andromeda.svg', 'assets/dev.andromeda.Settings.svg')
+desk_ui_asset_app_icons = files(
+  'assets/andromeda.svg',
+  'assets/dev.andromeda.Settings.svg',
+  'assets/dev.andromeda.Activity.svg',
+  'assets/dev.andromeda.Wallpaper.svg',
+)
 
 # Windows builds only the event loop core and its tests.
 if is_win32
