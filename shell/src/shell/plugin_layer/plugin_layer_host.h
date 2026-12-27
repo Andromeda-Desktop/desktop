@@ -52,6 +52,8 @@ public:
   );
   void onOutputChange();
   void onConfigReload();
+  // Whether a layer is on screen.
+  [[nodiscard]] bool hasInstances() const noexcept;
   bool onPointerEvent(const PointerEvent& event);
   bool onKeyboardEvent(const KeyboardEvent& event);
 

@@ -1,3 +1,4 @@
+#include "app/launcher_hooks.h"
 #include "app/session_lock.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
@@ -120,7 +121,7 @@ label = "Suspend then hibernate now"
     hooks.onUnlockedSuspendAborted = [&] { ++aborts; };
     SessionActionRunner runner(platform, sessionLockOf(lockScreen), hooks);
     if (!launcherLabel.empty()) {
-      SessionProvider launcher(&config, &runner);
+      SessionProvider launcher(&config, sessionHooksOf(runner));
       const auto results = launcher.query("");
       const auto action = std::ranges::find(results, launcherLabel, &LauncherResult::title);
       TEST_CHECK(action != results.end());

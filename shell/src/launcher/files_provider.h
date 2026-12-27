@@ -35,7 +35,7 @@ public:
   // The Files scope ("Show all files"): more rows, newest first.
   static constexpr int kScopedLimit = 50;
 
-  FilesProvider(ClipboardService* clipboard, SessionBus* bus);
+  FilesProvider(ClipboardService* clipboard, SessionBus* bus, ActivationTokenRequest activationToken);
   ~FilesProvider() override;
   FilesProvider(const FilesProvider&) = delete;
   FilesProvider& operator=(const FilesProvider&) = delete;
@@ -111,6 +111,7 @@ private:
 
   ClipboardService* m_clipboard = nullptr;
   SessionBus* m_bus = nullptr;
+  ActivationTokenRequest m_activationToken;
   mutable std::unique_ptr<QuickLookClient> m_quickLook;
   std::function<void()> m_onResultsChanged;
   std::function<void(std::string)> m_onQueryRequested;

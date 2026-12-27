@@ -196,8 +196,8 @@ namespace andromeda::config {
     };
   }
 
-  // Every feature that owns its settings, in the order their tables are read. Defined in app/feature_list.cpp: without
-  // the list a program does not link, so no store can take a feature's keys for unknown ones.
+  // The features that own settings, in the order their tables are read. The final program defines it (the shell in
+  // app/feature_list.cpp): without a list it does not link, so no store can take a feature's keys for unknown ones.
   [[nodiscard]] std::span<const FeatureSettings* const> featureSettings();
 
   // Each feature's amendConfig.

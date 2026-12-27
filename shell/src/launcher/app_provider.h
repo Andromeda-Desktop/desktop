@@ -3,8 +3,10 @@
 #include "app_catalog/desktop_entry.h"
 #include "launcher/launcher_provider.h"
 #include "launcher/provider_roles.h"
+#include "ui/dialogs/layer_popup_host.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,7 +16,11 @@ class CompositorPlatform;
 
 class AppProvider : public LauncherProvider, public LauncherAppRole {
 public:
-  explicit AppProvider(ConfigService* config, CompositorPlatform* platform = nullptr);
+  // The launcher's surface while it is open: a launch takes its output and its token from there.
+  using SurfaceContext = std::function<std::optional<LayerPopupParentContext>()>;
+
+  // `surface` is asked only with a platform.
+  AppProvider(ConfigService* config, CompositorPlatform* platform, SurfaceContext surface);
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return ""; }
   [[nodiscard]] bool allowCustomPrefix() const override { return false; }
@@ -43,6 +49,7 @@ private:
 
   ConfigService* m_config = nullptr;
   CompositorPlatform* m_platform = nullptr;
+  SurfaceContext m_surface;
   mutable std::vector<DesktopEntry> m_entries;
   mutable std::uint64_t m_entriesVersion = 0;
   // Desktop ids ("x.desktop") of the default apps, read again each time the launcher opens.

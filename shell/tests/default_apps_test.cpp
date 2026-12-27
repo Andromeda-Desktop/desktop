@@ -103,7 +103,7 @@ int main() {
   TEST_CHECK(default_apps::extensionOf("image/x-foo").empty());
   TEST_CHECK(default_apps::extensionOf("application/zip").empty());
 
-  AppProvider provider(nullptr, nullptr);
+  AppProvider provider(nullptr, nullptr, {});
   provider.initialize();
 
   // An older pick under the type's other name (the app declares video/x-matroska, the list says video/matroska)

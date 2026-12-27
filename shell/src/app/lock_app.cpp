@@ -119,7 +119,8 @@ namespace {
       applyStyle();
       i18n::Service::instance().init(m_config.config().shell.lang);
       m_theme.apply();
-      m_config.addReloadCallback([this] {
+      // The lock screen and its widgets read settings from every section, and the system font no setting holds.
+      m_config.addReloadCallback(kEverySetting, [this] {
         applyStyle();
         i18n::Service::instance().setLanguage(m_config.config().shell.lang);
         m_theme.onConfigReload();
@@ -138,7 +139,7 @@ namespace {
           m_widgetsHost.reloadPluginWidgets(m_lock);
         }
         syncWidgets();
-      });
+      }, "lock");
 
       if (!m_wayland.connect()) {
         // The compositor is away, not a crash of the lock screen: the unit starts it again.

@@ -11,7 +11,7 @@
 #include "dbus/service_notice.h"
 #include "i18n/i18n.h"
 #include "notification/notifications.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "util/string_utils.h"
 
 #include <chrono>

@@ -10,6 +10,8 @@
 #include "widgets/plugin_setting_specs.h"
 
 #include "app/main_loop.h"
+#include "app/modules/brightness_module.h"
+#include "app/modules/hooks_module.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
 #include "compositors/andromeda/andromeda_games.h"
@@ -73,14 +75,6 @@
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_events.h"
-#include "launcher/app_provider.h"
-#include "launcher/dmenu_provider.h"
-#include "launcher/emoji_provider.h"
-#include "launcher/math_provider.h"
-#include "launcher/plugin_launcher_provider.h"
-#include "launcher/session_provider.h"
-#include "launcher/wallpaper_provider.h"
-#include "launcher/window_provider.h"
 #include "notification/notifications.h"
 #include "pipewire/pipewire_poll_source.h"
 #include "pipewire/pipewire_service.h"
@@ -249,7 +243,7 @@ Application::Application()
       m_lockKeysService(m_wayland),
       m_calendarService(m_configService, m_httpClient, m_secretStore, m_storageKeyProvider, m_dirWatcher,
                         &m_notificationManager),
-      m_gammaService(m_wayland), m_locationService(m_configService, m_httpClient),
+      m_locationService(m_configService, m_httpClient),
       m_weatherService(m_configService, m_httpClient),
       m_hotCorners({
           .runCommand = [this](const std::string& command) { (void)runShellCommand(command); },
@@ -407,7 +401,8 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     // re-apply on reload. Registered first so the registry updates ahead of bar /
     // control-center rebuilds when a plugin is enabled or disabled.
     m_pluginManager.refresh();
-    m_configService.addReloadCallback([this] { m_pluginManager.refresh(); });
+    // Also picks up plugin manifests edited on disk, which no setting holds.
+    m_configService.addReloadCallback(kEverySetting, [this] { m_pluginManager.refresh(); }, "plugin-registry");
     // Opt-in auto-update: pull each flagged git source in the background, once now
     // and then every 6h so a long-running session isn't stuck on the startup snapshot.
     runPluginAutoUpdate();
@@ -421,18 +416,20 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
       m_syncScriptApiOutputs();
     }
     m_pluginServiceHost.start(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
-    // Reconcile services when plugin settings change (start new, stop removed, re-seed
-    // changed). Guarded by the plugins change flag so unrelated reloads don't churn.
-    m_configService.addReloadCallback([this] {
-      const ConfigChangeSet& change = m_configService.lastChange();
-      if (change.features.changed<PluginsConfig>() || change.features.changed<settings::PluginSettings>()) {
-        m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
-        reloadPluginLauncherProviders();
-        reloadPluginPanels();
-        reloadPluginLayers();
-        m_settingsWindow.onPluginsChanged();
-      }
-    });
+    // Reconcile services when plugin settings change (start new, stop removed, re-seed changed).
+    m_configService.addReloadCallback(
+        [](const ConfigChangeSet& change) {
+          return change.changed<PluginsConfig>() || change.changed<settings::PluginSettings>();
+        },
+        [this] {
+          m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
+          reloadPluginLauncherProviders();
+          reloadPluginPanels();
+          reloadPluginLayers();
+          m_settingsWindow.onPluginsChanged();
+        },
+        "plugin-services"
+    );
     // Plugins materialized after the bar was built (first-run clone/export) or a git
     // update() advance a source without a config change, so they bypass the config-reload
     // path. reload() rebuilds the bar widget tree against the now-populated registry —
@@ -457,8 +454,8 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   runStartupPhase("buildPollSources", [this] { (void)buildPollSources(); });
 
   runStartupPhase("startup hooks", [this] {
-    m_hookManager.reload(m_configService.config().hooks);
-    m_hookManager.fire(HookKind::Started);
+    m_hooksModule->service().reload(m_configService.config().hooks);
+    m_hooksModule->service().fire(HookKind::Started);
   });
 
   runStartupPhase("allocator_trim", [] { trimAllocator(); });
@@ -501,7 +498,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     }
   });
   m_mainLoop->run();
-  giveBackLevelsAtExit();
+  m_brightnessModule->giveBackLevelsAtExit();
   if (s_displayLost) {
     writeShellHandoff();
   }

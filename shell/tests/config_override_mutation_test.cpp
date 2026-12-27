@@ -82,7 +82,7 @@ int main() {
     expect(config.hasOverride(serverUrlPath), "server_url stored for the ics account");
 
     int reloads = 0;
-    config.addReloadCallback([&reloads]() { ++reloads; }, "mutation-test");
+    config.addReloadCallback(kEverySetting, [&reloads]() { ++reloads; }, "mutation-test");
 
     // Switch the account to a local vdir directory. `server_url` is a hard error on a vdir account and
     // `path` is required, so both edits belong to the same commit.
@@ -207,10 +207,14 @@ int main() {
     expect(config.setOverride({"shell", "panel_anchor_bar"}, std::string("default")), "anchor bar was set");
     int reloads = 0;
     std::string anchorAtReload;
-    config.addReloadCallback([&] {
-      ++reloads;
-      anchorAtReload = config.config().shell.panelAnchorBar;
-    });
+    config.addReloadCallback(
+        kEverySetting,
+        [&] {
+          ++reloads;
+          anchorAtReload = config.config().shell.panelAnchorBar;
+        },
+        "anchor-test"
+    );
     expect(renameBarOverride(config, "default", "topbar"), "anchor bar was renamed");
     expect(reloads == 1 && anchorAtReload == "topbar", "the rename and its anchor bar arrive in one reload");
     expect(config.config().shell.panelAnchorBar == "topbar", "rename carried panel_anchor_bar to the new name");
@@ -252,15 +256,19 @@ int main() {
   {
     ConfigService config;
     std::string calls;
-    config.addReloadCallback([&] {
-      calls += 'a';
-      if (calls == "a") {
-        for (int i = 0; i < 100; ++i) {
-          config.addReloadCallback([&calls] { calls += 'n'; });
-        }
-      }
-    });
-    config.addReloadCallback([&calls] { calls += 'b'; });
+    config.addReloadCallback(
+        kEverySetting,
+        [&] {
+          calls += 'a';
+          if (calls == "a") {
+            for (int i = 0; i < 100; ++i) {
+              config.addReloadCallback(kEverySetting, [&calls] { calls += 'n'; }, "added");
+            }
+          }
+        },
+        "adding"
+    );
+    config.addReloadCallback(kEverySetting, [&calls] { calls += 'b'; }, "second");
     config.forceReload();
     expect(calls == "ab", "the callbacks present at the reload ran once, the added ones not yet");
     calls.clear();

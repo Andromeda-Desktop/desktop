@@ -47,6 +47,8 @@ public:
   void stop();
   // Reloads, in start order, the started modules that read a changed section.
   void reload(const Config& config, const ConfigChangeSet& change);
+  // Whether a started module reads a changed section.
+  [[nodiscard]] bool reads(const ConfigChangeSet& change) const;
 
   [[nodiscard]] const std::string& error() const noexcept { return m_error; }
 

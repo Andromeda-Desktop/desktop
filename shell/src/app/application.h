@@ -28,7 +28,6 @@
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "hooks/battery_hook_state.h"
-#include "hooks/hook_manager.h"
 #include "dbus/andromeda/people_service.h"
 #include "idle/away_cameras.h"
 #include "idle/away_watch.h"
@@ -46,8 +45,6 @@
 #include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
 #include "calculator/calculator_service.h"
-#include "calendar/note_reminder_monitor.h"
-#include "notes/notes_service.h"
 #include "notification/focus_triggers.h"
 #include "notification/notification_manager.h"
 #include "notification/notification_settings.h"
@@ -103,18 +100,13 @@
 #include "app_catalog/desktop_entry.h"
 #include "dbus/name_owner_watch.h"
 #include "system/activity_actions.h"
-#include "system/ambient_brightness.h"
-#include "system/dimmed_levels.h"
 #include "system/activity_monitor.h"
 #include "system/window_rules_service.h"
 #include "system/background_warning_state.h"
 #include "system/dependency_service.h"
-#include "system/gamma_service.h"
-#include "system/idle_dim.h"
 #include "system/location_service.h"
 #include "system/lock_keys_service.h"
 #include "system/app_opened.h"
-#include "system/screen_time_service.h"
 #include "system/weather_service.h"
 #include "theme/desktop_theme.h"
 #include "theme/live_appearance_sync.h"
@@ -152,6 +144,11 @@ class AccountsService;
 class BluetoothAgent;
 class BluetoothService;
 class BrightnessService;
+class BrightnessModule;
+class HooksModule;
+class NightLightModule;
+class NotesModule;
+class ScreenTimeModule;
 class KeyboardBacklightService;
 class DebugService;
 class LauncherEntryWatch;
@@ -173,7 +170,6 @@ namespace setup {
   class KeepPrompt;
   class Steps;
 }
-class AmbientLightService;
 class EasyEffectsService;
 class INetworkService;
 class IwdSecretAgent;
@@ -335,7 +331,6 @@ private:
   [[nodiscard]] bool likelySupportsInSessionPolkit() const noexcept;
   void syncClipboardService();
   void syncStorageKeyProvider();
-  void syncScreenTimeService();
   void refreshWallpaperAccent(bool forSettingsRow = false);
   bool runShellCommandBlocking(const std::string& command);
   bool runIdleAction(const IdleActionRequest& action);
@@ -458,8 +453,6 @@ private:
   std::optional<std::chrono::steady_clock::time_point> m_resumedAt;
   Timer m_othersRingEnd; // runs while another person's timer or alarm rings here
   bool m_screenOnForAlarm = false;
-  NotesService m_notes{desk::notes::defaultNotesFolder()};
-  NoteReminderMonitor m_noteReminders{m_configService, m_notificationManager, m_notes};
   std::unique_ptr<SessionBus> m_bus;
   // Declared before its clients, so it is destroyed after them.
   AccessibilityBus m_accessibilityBus;
@@ -521,17 +514,6 @@ private:
   PolkitPanel* m_polkitPanel = nullptr;
   VpnPromptPanel* m_vpnPromptPanel = nullptr;
   SoftwareUpdateService* softwareUpdateService();
-  // display.brightness_step: the brightness each display had before a rule dimmed it one step.
-  std::map<std::string, float> m_dimmedFrom;
-  // The displays the held step has handled (dimmed or skipped); nullopt while the step does not hold.
-  std::optional<std::set<std::string>> m_brightnessStep;
-  // Automatic brightness: the sensor client, the learned curve, the level it last left on each built-in panel
-  // (before the low-power step) and the lux of that level. A level that differs later is the user's choice.
-  std::unique_ptr<AmbientLightService> m_ambientLight;
-  AmbientBrightnessModel m_ambientModel;
-  std::map<std::string, float> m_ambientSet;
-  double m_ambientLux = -1.0;
-  void syncAmbientLight();
   // Lock-on-leave and wake-on-approach (idle.lock_on_leave, idle.wake_on_approach): the claim exists iff the watch
   // asks for it.
   PresenceWatch m_presenceWatch;
@@ -540,10 +522,6 @@ private:
   void syncPresenceSettings();
   void applyPresence(const PresenceWatch::Effects& effects);
   void syncPresenceClaim();
-  void applyBrightnessSchedule();
-  Timer m_brightnessScheduleTimer;
-  void applyAmbientLight(double lux);
-  void applyBrightnessStep();
   void applyRuleDoNotDisturb();
   void syncAppIdleInhibit();
   // lockscreen.dnd: Do Not Disturb while locked, as a Focus started by "lockscreen" that unlock ends.
@@ -563,31 +541,7 @@ private:
   void scheduleFocusUpdate();
   // After an unlock: the wrong passwords typed while locked, with their times (docs/system-health.md §12.4).
   void notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedAtMs);
-  // The idle "dim" action: per display the brightness before the dim and the dimmed level.
-  struct IdleDim {
-    float from = 0.0F;
-    float to = 0.0F;
-  };
-  std::map<std::string, IdleDim> m_idleDimmed;
-  // Who holds the idle dim and how far. It holds even when no display was above the floor (m_idleDimmed empty).
-  idle_dim::Sources m_idleDimSources;
-  idle_dim::Level m_idleDimLevel = idle_dim::Level::None;
-  // Owed to displays that were gone when their dim ended, or left by the shell before this one.
-  DimmedLevels m_owedLevels;
-  std::string m_savedDimmedLevels;
-  // Where the low-power step leaves a display that was at `from`.
-  [[nodiscard]] float lowPowerLevel(float from) const;
-  // Everything the displays are owed, the dims held now included; saved for a shell that starts after a crash.
-  [[nodiscard]] DimmedLevels dimmedLevels() const;
-  void saveDimmedLevels(const DimmedLevels& levels);
-  void giveBackOwedLevels();
-  void giveBackLevelsAtExit();
-  [[nodiscard]] bool idleDimHeld() const noexcept { return m_idleDimLevel != idle_dim::Level::None; }
-  // One source (the idle manager's Dim action, or presence finding nobody at the screen) takes or releases its hold;
-  // the displays move to the deeper of the two holds.
-  enum class IdleDimSource : std::uint8_t { Idle, Presence };
-  void applyIdleDim(IdleDimSource source, bool dim);
-  void syncAmbientPause();
+  [[nodiscard]] BrightnessService* brightness() const noexcept;
   IdleInhibitor m_idleInhibitor;
   RotationLock m_rotationLock;
   IdleManager m_idleManager;
@@ -595,9 +549,7 @@ private:
   IdleGraceOverlay m_idleGraceOverlay;
   LatestRequest m_idleGraceOverlayShow;
   ScreenFlash m_screenFlash;
-  HookManager m_hookManager;
   DependencyService m_dependencyService;
-  GammaService m_gammaService;
   ScreenshotService m_screenshotService{
       m_wayland,
       m_compositorPlatform,
@@ -618,6 +570,11 @@ private:
   MprisModule* m_mprisModule = nullptr;
   PipeWireModule* m_pipewireModule = nullptr;
   ScreenSaverModule* m_screenSaverModule = nullptr;
+  ScreenTimeModule* m_screenTimeModule = nullptr;
+  HooksModule* m_hooksModule = nullptr;
+  NightLightModule* m_nightLightModule = nullptr;
+  BrightnessModule* m_brightnessModule = nullptr;
+  NotesModule* m_notesModule = nullptr;
   std::optional<bool> m_profileAppliedOnBattery;
   std::unique_ptr<UDisksService> m_udisksService;
   std::unique_ptr<SettingsPortal> m_settingsPortal;
@@ -646,7 +603,6 @@ private:
   std::optional<bool> m_prevWirelessEnabledForEvents;
   std::optional<bool> m_prevBluetoothPoweredForEvents;
   std::optional<std::string> m_prevPowerProfileActiveForEvents;
-  std::unique_ptr<BrightnessService> m_brightnessService;
   std::unique_ptr<KeyboardBacklightService> m_keyboardBacklightService;
   std::unique_ptr<TrayService> m_trayService;
   std::unique_ptr<NotificationDBusHost> m_notificationDbus;
@@ -658,7 +614,6 @@ private:
   std::uint64_t m_andromedaAudioListener = 0;
   std::shared_ptr<SoundPlayer> m_soundPlayer;
 
-  ScreenTimeService m_screenTimeService;
   AppOpened m_appOpened;
 
   GlSharedContext m_glShared;

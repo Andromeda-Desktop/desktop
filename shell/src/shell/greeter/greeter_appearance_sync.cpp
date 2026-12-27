@@ -21,7 +21,7 @@
 #include "render/core/shared_texture_cache.h"
 #include "session/session_settings.h"
 #include "shell/lockscreen/lock_screen.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
 #include "shell/auth/greeting_style.h"

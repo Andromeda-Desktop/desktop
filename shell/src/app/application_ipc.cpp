@@ -1,4 +1,6 @@
 #include "app/main_loop.h"
+#include "app/modules/brightness_module.h"
+#include "app/modules/night_light_module.h"
 #include "scripting/plugins_config.h"
 #include <charconv>
 #include <cstdlib>
@@ -68,14 +70,7 @@
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
-#include "launcher/app_provider.h"
-#include "launcher/dmenu_provider.h"
-#include "launcher/emoji_provider.h"
-#include "launcher/math_provider.h"
-#include "launcher/plugin_launcher_provider.h"
-#include "launcher/session_provider.h"
-#include "launcher/wallpaper_provider.h"
-#include "launcher/window_provider.h"
+#include "launcher/launcher_provider.h"
 #include "notification/notifications.h"
 #include "pipewire/pipewire_poll_source.h"
 #include "pipewire/pipewire_service.h"
@@ -180,11 +175,12 @@ void Application::initIpc() {
         .clearProvidersWithIdPrefix = [this](std::string_view prefix) {
           m_launcherPanel->clearProvidersWithIdPrefix(prefix);
         },
+        .isOpen = [this] { return m_panelManager.isOpenPanel("launcher"); },
+        .open = [this] { m_panelManager.openPanel("launcher", PanelOpenRequest{}); },
     });
   } else {
     m_dmenuIpc.setLauncher({});
   }
-  m_dmenuIpc.setPanelManager(&m_panelManager);
   m_dmenuIpc.start();
 
   m_ipcService.bind(noctalia::cli::msg::desktopLayoutSet, [this](const std::string& args) -> std::string {
@@ -1157,8 +1153,8 @@ void Application::initIpc() {
   m_osdOverlay.registerIpc(m_ipcService);
   m_toastOverlay.registerIpc(m_ipcService);
 
-  if (m_brightnessService != nullptr) {
-    m_brightnessService->registerIpc(m_ipcService, [this](BrightnessService::BatchChangePhase phase) {
+  if (BrightnessService* service = brightness(); service != nullptr) {
+    service->registerIpc(m_ipcService, [this](BrightnessService::BatchChangePhase phase) {
       if (phase == BrightnessService::BatchChangePhase::Begin) {
         m_brightnessOsd.beginBatch();
       } else {
@@ -1345,7 +1341,7 @@ void Application::initIpc() {
   m_lockscreenWidgetsController.registerIpc(m_ipcService);
   m_panelManager.registerIpc(m_ipcService);
   m_idleInhibitor.registerIpc(m_ipcService);
-  m_gammaService.registerIpc(m_ipcService);
+  m_nightLightModule->service().registerIpc(m_ipcService);
   m_themeService.registerIpc(m_ipcService);
   m_dock.registerIpc(m_ipcService);
   m_wallpaper.registerIpc(m_ipcService);
@@ -1479,10 +1475,10 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
   case IdleActionKind::ScreenOn:
     return setOutputPower(true);
   case IdleActionKind::Dim:
-    applyIdleDim(IdleDimSource::Idle, true);
+    m_brightnessModule->applyIdleDim(BrightnessModule::IdleDimSource::Idle, true);
     return true;
   case IdleActionKind::Undim:
-    applyIdleDim(IdleDimSource::Idle, false);
+    m_brightnessModule->applyIdleDim(BrightnessModule::IdleDimSource::Idle, false);
     return true;
   case IdleActionKind::Suspend:
     // Only a rule with lock_before_suspend = false stays a plain suspend (normalizeIdleBehaviorAction).

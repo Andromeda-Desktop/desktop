@@ -2,17 +2,27 @@
 
 #include "launcher/launcher_provider.h"
 
+#include <cstdint>
 #include <functional>
 #include <string>
-
-class PeopleService;
+#include <vector>
 
 // "Switch to Asha": the computer's other people, by name.
 class PeopleProvider : public LauncherProvider {
 public:
+  struct Person {
+    std::string login;
+    std::string name;
+    std::string picture; // empty = the initial on the person's colour
+    std::string initial;
+    std::uint32_t color = 0; // packed 0xRRGGBBAA
+    bool loggedIn = false;
+  };
+
+  using People = std::function<std::vector<Person>()>;
   using SwitchUser = std::function<void(const std::string& login, const std::string& name)>;
 
-  PeopleProvider(const PeopleService& people, SwitchUser switchUser);
+  PeopleProvider(People people, SwitchUser switchUser);
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "switch"; }
   [[nodiscard]] std::string_view id() const override { return "People"; }
@@ -25,6 +35,6 @@ public:
   bool activate(const LauncherResult& result) override;
 
 private:
-  const PeopleService& m_people;
+  People m_people;
   SwitchUser m_switchUser;
 };

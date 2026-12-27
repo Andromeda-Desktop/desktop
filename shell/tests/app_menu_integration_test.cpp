@@ -1,7 +1,7 @@
 #include "dbus/appmenu/app_menu_registrar.h"
 #include "dbus/session_bus.h"
 #include "shell/bar/widgets/app_menu_source.h"
-#include "shell/bar/widgets/dbus_menu_client.h"
+#include "dbus/appmenu/dbus_menu_client.h"
 #include "tests/test_check.h"
 
 #include <chrono>

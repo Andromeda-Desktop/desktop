@@ -206,30 +206,23 @@ bool Bar::initialize(const BarServices& services) {
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   m_lastBars = bars(m_config->config());
-  m_lastWidgets = m_config->config().features.get<BarWidgets>().byName;
   m_lastShadow = m_config->config().shell.shadow;
-  m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
-  m_lastUiScale = m_config->config().accessibility.uiScale;
-  m_lastDock = dockSettings(m_config->config());
-  m_lastPlugins = m_config->config().features.get<PluginsConfig>();
-  m_lastPluginSettings = m_config->config().features.get<settings::PluginSettings>().byPlugin;
   m_config->addReloadCallback(
-      [this] {
-        const auto& cfg = m_config->config();
-        if (bars(cfg) == m_lastBars
-            && cfg.features.get<BarWidgets>().byName == m_lastWidgets
-            && cfg.shell.shadow == m_lastShadow
-            && std::tie(cfg.shell.timeFormat, cfg.shell.dateFormat)
-                == std::tie(m_lastClockFormats.first, m_lastClockFormats.second)
-            && cfg.features.get<PluginsConfig>() == m_lastPlugins
-            && cfg.features.get<settings::PluginSettings>().byPlugin == m_lastPluginSettings
-            && dockSettings(cfg) == m_lastDock
-            && cfg.accessibility.uiScale == m_lastUiScale) {
-          return;
-        }
-        reload();
+      [](const ConfigChangeSet& change) {
+        // The time and date format are for clocks without their own; a plugin turned on or off changes which widget
+        // types resolve.
+        return change.changed<BarSettings>()
+            || change.changed<BarWidgets>()
+            || change.changed<DockSettings>()
+            || change.changed<PluginsConfig>()
+            || change.changed<settings::PluginSettings>()
+            || change.changed([](const Config& config) {
+                 return std::tie(
+                     config.shell.shadow, config.shell.timeFormat, config.shell.dateFormat, config.accessibility.uiScale
+                 );
+               });
       },
-      "bar"
+      [this] { reload(); }, "bar"
   );
 
   return true;
@@ -279,13 +272,7 @@ void Bar::reload() {
   const auto previousShadow = m_lastShadow;
   const bool recreateForOrder = barSurfaceOrderRequiresRecreate(previousBars, bars(m_config->config()));
   m_lastBars = bars(m_config->config());
-  m_lastWidgets = m_config->config().features.get<BarWidgets>().byName;
   m_lastShadow = m_config->config().shell.shadow;
-  m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
-  m_lastUiScale = m_config->config().accessibility.uiScale;
-  m_lastDock = dockSettings(m_config->config());
-  m_lastPlugins = m_config->config().features.get<PluginsConfig>();
-  m_lastPluginSettings = m_config->config().features.get<settings::PluginSettings>().byPlugin;
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   if (recreateForOrder) {

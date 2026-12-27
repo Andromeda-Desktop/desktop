@@ -16,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -856,6 +857,7 @@ struct Config {
 struct ConfigChangeSet {
   bool wallpaper = true;
   bool lockscreen = true;
+  bool desktopIcons = true;
   bool shell = true;
   bool osd = true;
   bool weather = true;
@@ -877,8 +879,16 @@ struct ConfigChangeSet {
   bool storage = true;
   bool accessibility = true;
 
+  // The config before this reload and the one in effect; `before` is null when everything counts as changed.
+  std::shared_ptr<const Config> before = nullptr;
+  const Config* after = nullptr;
+
   // Throws std::logic_error when no feature declares `Settings`.
   template <typename Settings> [[nodiscard]] bool changed() const { return features.changed<Settings>(); }
+  // Whether `select` gives another value than before. It returns a std::tie of members, so nothing is copied.
+  template <typename Select> [[nodiscard]] bool changed(Select select) const {
+    return before == nullptr || select(*before) != select(*after);
+  }
 };
 
 // Per-section diff using the same comparison semantics as configEqual()

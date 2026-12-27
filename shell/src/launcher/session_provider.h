@@ -2,12 +2,20 @@
 
 #include "launcher/launcher_provider.h"
 
+#include <functional>
+
 class ConfigService;
-class SessionActionRunner;
+struct SessionAction;
 
 class SessionProvider : public LauncherProvider {
 public:
-  SessionProvider(ConfigService* config, SessionActionRunner* actionRunner);
+  // What runs a picked action; both are set.
+  struct Hooks {
+    std::function<void(const SessionAction&)> run;
+    std::function<void()> rebootToFirmware;
+  };
+
+  SessionProvider(ConfigService* config, Hooks hooks);
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "session"; }
   [[nodiscard]] std::string_view id() const override { return "Session"; }
@@ -24,5 +32,5 @@ public:
 
 private:
   ConfigService* m_config = nullptr;
-  SessionActionRunner* m_actionRunner = nullptr;
+  Hooks m_hooks;
 };

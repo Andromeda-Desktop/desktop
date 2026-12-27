@@ -18,9 +18,10 @@ class ConfigService;
 // address holds {query} ("gh andromeda dock"). The user's are shell.launcher.quicklinks; a few common ones are built in.
 class QuicklinkProvider : public LauncherProvider, public LauncherQuicklinkRole {
 public:
-  explicit QuicklinkProvider(ConfigService* config = nullptr, CompositorPlatform* platform = nullptr,
-                             ClipboardService* clipboard = nullptr)
-      : m_config(config), m_platform(platform), m_clipboard(clipboard) {}
+  // `activationToken` is asked only with a platform.
+  QuicklinkProvider(ConfigService* config, ActivationTokenRequest activationToken,
+                    CompositorPlatform* platform = nullptr, ClipboardService* clipboard = nullptr)
+      : m_config(config), m_activationToken(std::move(activationToken)), m_platform(platform), m_clipboard(clipboard) {}
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "link"; }
   [[nodiscard]] bool defaultIncludeInGlobalSearch() const override { return true; }
@@ -48,6 +49,7 @@ private:
   [[nodiscard]] std::string address(std::string_view name) const;
 
   ConfigService* m_config = nullptr;
+  ActivationTokenRequest m_activationToken;
   CompositorPlatform* m_platform = nullptr;
   ClipboardService* m_clipboard = nullptr;
   std::function<void(std::string)> m_setQuery;

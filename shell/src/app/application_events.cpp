@@ -1,6 +1,7 @@
 #include "i18n/i18n.h"
 #include "application.h"
 #include "application_internal.h"
+#include "app/modules/hooks_module.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "dbus/bluetooth/bluetooth_service.h"
@@ -162,9 +163,9 @@ void Application::onUpowerStateChangedForHooks() {
   }
   for (const auto& event : m_batteryHookState.update(state)) {
     if (event.env.empty()) {
-      m_hookManager.fire(event.kind);
+      m_hooksModule->service().fire(event.kind);
     } else {
-      m_hookManager.fire(event.kind, event.env);
+      m_hooksModule->service().fire(event.kind, event.env);
     }
   }
 }
@@ -181,9 +182,9 @@ void Application::onNetworkStateChangedForEvents(const NetworkState& state, Netw
       m_osdOverlay.show(wifiOsdContent(state.wirelessEnabled));
     }
     if (state.wirelessEnabled) {
-      m_hookManager.fire(HookKind::WifiEnabled);
+      m_hooksModule->service().fire(HookKind::WifiEnabled);
     } else {
-      m_hookManager.fire(HookKind::WifiDisabled);
+      m_hooksModule->service().fire(HookKind::WifiDisabled);
     }
   }
   m_prevWirelessEnabledForEvents = state.wirelessEnabled;
@@ -200,9 +201,9 @@ void Application::onBluetoothStateChangedForEvents(const BluetoothState& state, 
       m_osdOverlay.show(bluetoothOsdContent(state.powered));
     }
     if (state.powered) {
-      m_hookManager.fire(HookKind::BluetoothEnabled);
+      m_hooksModule->service().fire(HookKind::BluetoothEnabled);
     } else {
-      m_hookManager.fire(HookKind::BluetoothDisabled);
+      m_hooksModule->service().fire(HookKind::BluetoothDisabled);
     }
   }
   m_prevBluetoothPoweredForEvents = state.powered;
@@ -221,7 +222,7 @@ void Application::onPowerProfileChangedForEvents(const PowerProfilesState& state
     if (origin != PowerProfilesChangeOrigin::Noctalia) {
       m_osdOverlay.show(powerProfileOsdContent(state.activeProfile));
     }
-    m_hookManager.fire(
+    m_hooksModule->service().fire(
         HookKind::PowerProfileChanged,
         {{"ANDROMEDA_POWER_PROFILE", state.activeProfile},
          {"ANDROMEDA_POWER_PROFILE_PREVIOUS", prev},

@@ -311,18 +311,9 @@ private:
   // the :00 boundary (after suspend, a clock step, or the lock screen).
   std::chrono::sys_time<std::chrono::minutes> m_lastTickMinute;
 
-  // Snapshot of the config fields the bar depends on. Used to skip reloads
-  // triggered by unrelated config changes (theme, weather, idle, etc.).
+  // What the instances were built from: reload() keeps the surfaces that still fit.
   std::vector<BarConfig> m_lastBars;
-  DockSettings m_lastDock;
-  std::unordered_map<std::string, WidgetConfig> m_lastWidgets;
   ShellConfig::ShadowConfig m_lastShadow;
-  std::pair<std::string, std::string> m_lastClockFormats; // shell time and date format: clocks without their own
-  // Plugin enable/disable changes which widget types resolve, so a plugins-only
-  // config change must also rebuild widgets.
-  PluginsConfig m_lastPlugins;
-  std::unordered_map<std::string, std::unordered_map<std::string, WidgetSettingValue>> m_lastPluginSettings;
-  float m_lastUiScale = 1.0F;
 
   // Surface → BarInstance mapping for pointer event routing
   std::unordered_map<Surface*, BarInstance*> m_surfaceMap;

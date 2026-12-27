@@ -259,6 +259,10 @@ SetupWizardPanel::SetupWizardPanel(
   // An import, and its undo, change which pages the wizard still has to ask.
   if (m_config != nullptr) {
     m_config->addReloadCallback(
+        // An open wizard relabels its pages and asks again which to show.
+        [this, alive = std::weak_ptr<bool>(m_alive)](const ConfigChangeSet&) {
+          return !alive.expired() && m_root != nullptr;
+        },
         [this, alive = std::weak_ptr<bool>(m_alive)] {
           if (!alive.expired()) {
             syncPages();

@@ -109,8 +109,8 @@ int main() {
         .compositor = {},
         .failed = {},
     }));
-    panel.addProvider(std::make_unique<QuicklinkProvider>(&config));
-    config.addReloadCallback([&panel] { panel.syncUsageOrderingState(); }, "launcher-usage");
+    panel.addProvider(std::make_unique<QuicklinkProvider>(&config, ActivationTokenRequest{}));
+    config.addReloadCallback(kEverySetting, [&panel] { panel.syncUsageOrderingState(); }, "launcher-usage");
 
     RenderTarget target;
     target.createOffscreen(context);
