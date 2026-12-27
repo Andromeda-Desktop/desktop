@@ -171,13 +171,17 @@ namespace settings {
 
   void RowPieces::part(
       Flex& card, const OpenPart& parts, std::string_view key, std::string title, std::string value,
-      std::initializer_list<const SettingEntry*> rows, const std::function<void(Flex&)>& fill
+      std::initializer_list<const SettingEntry*> rows, const std::function<void(Flex&)>& fill, std::string_view glyph
   ) const {
     if (std::ranges::all_of(rows, [](const SettingEntry* row) { return row == nullptr; })) {
       return;
     }
     const bool shows = opened(parts, key, rows);
-    card.addChild(group::link(std::move(title), std::move(value), m_scale, toggle(parts, key)));
+    auto head = group::link(std::move(title), std::move(value), m_scale, toggle(parts, key));
+    if (!glyph.empty()) {
+      lead(*head, glyph, m_scale);
+    }
+    card.addChild(std::move(head));
     if (shows) {
       fill(card);
     }

@@ -236,7 +236,9 @@ namespace settings {
       if (ctx.lock.fingerprint) {
         value += text("and-finger");
       }
-      card.addChild(group::link(text("ways"), std::move(value), scale, ctx.openUnlock));
+      auto ways = group::link(text("ways"), std::move(value), scale, ctx.openUnlock);
+      lead(*ways, "lock", scale);
+      card.addChild(std::move(ways));
     }
 
     void addGreeting(Flex& card, const SettingsLockContext& ctx, const RowPieces& page) {
@@ -260,7 +262,8 @@ namespace settings {
             page.control(into, startup, text("greeting-startup"));
             page.control(into, wake, text("greeting-wake"));
             page.control(into, locking, text("greeting-lock"));
-          }
+          },
+          "sun"
       );
     }
 
@@ -293,7 +296,8 @@ namespace settings {
               page.add(into, pieces::titled(text("effects"), page.several(*effects), scale), {effects});
             }
             page.control(into, message, text("message"));
-          }
+          },
+          "photo"
       );
     }
 

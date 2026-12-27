@@ -85,7 +85,8 @@ namespace settings {
     // A row that opens its part under it; nothing when the page has none of `rows`.
     void part(
         Flex& card, const OpenPart& parts, std::string_view key, std::string title, std::string value,
-        std::initializer_list<const SettingEntry*> rows, const std::function<void(Flex&)>& fill
+        std::initializer_list<const SettingEntry*> rows, const std::function<void(Flex&)>& fill,
+        std::string_view glyph = {}
     ) const;
     // A card's row with a slider at its end.
     [[nodiscard]] std::unique_ptr<Flex> sliderRow(std::string title, pieces::Amount amount) const;
