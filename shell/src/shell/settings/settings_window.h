@@ -37,6 +37,7 @@
 #include "shell/control_center/detail/detail_page.h"
 #include "shell/settings/settings_content_bluetooth.h"
 #include "shell/settings/settings_content_displays.h"
+#include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_content_sound.h"
 #include "shell/settings/settings_content_wifi.h"
 #include "shell/settings/wifi_join_form.h"
@@ -770,6 +771,7 @@ private:
   std::vector<settings::DisplayBefore> m_displayUndo;
   std::vector<OutputHeadConfig> m_displayTried;
   settings::DisplaysPageState m_displaysPage;
+  settings::DockPageState m_dockPage;
   Timer m_displayUndoTimer;
   int m_displayUndoTries = 0;
   std::vector<std::uint64_t> m_displayHeads; // connected at the last change, by OutputHead::id

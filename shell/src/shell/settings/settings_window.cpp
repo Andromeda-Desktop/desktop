@@ -789,6 +789,7 @@ void SettingsWindow::destroyWindow() {
   m_bluetoothPage.reset();
   m_soundPage.reset();
   m_displaysPage = {};
+  m_dockPage = {};
   releaseHostedContent(false);
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
     models->setWatched(false);

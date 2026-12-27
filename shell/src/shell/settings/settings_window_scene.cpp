@@ -1188,6 +1188,20 @@ void SettingsWindow::addDockContent(
     requestSceneRebuild();
   };
   ctx.addScreen = [this] { openMonitorOverrideCreateDialog(std::nullopt); };
+  const std::string screen =
+      settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride) != nullptr ? m_selectedMonitorOverride
+                                                                                        : std::string{};
+  ctx.pinnedPath = screen.empty() ? std::vector<std::string>{"dock", "pinned"}
+                                  : std::vector<std::string>{"dock", "monitor", screen, "pinned"};
+  ctx.pinned = [this, screen] {
+    const DockConfig& dock = m_config->config().dock;
+    const auto* override = settings::findDockMonitorOverride(dock, screen);
+    return override != nullptr ? resolveDockMonitorOverride(dock, *override).pinned : dock.pinned;
+  };
+  ctx.page = &m_dockPage;
+  ctx.highlight = m_highlightKey;
+  ctx.rebuild = [this] { requestContentRebuild(); };
+  ctx.openBar = [this] { navigateTo("bar"); };
   settings::addSettingsDock(*m_contentContainer, ctx);
 }
 
