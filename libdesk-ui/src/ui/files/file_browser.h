@@ -367,6 +367,10 @@ public:
   [[nodiscard]] std::vector<std::filesystem::path> selectedPaths() const;
   [[nodiscard]] std::vector<std::shared_ptr<const FileInfo>> selectedRows() const;
   [[nodiscard]] std::size_t selectionCount() const noexcept { return m_selected.size(); }
+  // Something is selected that did not come selected with the folder (Up selects the folder it left).
+  [[nodiscard]] bool selectionPicked() const { return !m_selected.empty() && m_selected != m_openedSelection; }
+  // The next layout has another width: the cursor's item stays in view if it is in view now.
+  void keepCursorInView();
   [[nodiscard]] std::filesystem::path pathOf(const FileInfo& info) const;
   void selectNames(const std::vector<std::string>& names);
   // FileManager1: exact siblings, including dotfiles only while selected in this folder view.
@@ -575,7 +579,9 @@ private:
   struct PendingSelection {
     std::vector<std::string> names;
     bool exact = false;
+    bool opened = false; // comes with the folder
   } m_pendingSelect;
+  std::set<std::string> m_openedSelection; // what the folder opened with, until a press or a key selects
   bool m_pruneRevealPosted = false;
   void selectMatching(const std::vector<std::string>& names, bool exact);
   TypeAhead m_typeAhead;

@@ -2,6 +2,7 @@
 # Files P3: the FileChooser portal. A GTK 4 app (gtk_file_dialog.py, GDK_DEBUG=portals) opens Gtk.FileDialog;
 # xdg-desktop-portal routes it to `andromeda-files --picker` (andromeda-files.portal). Fails when:
 #   - the picker window does not map for OpenFile, or the app does not get back the chosen file,
+#   - the details pane shows before a file is selected, or a selected file does not bring it,
 #   - the "*.txt" filter shows note.png, or the picker does not let the app pick note.txt,
 #   - SaveFile does not return <folder>/<typed name>, or Cancel does not end the dialog as cancelled,
 #   - the sidebar does not show the folders open in Files, newest first, or a click on one does not go there,
@@ -101,8 +102,10 @@ fi
 
 client open open "$DOCS"
 wait_for "the primary button does not read Open" grep -Fq "picker primary [Open]" "$OUT/picker.log"
+! grep -q "details pane on" "$OUT/picker.log" || fail "the details pane shows with nothing selected"
 # note.txt first: a count of 1 proves the listing is in, so the 0 for note.png comes from the filter.
 select_names 1 "['note.txt']"
+wait_for "the selection did not bring the details pane" grep -q "details pane on mode docked" "$OUT/picker.log"
 select_names 0 "['note.png']"
 select_names 1 "['note.txt']"
 # Space toggles Quick Look. The windowless previewer sees two ShowFile(toggle=true)

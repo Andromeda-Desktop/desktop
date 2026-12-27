@@ -178,9 +178,10 @@ public:
   void copyPaths(const std::vector<std::filesystem::path>& paths);
   void showOperationError(const std::string& reason, std::function<void()> retry);
   [[nodiscard]] bool detailsOpen() const noexcept { return m_detailsOpen; }
-  // The pane is on screen: docked when it fits (and the preference is on), else only while its overlay is open.
+  // The pane is on screen: by itself for a selection while the files keep enough room (and the preference is on), else
+  // only when it was asked for.
   [[nodiscard]] bool detailsShown() const noexcept {
-    return canShowDetails() && (m_detailsFits ? m_detailsOpen : m_detailsOverlay);
+    return canShowDetails() && (m_detailsAsked || (m_detailsAuto && m_detailsOpen && m_detailsPicked));
   }
   [[nodiscard]] bool canShowDetails() const noexcept {
     return !m_photos && (!m_picker || m_picker->request.kind == PickerPortal::Request::Kind::Open);
@@ -509,9 +510,17 @@ private:
   std::shared_ptr<class ConflictSheet> m_conflict;
   std::unique_ptr<class DetailsPane> m_details;
   bool m_detailsOpen = true;
-  bool m_detailsFits = false;
+  bool m_detailsFits = false; // beside the files; else the pane covers their edge
+  bool m_detailsAuto = false; // the files keep enough room for the pane to open by itself
   bool m_detailsMeasured = false;
-  bool m_detailsOverlay = false;
+  bool m_detailsAsked = false;           // Alt+P or the button opened it where it would not show by itself
+  bool m_detailsPicked = false;          // something is selected, as the pane last took it
+  std::filesystem::path m_detailsFolder; // of the last selection change
+  std::optional<std::filesystem::path> m_detailsCursor; // what the wait below started for
+  Timer m_detailsTimer;
+  void measureDetails(float width);
+  void followSelection();
+  void settleSelection(bool now);
   [[nodiscard]] bool detailsPreference(const FilesSettings& settings) const; // the key of this window's kind
   void animateDetails(float target);
   void addDetails(float width);
