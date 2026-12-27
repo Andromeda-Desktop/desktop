@@ -12,6 +12,8 @@
 
 namespace {
   constexpr float kReducedMotionDurationMs = 1.0F;
+  // The first step of an animation advances at most one frame, so a surface mapped late still starts near the start value.
+  constexpr float kFirstStepMs = 1000.0F / 60.0F;
   constexpr Logger kTraceLog("motion");
 
   const bool g_trace = [] {
@@ -428,8 +430,6 @@ void AnimationManager::tickAt(std::chrono::steady_clock::time_point now) {
     }
     auto* anim = &m_animations[i].animation;
 
-    // The first tick advances at most one frame, so a surface mapped late still starts near the start value.
-    constexpr float kFirstStepMs = 1000.0F / 60.0F;
     const float gapMs = std::max(std::chrono::duration<float, std::milli>(now - anim->lastStep).count(), 0.0F);
     float stepMs = !anim->stepped ? std::min(gapMs, kFirstStepMs) : static_cast<float>(desk::motion::frameStepMs(gapMs));
     anim->stepped = true;
@@ -510,6 +510,33 @@ void AnimationManager::tickAt(std::chrono::steady_clock::time_point now) {
     }
   }
   std::erase(m_dispatchLists, &pending);
+}
+
+void AnimationManager::stepNew(std::chrono::steady_clock::time_point now) {
+  const auto isNew = [](const Animation& anim) {
+    return anim.spring.has_value() && !anim.stepped && !anim.finished && anim.delayMs <= 0.0F;
+  };
+  if (std::ranges::none_of(m_animations, [&](const Entry& entry) { return isNew(entry.animation); })) {
+    return;
+  }
+  // A frame that ticked keeps its time, so the next tick still advances by one whole frame.
+  if (now - m_lastTick > std::chrono::duration<float, std::milli>(kFirstStepMs)) {
+    m_lastTick = now;
+  }
+  ++m_walking;
+  for (std::size_t i = 0; i < m_animations.size(); ++i) {
+    Animation& anim = m_animations[i].animation;
+    if (!isNew(anim)) {
+      continue;
+    }
+    anim.stepped = true;
+    anim.lastStep = m_lastTick;
+    const float value = static_cast<float>(anim.spring->step(kFirstStepMs * MotionService::instance().speed() / 1000.0F));
+    runSetter(i, anim.clamp01 ? std::clamp(value, 0.0F, 1.0F) : value);
+  }
+  if (--m_walking == 0) {
+    std::erase_if(m_animations, [](const Entry& entry) { return entry.animation.finished; });
+  }
 }
 
 bool AnimationManager::hasActive() const { return !m_animations.empty(); }

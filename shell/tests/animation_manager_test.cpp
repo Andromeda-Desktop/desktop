@@ -358,6 +358,37 @@ int main() {
     manager.cancelAll();
   }
 
+  {
+    // A spring started while a frame is prepared moves in that frame; the next tick adds one frame, not two.
+    AnimationManager manager;
+    const desk::motion::SpringConfig spring{.damping = 1.0, .stiffness = 100.0};
+    const auto f0 = std::chrono::steady_clock::now();
+    manager.tickAt(f0);
+    float value = 0.0F;
+    float late = 0.0F;
+    int completed = 0;
+    manager.animateSpring(0.0F, 100.0F, spring, [&value](float v) { value = v; }, [&completed] { ++completed; });
+    manager.animateStaggered(3, 0.0F, 100.0F, spring, [&late](float v) { late = v; });
+    manager.stepNew(f0 + std::chrono::milliseconds(5));
+    manager.stepNew(f0 + std::chrono::milliseconds(6));
+    desk::motion::Spring expected(0.0, 100.0, spring);
+    ok &= check(
+        std::fabs(value - static_cast<float>(expected.step(1.0 / 60.0))) < 0.01F, "a new spring did not move in its frame"
+    );
+    ok &= check(late == 0.0F, "a staggered spring moved before its delay");
+    manager.tickAt(f0 + std::chrono::milliseconds(16));
+    ok &= check(
+        std::fabs(value - static_cast<float>(expected.step(0.016))) < 0.01F, "the tick after a first step was not one frame"
+    );
+    // A travel under the threshold settles in its first step: the completion still runs once, on the tick.
+    manager.cancelAll();
+    manager.animateSpring(0.0F, 0.0001F, spring, {}, [&completed] { ++completed; });
+    manager.stepNew(f0 + std::chrono::milliseconds(20));
+    ok &= check(completed == 0 && manager.hasActive(), "a first step ran a completion");
+    manager.tickAt(f0 + std::chrono::milliseconds(32));
+    ok &= check(completed == 1 && !manager.hasActive(), "a spring settled in its first step lost its completion");
+  }
+
   resetMotion();
   return ok ? 0 : 1;
 }

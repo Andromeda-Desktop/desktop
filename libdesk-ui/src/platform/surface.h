@@ -358,6 +358,8 @@ private:
   struct InvalidationToken {};
 
   void preparePendingFrame();
+  // Moves what this frame's preparation started by one step, so the frame does not show it at its start value.
+  void stepNewAnimations();
   void kickFrameLoop();
   void queueFrameWork(bool runFrameTick = false, float deltaMs = 0.0F);
   void cancelQueuedFrameWork();
