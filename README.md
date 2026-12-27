@@ -118,7 +118,8 @@ Run `just --list` to see every build, test and dev command.
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Releases up to and including v0.2.8 are MIT.
+GPL-3.0-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE). [CREDITS.md](CREDITS.md) names every project Andromeda
+builds on, with its licence. Releases up to and including v0.2.8 are MIT.
 
 Andromeda began as a fork of the [Noctalia](https://github.com/noctalia-dev) projects (MIT). Their copyright notices
 stay in the `LICENSE` file of each forked directory: `compositor/`, `shell/` and `portal/`.
