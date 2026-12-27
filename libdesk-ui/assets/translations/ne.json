@@ -1175,6 +1175,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "विजेटहरू लुकाउनुहोस्",
+      "show-widgets": "विजेटहरू देखाउनुहोस्",
+      "widgets": "विजेटहरू"
+    },
     "media": {
       "nothing-playing": "केही बजिरहेको छैन"
     },

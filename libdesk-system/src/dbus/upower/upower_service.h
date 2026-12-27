@@ -107,8 +107,8 @@ struct UPowerChargeLimitState {
 // (powerSupply false) that is fully charged shows its level: UPower says so with the cable out too.
 [[nodiscard]] const char* batteryGlyphName(double percentage, BatteryState state, bool powerSupply = true);
 
-// Icon for a non-laptop battery device (peripherals) keyed on its UPower device type.
-[[nodiscard]] const char* batteryDeviceGlyphName(UPowerDeviceType type);
+// Icon for a non-laptop battery device (peripherals) keyed on its UPower device type; `name` tells earbuds apart.
+[[nodiscard]] const char* batteryDeviceGlyphName(UPowerDeviceType type, std::string_view name = {});
 
 struct UPowerState {
   double percentage = 0.0;

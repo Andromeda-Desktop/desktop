@@ -515,6 +515,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "הסתר ווידג'טים",
+      "show-widgets": "הצג ווידג'טים",
+      "widgets": "ווידג'טים"
+    },
     "editor": {
       "actions": {
         "add": "הוסף",

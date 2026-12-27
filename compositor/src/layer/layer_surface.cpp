@@ -354,7 +354,7 @@ namespace andromeda {
         m_layerSurface->output->name, m_layerSurface->pending.exclusive_zone
     );
 
-    m_scene = wlr_scene_layer_surface_v1_create(out->layerTree(layer), m_layerSurface);
+    m_scene = wlr_scene_layer_surface_v1_create(homeTree(*out, layer), m_layerSurface);
     if (m_scene == nullptr) {
       kLog.error("failed to create scene layer surface");
       wlr_layer_surface_v1_destroy(m_layerSurface);
@@ -714,7 +714,7 @@ namespace andromeda {
     }
 
     const uint32_t layer = m_layerSurface->current.layer;
-    wlr_scene_tree* parentTree = tree == m_popupTree ? out->layerPopupTree(layer) : out->layerTree(layer);
+    wlr_scene_tree* parentTree = tree == m_popupTree ? out->layerPopupTree(layer) : homeTree(*out, layer);
     wlr_scene_tree* snap = wlr_scene_tree_create(parentTree);
     if (snap == nullptr) {
       return;
@@ -805,11 +805,16 @@ namespace andromeda {
       return Stacking::Normal;
     }
     const std::string name = currentLayerNamespace(ns);
-    if (name == "andromeda-screenshot-region" || name == "andromeda-screen-flash") {
+    if (name == "andromeda-screenshot-region" || name == "andromeda-screen-flash" || name == "andromeda-widget-edit") {
       return Stacking::Cover;
     }
     return name.starts_with("andromeda-bar-") || std::ranges::find(kStatus, name) != kStatus.end() ? Stacking::Status
                                                                                                     : Stacking::Normal;
+  }
+
+  wlr_scene_tree* LayerSurface::homeTree(const Output& out, uint32_t layer) const {
+    return layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM && stacking() == Stacking::Cover ? out.desktopCoverTree()
+                                                                                      : out.layerTree(layer);
   }
 
   void LayerSurface::raiseUnder(RaisedStack& raised) {
@@ -832,7 +837,7 @@ namespace andromeda {
       return;
     }
     wlr_scene_node_reparent(&m_popupTree->node, out->layerPopupTree(layer));
-    wlr_scene_node_reparent(&m_scene->tree->node, out->layerTree(layer));
+    wlr_scene_node_reparent(&m_scene->tree->node, homeTree(*out, layer));
     m_server->raiseStatusSurfaces();
   }
 

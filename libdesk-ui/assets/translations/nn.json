@@ -500,6 +500,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Gøym nøytlar",
+      "show-widgets": "Vis nøytlar",
+      "widgets": "Nøytlar"
+    },
     "editor": {
       "actions": {
         "add": "Legg til",

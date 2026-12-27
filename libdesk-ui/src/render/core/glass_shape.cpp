@@ -25,7 +25,6 @@ namespace {
   struct Edge {
     Vec foot;
     Vec normal;
-    std::ptrdiff_t pixel = 0;
   };
 
   // Distance from a pixel's centre to the straight edge that covers `a` of it, positive when the centre is outside.
@@ -96,7 +95,6 @@ GlassShape glassShape(const GlassCoverage& coverage) {
       edges.push_back({
           .foot = {static_cast<float>(x) - normal.x * d, static_cast<float>(y) - normal.y * d},
           .normal = normal,
-          .pixel = at,
       });
     }
   }
@@ -125,13 +123,11 @@ GlassShape glassShape(const GlassCoverage& coverage) {
       }
     }
   };
-  // Each pixel inside takes the nearest edge its neighbours know, over the rows down and then up.
+  // Each pixel takes the nearest edge its neighbours know, over the rows down and then up: inside for the glass's bent
+  // edge, outside for the shadow it casts.
   const auto sweep = [&](int y, bool forward, const auto& neighbours) {
     for (int i = 1; i < w - 1; ++i) {
-      const int x = forward ? i : w - 1 - i;
-      if (alpha[y * row + x] >= kInside) {
-        take(x, y, neighbours);
-      }
+      take(forward ? i : w - 1 - i, y, neighbours);
     }
   };
   for (int y = 1; y < h - 1; ++y) {
@@ -141,21 +137,6 @@ GlassShape glassShape(const GlassCoverage& coverage) {
   for (int y = h - 2; y > 0; --y) {
     sweep(y, false, std::array{std::ptrdiff_t{1}, row + 1, row, row - 1});
     sweep(y, true, std::array{std::ptrdiff_t{-1}});
-  }
-
-  // Outside, only the pixels next to the outline are drawn: they hold the dark line.
-  const std::array ring{-row - 1, -row, -row + 1, std::ptrdiff_t{-1}, std::ptrdiff_t{1}, row - 1, row, row + 1};
-  for (std::size_t i = 0; i < edges.size(); ++i) {
-    const std::ptrdiff_t from = edges[i].pixel;
-    for (const std::ptrdiff_t step : ring) {
-      const std::ptrdiff_t at = from + step;
-      std::int32_t& known = nearest[static_cast<std::size_t>(at)];
-      const auto x = static_cast<int>(at % row);
-      const auto y = static_cast<int>(at / row);
-      if (alpha[at] < kInside && squared(static_cast<std::int32_t>(i), x, y) < squared(known, x, y)) {
-        known = static_cast<std::int32_t>(i);
-      }
-    }
   }
 
   const float scale = static_cast<float>(w) / static_cast<float>(coverage.width);
@@ -187,6 +168,9 @@ GlassShape glassShape(const GlassCoverage& coverage) {
         const float side = alpha[at] >= kInside ? -1.0F : 1.0F;
         d = side * reach;
         normal = {side * away.x / reach, side * away.y / reach};
+      }
+      if (d >= spread) {
+        continue;
       }
       deepest = std::max(deepest, -d);
       const float level = std::clamp(0.5F - d / (2.0F * spread), 0.0F, 1.0F);

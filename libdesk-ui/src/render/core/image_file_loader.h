@@ -3,6 +3,7 @@
 #include "render/core/color.h"
 #include "render/core/texture_handle.h"
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <string>
@@ -36,6 +37,8 @@ struct LumaGrid {
   int columns = 0;
   int rows = 0;
   std::vector<std::uint8_t> cells;
+  // Each cell's mean colour in sRGB, as `cells` is ordered; empty for a grid of greys.
+  std::vector<std::array<std::uint8_t, 3>> colours = {};
   [[nodiscard]] bool empty() const noexcept { return cells.empty(); }
 };
 

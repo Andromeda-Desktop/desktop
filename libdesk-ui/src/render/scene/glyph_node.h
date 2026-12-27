@@ -27,6 +27,7 @@ public:
     }
     m_fontSize = size;
     markLayoutDirty();
+    markPaintDirty();
   }
 
   void setColor(const Color& color) {

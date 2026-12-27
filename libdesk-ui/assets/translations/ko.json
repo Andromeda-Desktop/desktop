@@ -535,6 +535,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "위젯 숨기기",
+      "show-widgets": "위젯 표시",
+      "widgets": "위젯"
+    },
     "editor": {
       "actions": {
         "add": "추가",

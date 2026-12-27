@@ -38,6 +38,16 @@ struct WallpaperChange {
   std::string connector;
 };
 
+// What one output shows, for what is drawn over the wallpaper.
+struct ShownWallpaper {
+  // The still picture drawn now; empty during a change, for a colour and where another program draws the wallpaper.
+  std::string picture;
+  WallpaperFillMode fillMode = WallpaperFillMode::Crop;
+  WallpaperSpanParams span{};
+  // The drawn or incoming picture as the output shows it; empty when unknown.
+  LumaGrid luma;
+};
+
 class Wallpaper {
 public:
   Wallpaper();
@@ -76,10 +86,10 @@ public:
   [[nodiscard]] TextureHandle currentTexture() const;
   [[nodiscard]] std::string currentPath() const;
 
-  // Emits whenever the displayed wallpaper (path/texture) changes, including
-  // automation rotation and transition completion. Lets consumers pre-warm
-  // previews while their UI is closed.
+  // Emits whenever what an output shows changes, at the start and the end of a change, including
+  // automation rotation. Lets consumers pre-warm previews while their UI is closed.
   [[nodiscard]] Signal<>& changed() noexcept { return m_changed; }
+  [[nodiscard]] ShownWallpaper shownOn(const std::string& connector) const;
 
 private:
   enum class PickWallpaper {
@@ -163,6 +173,7 @@ private:
   ConfigService* m_config = nullptr;
   std::string m_focusPath;
   [[nodiscard]] std::string shownPath(const std::string& connector) const;
+  [[nodiscard]] Color fillColorOf(const WallpaperInstance& instance) const;
   RenderContext* m_renderContext = nullptr;
   SharedTextureCache* m_textureCache = nullptr;
   noctalia::theme::ThemeService* m_themeService = nullptr;

@@ -2,6 +2,7 @@
 #include "config/config_merge.h"
 #include "config/config_service.h"
 #include "config/config_validate.h"
+#include "config/desktop_widget_form.h"
 #include "config/safe_layer.h"
 #include "config/schema/ranges.h"
 #include "config/widget_config.h"
@@ -146,11 +147,20 @@ namespace {
         && widgetSettingsEqual(a.settings, b.settings);
   }
 
+  bool gridWidgetEqual(const GridWidgetState& a, const GridWidgetState& b) {
+    return a.id == b.id
+        && a.type == b.type
+        && a.outputName == b.outputName
+        && a.spot == b.spot
+        && a.enabled == b.enabled
+        && widgetSettingsEqual(a.settings, b.settings);
+  }
+
   bool desktopWidgetsConfigEqual(const DesktopWidgetsConfig& a, const DesktopWidgetsConfig& b) {
     return a.enabled == b.enabled
         && a.schemaVersion == b.schemaVersion
         && a.grid == b.grid
-        && vectorEqual(a.widgets, b.widgets, desktopWidgetEqual);
+        && vectorEqual(a.widgets, b.widgets, gridWidgetEqual);
   }
 
   bool lockscreenWidgetsConfigEqual(const LockscreenWidgetsConfig& a, const LockscreenWidgetsConfig& b) {
@@ -289,10 +299,11 @@ namespace {
     );
   }
 
-  toml::table desktopWidgetTable(const DesktopWidgetState& widget) {
-    toml::table widgetTable;
-    widgetTable.insert_or_assign("type", widget.type);
-    widgetTable.insert_or_assign("output", widget.outputName);
+  void insertPlacement(toml::table& widgetTable, const GridWidgetState& widget) {
+    noctalia::config::writeDesktopSpot(widgetTable, widget.spot);
+  }
+
+  void insertPlacement(toml::table& widgetTable, const DesktopWidgetState& widget) {
     widgetTable.insert_or_assign("cx", static_cast<double>(widget.cx));
     widgetTable.insert_or_assign("cy", static_cast<double>(widget.cy));
     widgetTable.insert_or_assign("placement_width", static_cast<double>(widget.placementWidth));
@@ -306,6 +317,13 @@ namespace {
     if (widget.flipY) {
       widgetTable.insert_or_assign("flip_y", true);
     }
+  }
+
+  template <typename Widget> toml::table desktopWidgetTable(const Widget& widget) {
+    toml::table widgetTable;
+    widgetTable.insert_or_assign("type", widget.type);
+    widgetTable.insert_or_assign("output", widget.outputName);
+    insertPlacement(widgetTable, widget);
     if (!widget.enabled) {
       widgetTable.insert_or_assign("enabled", false);
     }
@@ -999,8 +1017,9 @@ void ConfigService::setPluginsAutoUpdate(PluginAutoUpdateMode mode) {
 
 namespace {
 
+  template <typename Widget>
   void writeWidgetsPlacementToTable(
-      toml::table& sectionTbl, const DesktopWidgetsGridState& grid, const std::vector<DesktopWidgetState>& widgets
+      toml::table& sectionTbl, const DesktopWidgetsGridState& grid, const std::vector<Widget>& widgets
   ) {
     toml::table gridTable;
     gridTable.insert_or_assign("visible", grid.visible);
@@ -1060,6 +1079,17 @@ bool ConfigService::setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWi
   if (m_overridesPath.empty()) {
     return false;
   }
+  // A layout from a newer release holds forms this one does not know: it is never overwritten.
+  if (m_config.desktopWidgets.schemaVersion > kDesktopWidgetsSchemaVersion) {
+    return false;
+  }
+  if (m_copyingWidgets) {
+    m_widgetsAfterCopy = desktopWidgets;
+    return true;
+  }
+  if (copyOldDesktopWidgets(desktopWidgets)) {
+    return true;
+  }
 
   toml::table next = m_overridesTable;
   auto* desktopWidgetsTbl = ensureTable(next, "desktop_widgets");
@@ -1071,6 +1101,48 @@ bool ConfigService::setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWi
   writeWidgetsPlacementToTable(*desktopWidgetsTbl, desktopWidgets.grid, desktopWidgets.widgets);
 
   return commitOverrideTable(std::move(next), nullptr);
+}
+
+bool ConfigService::desktopWidgetsInOverrides() const {
+  const toml::table* section = m_overridesTable["desktop_widgets"].as_table();
+  return section != nullptr && (section->contains("widget") || section->contains("widget_order"));
+}
+
+bool ConfigService::copyOldDesktopWidgets(const DesktopWidgetsConfig& next) {
+  const toml::table* section = m_overridesTable["desktop_widgets"].as_table();
+  if (section == nullptr) {
+    return false;
+  }
+  const toml::table* widgets = (*section)["widget"].as_table();
+  const std::int64_t version = (*section)["schema_version"].value_or(std::int64_t{2});
+  if (widgets == nullptr || widgets->empty() || version >= kDesktopWidgetsSchemaVersion) {
+    return false;
+  }
+  const auto path = std::filesystem::path(m_overridesPath).parent_path() / "desktop-widgets-v2.toml";
+  std::error_code ec;
+  if (andromeda::pendingFileText(path) || std::filesystem::exists(path, ec)) {
+    return false;
+  }
+
+  toml::table copy;
+  copy.insert_or_assign("desktop_widgets", *section);
+  std::ostringstream out;
+  out << toml::toml_formatter{copy, toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings};
+  m_copyingWidgets = true;
+  m_widgetsAfterCopy = next;
+  writeTextFileAtomicAsync(path, out.str(), std::nullopt, [this, alive = std::weak_ptr<int>(m_alive), path](bool ok) {
+    if (alive.expired()) {
+      return;
+    }
+    m_copyingWidgets = false;
+    if (!ok) {
+      m_overridesUnwritten = true;
+      notifySaveFailed(path);
+      return;
+    }
+    setDesktopWidgetsState(m_widgetsAfterCopy);
+  });
+  return true;
 }
 
 bool ConfigService::setLockscreenWidgetsState(const LockscreenWidgetsConfig& lockscreenWidgets) {
@@ -2113,7 +2185,7 @@ ConfigService::stashedOutside(const OverrideStash& stash) const {
 }
 
 bool ConfigService::commitOverrideTable(toml::table next, bool* changed, const OverrideDiagnostics& known) {
-  if (next == m_overridesTable) {
+  if (next == m_overridesTable && !m_overridesUnwritten) {
     m_lastMutationError.clear();
     return true;
   }
@@ -3166,9 +3238,9 @@ bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
   std::string text = out.str();
   writeTextFileAtomicAsync(
       m_overridesPath, text, std::nullopt,
-      [this, alive = std::weak_ptr<int>(m_alive), path = m_overridesPath](bool ok) {
-        if (!ok && !alive.expired()) {
-          notifySaveFailed(path);
+      [this, alive = std::weak_ptr<int>(m_alive), path = m_overridesPath, text](bool ok) {
+        if (!alive.expired()) {
+          overridesWritten(path, text, ok);
         }
       }
   );
@@ -3176,4 +3248,15 @@ bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
   m_persistedOverridesTable = m_overridesTable;
   m_appliedOverridesContent = std::move(text);
   return true;
+}
+
+void ConfigService::overridesWritten(const std::filesystem::path& path, const std::string& text, bool ok) {
+  m_overridesUnwritten = !ok;
+  if (ok) {
+    m_overridesOnDisk = text;
+    return;
+  }
+  // What the file still holds is no outside edit: loading it would drop the change before a later save writes it.
+  m_appliedOverridesContent = m_overridesOnDisk;
+  notifySaveFailed(path);
 }

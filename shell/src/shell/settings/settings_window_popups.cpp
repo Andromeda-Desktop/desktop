@@ -882,7 +882,32 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
   );
 }
 
-void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accountId) {
+void SettingsWindow::openNewCalendarAccountEditor() {
+  if (m_config == nullptr) {
+    return;
+  }
+  const std::vector<std::string> enabled{"calendar", "enabled"};
+  std::function<void()> restore;
+  if (!m_config->config().calendar.enabled) {
+    restore = [this, enabled, overridden = m_config->hasOverride(enabled),
+               accounts = m_config->config().calendar.accounts.size()] {
+      if (m_config == nullptr || m_config->config().calendar.accounts.size() > accounts) {
+        return;
+      }
+      if (overridden) {
+        setSettingOverride(enabled, false);
+      } else {
+        clearSettingOverride(enabled);
+      }
+    };
+    setSettingOverride(enabled, true);
+  }
+  openCalendarAccountEditor(std::nullopt, std::move(restore));
+}
+
+void SettingsWindow::openCalendarAccountEditor(
+    std::optional<std::string> accountId, std::function<void()> onClosed
+) {
   if (m_wayland == nullptr
       || m_renderContext == nullptr
       || m_surface == nullptr
@@ -1612,6 +1637,7 @@ void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accoun
           .sheetTitle = title,
           .removeAction = removeAccount,
           .populateSheetBody = std::move(populateSheetBody),
+          .onClosed = std::move(onClosed),
       }
   );
 }

@@ -81,6 +81,13 @@
     },
     "window": "Akno"
   },
+  "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Schavać vidžety",
+      "show-widgets": "Pakazać vidžety",
+      "widgets": "Vidžety"
+    }
+  },
   "recording": {
     "disk-full": "Na dysku amal niama miesca.",
     "export-failed": "Nie ŭdałosia zachavać abrezanuju častku",

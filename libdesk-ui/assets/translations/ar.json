@@ -517,6 +517,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "إخفاء الودجت",
+      "show-widgets": "إظهار الودجت",
+      "widgets": "ودجت"
+    },
     "editor": {
       "actions": {
         "add": "إضافة",

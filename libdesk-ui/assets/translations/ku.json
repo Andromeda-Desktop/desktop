@@ -380,6 +380,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Sepanokan veşêre",
+      "show-widgets": "Sepanokan nîşan bide",
+      "widgets": "Sepanok"
+    },
     "editor": {
       "actions": {
         "add": "Tevlî bike",

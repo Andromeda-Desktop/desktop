@@ -476,6 +476,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Ocultar widgets",
+      "show-widgets": "Mostrar widgets",
+      "widgets": "Widgets"
+    },
     "editor": {
       "actions": {
         "add": "Engadir",

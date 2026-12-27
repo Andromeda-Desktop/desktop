@@ -88,11 +88,12 @@ namespace Style {
 
   bool reduceTransparency() noexcept { return g_glass.reduceTransparency; }
 
+  glass::RoleSettings glassRoleSettings() noexcept {
+    return {.tint = g_glass.tint, .reduceTransparency = g_glass.reduceTransparency || !g_compositorBlur};
+  }
+
   glass::Ink openingInk() noexcept {
-    const glass::RoleSettings settings{
-        .tint = g_glass.tint, .reduceTransparency = g_glass.reduceTransparency || !g_compositorBlur
-    };
-    return glass::openInk(isLightPalette(), settings).value_or(glass::Ink::White);
+    return glass::openInk(isLightPalette(), glassRoleSettings()).value_or(glass::Ink::White);
   }
 
   glass::Material glassMaterial(glass::Kind kind) noexcept { return glassMaterial(kind, PaletteTone::Scheme); }

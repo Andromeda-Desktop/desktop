@@ -498,11 +498,18 @@ loadImageData(const std::vector<std::uint8_t>& data, int targetSize, bool center
   return loadImageBytes(data, false, targetSize, centerSquareCrop);
 }
 
+namespace {
+  std::uint8_t byteOf(float channel) {
+    return static_cast<std::uint8_t>(std::lround(std::clamp(channel, 0.0F, 1.0F) * 255.0F));
+  }
+} // namespace
+
 LumaGrid colorLumaGrid(const Color& color) {
   return {
       .columns = 1,
       .rows = 1,
-      .cells = {static_cast<std::uint8_t>(std::lround(greyOfLuminance(relativeLuminance(color)) * 255.0F))},
+      .cells = {byteOf(greyOfLuminance(relativeLuminance(color)))},
+      .colours = {{byteOf(color.r), byteOf(color.g), byteOf(color.b)}},
   };
 }
 
@@ -521,7 +528,7 @@ LumaGrid rgbaLumaGrid(const std::vector<std::uint8_t>& rgba, int width, int heig
   grid.columns = std::max(1, width * side / longSide);
   grid.rows = std::max(1, height * side / longSide);
   const std::size_t cells = static_cast<std::size_t>(grid.columns) * static_cast<std::size_t>(grid.rows);
-  std::vector<float> sums(cells);
+  std::vector<std::array<float, 3>> sums(cells);
   std::vector<std::uint32_t> counts(cells);
   for (int y = 0; y < height; ++y) {
     const int fromTop = bottomRowFirst ? height - 1 - y : y;
@@ -529,14 +536,20 @@ LumaGrid rgbaLumaGrid(const std::vector<std::uint8_t>& rgba, int width, int heig
     const std::uint8_t* p = rgba.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(width) * 4U;
     for (int x = 0; x < width; ++x, p += 4) {
       const auto cell = static_cast<std::size_t>(row * grid.columns + x * grid.columns / width);
-      sums[cell] += 0.2126F * linear[p[0]] + 0.7152F * linear[p[1]] + 0.0722F * linear[p[2]];
+      for (std::size_t channel = 0; channel < 3; ++channel) {
+        sums[cell][channel] += linear[p[channel]];
+      }
       ++counts[cell];
     }
   }
   grid.cells.resize(cells);
+  grid.colours.resize(cells);
   for (std::size_t i = 0; i < cells; ++i) {
-    const float mean = sums[i] / static_cast<float>(std::max<std::uint32_t>(1, counts[i]));
-    grid.cells[i] = static_cast<std::uint8_t>(std::lround(greyOfLuminance(mean) * 255.0F));
+    const auto count = static_cast<float>(std::max<std::uint32_t>(1, counts[i]));
+    const std::array<float, 3> mean{sums[i][0] / count, sums[i][1] / count, sums[i][2] / count};
+    grid.cells[i] = byteOf(greyOfLuminance(0.2126F * mean[0] + 0.7152F * mean[1] + 0.0722F * mean[2]));
+    grid.colours[i] = {byteOf(greyOfLuminance(mean[0])), byteOf(greyOfLuminance(mean[1])),
+                       byteOf(greyOfLuminance(mean[2]))};
   }
   return grid;
 }

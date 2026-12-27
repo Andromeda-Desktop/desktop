@@ -130,10 +130,7 @@ shot returned
 same returned bare "$LEFT"
 
 # With reduced motion both switch at once.
-cat >> "$ANDROMEDA_CONFIG" <<'CONFIG'
-[appearance]
-reduce_motion = true
-CONFIG
+sed -i 's/^\[appearance\]$/&\nreduce_motion = true/' "$ANDROMEDA_CONFIG"
 "$ANDROMEDA" msg config-reload > /dev/null
 layer_command dsk-glass-front calm -1
 grim -o HEADLESS-1 "$SHOTS/calm.png"

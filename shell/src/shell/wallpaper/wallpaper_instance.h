@@ -58,6 +58,10 @@ struct WallpaperInstance {
   // The shown image's texture is released and the surface held: the compositor shows its last frame.
   bool sourceReleased = false;
   bool releasedLandscape = false;
+  // What widgets on the picture read while its texture is released.
+  LumaGrid releasedLuma;
+  int releasedWidth = 0;
+  int releasedHeight = 0;
   // Each image file as it was when leased: only an unchanged file is released.
   std::map<std::string, WallpaperFileId> leasedFiles;
   // The surface draws nothing until the released image is back.

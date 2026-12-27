@@ -1,17 +1,16 @@
 #pragma once
 
-#include "render/core/glass_shape.h"
-#include "shell/auth/auth_column.h"
 #include "shell/auth/clock_depth.h"
+#include "shell/auth/glass_clock.h"
 #include "wayland/dsk_surface_client.h"
 #include "wayland/surface.h"
 #include "wayland/wayland_connection.h"
 
 #include <utility>
 
-// Sends the clock's glass (AuthColumn::clockGlassMask) on its surface's own dsk object when it changes, with what of the
-// wallpaper stands in front of it; both apply with the surface's next commit. A new surface (an editor opened again) has
-// a new dsk object.
+// Sends a clock's glass (GlassClock::clockGlassMask) on its surface's own dsk object when it changes, with what of the
+// wallpaper stands in front of it; both apply with the surface's next commit. A new surface (an editor opened again)
+// has a new dsk object.
 class ClockGlassSync {
 public:
   // `front` null: nothing ever stands in front.
@@ -29,20 +28,20 @@ public:
   }
 
   // The clock's glass fades with its glance layer: call when that changes; applies with the surface's next commit.
-  void fade(WaylandSurface& surface, const AuthColumn& column) {
+  void fade(WaylandSurface& surface, const GlassClock& clock) {
     if (&surface != m_surface) {
       return;
     }
-    const float opacity = column.clockGlassOpacity();
+    const float opacity = clock.clockGlassOpacity();
     DskSurfaceClient* dsk = surface.dsk();
     if (opacity != m_opacity && dsk != nullptr && dsk->setGlassMaskOpacity(opacity)) {
       m_opacity = opacity;
     }
   }
 
-  // After the column's layout().
+  // After the clock's layout.
   void sync(
-      WaylandConnection& connection, WaylandSurface& surface, Renderer& renderer, AuthColumn& column,
+      WaylandConnection& connection, WaylandSurface& surface, Renderer& renderer, GlassClock& clock,
       const ClockBackdrop& backdrop = {}
   ) {
     if (&surface != m_surface) {
@@ -54,27 +53,27 @@ public:
       m_backdrop = {};
       m_drawn = false;
       m_opacity = 1.0F;
-      column.setClockGlassInk(glass::Ink::White, false);
+      clock.setClockGlassInk(glass::Ink::White, false);
     }
-    fade(surface, column);
-    GlassCoverage mask = column.clockGlassMask(renderer);
+    fade(surface, clock);
+    GlassCoverage mask = clock.clockGlassMask(renderer);
     const bool maskChanged = mask != m_sent;
     DskSurfaceClient* dsk = surface.dsk();
     // Only shaped glass has a front.
     const ClockBackdrop over = m_depth != nullptr && dsk != nullptr && dsk->shapesGlass() ? backdrop : ClockBackdrop{};
     if (!maskChanged && over == m_backdrop && !m_depthChanged) {
-      column.setClockGlassDrawn(m_drawn);
+      clock.setClockGlassDrawn(m_drawn);
       return;
     }
     std::optional<std::vector<std::uint8_t>> front = std::vector<std::uint8_t>{};
     if (m_depth != nullptr) {
-      front = m_depth->front(
-          over, mask, {.place = column.clockPlace(), .draw = [&] { return column.clockGlassFaces(renderer); }}
-      );
+      front = m_depth->front(over, mask, {.place = clock.clockPlace(), .draw = [&] {
+                                            return clock.clockGlassFaces(renderer);
+                                          }});
     }
     // The shown front fits the glass shown now: both stay until the cut for the new box is there.
     if (!front && !m_front.empty() && over == m_frontBackdrop) {
-      column.setClockGlassDrawn(m_drawn);
+      clock.setClockGlassDrawn(m_drawn);
       return;
     }
     m_depthChanged = false;
@@ -85,9 +84,9 @@ public:
         || mask.height != m_sent.height;
     if (maskChanged) {
       if (dsk != nullptr) {
-        dsk->setOnGlassMaskInk([&column](glass::Ink ink, bool animate) { column.setClockGlassInk(ink, animate); });
+        dsk->setOnGlassMaskInk([&clock](glass::Ink ink, bool animate) { clock.setClockGlassInk(ink, animate); });
       }
-      const bool sent = dsk != nullptr && dsk->setGlassMask(connection.shm(), glassShape(mask));
+      const bool sent = dsk != nullptr && dsk->setGlassMask(connection.shm(), clock.clockGlassShape(mask));
       m_drawn = sent && dsk->shapesGlass() && !mask.alpha.empty();
       m_sent = std::move(mask);
       // The compositor drops the front with the mask.
@@ -99,7 +98,7 @@ public:
     m_front = std::move(front).value_or(std::vector<std::uint8_t>{});
     m_frontBackdrop = over;
     sendFront(connection, dsk, moved);
-    column.setClockGlassDrawn(m_drawn);
+    clock.setClockGlassDrawn(m_drawn);
   }
 
 private:

@@ -34,3 +34,6 @@ struct RfkillSwitchResult {
 
 /// True when the system has at least one rfkill radio.
 [[nodiscard]] bool hasRfkillRadios();
+
+/// True when the system has a radio of this type.
+[[nodiscard]] bool hasRfkillRadio(RfkillDeviceType type);

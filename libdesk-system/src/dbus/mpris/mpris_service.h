@@ -58,11 +58,21 @@ struct MprisPlayerInfo {
   bool canGoPrevious{false};
   bool canSeek{false};
   bool canRaise{false};
+  // The player offers org.mpris.MediaPlayer2.TrackList.
+  bool hasTrackList{false};
   // Internal, not part of the exported MPRIS aggregate. Bound to the card snapshot, not its app id.
   std::string nativePresentOwner;
   std::uint64_t nativePresentEpoch = 0;
 
   bool operator==(const MprisPlayerInfo&) const = default;
+};
+
+// A track of a player's track list.
+struct MprisTrack {
+  std::string title;
+  std::vector<std::string> artists;
+
+  bool operator==(const MprisTrack&) const = default;
 };
 
 // The shell.mpris.blacklist match: a token (trimmed, any case) equals the bus
@@ -94,6 +104,9 @@ public:
   [[nodiscard]] const std::unordered_map<std::string, MprisPlayerInfo>& players() const noexcept;
   [[nodiscard]] std::vector<MprisPlayerInfo> listPlayers() const;
   [[nodiscard]] std::optional<MprisPlayerInfo> activePlayer() const;
+  // The track after the player's current one; empty without a track list, at its end and in shuffle,
+  // whose order a player does not tell.
+  [[nodiscard]] std::optional<MprisTrack> nextTrack(const std::string& busName) const;
   void refreshPlayers();
   // Moves the active player's volume one step up (direction 1) or down (-1); false without an active player
   // that reports a volume.
@@ -177,6 +190,11 @@ private:
   void clearPlayerState(const std::string& busName);
   void removePlayer(const std::string& busName);
   void removePlayerCacheEntry(const std::string& busName);
+  // Reads the next track when the current one, or the player's track list support, changed.
+  void syncTrackList(const std::string& busName);
+  void scheduleNextTrackRead(const std::string& busName);
+  void readNextTrack(const std::string& busName);
+  void setNextTrack(const std::string& busName, std::optional<MprisTrack> next);
   [[nodiscard]] MprisPlayerInfo readPlayerInfoFromProperties(
       const std::string& busName, const std::map<std::string, sdbus::Variant>& rootProps,
       const std::map<std::string, sdbus::Variant>& playerProps
@@ -246,6 +264,14 @@ private:
   RequestEpoch m_nativePresentEpoch;
   std::unordered_map<std::string, std::unique_ptr<sdbus::IProxy>> m_playerProxies;
   std::unordered_map<std::string, MprisPlayerInfo> m_players;
+  struct TrackList {
+    // The current track the next one was last read for.
+    std::string currentId;
+    LatestRequest request;
+    bool readScheduled = false;
+    std::optional<MprisTrack> next;
+  };
+  std::unordered_map<std::string, TrackList> m_trackLists;
   std::unordered_map<std::string, std::string> m_logicalTrackSignatures;
   std::unordered_map<std::string, std::int64_t> m_positionOffsetsUs;
   std::unordered_map<std::string, std::uint64_t> m_positionResyncTimers;

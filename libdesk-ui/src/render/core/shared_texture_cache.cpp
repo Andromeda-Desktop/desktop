@@ -305,9 +305,14 @@ LumaGrid lumaGridOnScreen(const LumaGrid& picture, int imageWidth, int imageHeig
   grid.rows = std::max(1, screen.height * side / longSide);
   grid.cells.reserve(static_cast<std::size_t>(grid.columns) * static_cast<std::size_t>(grid.rows));
   const Color& fill = screen.fillColor;
-  const auto outside = static_cast<std::uint8_t>(std::lround(
-      greyOfLuminance(relativeLuminance(rgba(fill.r * fill.a, fill.g * fill.a, fill.b * fill.a))) * 255.0F
-  ));
+  const LumaGrid outside = colorLumaGrid(rgba(fill.r * fill.a, fill.g * fill.a, fill.b * fill.a));
+  const bool coloured = !picture.colours.empty();
+  const auto push = [&grid, coloured](const LumaGrid& from, std::size_t cell) {
+    grid.cells.push_back(from.cells[cell]);
+    if (coloured) {
+      grid.colours.push_back(from.colours[cell]);
+    }
+  };
   const bool repeat = screen.fillMode == WallpaperFillMode::Repeat;
   for (int y = 0; y < grid.rows; ++y) {
     for (int x = 0; x < grid.columns; ++x) {
@@ -321,12 +326,12 @@ LumaGrid lumaGridOnScreen(const LumaGrid& picture, int imageWidth, int imageHeig
         uv = {uv.u - std::floor(uv.u), uv.v - std::floor(uv.v)};
       }
       if (uv.u < 0.0F || uv.u > 1.0F || uv.v < 0.0F || uv.v > 1.0F) {
-        grid.cells.push_back(outside);
+        push(outside, 0);
         continue;
       }
       const int column = std::min(static_cast<int>(uv.u * static_cast<float>(picture.columns)), picture.columns - 1);
       const int row = std::min(static_cast<int>(uv.v * static_cast<float>(picture.rows)), picture.rows - 1);
-      grid.cells.push_back(picture.cells[static_cast<std::size_t>(row * picture.columns + column)]);
+      push(picture, static_cast<std::size_t>(row * picture.columns + column));
     }
   }
   return grid;

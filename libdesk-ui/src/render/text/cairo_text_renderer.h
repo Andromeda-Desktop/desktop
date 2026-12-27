@@ -142,6 +142,9 @@ public:
   // One line of `text` as 8-bit coverage, shaped as draw() shapes it (see TextAlphaRaster).
   [[nodiscard]] TextAlphaRaster
   rasterizeAlpha(float contentScale, std::string_view text, float fontSize, const TextFont& font);
+  // The same from the glyphs' outlines: shaped here, filled by the returned job on any thread.
+  [[nodiscard]] std::function<TextAlphaRaster()>
+  deferAlpha(float contentScale, std::string_view text, float fontSize, const TextFont& font);
   // The whitespace marks draw() overlays on one line of `text` (font.showWhitespace) as coverage over the line's
   // logical box, same frame as rasterizeAlpha; empty when none is shown.
   [[nodiscard]] TextAlphaRaster

@@ -279,3 +279,5 @@ bool areAllRadiosSoftBlocked() {
 }
 
 bool hasRfkillRadios() { return !listRfkillEntries().empty(); }
+
+bool hasRfkillRadio(RfkillDeviceType type) { return !findEntries(type).empty(); }

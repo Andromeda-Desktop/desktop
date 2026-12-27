@@ -473,6 +473,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Skrýt widgety",
+      "show-widgets": "Zobrazit widgety",
+      "widgets": "Widgety"
+    },
     "editor": {
       "actions": {
         "add": "Přidat",

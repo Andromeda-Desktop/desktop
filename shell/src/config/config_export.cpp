@@ -1,5 +1,6 @@
 #include "config/config_export.h"
 
+#include "config/desktop_widget_form.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
@@ -157,9 +158,30 @@ namespace config_export {
       return table;
     }
 
+    void insertPlacement(toml::table& item, const GridWidgetState& widget) {
+      noctalia::config::writeDesktopSpot(item, widget.spot);
+    }
+
+    void insertPlacement(toml::table& item, const DesktopWidgetState& widget) {
+      item.insert_or_assign("cx", static_cast<double>(widget.cx));
+      item.insert_or_assign("cy", static_cast<double>(widget.cy));
+      item.insert_or_assign("placement_width", static_cast<double>(widget.placementWidth));
+      item.insert_or_assign("placement_height", static_cast<double>(widget.placementHeight));
+      item.insert_or_assign("box_width", static_cast<double>(widget.boxWidth));
+      item.insert_or_assign("box_height", static_cast<double>(widget.boxHeight));
+      item.insert_or_assign("rotation", static_cast<double>(widget.rotationRad));
+      if (widget.flipX) {
+        item.insert_or_assign("flip_x", true);
+      }
+      if (widget.flipY) {
+        item.insert_or_assign("flip_y", true);
+      }
+    }
+
+    template <typename Widget>
     toml::table widgetsPlacementTable(
         bool enabled, std::int32_t schemaVersion, const DesktopWidgetsGridState& grid,
-        const std::vector<DesktopWidgetState>& widgets
+        const std::vector<Widget>& widgets
     ) {
       toml::table table;
       table.insert_or_assign("enabled", enabled);
@@ -182,19 +204,7 @@ namespace config_export {
           toml::table item;
           item.insert_or_assign("type", widget.type);
           item.insert_or_assign("output", widget.outputName);
-          item.insert_or_assign("cx", static_cast<double>(widget.cx));
-          item.insert_or_assign("cy", static_cast<double>(widget.cy));
-          item.insert_or_assign("placement_width", static_cast<double>(widget.placementWidth));
-          item.insert_or_assign("placement_height", static_cast<double>(widget.placementHeight));
-          item.insert_or_assign("box_width", static_cast<double>(widget.boxWidth));
-          item.insert_or_assign("box_height", static_cast<double>(widget.boxHeight));
-          item.insert_or_assign("rotation", static_cast<double>(widget.rotationRad));
-          if (widget.flipX) {
-            item.insert_or_assign("flip_x", true);
-          }
-          if (widget.flipY) {
-            item.insert_or_assign("flip_y", true);
-          }
+          insertPlacement(item, widget);
           item.insert_or_assign("enabled", widget.enabled);
 
           toml::table settings;

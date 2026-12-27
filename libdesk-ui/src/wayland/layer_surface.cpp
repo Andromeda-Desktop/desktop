@@ -92,6 +92,8 @@ bool LayerSurface::initialize(wl_output* output) {
   }
 
   m_connection.registerSurfaceOutput(m_surface, output);
+  m_output = output;
+  m_framesShown = 0;
 
   m_layerSurface = zwlr_layer_shell_v1_get_layer_surface(
       m_connection.layerShell(), m_surface, output, static_cast<std::uint32_t>(m_config.layer),
@@ -148,6 +150,7 @@ void LayerSurface::handleConfigure(
 void LayerSurface::handleClosed(void* data, zwlr_layer_surface_v1* /*layerSurface*/) {
   auto* self = static_cast<LayerSurface*>(data);
   self->setRunning(false);
+  self->m_connection.checkReservations();
   DeferredCall::callLaterIfAlive(self->m_alive, [self] {
     if (self->m_closedCallback) {
       self->m_closedCallback();
@@ -265,6 +268,7 @@ void LayerSurface::setExclusiveZone(std::int32_t exclusiveZone) {
     return;
   }
   m_config.exclusiveZone = exclusiveZone;
+  m_connection.checkReservations();
   if (m_layerSurface == nullptr || m_surface == nullptr) {
     return;
   }
@@ -274,6 +278,24 @@ void LayerSurface::setExclusiveZone(std::int32_t exclusiveZone) {
 }
 
 void LayerSurface::setClosedCallback(std::function<void()> callback) { m_closedCallback = std::move(callback); }
+
+bool LayerSurface::reservationPending(const wl_output* output) const noexcept {
+  return m_config.exclusiveZone > 0 && m_framesShown < kFramesToReserve && isRunning()
+      && (m_output == nullptr || m_output == output);
+}
+
+void LayerSurface::onFrameCallbackDone() {
+  if (!hasPresented() || m_framesShown >= kFramesToReserve) {
+    return;
+  }
+  if (++m_framesShown == kFramesToReserve) {
+    m_connection.checkReservations();
+  } else if (reservationPending(m_output) && !frameCallbackPending()) {
+    // Nothing redraws for this: the commit only asks for the next frame's callback.
+    requestFrameCallback();
+    commitNative();
+  }
+}
 
 LayerShellKeyboard LayerSurface::keyboardInteractivity() const noexcept {
   return m_keyboardLent && m_config.keyboard == LayerShellKeyboard::None ? LayerShellKeyboard::OnDemand

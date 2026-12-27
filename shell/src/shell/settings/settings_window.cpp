@@ -500,7 +500,8 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   }
   TooltipManager::instance().forceDestroy();
 
-  // Context forms: "bar:<name>", "window-rule:<app id>", "search:<query>", "place:<page>/<label key>", "<page or legacy section id>".
+  // Context forms: "bar:<name>", "window-rule:<app id>", "search:<query>", "place:<page>/<label key>",
+  // "date-time:add-account", "<page or legacy section id>".
   std::string page;
   std::string bar;
   std::string search;
@@ -525,6 +526,9 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     // "printer:<queue>" from a print notification opens that queue's details.
     page = "printers";
     detail = context + "\t" + context.substr(8);
+  } else if (context == "date-time:add-account") {
+    page = "date-time";
+    m_pendingAddCalendarAccount = true;
   } else if (context.starts_with("window-rule:")) {
     // "window-rule:<app id>" from a window's menu opens that app's sheet over the page.
     page = "windows";
@@ -897,6 +901,7 @@ void SettingsWindow::destroyWindow() {
   m_highlightKey.clear();
   m_pendingOpenWidgetInspectorName.clear();
   m_pendingOpenPluginSettingsId.clear();
+  m_pendingAddCalendarAccount = false;
   m_pendingOpenWindowRule.clear();
   m_editingWidgetName.clear();
   m_editingCapsuleGroupId.clear();
@@ -1075,10 +1080,16 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
 }
 
 void SettingsWindow::maybeOpenPendingEditor() {
-  const bool pending = !m_pendingOpenWidgetInspectorName.empty()
+  const bool pending = m_pendingAddCalendarAccount
+      || !m_pendingOpenWidgetInspectorName.empty()
       || !m_pendingOpenPluginSettingsId.empty()
       || !m_pendingOpenWindowRule.empty();
   if (!pending || m_surface == nullptr || m_wayland == nullptr || m_config == nullptr) {
+    return;
+  }
+  if (m_pendingAddCalendarAccount) {
+    m_pendingAddCalendarAccount = false;
+    openNewCalendarAccountEditor();
     return;
   }
   if (!m_pendingOpenWindowRule.empty()) {

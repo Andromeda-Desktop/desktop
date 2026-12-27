@@ -492,6 +492,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "隱藏小工具",
+      "show-widgets": "顯示小工具",
+      "widgets": "小工具"
+    },
     "editor": {
       "actions": {
         "add": "增加",

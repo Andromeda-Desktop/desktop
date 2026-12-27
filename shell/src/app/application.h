@@ -43,6 +43,7 @@
 #include "calculator/calculator_service.h"
 #include "calendar/note_reminder_monitor.h"
 #include "notes/notes_service.h"
+#include "notification/focus_timer.h"
 #include "notification/focus_triggers.h"
 #include "notification/notification_manager.h"
 #include "pipewire/hdmi_audio_switch.h"
@@ -58,7 +59,9 @@
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
 #include "shell/bar/bar.h"
+#include "shell/control_center/shortcut_services.h"
 #include "shell/desktop/desktop_icons.h"
+#include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop/desktop_widgets_controller.h"
 #include "shell/dock/dock.h"
 #include "shell/hot_corners/hot_corners.h"
@@ -431,6 +434,11 @@ private:
   TimeService m_timeService;
   LockKeysService m_lockKeysService;
   NotificationManager m_notificationManager;
+  // A run that ends hands Do Not Disturb to a hold that still wants it.
+  FocusTimer m_focusTimer{m_notificationManager, [this] { endAutomaticFocus(); }};
+  Signal<>::ScopedConnection m_focusTimerSaved;
+  // What the desktop's quick buttons act on: the Quick Settings services.
+  ShortcutServices m_desktopShortcuts;
   std::optional<std::uint32_t> m_configNotice; // the notice for the compositor's configuration problems
   std::string m_configNoticeText; // the problem list that notice shows
   std::optional<std::uint32_t> m_plainStartNotice; // while the compositor runs plain after crashes
@@ -653,6 +661,8 @@ private:
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
+  // Before the controller: its host sets this and clears it as it goes.
+  DesktopWidgetKeys m_desktopWidgetKeys;
   LivePanel* m_livePanel = nullptr; // the panel manager owns it
   // Closes the card of the computer's numbers and does `what` once it is off the screen.
   void afterStatsCard(std::function<void()> what); // or the view around the game

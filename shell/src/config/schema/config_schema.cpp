@@ -1,6 +1,7 @@
 #include "config/schema/config_schema.h"
 
 #include "config/config_types.h"
+#include "config/desktop_widget_form.h"
 #include "config/schema/config_sections.h"
 #include "config/schema/diagnostics.h"
 #include "config/schema/engine.h"
@@ -2708,7 +2709,7 @@ namespace noctalia::config::schema {
       if (path.size() <= 3) {
         return true;
       }
-      if (!placedWidgetKeys().contains(path[3])) {
+      if (!placedWidgetKeys().contains(path[3]) && !std::ranges::contains(kGridSpotKeys, path[3])) {
         return false;
       }
       return path.size() == 4 || path[3] == "settings";
@@ -2782,6 +2783,9 @@ namespace noctalia::config::schema {
           paths.push_back(joinPath(joinPath(section, "widget.<id>"), key));
         }
       }
+    }
+    for (const std::string_view key : kGridSpotKeys) {
+      paths.push_back(joinPath("desktop_widgets.widget.<id>", key));
     }
     return paths;
   }

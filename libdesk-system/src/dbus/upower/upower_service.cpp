@@ -110,18 +110,60 @@ const char* batteryGlyphName(double percentage, BatteryState state, bool powerSu
   return "battery-0";
 }
 
-const char* batteryDeviceGlyphName(UPowerDeviceType type) {
+const char* batteryDeviceGlyphName(UPowerDeviceType type, std::string_view name) {
   switch (type) {
   case UPowerDeviceType::Mouse:
+  case UPowerDeviceType::Touchpad:
     return "mouse-2";
   case UPowerDeviceType::Keyboard:
     return "keyboard";
   case UPowerDeviceType::Phone:
   case UPowerDeviceType::Pda:
     return "device-mobile";
-  default:
-    return "bluetooth";
+  case UPowerDeviceType::Headset:
+  case UPowerDeviceType::Headphones:
+  case UPowerDeviceType::OtherAudio: {
+    // UPower has no earbud kind: only the device's own name tells.
+    const std::string lower = StringUtils::toLower(name);
+    return lower.contains("buds") || lower.contains("airpods") ? "device-airpods" : "headphones";
   }
+  case UPowerDeviceType::Speakers:
+    return "device-speaker";
+  case UPowerDeviceType::MediaPlayer:
+    return "music";
+  case UPowerDeviceType::Tablet:
+    return "device-tablet";
+  case UPowerDeviceType::Computer:
+    return "device-laptop";
+  case UPowerDeviceType::Monitor:
+  case UPowerDeviceType::Video:
+    return "device-desktop";
+  case UPowerDeviceType::GamingInput:
+  case UPowerDeviceType::Toy:
+    return "device-gamepad-2";
+  case UPowerDeviceType::Pen:
+    return "pencil";
+  case UPowerDeviceType::Wearable:
+    return "device-watch";
+  case UPowerDeviceType::RemoteControl:
+    return "device-remote";
+  case UPowerDeviceType::Printer:
+    return "printer";
+  case UPowerDeviceType::Scanner:
+    return "scan";
+  case UPowerDeviceType::Camera:
+    return "camera";
+  case UPowerDeviceType::Modem:
+  case UPowerDeviceType::Network:
+    return "router";
+  case UPowerDeviceType::Unknown:
+  case UPowerDeviceType::LinePower:
+  case UPowerDeviceType::Battery:
+  case UPowerDeviceType::Ups:
+  case UPowerDeviceType::BluetoothGeneric:
+    break;
+  }
+  return "bluetooth";
 }
 
 namespace {

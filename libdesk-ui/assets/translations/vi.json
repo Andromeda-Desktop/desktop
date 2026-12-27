@@ -549,6 +549,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Ẩn tiện ích",
+      "show-widgets": "Hiển thị tiện ích",
+      "widgets": "Tiện ích"
+    },
     "editor": {
       "actions": {
         "add": "Thêm",

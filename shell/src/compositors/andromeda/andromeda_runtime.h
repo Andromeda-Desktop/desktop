@@ -2,8 +2,10 @@
 
 #include "protocols/backoff.h"
 #include <chrono>
+#include <deque>
 #include <nlohmann/json.hpp>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <poll.h>
 #include <string>
@@ -48,6 +50,12 @@ namespace compositors::andromeda {
     [[nodiscard]] int pollTimeoutMs() const noexcept;
     void dispatchPoll(short revents);
 
+    // The reply line, or nullopt when the stream ended before it came.
+    using StreamReply = std::function<void(std::optional<nlohmann::json>)>;
+    // Sends `cmd` on the event stream, so that its reply keeps its place among the events. False, and `done` never
+    // runs, without a stream.
+    [[nodiscard]] bool sendStreamCommand(std::string_view cmd, StreamReply done);
+
   private:
     struct IpcReply;
 
@@ -72,6 +80,8 @@ namespace compositors::andromeda {
     std::vector<AndromedaEventHandler*> m_eventHandlers;
     int m_eventSocketFd = -1;
     std::vector<char> m_readBuffer;
+    // Commands sent on the stream and not yet answered, oldest first.
+    std::deque<StreamReply> m_waitingReplies;
     std::chrono::steady_clock::time_point m_nextReconnectAt;
     retry::Backoff m_reconnectBackoff{std::chrono::seconds(2), std::chrono::seconds(30)};
     bool m_slideStreamUnsupportedLogged = false;

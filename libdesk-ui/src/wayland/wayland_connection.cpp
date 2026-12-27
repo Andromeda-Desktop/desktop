@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "core/process/process_fds.h"
+#include "core/deferred_call.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "pointer-gestures-unstable-v1-client-protocol.h"
 #include "dsk-app-menu-v1-client-protocol.h"
@@ -903,11 +904,39 @@ void WaylandConnection::unregisterSurface(wl_surface* surface) {
     m_surfaceOutputMap.erase(surface);
     m_surfaceOutputs.erase(surface);
     m_layerSurfaceMap.erase(surface);
+    checkReservations();
     if (m_lastPointerOutput != nullptr) {
       // Clear last pointer output only if it was from this surface
       // (we don't track which surface set it, so just leave it — it's a hint anyway)
     }
   }
+}
+
+void WaylandConnection::whenReservationsShown(wl_output* output, std::function<void()> done) {
+  m_reservationWaits.emplace_back(output, std::move(done));
+  checkReservations();
+}
+
+void WaylandConnection::checkReservations() {
+  if (m_reservationWaits.empty()) {
+    return;
+  }
+  // Deferred: an owner replacing a surface destroys the old one before it makes the new one.
+  DeferredCall::callLaterIfAlive(m_reservationAlive, [this] {
+    std::vector<std::function<void()>> ready;
+    std::erase_if(m_reservationWaits, [this, &ready](auto& wait) {
+      if (std::ranges::any_of(m_layerSurfaceMap, [&wait](const auto& entry) {
+            return entry.second->reservationPending(wait.first);
+          })) {
+        return false;
+      }
+      ready.push_back(std::move(wait.second));
+      return true;
+    });
+    for (const auto& done : ready) {
+      done();
+    }
+  });
 }
 
 zwlr_layer_surface_v1* WaylandConnection::layerSurfaceFor(wl_surface* surface) const noexcept {
@@ -2078,6 +2107,7 @@ void WaylandConnection::cleanup() {
   m_surfaceOutputMap.clear();
   m_surfaceOutputs.clear();
   m_layerSurfaceMap.clear();
+  m_reservationWaits.clear();
   m_hasLayerShellGlobal = false;
   m_lastPointerOutput = nullptr;
   m_outputAddedCallback = nullptr;

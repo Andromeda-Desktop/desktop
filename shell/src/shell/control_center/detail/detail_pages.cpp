@@ -2277,7 +2277,7 @@ namespace control_center {
       Flex* card = addDeviceGroup(tr("control-center.power.peripherals"));
       for (const UPowerDeviceInfo& d : batteries.peripherals) {
         DetailRow row;
-        row.glyph = batteryDeviceGlyphName(d.type);
+        row.glyph = batteryDeviceGlyphName(d.type, d.model);
         row.title = batteryName(d);
         row.trailing = std::format("{} %", std::lround(d.state.percentage));
         addRow(*card, row);

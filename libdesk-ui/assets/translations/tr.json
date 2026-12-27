@@ -502,6 +502,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Araçları gizle",
+      "show-widgets": "Araçları göster",
+      "widgets": "Araçlar"
+    },
     "editor": {
       "actions": {
         "add": "Ekle",

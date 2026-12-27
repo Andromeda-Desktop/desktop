@@ -1,12 +1,9 @@
 #pragma once
 
 #include "auth/biometric_activity.h"
-#include "protocols/glass_role.h"
 #include "render/animation/animation_manager.h"
-#include "render/core/glass_shape.h"
-#include "shell/auth/analog_clock.h"
 #include "shell/auth/auth_layout.h"
-#include "shell/auth/flip_clock.h"
+#include "shell/auth/clock_view.h"
 #include "shell/auth/greeting_line.h"
 #include "shell/auth/logo_mark.h"
 
@@ -33,7 +30,7 @@ class Image;
 // else `home`/.face when `home` is set; empty = none.
 [[nodiscard]] std::string accountPicturePath(const std::string& login, const std::string& home = {});
 
-class AuthColumn {
+class AuthColumn final : public GlassClock {
 public:
   // Methods: the unlock glyphs of the ways in that are set up (State::face, State::fingerprint).
   enum class Trailing { None, Methods, Go, Checking };
@@ -61,7 +58,7 @@ public:
     bool operator==(const Status&) const = default;
   };
 
-  struct State {
+  struct State : ClockState {
     std::string user;
     // The user name, for the colour of an avatar without a picture.
     std::string login;
@@ -82,53 +79,6 @@ public:
     std::string reasonGlyph = "device-mobile";
     std::string reasonTitle;
     std::string reasonBody;
-    // Centered layout clock (rulebook 9.15): hero time, title-3 date 8 above it.
-    std::string time;
-    // Clock style (clock_style.h): one entry per line; empty = `time` on one line in the hero font.
-    std::vector<std::string> clockLines;
-    std::string clockFamily;
-    int clockWeight = 300;
-    // Letter spacing in em (the wide style).
-    float clockTracking = 0.0F;
-    // Outline width in em (the outline style); 0 = filled.
-    float clockStroke = 0.0F;
-    // Extra font axes ("wdth=75").
-    std::string clockVariations;
-    // Gradient ink, packed 0xRRGGBBAA; both 0 = solid label color.
-    std::uint32_t clockGradientFrom = 0;
-    std::uint32_t clockGradientTo = 0;
-    // Analog style: draw the dial at this time instead of the text lines; hour < 0 = text clock.
-    int analogHour = -1;
-    int analogMinute = 0;
-    // Flip style: the first line's "hh:mm" on two cards.
-    bool flip = false;
-    // Live style: small seconds after the first line (mockup: 20 px at a 64 px clock, label_2); empty = none.
-    std::string liveSeconds;
-    // Two-tone: the part after the first ':' in accent_text.
-    bool clockTwoTone = false;
-    // Clock ink (lockscreen.clock_color), packed 0xRRGGBBAA; 0 = label_1.
-    std::uint32_t clockInk = 0;
-    // Tint material: the ink at 55 %, so the wallpaper shows through the digits.
-    bool clockTint = false;
-    // Vertical scale of the lines; 1 = none.
-    float clockStretch = 1.0F;
-    // Morph: a new minute unfolds (scale + fade) instead of switching.
-    bool clockMorph = false;
-    // Typewriter: the caret shows this second.
-    bool clockCaret = false;
-    bool clockNeon = false;
-    // Split: the minutes after the first ':' as outlines.
-    bool clockSplit = false;
-    // 7-segment: unlit segments under each line.
-    bool clockGhost = false;
-    // Word grid: the lit rows (clockWordGridLit); empty = no grid. Orbit: the dial draws the orbit style.
-    std::vector<std::string> wordGridLit;
-    bool orbit = false;
-    // Glass material: the compositor draws the digits as glass (clockGlassMask); where it does not, they show as ink.
-    bool clockGlass = false;
-    // Live and breathing styles: the weight or width follows the seconds.
-    bool clockBreathes = false;
-    std::string date;
     // Greeting under the clock (greeting_style.h); empty text = none. A new greetingPlay plays it once from the start;
     // greetingMotion off shows it at rest instead.
     std::string greetingText;
@@ -166,16 +116,12 @@ public:
   void layout(Renderer& renderer, float sw, float sh, float scale);
   // place = placeAuth() for the same sw, sh and scale.
   void layout(Renderer& renderer, const AuthPlacement& place, float sw, float scale);
-  // The visible clock lines. Empty unless the state asks for glass and a clock line shows (after layout()).
-  [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const;
-  // clockGlassMask with each digit place showing 0, then 1 … 9, in the same box; empty for a time written in words.
-  [[nodiscard]] std::vector<GlassCoverage> clockGlassFaces(Renderer& renderer) const;
-  // Names the clock's look and place, whatever time it shows.
-  [[nodiscard]] std::string clockPlace() const;
-  // The compositor draws the clock lines as glass, so their ink hides: the glass would blur it into its own colours.
-  void setClockGlassDrawn(bool drawn);
-  // The ink the compositor names for text beside the glass (DskSurfaceClient::setOnGlassMaskInk): the date takes it.
-  void setClockGlassInk(glass::Ink ink, bool animate);
+  // GlassClock, after layout(). No mask where an open sheet reaches the clock.
+  [[nodiscard]] GlassCoverage clockGlassMask(Renderer& renderer) const override;
+  [[nodiscard]] std::string clockPlace() const override;
+  [[nodiscard]] ClockFacesJob clockGlassFaces(Renderer& renderer) const override;
+  void setClockGlassDrawn(bool drawn) override;
+  void setClockGlassInk(glass::Ink ink, bool animate) override;
   // A key press or touch: a playing greeting jumps to its end, and a playing logo eases into the finished one.
   void finishIntro();
   // Wrong password: the capsule shakes 3 x 8 px on the snap spring.
@@ -192,7 +138,7 @@ public:
   // Runs when unlockShown() may have changed.
   void setOnUnlockShown(std::function<void()> callback) { m_onUnlockShown = std::move(callback); }
   // The opacity of the clock's glass: it recedes with the glance layer.
-  [[nodiscard]] float clockGlassOpacity() const noexcept;
+  [[nodiscard]] float clockGlassOpacity() const noexcept override;
   // What the state shows, for the wallpaper's dim (authBackdropDim); ask after the clock glass is synced.
   [[nodiscard]] AuthDimSlots dimSlots(float scale) const;
 
@@ -207,8 +153,9 @@ public:
   [[nodiscard]] Node& columnLayer() noexcept { return *m_columnGroup; }
 
 private:
-  // The mask with the lines' own text, or with every digit of them drawn as `digit` (not 0); in `box` when given.
-  [[nodiscard]] GlassCoverage drawClockMask(Renderer& renderer, char digit, const GlassCoverage* box) const;
+  // The open sheet, which the clock's glass must not cover; null = nothing does.
+  [[nodiscard]] const AuthRect* coveringSheet() const noexcept;
+  [[nodiscard]] bool clockShows() const;
   void applySheet();
   void notifyUnlockShown() const;
 
@@ -283,29 +230,7 @@ private:
   Label* m_batteryText = nullptr;
   Glyph* m_networkGlyph = nullptr;
   Label* m_layoutText = nullptr;
-  Label* m_date = nullptr;
-  void moveDateTone(bool animate);
-  void applyDateInk();
-  bool m_clockGlassDrawn = false;
-  glass::Ink m_clockGlassInk = glass::Ink::White;
-  // 0 white to 1 dark ink.
-  float m_dateTone = 0.0F;
-  AnimationManager::Id m_dateAnim = 0;
-  // Clock lines (stacked and word styles use up to three); the accent label holds the two-tone minutes.
-  std::array<Label*, 3> m_clockLines{};
-  // Neon: a wide faint outline under each line.
-  std::array<Label*, 3> m_clockGlow{};
-  // Word grid: dim letters, then the lit letters on top (one label per row each).
-  std::array<Label*, 10> m_gridDim{};
-  std::array<Label*, 10> m_gridLit{};
-  Label* m_caret = nullptr;
-  // Morph: the line text last laid out; a change unfolds the new text.
-  std::string m_morphText;
-  AnimationManager::Id m_morphAnim = 0;
-  Label* m_clockAccent = nullptr;
-  Label* m_clockSeconds = nullptr;
-  AnalogClock m_analog;
-  FlipClock m_flip;
+  ClockView m_clock;
   GreetingLine m_greeting;
   // The greetingPlay last started.
   std::uint32_t m_greetingPlayed = 0;

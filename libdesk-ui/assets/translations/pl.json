@@ -490,6 +490,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Ukryj widżety",
+      "show-widgets": "Pokaż widżety",
+      "widgets": "Widżety"
+    },
     "editor": {
       "actions": {
         "add": "Dodaj",

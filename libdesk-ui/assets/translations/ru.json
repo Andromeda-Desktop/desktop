@@ -558,6 +558,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Скрыть виджеты",
+      "show-widgets": "Показать виджеты",
+      "widgets": "Виджеты"
+    },
     "editor": {
       "actions": {
         "add": "Добавить",

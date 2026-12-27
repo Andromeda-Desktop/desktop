@@ -4,6 +4,7 @@
 #include "config/config_migrations.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/desktop_widget_form.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
@@ -580,6 +581,24 @@ namespace noctalia::config {
       }
     }
 
+    // The grid keys of a version 3 desktop widget; the parser reads a wrong one as 0, or as the small size.
+    void validateGridSpot(const toml::table& widget, const std::string& base, schema::Diagnostics& diag) {
+      for (const std::string_view key : kGridSpotKeys) {
+        const toml::node* node = widget.get(key);
+        if (node == nullptr) {
+          continue;
+        }
+        if (key == "size") {
+          const auto name = node->value<std::string_view>();
+          if (!name || !widgetSizeFromName(*name)) {
+            diag.warn(schema::joinPath(base, key), "unknown widget size");
+          }
+        } else if (!node->is_integer()) {
+          schema::warnWrongType(diag, schema::joinPath(base, key), *node, "an integer");
+        }
+      }
+    }
+
     void validateDesktopWidgets(
         const toml::table& root, schema::Diagnostics& diag, scripting::PluginRegistry& pluginRegistry
     ) {
@@ -588,6 +607,9 @@ namespace noctalia::config {
         return;
       }
       validateWidgetSectionTypes(*dw, "desktop_widgets", diag);
+      if ((*dw)["schema_version"].value_or(std::int64_t{0}) > kDesktopWidgetsSchemaVersion) {
+        diag.warn("desktop_widgets.schema_version", "made by a newer version: the widget layout is read-only");
+      }
       static const std::unordered_set<std::string> kTopLevel = {
           "enabled", "schema_version", "grid", "widget", "widget_order"
       };
@@ -614,10 +636,14 @@ namespace noctalia::config {
       if (widgets == nullptr) {
         return;
       }
-      static const std::unordered_set<std::string> kWidgetKeys = {
-          "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
-          "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
-      };
+      static const std::unordered_set<std::string> kWidgetKeys = [] {
+        std::unordered_set<std::string> keys = {
+            "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
+            "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
+        };
+        keys.insert(kGridSpotKeys.begin(), kGridSpotKeys.end());
+        return keys;
+      }();
       for (const auto& [id, node] : *widgets) {
         const auto* tbl = node.as_table();
         if (tbl == nullptr) {
@@ -631,6 +657,7 @@ namespace noctalia::config {
             diag.warn(base + "." + std::string(key.str()), "unknown setting");
           }
         }
+        validateGridSpot(*tbl, base, diag);
         const std::string type = (*tbl)["type"].value<std::string>().value_or("");
         // A known type contributes at least one type-specific spec; unknown ones
         // only get the shared background settings, so detect via the type-only list.

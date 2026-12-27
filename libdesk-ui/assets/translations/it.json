@@ -549,6 +549,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Nascondi widget",
+      "show-widgets": "Mostra widget",
+      "widgets": "Widget"
+    },
     "editor": {
       "actions": {
         "add": "Aggiungi",

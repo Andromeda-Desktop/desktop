@@ -493,6 +493,11 @@
     }
   },
   "desktop-widgets": {
+    "edit": {
+      "hide-widgets": "Dölj widgetar",
+      "show-widgets": "Visa widgetar",
+      "widgets": "Widgetar"
+    },
     "editor": {
       "actions": {
         "add": "Lägg till",

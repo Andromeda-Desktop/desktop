@@ -537,7 +537,9 @@ private:
   void openSessionActionEntryEditor(std::size_t index);
   void syncSessionActionInlineSummary(std::size_t index, const SessionPanelActionConfig& row);
   void openNotificationFilterEntryEditor(std::size_t index);
-  void openCalendarAccountEditor(std::optional<std::string> accountId);
+  void openCalendarAccountEditor(std::optional<std::string> accountId, std::function<void()> onClosed = {});
+  // Calendar events come on with the step and go back off when it closes without a new account.
+  void openNewCalendarAccountEditor();
   void openWidgetInspectorEditor(std::vector<std::string> laneListPath, std::string widgetName);
   void openCapsuleGroupEditor(std::vector<std::string> laneListPath, std::string groupId);
   void openPluginSourceCreateEditor(std::optional<PluginSourceConfig> existing = std::nullopt);
@@ -760,6 +762,7 @@ private:
   // the Settings scene is available so the requested editor can be mounted into it.
   std::string m_pendingOpenWidgetInspectorName;
   std::string m_pendingOpenPluginSettingsId;
+  bool m_pendingAddCalendarAccount = false;
   std::string m_pendingOpenWindowRule;
   std::string m_editingWidgetName;
   std::string m_editingCapsuleGroupId;
