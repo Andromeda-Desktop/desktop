@@ -310,6 +310,10 @@ void PlayerWindow::syncCut() {
   if (m_cut == nullptr) {
     return;
   }
+  takeEarlyKeys();
+  if (m_cut == nullptr) {
+    return;
+  }
   CutSession& cut = *m_cut;
   const MpvPlayer::State& st = cut.preview.engine().state();
   flushCutSeek();
@@ -852,6 +856,17 @@ void PlayerWindow::cutSaved(const video_cut::Result& result) {
   showCutState();
 }
 
+void PlayerWindow::takeEarlyKeys() {
+  if (m_cut->panel == nullptr) {
+    return;
+  }
+  for (const KeyboardEvent& event : std::exchange(m_cut->early, {})) {
+    if (m_cut != nullptr) {
+      cutKey(event);
+    }
+  }
+}
+
 bool PlayerWindow::cutKey(const KeyboardEvent& event) {
   const InputDispatcher& input = m_window->input();
   const InputArea* focus = input.focusedArea();
@@ -879,7 +894,8 @@ bool PlayerWindow::cutKey(const KeyboardEvent& event) {
     return once([this] { leaveCut(); });
   }
   if (m_cut->panel == nullptr) {
-    return false;
+    m_cut->early.push_back(event);
+    return true;
   }
   if (ctrl) {
     switch (event.sym) {

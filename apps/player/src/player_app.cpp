@@ -3019,6 +3019,9 @@ bool PlayerWindow::heldSwitch(const KeyboardEvent& event) const {
 
 bool PlayerWindow::libraryKey(const KeyboardEvent& event) {
   if (m_cut != nullptr) {
+    takeEarlyKeys(); // it can leave the cutting
+  }
+  if (m_cut != nullptr) {
     return cutKey(event);
   }
   const InputArea* focus = m_window->input().focusedArea();

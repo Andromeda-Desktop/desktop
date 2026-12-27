@@ -402,6 +402,7 @@ private:
   void saveCut();
   void cutSaved(const video_cut::Result& result);
   bool cutKey(const KeyboardEvent& event);
+  void takeEarlyKeys();
   void openPlayback();
   [[nodiscard]] std::unique_ptr<Node> buildCapsule(float scale, float width, float height);
   [[nodiscard]] std::unique_ptr<Slider> buildSeek(float scale, bool compact);

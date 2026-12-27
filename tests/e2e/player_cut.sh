@@ -2,6 +2,7 @@
 # Player: cutting and joining videos.
 # Fails when:
 #   - X over a playing video does not open the pieces, or the video goes on under them,
+#   - a key pressed as the cutting opens is lost,
 #   - I, O, S and Delete do not begin, end, split and remove at the picture that is shown, or Ctrl+Z does not take it back,
 #   - an end that is dragged with the pointer does not trim its piece,
 #   - a saved copy misses a picture, shows one of what was cut off, or is not as long as its pieces,
@@ -94,6 +95,22 @@ run env DBUS_SESSION_BUS_ADDRESS="$BUS" HOME="$HOME_DIR" XDG_CONFIG_HOME="$HOME_
   ANDROMEDA_LOG_LEVEL=debug ANDROMEDA_PLAYER_MPV_OPTIONS="ao=null" "$PLAYER" "$VIDEOS/Trip.mp4" > "$LOG" 2>&1 &
 wait_for "the video does not play" status Playing
 wait_for "the library was not listed" logged "videos in"
+
+# Keys that come as the cutting opens, before its panel is there.
+sleep 1.4
+player Player.Pause
+sleep 0.5
+key x
+for _ in $(seq 500); do
+  logged "cutting " && break
+done
+go 1
+pieces 1 1.033 "end at 1 s, asked for at once" o
+mark
+key -k Escape
+wait_for "Escape did not leave the cutting" logged "cutting ended"
+mark
+echo "PASS keys pressed at once count"
 
 key x
 wait_for "X did not open the pieces" logged "cutting "

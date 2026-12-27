@@ -3,6 +3,7 @@
 #include "crop_frame.h"
 #include "cut_list.h"
 #include "cut_pictures.h"
+#include "platform/input_events.h"
 #include "player_session.h"
 
 #include <atomic>
@@ -14,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 class CutPanel;
 
@@ -59,6 +61,7 @@ struct CutSession {
   std::optional<double> wanted; // the newest place asked for, until the preview can take it
   bool playing = false;        // before an end was taken hold of
   bool asking = false;         // a worker looks for a picture's time
+  std::vector<KeyboardEvent> early; // keys that came before the panel was there
   std::deque<std::function<void()>> next; // what was asked for meanwhile: keys pressed quickly all count
 
   struct Saving {
