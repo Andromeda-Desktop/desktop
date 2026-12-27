@@ -28,6 +28,14 @@ rejects_with() {
   fi
 }
 
+# The position of the workspace a window is on. The emptied workspace may go once its slide ends, and the one after it,
+# with another id, then takes its position.
+window_position() {
+  local id
+  id=$("$ANDROMEDA" windows --json | jq -r --arg title "$1" '.[] | select(.title == $title) | .workspace')
+  "$ANDROMEDA" workspaces --json | jq -r --arg id "$id" '.[] | select(.id == $id) | .index'
+}
+
 spawn_client() {
   foot --title="$1" sh -c 'sleep 120' > /dev/null 2>&1 &
 }
@@ -188,11 +196,11 @@ fi
 
 accepts "window-move-or-workspace-down"
 for _ in $(seq 40); do
-  returned_workspace=$("$ANDROMEDA" windows --json | jq -r '.[0].workspace')
-  [[ $returned_workspace == "$moved_workspace" ]] && break
+  position=$(window_position ws-flip)
+  [[ $position == 2 ]] && break
   sleep 0.1
 done
-if [[ $returned_workspace != "$moved_workspace" ]]; then
+if [[ $position != 2 ]]; then
   echo "expected move-down variant to cross the workspace boundary"
   exit 1
 fi
@@ -257,16 +265,15 @@ if [[ $maximized_w -lt $((narrow_w + 400)) ]]; then
 fi
 
 accepts "window-move-to-workspace-next"
-current_workspace=$start_workspace
 moved_w=0
 for _ in $(seq 40); do
-  read -r current_workspace moved_w <<< "$("$ANDROMEDA" windows --json \
-    | jq -r '.[] | select(.title == "stacked-move") | "\(.workspace) \(.w)"')"
-  [[ $current_workspace == "$moved_workspace" && $moved_w -eq $maximized_w ]] && break
+  position=$(window_position stacked-move)
+  moved_w=$("$ANDROMEDA" windows --json | jq -r '.[] | select(.title == "stacked-move") | .w')
+  [[ $position == 2 && $moved_w -eq $maximized_w ]] && break
   sleep 0.1
 done
-if [[ $current_workspace != "$moved_workspace" || $moved_w -ne $maximized_w ]]; then
-  echo "expected full-width state $maximized_w on $moved_workspace, got $moved_w on $current_workspace"
+if [[ $position != 2 || $moved_w -ne $maximized_w ]]; then
+  echo "expected full-width state $maximized_w on workspace 2, got $moved_w on $position"
   exit 1
 fi
 
