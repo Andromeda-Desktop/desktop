@@ -295,7 +295,11 @@ namespace viewer {
     m_window.animations().cancel(m_arrowFade);
     resetColumn(); // its springs call into this document
     if (unsaved()) {
-      kLog.info("unsaved edits dropped: {}", m_path.string());
+      const bool kept = m_keptCount > 0 && losesWork() && !m_discard;
+      kLog.info("unsaved edits {}: {}", kept ? "kept for the next time" : "dropped", m_path.string());
+    }
+    if (m_kept && m_keeps && (m_discard || !losesWork())) {
+      m_kept->forget();
     }
     m_edit.reset(); // its textures go with the others
     m_aloud.reset();
@@ -433,6 +437,9 @@ namespace viewer {
     m_losses = {};
     m_again.clear();
     m_waitingSave.reset();
+    m_kept.reset();
+    m_keptCount = 0;
+    m_keeps = m_bringingBack = m_discard = false;
     m_depth = 0;
     m_savedDepth = 0;
     m_copiedDepth.reset();
@@ -628,6 +635,8 @@ namespace viewer {
     }
     if (m_lost) {
       repaired();
+    } else {
+      lookForUnsaved();
     }
   }
 
@@ -4297,6 +4306,11 @@ namespace viewer {
                   // The tab goes on with the copy: later saves go there, and the changed file is left alone.
                   m_path = placed->path;
                   m_documentKey = documentKey(m_path);
+                  if (m_kept) {
+                    m_kept->forget();
+                    m_kept = std::make_unique<UnsavedChanges>(unsavedFolder(m_state) / m_documentKey);
+                    m_keptCount = 0;
+                  }
                   m_savedView.reset();
                   saveViewState();
                   rebuild(kAllParts); // the sidebar names the file too
@@ -4306,6 +4320,7 @@ namespace viewer {
                   m_savedDepth = depth;
                 }
                 kLog.info("saved {}", m_path.string());
+                keepUnsaved();
                 updateTitle();
                 if (then && !unsaved()) {
                   then(); // this document may be closed now
@@ -4453,6 +4468,7 @@ namespace viewer {
                      {.text = i18n::tr("viewer.save.discard"), .variant = ButtonVariant::Destructive,
                       .onClick = [this, close] {
                         m_window.dismissSheet();
+                        m_discard = true;
                         close();
                       }},
                      {.text = i18n::tr("common.actions.cancel"), .onClick = [this] { m_window.dismissSheet(); }}}},

@@ -141,9 +141,15 @@ namespace viewer {
   }
 
   void ViewerWindow::repaired() {
-    kLog.info("the document reader started again with {} changes", m_repeated);
+    const bool back = std::exchange(m_bringingBack, false);
+    if (back) {
+      kLog.info("{} unsaved changes are back", m_repeated);
+    } else {
+      kLog.info("the document reader started again with {} changes", m_repeated);
+    }
     m_lost = false;
     m_changing = 0;
+    m_keptCount = 0; // some may be left out
     std::vector<preview::HelperClient::Sent> late(std::make_move_iterator(m_again.begin() + static_cast<std::ptrdiff_t>(m_repeated)),
                                                   std::make_move_iterator(m_again.end()));
     m_again.clear();
@@ -156,7 +162,13 @@ namespace viewer {
       if (m_toast) {
         m_toast(i18n::tr("viewer.repair.left-out"), {}, {});
       }
+    } else if (back && m_toast) {
+      m_toast(i18n::tr("viewer.unsaved.back"), {}, {});
     }
+    if (back) {
+      m_keeps = true;
+    }
+    keepUnsaved();
     updateTitle();
     saveWaiting();
   }

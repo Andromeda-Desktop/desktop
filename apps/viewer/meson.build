@@ -81,11 +81,15 @@ _desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'
 _preview_sp = subproject('andromeda-preview')
 _preview_dep = _preview_sp.get_variable('preview_client_dep')
 
-test('changes_again', executable('changes_again_test', 'tests/changes_again_test.cpp', 'src/annotations.cpp', 'src/opened_file.cpp',
+test('changes_again', executable('changes_again_test', 'tests/changes_again_test.cpp', 'src/annotations.cpp', 'src/opened_file.cpp', 'src/unsaved_changes.cpp',
   include_directories: include_directories('src'), link_with: _model,
   dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _preview_dep, dependency('cairo-pdf'), dependency('pangocairo')],
   cpp_args: _warnings), env: ['ANDROMEDA_PREVIEW_HELPER=' + _preview_sp.get_variable('helper_bin').full_path()],
   depends: _preview_sp.get_variable('helper_bin'))
+
+test('unsaved_changes', executable('unsaved_changes_test', 'tests/unsaved_changes_test.cpp', 'src/unsaved_changes.cpp', 'src/annotations.cpp',
+  'src/opened_file.cpp', include_directories: include_directories('src'), link_with: _model,
+  dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _preview_dep, dependency('pangocairo')], cpp_args: _warnings))
 
 test('page_text', executable('page_text_test', 'tests/page_text_test.cpp', 'src/page_text.cpp',
   include_directories: include_directories('src'),
@@ -156,6 +160,8 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/viewer_window_hide.cpp',
   'src/viewer_window_pages.cpp',
   'src/viewer_window_repair.cpp',
+  'src/viewer_window_unsaved.cpp',
+  'src/unsaved_changes.cpp',
   'src/comparison.cpp', 'src/viewer_window_compare.cpp', 'src/viewer_window_places.cpp', 'src/viewer_window_seal.cpp',
   'src/viewer_window_sign.cpp',
   'src/viewer_window_text.cpp',

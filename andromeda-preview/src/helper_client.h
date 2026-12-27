@@ -438,6 +438,8 @@ namespace preview {
     [[nodiscard]] static bool isChange(const HelperMsg& msg);
     // Keeps them from here on.
     void keepChanges() { m_keeps = true; }
+    // The ones the helper has answered.
+    [[nodiscard]] const std::vector<Sent>& changes() const noexcept { return m_changes; }
     // The kept ones, then those a helper that ended had not answered.
     [[nodiscard]] std::vector<Sent> takeChanges();
     void request(const Sent& sent, ReplyCallback callback);
