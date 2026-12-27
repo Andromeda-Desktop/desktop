@@ -255,11 +255,10 @@ namespace settings {
       ));
       page.add(content, pieces::heading(text("apps"), scale, std::move(acts)), {&row});
       if (card->children().empty()) {
-        content.addChild(pieces::note(text("apps-none"), scale));
-      } else {
-        group::rule(*card, scale);
-        content.addChild(std::move(card));
+        card->addChild(group::row(text("apps-none"), nullptr, scale));
       }
+      group::rule(*card, scale);
+      content.addChild(std::move(card));
     }
 
     // The apps that break through as small buttons that take themselves away, and one that adds another.
