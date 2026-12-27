@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -76,9 +78,62 @@ namespace photo_edit {
   };
   inline constexpr std::array<const char*, 7> kMarkNames{"pen", "marker", "arrow", "box", "text", "blur", "solid"};
 
-  // What people changed, always counted from the untouched photo. Applied in this order: quarter turns, mirror,
-  // straighten, crop, light.
+  struct Picture {
+    std::vector<std::uint8_t> rgba;
+    int width = 0;
+    int height = 0;
+    bool operator==(const Picture&) const = default;
+  };
+  // A place that something was taken out of, and the pixels that stand there now. photo_fill.h works them out once, so a
+  // saved edit gives the same picture again.
+  struct Patch {
+    int x = 0; // its top left corner on the untouched photo, in pixels
+    int y = 0;
+    int attempt = 0; // how often another filling was asked for
+    Picture picture; // alpha 255 = it stands here, 0 = the photo's own pixel does
+    bool operator==(const Patch&) const = default;
+  };
+  using PatchPtr = std::shared_ptr<const Patch>; // never null in a recipe
+  struct Size {
+    int width = 0;
+    int height = 0;
+  };
+  // Lays the patches on the rgba of a rectangle of the photo that begins at left, top. `clear`: only leaves nothing there.
+  void mend(std::uint8_t* rgba, Size size, int left, int top, std::span<const PatchPtr> patches, bool clear = false);
+  inline constexpr std::size_t kMostPatches = 100;
+
+  // What a camera's raw file holds past the photo made from it: a second picture of the same size with the same values on
+  // a scale that goes on past white and is fine in the dark (andromeda_raw::far has it). Its alpha is 0 where it says
+  // nothing. The photo itself stays what shows until a light asks for more.
+  struct Beyond {
+    const std::uint8_t* rgba = nullptr;
+    float top = 1.0F; // the lightest value there is, 1 = white
+    [[nodiscard]] explicit operator bool() const { return rgba != nullptr; }
+  };
+  [[nodiscard]] float topOf(const std::uint8_t* beyond, Size size);
+  // How much of what lies past white a light brings back, 0 to 1.
+  [[nodiscard]] float recovered(const Grade& grade);
+
+  // Which pixels of the untouched photo belong to a part of it, 255 = all of the pixel.
+  struct Mask {
+    int width = 0;
+    int height = 0;
+    std::vector<std::uint8_t> cover;
+    bool operator==(const Mask&) const = default;
+  };
+  inline constexpr int kMaskPx = 1024; // its longer side at most
+  // A part of the photo with a light of its own, over the whole photo's. photo_parts.h finds and brushes its mask.
+  struct Part {
+    std::shared_ptr<const Mask> mask; // never null in a recipe
+    Grade grade;
+    bool operator==(const Part& other) const { return grade == other.grade && (mask == other.mask || (mask && other.mask && *mask == *other.mask)); }
+  };
+  inline constexpr std::size_t kMostParts = 8;
+
+  // What people changed, always counted from the untouched photo. Applied in this order: what was taken out, quarter turns,
+  // mirror, straighten, crop, light, the parts' light.
   struct Recipe {
+    std::vector<PatchPtr> patches{}; // the later ones on top; the same ones are equal
     int turns = 0;       // quarter turns clockwise, 0 to 3
     bool mirror = false; // left and right swapped, after the turns
     float degrees = 0.0F; // straighten, clockwise, -kMaxDegrees to kMaxDegrees
@@ -88,6 +143,7 @@ namespace photo_edit {
     float cw = 1.0F;
     float ch = 1.0F;
     Grade grade;
+    std::vector<Part> parts; // each over the ones before it
     std::vector<Mark> marks; // the later ones on top, and all of them over the light
 
     bool operator==(const Recipe&) const = default;
@@ -96,12 +152,11 @@ namespace photo_edit {
     [[nodiscard]] bool onlyTurned() const;
   };
 
+  // The recipe without the parts that change nothing: one just pressed has no light yet.
+  [[nodiscard]] Recipe worn(Recipe recipe);
+
   inline constexpr float kMaxDegrees = 45.0F;
 
-  struct Size {
-    int width = 0;
-    int height = 0;
-  };
   // The photo's size after its quarter turns.
   [[nodiscard]] Size turnedSize(Size photo, int turns);
   // The size of the finished picture in pixels, at least 1 x 1.
@@ -146,25 +201,35 @@ namespace photo_edit {
   [[nodiscard]] Light light(const Grade& grade);
   // `out` may be `in`. Alpha is copied.
   void applyLight(const std::uint8_t* in, std::uint8_t* out, std::size_t pixels, const Light& light);
+  // The same for one colour of any fineness, 0 to 1 each.
+  class FineLight {
+  public:
+    explicit FineLight(const Grade& grade);
+    [[nodiscard]] std::array<float, 3> operator()(const std::array<float, 3>& colour) const;
+
+  private:
+    std::array<std::vector<float>, 3> m_table;
+    float m_color = 1.0F;
+  };
 
   // Brightness and contrast that suit the photo, read from a sample of its pixels. The rest of the recipe is kept.
-  [[nodiscard]] Recipe automatic(Recipe recipe, const std::uint8_t* rgba, Size size);
+  // With `beyond`, highlights that the photo lost come back too.
+  [[nodiscard]] Recipe automatic(Recipe recipe, const std::uint8_t* rgba, Size size, Beyond beyond = {});
 
-  struct Picture {
-    std::vector<std::uint8_t> rgba;
-    int width = 0;
-    int height = 0;
-  };
   // Where the pixel x, y of the turned photo stands in the untouched one, counted in pixels.
   [[nodiscard]] std::size_t pixelAt(Size photo, const Recipe& recipe, int x, int y);
 
   // The finished picture without its marks. Without straightening every pixel is a pixel of the photo; with it they are resampled
-  // (Catmull-Rom). Uses up to `threads` threads; 0 = by core count.
-  [[nodiscard]] Picture render(const std::uint8_t* rgba, Size photo, const Recipe& recipe, unsigned threads = 0);
+  // (Catmull-Rom). Uses up to `threads` threads; 0 = by core count. `clear`: `rgba` is a `Beyond` itself, which says
+  // nothing of a patch.
+  [[nodiscard]] Picture render(const std::uint8_t* rgba, Size photo, const Recipe& recipe, unsigned threads = 0, Beyond beyond = {},
+                               bool clear = false);
 
   // The whole picture at a smaller size, each pixel the average of the ones it covers.
   [[nodiscard]] Picture shrunk(const std::uint8_t* rgba, Size size, int width, int height);
   // At most `longest` pixels on its longer side; a smaller picture stays as it is.
   [[nodiscard]] Picture preview(const std::uint8_t* rgba, Size size, int longest);
+  // That preview of a photo with the patches on it.
+  [[nodiscard]] Picture mended(Picture preview, const std::uint8_t* rgba, Size size, std::span<const PatchPtr> patches, bool clear = false);
 
 } // namespace photo_edit

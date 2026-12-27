@@ -221,6 +221,7 @@ namespace andromeda {
         SD_BUS_METHOD("SetFreezeHidden", "b", "", onSetFreezeHidden, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("Release", "s", "", onRelease, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("List", "", "a(sbbsbdt)", onList, SD_BUS_VTABLE_UNPRIVILEGED),
+        SD_BUS_METHOD("App", "s", "sbuu", onApp, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("Windows", "", "iai", onWindows, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_SIGNAL("AppStats", "a(sbbsbdt)", 0),
         SD_BUS_SIGNAL("WindowRulesChanged", "", 0),
@@ -668,6 +669,28 @@ namespace andromeda {
     }
     sd_bus_message_unref(reply);
     return r;
+  }
+
+  int AppsBus::onApp(sd_bus_message* message, void* /*data*/, sd_bus_error* /*error*/) {
+    const char* unit = nullptr;
+    if (const int r = sd_bus_message_read(message, "s", &unit); r < 0) {
+      return r;
+    }
+    const qos::Registry& registry = qos::registry();
+    const auto app = registry.apps.find(unit);
+    if (app == registry.apps.end()) {
+      return sd_bus_reply_method_return(message, "sbuu", registry.ended.find(unit).value_or("").c_str(), 0, 0U, 0U);
+    }
+    const qos::AppState& state = app->second;
+    // The controller notices the end of a unit at its next evaluation; its directory goes at once.
+    std::error_code error;
+    const bool runs = std::filesystem::exists(state.dir, error);
+    const std::uint64_t nowMs = monotonicUs() / 1000;
+    const std::uint64_t windowless = state.windows > 0 || nowMs < state.windowlessSinceMs ? 0 : nowMs - state.windowlessSinceMs;
+    return sd_bus_reply_method_return(
+        message, "sbuu", state.appId.c_str(), static_cast<int>(runs), static_cast<std::uint32_t>(state.windows),
+        static_cast<std::uint32_t>(std::min<std::uint64_t>(windowless, UINT32_MAX))
+    );
   }
 
   int AppsBus::onNames(sd_bus_message* reply, void* data, sd_bus_error* /*error*/) {

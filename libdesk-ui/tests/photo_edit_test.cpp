@@ -272,6 +272,42 @@ namespace {
     const Picture small = preview(two.data(), {.width = 8, .height = 4}, 4);
     check(small.width == 4 && small.height == 2, "the longer side sets the size");
   }
+
+  // A raw photo: what the shown picture lost in a window's white is there for the lights to bring back.
+  void rawReachesFurther() {
+    const auto step = [](float v) { return static_cast<std::uint8_t>(std::lround(std::log2(1.0F + (64.0F * v)) / 8.005625F * 255.0F)); };
+    const Size size{.width = 6, .height = 1};
+    // Two greys, then white where the raw data has twice as much and has nothing to say, black where it has a little.
+    const std::vector<std::uint8_t> shown{100, 100, 100, 255, 100, 100, 100, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255};
+    const std::uint8_t grey = step(0.13F);
+    const std::uint8_t sky = step(2.0F);
+    const std::uint8_t cloud = step(1.4F);
+    const std::uint8_t night = step(0.004F);
+    const std::vector<std::uint8_t> past{grey, grey, grey, 255, grey, grey, grey, 255, cloud, cloud, sky, 255, 0, 0, 0, 0, night, night, night, 255, 0, 0, 0, 0};
+    const float top = topOf(past.data(), size);
+    check(top > 1.5F && top <= 3.0F, "the lightest value is found");
+    const Beyond beyond{.rgba = past.data(), .top = top};
+    check(render(shown.data(), size, {}, 1, beyond).rgba == shown, "untouched, it stays as shown");
+    Recipe darker;
+    darker.grade.highlights = -1.0F;
+    const auto with = render(shown.data(), size, darker, 1, beyond).rgba;
+    const auto without = render(shown.data(), size, darker, 1).rgba;
+    check(with[8] < without[8] - 10 && with[10] > with[8], "Highlights bring the sky back, with its blue");
+    check(with[12] < with[10] && with[12] > with[0] && with[12] == with[14], "where the raw data says nothing, white is under what lies past it");
+    check(std::abs(with[0] - without[0]) <= 2, "a middle grey is no different");
+    Recipe lighter;
+    lighter.grade.shadows = 1.0F;
+    check(render(shown.data(), size, lighter, 1, beyond).rgba[16] > render(shown.data(), size, lighter, 1).rgba[16], "Shadows find what was black");
+    Recipe turned = darker;
+    turned.turns = 2;
+    check(render(shown.data(), size, turned, 1, beyond).rgba[(3 * 4)] == with[8], "turned, each pixel keeps its own");
+    check(recovered({}) == 0.0F && recovered({.highlights = -1.0F}) == 1.0F && recovered({.highlights = 1.0F}) == 0.0F, "only a light that darkens brings back");
+    // Taken out of the photo, a place has no raw data of its own.
+    Picture filling{.rgba = std::vector<std::uint8_t>(4, 255), .width = 1, .height = 1};
+    Recipe patched = darker;
+    patched.patches.push_back(std::make_shared<const Patch>(Patch{.x = 2, .picture = std::move(filling)}));
+    check(render(shown.data(), size, patched, 1, beyond).rgba[8] == with[12], "a filled place shows its filling");
+  }
 } // namespace
 
 int main() {
@@ -285,6 +321,7 @@ int main() {
   autoHelpsDarkPhotos();
   marksTurnWithThePhoto();
   smallerPictures();
+  rawReachesFurther();
   if (failures == 0) {
     std::puts("photo_edit: ok");
   }

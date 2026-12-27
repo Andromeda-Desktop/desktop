@@ -3,7 +3,8 @@
 # restart (docs/apps.md §5). Fails when:
 #   - the window does not map or MPRIS PlaybackStatus does not become Playing,
 #   - a seek to 30 s does not show in MPRIS Position, or idle is not inhibited while playing / released on pause,
-#   - relaunch does not resume the first file or drops the second file, or
+#   - relaunch does not resume the first file or drops the second file,
+#   - a song opened again starts where it was left, or an hour of audio does not, or
 #   - a bus denying the MPRIS name prevents local playback.
 # Writes the app logs and state.json to $OUT (default ./artifacts/player-resume).
 set -euo pipefail
@@ -30,7 +31,7 @@ start_bus() {
 start_bus "$ROOT/tests/e2e/private-bus.conf"
 trap 'kill "$BUS_PID" 2> /dev/null || true; kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null; rm_runtime' EXIT
 env_app=(env HOME="$HOME_DIR" XDG_STATE_HOME="$HOME_DIR/.local/state"
-  XDG_CONFIG_HOME="$HOME_DIR/.config" ANDROMEDA_LOG_LEVEL=debug)
+  XDG_CONFIG_HOME="$HOME_DIR/.config" ANDROMEDA_LOG_LEVEL=debug ANDROMEDA_PLAYER_MPV_OPTIONS=ao=null) # without a sound server a song waits
 
 WAIT_S=5
 win() { run "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id? == \"$APP\")][0] // empty"; }
@@ -96,6 +97,29 @@ wait_for "second launch discarded the second file" has_next
 mpris_call org.mpris.MediaPlayer2.Player.Next
 wait_for "Next did not open the second file" second_file
 echo "PASS multi-file open preserves order and decodes file URIs"
+
+# A song starts from its beginning, a long recording goes on.
+ffmpeg -loglevel error -f lavfi -i "sine=frequency=330:sample_rate=8000" -t 120 -c:a flac "$HOME_DIR/song.flac"
+ffmpeg -loglevel error -f lavfi -i "sine=frequency=330:sample_rate=8000" -t 3600 -c:a flac "$HOME_DIR/talk.flac"
+open_uri() {
+  DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d org.mpris.MediaPlayer2.andromeda.Player \
+    -o /org/mpris/MediaPlayer2 -m org.mpris.MediaPlayer2.Player.OpenUri "file://$1" > /dev/null
+}
+shown() { mpris Metadata | grep -Fq "/$1'"; }
+for name in song talk; do
+  open_uri "$HOME_DIR/$name.flac"
+  wait_for "$name.flac did not open" shown "$name.flac"
+  wait_for "$name.flac did not play" position_between 0 5
+  action seek "[<'60'>]"
+  wait_for "$name.flac did not go to 60 s" position_between 60 70
+done
+open_uri "$HOME_DIR/song.flac"
+wait_for "the song did not open again" shown song.flac
+wait_for "the song went on at $(position_s) s, not from its start" position_between 0 10
+open_uri "$HOME_DIR/talk.flac"
+wait_for "the talk did not open again" shown talk.flac
+wait_for "the talk did not go on where it was left" position_between 58 75
+echo "PASS a song starts from its beginning, a long recording goes on"
 
 mpris_call org.mpris.MediaPlayer2.Quit
 wait_for "the player did not quit after Next" unmapped

@@ -105,6 +105,9 @@ private:
   decltype(ToplevelSurfaceConfig::sizeFromBounds) m_sizeFromBounds;
   std::uint32_t m_pendingWidth = 0;
   std::uint32_t m_pendingHeight = 0;
+  // The client may pick its size: the compositor left it to the client and has since only repeated it, or passed on the
+  // user's own resize. A size it gives in another way is a layout's, which the window keeps to.
+  bool m_freeSize = false;
   std::int32_t m_lastToplevelWidth = 0;
   std::int32_t m_lastToplevelHeight = 0;
 };

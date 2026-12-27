@@ -4,6 +4,7 @@
 mod battery;
 mod boot_report;
 mod bus;
+mod closed;
 mod crashes;
 mod diagnostics;
 mod display;

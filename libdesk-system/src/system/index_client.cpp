@@ -48,6 +48,10 @@ bool IndexClient::newestFiles(int limit, std::string_view directory) {
   return request(std::format("newest {} {}\n", limit, directory));
 }
 
+bool IndexClient::every(std::string_view kind, std::int64_t after) { return request(std::format("every {} {}\n", kind, after)); }
+
+bool IndexClient::changes(std::string_view kind, std::uint64_t state) { return request(std::format("changes {} {}\n", kind, state)); }
+
 bool IndexClient::passage(std::string_view words, std::string_view path) {
   if (!path.starts_with('/') || path.find_first_of("\t\r\n") != std::string_view::npos) {
     return false;

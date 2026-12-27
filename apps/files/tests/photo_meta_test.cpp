@@ -184,9 +184,34 @@ namespace {
     CHECK(out.contains("Title\0Lake"sv) && out.contains("Morning") && out.contains("<dc:title>Lake</dc:title>"));
     CHECK(out.contains("the pixels"));
   }
+
+  void withoutPlace() {
+    for (const bool ii : {true, false}) {
+      const std::string block = camera(ii);
+      const std::string out = photo_meta::exifWithoutPlace(block);
+      const auto tags = tagsOf(out, 8);
+      CHECK(!tags.contains(0x8825) && tags.contains(0x010f) && tags.contains(0x8769) && out.contains("2024:05:06 07:08:09") && !out.contains(kShown));
+      const std::string xmp = "http://ns.adobe.com/xap/1.0/\0<exif:GPSLatitude>27,43N</exif:GPSLatitude>"s;
+      const std::string clean = photo_meta::jpegWithoutPlace(jpeg(segment('\xe0', "JFIF\0"s) + segment('\xe1', "Exif\0\0"s + block) + segment('\xe1', xmp) +
+                                                                  segment('\xed', "Photoshop 3.0\0Kathmandu"s) + segment('\xe2', "ICC_PROFILE\0colours"s)) +
+                                                             "a short film, 27.7")
+                                    .value_or("");
+      CHECK(clean.ends_with(" the pixels \xFF\xD9") && clean.contains("colours") && clean.contains("2024:05:06"));
+      CHECK(!clean.contains("GPS") && !clean.contains("Kathmandu") && !clean.contains("27.7") && !tagsOf(photo_meta::exifOf(clean), 8).contains(0x8825));
+      CHECK(photo_meta::orientationOf(clean).turns == 1); // stored as it was, so it needs its turn
+      // Cut short or bent, it is refused or holds no place.
+      const std::string whole = jpeg(segment('\xe1', "Exif\0\0"s + block));
+      for (std::size_t n = 0; n < whole.size(); n += 5) {
+        const auto part = photo_meta::jpegWithoutPlace(std::string_view(whole).substr(0, n));
+        CHECK(!part || photo_meta::exifOf(*part).empty() || !tagsOf(photo_meta::exifOf(*part), 8).contains(0x8825));
+      }
+    }
+    CHECK(!photo_meta::jpegWithoutPlace("hello") && !photo_meta::jpegWithoutPlace(png("")));
+  }
 } // namespace
 
 int main() {
+  withoutPlace();
   cameraData();
   otherJpegData();
   pngText();
