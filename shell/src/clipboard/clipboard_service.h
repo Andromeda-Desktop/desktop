@@ -38,13 +38,15 @@ enum class ClipboardPersistenceState {
   BackendError,
 };
 
+// Shares the bytes and overwrites them when the last owner lets go: any of them can be a password.
+[[nodiscard]] std::shared_ptr<const std::vector<std::uint8_t>> wipedOnRelease(std::vector<std::uint8_t> bytes);
+
 // Immutable clipboard bytes, shared by the history, the live selection, disk writes and thumbnail jobs.
 class ClipboardBytes {
 public:
   ClipboardBytes() = default;
   explicit ClipboardBytes(std::shared_ptr<const std::vector<std::uint8_t>> bytes) : m_bytes(std::move(bytes)) {}
-  explicit ClipboardBytes(std::vector<std::uint8_t> bytes)
-      : m_bytes(std::make_shared<const std::vector<std::uint8_t>>(std::move(bytes))) {}
+  explicit ClipboardBytes(std::vector<std::uint8_t> bytes) : m_bytes(wipedOnRelease(std::move(bytes))) {}
 
   [[nodiscard]] bool empty() const { return size() == 0; }
   [[nodiscard]] std::size_t size() const { return m_bytes != nullptr ? m_bytes->size() : 0; }

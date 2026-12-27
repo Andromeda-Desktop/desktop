@@ -100,7 +100,7 @@ namespace {
       }
       text = joinLines(paths);
     }
-    return std::make_shared<const std::vector<std::uint8_t>>(text.begin(), text.end());
+    return wipedOnRelease({text.begin(), text.end()});
   }
 
   constexpr std::array kImageMimeTypes = {
@@ -987,6 +987,13 @@ std::optional<ClipboardService::DecryptedPayload> ClipboardService::decryptPaylo
   return DecryptedPayload{.bytes = ClipboardBytes(std::move(result.plaintext)), .hash = hash};
 }
 
+std::shared_ptr<const std::vector<std::uint8_t>> wipedOnRelease(std::vector<std::uint8_t> bytes) {
+  return {new std::vector<std::uint8_t>(std::move(bytes)), [](std::vector<std::uint8_t>* owned) {
+            util::secureWipe(owned->data(), owned->size());
+            delete owned;
+          }};
+}
+
 std::uint64_t ClipboardService::contentHash(std::span<const std::uint8_t> data) {
   std::uint64_t hash = 0;
   crypto_generichash(reinterpret_cast<unsigned char*>(&hash), sizeof(hash), data.data(), data.size(), nullptr, 0);
@@ -1400,7 +1407,7 @@ bool ClipboardService::copyData(std::vector<std::string> mimeTypes, std::vector<
   if (data.empty()) {
     return false;
   }
-  return copyData(std::move(mimeTypes), std::make_shared<const std::vector<std::uint8_t>>(std::move(data)));
+  return copyData(std::move(mimeTypes), wipedOnRelease(std::move(data)));
 }
 
 bool ClipboardService::copyData(
@@ -1896,7 +1903,7 @@ void ClipboardService::finishRead(bool discard) {
   ClipboardEntry entry;
   if (m_keepFromClosedApps && data.size() <= kMaxSelectionBackupBytes) {
     // One buffer for the backup and the history entry: it can be large.
-    const auto payload = std::make_shared<const std::vector<std::uint8_t>>(std::move(data));
+    const auto payload = wipedOnRelease(std::move(data));
     m_selectionBackup = SelectionBackup{
         .mimeTypes = mimeTypesForPayload(mimeType),
         .dataMimeType = mimeType,
