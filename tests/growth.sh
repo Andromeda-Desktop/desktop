@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: tests/growth.sh [--dry-run] [--serial] <shell build dir>
-# What a closed feature costs the shell as their number grows: private memory, context switches, timer wake-ups and
-# frames at rest with 0, 10 and 50 test panels, then memory after opening one. The build dir lies in this repo and is
+# What a closed feature costs the shell as their number grows: private memory, threads, timer wake-ups and frames
+# at rest with 0, 10 and 50 test panels, then memory after opening one. The build dir lies in this repo and is
 # configured with -Dgrowth_test=true. Results and logs go to $OUT (default /var/tmp/agent/growth).
 # --serial runs one session at a time instead of two. --dry-run checks tools and paths and starts nothing.
 set -euo pipefail
@@ -81,6 +81,7 @@ session_body() {
   sleep "$WINDOW_S"
   switches "$OUT/switches-after"
   # Only threads that live through the whole window; a pool thread that ends would take its count with it.
+  result threads "$(wc -l < "$OUT/switches-after")"
   result switches "$(join "$OUT/switches-before" "$OUT/switches-after" | awk '{s += $5 - $3} END {print s + 0}')"
   result frames "$(($(lines "$OUT/frames.log") - frames0))"
   memory rest
@@ -237,10 +238,14 @@ for session in "${sessions[@]}"; do
 done
 
 for kind in empty full; do
-  for metric in switches timers frames; do
+  for metric in timers frames; do
     zero "$metric"
     check 50 "$kind" "$metric in ${WINDOW_S} s" "$(value "$kind-50" "$metric")" $((median + spread))
   done
+  zero threads
+  check 50 "$kind" "threads at rest" "$(value "$kind-50" threads)" $((median + spread))
+  # Not judged: one read of the temperature sensor counts as 1 or 17, by the core it runs on.
+  echo "info count 50 $kind: switches in ${WINDOW_S} s $(value "$kind-50" switches)"
   zero rest_private
   check 50 "$kind" "private bytes per closed feature" $((($(value "$kind-50" rest_private) - median) / 50)) \
     "$LIMIT_FEATURE_BYTES"
