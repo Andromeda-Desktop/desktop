@@ -1,10 +1,11 @@
-//! `andromeda-speech child voice|listen <model folder>`: the part that reads a model, words to say or audio. It runs
-//! sandboxed, without network, home or bus, and talks to the service over stdin and stdout.
+//! `andromeda-speech child voice|listen <model folder>`: the part that reads a model, words to say or audio, and
+//! `child plain <language>`, which says words without one. It runs sandboxed, without network, home or bus, and talks to the service over stdin and stdout.
 
 mod align;
 mod espeak;
 mod fbank;
 mod listen;
+mod plain;
 mod voice;
 
 use crate::models::Kind;
@@ -27,6 +28,19 @@ fn serve(rate: u32, mut answer: impl FnMut(Request) -> Result<Reply>) -> Result<
         send(answer(Request::decode(&body)?)?)?;
     }
     Ok(())
+}
+
+/// The speech of `espeak-ng` itself, in `language`.
+pub fn run_plain(language: &str) -> Result<()> {
+    let espeak = espeak::Espeak::load(language)?;
+    andromeda_sandbox::enter_reading(andromeda_sandbox::Profile::Model, &[])?;
+    let rate = espeak.rate;
+    let mut voice = plain::Voice::new(espeak);
+    serve(rate, |request| match request {
+        Request::Say { rate, text } => voice.say(text, speed(rate)?),
+        Request::Next { rate } => voice.next(speed(rate)?),
+        Request::Hear { .. } | Request::Forget { .. } => bail!("not a request for a voice"),
+    })
 }
 
 pub fn run(kind: Kind, dir: &Path) -> Result<()> {

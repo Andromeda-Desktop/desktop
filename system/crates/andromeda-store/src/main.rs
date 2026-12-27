@@ -1,10 +1,14 @@
 //! andromeda-store: finds, installs and removes apps for the store window and the launcher. Session bus,
 //! `org.andromeda.Store1`, D-Bus activated; no root. Apps come from Flathub and are installed for the user;
-//! the distribution's own packages and the Snap Store are a second and a third place for the same apps.
+//! the distribution's own packages and the Snap Store are a second and a third place for the same apps. A downloaded
+//! `AppImage` or Debian package is installed and removed here too.
 
 mod access;
+mod app_files;
+mod appimages;
 mod catalogue;
 mod data;
+mod debs;
 mod flatpak;
 mod opinions;
 mod packages;
@@ -40,6 +44,7 @@ async fn serve(shutdown: Shutdown) -> Result<()> {
     store.load().await;
     let conn = zbus::connection::Builder::session().serve_at(service::PATH, store.clone()).name(NAME).build().await?;
     log::info!("serving {NAME}");
+    tokio::spawn(service::Store::tidy_files());
     tokio::spawn({
         let (store, conn) = (store.clone(), conn.clone());
         async move { store.work(conn).await }

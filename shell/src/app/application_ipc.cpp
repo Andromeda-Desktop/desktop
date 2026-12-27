@@ -17,6 +17,7 @@
 #include "calendar/calendar_ipc.h"
 #include "capture/screen_recorder.h"
 #include "cli/schema_msg.h"
+#include "compositors/andromeda/andromeda_runtime.h"
 #include "shell/live_activity/live_panel.h"
 #include "shell/stats/stats_panel.h"
 #include "shell/notification_center/notification_icon.h"
@@ -141,6 +142,7 @@
 
 namespace {
   constexpr Logger kLog("app");
+  constexpr std::chrono::seconds kPlainStartNoticeDelay{3};
 } // namespace
 
 void Application::initIpc() {
@@ -216,6 +218,46 @@ void Application::initIpc() {
         std::string("andromeda-glyph:settings"), std::nullopt, std::nullopt, std::nullopt,
         error ? NotificationDndPolicy::ShowToast : NotificationDndPolicy::Respect
     );
+    return "ok\n";
+  });
+  // The compositor crashed twice in a minute and left effects, window rules and start commands out
+  // (compositor/src/config/plain_start.h). It says so to every shell that binds; its config-reload action ends it.
+  m_notificationManager.addInternalActionCallback(
+      [this](std::uint32_t id, const std::string& action, const std::string&, const std::string&) {
+        if (id != m_plainStartNotice) {
+          return;
+        }
+        if (action == "report") {
+          crash_report::save(0);
+        } else if (action == "again") {
+          (void)m_compositorPlatform.andromedaRuntime().requestAction("config-reload");
+        }
+      }
+  );
+  m_ipcService.bind(noctalia::cli::msg::plainStart, [this](const std::string& args) -> std::string {
+    if (StringUtils::trim(args) != "on") {
+      m_plainStartTimer.stop();
+      if (m_plainStartNotice.has_value()) {
+        m_notificationManager.close(*m_plainStartNotice);
+        m_plainStartNotice.reset();
+      }
+      return "ok\n";
+    }
+    // It comes as the shell starts, and the notification island drops banners until its surface is up.
+    m_plainStartTimer.start(kPlainStartNoticeDelay, [this] {
+      NotificationRequest request;
+      request.appName = i18n::tr("notifications.internal.desktop");
+      request.summary = i18n::tr("notifications.internal.desktop-plain");
+      request.body = i18n::tr("notifications.internal.desktop-plain-body");
+      request.origin = NotificationOrigin::Internal;
+      request.timeout = 0; // stays until dismissed: it is why the desktop looks different
+      request.persistInHistory = true;
+      request.actions = {
+          "again", i18n::tr("notifications.internal.desktop-plain-again"), "report",
+          i18n::tr("notifications.internal.desktop-report")
+      };
+      m_plainStartNotice = m_notificationManager.addOrReplace(std::move(request));
+    });
     return "ok\n";
   });
   m_ipcService.bind(noctalia::cli::msg::airplaneToggle, [this](const std::string&) -> std::string {
@@ -1314,6 +1356,13 @@ void Application::initIpc() {
     if (!m_ipcService.hasHandler(command.name))
       kLog.debug("IPC schema command '{}' has no registered handler", command.name);
   }
+  // Once every command is there: the compositor sends some as soon as the shell binds.
+  m_wayland.setShellActionCallback([this](const std::string& command, std::uint32_t grant) {
+    const IpcService::InvocationScope scope(
+        m_ipcService, grant != 0 ? std::optional(IpcInvocationContext{.actionGrant = grant}) : std::nullopt
+    );
+    (void)m_ipcService.execute(command);
+  });
 }
 
 bool Application::runShellCommand(const std::string& command) {

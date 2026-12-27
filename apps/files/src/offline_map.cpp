@@ -184,7 +184,7 @@ namespace offline_map {
     return out;
   }
 
-  std::string placeName(double latitude, double longitude) {
+  std::optional<std::string> nearestPlace(double latitude, double longitude) {
     std::call_once(g_loaded, load);
     const Place* best = nullptr;
     double bestKm = kNearKm;
@@ -198,8 +198,12 @@ namespace offline_map {
         best = &p;
       }
     }
-    if (best != nullptr) {
-      return best->name;
+    return best != nullptr ? std::optional(best->name) : std::nullopt;
+  }
+
+  std::string placeName(double latitude, double longitude) {
+    if (auto near = nearestPlace(latitude, longitude)) {
+      return std::move(*near);
     }
     return std::format("{:.4f}° {}, {:.4f}° {}", std::abs(latitude), latitude < 0 ? 'S' : 'N', std::abs(longitude),
                        longitude < 0 ? 'W' : 'E');

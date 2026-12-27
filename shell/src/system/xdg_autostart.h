@@ -24,6 +24,9 @@ struct AutostartDirs {
   std::vector<std::string> system; // $XDG_CONFIG_DIRS/*/autostart, most important first
 };
 
+// Whether a TryExec value names a program that is installed: a path, or a name looked up in $PATH.
+[[nodiscard]] bool executableExists(const std::string& program);
+
 [[nodiscard]] AutostartDirs autostartDirsFromEnv();
 
 // currentDesktops is $XDG_CURRENT_DESKTOP (colon-separated).

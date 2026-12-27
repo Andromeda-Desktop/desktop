@@ -3305,12 +3305,25 @@ inline void wlr_scene_blur_set_corner_radius(struct wlr_scene_blur* blur, int co
   wlr_scene_blur_set_corner_radii(blur, corner_radii_all(corner_radius));
 }
 
+// The scene reaches its renderers through its outputs; without one the programs link on their first draw.
+static void scene_blur_warm_glass(struct wlr_scene_blur* blur, enum fx_glass_variant variant) {
+  struct wlr_scene_output* output;
+  wl_list_for_each(output, &scene_node_get_root(&blur->node)->outputs, link) {
+    if (output->output->renderer != NULL) {
+      fx_renderer_warm_glass_part(output->output->renderer, variant);
+    }
+  }
+}
+
 void wlr_scene_blur_set_corner_radii(struct wlr_scene_blur* blur, struct fx_corner_radii corners) {
   if (fx_corner_radii_eq(blur->corners, corners)) {
     return;
   }
 
   blur->corners = corners;
+  if (corners.top_left < 0 || corners.top_right < 0 || corners.bottom_left < 0 || corners.bottom_right < 0) {
+    scene_blur_warm_glass(blur, FX_GLASS_FLARED);
+  }
   scene_node_update(&blur->node, NULL);
 }
 
@@ -3396,6 +3409,9 @@ void wlr_scene_blur_set_front(struct wlr_scene_blur* blur, struct wlr_scene_buff
     }
   }
   blur->front_strength = strength;
+  if (source != NULL) {
+    scene_blur_warm_glass(blur, FX_GLASS_FRONTED);
+  }
 
   scene_node_update(&blur->node, NULL);
 }
@@ -3590,6 +3606,9 @@ void wlr_scene_blur_set_shape(struct wlr_scene_blur* blur, float spread, float t
 
   blur->shape_spread = spread;
   blur->shape_thickness = thickness;
+  if (spread > 0.0f) {
+    scene_blur_warm_glass(blur, FX_GLASS_SHAPED);
+  }
   scene_node_update(&blur->node, NULL);
 }
 

@@ -1,6 +1,7 @@
 [Unit]
 Description=Andromeda scheduled system update
-ConditionACPower=true
+# No ConditionACPower: a run it skips leaves the token, and the timer then wakes the machine every night. The helper
+# looks at the power itself.
 ConditionPathExists=/var/lib/andromeda-update/tonight
 
 [Service]

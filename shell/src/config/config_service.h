@@ -146,6 +146,8 @@ public:
   // list. Persists the resulting override list to overrides.toml and triggers the
   // reload pipeline. No-op if already in that state.
   void setPluginEnabled(std::string_view pluginId, bool enabled);
+  // The ids the user's files turn on, also while safe mode keeps them out of config().
+  [[nodiscard]] const std::vector<std::string>& savedPlugins() const noexcept { return m_savedPlugins; }
 
   // Add (replacing any same-named entry) or remove a plugin source in
   // [[plugins.source]], then trigger the reload pipeline.
@@ -299,6 +301,8 @@ public:
   // Recursively overlays `overlay` onto `base` (tables merge, everything else
   // replaces). Public so `config validate` can reproduce loadAll's merge order.
   static void deepMerge(toml::table& base, const toml::table& overlay);
+  // Writes `value` at `path` in a settings table; false when a part of the path is not a table.
+  static bool insertValue(toml::table& table, const std::vector<std::string>& path, const ConfigOverrideValue& value);
 
 private:
   void loadAll();
@@ -408,6 +412,8 @@ private:
   toml::table m_overridesTable;
   std::optional<std::string> m_themeOverridesText; // theme-overrides.toml as of the last load
   toml::table m_themeOverridesTable;               // its parse, for hasOverride
+  [[nodiscard]] const std::optional<std::string>& themeOverridesInEffect() const; // none in safe mode
+  std::vector<std::string> m_savedPlugins;
   toml::table m_persistedOverridesTable;
   std::unordered_set<std::string> m_configFileBarNames;
   std::unordered_map<std::string, std::unordered_set<std::string>> m_configFileMonitorOverrideNames;

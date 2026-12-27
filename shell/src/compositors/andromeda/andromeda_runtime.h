@@ -30,6 +30,8 @@ namespace compositors::andromeda {
 
     [[nodiscard]] bool available() const;
     [[nodiscard]] const std::string& socketPath() const;
+    // The compositor socket this process's environment names; empty when there is none.
+    [[nodiscard]] static std::string environmentSocketPath();
     [[nodiscard]] std::optional<nlohmann::json>
     requestCommand(std::string_view cmd, std::optional<std::string_view> arg = std::nullopt) const;
     // The reply's "ok" value, else its "err" text; an empty error when the compositor gave no reply.

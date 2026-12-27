@@ -19,6 +19,14 @@ pub const STALL_LINE: f64 = 50.0;
 pub const STALL_WATCH_LINE: f64 = 20.0;
 pub const STALL_PAUSE_MS: Ms = 5_000;
 pub const STALL_STOP_MS: Ms = 15_000;
+/// Memory counts as full for good (`Full`) from here: with swap this full nothing of an app can move out any more, and
+/// the kernel still counts the program files it keeps dropping as available.
+pub const FULL_SWAP_LINE: f64 = 0.95;
+/// Or once compressed swap takes this share of RAM itself: more would leave the apps too little to run in.
+pub const FULL_PACKED_LINE: f64 = 0.5;
+pub const REREAD_LINE: f64 = 50.0;
+/// Full memory and swap with programs waiting on them, this long without a break: one process of the apps ends.
+pub const FULL_MS: Ms = 8_000;
 pub const SETTLE_MS: Ms = 5_000;
 pub const GRACE_MS: Ms = 120_000;
 /// A paused job continues after this long without pressure. Each time it must be paused again the wait doubles, so a
@@ -67,6 +75,11 @@ pub struct Pressure {
     pub critical: bool,
     /// `full avg10` of `app.slice`, 0..=100.
     pub stall: f64,
+    /// The apps' `io full avg10`, 0..=100, while the disk reads files again that memory just dropped; else 0. The
+    /// kernel's memory pressure leaves this wait out.
+    pub reread: f64,
+    /// The share of RAM that zram fills with what was swapped out, 0..=1.
+    pub packed: f64,
 }
 
 impl Pressure {
@@ -324,6 +337,36 @@ impl Guard {
     }
 }
 
+/// What is left when no job may be paused: the user's apps themselves fill the memory. With swap full too, the kernel
+/// keeps reading program files back from the disk instead of giving up, for minutes on a slow one; with room in swap,
+/// oomd ends a whole browser after 30 s of stall. One process goes before that, the one the kernel would take: a page,
+/// when a browser fills it.
+#[derive(Debug, Default)]
+pub struct Full {
+    no_room: Option<Ms>,
+    stalled: Option<Ms>,
+    settle_until: Ms,
+}
+
+impl Full {
+    /// Whether to end one process now. `busy`: the guard holds a job, or just acted on one.
+    pub fn step(&mut self, now: Ms, pressure: Pressure, busy: bool) -> bool {
+        let watched = !busy && now >= self.settle_until && pressure.ram_used >= WATCH_LINE;
+        let no_room = pressure.swap_used >= FULL_SWAP_LINE || pressure.packed >= FULL_PACKED_LINE;
+        let waiting = pressure.critical || pressure.stall >= STALL_WATCH_LINE || pressure.reread >= REREAD_LINE;
+        let held = |since: &mut Option<Ms>, holds: bool, ms: Ms| {
+            *since = holds.then(|| since.unwrap_or(now));
+            since.is_some_and(|since| now - since >= ms)
+        };
+        let full = held(&mut self.no_room, watched && no_room && waiting, FULL_MS);
+        let stalled = held(&mut self.stalled, watched && pressure.stalled(), STALL_STOP_MS);
+        if full || stalled {
+            *self = Self { settle_until: now + SETTLE_MS, ..Self::default() };
+        }
+        full || stalled
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,7 +409,7 @@ mod tests {
             *calm = !*calm;
         }
         if *calm {
-            return Pressure { ram_used: 0.95, swap_used: 0.5, critical: false, stall: 19.0 };
+            return Pressure { ram_used: 0.95, swap_used: 0.5, critical: false, stall: 19.0, reread: 0.0, packed: 0.0 };
         }
         let level = [0.5, 0.84, 0.86, 0.89, 0.95];
         let ram_used = level[usize::try_from(rng.below(5)).unwrap_or_default()];
@@ -377,7 +420,14 @@ mod tests {
         if rng.below(10) == 0 {
             *stalled = !*stalled;
         }
-        Pressure { ram_used, swap_used, critical: *critical, stall: if *stalled { 85.0 } else { 49.0 } }
+        Pressure {
+            ram_used,
+            swap_used,
+            critical: *critical,
+            stall: if *stalled { 85.0 } else { 49.0 },
+            reread: 0.0,
+            packed: 0.0,
+        }
     }
 
     /// The unit the spec picks: largest job (foreign session or subtree) of at least 500 MB; else the largest
@@ -572,7 +622,7 @@ mod tests {
         let build = Unit { key: key(3), kind: Kind::ForeignSession, bytes: 12 << 30, stalled: false };
         let units = [shell, agent, build.clone()];
         let mut guard = Guard::new();
-        let calm = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false, stall: 0.0 };
+        let calm = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false, stall: 0.0, reread: 0.0, packed: 0.0 };
         let tight = Pressure { ram_used: 0.86, swap_used: 0.86, ..calm };
         let full = Pressure { ram_used: 0.89, swap_used: 0.89, ..calm };
         assert!(guard.tick(1_000, calm, &units).is_empty());
@@ -587,7 +637,7 @@ mod tests {
         let build = Unit { key: key(3), kind: Kind::ForeignSession, bytes: 12 << 30, stalled: false };
         let units = [build.clone()];
         let mut guard = Guard::new();
-        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, critical: false, stall: 0.0 };
+        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, critical: false, stall: 0.0, reread: 0.0, packed: 0.0 };
         let calm = Pressure { ram_used: 0.6, swap_used: 0.86, ..tight };
         let mut now = 0;
         for wait in [30, 60, 120, 240, 480, 480] {
@@ -612,7 +662,7 @@ mod tests {
         let build = Unit { key: key(3), kind: Kind::ForeignSession, bytes: 12 << 30, stalled: false };
         let units = [build.clone()];
         let mut guard = Guard::new();
-        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, critical: false, stall: 0.0 };
+        let tight = Pressure { ram_used: 0.86, swap_used: 0.86, critical: false, stall: 0.0, reread: 0.0, packed: 0.0 };
         let critical = Pressure { critical: true, ..tight };
         assert_eq!(guard.tick(0, tight, &units), vec![Action::Pause(build.clone())]);
         assert!(guard.tick(600_000, critical, &units).is_empty());
@@ -628,7 +678,7 @@ mod tests {
         let app = Unit { key: key(1), kind: Kind::Protected, bytes: 8 << 30, stalled: true };
         let build = Unit { key: key(2), kind: Kind::ForeignSession, bytes: 9 << 30, stalled: false };
         let units = [app, build.clone()];
-        let stall = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false, stall: 70.0 };
+        let stall = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false, stall: 70.0, reread: 0.0, packed: 0.0 };
         let mut guard = Guard::new();
         for second in 0..60 {
             assert!(guard.tick(second * 1_000, stall, &units).is_empty());
@@ -647,7 +697,7 @@ mod tests {
         let build = Unit { key: key(2), kind: Kind::ForeignSession, bytes: 9 << 30, stalled: true };
         let units = [agent, build.clone()];
         let mut guard = Guard::new();
-        let stall = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false, stall: 85.6 };
+        let stall = Pressure { ram_used: 0.6, swap_used: 0.3, critical: false, stall: 85.6, reread: 0.0, packed: 0.0 };
         let mut acted = Vec::new();
         for second in 0..30 {
             acted.extend(guard.tick(second * 1_000, stall, &units).into_iter().map(|a| (second, a)));
@@ -656,5 +706,45 @@ mod tests {
             }
         }
         assert_eq!(acted, vec![(5, Action::Pause(build.clone())), (20, Action::Stop(build.key))]);
+    }
+
+    #[test]
+    fn one_process_ends_once_all_is_full_and_stuck() {
+        let full = Pressure { ram_used: 0.9, swap_used: 0.99, critical: true, stall: 0.0, reread: 0.0, packed: 0.0 };
+        let mut last = Full::default();
+        assert!(!last.step(0, full, false));
+        assert!(!last.step(FULL_MS - 1, full, false));
+        assert!(last.step(FULL_MS, full, false));
+        // The next one waits until the first has gone and the computer is stuck again.
+        assert!(!last.step(FULL_MS + 1_000, full, false));
+        let again = FULL_MS + SETTLE_MS;
+        assert!(!last.step(again, full, false));
+        assert!(last.step(again + FULL_MS, full, false));
+    }
+
+    #[test]
+    fn nothing_ends_while_swap_has_room_or_the_guard_has_a_job() {
+        let ends = |pressure: Pressure, busy: bool| {
+            let mut last = Full::default();
+            (0..60).any(|s| last.step(s * 1_000, pressure, busy))
+        };
+        let full = Pressure { ram_used: 0.95, swap_used: 0.95, critical: true, stall: 60.0, reread: 0.0, packed: 0.0 };
+        assert!(ends(full, false));
+        assert!(!ends(full, true));
+        assert!(!ends(Pressure { swap_used: 0.9, stall: 45.0, ..full }, false));
+        assert!(!ends(Pressure { ram_used: 0.75, ..full }, false));
+        // Full, and yet every program goes on.
+        assert!(!ends(Pressure { critical: false, stall: 0.0, ..full }, false));
+        assert!(ends(Pressure { swap_used: 0.7, packed: 0.55, stall: 45.0, ..full }, false));
+        // Swap has room, but the apps stand still: before oomd's 30 s are over.
+        let mut last = Full::default();
+        let stall = Pressure { swap_used: 0.6, stall: 70.0, ..full };
+        assert_eq!((0..60).find(|s| last.step(s * 1_000, stall, false)), Some(15));
+        // Only the disk shows it: the same program files are read again and again.
+        assert!(ends(Pressure { ram_used: 0.87, critical: false, stall: 0.0, reread: 90.0, ..full }, false));
+        // A gap starts the wait again.
+        let mut last = Full::default();
+        let calm = Pressure { critical: false, stall: 0.0, ..full };
+        assert!(!(0..60).any(|s| last.step(s * 1_000, if s % 5 == 4 { calm } else { full }, false)));
     }
 }

@@ -483,6 +483,33 @@ fn upgrade_on(
     }
 }
 
+/// Debian packages have no place on this system.
+pub mod file {
+    use std::fs::File;
+    use std::path::Path;
+    use std::sync::atomic::AtomicBool;
+
+    use anyhow::Result;
+
+    use crate::apps::{Report, Stop};
+
+    pub fn install(
+        _file: File,
+        _sha256: &str,
+        _accepted: &[String],
+        _state_dir: &Path,
+        _stop: &AtomicBool,
+        _report: &Report,
+        _before_commit: &mut dyn FnMut(&[String]) -> Result<()>,
+    ) -> Result<()> {
+        Err(Stop::error("distribution", "Debian packages are not for this system"))
+    }
+
+    pub fn remove(_: &str, _: &Path, _: &mut dyn FnMut(&[String]) -> Result<()>) -> Result<()> {
+        Err(Stop::error("distribution", "Debian packages are not for this system"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fmt::Write as _;

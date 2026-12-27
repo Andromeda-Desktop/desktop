@@ -3,12 +3,14 @@
 #include "config/config_service.h"
 #include "config/config_validate.h"
 #include "config/desktop_widget_form.h"
+#include "config/safe_layer.h"
 #include "config/schema/ranges.h"
 #include "config/widget_config.h"
 #include "core/files/resource_paths.h"
 #include "core/input/key_chord.h"
 #include "core/log.h"
 #include "design_tokens.h"
+#include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "scripting/plugin_id.h"
 #include "shell/settings/widget_settings_registry.h"
@@ -785,7 +787,7 @@ void ConfigService::setPluginEnabled(std::string_view pluginId, bool enabled) {
   }
 
   const std::string id(pluginId);
-  std::vector<std::string> next = m_config.plugins.enabled;
+  std::vector<std::string> next = safe_layer::active() ? m_savedPlugins : m_config.plugins.enabled;
   const bool currentlyEnabled = std::ranges::contains(next, id);
 
   if (enabled) {
@@ -1443,11 +1445,30 @@ noctalia::config::schema::Diagnostics ConfigService::diagnosticsForOverrides(con
   return diagnostics;
 }
 
+bool ConfigService::insertValue(
+    toml::table& table, const std::vector<std::string>& path, const ConfigOverrideValue& value
+) {
+  toml::table* at = &table;
+  for (std::size_t i = 0; at != nullptr && i + 1 < path.size(); ++i) {
+    at = ensureTable(*at, path[i]);
+  }
+  if (at == nullptr || path.empty()) {
+    return false;
+  }
+  insertOverrideValue(*at, path.back(), value);
+  return true;
+}
+
 bool ConfigService::validateOverrideMutation(const toml::table& candidateOverrides, const OverrideDiagnostics& known) {
   using Diagnostics = noctalia::config::schema::Diagnostics;
   m_lastMutationError.clear();
   if (!m_overridesParseError.empty()) {
     m_lastMutationError = m_overridesParseError.flatten(m_configDir);
+    return false;
+  }
+  if (safe_layer::active()
+      && safe_layer::layer().hidden(candidateOverrides) != safe_layer::layer().hidden(m_persistedOverridesTable)) {
+    m_lastMutationError = i18n::tr("safe-mode.setting-is-off");
     return false;
   }
 
@@ -2189,6 +2210,10 @@ std::optional<ConfigService::ThemeOverridesEdit> ConfigService::editThemeOverrid
     const std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>& sets,
     const std::vector<std::vector<std::string>>& clears
 ) {
+  if (safe_layer::active()) {
+    m_lastMutationError = i18n::tr("safe-mode.setting-is-off");
+    return std::nullopt;
+  }
   const std::filesystem::path path = noctalia::theme::themeOverridesPath();
   // Read again for each write: a hand edit since the last load is kept, and a file that does not parse is refused.
   auto text = noctalia::theme::readThemeOverridesText(path);
@@ -2444,6 +2469,9 @@ void ConfigService::moveLegacyCompositorSettings(
     const std::function<std::string(std::string_view key)>& value, std::string_view failure,
     const std::function<void(const std::string& key, const std::string& value)>& set
 ) {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
   const JournalPause pause(*this);
   using Move = LegacyCompositorMove;
   for (LegacyCompositorSection& section : m_legacyCompositorSections) {
@@ -2485,6 +2513,9 @@ void ConfigService::moveLegacyCompositorSettings(
 }
 
 void ConfigService::moveLegacyThemeKeys() {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
   const JournalPause pause(*this);
   const auto& vocabulary = noctalia::theme::shippedVocabulary();
   std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> sets;
@@ -2524,6 +2555,9 @@ void ConfigService::moveLegacyCompositorThemeKeys(
     const std::function<bool(std::string_view key)>& customized,
     const std::function<void(const std::string& key, const std::string& value)>& set, std::string_view shellAccent
 ) {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
   if (m_compositorThemeKeyMove == CompositorThemeKeyMove::Done) {
     return;
   }
@@ -2624,6 +2658,9 @@ void ConfigService::moveLegacyCompositorThemeKeys(
 }
 
 void ConfigService::seedScalesFromCompositor(const std::function<std::string(std::string_view key)>& value) {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
   const JournalPause pause(*this);
   if (m_scaleSeed == ScaleSeed::Done) {
     return;

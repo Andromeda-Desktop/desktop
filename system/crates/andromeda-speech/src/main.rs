@@ -1,6 +1,6 @@
 //! `andromeda-speech [--trust-binary <path>]... [--engine <program>] [--idle-exit <seconds>]` serves
-//! `org.andromeda.Speech1`, started by D-Bus activation. `andromeda-speech child voice|listen <folder>` is its own
-//! sandboxed child.
+//! `org.andromeda.Speech1`, started by D-Bus activation. `andromeda-speech child voice|listen <folder>` and `child
+//! plain <language>` are its own sandboxed child.
 
 use andromeda_speech::models::Kind;
 use andromeda_speech::service::{self, Config};
@@ -16,6 +16,10 @@ fn main() -> Result<()> {
         let kind = match args.next().context("a kind of model")?.to_str() {
             Some("voice") => Kind::Voice,
             Some("listen") => Kind::Listen,
+            Some("plain") => {
+                let language = args.next().context("a language")?;
+                return andromeda_speech::child::run_plain(language.to_str().context("a language")?);
+            }
             _ => bail!("a model is for \"voice\" or \"listen\""),
         };
         let folder = PathBuf::from(args.next().context("the model's folder")?);

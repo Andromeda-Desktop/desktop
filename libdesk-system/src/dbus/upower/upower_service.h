@@ -103,8 +103,9 @@ struct UPowerChargeLimitState {
 // Whether the battery state implies external power; empty when the state does not say (Unknown, Empty).
 [[nodiscard]] std::optional<bool> batteryStatePlugged(BatteryState state);
 
-// Level-aware battery icon (battery-0..4 / charging / plugged), shared by the bar widget and Power tab.
-[[nodiscard]] const char* batteryGlyphName(double percentage, BatteryState state);
+// Level-aware battery icon (battery-0..4 / charging / plugged), shared by the bar widget and Power tab. A peripheral
+// (powerSupply false) that is fully charged shows its level: UPower says so with the cable out too.
+[[nodiscard]] const char* batteryGlyphName(double percentage, BatteryState state, bool powerSupply = true);
 
 // Icon for a non-laptop battery device (peripherals) keyed on its UPower device type; `name` tells earbuds apart.
 [[nodiscard]] const char* batteryDeviceGlyphName(UPowerDeviceType type, std::string_view name = {});

@@ -10,6 +10,7 @@
 #include "util/secure_wipe.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cairo.h>
 #include <climits>
@@ -678,6 +679,7 @@ bool CairoTextRenderer::CacheKey::operator==(const CacheKey& other) const noexce
       && colorRgba == other.colorRgba
       && blurBits == other.blurBits
       && useMarkup == other.useMarkup
+      && joined == other.joined
       && text == other.text
       && font == other.font;
 }
@@ -695,6 +697,7 @@ std::size_t CairoTextRenderer::CacheKeyHash::operator()(const CacheKey& k) const
   hashCombine(seed, std::hash<std::uint32_t>{}(k.colorRgba));
   hashCombine(seed, std::hash<std::uint32_t>{}(k.blurBits));
   hashCombine(seed, std::hash<bool>{}(k.useMarkup));
+  hashCombine(seed, std::hash<bool>{}(k.joined));
   return seed;
 }
 
@@ -1190,6 +1193,9 @@ void CairoTextRenderer::applySpans(PangoLayout* layout, float contentScale, floa
       put(pango_attr_font_desc_new(desc), span);
       pango_font_description_free(desc);
       put(pango_attr_letter_spacing_new(static_cast<int>(std::lround(span.tracking * span.size * toRaster))), span);
+    }
+    if (span.italic) {
+      put(pango_attr_style_new(PANGO_STYLE_ITALIC), span);
     }
     if (span.lineHeight > 0.0F) {
       put(pango_attr_line_height_new_absolute(static_cast<int>(std::lround(span.lineHeight * toRaster))), span);
@@ -2341,6 +2347,15 @@ bool CairoTextRenderer::buildAtlasQuads(
     const std::uint64_t colorGeneration = m_colorAtlas.generation();
     // One run of quads per atlas and ink: the text's own, or with `perGlyph` each glyph's.
     std::vector<QuadRun> runs;
+    // The glyphs last placed on the line, which the next one may lie on: joined letters share their headline or stroke,
+    // and a mark follows its letter.
+    struct Placed {
+      TextGlyphAtlas::Glyph glyph;
+      int x = 0;
+      int y = 0;
+    };
+    std::array<Placed, 4> placed;
+    bool overlaps = false;
     const auto runFor = [&runs](bool color, std::uint32_t ink) -> QuadRun& {
       for (QuadRun& run : runs) {
         if (run.color == color && run.ink == ink) {
@@ -2355,6 +2370,7 @@ bool CairoTextRenderer::buildAtlasQuads(
       const int lineX = logical.x / PANGO_SCALE + originXPx;
       const int baseline = lineBaseline / PANGO_SCALE + extraTopPx;
       int pen = 0;
+      std::size_t count = 0;
       for (GSList* l = line->runs; l != nullptr && ok; l = l->next) {
         const auto* run = static_cast<const PangoGlyphItem*>(l->data);
         PangoFont* font = run->item->analysis.font;
@@ -2405,10 +2421,19 @@ bool CairoTextRenderer::buildAtlasQuads(
           const bool color = &from == &m_colorAtlas;
           QuadRun& quads = runFor(color, color ? 0U : ink);
           const auto page = static_cast<float>(from.size());
-          const auto x0 = static_cast<float>(lineX + whole + glyph->left);
-          const auto y0 = static_cast<float>(
-              baseline + std::lround(static_cast<double>(info.geometry.y_offset) / PANGO_SCALE) + glyph->top
-          );
+          const int left = lineX + static_cast<int>(whole) + glyph->left;
+          const int raised = static_cast<int>(std::lround(static_cast<double>(info.geometry.y_offset) / PANGO_SCALE));
+          const int top = baseline + raised + glyph->top;
+          // A page cleared during this walk voids what was placed; the walk then starts over.
+          if (!color && !overlaps && m_atlas.generation() == coverageGeneration) {
+            overlaps =
+                std::any_of(placed.begin(), placed.begin() + std::min(count, placed.size()), [&](const Placed& p) {
+                  return m_atlas.overlap(p.glyph, *glyph, left - p.x, top - p.y);
+                });
+            placed[count++ % placed.size()] = {.glyph = *glyph, .x = left, .y = top};
+          }
+          const auto x0 = static_cast<float>(left);
+          const auto y0 = static_cast<float>(top);
           const float x1 = x0 + glyph->width;
           const float y1 = y0 + glyph->height;
           const float u0 = glyph->x / page;
@@ -2432,6 +2457,7 @@ bool CairoTextRenderer::buildAtlasQuads(
         continue;
       }
       entry.ink = CacheEntry::Ink::Runs;
+      entry.overlaps = overlaps;
       entry.atlasGeneration = coverageGeneration;
       entry.colorGeneration = colorGeneration;
       entry.bytes = 0;
@@ -2443,6 +2469,7 @@ bool CairoTextRenderer::buildAtlasQuads(
     }
     if (atlas.generation() == generation) {
       entry.ink = &atlas == &m_colorAtlas ? CacheEntry::Ink::ColorAtlas : CacheEntry::Ink::Atlas;
+      entry.overlaps = overlaps;
       entry.atlasGeneration = generation;
       entry.quadPositions = runs.empty() ? std::vector<float>{} : std::move(runs.front().positions);
       entry.quadTexcoords = runs.empty() ? std::vector<float>{} : std::move(runs.front().texcoords);
@@ -2591,15 +2618,29 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
   key.ellipsize = ellipsize;
   key.useMarkup = useMarkup;
   key.blurBits = static_cast<std::uint32_t>(blurPx);
+  // Each glyph of an atlas text blends on its own, so where two overlap a see-through colour shows twice as strong.
+  // Such a text is drawn from a raster of its own instead, where the glyphs are one shape.
+  const auto needsJoined = [&](const CacheEntry& entry) {
+    const auto seeThrough = [](const QuadRun& run) { return run.ink != 0U && (run.ink & 0xFFU) != 0xFFU; };
+    return entry.overlaps
+        && (color.a < 1.0F || std::ranges::any_of(entry.runs, seeThrough))
+        && entry.pixelWidth <= textureLimit(); // a wider raster would lose its end
+  };
   if (CacheEntry* hit = m_cache.find(key)) {
     const bool stale = hit->ink == CacheEntry::Ink::Runs
         ? hit->atlasGeneration != m_atlas.generation() || hit->colorGeneration != m_colorAtlas.generation()
         : (hit->ink == CacheEntry::Ink::Atlas || hit->ink == CacheEntry::Ink::ColorAtlas)
             && hit->atlasGeneration != atlasOf(*hit).generation();
-    if (!stale) {
+    if (stale) {
+      m_cache.erase(key);
+    } else if (!needsJoined(*hit)) {
       return hit;
+    } else {
+      key.joined = true;
+      if (CacheEntry* raster = m_cache.find(key)) {
+        return raster;
+      }
     }
-    m_cache.erase(key);
   }
 
   key.colorRgba = packColorRgb(color);
@@ -2636,6 +2677,7 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
   CacheEntry entry{};
   // Large text gains little from the atlas, and its glyphs would crowd the page.
   const bool drawable = blurPx == 0
+      && !key.joined
       && font.stroke == 0.0F
       && m_textureManager != nullptr
       && fontSize * contentScale <= kAtlasMaxPx
@@ -2647,6 +2689,15 @@ CairoTextRenderer::CacheEntry* CairoTextRenderer::lookupOrRasterize(
       contentScale, shaped, rasterColor, tinted, font.stroke * fontSize * contentScale, font, entry, atlas, blurPx,
       perGlyph
   );
+  if (needsJoined(entry)) {
+    // The quads stay cached too: they say that the glyphs overlap, and draw the text once its colour is solid.
+    CacheKey quads = key;
+    quads.colorRgba = 0U;
+    m_cache.put(std::move(quads), std::move(entry));
+    key.joined = true;
+    entry = CacheEntry{};
+    rasterizeLayout(contentScale, shaped, rasterColor, tinted, 0.0F, font, entry);
+  }
   if (entry.ink == CacheEntry::Ink::Runs) {
     key.colorRgba = 0U;
   }

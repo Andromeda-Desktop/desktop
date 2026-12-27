@@ -4,22 +4,41 @@
 #include "app/window_toast.h"
 #include "core/files/directory_watcher.h"
 #include "core/timer_manager.h"
+#include "cut_session.h"
 #include "folder_queue.h"
+#include "folder_watch.h"
 #include "guarded_map_order.h"
+#include "home_page.h"
 #include "library_pane.h"
+#include "lyrics_source.h"
+#include "lyrics_view.h"
+#include "music_library.h"
+#include "now_playing.h"
+#include "play_queue.h"
 #include "player_session.h"
 #include "player_settings.h"
+#include "playing_bar.h"
+#include "queue_pane.h"
 #include "transport_progress.h"
+#if !defined(__APPLE__)
+#include "system/index_files.h"
+#endif
 #include "up_next_panel.h"
+#include "video_library.h"
+#include "watch_history.h"
 
+#include <array>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <map>
 #include <vector>
 #include <memory>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
+#include <utility>
 
 namespace desk { class FileChooser; }
 class Box;
@@ -30,8 +49,11 @@ class Renderer;
 class Image;
 class Input;
 class Label;
+class NowPlayingPage;
+class Toplevel;
 class LibrarySidebar;
 class MediaSessionMacos;
+class MiniPlayer;
 class MprisServer;
 class MusicLibrary;
 class ProgressBar;
@@ -67,11 +89,13 @@ protected:
   void startup() override;
   document_open_bus::Callbacks documentOpenCallbacks() override;
   void open(const std::vector<std::string>& uris, const std::string& activationToken) override;
+  void gpuLost() override;
   void action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken) override;
   AppWindow& createWindow() override;
   void windowClosed(AppWindow& window) override;
   void windowSurfaceLost(AppWindow& window) override;
   void shutdown() override;
+  void activate(const std::string& activationToken) override;
 
 private:
   // After a change to the playlist files: every window shows them as they are now, then `then` runs.
@@ -117,6 +141,32 @@ private:
   std::optional<PlayerSettingsFile> m_settings; // from startup(), once the state is loaded
   Signal<const PlayerSettings&>::ScopedConnection m_settingsEdited;
   std::unique_ptr<MusicLibrary> m_library;
+  std::unique_ptr<StateStore> m_queueStore; // the music queue, too long to be written with each change of the state
+  void scanLibrary();
+  std::optional<FolderWatch> m_musicWatch;
+  // Films and clips (player_home.cpp).
+  void startVideos();
+  void startLibrary(); // the first scans
+  void scanVideos();
+  [[nodiscard]] LibraryMedia media() const;
+  void noteWatched(WatchHistory::Entry entry);
+  void forgetWatched(const std::string& path);
+  void hideWatched(const std::string& path);
+  // Looks again at which videos to go on with are on disk, after the history, the disk or the time changed.
+  void refreshWatching();
+  std::unique_ptr<VideoLibrary> m_videos;
+#if !defined(__APPLE__)
+  std::optional<IndexFiles> m_songFiles;
+  std::optional<IndexFiles> m_videoFiles;
+  Timer m_firstScan;
+#endif
+  std::optional<FolderWatch> m_videoWatch;
+  std::unique_ptr<ThumbnailService> m_pictures;
+  std::unique_ptr<StateStore> m_watchedStore;
+  WatchHistory m_watched;
+  std::vector<WatchCard> m_watching;
+  bool m_watchingBusy = false;
+  bool m_watchingStale = false;
   std::vector<std::unique_ptr<PlayerWindow>> m_sessions;
   PlayerWindow* m_selected = nullptr;
   // A window that started playing while an open was pending; it becomes selected if that open fails.
@@ -149,8 +199,22 @@ private:
   void togglePip();
   void playAlbum(const std::string& title, const std::string& artist);
   void playPlaylist(const std::string& name, std::size_t start);
-  enum class LibraryView : std::uint8_t { NowPlaying, Albums, Artists, Songs, Playlists, Search };
+  enum class LibraryView : std::uint8_t { NowPlaying, Home, Albums, Artists, Songs, Videos, Playlists, Search };
+  // Something to show beside the playing file, and that it has room: a video takes the whole window.
+  [[nodiscard]] bool hasLibrary() const;
   [[nodiscard]] bool libraryShown() const;
+  // The section to begin with: the last one that was picked in the sidebar, else Home.
+  [[nodiscard]] LibraryPage startPage() const;
+  // The sections with something in them, in the sidebar's order.
+  [[nodiscard]] std::vector<LibraryView> sections() const;
+  void rememberSection(LibraryView view);
+  void showSection(const std::string& name);
+  void watch(const std::filesystem::path& video);
+  void videoMenu(const std::filesystem::path& video, float sceneX, float sceneY);
+  // From a playing video to the page it was opened from.
+  void leaveVideo();
+  [[nodiscard]] std::unique_ptr<Node> buildHome(float scale);
+  void picturesChanged();
   // A page of the history and the user's place on it.
   struct LibraryLevel {
     std::optional<LibraryPage> page = LibraryPage{}; // none: Now Playing
@@ -195,22 +259,83 @@ private:
   // Opens an album, a playlist or an artist from the page on screen.
   void openLevel(LibraryPage page);
   void playAlbumAt(std::size_t album, std::size_t index);
+  void playAlbumOf(const LibraryPage& album);
   void playSongsAt(std::size_t index);
   void playAlbumShuffled(std::size_t album);
-  void playQueue(const std::vector<std::string>& paths, bool albumGain, std::size_t start);
+  // `source` is the name of the album or list, for Up next. Shuffled starts with any of the songs.
+  void playQueue(std::vector<std::string> paths, bool albumGain, std::size_t start, std::string source, bool shuffled = false);
+  // Music has one queue here, and mpv's playlist follows it (player_music.cpp).
+  [[nodiscard]] bool queued() const; // the playing file is in m_queue
+  void syncQueue();                  // after a change of the player: where it stands
+  void queueChanged();               // after a change of the queue: shows and saves it
+  void toggleShuffle(bool on);
+  void cycleRepeat();
+  void enqueue(const Songs& songs, bool next);
+  void queueMenu(std::size_t index, float sceneX, float sceneY);
+  void toggleQueue();
+  [[nodiscard]] bool queueShown() const;
+  void showSong();
+  // Up next stands in the page's place: the window has no room for both.
+  [[nodiscard]] bool queueCoversPage() const;
+  // The words of the playing song (player_lyrics.cpp).
+  [[nodiscard]] bool lyricsShown() const;
+  void toggleLyrics();
+  void syncLyrics(); // after a change of the player
+  void showLyrics();
+  void updateLyrics(); // showLyrics() outside a frame
+  [[nodiscard]] LyricsView::Host lyricsHost();
+  // The page's words and the small window's, each with its window; nullptr where none show.
+  [[nodiscard]] std::array<std::pair<LyricsView*, AppWindow*>, 2> lyricsViews() const;
+  // The small window for music (player_mini.cpp).
+  void openMini();
+  void closeMini(); // and the music goes on in the main window
+  void leaveMini(const std::string& activationToken = {}); // back to the main window
+  void showMiniState();
+  void miniClosed();
+  void syncMini(bool seeked); // after a change of the player
+  void toggleMiniLyrics();
+  void showMiniTools(std::chrono::milliseconds hold);
+  void fadeMiniTools(bool in);
+  [[nodiscard]] std::unique_ptr<Node> buildMini(float width, float height);
+  // Any window of this session that is open, the one with the video first.
+  [[nodiscard]] AppWindow* anyWindow() const;
+  void setLyrics(LyricsView::Phase phase, Lyrics lyrics = {}, std::string source = {});
+  void loadLyrics();
+  void lookUpLyrics();
+  void shiftLyrics(double shift);
+  void lyricsMenu(float sceneX, float sceneY);
+  void chooseLyricsFile();
+  void useLyricsFile(const std::filesystem::path& file);
+  [[nodiscard]] std::string lyricsKey() const;
+  void registerDrops();
+  void toast(std::string text, std::string actionLabel = {}, std::function<void()> action = {});
+  [[nodiscard]] NowPlaying songAt(const std::string& path) const;
+  [[nodiscard]] PlayingBar::State barState() const;
+  [[nodiscard]] std::unique_ptr<PlayingBar> buildPlayingBar(float scale);
+  [[nodiscard]] std::unique_ptr<QueuePane> buildQueuePane(float scale);
+  void saveQueue(bool now);
+  void savePlaceInSong();
+  // The queue of the last start, paused where it was.
+  void restoreQueue();
   // Puts the page of the current state into the pane; the window's other parts keep their nodes.
-  void fillPane(Renderer& renderer);
+  void fillPane();
   void swapPage();
   void syncPlayingRow();
   [[nodiscard]] std::unique_ptr<Node> buildLibrary(float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildNowPlaying(Renderer& renderer, float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildNowPlaying(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildEmpty(float scale);
   void chooseFiles();
   [[nodiscard]] const MusicTrack* playingTrack() const;
-  void syncNowPlaying(Renderer& renderer);
-  [[nodiscard]] std::filesystem::path looseArt(const std::string& path);
+  [[nodiscard]] const MusicTrack* trackOf(const std::string& path) const;
+  void syncNowPlaying();
+  // What is known about the playing file: from the library, else from its own tags once a worker has read them.
+  [[nodiscard]] const NowPlaying& nowPlaying();
+  void nowPlayingChanged();
+  void readLoose(const std::string& path);
   // Up, Down, Enter and typed letters belong to the library while no other control has the focus.
   bool libraryKey(const KeyboardEvent& event);
+  // A held key that would switch something back and forth.
+  [[nodiscard]] bool heldSwitch(const KeyboardEvent& event) const;
   [[nodiscard]] AppWindow* videoHost() const;
   void releaseInhibitor();
   [[nodiscard]] std::unique_ptr<Node> buildPipContent(float width, float height);
@@ -218,6 +343,7 @@ private:
   void saveResume();
   void updateInhibit();
   bool placeVideo();
+  bool placeVideo(PlayerSession& session);
   void openTracks();
   // The controls a popover stands on: the capsule, or the bar inside its padding.
   [[nodiscard]] LayoutRect controlsRect() const;
@@ -233,10 +359,71 @@ private:
   bool m_styleRestored = false;
   void showMenu(Button& anchor, std::vector<ContextMenuControlEntry> entries, std::function<void(std::int32_t)> pick);
   void openChapters();
+  // Cutting the playing video (player_cut.cpp).
+  [[nodiscard]] bool ready() const { return !m_pendingOpen && m_cut == nullptr; }
+  [[nodiscard]] bool canCut() const;
+  void startCut();
+  void openCut(CutList pieces);
+  // Cancel, Back and Escape: a copy that is being written ends, else the cutting.
+  void leaveCut();
+  void dropCut(bool keep); // at once; keep: a message brings the pieces back
+  [[nodiscard]] std::unique_ptr<Node> buildCut(Renderer& renderer, float width, float height);
+  [[nodiscard]] std::unique_ptr<CutPanel> buildCutPanel(float scale, float width);
+  void cutBesidePlayer(); // the window's own player changed: it stays paused, its keys and its volume are the preview's
+  void syncCut();         // the preview changed
+  void cutChanged();      // the pieces changed
+  void showCutState();
+  void showCutPicture(); // the part of the video that the preview shows, and the frame of the crop over it
+  void placeCutPanel(float width, float height);
+  void noteCutView() const; // for the log
+  void cropCut(bool on);
+  void showCutView(const video_cut::View& view); // of the video in the window
+  void turnCut(bool left);
+  void nudgeCrop(float dx, float dy, bool size, bool again);
+  void cutShapes(Button& anchor);
+  void shapeCut(CropShape shape);
+  void playCut(MpvPlayer::LoadMode mode);
+  void seekCut(double time);
+  void flushCutSeek();
+  void toggleCutPlay();
+  // Asks a worker for the time of a picture; `then` runs if the pieces are still the same.
+  bool afterAnswer(std::function<void()> action); // true: a worker is at it, and the action runs behind it
+  void askPicture(std::function<double()> ask, std::function<void(double)> then);
+  void splitCut();
+  void removeCutPiece();
+  void undoCut(bool again);
+  void endCutHere(CutList::End end);
+  void dropCutEnd(std::size_t index, CutList::End end);
+  void stepCut(bool forward);
+  void chooseClips();
+  void addClips(std::vector<std::string> files);
+  void cutMenu(float sceneX, float sceneY);
+  void moveCutPiece(bool later);
+  void saveCut();
+  void cutSaved(const video_cut::Result& result);
+  bool cutKey(const KeyboardEvent& event);
+  void takeEarlyKeys();
   void openPlayback();
   [[nodiscard]] std::unique_ptr<Node> buildCapsule(float scale, float width, float height);
   [[nodiscard]] std::unique_ptr<Slider> buildSeek(float scale, bool compact);
   void clearTransport();
+  // A drag on the area moves its window. `click` runs for each click, `twice` after the second of a double click.
+  struct Moves {
+    std::function<void()> click;
+    std::function<void()> twice;
+    std::function<void()> motion;
+  };
+  static void letMove(InputArea& area, AppWindow& window, float scale, Moves moves);
+  [[nodiscard]] Moves videoMoves(std::function<void()> twice);
+  void syncVideoWindow();
+  [[nodiscard]] bool videoShown() const; // in the main window
+  struct VideoTop {
+    std::string name;
+    bool back = false;
+    bool operator==(const VideoTop&) const = default;
+  };
+  [[nodiscard]] VideoTop videoTop() const;
+  [[nodiscard]] std::unique_ptr<Node> buildVideoTop(float scale);
   void updateCapsule();
   void syncTimeline();
   void previewAt(std::optional<double> position);
@@ -244,6 +431,9 @@ private:
   void syncCapsuleGlass(bool moving = false);
   void syncCaptionPosition();
   void chooseSubtitle();
+  void delaySubtitles(double delay);
+  void nudgeSubtitles(double by);
+  [[nodiscard]] std::string subtitleKey() const;
   void forgetControls(AppWindow& window);
   void resetControls();
   void showControls();
@@ -262,10 +452,34 @@ private:
 #if defined(__APPLE__)
   bool m_keepAwake = false;
 #endif
-  std::string m_looseArtPath;
-  std::filesystem::path m_looseArt;
+  struct Loose {
+    MusicTrack track;
+    std::filesystem::path art;
+  };
+  std::string m_loosePath;
+  Loose m_loose;
+  struct NowFor {
+    std::string path;
+    std::string title;
+    bool music = false;
+  };
+  PlayQueue m_queue; // empty while a video or nothing plays
+  std::size_t m_queueAt = 0;
+  bool m_queueAlbumGain = false;
+  bool m_queueRestored = false;
+  bool m_focusQueue = false; // opened with a key: the next build gives it the keyboard
+  std::mt19937 m_random{std::random_device{}()};
+  PlayingBar* m_playingBar = nullptr;
+  QueuePane* m_queuePane = nullptr;
+  NowFor m_nowFor; // the state m_now was made from
+  NowPlaying m_now;
+  bool m_nowStale = true;
   AppWindow* m_window = nullptr;
+  LibraryPageNode* m_libraryPage = nullptr; // the page on screen: Home or m_libraryPane
   LibraryPane* m_libraryPane = nullptr;
+  std::vector<LibraryView> m_sections; // of the sidebar as built
+  bool m_sectionPicked = false;        // until then the page follows what the scans find
+  ThumbnailService::Subscription m_pictureWake;
   LibrarySidebar* m_sidebar = nullptr;
   Input* m_searchInput = nullptr; // over the sections; null while the sidebar is a rail
   std::string m_query;
@@ -275,23 +489,32 @@ private:
   Node* m_page = nullptr; // the pane's one child
   bool m_swapQueued = false;
   bool m_syncHover = false;
-  CoverArt* m_nowArt = nullptr;
-  Label* m_nowTitle = nullptr;
-  Label* m_nowDetail = nullptr;
-  std::string m_shownPath; // the track and mpv title on the Now Playing page
-  std::string m_shownTitle;
+  NowPlayingPage* m_nowPage = nullptr;
+  struct {
+    lyrics_source::Song song;
+    lyrics_source::Where where = lyrics_source::Where::File;
+    LyricsView::Content content;
+  } m_lyrics; // of the last song whose words were on screen
+  bool m_lyricsOpenedPage = false; // closing them goes back to the page before
+  Toplevel* m_dropSurface = nullptr;
   std::vector<LibraryLevel> m_levels = std::vector<LibraryLevel>(1); // a section and what was opened from it; never empty
   std::vector<LibraryLevel> m_forward; // levels Back left, newest last
   LibraryLevel m_idleLevel;
   bool m_lastHasVideo = false;
   std::string m_nowPlayingPath;
   bool m_volumeRestored = false;
+  void restoreVolume();
   Node* m_controlsBar = nullptr;
+  Node* m_videoTop = nullptr; // floats over a video in place of the header
+  VideoTop m_videoTopShows;
+  float m_shapedFor = 0.0F; // the aspect the window last took
   Node* m_pipControls = nullptr;
   ProgressBar* m_pipProgress = nullptr;
   std::optional<TransportProgress::Key> m_shownPipProgress;
   std::unique_ptr<desk::FileChooser> m_chooser;
   bool m_choosingSubtitle = false;
+  std::unique_ptr<CutSession> m_cut;
+  bool m_cutOpening = false;
   bool m_immersive = false;
   Box* m_capsuleFill = nullptr;
 #if defined(__APPLE__)
@@ -334,6 +557,14 @@ private:
   void refitPane(AppWindow& host);
   bool m_paneReservesBar = true;
   AppWindow* m_pip = nullptr; // the picture-in-picture window while the video is in it
+  AppWindow* m_mini = nullptr;
+  MiniPlayer* m_miniView = nullptr;
+  bool m_miniLeaving = false; // it closes for the main window, not by hand
+  bool m_miniTools = false;
+  float m_miniToolsMix = 0.0F;
+  AnimationManager::Id m_miniToolsAnim = 0;
+  Timer m_hideMiniTools;
+  Timer m_miniIdle;
 #if !defined(__APPLE__)
   zwp_idle_inhibitor_v1* m_inhibitor = nullptr;
 #endif
@@ -355,6 +586,7 @@ private:
   void syncToast();
   std::optional<WindowToast> m_toast; // lives as long as m_window
   Timer m_toastTimer;
+  bool m_soundToast = false;
   std::uint64_t m_soundFails = 0;
 #if !defined(__APPLE__)
   int m_inhibitInputs = -1;
@@ -364,6 +596,7 @@ private:
     double position = 0.0;
     double duration = 0.0;
     bool eof = false;
+    bool video = false;
   };
   Resume m_resume; // the last loaded file's position, kept past Stop
   Label* m_time = nullptr;

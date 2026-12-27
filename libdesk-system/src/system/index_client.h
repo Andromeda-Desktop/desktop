@@ -2,6 +2,7 @@
 
 #include "protocols/ipc_channel.h"
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -26,6 +27,10 @@ public:
   // Queues a request for the line of the file that has the words: an answer of that one row, or none. It holds up the
   // answers after it, so it goes on a client of its own.
   bool passage(std::string_view words, std::string_view path);
+  // Queues a request for a page of all files of a kind that are the user's own, and for word of a change to them; the
+  // answers are the rows of `every` and `changes` in query_server.h. A wait holds up the answers after it.
+  bool every(std::string_view kind, std::int64_t after);
+  bool changes(std::string_view kind, std::uint64_t state);
   // A path the line protocol can carry.
   [[nodiscard]] static bool validFolder(std::string_view folder);
   [[nodiscard]] int fd() const { return m_fd.get(); }

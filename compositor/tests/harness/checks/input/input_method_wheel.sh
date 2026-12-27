@@ -52,6 +52,8 @@ sleep 0.1
 "$POINTER" "$OUTPUT_W" "$OUTPUT_H" lock num pause 1000 mod logo notch 1 mod none tap 30 > "$POINTER_LOG" 2>&1 &
 POINTER_PID=$!
 sleep 0.1
+# One from before the first keyboard and one of that keyboard; the input method's adds none.
+KEYMAPS=$(grep -c '^keymap$' "$FIRST_LOG")
 "$INPUT_METHOD" > "$INPUT_METHOD_LOG" 2>&1 &
 INPUT_METHOD_PID=$!
 
@@ -64,10 +66,10 @@ if ! grep -qx 'grabbed' "$INPUT_METHOD_LOG" 2>/dev/null; then
   exit 1
 fi
 for _ in $(seq 40); do
-  [[ $(grep -c '^keymap$' "$FIRST_LOG") -gt 1 ]] && break
+  [[ $(grep -c '^keymap$' "$FIRST_LOG") -gt $KEYMAPS ]] && break
   sleep 0.01
 done
-if [[ $(grep -c '^keymap$' "$FIRST_LOG") -ne 1 ]]; then
+if [[ $(grep -c '^keymap$' "$FIRST_LOG") -ne $KEYMAPS ]]; then
   echo "input method's mirrored virtual keyboard changed the client keymap: $(< "$FIRST_LOG")"
   exit 1
 fi
@@ -136,11 +138,12 @@ fi
 keymaps_before_removal=$(grep -c '^keymap$' "$FIRST_LOG")
 kill "$INPUT_METHOD_PID"
 wait "$INPUT_METHOD_PID" || true
+# It was the last keyboard, so the configured keymap comes back: once.
 for _ in $(seq 40); do
-  [[ $(grep -c '^keymap$' "$FIRST_LOG") -gt $keymaps_before_removal ]] && break
+  [[ $(grep -c '^keymap$' "$FIRST_LOG") -gt $((keymaps_before_removal + 1)) ]] && break
   sleep 0.01
 done
-if [[ $(grep -c '^keymap$' "$FIRST_LOG") -ne $keymaps_before_removal ]]; then
+if [[ $(grep -c '^keymap$' "$FIRST_LOG") -gt $((keymaps_before_removal + 1)) ]]; then
   echo "removing the input method's mirrored keyboard changed the client keymap: $(< "$FIRST_LOG")"
   exit 1
 fi

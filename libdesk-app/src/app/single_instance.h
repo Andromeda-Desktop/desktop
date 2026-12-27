@@ -50,6 +50,9 @@ public:
   // Before the app is built: true when the name has an owner and it took the request. Claims nothing.
   bool forwardIfRunning(const std::vector<std::string>& uris, const std::string& action);
 
+  // The unique bus name that sent the last Open; empty before one came.
+  [[nodiscard]] const std::string& lastSender() const noexcept { return m_sender; }
+
   // "/dev/andromeda/Files" for "dev.andromeda.Files", as the freedesktop spec maps an app id to a path.
   [[nodiscard]] static std::string objectPathFor(std::string_view appId);
 
@@ -61,6 +64,7 @@ private:
 
   SessionBus* m_bus = nullptr;
   std::string m_appId;
+  std::string m_sender;
   Handlers m_handlers;
   std::unique_ptr<sdbus::IObject> m_object;
 };

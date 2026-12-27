@@ -254,6 +254,24 @@ expect_managed_state menu-override-restored false menu
 type_key 43
 stop_client
 
+# Steam and older apps draw their own notifications, some without OR. One must not open as a window, and must not take
+# the keyboard from what the user is typing in.
+"$NATIVE_CLIENT" "$NATIVE_TITLE" > "$NATIVE_LOG" 2>&1 &
+native_pid=$!
+expect_native_active
+start_client notification
+send 'type notification' map
+expect_state notification 'map=2 override=false type=notification x=200 y=150 w=300 h=160 .* fullscreen=false'
+expect_view_count 0
+expect_native_active
+native_keys_before=$(events "$NATIVE_LOG" 'keyboard-key code=44 state=pressed')
+"$ANDROMEDA_POINTER_CLIENT" 1280 720 keyboard-only tap 44 > /dev/null
+await_lines "$NATIVE_LOG" 'keyboard-key code=44 state=pressed' "$((native_keys_before + 1))" 0.025
+stop_client
+kill "$native_pid"
+wait "$native_pid" 2>/dev/null || true
+native_pid=
+
 start_client late-type
 send map
 expect_managed

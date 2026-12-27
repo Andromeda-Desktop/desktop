@@ -7,7 +7,7 @@
 <p align="center">A calm, glass desktop for Linux, with your phone built in.</p>
 
 <p align="center">
-  <img src="docs/screenshots/hero.jpg" alt="Andromeda desktop with the glass Settings window">
+  <img src="docs/screenshots/hero.jpg" alt="The Andromeda desktop with a Files window and the control center">
 </p>
 
 | | |
@@ -15,6 +15,10 @@
 | ![Search](docs/screenshots/search.jpg) **Search:** apps, files, clipboard and emoji from one box | ![Overview](docs/screenshots/overview.jpg) **Overview:** every workspace at a glance |
 | ![macOS layout](docs/screenshots/macos-layout.jpg) **macOS layout:** menu bar at the top | ![Windows layout](docs/screenshots/windows-layout.jpg) **Windows layout:** taskbar and Start menu |
 | ![Light mode](docs/screenshots/light-mode.jpg) **Light and dark:** one switch, every app follows | ![Wallpapers](docs/screenshots/wallpapers.jpg) **Calendar and wallpapers:** glass panels over your wallpaper |
+
+<sub>Wallpapers in the pictures: Andromeda's own, made from ["Andromeda Galaxy (with h-alpha)"](https://commons.wikimedia.org/wiki/File:Andromeda_Galaxy_%28with_h-alpha%29_rotated.jpg)
+by Adam Evans ([CC BY 2.0](https://creativecommons.org/licenses/by/2.0/), rebuilt in 3D with drawn stars), and
+[Budgie Backgrounds](https://github.com/BuddiesOfBudgie/budgie-backgrounds) (CC0).</sub>
 
 ---
 
@@ -118,7 +122,8 @@ Run `just --list` to see every build, test and dev command.
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Releases up to and including v0.2.8 are MIT.
+GPL-3.0-or-later. See [LICENSE](LICENSE) and [NOTICE](NOTICE). [CREDITS.md](CREDITS.md) names every project Andromeda
+builds on, with its licence. Releases up to and including v0.2.8 are MIT.
 
 Andromeda began as a fork of the [Noctalia](https://github.com/noctalia-dev) projects (MIT). Their copyright notices
 stay in the `LICENSE` file of each forked directory: `compositor/`, `shell/` and `portal/`.

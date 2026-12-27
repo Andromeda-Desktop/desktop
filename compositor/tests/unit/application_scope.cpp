@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <fstream>
 #include <iterator>
 #include <poll.h>
 #include <sstream>
@@ -360,6 +361,31 @@ ANDROMEDA_TEST(managedChildClosesInheritedDescriptors) {
       CHECK_EQ(WEXITSTATUS(status), 0);
     }
   }
+}
+
+// When memory runs out the kernel ends an app before the compositor that started it (protocol/oom_score.h).
+ANDROMEDA_TEST(aStartedAppGoesBeforeTheCompositor) {
+  const auto score = [] {
+    int value = -1;
+    std::ifstream("/proc/self/oom_score_adj") >> value;
+    return value;
+  };
+  const int own = score();
+  std::array<int, 2> pipe{};
+  CHECK_EQ(pipe2(pipe.data(), O_CLOEXEC), 0);
+  const pid_t pid = andromeda::forkChild([&] {
+    const int value = score();
+    _exit(write(pipe[1], &value, sizeof(value)) == sizeof(value) ? 0 : 1);
+  });
+  CHECK(pid > 0);
+  close(pipe[1]);
+  int child = -1;
+  CHECK_EQ(read(pipe[0], &child, sizeof(child)), static_cast<ssize_t>(sizeof(child)));
+  close(pipe[0]);
+  waitpid(pid, nullptr, 0);
+  const int wanted = std::max(own, 200);
+  CHECK_EQ(child, wanted);
+  CHECK_EQ(score(), own);
 }
 
 ANDROMEDA_TEST(closeRangeFallbackUsesTheHardDescriptorLimit) {

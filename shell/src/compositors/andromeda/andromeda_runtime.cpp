@@ -411,22 +411,22 @@ namespace compositors::andromeda {
 
   void AndromedaRuntime::resolveSocketPath() const {
     m_resolved = true;
+    m_socketPath = environmentSocketPath();
+  }
 
+  std::string AndromedaRuntime::environmentSocketPath() {
     if (const char* socketPath = std::getenv("ANDROMEDA_SOCKET"); socketPath != nullptr && socketPath[0] != '\0') {
-      m_socketPath = socketPath;
-      return;
+      return socketPath;
     }
 
     const std::string runtimeDir = xdg::runtimeDir();
     const char* waylandDisplay = std::getenv("WAYLAND_DISPLAY");
     if (runtimeDir.empty() || waylandDisplay == nullptr || waylandDisplay[0] == '\0') {
-      return;
+      return {};
     }
 
-    const std::string fallback = runtimeDir + "/andromeda-" + waylandDisplay + ".sock";
-    if (isSocketPath(fallback)) {
-      m_socketPath = fallback;
-    }
+    std::string fallback = runtimeDir + "/andromeda-" + waylandDisplay + ".sock";
+    return isSocketPath(fallback) ? fallback : std::string();
   }
 
 } // namespace compositors::andromeda

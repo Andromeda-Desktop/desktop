@@ -54,13 +54,22 @@ struct Setup<'a> {
     idle: u64,
     real: Option<&'a Path>,
     graph: Value,
+    /// With a voice for `ne` and `hi` that has no files.
+    plain: bool,
     /// Models beside the two installed ones.
     remote: &'a [(&'a str, String, &'a [u8])],
 }
 
 impl Default for Setup<'_> {
     fn default() -> Self {
-        Self { trusted: true, idle: 600, real: None, graph: graph(&["Audio/Sink", "Audio/Source"]), remote: &[] }
+        Self {
+            trusted: true,
+            idle: 600,
+            real: None,
+            plain: false,
+            graph: graph(&["Audio/Sink", "Audio/Source"]),
+            remote: &[],
+        }
     }
 }
 
@@ -136,6 +145,9 @@ async fn world(setup: Setup<'_>) -> World {
     }
     for (name, url, content) in setup.remote {
         list += &entry(name, "voice", &[("model.onnx", content.len() as u64, sha(content), url.clone())]);
+    }
+    if setup.plain {
+        list += &entry("plain", "voice", &[]).replace("language='en'", "language='ne hi'");
     }
     std::fs::create_dir_all(dir.path().join("share/andromeda/speech")).unwrap();
     std::fs::write(dir.path().join("share/andromeda/speech/models.toml"), list).unwrap();
@@ -302,6 +314,26 @@ async fn only_andromeda_programs_may_call() {
     assert_eq!(error_name(caller.call::<_, u32>("Listen", &("microphone", "")).await), refused);
     assert_eq!(error_name(caller.call::<_, ()>("Remove", &"voice").await), refused);
     assert!(world.dir.path().join("data/andromeda/speech/voice/model.onnx").exists());
+}
+
+#[tokio::test]
+async fn a_language_without_a_recorded_voice_is_read_by_the_included_one() {
+    let world = world(Setup { plain: true, ..Setup::default() }).await;
+    let mut caller = Caller::new(&world).await;
+    let models: Models = caller.call("Models", &()).await.unwrap();
+    let plain = models.iter().find(|m| m.0 == "plain").unwrap();
+    assert_eq!((plain.2.as_str(), plain.6, plain.7.as_str()), ("ne hi", 0, "included"));
+    for (text, voice) in
+        [("यो पुस्तकालय ठूलो छ।", ""), ("यह पुस्तकालय बड़ा है।", ""), ("It is open.", ""), ("पुस्तकालय", "plain:hi")]
+    {
+        let id: u32 = caller.call("Speak", &(text, voice, 1.0_f64)).await.unwrap();
+        assert_eq!(caller.ended(id).await.last(), Some(&Signal::Ended(id, "done".into())));
+    }
+    let started = std::fs::read_to_string(world.dir.path().join("started")).unwrap();
+    assert_eq!(started.lines().collect::<Vec<_>>(), ["plain ne", "plain hi", "voice", "plain hi"]);
+    let refused = caller.call::<_, u32>("Speak", &("текст", "plain:ru", 1.0_f64)).await;
+    assert_eq!(error_name(refused), "org.andromeda.Speech1.Error.NoModel");
+    assert!(caller.call::<_, ()>("Remove", &"plain").await.is_err());
 }
 
 #[tokio::test]

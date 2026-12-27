@@ -76,6 +76,7 @@ public:
     bool hintError = false;
     std::string ownerMessage;
     // Empty = no reason card.
+    std::string reasonGlyph = "device-mobile";
     std::string reasonTitle;
     std::string reasonBody;
     // Greeting under the clock (greeting_style.h); empty text = none. A new greetingPlay plays it once from the start;
