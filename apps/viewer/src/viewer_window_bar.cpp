@@ -363,7 +363,7 @@ namespace viewer {
     const std::string count = std::to_string(m_model.pageCount());
     const float digit = Style::fontSizeBody * 0.62F * s;
     auto page = ui::input({
-        .value = std::to_string(m_model.pageAt(m_scrollOffset + 1.0F) + 1),
+        .value = std::to_string((flows() ? currentPage() : m_model.pageAt(m_scrollOffset + 1.0F)) + 1),
         .fontSize = Style::fontSizeBody * s,
         .controlHeight = Tokens::sizeControlM * s,
         .horizontalPadding = 0.0F,

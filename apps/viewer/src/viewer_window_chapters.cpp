@@ -60,6 +60,10 @@ namespace viewer {
       return;
     }
     const std::size_t page = std::min(*chapter.page, m_model.pageCount() - 1);
+    if (flows() && chapter.down >= 0.0F) {
+      m_flow->show({.page = page, .area = {0.0F, chapter.down, 0.0F, chapter.down + 1.0F}}, true);
+      return;
+    }
     if (chapter.down < 0.0F || m_scroll == nullptr) {
       goToPage(page);
       return;
@@ -71,6 +75,9 @@ namespace viewer {
   }
 
   std::pair<std::size_t, float> ViewerWindow::readingAt() const {
+    if (flows()) {
+      return flowPlace();
+    }
     if (arranging() || m_scroll == nullptr) {
       return {currentPage(), 1e6F};
     }

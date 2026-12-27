@@ -968,3 +968,18 @@ fn a_page_says_its_words_and_where_they_stand() {
     assert_eq!(helper.ask(Msg::new(proto::OP_FLOW, 1, 0, 0, 0), None).b, 0);
     assert_eq!(helper.ask(Msg::new(proto::OP_FLOW, 2, 0, 0, 0), None).a, ERR_RANGE);
 }
+
+#[test]
+fn a_page_comes_as_blocks_that_flow() {
+    let file = pages_pdf(&["Dear Asha Rai", ""]);
+    let helper = Helper::start(file.path());
+    let (reply, fd) = helper.ask_with(Msg::new(proto::OP_FLOWING, 0, 0, 0, 0), &[], None);
+    assert_eq!((reply.op, reply.a, reply.b), (proto::OP_FLOWING_REPLY, 0, 1));
+    let bytes = data(fd);
+    assert_eq!((word(&bytes, 0), word(&bytes, 4)), (0, 0));
+    assert_eq!((word(&bytes, 24), word(&bytes, 28), word(&bytes, 32)), (13, 3, 0));
+    assert_eq!(&bytes[36..49], b"Dear Asha Rai");
+    assert_eq!(bytes.len(), 49 + 3 * 24);
+    assert_eq!(helper.ask(Msg::new(proto::OP_FLOWING, 1, 0, 0, 0), None).b, 0);
+    assert_eq!(helper.ask(Msg::new(proto::OP_FLOWING, 2, 0, 0, 0), None).a, ERR_RANGE);
+}

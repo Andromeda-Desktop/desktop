@@ -271,6 +271,10 @@ namespace viewer {
     // The remembered page: its box is final once no rebuild for a new fit is pending.
     if (m_restorePage && m_scroll != nullptr && !rebuilding) {
       m_scrollOffset = pageTop(*m_restorePage);
+      if (const float down = std::exchange(m_restoreDown, 0.0F); down > 0.0F && *m_restorePage < m_model.pageCount()) {
+        const float room = Tokens::spaceP40 * m_window.uiScale();
+        m_scrollOffset = std::max(m_scrollOffset, m_model.pageBox(*m_restorePage).y0 + fromFile(*m_restorePage, {0.0F, down, 0.0F, down}).y0 * m_model.zoom() - room);
+      }
       m_restorePage.reset();
       m_restoreScroll = true;
     }
@@ -372,6 +376,10 @@ namespace viewer {
     m_scans.reset();
     m_cleanNew = false;
     m_pagesView.reset();
+    m_flow.reset();
+    m_flowing = false;
+    m_restoreBlock = 0;
+    m_restoreDown = 0.0F;
     m_hideView.reset();
     m_hideDrag.reset();
     m_edit.reset();
@@ -720,6 +728,10 @@ namespace viewer {
       rebuild(kAllParts); // the sidebar names the photo too
       return;
     }
+    if (flows()) {
+      m_flow->turnScreen(direction);
+      return;
+    }
     if (m_mode == Mode::Pdf && m_scroll != nullptr) {
       m_scroll->glideTo(m_model.pageBox(m_model.stepRow(targetPage(), direction)).y0);
       onScroll();
@@ -792,13 +804,17 @@ namespace viewer {
       float width() { return 2.0F * kPad + 3.0F * kPictureWidth + 2.0F * kBetween; }
       float groupHeight() { return kLine + kGap + kPictureHeight + kGap + kLine; }
       float turnHeight() { return kLine + kGap + kTurnButton + kGap + kLine; }
-      float height(bool pages) {
-        return 2.0F * kPad + groupHeight() + kPad + turnHeight() + (pages ? kPad + groupHeight() : 0.0F);
-      }
+      float height() { return 2.0F * kPad + 2.0F * (groupHeight() + kPad) + turnHeight(); }
 
-      std::unique_ptr<Node> choice(float s, const std::string& name, const ColorSpec& paper, const ColorSpec& ink, bool two,
+      enum class Shape : std::uint8_t {
+        One,
+        Two,
+        Text, // it fits the window
+      };
+
+      std::unique_ptr<Node> choice(float s, const std::string& name, const ColorSpec& paper, const ColorSpec& ink, Shape shape,
                                    bool selected, std::function<void()> picked) {
-        constexpr float kSheetWidth = 24.0F;
+        const float kSheetWidth = shape == Shape::Text ? 46.0F : 24.0F;
         constexpr float kSheetHeight = 34.0F;
         auto picture = ui::button({.selected = selected, .variant = ButtonVariant::Tonal, .tooltip = name,
                                    .radius = Style::scaledRadius(Tokens::radiusR8, s), .width = kPictureWidth * s,
@@ -808,14 +824,14 @@ namespace viewer {
           node->setPosition(x * s, y * s);
           return parent.addChild(std::move(node));
         };
-        const int count = two ? 2 : 1;
+        const int count = shape == Shape::Two ? 2 : 1;
         float x = (kPictureWidth - static_cast<float>(count) * kSheetWidth - static_cast<float>(count - 1)) / 2.0F;
         for (int i = 0; i < count; ++i, x += kSheetWidth + 1.0F) {
           Node* sheet = place(*picture, ui::box({.fill = paper, .border = colorSpecFromRole(ColorRole::Separator), .borderWidth = 0.5F * s,
                                                  .radius = 2.0F * s, .width = kSheetWidth * s, .height = kSheetHeight * s}),
                               x, (kPictureHeight - kSheetHeight) / 2.0F);
           for (int line = 0; line < 5; ++line) {
-            place(*sheet, ui::box({.fill = ink, .radius = 1.0F * s, .width = (line == 4 ? 9.0F : 16.0F) * s, .height = 1.5F * s,
+            place(*sheet, ui::box({.fill = ink, .radius = 1.0F * s, .width = (kSheetWidth - 8.0F) * (line == 4 ? 0.56F : 1.0F) * s, .height = 1.5F * s,
                                    .opacity = 0.6F}),
                   4.0F, 7.0F + 5.0F * static_cast<float>(line));
           }
@@ -877,6 +893,8 @@ namespace viewer {
       zoom = it->value("zoom", 1.0F);
       page = it->value("page", std::size_t{0});
       spreads = it->value("spreads", false);
+      m_flowing = it->value("flowing", false);
+      m_restoreBlock = m_flowing ? it->value("block", std::size_t{0}) : 0;
       turns.all = it->value("turn", 0) & 3;
       for (const auto& own : it->value("turned", std::vector<std::pair<std::size_t, int>>{})) {
         if (own.first < m_model.pageCount()) {
@@ -897,18 +915,22 @@ namespace viewer {
     } else if (fit == "none") {
       m_model.setZoom(zoom);
     }
-    if (page > 0 && page < m_model.pageCount()) {
+    if (page < m_model.pageCount() && (page > 0 || m_restoreBlock > 0)) {
       m_restorePage = page;
+    }
+    if (m_flowing) {
+      enterFlow();
+      m_flow->start(0, 0.0F);
     }
   }
 
   void ViewerWindow::saveViewState() {
-    if (m_mode != Mode::Pdf || m_scroll == nullptr || m_restorePage) {
+    if (m_mode != Mode::Pdf || (m_scroll == nullptr && !flows()) || m_restorePage) {
       return;
     }
     // Where a scroll under way ends: the window may close before it gets there.
     const ViewState view{.page = targetPage(), .fit = m_model.fit(), .zoom = m_model.zoom(), .spreads = m_model.spreads(),
-                         .turns = m_model.turns()};
+                         .turns = m_model.turns(), .flowing = m_flowing, .block = flows() ? m_flow->block() : 0};
     if (m_savedView == view) {
       return;
     }
@@ -922,6 +944,10 @@ namespace viewer {
     if (view.turns != PageTurns{}) {
       entry["turn"] = view.turns.all;
       entry["turned"] = std::vector<std::pair<std::size_t, int>>(view.turns.pages.begin(), view.turns.pages.end());
+    }
+    if (view.flowing) {
+      entry["flowing"] = true;
+      entry["block"] = view.block;
     }
     // For Keep reading. The state file is JSON, which holds UTF-8 alone.
     if (const std::string path = m_path.string(); g_utf8_validate(path.data(), static_cast<gssize>(path.size()), nullptr)) {
@@ -1111,6 +1137,9 @@ namespace viewer {
       m_edit->finish();
     }
     m_paper = paper;
+    if (m_flow) {
+      m_flow->changed();
+    }
     m_helper->notify({.op = preview::op::Paper, .a = paper == Paper::Dark    ? preview::kPaperDark
                                                      : paper == Paper::Cream ? preview::kPaperCream
                                                                              : preview::kPaperWhite});
@@ -1136,7 +1165,7 @@ namespace viewer {
       return;
     }
     m_window.openPopover(
-        anchor, PageView::width(), PageView::height(m_model.pageCount() > 1), [this](float scale) { return buildPageView(scale); },
+        anchor, PageView::width(), PageView::height(), [this](float scale) { return buildPageView(scale); },
         AppPopover::Side::Below, [this, alive = std::weak_ptr<bool>(m_alive)](bool open) {
           if (!alive.expired() && m_viewButton != nullptr) {
             m_viewButton->setHoveredVisual(open);
@@ -1162,12 +1191,19 @@ namespace viewer {
         });
       };
     };
-    if (m_model.pageCount() > 1) {
+    {
+      using enum PageView::Shape;
+      const bool text = m_flowing && m_comparison == nullptr;
       Flex* pages = group("viewer.page-view.pages");
-      for (const bool two : {false, true}) {
-        pages->addChild(PageView::choice(scale, i18n::tr(two ? "viewer.page-view.two" : "viewer.page-view.one"),
-                                         paperSpec(m_paper), inkSpec(m_paper), two, m_model.spreads() == two,
-                                         pick([this, two] { setSpreads(two); })));
+      for (const auto shape : m_model.pageCount() > 1 ? std::vector{One, Two, Text} : std::vector{One, Text}) {
+        pages->addChild(PageView::choice(
+            scale, i18n::tr(shape == Two ? "viewer.page-view.two" : shape == Text ? "viewer.page-view.text" : "viewer.page-view.one"), paperSpec(m_paper),
+            inkSpec(m_paper), shape, shape == Text ? text : !text && m_model.spreads() == (shape == Two), pick([this, shape] {
+              setFlowing(shape == Text);
+              if (shape != Text) {
+                setSpreads(shape == Two);
+              }
+            })));
       }
       panel->addChild(ui::node({.height = PageView::kPad * scale}));
     }
@@ -1175,7 +1211,7 @@ namespace viewer {
     const Paper now = paperNamed(m_state.get<std::string>("/viewer/paper", "white"));
     for (const Paper paper : {Paper::White, Paper::Cream, Paper::Dark}) {
       papers->addChild(PageView::choice(scale, i18n::tr(std::string("viewer.page-view.") + paperName(paper)), paperSpec(paper),
-                                        inkSpec(paper), false, now == paper, pick([this, paper] { setPaper(paper); })));
+                                        inkSpec(paper), PageView::Shape::One, now == paper, pick([this, paper] { setPaper(paper); })));
     }
     panel->addChild(ui::node({.height = PageView::kPad * scale}));
     Flex* turns = group("viewer.page-view.turn");
@@ -1195,6 +1231,10 @@ namespace viewer {
   float ViewerWindow::pageTop(std::size_t page) const { return page == 0 ? 0.0F : m_model.pageBox(page).y0; }
 
   void ViewerWindow::goToPage(std::size_t page) {
+    if (flows() && page < m_model.pageCount()) {
+      m_flow->show({.page = page}, true);
+      return;
+    }
     if (m_mode != Mode::Pdf || m_scroll == nullptr || m_model.pageCount() == 0) {
       return;
     }
@@ -1204,6 +1244,7 @@ namespace viewer {
 
   std::size_t ViewerWindow::currentPage() const {
     return arranging()          ? m_pagesView->current()
+        : flows()               ? m_flow->page()
         : m_scroll != nullptr ? m_model.pageAt(m_scroll->scrollOffset() + 1.0F)
                               : 0;
   }
@@ -1247,6 +1288,9 @@ namespace viewer {
                         out.links = links::read(reply.data->bytes(), reply.msg.b);
                         for (PageLink& link : out.links) {
                           link.area = fromFile(page, link.area);
+                        }
+                        if (flows() && !out.links.empty()) {
+                          m_flow->relook();
                         }
                         if (m_tool == Tool::Link) {
                           fillMarks(page);
@@ -1293,6 +1337,9 @@ namespace viewer {
                         kLog.debug("page {} has {} marks", page + 1, out.marks.size());
                         refreshFilled(); // a signature may lie on a box of the form
                         requestMarks(page); // when an edit came meanwhile
+                        if (flows()) {
+                          m_flow->repaint();
+                        }
                       });
   }
 
@@ -1676,6 +1723,12 @@ namespace viewer {
   }
 
   void ViewerWindow::fillMarks(std::size_t i) {
+    if (flows()) {
+      if (!m_selection) {
+        m_flow->clearSelection();
+      }
+      m_flow->repaint();
+    }
     if (i >= m_markLayers.size() || m_markLayers[i] == nullptr) {
       return;
     }
@@ -1928,8 +1981,8 @@ namespace viewer {
       m_model.clearSearch();
     } else {
       const float top = m_scroll != nullptr ? m_scroll->scrollOffset() : m_scrollOffset;
-      const auto page = m_model.pageAt(top + 1.0F);
-      const float y = m_model.pageCount() ? (top - m_model.pageBox(page).y0) / m_model.zoom() : 0.0F;
+      const auto page = flows() ? currentPage() : m_model.pageAt(top + 1.0F);
+      const float y = flows() ? std::max(0.0F, fromFile(page, {0.0F, flowPlace().second, 0.0F, flowPlace().second}).y0) : m_model.pageCount() ? (top - m_model.pageBox(page).y0) / m_model.zoom() : 0.0F;
       m_model.startSearch(m_searchText, page, y);
       // With a find of the old search in flight, its reply starts the new scan.
       scanNext();
@@ -1979,6 +2032,12 @@ namespace viewer {
 
   void ViewerWindow::showCurrentHit() {
     const auto hit = m_model.currentHit();
+    if (hit && flows()) {
+      m_flow->show({.page = hit->page, .area = toFile(hit->page, m_model.hits(hit->page)[hit->index])}, false);
+      m_flow->repaint();
+      kLog.info("shown hit page {}", hit->page + 1);
+      return;
+    }
     if (!hit || m_scroll == nullptr) {
       return;
     }
@@ -2169,6 +2228,10 @@ namespace viewer {
       m_pagesView->chooseAll();
       return;
     }
+    if (flows()) {
+      m_flow->selectPage();
+      return;
+    }
     if (m_tool == Tool::Form && m_formMaker) {
       m_formMaker->takeAll(currentPage());
       return;
@@ -2308,6 +2371,10 @@ namespace viewer {
       m_pagesView->resize(1);
       return;
     }
+    if (flows()) {
+      setFlowSize(flowSize() + 1);
+      return;
+    }
     if (m_mode == Mode::Image) {
       if (m_photoCanvas != nullptr) {
         m_photoCanvas->zoomBy(1.25F);
@@ -2322,6 +2389,10 @@ namespace viewer {
       m_pagesView->resize(-1);
       return;
     }
+    if (flows()) {
+      setFlowSize(flowSize() - 1);
+      return;
+    }
     if (m_mode == Mode::Image) {
       if (m_photoCanvas != nullptr) {
         m_photoCanvas->zoomBy(0.8F);
@@ -2332,6 +2403,10 @@ namespace viewer {
   }
 
   void ViewerWindow::zoomFit() {
+    if (flows()) {
+      setFlowSize(0);
+      return;
+    }
     if (m_mode == Mode::Image) {
       m_photoPlace.fits = true;
       if (m_photoCanvas != nullptr) {
@@ -2343,6 +2418,10 @@ namespace viewer {
   }
 
   void ViewerWindow::zoomActual() {
+    if (flows()) {
+      setFlowSize(0);
+      return;
+    }
     if (m_mode == Mode::Image) {
       if (m_photoCanvas != nullptr) {
         m_photoCanvas->zoomTo(1.0F);
@@ -2539,6 +2618,14 @@ namespace viewer {
     if ((m_loop.wayland().keyboardModifiers() & KeyMod::Ctrl) == 0 || data.axis != PointerAxis::Vertical) {
       return false;
     }
+    if (flows()) {
+      m_flowWheel -= static_cast<float>(data.axisValue) / 15.0F;
+      if (const int steps = static_cast<int>(m_flowWheel); steps != 0) {
+        m_flowWheel -= static_cast<float>(steps);
+        setFlowSize(flowSize() + steps);
+      }
+      return true;
+    }
     // One wheel notch (value 15) zooms by 10 %; a touchpad scales in proportion.
     const float factor = std::pow(1.1F, -static_cast<float>(data.axisValue) / 15.0F);
     if (m_mode == Mode::Image) {
@@ -2568,7 +2655,7 @@ namespace viewer {
     if (m_tool == Tool::Form && m_formMaker && m_formMaker->onKey(event)) {
       return true;
     }
-    if (m_tool != Tool::Form && fieldKey(event)) {
+    if (m_tool != Tool::Form && !flows() && fieldKey(event)) {
       return true;
     }
     if (aloudKey(event)) {
@@ -2589,6 +2676,10 @@ namespace viewer {
       return true;
     case XKB_KEY_Home:
     case XKB_KEY_End:
+      if (flows()) {
+        m_flow->toEnd(event.sym == XKB_KEY_End);
+        return true;
+      }
       if (m_mode == Mode::Pdf && m_scroll != nullptr && m_model.pageCount() > 0) {
         m_scroll->glideTo(event.sym == XKB_KEY_Home ? 0.0F : m_model.pageBox(m_model.pageCount() - 1).y0);
         onScroll();
@@ -2665,6 +2756,9 @@ namespace viewer {
     }
     if (m_pagesView) {
       m_pagesView->forget();
+    }
+    if (m_flow) {
+      m_flow->forget();
     }
     if (m_edit) {
       m_edit->forget();
@@ -2780,7 +2874,7 @@ namespace viewer {
       root->addChild(buildPhoto(renderer));
       break;
     case Mode::Pdf:
-      root->addChild(arranging() ? m_pagesView->build(renderer, width, height, barSpace()) : buildPages(renderer));
+      root->addChild(arranging() ? m_pagesView->build(renderer, width, height, barSpace()) : flows() ? buildFlow() : buildPages(renderer));
       break;
     }
     m_onScreen = true;
@@ -2948,7 +3042,7 @@ namespace viewer {
   }
 
   std::string ViewerWindow::zoomText() const {
-    const float scale = m_mode == Mode::Image ? m_photoPlace.scale : m_model.zoom();
+    const float scale = m_mode == Mode::Image ? m_photoPlace.scale : flows() ? FlowView::factor(flowSize()) : m_model.zoom();
     return std::format("{}%", std::lround(scale * 100.0F));
   }
 
@@ -3679,7 +3773,9 @@ namespace viewer {
       const float w = kThumbWidth * s;
       const float h = w * (box.y1 - box.y0) / std::max(1.0F, box.x1 - box.x0);
       auto thumb = ui::inputArea({.width = w, .height = h, .onClick = [this, i](const InputArea::PointerData&) {
-        if (m_scroll != nullptr) {
+        if (flows()) {
+          goToPage(i);
+        } else if (m_scroll != nullptr) {
           m_scroll->glideTo(m_model.pageBox(i).y0);
           onScroll();
         }
@@ -3713,6 +3809,8 @@ namespace viewer {
   void ViewerWindow::setTool(Tool tool) {
     const Word before = wordOf(m_tool);
     const std::size_t shown = currentPage();
+    const bool flowed = flows();
+    const auto [readPage, readDown] = flowed ? flowPlace() : readingAt();
     const Tool last = std::exchange(m_tool, tool);
     if (last == Tool::Form && tool != last && m_formMaker) {
       m_formMaker->stop();
@@ -3787,6 +3885,9 @@ namespace viewer {
     } else if (word != before && (word == Word::Hide || before == Word::Hide)) {
       refreshMarks();
       rebuild(kSidebar);
+    }
+    if (word != before) {
+      turnFlow(flowed, readPage, readDown);
     }
     if (word == Word::Hide && before != word) {
       m_hideView->start();

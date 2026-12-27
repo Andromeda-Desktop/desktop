@@ -142,6 +142,14 @@ pub const OP_FLOW: u32 = 93;
 /// 1 the next cell of a row, 2 its sentence goes on), u32 bytes, u32 words, then the UTF-8 text, then per word 2 u32 (its
 /// first byte and the one after its last) and 4 f32, its place in points from the top left of the page as in the file.
 pub const OP_FLOW_REPLY: u32 = 0xaa;
+/// A page as text that flows to any width. a = page -> `OP_FLOWING_REPLY`.
+pub const OP_FLOWING: u32 = 94;
+/// a = the page, b = its blocks; fd (b > 0) = for each: u32 what it is (0 text, 1 an item of a list, 2 a note from the
+/// foot, 3 a part to show as it is on the page, 5 to 8 a heading, the largest first), u32 how it is set (0 left, 1 in the
+/// middle, 2 right, 3 both), 4 f32 its place in points from the top left of the page as in the file, u32 bytes, u32
+/// words, u32 spans, then the UTF-8 text, the words as in `OP_FLOW_REPLY`, and per span 3 u32: its first byte, the one
+/// after its last, and 1 for bold, 2 for italic, 3 for both.
+pub const OP_FLOWING_REPLY: u32 = 0xab;
 /// b = bytes: where the document is cut so that no file of `OP_PAGES_OUT` is larger -> `OP_PAGES_PARTS_REPLY`.
 pub const OP_PAGES_PARTS: u32 = 90;
 /// a = files; fd = 3 u32 each: its first page, how many, and the bytes it gets (more than asked for when that is one page).

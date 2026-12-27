@@ -72,7 +72,7 @@ namespace viewer {
   } // namespace
 
   void ViewerWindow::readAloud() {
-    if (m_mode != Mode::Pdf || m_text.speech == nullptr || m_scroll == nullptr || arranging()) {
+    if (m_mode != Mode::Pdf || m_text.speech == nullptr || (m_scroll == nullptr && !flows()) || arranging()) {
       return;
     }
     if (m_aloud && m_aloud->state() != Aloud::State::Off) {
@@ -86,6 +86,11 @@ namespace viewer {
         readAloudFrom(s.page, {first.x0 + 1.0F, (first.y0 + first.y1) / 2.0F});
         return;
       }
+    }
+    if (flows()) {
+      const FlowView::Place at = m_flow->top();
+      beginAloud(at.page, [at](const spoken::Texts& texts) { return spoken::nearest(texts, at.area.x0 + 1.0F, (at.area.y0 + std::min(at.area.y1, at.area.y0 + 12.0F)) / 2.0F); });
+      return;
     }
     const float top = m_scroll->scrollOffset();
     const std::size_t page = m_model.pageAt(top + 1.0F);
@@ -210,7 +215,13 @@ namespace viewer {
       }
     }
     // The view goes along as long as what was spoken last is in it: one that was scrolled away stays where it is.
-    if (!sentence.empty() && m_scroll != nullptr && !arranging()) {
+    if (!sentence.empty() && flows()) {
+      const spoken::Word& at = word.empty() ? sentence.front() : word.front();
+      if (!m_aloudAt || m_flow->inView({m_aloudAt->page, m_aloudAt->area})) {
+        m_flow->show({at.page, at.area}, false);
+      }
+      m_aloudAt = ComparePlace{.page = at.page, .area = at.area};
+    } else if (!sentence.empty() && m_scroll != nullptr && !arranging()) {
       const spoken::Word& at = word.empty() ? sentence.front() : word.front();
       if (!m_aloudAt || inView(m_aloudAt->page, m_aloudAt->area, 0.0F)) {
         if (!inView(at.page, at.area, Tokens::spaceP40 * m_window.uiScale())) {

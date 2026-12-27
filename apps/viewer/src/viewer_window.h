@@ -19,6 +19,7 @@
 #include "image_loader.h"
 #include "page_text.h"
 #include "page_edit.h"
+#include "flow_view.h"
 #include "pages_view.h"
 #include "scan_pages.h"
 #include "seal_view.h"
@@ -116,6 +117,8 @@ namespace viewer {
     // The colour the pages show on. One choice for every document; the file and its print stay as they are.
     enum class Paper : std::uint8_t { White, Cream, Dark };
     void setPaper(Paper paper);
+    void setFlowing(bool flowing);
+    void toggleFlowing() { setFlowing(!m_flowing); }
     void toggleDarkPaper() { setPaper(m_paper == Paper::Dark ? Paper::White : Paper::Dark); }
     // Two pages side by side, or one; kept for the document.
     void setSpreads(bool spreads);
@@ -485,6 +488,21 @@ namespace viewer {
     [[nodiscard]] PageSize fileSize(std::size_t page) const; // before the turn it is read with
     [[nodiscard]] std::vector<PageSplit::Chapter> chapters() const;
     std::unique_ptr<PagesView> m_pagesView;
+    // The document as text that fits the window, while it is read (viewer_window_flow.cpp).
+    [[nodiscard]] bool flows() const;
+    void enterFlow();
+    void turnFlow(bool flowed, std::size_t page, float down); // builds the text or the pages, where the other was
+    [[nodiscard]] std::pair<std::size_t, float> flowPlace() const;
+    [[nodiscard]] std::unique_ptr<Node> buildFlow();
+    [[nodiscard]] std::vector<FlowView::Tint> flowTints(std::size_t page) const;
+    [[nodiscard]] int flowSize() const;
+    void setFlowSize(int step);
+    std::unique_ptr<FlowView> m_flow;
+    bool m_flowing = false;       // chosen for this document
+    std::map<std::size_t, std::vector<RectF>> m_flowMore; // the words chosen on the pages after that of m_selection
+    float m_flowWheel = 0.0F;     // turns that made no whole step yet
+    std::size_t m_restoreBlock = 0; // of the page to restore
+    float m_restoreDown = 0.0F;   // below the top of that page, in points of the file
     std::unique_ptr<ScanPages> m_scans; // while they are cleaned
     bool m_cleanNew = false;
     std::optional<DocumentGroup> m_asleep; // openLater
@@ -699,6 +717,8 @@ namespace viewer {
       float zoom = 1.0F;
       bool spreads = false;
       PageTurns turns;
+      bool flowing = false;
+      std::size_t block = 0; // at the top of the text
       bool operator==(const ViewState&) const = default;
     };
     void restoreViewState();

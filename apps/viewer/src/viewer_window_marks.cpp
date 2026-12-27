@@ -183,6 +183,15 @@ namespace viewer {
              [this, kept](std::uint32_t) { inkTaken(kept); }, [this, kept](std::uint32_t) { inkDropped(kept); });
     }
     m_selection.reset();
+    // In the text that fits the window words can be chosen over the end of a page.
+    if (!m_flowMore.empty()) {
+      auto next = m_flowMore.extract(m_flowMore.begin());
+      if (flows()) {
+        m_selection = Selection{.page = next.key(), .rects = std::move(next.mapped())};
+        markSelection(kind);
+      }
+      m_flowMore.clear();
+    }
   }
 
   ContextMenuControlEntry ViewerWindow::colorRow(std::int32_t first, std::uint32_t kind, std::uint32_t current) {

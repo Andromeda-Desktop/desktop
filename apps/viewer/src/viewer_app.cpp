@@ -173,6 +173,7 @@ namespace viewer {
     add("view.back", i18n::tr("viewer.commands.back"), "View", 0, 0, &ViewerWindow::back); // Alt+Left, where no list has it
     add("view.page-view", i18n::tr("viewer.commands.page-view"), "View", 0, 0, &ViewerWindow::openPageView);
     add("view.two-pages", i18n::tr("viewer.commands.two-pages"), "View", XKB_KEY_3, KeyMod::Ctrl, &ViewerWindow::toggleSpreads);
+    add("view.text", i18n::tr("viewer.commands.text"), "View", XKB_KEY_4, KeyMod::Ctrl, &ViewerWindow::toggleFlowing);
     add("view.dark-paper", i18n::tr("viewer.commands.dark-paper"), "View", XKB_KEY_d, KeyMod::Ctrl, &ViewerWindow::toggleDarkPaper);
     commands().add({.id = "view.read-aloud", .label = i18n::tr("viewer.aloud.title"), .group = "View",
                     .shortcut = KeyChord{XKB_KEY_u, KeyMod::Ctrl | KeyMod::Shift},

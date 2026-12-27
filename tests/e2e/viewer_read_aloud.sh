@@ -5,7 +5,7 @@
 #   - Space does not pause it, the arrows do not go by sentence, or Escape does not end it,
 #   - words marked on the page stay there when it has ended,
 #   - without a voice none is offered, or it does not begin by itself once that is downloaded.
-# Writes viewer.log, voice.log and the pictures 1-reading.png, 2-over.png and 3-offer.png to $OUT (default
+# Writes viewer.log, voice.log and the pictures 1-reading.png, 2-over.png, 3-offer.png, 4-text.png and 5-text-read.png to $OUT (default
 # ./artifacts/viewer-read-aloud).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/viewer-read-aloud}
@@ -111,6 +111,25 @@ sleep 0.3
 run wtype -s 200 -k Escape
 wait_for "Escape did not end it" eval '[[ $(tail -1 "$OUT/voice.log") == Stop ]]'
 echo "PASS Escape ends it"
+
+action view.text
+sleep 0.8
+run grim "$OUT/4-text.png"
+: > "$OUT/voice.log"
+action view.read-aloud
+wait_for "the text that fits the window was not read" said "Sentence The reading room opens at ten."
+run wtype -s 200 -k space
+sleep 0.4
+run grim "$OUT/5-text-read.png"
+python3 - "$OUT/4-text.png" "$OUT/5-text-read.png" <<'PY' || fail "the words are not marked in the text that fits the window"
+import sys
+from PIL import Image, ImageChops
+a, b = (Image.open(p).convert("RGB").crop((260, 60, 1250, 300)) for p in sys.argv[1:])
+sys.exit(ImageChops.difference(a, b).getbbox() is None)
+PY
+run wtype -s 200 -k Escape
+action view.text
+echo "PASS the text that fits the window is read and marked too"
 
 voice emma:en:absent 150
 action view.read-aloud

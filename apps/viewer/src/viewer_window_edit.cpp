@@ -95,6 +95,18 @@ namespace viewer {
       if (m_aloud && was.empty()) {
         m_aloud->forgetPages();
       }
+      if (m_flow) {
+        if (was.empty() && !history && (op == preview::op::AnnotAdd || op == preview::op::AnnotRemove || op == preview::op::AnnotColor)) {
+          if (flows()) {
+            for (const std::size_t of : pages) {
+              m_marks[of].stale = true;
+              requestMarks(of);
+            }
+          }
+        } else {
+          m_flow->changed();
+        }
+      }
       if (m_chapters && history && was.empty()) {
         m_chapters->ask();
       }

@@ -40,6 +40,9 @@ test('chapters', executable('chapters_test', 'tests/chapters_test.cpp', 'src/cha
 test('spoken_text', executable('spoken_text_test', 'tests/spoken_text_test.cpp', 'src/spoken_text.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings))
 
+test('flowing_text', executable('flowing_text_test', 'tests/flowing_text_test.cpp', 'src/flowing_text.cpp', 'src/spoken_text.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
 test('links', executable('links_test', 'tests/links_test.cpp', 'src/links.cpp',
   include_directories: include_directories('src'), dependencies: dependency('glib-2.0'), cpp_args: _warnings))
 
@@ -118,6 +121,8 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/page_split.cpp',
   'src/page_text.cpp',
   'src/page_words.cpp',
+  'src/flow_view.cpp',
+  'src/flowing_text.cpp',
   'src/pages_view.cpp',
   'src/save_copy.cpp',
   'src/scan_pages.cpp',
@@ -135,6 +140,7 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/viewer_window_marks.cpp',
   'src/viewer_window_office.cpp',
   'src/viewer_window_edit.cpp',
+  'src/viewer_window_flow.cpp',
   'src/viewer_window_form.cpp',
   'src/viewer_window_hide.cpp',
   'src/viewer_window_pages.cpp',

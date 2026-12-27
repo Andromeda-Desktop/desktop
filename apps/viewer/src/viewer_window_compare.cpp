@@ -18,9 +18,12 @@ namespace viewer {
   }
 
   void ViewerWindow::setComparison(Comparison* comparison, std::size_t side) {
+    const bool flowed = flows();
+    const auto [page, down] = readingAt();
     m_comparison = comparison;
     m_compareSide = side;
     m_guidedTo.reset();
+    turnFlow(flowed, page, down); // two versions stand side by side as pages
   }
 
   void ViewerWindow::setCompareOffer(std::function<void()> offer) {
@@ -67,6 +70,10 @@ namespace viewer {
   }
 
   void ViewerWindow::lookAt(const ComparePlace& place) {
+    if (flows()) {
+      m_flow->show({place.page, place.area}, true);
+      return;
+    }
     if (m_mode != Mode::Pdf || m_scroll == nullptr || arranging() || place.page >= m_model.pageCount()) {
       return;
     }

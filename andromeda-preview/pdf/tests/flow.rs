@@ -1,7 +1,7 @@
 //! What a page says, in the order it is read.
 
 use andromeda_pdf::doc::Doc;
-use andromeda_pdf::flow::{After, Flow, goes_on};
+use andromeda_pdf::flow::{After, Flow, Kind, goes_on};
 
 type Line<'a> = (f64, f64, f64, &'a str);
 
@@ -75,4 +75,69 @@ fn a_text_goes_on_when_its_sentence_is_open() {
     assert!(!goes_on("Opening hours", "The library"));
     assert!(!goes_on("भएको छ।", "यस ऐन"));
     assert!(!goes_on("Total", "1,200"));
+}
+
+#[test]
+fn a_page_is_blocks_that_flow() {
+    let doc = pages(&[vec![
+        (50.0, 60.0, 22.0, "The reading room"),
+        (50.0, 100.0, 11.0, "Whoever has a card of this library or any other of the town may take books"),
+        (50.0, 114.0, 11.0, "home, for a month at the most."),
+        (50.0, 150.0, 11.0, "• Children get a card of their own."),
+        (50.0, 200.0, 14.0, "Late books"),
+        (50.0, 230.0, 11.0, "Bring them back when you can, and tell the desk whether the book is still whole."),
+        (50.0, 640.0, 8.0, "1 The desk is open until six."),
+    ]]);
+    let blocks = Flow::default().blocks(&doc, 0);
+    let told: Vec<(Kind, &str)> = blocks.iter().map(|b| (b.kind, b.text.as_str())).collect();
+    assert_eq!(told, [
+        (Kind::Heading(1), "The reading room"),
+        (Kind::Text, "Whoever has a card of this library or any other of the town may take books home, for a month at the most."),
+        (Kind::Item, "• Children get a card of their own."),
+        (Kind::Heading(3), "Late books"),
+        (Kind::Text, "Bring them back when you can, and tell the desk whether the book is still whole."),
+        (Kind::Note, "1 The desk is open until six."),
+    ]);
+    for b in &blocks {
+        assert!(b.words.iter().all(|w| b.text.get(w.at.clone()).is_some()));
+    }
+}
+
+#[test]
+fn a_sentence_that_ends_in_the_next_column_is_one_block() {
+    let mut page: Vec<Line> = Vec::new();
+    let left = ["The library lends books to all who", "live in the town and to all who work", "here, for a month at the most, and", "after that for one more week when", "nobody else has asked for the book", "and the desk has been told about it"];
+    let right = ["in time. Films go home for a week,", "and games for two. Newspapers stay", "in the reading room, where all can", "read them until six in the evening", "from Monday to Friday, and until", "one in the afternoon on Saturday."];
+    for (i, (l, r)) in left.iter().zip(right).enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let y = 100.0 + 14.0 * i as f64;
+        page.push((40.0, y, 11.0, l));
+        page.push((270.0, y, 11.0, r));
+    }
+    let blocks = Flow::default().blocks(&pages(&[page]), 0);
+    assert_eq!(blocks.len(), 1, "{blocks:?}");
+    assert!(blocks[0].text.contains("told about it in time. Films"), "{}", blocks[0].text);
+    let last = blocks[0].words.last().unwrap();
+    assert_eq!(&blocks[0].text[last.at.clone()], "Saturday.");
+    assert!(last.area[0] > 270.0);
+}
+
+#[test]
+fn an_accent_before_its_letter_goes_on_it() {
+    let doc = pages(&[vec![(50.0, 100.0, 11.0, "A na\u{a8}ıve caf\u{b4}e, and 5 \u{b4} 6.")]]);
+    assert_eq!(Flow::default().blocks(&doc, 0)[0].text, "A naïve café, and 5 \u{b4} 6.");
+}
+
+#[test]
+fn a_title_that_counts_is_no_head_of_the_page() {
+    let page = |title: &'static str, text: &'static str| vec![(50.0, 60.0, 22.0, title), (50.0, 300.0, 11.0, text)];
+    let doc = pages(&[
+        page("Chapter 1", "Whoever has a card of this library may take three books home at once."),
+        page("Chapter 2", "Films go home for a week, and games for two."),
+        page("Chapter 3", "Newspapers stay in the reading room, where all can read them."),
+        page("Chapter 4", "The garden is open to all, and nobody may smoke there."),
+    ]);
+    let blocks = Flow::default().blocks(&doc, 1);
+    assert_eq!((blocks[0].kind, blocks[0].text.as_str()), (Kind::Heading(1), "Chapter 2"));
+    assert_eq!(Flow::default().page(&doc, 1)[0].text, "Chapter 2");
 }
