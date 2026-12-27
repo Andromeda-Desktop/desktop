@@ -10,6 +10,7 @@
 #include "shell/desktop/desktop_widgets_controller.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "wayland/layer_surface.h"
+#include "widgets/placed_widgets.h"
 
 #include <memory>
 #include <string>

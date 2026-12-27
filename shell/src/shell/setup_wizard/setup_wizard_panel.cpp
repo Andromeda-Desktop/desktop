@@ -1,10 +1,10 @@
+#include "bar/bar_widget_config.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 
 #include "auth/biometric_enrollment.h"
 #include "compositors/settings_control.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
-#include "config/widget_config.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_scanner.h"
 #include "core/files/resource_paths.h"

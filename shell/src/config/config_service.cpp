@@ -11,7 +11,6 @@
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
-#include "config/widget_config.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -170,8 +169,7 @@ namespace {
         return feature->restore != nullptr && feature->restore(candidate, active, entry.ownerPath);
       };
       // The first feature that knows the path puts it back.
-      (void)(std::ranges::any_of(andromeda::config::featureSettings(), restores)
-             || std::ranges::any_of(andromeda::config::heldFeatures(), restores));
+      (void)std::ranges::any_of(andromeda::config::featureSettings(), restores);
     }
   }
 
@@ -505,11 +503,8 @@ void ConfigService::fireReloadCallbacks() {
         changed += name;
       }
     };
-    add(m_lastChange.widgets, "widgets");
-    add(m_lastChange.desktopWidgets, "desktopWidgets");
     add(m_lastChange.hotCorners, "hotCorners");
     add(m_lastChange.onScreenKeyboard, "onScreenKeyboard");
-    add(m_lastChange.lockscreenWidgets, "lockscreenWidgets");
     add(m_lastChange.wallpaper, "wallpaper");
     add(m_lastChange.lockscreen, "lockscreen");
     add(m_lastChange.shell, "shell");
@@ -530,7 +525,6 @@ void ConfigService::fireReloadCallbacks() {
     add(m_lastChange.hooks, "hooks");
     add(m_lastChange.theme, "theme");
     add(m_lastChange.controlCenter, "controlCenter");
-    add(m_lastChange.plugins, "plugins");
     add(m_lastChange.accessibility, "accessibility");
     kLog.info("reload: changed sections = [{}]", changed.empty() ? "none" : changed);
   }
@@ -708,7 +702,6 @@ std::string ConfigService::buildEffectiveConfigFromSources(
   andromeda::config::normalizeLegacyConfig(normalized, issues);
 
   Config config;
-  andromeda::config::seedBuiltinWidgets(config);
   if (normalized.empty()) {
     config = makeDefaultConfig();
   } else {
@@ -730,10 +723,8 @@ std::string ConfigService::buildEffectiveConfigFromSources(
 
 Config ConfigService::makeDefaultConfig() {
   Config config;
-  andromeda::config::seedBuiltinWidgets(config);
   schema::Diagnostics diag;
   andromeda::config::resolveFeatures(config, toml::table{}, diag);
-  config.plugins.sources = defaultPluginSources();
   andromeda::config::amendForFeatures(config);
   return config;
 }
@@ -1143,7 +1134,6 @@ void ConfigService::loadConfigFiles() {
   loadThemeOverridesTable();
 
   Config nextConfig;
-  andromeda::config::seedBuiltinWidgets(nextConfig);
 
   const auto systemDirs = safe_layer::layer().scratch.empty() ? andromeda::config::systemConfigDirs(m_configDir)
                                                               : std::vector<std::filesystem::path>{};
@@ -1367,47 +1357,12 @@ void ConfigService::parseConfigTable(
   };
   readSections(schema::leadingSections());
 
-  // The tables of the features whose values Config holds; bar widgets are read after the bar.
-  for (const andromeda::config::HeldFeature* feature : andromeda::config::heldFeatures()) {
-    if (feature->read != nullptr) {
-      feature->read(tbl, config);
-    }
-  }
-
   readSections(schema::sections().subspan(schema::leadingSections().size()));
 
-  // Default seeding must apply even when the section is absent, so it runs after the
-  // registry pass. A schema read can't tell an explicitly empty list from a missing
-  // one, so these probe the raw table for the list key.
-  const auto hasExplicitArray = [&tbl](std::string_view section, std::string_view key) {
-    const auto* sectionTbl = tbl[section].as_table();
-    return sectionTbl != nullptr && (*sectionTbl)[key].as_array() != nullptr;
-  };
-  if (!hasExplicitArray("plugins", "source") && config.plugins.sources.empty()) {
-    config.plugins.sources = defaultPluginSources();
-  }
   andromeda::config::amendForFeatures(config);
 
   // Features drop what only the rest of the file shows to be wrong, once the sections are read.
   andromeda::config::resolveFeatures(config, tbl, schemaDiag);
-
-  // Parse [plugin_settings."author/plugin"] — open-ended per-plugin setting maps,
-  // validated against the manifest schema (not the static pluginsSchema). Keys may
-  // contain '/', so this is a top-level table rather than nested under [plugins].
-  if (const auto* pluginSettingsTbl = tbl["plugin_settings"].as_table()) {
-    for (const auto& [pluginId, pluginNode] : *pluginSettingsTbl) {
-      const auto* perPlugin = pluginNode.as_table();
-      if (perPlugin == nullptr) {
-        continue;
-      }
-      auto& bucket = config.plugins.pluginSettings[std::string(pluginId.str())];
-      for (const auto& [key, value] : *perPlugin) {
-        if (auto parsed = andromeda::config::readWidgetSettingValue(value); parsed.has_value()) {
-          bucket[std::string(key.str())] = std::move(*parsed);
-        }
-      }
-    }
-  }
 
   if (logSummary) {
     std::size_t hookKindsUsed = 0;

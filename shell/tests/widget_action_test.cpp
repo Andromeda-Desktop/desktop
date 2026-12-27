@@ -1,3 +1,4 @@
+#include "bar/bar_widget_config.h"
 #include "config/config_types.h"
 #include "render/scene/input_area.h"
 #include "bar/widget_action.h"

@@ -1,4 +1,5 @@
 #include "scripting/plugin_catalog.h"
+#include "scripting/plugins_config.h"
 
 #include "config/config_types.h"
 #include "core/log.h"

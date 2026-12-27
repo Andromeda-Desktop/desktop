@@ -90,6 +90,10 @@ public:
   [[nodiscard]] static std::string buildEffectiveConfigFromSources(
       std::string_view configDir, std::string_view settingsPath, std::string* error = nullptr
   );
+  // What the user's files and the built-in values give, without the overrides.
+  [[nodiscard]] std::string buildFilesConfig(std::string* error) const {
+    return buildEffectiveConfigFromSources(m_configDir, "", error);
+  }
   [[nodiscard]] bool shouldRunSetupWizard() const;
   [[nodiscard]] std::optional<bool> stateBool(std::string_view owner, std::string_view key) const;
   [[nodiscard]] bool stateOwnerValid(std::string_view owner) const;
@@ -146,21 +150,9 @@ public:
       const std::vector<std::string>& allConnectors
   );
 
-  // Add/remove a plugin id ("author/plugin") from the effective [plugins].enabled
-  // list. Persists the resulting override list to overrides.toml and triggers the
-  // reload pipeline. No-op if already in that state.
-  void setPluginEnabled(std::string_view pluginId, bool enabled);
   // The ids the user's files turn on, also while safe mode keeps them out of config().
   [[nodiscard]] const std::vector<std::string>& savedPlugins() const noexcept { return m_savedPlugins; }
 
-  // Add (replacing any same-named entry) or remove a plugin source in
-  // [[plugins.source]], then trigger the reload pipeline.
-  void addPluginSource(const PluginSourceConfig& source);
-  void removePluginSource(std::string_view name);
-
-  // Persist the global [plugins].auto_update mode to overrides.toml and trigger the
-  // reload pipeline. Drives background auto-update of git sources per mode.
-  void setPluginsAutoUpdate(PluginAutoUpdateMode mode);
 
   // Persist a theme-mode override to overrides.toml and trigger the reload pipeline.
   void setThemeMode(ThemeMode mode);
@@ -170,9 +162,6 @@ public:
   // Answers each adoptThemeMode(), before the mode is saved.
   void setThemeModeDecidedCallback(std::function<void(bool adopted)> callback) { m_themeModeDecided = std::move(callback); }
   // Persist `[theme].source` and the palette field for that source, then reload.
-  // Persist desktop widget layout/editor state to overrides.toml and trigger the reload pipeline.
-  bool setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWidgets);
-  bool setLockscreenWidgetsState(const LockscreenWidgetsConfig& lockscreenWidgets);
   // Persist app-owned UI/runtime state to state.toml. This does not affect Config reloads.
   bool setStateBool(std::string_view owner, std::string_view key, bool value);
   bool setStateString(std::string_view owner, std::string_view key, std::string_view value);

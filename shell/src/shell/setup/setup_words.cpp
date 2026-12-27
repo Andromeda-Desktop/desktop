@@ -1,3 +1,4 @@
+#include "scripting/plugins_config.h"
 #include "shell/setup/setup_words.h"
 
 #include "config/color_spec.h"

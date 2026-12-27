@@ -1,5 +1,6 @@
 #include "scripting/plugin_file_cache.h"
 #include "core/blocking_pool.h"
+#include "scripting/plugins_config.h"
 #include "util/thread_name.h"
 
 #include "config/config_types.h"

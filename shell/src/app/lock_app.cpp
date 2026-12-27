@@ -1,4 +1,7 @@
 #include "app/lock_app.h"
+#include "scripting/plugins_config.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "a11y/atspi_bridge.h"
 #include "a11y/atspi_poll_source.h"
@@ -127,7 +130,9 @@ namespace {
           m_logind->setSessionLockIntegrationEnabled(m_config.isLockScreenEnabled());
         }
         m_lock.onConfigChanged();
-        if (m_config.lastChange().plugins && m_widgetsShown) {
+        if ((m_config.lastChange().features.changed<PluginsConfig>()
+             || m_config.lastChange().features.changed<settings::PluginSettings>())
+            && m_widgetsShown) {
           loadPlugins();
           m_widgetsHost.reloadPluginWidgets(m_lock);
         }
@@ -331,7 +336,9 @@ namespace {
     }
 
     void loadPlugins() {
-      scripting::applyPluginSourcesToRegistry(scripting::PluginRegistry::instance(), m_config.config().plugins);
+      scripting::applyPluginSourcesToRegistry(
+          scripting::PluginRegistry::instance(), m_config.config().features.get<PluginsConfig>()
+      );
     }
 
     // As LockscreenWidgetsController::applyVisibility: the host and its lock helper run only while the session is
@@ -350,7 +357,9 @@ namespace {
       m_scriptApi.setDarkMode(!m_theme.isLightMode());
       m_scriptApi.setTimeFormat(m_config.config().shell.timeFormat);
       m_scriptApi.setDateFormat(m_config.config().shell.dateFormat);
-      auto snapshot = LockscreenWidgetsController::lockSnapshot(m_config.config().lockscreenWidgets, m_wayland);
+      auto snapshot = LockscreenWidgetsController::lockSnapshot(
+          m_config.config().features.get<LockscreenWidgetsConfig>(), m_wayland
+      );
       if (m_widgetsShown) {
         m_widgetsHost.rebuild(snapshot, m_lock);
       } else {

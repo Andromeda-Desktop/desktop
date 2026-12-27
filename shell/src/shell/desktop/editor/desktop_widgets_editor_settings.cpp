@@ -19,6 +19,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/layer_surface.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <cmath>

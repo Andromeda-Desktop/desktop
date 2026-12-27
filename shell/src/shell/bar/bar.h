@@ -1,9 +1,11 @@
 #pragma once
 
 #include "bar/bar_settings.h"
+#include "bar/bar_widget_config.h"
 #include "core/timer_manager.h"
 #include "dock/dock_settings.h"
 #include "ipc/ipc_invocation_context.h"
+#include "scripting/plugins_config.h"
 #include "shell/bar/bar_instance.h"
 #include "shell/bar/bar_services.h"
 #include "shell/bar/center_island_space.h"
@@ -319,6 +321,7 @@ private:
   // Plugin enable/disable changes which widget types resolve, so a plugins-only
   // config change must also rebuild widgets.
   PluginsConfig m_lastPlugins;
+  std::unordered_map<std::string, std::unordered_map<std::string, WidgetSettingValue>> m_lastPluginSettings;
   float m_lastUiScale = 1.0F;
 
   // Surface → BarInstance mapping for pointer event routing

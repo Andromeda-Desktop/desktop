@@ -4,9 +4,12 @@
 #include "config/config_service.h"
 #include "config/safe_layer.h"
 #include "idle/idle_settings.h"
+#include "scripting/plugins_config.h"
 #include "tests/test_check.h"
 #include "protocols/async_file_writer.h"
 #include "util/file_utils.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include <chrono>
 #include <cstdlib>
@@ -148,9 +151,9 @@ enabled = true
       TEST_CHECK(behaviors.front().timeoutSeconds == 77.0);
       TEST_CHECK(behaviors.front().resumeCommand.empty());
       // Left out.
-      TEST_CHECK(config.plugins.enabled.empty());
-      TEST_CHECK(config.plugins.pluginSettings.empty());
-      TEST_CHECK(!config.desktopWidgets.enabled);
+      TEST_CHECK(config.features.get<PluginsConfig>().enabled.empty());
+      TEST_CHECK(config.features.get<settings::PluginSettings>().byPlugin.empty());
+      TEST_CHECK(!config.features.get<DesktopWidgetsConfig>().enabled);
       TEST_CHECK(config.shell.avatarPath.empty());
       TEST_CHECK(!screenshotSettings(config).pipeToCommand);
       TEST_CHECK(service.getDefaultWallpaperPath().ends_with("andromeda-wallpaper.png"));
@@ -170,8 +173,8 @@ enabled = true
       TEST_CHECK(service.config().shell.timeFormat == "{:%H}");
       // A switch of the card.
       TEST_CHECK(service.savedPlugins().size() == 2);
-      service.setPluginEnabled("me/translate", false);
-      TEST_CHECK(service.config().plugins.enabled.empty());
+      scripting::setPluginEnabled(service, "me/translate", false);
+      TEST_CHECK(service.config().features.get<PluginsConfig>().enabled.empty());
       TEST_CHECK(service.savedPlugins() == std::vector<std::string>{"me/weather-map"});
     }
     {
@@ -181,17 +184,17 @@ enabled = true
       TEST_CHECK(service.config().theme.mode == ThemeMode::Dark);
       TEST_CHECK(!service.config().lockscreen.lockBeforeSuspend);
       TEST_CHECK(!screenshotSettings(service.config()).annotate);
-      TEST_CHECK(service.config().plugins.enabled.empty());
+      TEST_CHECK(service.config().features.get<PluginsConfig>().enabled.empty());
       TEST_CHECK(bars(service.config()).front().position == "bottom");
     }
     // Back: everything is there, with the one switch.
     safe_layer::set({});
     const ConfigService service;
-    TEST_CHECK(service.config().plugins.enabled == std::vector<std::string>{"me/weather-map"});
+    TEST_CHECK(service.config().features.get<PluginsConfig>().enabled == std::vector<std::string>{"me/weather-map"});
     TEST_CHECK(bars(service.config()).front().name == "mine");
     TEST_CHECK(screenshotSettings(service.config()).annotate);
     TEST_CHECK(service.config().shell.avatarPath == "/nowhere/me.png");
-    TEST_CHECK(service.config().desktopWidgets.enabled);
+    TEST_CHECK(service.config().features.get<DesktopWidgetsConfig>().enabled);
     TEST_CHECK(read(file) == kUser);
   }
 

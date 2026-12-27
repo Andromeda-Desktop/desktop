@@ -1,3 +1,4 @@
+#include "bar/bar_widget_config.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
@@ -447,8 +448,8 @@ void SettingsWindow::addGamesContent(
 
   const Config& cfg = m_config->config();
   const auto showsStats = [&cfg](const std::string& name) {
-    const auto widget = cfg.widgets.find(name);
-    return name == "stats" || (widget != cfg.widgets.end() && widget->second.type == "stats");
+    const auto widget = cfg.features.get<BarWidgets>().byName.find(name);
+    return name == "stats" || (widget != cfg.features.get<BarWidgets>().byName.end() && widget->second.type == "stats");
   };
   for (const BarConfig& bar : bars(cfg)) {
     for (const char* lane : {"start", "center", "end"}) {
@@ -457,11 +458,13 @@ void SettingsWindow::addGamesContent(
       if (page.values || stats == shown.end()) {
         continue;
       }
-      const auto widget = cfg.widgets.find(*stats);
+      const auto widget = cfg.features.get<BarWidgets>().byName.find(*stats);
       const std::vector<std::string> usual = StatsWidget::Options{}.showInGame;
       const settings::SettingsContentContext calls = contentContext();
       page.values = settings::StatsValueRows{
-          .keys = widget != cfg.widgets.end() ? widget->second.getStringList("game_values", usual) : usual,
+          .keys = widget != cfg.features.get<BarWidgets>().byName.end()
+              ? widget->second.getStringList("game_values", usual)
+              : usual,
           .game = true,
           .path = {"widget", *stats, "game_values"},
           .scale = scale,

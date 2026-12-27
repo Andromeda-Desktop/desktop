@@ -5,6 +5,7 @@
 #include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "ui/dialogs/layer_popup_host.h"
+#include "widgets/placed_widgets.h"
 
 #include <cstdint>
 #include <functional>

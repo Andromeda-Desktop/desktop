@@ -1,4 +1,5 @@
 #include "shell/settings/settings_window_setup.h"
+#include "widgets/placed_widgets.h"
 
 #include "config/config_service.h"
 #include "core/deferred_call.h"
@@ -976,11 +977,11 @@ namespace settings {
       addSetupChanges(
           body, scale,
           {.rows = setup::changeRows(
-               m_viewPart, ready->plan, m_host.registry(), actions, m_host.config().lockscreenWidgets.widgets
+               m_viewPart, ready->plan, m_host.registry(), actions,
+               m_host.config().features.get<LockscreenWidgetsConfig>().widgets
            ),
-           .defaults = defaults > 0
-               ? i18n::trp("settings.setup.import.defaults", static_cast<long>(defaults))
-               : std::string{}}
+           .defaults =
+               defaults > 0 ? i18n::trp("settings.setup.import.defaults", static_cast<long>(defaults)) : std::string{}}
       );
       break;
     }

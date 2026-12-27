@@ -7,6 +7,7 @@
 #include "dock/dock_settings.h"
 #include "protocols/async_file_writer.h"
 #include "shell/settings/settings_content_changes.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -158,9 +159,9 @@ namespace {
     );
 
     const std::size_t kept = config.changeJournal().records().size();
-    LockscreenWidgetsConfig layout = config.config().lockscreenWidgets;
+    LockscreenWidgetsConfig layout = config.config().features.get<LockscreenWidgetsConfig>();
     layout.grid.cellSize += 4;
-    expect(config.setLockscreenWidgetsState(layout), "a widget layout writes");
+    expect(widgets::setLockscreenWidgetsState(config, layout), "a widget layout writes");
     expect(config.changeJournal().records().size() == kept, "a widget layout is no change of a setting");
 
     config.noteChanges(

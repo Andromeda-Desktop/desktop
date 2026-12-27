@@ -1,6 +1,6 @@
 #include "config/config_migrations.h"
 
-#include "config/widget_config.h"
+#include "config/schema/config_sections.h"
 
 #include <algorithm>
 #include <array>
@@ -862,22 +862,22 @@ namespace andromeda::config {
     }
 
     // The type `[widget.<name>]` resolves to, in readBarWidgetConfig's order.
-    std::string
-    barWidgetType(std::string_view name, const toml::table& entry, const toml::table& base, const Config& seeded) {
+    std::string barWidgetType(
+        std::string_view name, const toml::table& entry, const toml::table& base, const toml::table& builtIn
+    ) {
       if (const auto type = entry["type"].value<std::string>()) {
         return *type;
       }
       if (const auto type = base["widget"][name]["type"].value<std::string>()) {
         return *type;
       }
-      const auto it = seeded.widgets.find(std::string(name));
-      return it != seeded.widgets.end() ? it->second.type : std::string(name);
+      return builtIn[name]["type"].value_or(std::string(name));
     }
 
     void migrateRetiredLookKeys(toml::table& root, const toml::table& base, schema::Diagnostics& diag) {
       keepBareBars(root, base, diag);
-      Config seeded;
-      seedBuiltinWidgets(seeded);
+      // [widget.*] as it is with no file: the built-in widgets.
+      const toml::table builtIn = schema::findSection("widget")->write(Config{});
       const auto* rootShell = root["shell"].as_table();
       if (rootShell == nullptr || !rootShell->contains("borders")) {
         bool anyBorderFalse = false;
@@ -937,7 +937,7 @@ namespace andromeda::config {
             if (widget == nullptr || !widget->contains(entry.key)) {
               continue;
             }
-            const std::string type = barWidgetType(name.str(), *widget, base, seeded);
+            const std::string type = barWidgetType(name.str(), *widget, base, builtIn);
             // A plugin's manifest names its own settings, and it is not loaded while the config migrates.
             if (type.contains(':') || (entry.key == "capsule_radius" && widgetTypeReadsCapsuleRadius(type))) {
               continue;

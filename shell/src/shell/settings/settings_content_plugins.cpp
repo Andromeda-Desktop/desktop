@@ -1,3 +1,4 @@
+#include "scripting/plugins_config.h"
 #include "shell/settings/settings_content_plugins.h"
 
 #include "config/config_types.h"
@@ -50,7 +51,7 @@ namespace settings {
       if (ctx.config == nullptr) {
         return plugin.enabled;
       }
-      return std::ranges::contains(ctx.config->plugins.enabled, plugin.id);
+      return std::ranges::contains(ctx.config->features.get<PluginsConfig>().enabled, plugin.id);
     }
 
     int pluginSourceOrder(std::string_view source) {
@@ -137,8 +138,9 @@ namespace settings {
     // Current value for a plugin setting: the override if present, else the manifest default.
     WidgetSettingValue
     pluginSettingValue(const Config& cfg, const std::string& pluginId, const WidgetSettingSpec& spec) {
-      const auto pluginIt = cfg.plugins.pluginSettings.find(pluginId);
-      if (pluginIt != cfg.plugins.pluginSettings.end()) {
+      const auto& byPlugin = cfg.features.get<settings::PluginSettings>().byPlugin;
+      const auto pluginIt = byPlugin.find(pluginId);
+      if (pluginIt != byPlugin.end()) {
         const auto keyIt = pluginIt->second.find(spec.schema.key);
         if (keyIt != pluginIt->second.end()) {
           return keyIt->second;

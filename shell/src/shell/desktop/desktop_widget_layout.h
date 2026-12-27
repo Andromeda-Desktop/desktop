@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "shell/desktop/widget_transform.h"
 #include "wayland/wayland_connection.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <span>

@@ -1,4 +1,5 @@
 #include "shell/lockscreen/lockscreen_widgets_host.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "config/config_service.h"
 #include "render/render_context.h"
@@ -612,7 +613,7 @@ void LockscreenWidgetsHost::startHelper() {
       }
     }
     if (m_config != nullptr) {
-      const auto& all = m_config->config().plugins.pluginSettings;
+      const auto& all = m_config->config().features.get<settings::PluginSettings>().byPlugin;
       if (const auto it = all.find(pluginId); it != all.end()) {
         data.pluginSettings.emplace(pluginId, it->second);
       }

@@ -2,6 +2,7 @@
 
 #include "config/config_types.h"
 #include "scripting/plugin_catalog.h"
+#include "scripting/plugins_config.h"
 
 #include <cstddef>
 #include <functional>

@@ -1,4 +1,6 @@
+#include "bar/bar_widget_config.h"
 #include "shell/bar/widget_factory.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
@@ -164,8 +166,8 @@ std::unique_ptr<Widget> WidgetFactory::create(
   std::string type = name;
 
   const std::string baseName = islandBaseWidgetName(name);
-  auto it = m_config.widgets.find(baseName);
-  if (it != m_config.widgets.end()) {
+  auto it = m_config.features.get<BarWidgets>().byName.find(baseName);
+  if (it != m_config.features.get<BarWidgets>().byName.end()) {
     wc = &it->second;
     if (baseName == name) {
       type = it->second.type;
@@ -206,7 +208,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
     LivePillWidget::Options options = definition.resolve(context.config, context.settingContext);
     if (side == LivePillWidget::Side::Ahead) {
       // What the user left moved here from `live_left`: what was turned off there stays off.
-      const auto& widgets = f.m_configService.config().widgets;
+      const auto& widgets = f.m_configService.config().features.get<BarWidgets>().byName;
       if (const auto left = widgets.find("live_left"); left != widgets.end()) {
         const auto keep = [&](const char* key, bool& on) {
           if (context.config == nullptr || context.config->findSetting(key) == nullptr) {
@@ -692,7 +694,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
       }
     }
     auto seeded = scripting::seedEntrySettings(*pluginEntry->entry, overrides);
-    const auto& pluginSettings = m_config.plugins.pluginSettings;
+    const auto& pluginSettings = m_config.features.get<settings::PluginSettings>().byPlugin;
     const auto psIt = pluginSettings.find(pluginEntry->manifest->id);
     static const std::unordered_map<std::string, WidgetSettingValue> kNoPluginOverrides;
     scripting::mergePluginSettings(

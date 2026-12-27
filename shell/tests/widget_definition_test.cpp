@@ -1,6 +1,7 @@
 // Every typed widget definition validates itself lazily: `field()` and `WidgetDefinition::validate()`
 // throw std::logic_error on the first resolve()/schemaFields() call, and WidgetFactory::create() does
 // not catch. Without this test a malformed definition ships as an uncaught exception at bar build.
+#include "bar/bar_widget_config.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/active_window_widget_definition.h"
 #include "shell/bar/widgets/battery_widget_definition.h"
@@ -149,7 +150,7 @@ int main() {
 
   Config networkPrecisionConfig;
   networkPrecision.settings["network_speed_compact"] = false;
-  networkPrecisionConfig.widgets.emplace("network-precision", networkPrecision);
+  networkPrecisionConfig.features.get<BarWidgets>().byName.emplace("network-precision", networkPrecision);
   const auto networkPrecisionVisible = [&](const std::vector<settings::WidgetSettingSpec>& specs) {
     const auto precision =
         std::ranges::find(specs, "network_speed_decimal_places", [](const settings::WidgetSettingSpec& candidate) {
@@ -163,14 +164,17 @@ int main() {
         networkPrecisionConfig, "network-precision", *precision, specs, settings::WidgetSettingCapabilities{}
     );
   };
-  networkPrecisionConfig.widgets.at("network-precision").settings["network_speed_compact"] = true;
+  networkPrecisionConfig.features.get<BarWidgets>().byName.at("network-precision").settings["network_speed_compact"] =
+      true;
 
   const auto desktopSysmonSpecs = desktop_settings::desktopWidgetSettingSpecs("sysmon");
-  networkPrecisionConfig.widgets.at("network-precision").settings["stat2"] = std::string("net_tx");
+  networkPrecisionConfig.features.get<BarWidgets>().byName.at("network-precision").settings["stat2"] =
+      std::string("net_tx");
   if (!networkPrecisionVisible(desktopSysmonSpecs)) {
     fail("desktop sysmon", "network speed precision is hidden for a compact secondary network stat");
   }
-  networkPrecisionConfig.widgets.at("network-precision").settings["network_speed_compact"] = false;
+  networkPrecisionConfig.features.get<BarWidgets>().byName.at("network-precision").settings["network_speed_compact"] =
+      false;
   if (networkPrecisionVisible(desktopSysmonSpecs)) {
     fail("desktop sysmon", "network speed precision is visible when compact formatting is disabled");
   }
@@ -203,8 +207,9 @@ int main() {
   taskbar.settings["group_by_workspace"] = true;
   taskbar.settings["capsule"] = false;
   taskbar.settings["show_window_title"] = true;
-  taskbarConfig.widgets.emplace("taskbar-test", std::move(taskbar));
-  const auto taskbarSpecs = settings::widgetSettingSpecs("taskbar", &taskbarConfig.widgets.at("taskbar-test"));
+  taskbarConfig.features.get<BarWidgets>().byName.emplace("taskbar-test", std::move(taskbar));
+  const auto taskbarSpecs =
+      settings::widgetSettingSpecs("taskbar", &taskbarConfig.features.get<BarWidgets>().byName.at("taskbar-test"));
   const auto settingVisible = [&](std::string_view key, bool workspaceGrouping) {
     const auto spec = std::ranges::find(taskbarSpecs, key, [](const settings::WidgetSettingSpec& candidate) {
       return std::string_view(candidate.schema.key);
@@ -232,16 +237,17 @@ int main() {
       || settingVisible("show_running", true)) {
     fail("taskbar", "supported workspace grouping did not expose grouped settings");
   }
-  if (!taskbarConfig.widgets.at("taskbar-test").getBool("group_by_workspace", false)) {
+  if (!taskbarConfig.features.get<BarWidgets>().byName.at("taskbar-test").getBool("group_by_workspace", false)) {
     fail("taskbar", "capability visibility mutated persisted workspace grouping");
   }
 
   // The gesture row depends on `interactive`, which has no row of its own and which a spacer turns off.
   Config spacerConfig;
-  spacerConfig.widgets.emplace("gap", WidgetConfig{});
-  spacerConfig.widgets.at("gap").type = "spacer";
+  spacerConfig.features.get<BarWidgets>().byName.emplace("gap", WidgetConfig{});
+  spacerConfig.features.get<BarWidgets>().byName.at("gap").type = "spacer";
   const auto gesturesShown = [&spacerConfig] {
-    const auto specs = settings::widgetSettingSpecs("spacer", &spacerConfig.widgets.at("gap"));
+    const auto specs =
+        settings::widgetSettingSpecs("spacer", &spacerConfig.features.get<BarWidgets>().byName.at("gap"));
     for (const auto& row : settings::widgetSheetRows("spacer", specs)) {
       if (row.card == settings::WidgetSheetCard::Actions) {
         return settings::widgetSettingIsVisible(
@@ -255,7 +261,7 @@ int main() {
   if (gesturesShown()) {
     fail("spacer", "gestures are offered on a click-through spacer");
   }
-  spacerConfig.widgets.at("gap").settings["interactive"] = true;
+  spacerConfig.features.get<BarWidgets>().byName.at("gap").settings["interactive"] = true;
   if (!gesturesShown()) {
     fail("spacer", "gestures are hidden on an interactive spacer");
   }
@@ -280,7 +286,7 @@ int main() {
   }
 
   Config glyphConfig;
-  glyphConfig.widgets.emplace("mic", inputVolume);
+  glyphConfig.features.get<BarWidgets>().byName.emplace("mic", inputVolume);
   const auto pickerEntries = settings::widgetPickerEntries(glyphConfig);
   const auto pickerGlyph = [&](std::string_view name) -> std::string_view {
     const auto entry = std::ranges::find(pickerEntries, name, &settings::WidgetPickerEntry::value);
@@ -298,9 +304,9 @@ int main() {
   // volume widget bound to the input device.
   WidgetConfig outputVolume;
   outputVolume.type = "volume";
-  glyphConfig.widgets.emplace("speaker", std::move(outputVolume));
+  glyphConfig.features.get<BarWidgets>().byName.emplace("speaker", std::move(outputVolume));
   const auto hideWhenInactiveVisible = [&](std::string_view widgetName) {
-    const WidgetConfig& widget = glyphConfig.widgets.at(std::string(widgetName));
+    const WidgetConfig& widget = glyphConfig.features.get<BarWidgets>().byName.at(std::string(widgetName));
     const auto specs = settings::widgetSettingSpecs("volume", &widget);
     const auto spec = std::ranges::find(specs, "hide_when_inactive", [](const settings::WidgetSettingSpec& candidate) {
       return std::string_view(candidate.schema.key);

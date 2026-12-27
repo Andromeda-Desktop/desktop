@@ -51,33 +51,8 @@ struct OverrideStash {
   std::vector<std::pair<std::vector<std::string>, std::string>> outside;
 };
 
-struct WidgetConfig {
-  std::string type; // widget type (e.g. "clock", "spacer"); defaults to the entry name
-  std::unordered_map<std::string, WidgetSettingValue> settings;
-  std::unordered_map<std::string, std::unordered_map<std::string, std::string>> tables;
-
-  [[nodiscard]] const WidgetSettingValue* findSetting(const std::string& key) const;
-  [[nodiscard]] std::string getString(const std::string& key, const std::string& fallback = {}) const;
-  [[nodiscard]] std::vector<std::string>
-  getStringList(const std::string& key, const std::vector<std::string>& fallback = {}) const;
-  [[nodiscard]] std::int64_t getInt(const std::string& key, std::int64_t fallback = 0) const;
-  [[nodiscard]] double getDouble(const std::string& key, double fallback = 0.0) const;
-  [[nodiscard]] bool getBool(const std::string& key, bool fallback = false) const;
-  [[nodiscard]] ColorSpec
-  getColorSpec(const std::string& key, const ColorSpec& fallback, std::string_view context = {}) const;
-  [[nodiscard]] std::optional<ColorSpec>
-  getOptionalColorSpec(const std::string& key, std::string_view context = {}) const;
-  [[nodiscard]] std::unordered_map<std::string, std::string>
-  getStringMap(const std::string& key, const std::unordered_map<std::string, std::string>& fallback = {}) const;
-  [[nodiscard]] bool hasSetting(const std::string& key) const;
-
-  bool operator==(const WidgetConfig&) const = default;
-};
-
 // The types that round their own pills and groups with `widget.<name>.capsule_radius`.
 [[nodiscard]] bool widgetTypeReadsCapsuleRadius(std::string_view type);
-[[nodiscard]] float
-resolveWidgetContentScale(float barScale, const WidgetConfig* widget, std::string_view context = "widget.scale");
 
 // Shared output selector matching used by monitor-scoped config and IPC selectors.
 // Matches connector name exactly, or a word-boundary token within output description.
@@ -245,37 +220,6 @@ constexpr EnumOption<shell::ChromeHiding> kChromeHidings[] = {
     {shell::ChromeHiding::Always, "always", "settings.options.chrome-hide.always"},
 };
 
-struct DesktopWidgetsGridState {
-  bool visible = true;
-  std::int32_t cellSize = 16;
-  std::int32_t majorInterval = 4;
-
-  bool operator==(const DesktopWidgetsGridState&) const = default;
-};
-
-struct DesktopWidgetState {
-  std::string id;
-  std::string type = "clock";
-  std::string outputName;
-  float cx = 0.0F;
-  float cy = 0.0F;
-  // Logical output size the position was last stored against. Zero denotes a
-  // legacy position whose reference size has not been recorded yet.
-  float placementWidth = 0.0F;
-  float placementHeight = 0.0F;
-  // Box size of the widget's grid tile, in logical px. 0 means "unsized": the tile
-  // auto-fits the content's natural size. Resizing in the editor sets explicit values.
-  float boxWidth = 0.0F;
-  float boxHeight = 0.0F;
-  float rotationRad = 0.0F;
-  bool flipX = false;
-  bool flipY = false;
-  bool enabled = true;
-  std::unordered_map<std::string, WidgetSettingValue> settings;
-
-  bool operator==(const DesktopWidgetState&) const = default;
-};
-
 enum class DesktopIconsCorner : std::uint8_t { TopLeft, TopRight };
 
 constexpr EnumOption<DesktopIconsCorner> kDesktopIconsCorners[] = {
@@ -293,24 +237,6 @@ struct DesktopIconsConfig {
   bool snapToGrid = true; // off: an icon stays where it is dropped
 
   bool operator==(const DesktopIconsConfig&) const = default;
-};
-
-struct DesktopWidgetsConfig {
-  bool enabled = true;
-  std::int32_t schemaVersion = 2;
-  DesktopWidgetsGridState grid;
-  std::vector<DesktopWidgetState> widgets;
-
-  bool operator==(const DesktopWidgetsConfig&) const = default;
-};
-
-struct LockscreenWidgetsConfig {
-  bool enabled = false;
-  std::int32_t schemaVersion = 2;
-  DesktopWidgetsGridState grid;
-  std::vector<DesktopWidgetState> widgets;
-
-  bool operator==(const LockscreenWidgetsConfig&) const = default;
 };
 
 struct OsdConfig {
@@ -816,68 +742,6 @@ struct ControlCenterConfig {
   bool operator==(const ControlCenterConfig&) const = default;
 };
 
-// A plugin source: where plugin code comes from. `Git` is a repo URL the host
-// caches, updates, and exports plugin runtime files from; `Path` is an
-// immutable local directory (e.g. a Nix store path) the host treats read-only
-// (update/auto-update/remove are no-ops).
-enum class PluginSourceKind : std::uint8_t {
-  Git = 0,
-  Path = 1,
-};
-
-constexpr EnumOption<PluginSourceKind> kPluginSourceKinds[] = {
-    {PluginSourceKind::Git, "git", "settings.options.plugins.source.git"},
-    {PluginSourceKind::Path, "path", "settings.options.plugins.source.path"},
-};
-
-// Background auto-update scope for git plugin sources.
-enum class PluginAutoUpdateMode : std::uint8_t {
-  None = 0,     // never auto-update
-  Official = 1, // only the built-in "official" source
-  All = 2,      // every enabled git source
-};
-
-constexpr EnumOption<PluginAutoUpdateMode> kPluginAutoUpdateModes[] = {
-    {PluginAutoUpdateMode::All, "all", "settings.options.plugins.auto-update.all"},
-    {PluginAutoUpdateMode::Official, "official", "settings.options.plugins.auto-update.official"},
-    {PluginAutoUpdateMode::None, "none", "settings.options.plugins.auto-update.none"},
-};
-
-struct PluginSourceConfig {
-  PluginSourceKind kind = PluginSourceKind::Git;
-  std::string name;     // stable handle (also the clone subdir for git sources)
-  std::string location; // git URL or local path
-  bool enabled = true;  // disabled sources are not scanned; their clone is kept
-  bool operator==(const PluginSourceConfig&) const = default;
-};
-
-// Distribution config: where plugins come from and which are turned on. User
-// intent → config (declarative-friendly); clones live under the state dir.
-struct PluginsConfig {
-  std::vector<PluginSourceConfig> sources;
-  std::vector<std::string> enabled; // active plugin ids ("author/plugin"); opt-in for every source
-  PluginAutoUpdateMode autoUpdate = PluginAutoUpdateMode::None; // background auto-update scope (startup + every 6h)
-  // Plugin-level setting overrides, keyed by plugin id then setting key. Seeded
-  // into every entry runtime of the plugin (widget/shortcut/service). Open-ended
-  // (validated against the manifest schema), so compared via configEqual rather
-  // than the defaulted operator== (which lacks int/double coercion).
-  std::unordered_map<std::string, std::unordered_map<std::string, WidgetSettingValue>> pluginSettings;
-  bool operator==(const PluginsConfig&) const = default;
-};
-
-// Default sources seeded when [plugins] declares no [[plugins.source]]. Empty: a source runs code on the user's
-// machine, so only one that Andromeda controls may ship here.
-[[nodiscard]] std::vector<PluginSourceConfig> defaultPluginSources();
-[[nodiscard]] bool isDefaultPluginSourceName(std::string_view name);
-// Whether the background auto-update mode covers `source` (kind, enabled state, and
-// official identity for PluginAutoUpdateMode::Official). The official source matches
-// by name AND location, so a user-added source that reuses the name is not the
-// official source. Pure, so the auto-update tick and its tests share one decision.
-[[nodiscard]] bool sourceInAutoUpdateScope(const PluginSourceConfig& source, PluginAutoUpdateMode mode);
-// Source names are stable user-facing handles and git source storage directory names.
-// Keep them flat so they can never escape the plugin source cache.
-[[nodiscard]] bool isValidPluginSourceName(std::string_view name);
-
 enum class CaptionsSource : std::uint8_t { Computer, Microphone };
 enum class CaptionsSize : std::uint8_t { Small, Medium, Large };
 
@@ -962,11 +826,8 @@ struct OnScreenKeyboardConfig {
 };
 
 struct Config {
-  std::unordered_map<std::string, WidgetConfig> widgets;
   WallpaperConfig wallpaper;
   LockscreenConfig lockscreen;
-  LockscreenWidgetsConfig lockscreenWidgets;
-  DesktopWidgetsConfig desktopWidgets;
   DesktopIconsConfig desktopIcons;
   HotCornersConfig hotCorners;
   OnScreenKeyboardConfig onScreenKeyboard;
@@ -987,16 +848,12 @@ struct Config {
   HooksConfig hooks;
   ThemeConfig theme;
   ControlCenterConfig controlCenter;
-  PluginsConfig plugins;
   AccessibilityConfig accessibility;
 };
 // Which top-level config sections changed across a reload. Default-constructed
 // to all-true (conservative: "assume everything changed") so any path that does
 // not compute a precise diff still fans the reload out to every subscriber.
 struct ConfigChangeSet {
-  bool widgets = true;
-  bool desktopWidgets = true;
-  bool lockscreenWidgets = true;
   bool wallpaper = true;
   bool lockscreen = true;
   bool shell = true;
@@ -1015,7 +872,6 @@ struct ConfigChangeSet {
   bool hooks = true;
   bool theme = true;
   bool controlCenter = true;
-  bool plugins = true;
   bool hotCorners = true;
   bool onScreenKeyboard = true;
   bool storage = true;

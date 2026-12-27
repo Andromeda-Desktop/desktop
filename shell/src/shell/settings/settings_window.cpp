@@ -1,3 +1,4 @@
+#include "scripting/plugins_config.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/settings_window_setup.h"
 
@@ -1185,7 +1186,7 @@ void SettingsWindow::refreshPluginListIfNeeded() {
   m_pluginListRefreshInFlight = true;
   const LatestRequest::Ticket ticket = m_pluginListRefresh.ticket();
   auto* manager = m_pluginManager;
-  PluginsConfig pluginsSnapshot = m_config->config().plugins;
+  PluginsConfig pluginsSnapshot = m_config->config().features.get<PluginsConfig>();
   // Refresh the browsable catalog (throttled) so newly published plugins and update
   // badges appear on open, then list against the fetched revision.
   auto fetchSources = manager->claimStaleCatalogFetches(pluginsSnapshot);

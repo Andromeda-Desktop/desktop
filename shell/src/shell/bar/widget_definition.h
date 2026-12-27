@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bar/bar_widget_config.h"
 #include "config/config_types.h"
 #include "config/schema/widget_schema.h"
 #include "widgets/setting_spec.h"

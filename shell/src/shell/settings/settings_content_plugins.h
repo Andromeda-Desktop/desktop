@@ -2,6 +2,7 @@
 
 #include "config/config_types.h"
 #include "scripting/plugin_manager.h"
+#include "scripting/plugins_config.h"
 
 #include <functional>
 #include <string>

@@ -4,8 +4,10 @@
 #include "protocols/heap.h"
 #include "protocols/run_record.h"
 #include "protocols/xdg_dirs.h"
+#include "scripting/plugins_config.h"
 #include "shell/lockscreen/lock_client.h"
 #include "a11y/atspi_bridge.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "app/main_loop.h"
 #include "capture/screen_recorder.h"
@@ -417,12 +419,13 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     if (m_syncScriptApiOutputs) {
       m_syncScriptApiOutputs();
     }
-    m_pluginServiceHost.start(m_configService.config().plugins.pluginSettings);
+    m_pluginServiceHost.start(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
     // Reconcile services when plugin settings change (start new, stop removed, re-seed
     // changed). Guarded by the plugins change flag so unrelated reloads don't churn.
     m_configService.addReloadCallback([this] {
-      if (m_configService.lastChange().plugins) {
-        m_pluginServiceHost.refresh(m_configService.config().plugins.pluginSettings);
+      const ConfigChangeSet& change = m_configService.lastChange();
+      if (change.features.changed<PluginsConfig>() || change.features.changed<settings::PluginSettings>()) {
+        m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
         reloadPluginLauncherProviders();
         reloadPluginPanels();
         reloadPluginLayers();
@@ -434,7 +437,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     // path. reload() rebuilds the bar widget tree against the now-populated registry —
     // refresh() only repaints, leaving newly available plugin widgets uncreated.
     m_pluginManager.setOnChanged([this] {
-      m_pluginServiceHost.refresh(m_configService.config().plugins.pluginSettings);
+      m_pluginServiceHost.refresh(m_configService.config().features.get<settings::PluginSettings>().byPlugin);
       m_bar.reload();
       reloadPluginLauncherProviders();
       reloadPluginPanels();

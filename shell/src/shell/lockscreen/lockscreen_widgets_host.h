@@ -5,6 +5,7 @@
 #include "render/animation/animation_manager.h"
 #include "shell/lockscreen/lock_helper_process.h"
 #include "shell/desktop/desktop_widget_factory.h"
+#include "widgets/placed_widgets.h"
 
 #include <chrono>
 #include <memory>

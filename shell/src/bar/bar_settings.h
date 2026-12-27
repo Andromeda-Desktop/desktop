@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bar/bar_widget_config.h"
 #include "config/config_types.h"
 
 #include <cstdint>

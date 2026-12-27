@@ -11,6 +11,7 @@
 //   - clamp goldens: pin parse-time range behavior.
 
 #include "bar/bar_settings_schema.h"
+#include "bar/bar_widget_config.h"
 #include "capture/screenshot_settings.h"
 #include "config/config_export.h"
 #include "config/config_types.h"
@@ -25,9 +26,12 @@
 #include "launcher/launcher_settings_schema.h"
 #include "notification/notification_settings.h"
 #include "protocols/toml.h"
+#include "scripting/plugins_config.h"
 #include "session/session_settings.h"
 #include "shell/switcher/window_switcher_settings.h"
 #include "util/plugin_id.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include <algorithm>
 #include <optional>
@@ -37,6 +41,8 @@
 #include <string>
 
 using namespace andromeda::config::schema;
+
+using scripting::pluginsSchema;
 
 namespace {
 
@@ -503,15 +509,28 @@ not_a_setting = true
     c.hotCorners.topLeft = {.action = "launcher", .command = ""};
     c.hotCorners.bottomRight = {.action = "command", .command = "notify-send corner"};
 
-    // pluginSettings is not part of pluginsSchema ([plugin_settings] is its own root
-    // key), so the section round-trip covers sources + enabled + auto_update only.
-    c.plugins.sources = {
+    auto& plugins = c.features.get<PluginsConfig>();
+    plugins.sources = {
         {.kind = PluginSourceKind::Git,
          .name = "official",
          .location = "https://github.com/noctalia-dev/official-plugins"},
     };
-    c.plugins.enabled = {"noctalia/notes"};
-    c.plugins.autoUpdate = PluginAutoUpdateMode::None; // non-default (default is All) so the round-trip exercises it
+    plugins.enabled = {"noctalia/notes"};
+    plugins.autoUpdate = PluginAutoUpdateMode::Official;
+
+    c.features.get<settings::PluginSettings>().byPlugin["noctalia/notes"]["folder"] = std::string("work");
+    c.features.get<BarWidgets>().byName["probe_clock"] = {
+        .type = "clock", .settings = {{"format", std::string("{:%H}")}}, .tables = {}
+    };
+    const DesktopWidgetState placed{
+        .id = "probe", .type = "clock", .outputName = "DP-1", .cx = 40.0F, .cy = 60.0F, .settings = {}
+    };
+    auto& desktop = c.features.get<DesktopWidgetsConfig>();
+    desktop.enabled = false;
+    desktop.widgets = {placed};
+    auto& lockscreen = c.features.get<LockscreenWidgetsConfig>();
+    lockscreen.enabled = true;
+    lockscreen.widgets = {placed};
 
     c.system.background = {.warn = false, .memoryMb = 350, .minUptimeMinutes = 45};
 
@@ -1002,7 +1021,7 @@ widget_spacing = 8
 
   {
     Config pluginMapProbe;
-    pluginMapProbe.plugins.pluginSettings["me/display-output"]["output_glyphs"] =
+    pluginMapProbe.features.get<settings::PluginSettings>().byPlugin["me/display-output"]["output_glyphs"] =
         WidgetSettingStringMap{{"eDP-1", "laptop"}, {"DP-1", "monitor"}};
     const toml::table pluginMapSerialized = config_export::serialize(pluginMapProbe);
     const auto* outputGlyphs = pluginMapSerialized["plugin_settings"]["me/display-output"]["output_glyphs"].as_table();
