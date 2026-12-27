@@ -38,16 +38,6 @@ namespace {
     return items;
   }
 
-  bool executableExists(const std::string& program) {
-    if (program.contains('/')) {
-      return ::access(program.c_str(), X_OK) == 0;
-    }
-    const char* path = std::getenv("PATH");
-    return std::ranges::any_of(splitList(path != nullptr ? path : "/usr/local/bin:/usr/bin", ':'), [&](const auto& dir) {
-      return ::access(std::format("{}/{}", dir, program).c_str(), X_OK) == 0;
-    });
-  }
-
   bool shownIn(const freedesktop::KeyFile::Section& keys, std::string_view currentDesktops) {
     const auto desktops = splitList(currentDesktops, ':');
     const auto intersects = [&desktops](const std::string& list) {
@@ -63,6 +53,16 @@ namespace {
   }
 
 } // namespace
+
+bool executableExists(const std::string& program) {
+  if (program.contains('/')) {
+    return ::access(program.c_str(), X_OK) == 0;
+  }
+  const char* path = std::getenv("PATH");
+  return std::ranges::any_of(splitList(path != nullptr ? path : "/usr/local/bin:/usr/bin", ':'), [&](const auto& dir) {
+    return ::access(std::format("{}/{}", dir, program).c_str(), X_OK) == 0;
+  });
+}
 
 AutostartDirs autostartDirsFromEnv() {
   AutostartDirs dirs;

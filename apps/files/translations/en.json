@@ -318,6 +318,8 @@
   "drive": {
     "cant-eject": "“{name}” can’t be ejected: {error}",
     "cant-open": "Can’t open the drive: {error}",
+    "ejected": "You can unplug “{name}” now",
+    "ejecting": "Still writing to “{name}”. Don’t unplug it yet.",
     "gone": "The drive is gone.",
     "locked": "Locked",
     "no-folder": "The drive has no folder to show.",

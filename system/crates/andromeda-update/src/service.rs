@@ -459,7 +459,7 @@ impl Update {
             .map_err(|e| zbus::fdo::Error::IOError(e.to_string()))
     }
 
-    /// The daily timer's check (andromeda-update-check.timer, on AC only): skipped on a metered network, where a
+    /// The daily timer's check (andromeda-update-check.timer): skipped on a metered network, where a
     /// sync of the package databases and the Flatpak and firmware metadata costs the user data.
     async fn check_scheduled(
         &self,

@@ -885,6 +885,10 @@ namespace andromeda {
     if (!keyboard->virtualDevice()) {
       if (m_keyboardLayoutSource == nullptr) {
         m_keyboardLayoutSource = keyboard;
+        // Locked since the start, before any keyboard was there.
+        if (sessionLocked()) {
+          usePasswordLayout();
+        }
       } else {
         keyboard->syncLayoutFrom(*m_keyboardLayoutSource);
       }
@@ -952,6 +956,7 @@ namespace andromeda {
 
     wlr_keyboard* wlrKeyboard = source->wlr();
     KeyboardLayoutState state;
+    state.keymap = wlrKeyboard->keymap;
     const xkb_layout_index_t count = xkb_keymap_num_layouts(wlrKeyboard->keymap);
     state.names.reserve(count);
     for (xkb_layout_index_t i = 0; i < count; ++i) {
@@ -1562,6 +1567,17 @@ namespace andromeda {
     return true;
   }
 
+  void Server::usePasswordLayout() {
+    const auto state = keyboardLayoutState();
+    if (!state.has_value()) {
+      return;
+    }
+    const xkb_layout_index_t group = passwordLayoutGroup(state->keymap, state->currentIndex);
+    if (group != state->currentIndex && setKeyboardLayout(state->names[group]) && m_layoutBeforeLock.empty()) {
+      m_layoutBeforeLock = state->names[state->currentIndex];
+    }
+  }
+
   void Server::notifyKeyboardEnter(wlr_surface* surface, KeyboardGrab grab) {
     if (m_inputCapture != nullptr && (m_inputCapture->capabilities() & 1U) != 0) {
       return;
@@ -1582,7 +1598,8 @@ namespace andromeda {
           m_surfaceLayouts.remember(seat->keyboard_state.focused_surface, current);
           if (surface != nullptr) {
             const std::optional<std::string_view> recalled = m_surfaceLayouts.recall(surface);
-            const std::string_view target = recalled.value_or(state->names.front());
+            const std::string_view first = state->names[sessionLocked() ? passwordLayoutGroup(state->keymap, 0) : 0];
+            const std::string_view target = recalled.value_or(first);
             if (!target.empty() && target != current) {
               // Drop focus before changing the group so the outgoing client
               // cannot receive the incoming surface's modifier state.

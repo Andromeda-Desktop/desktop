@@ -54,7 +54,7 @@ Andromeda supports `xdg-toplevel-drag-v1` for native Wayland applications that i
 
 ### Input capture
 
-The InputCapture portal supports approved keyboard and pointer sharing through `xdg-desktop-portal-andromeda`. It provides screen-edge activation, keyboard events and modifiers, pointer motion, buttons, and scrolling. Press **Ctrl+Alt+Escape** to restore local control. Applications can request optional remembered approval through restore tokens. Clipboard sharing, touch, tablet, and gesture capture are not supported. See [Input capture](security.md#input-capture) for the complete support table and permission behavior.
+**Not available yet:** `xdg-desktop-portal-andromeda` does not offer the InputCapture portal, so applications cannot share the keyboard and pointer this way. Once it does, the portal provides screen-edge activation, keyboard events and modifiers, pointer motion, buttons, and scrolling. Press **Ctrl+Alt+Escape** to restore local control. Applications can request optional remembered approval through restore tokens. Clipboard sharing, touch, tablet, and gesture capture are not supported. See [Input capture](security.md#input-capture) for the complete support table and permission behavior.
 
 ### Keyboard
 
@@ -106,6 +106,8 @@ Bind `keyboard-layout-next` to cycle on another chord without the launcher:
 
 `andromeda msg keyboard-layout-next` provides the same action for scripts, and `andromeda msg "keyboard-layout-set:Nepali"` switches to one layout by the name `andromeda keyboard-layouts` prints. Physical keyboards that provide the selected layout stay synchronized. Virtual keyboards retain their application-provided keymap.
 
+The lock screen starts with a layout that types Latin letters when the active one, such as Nepali, types none and another configured layout does. Unlocking goes back to the layout from before. The layout can be changed on the lock screen too.
+
 When an input method removes its virtual keyboard, Andromeda restores the keyboard that supplied the input. Held shortcut modifiers stay active until they are released, even when another connected keyboard is idle.
 
 Physical keyboards share lock state, including uinput keyboards without LED feedback, such as a screen recorder's global-hotkey helper or a mouse's auxiliary keyboard interface. Toggling a lock on one device updates the others before they process further input. Ordinary keys from another device leave NumLock, CapsLock, and ScrollLock unchanged, and their LEDs reflect the shared state.
@@ -123,7 +125,7 @@ Wayland virtual keyboards retain their client-provided keymap and modifier state
 | `"global"` | Use one active layout for the session.               |
 | `"window"` | Remember the active layout for each focused surface. |
 
-In window mode, a surface that has not been focused before starts with the first configured layout. Reloading keyboard configuration clears remembered surface layouts.
+In window mode, a surface that has not been focused before starts with the first configured layout, or on the lock screen with the first that types Latin letters. Reloading keyboard configuration clears remembered surface layouts.
 
 ### Touchpad
 

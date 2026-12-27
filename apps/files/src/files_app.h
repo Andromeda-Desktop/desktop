@@ -88,8 +88,11 @@ public:
   void foldersChanged();                                // a window or tab opened, closed or went to another folder
   // A Save picker chose tags: set them once the asking app has written the file (polled up to kTagWaitTime).
   void tagWhenWritten(const std::filesystem::path& file, std::vector<std::string> tags);
-  // An eject finished: the active window shows an error; on success every window leaves the drive.
-  void unmounted(const std::filesystem::path& mount, const std::string& error);
+  // An eject still writes to the drive: the active window says so until `unmounted`.
+  void ejecting(const std::filesystem::path& mount);
+  // An eject finished: the active window shows an error, or with `unplug` that the drive can come out; on success every
+  // window leaves the drive.
+  void unmounted(const std::filesystem::path& mount, const std::string& error, bool unplug);
   [[nodiscard]] TagIndex& tags() { return *m_tags; }
   [[nodiscard]] Starred& starred() noexcept { return m_starred; }
   [[nodiscard]] Starred& pins() noexcept { return m_pins; } // folders added to the sidebar

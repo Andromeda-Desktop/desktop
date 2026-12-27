@@ -718,15 +718,16 @@ void FilesApp::refreshPlaces() {
   }
 }
 
-void FilesApp::unmounted(const std::filesystem::path& mount, const std::string& error) {
-  if (!error.empty()) {
-    if (FilesWindow* active = activeFilesWindow()) {
-      active->unmounted(mount, error);
-    }
-    return;
+void FilesApp::ejecting(const std::filesystem::path& mount) {
+  if (FilesWindow* active = activeFilesWindow()) {
+    active->ejecting(mount);
   }
+}
+
+void FilesApp::unmounted(const std::filesystem::path& mount, const std::string& error, bool unplug) {
+  const FilesWindow* active = activeFilesWindow();
   for (auto& [window, files] : m_windows) {
-    files->unmounted(mount, error);
+    files->unmounted(mount, error, unplug, files.get() == active);
   }
 }
 

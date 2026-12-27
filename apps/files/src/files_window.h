@@ -89,8 +89,10 @@ public:
   void openTagManager(); // the Tags sheet (mockup §17)
   [[nodiscard]] class TagManagerSheet* tagManager() const;
   void eject(const std::filesystem::path& mount);
-  // After an eject or unmount: an error shows as a toast; success leaves the drive and refreshes the sidebar.
-  void unmounted(const std::filesystem::path& mount, const std::string& error);
+  void ejecting(const std::filesystem::path& mount); // still writing: a toast that stays until `unmounted`
+  // After an eject or unmount: success leaves the drive and refreshes the sidebar. With `tell`, a toast shows an error,
+  // or with `unplug` that the drive can come out.
+  void unmounted(const std::filesystem::path& mount, const std::string& error, bool unplug, bool tell);
   void goRecents();
   void goNetwork();
   void newTab();
@@ -616,6 +618,7 @@ private:
   std::unique_ptr<class PhotosPage> m_photosPage; // the Photos window
   Timer m_searchTimer;
   Timer m_toastTimer;
+  bool m_ejectToast = false; // "Still writing" shows
   // Copy Text: the job runs under its progress notice; the decoder first, the job uses it.
   std::unique_ptr<preview::ImageDecoder> m_textDecoder;
   std::unique_ptr<CopyTextJob> m_copyText;

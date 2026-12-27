@@ -556,6 +556,7 @@ private:
   // the displays move to the deeper of the two holds.
   enum class IdleDimSource : std::uint8_t { Idle, Presence };
   void applyIdleDim(IdleDimSource source, bool dim);
+  void syncAmbientPause();
   IdleInhibitor m_idleInhibitor;
   RotationLock m_rotationLock;
   IdleManager m_idleManager;

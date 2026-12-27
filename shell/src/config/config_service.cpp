@@ -425,7 +425,9 @@ namespace {
       return files;
     }
     for (const auto& entry : std::filesystem::directory_iterator(configDir, ec)) {
-      if (entry.is_regular_file() && entry.path().extension() == ".toml") {
+      // As sortedTomlInDir: a link that loops or leads into a closed folder must not keep the shell from starting.
+      std::error_code typeEc;
+      if (entry.is_regular_file(typeEc) && entry.path().extension() == ".toml") {
         files.push_back(entry.path());
       }
     }

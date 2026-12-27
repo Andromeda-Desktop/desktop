@@ -47,6 +47,8 @@ const PROCS_EVERY_TICKS: u32 = 5;
 const UNITS_EVERY: Duration = Duration::from_secs(2 * 60);
 /// How often crash counts are read again, so a crash leaves `crash.count` 24 h after it.
 const CRASHES_EVERY: Duration = Duration::from_secs(10 * 60);
+/// How long after its journal reader ended the crash source starts a new one.
+const CRASHES_RETRY: Duration = Duration::from_secs(5 * 60);
 /// The memory job guard reads /proc/meminfo each second once RAM or swap passes `guard::WATCH_LINE` (zram fills
 /// swap in seconds), each 5 s while RAM is more than 60 % used, else each 15 s.
 const GUARD_NEAR_EVERY: Duration = Duration::from_secs(1);
@@ -2007,34 +2009,37 @@ async fn follow_units(system: Connection, session: Connection, shared: Shared) {
     }
 }
 
-/// Feeds `per = "crash"` rules from `journalctl -f`; a crash counts for 24 h.
+/// Feeds `per = "crash"` rules from `journalctl -f`; a crash counts for 24 h. The reader starts again when it ends, as
+/// it does when journald restarts.
 async fn follow_crashes(shared: Shared) {
+    let mut recent = crashes::Recent::default();
+    loop {
+        if let Err(e) = read_crashes(&shared, &mut recent).await {
+            log::warn!("session: no crash source: {e}");
+            return;
+        }
+        log::warn!("session: journalctl ended; crashes are followed again in {} s", CRASHES_RETRY.as_secs());
+        tokio::time::sleep(CRASHES_RETRY).await;
+    }
+}
+
+/// Until `journalctl` ends; an error when it cannot start.
+async fn read_crashes(shared: &Shared, recent: &mut crashes::Recent) -> std::io::Result<()> {
     use tokio::io::AsyncBufReadExt;
-    let child = tokio::process::Command::new("journalctl")
+    let mut child = tokio::process::Command::new("journalctl")
         .args(["-f", "-n", "0", "-o", "json", "--output-fields=MESSAGE_ID,COREDUMP_EXE,COREDUMP_COMM"])
         .arg(format!("MESSAGE_ID={}", crashes::COREDUMP_ID))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
-        .spawn();
-    let mut child = match child {
-        Ok(child) => child,
-        Err(e) => {
-            log::warn!("session: no crash source: {e}");
-            return;
-        }
-    };
-    let Some(stdout) = child.stdout.take() else { return };
+        .spawn()?;
+    let Some(stdout) = child.stdout.take() else { return Ok(()) };
     let mut lines = tokio::io::BufReader::new(stdout).lines();
-    let mut recent = crashes::Recent::default();
     let mut tick = tokio::time::interval(CRASHES_EVERY);
     loop {
         tokio::select! {
             line = lines.next_line() => {
-                let Ok(Some(line)) = line else {
-                    log::warn!("session: journalctl ended; crashes are not followed");
-                    return;
-                };
+                let Ok(Some(line)) = line else { return Ok(()) };
                 let Some(exe) = crashes::exe_of(&line) else { continue };
                 recent.add(exe, Instant::now());
             }
@@ -2048,7 +2053,7 @@ async fn follow_crashes(shared: Shared) {
                 (exe, vec![("crash.count", Value::Num(n as f64)), ("crash.with_desktop", Value::Bool(with_desktop))])
             })
             .collect();
-        set_rows(&shared, "crash", rows).await;
+        set_rows(shared, "crash", rows).await;
     }
 }
 
