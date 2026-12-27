@@ -232,16 +232,7 @@ void AndroidModel::set(const std::string& package, const std::string& key, const
     act(package, std::move(args));
     return;
   }
-  const auto it = m_choices
-                      .try_emplace(
-                          Choice{package, key},
-                          [this] {
-                            showChoices();
-                            m_changed();
-                          },
-                          std::chrono::seconds(60)
-                      )
-                      .first;
+  const auto it = m_choices.try_emplace(Choice{package, key}).first;
   const auto ticket = it->second.request(value);
   // In place: the caller may hold the app it pressed on.
   android::choose(m_shown, package, key, value);

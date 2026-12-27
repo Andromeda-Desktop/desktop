@@ -79,7 +79,7 @@ private:
   std::optional<Adding> m_adding;
   std::map<std::string, std::string> m_errors;
   // The queue that is to be the default; empty: none.
-  Requested<std::string> m_default{[this] { m_changed(); }};
+  Requested<std::string> m_default;
   std::optional<Requested<std::string>::Ticket> m_defaultSet; // CUPS took it; the next read shows the result
   // Capabilities per queue name, fetched once: they need a request to the printer itself.
   std::map<std::string, PrinterInfo> m_caps;

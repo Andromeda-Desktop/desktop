@@ -139,7 +139,7 @@ private:
   std::vector<hotspot_clients::Client> m_clients;
   // Drops credential replies that a newer refresh or a stop of the hotspot replaced.
   std::uint64_t m_detailsToken = 0;
-  Requested<bool> m_wish{[this] { notify(true); }, std::chrono::seconds(60)};
+  Requested<bool> m_wish; // never accepted, so never timed out: the state machine ends it
   bool m_wishSent = false; // the call that reaches m_wish is out or has ended
   // A new key is being saved: a request waits for it.
   bool m_passwordBusy = false;

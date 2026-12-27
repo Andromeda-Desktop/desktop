@@ -949,8 +949,8 @@ private:
   // Settings › Users › Login Screen: result of the last switch, shown under the select.
   std::string m_loginScreenStatus;
   bool m_loginScreenError = false;
-  // The login screen chosen, while the switch is out; the polkit prompt it may raise takes the user a while.
-  Requested<std::string> m_loginScreen{[this] { requestContentRebuild(); }, std::chrono::seconds(60)};
+  // The login screen chosen, while the switch is out.
+  Requested<std::string> m_loginScreen;
   // Config path (or "section/title" for pathless rows) of the row a search result opened; shown highlighted.
   std::string m_highlightKey;
   // A section id that settings-open named: its first group scrolls to the top of the page once it is built.

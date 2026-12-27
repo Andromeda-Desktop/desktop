@@ -144,6 +144,7 @@ namespace {
                      [&](const std::string& path, std::optional<VpnFailureKind> kind) {
                        log.push_back((kind.has_value() ? "lost " : "off ") + path);
                      },
+                 .abandoned = [&](const std::string& path) { log.push_back("abandoned " + path); },
              }
     );
     const auto asked = [&](std::size_t count) { return [&, count] { return fake.activations.size() == count; }; };
@@ -154,7 +155,7 @@ namespace {
     run(bus, fake, [] { return false; }, 50ms);
     first.change(kDeactivated, kReasonUserDisconnected);
     run(bus, fake, [&] { return !log.empty(); }, 1s);
-    CHECK(log == std::vector<std::string>{"off /vpn/1"});
+    CHECK((log == std::vector<std::string>{"abandoned /vpn/1", "off /vpn/1"}));
 
     // Turned off before the answer; then on again: only the first request is unwanted.
     log.clear();
