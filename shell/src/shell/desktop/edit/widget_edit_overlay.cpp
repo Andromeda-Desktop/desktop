@@ -478,13 +478,13 @@ void WidgetEditOverlay::apply(const desktop_edit::Effect& effect, std::vector<de
             case desktop_edit::NoticeKind::ReadOnly:
               notify::info(
                   kShellNotificationAppName, i18n::tr("desktop-widgets.edit.read-only-title"),
-                  i18n::tr("desktop-widgets.edit.read-only-body")
+                  i18n::tr("desktop-widgets.edit.read-only-body"), NoticeTarget::Nothing{}
               );
               break;
             case desktop_edit::NoticeKind::SaveFailed:
               notify::error(
                   kShellNotificationAppName, i18n::tr("desktop-widgets.edit.save-failed-title"),
-                  i18n::tr("desktop-widgets.edit.save-failed-body")
+                  i18n::tr("desktop-widgets.edit.save-failed-body"), NoticeTarget::Nothing{}
               );
               break;
             }
