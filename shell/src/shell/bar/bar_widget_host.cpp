@@ -363,13 +363,6 @@ void Bar::populateWidgets(BarInstance& instance) {
       menu->attachToBar(*instance.surface, task);
       return menu;
     };
-    const BarConfig defaults;
-    if (!bar.islands && bar.startWidgets == defaults.startWidgets && bar.centerWidgets == defaults.centerWidgets
-        && bar.endWidgets == defaults.endWidgets && !instance.startWidgets.empty()
-        && instance.startWidgets.front()->configName() == "active_window") {
-      auto menu = makeArrow(*instance.startWidgets.front(), false);
-      instance.startWidgets.insert(instance.startWidgets.begin() + 1, std::move(menu));
-    }
     for (const auto& widget : instance.startWidgets) {
       if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get()); tasks && tasks->isDock()) {
         tasks->setAppMenu(makeArrow(*tasks, true));
