@@ -6,6 +6,7 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -33,8 +34,6 @@ namespace settings {
 
     // Of the phone's apps on the main page: two rows' worth would push the choices off it.
     constexpr std::size_t kPhoneAppsShown = 3;
-    constexpr float kChoiceSelectWidth = 150.0F;
-    constexpr float kFindWidth = 220.0F;
 
     std::string text(std::string_view key) { return i18n::tr("settings.android." + std::string(key)); }
 
@@ -361,7 +360,7 @@ namespace settings {
       });
       grid->addChild(pieces::line(
           "map-pin", text("stand-in-place"),
-          choose(std::move(places), every.place, scale, set("place"), kChoiceSelectWidth), scale
+          choose(std::move(places), every.place, scale, set("place"), metrics::kSelectWidth), scale
       ));
       grid->addChild(switchLine("app-window", "keep-size-all", every.keepSize, scale, flip("keep_size")));
       grid->addChild(switchLine("moon", "keep-running-all", every.keepRunning, scale, flip("keep_running")));
@@ -453,7 +452,7 @@ namespace settings {
           "key", text("password-app"),
           choose(
               std::move(passwords), every.passwordApp.empty() ? "default" : every.passwordApp, scale,
-              [model](const std::string& value) { model->set({}, "password_app", value); }, kChoiceSelectWidth
+              [model](const std::string& value) { model->set({}, "password_app", value); }, metrics::kSelectWidth
           ),
           scale
       ));
@@ -620,7 +619,7 @@ namespace settings {
           choose(
               std::move(sizes), size, scale,
               [model, package = app.package](const std::string& value) { model->set(package, "size", value); },
-              kChoiceSelectWidth
+              metrics::kSelectWidth
           ),
           scale
       ));
@@ -687,7 +686,7 @@ namespace settings {
           "language", text("language"),
           choose(
               std::move(languages), app.language.empty() ? "default" : app.language, scale, set("language"),
-              kChoiceSelectWidth
+              metrics::kSelectWidth
           ),
           scale
       ));
@@ -697,7 +696,7 @@ namespace settings {
               {{.value = "default", .label = text("like-desktop")},
                {.value = "light", .label = text("look-light")},
                {.value = "dark", .label = text("look-dark")}},
-              app.look.empty() ? "default" : app.look, scale, set("look"), kChoiceSelectWidth
+              app.look.empty() ? "default" : app.look, scale, set("look"), metrics::kSelectWidth
           ),
           scale
       ));
@@ -723,7 +722,7 @@ namespace settings {
       }
       grid->addChild(pieces::line(
           "cpu", text("memory"),
-          choose(std::move(memory), std::to_string(app.memory), scale, set("memory"), kChoiceSelectWidth), scale
+          choose(std::move(memory), std::to_string(app.memory), scale, set("memory"), metrics::kSelectWidth), scale
       ));
       if (app.trouble) {
         grid->addChild(openLine(
@@ -964,7 +963,7 @@ namespace settings {
               },
       });
       input->inputArea()->setTabFocusKey("settings.android.find"); // each key rebuilds the page
-      field->setMinWidth(kFindWidth * scale);
+      field->setMinWidth(metrics::kPageSearchFieldWidth * scale);
       row->addChild(std::move(field));
     }
     return row->children().empty() ? nullptr : std::move(row);
