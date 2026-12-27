@@ -104,7 +104,7 @@ std::unique_ptr<Flex> StatsPanel::createHead(float width) {
   // The small words stand on the baseline of the large value.
   const auto onBaseline = [scale](std::unique_ptr<Label> label, float grow) {
     auto box = ui::column({.align = FlexAlign::Stretch, .flexGrow = grow});
-    box->setPadding(0.0F, 0.0F, Tokens::spaceP4 * scale, 0.0F);
+    box->setPadding(0.0F, 0.0F, (Tokens::spaceP4 + Tokens::spaceP2) * scale, 0.0F);
     box->addChild(std::move(label));
     return box;
   };
