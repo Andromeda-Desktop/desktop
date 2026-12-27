@@ -668,7 +668,7 @@ namespace settings {
       }
       if (faces) {
         auto link = group::link(
-            i18n::tr("settings.privacy.faces"), i18n::tr("settings.pages.users-password"), scale, ctx.openSignIn
+            i18n::tr("settings.privacy.faces-and-fingers"), i18n::tr("settings.pages.users-password"), scale, ctx.openSignIn
         );
         lead(*link, "user", scale);
         counted.addChild(std::move(link));

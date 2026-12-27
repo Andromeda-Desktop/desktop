@@ -1439,6 +1439,8 @@ void SettingsWindow::addAccessibilityContent(const std::function<settings::Setti
           .pointerSize =
               m_compositorSettings != nullptr ? m_compositorSettings->value("input.cursor.size") : std::string{},
           .setPointerSize = [this](const std::string& px) { setCompositorSetting("input.cursor.size", px); },
+          .parts = openParts(),
+          .door = &m_accessDoor,
       }
   );
 }

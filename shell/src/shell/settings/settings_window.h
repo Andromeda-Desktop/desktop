@@ -797,6 +797,7 @@ private:
   // The row of a part that opens from a row, in `card` with its neighbours; true while the part stands open.
   [[nodiscard]] bool addPartRow(const settings::SettingsPart& part, Flex*& card, float scale);
   std::string m_openPart; // the part of the page standing open
+  std::string m_accessDoor; // the need the Accessibility page shows
   Timer m_displayUndoTimer;
   int m_displayUndoTries = 0;
   std::vector<std::uint64_t> m_displayHeads; // connected at the last change, by OutputHead::id
