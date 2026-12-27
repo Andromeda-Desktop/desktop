@@ -7,6 +7,7 @@
 #include "dbus/network/inetwork_service.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
+#include "shell/desktop_layout/desktop_layout.h"
 #include "notification/notification_manager.h"
 #include "pipewire/pipewire_service.h"
 #include "render/core/renderer.h"
@@ -85,9 +86,6 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return {};
   }
   const Config& cfg = m_config->config();
-  const auto compositor = [this](std::string_view key) {
-    return m_compositorSettings != nullptr ? m_compositorSettings->value(key) : std::string{};
-  };
   if (page == "appearance") {
     return shownSetting({"theme", "mode"});
   }
@@ -101,19 +99,12 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     }
     return name;
   }
-  if (page == "desktop-dock") {
-    const std::string_view edge = cfg.dock.position == DockEdge::Left ? "dock-left"
-        : cfg.dock.position == DockEdge::Right                        ? "dock-right"
-        : cfg.dock.position == DockEdge::Top                          ? "dock-top"
-                                                                      : "dock-bottom";
-    return homeText(cfg.dock.enabled ? edge : "off");
-  }
-  if (page == "bar") {
-    std::size_t widgets = 0;
-    for (const auto& bar : cfg.bars) {
-      widgets += settings::shownWidgetCount(bar);
-    }
-    return i18n::trp("settings.home.widgets", static_cast<std::int64_t>(widgets));
+  if (page == "desktop-layout") {
+    const std::string current = desktop_layout::current(cfg, m_compositorSettings.get());
+    // Empty while the compositor's settings are not known.
+    return current.empty()                  ? std::string{}
+        : current == desktop_layout::kCustom ? i18n::tr("settings.desktop-layout.custom")
+                                             : i18n::tr("settings.desktop-layout.options." + current);
   }
   if (page == "lock-screen") {
     const auto lock = std::ranges::find_if(cfg.idle.behaviors, [](const IdleBehaviorConfig& behavior) {
@@ -188,11 +179,6 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     const NetworkState& state = network->state();
     return state.connected && state.ssid.empty() ? homeText("cable")
                                                  : homeText(state.vpn == VpnState::Off ? "vpn-off" : "vpn-on");
-  }
-  if (page == "windows") {
-    // How windows stand, in words; nothing where the running desktop doesn't tell.
-    const std::string mode = compositor("layout.mode");
-    return mode.empty() ? std::string{} : homeText("windows-" + mode);
   }
   if (page == "launcher") {
     const auto layout = cfg.shell.launcher.layout;

@@ -40,6 +40,8 @@
 #include "shell/settings/settings_content_appearance.h"
 #include "shell/settings/settings_content_bar.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/bar_shown_lanes.h"
+#include "shell/settings/settings_content_desktop_layout.h"
 #include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_content_launcher.h"
 #include "shell/settings/settings_content_lock.h"
@@ -1238,6 +1240,51 @@ void SettingsWindow::addLauncherContent(const std::function<settings::SettingsCo
   );
 }
 
+void SettingsWindow::addDesktopLayoutContent(
+    const std::function<settings::SettingsContentContext()>& contentContext
+) {
+  if (m_buildPart != "desktop-layout" || m_config == nullptr) {
+    return;
+  }
+  const Config& cfg = m_config->config();
+  settings::SettingsControlFactory factory(contentContext());
+  settings::SettingsDesktopLayoutContext ctx{
+      .rows = {},
+      .factory = &factory,
+      .renderer = &m_surface->renderTarget().renderer(),
+      .wallpaper = pictureWallpaper(),
+      .mix = {},
+      .dockApps = cfg.dock.pinned.size(),
+      .open =
+          [this](std::string page, std::string highlight) {
+            navigateTo(std::move(page), {}, std::move(highlight));
+          },
+  };
+  for (const auto& entry : m_settingsRegistry) {
+    const bool shown = std::ranges::any_of(
+        std::array<std::string_view, 4>{"desktop-layout", "bar", "desktop-dock", "windows"},
+        [&](std::string_view part) {
+          return settings::settingEntryOnPart(entry, part, m_selectedBarName, {});
+        }
+    );
+    if (shown && (!entry.visibleWhen || entry.visibleWhen(cfg))) {
+      ctx.rows.push_back(&entry);
+    }
+  }
+  if (const BarConfig* bar = settings::findBar(cfg, m_selectedBarName); bar != nullptr) {
+    ctx.barItems = settings::shownWidgetCount(*bar);
+  }
+  if (!cfg.bars.empty()) {
+    ctx.mix.bar = cfg.bars.front().enabled;
+    ctx.mix.islands = cfg.bars.front().islands;
+    ctx.mix.bottom = cfg.bars.front().position == "bottom";
+  } else {
+    ctx.mix.bar = false;
+  }
+  ctx.mix.dock = cfg.dock.enabled;
+  settings::addSettingsDesktopLayout(*m_contentContainer, ctx);
+}
+
 void SettingsWindow::addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext) {
   if (m_buildPart != "windows") {
     return;
@@ -1486,6 +1533,7 @@ void SettingsWindow::rebuildSettingsContent() {
     }
     if (pageRows) {
       addDisplaysContent(scale, content);
+      addDesktopLayoutContent(content);
       addAppearanceContent(content);
       addLockContent(content);
       addDockContent(scale, content);

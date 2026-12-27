@@ -452,6 +452,7 @@ private:
   void addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addAccessibilityContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  void addDesktopLayoutContent(const std::function<settings::SettingsContentContext()>& contentContext);
   // Asks the compositor which outputs there are and what each can do, once.
   void bindDisplays();
   void addGamesContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);

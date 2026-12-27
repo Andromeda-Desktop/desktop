@@ -96,6 +96,13 @@ int main() {
     const auto* page = settingsPageFromId(legacy.id);
     check(page != nullptr && page->id == legacy.page, std::string(legacy.id) + " does not open " + std::string(legacy.page));
   }
+  // The bar, dock and windows pages are reached from Desktop layout, which the sidebar lists in their place.
+  for (const std::string_view id : {"bar", "desktop-dock", "windows"}) {
+    const auto* page = settingsPageFromId(id);
+    check(page != nullptr && !page->listed, std::string(id) + " is still listed");
+    const auto* parent = settingsPageFromId(page->parent);
+    check(parent != nullptr && parent->listed && parent->id == "desktop-layout", std::string(id) + " leads nowhere");
+  }
   // Page reset uses settingEntryOnPage: every section of a page must count as on that page.
   for (const auto& part : settingsParts()) {
     for (const auto section : part.sections) {
@@ -117,7 +124,7 @@ int main() {
   }
   // Rows that stand with another part than their section's.
   for (const auto& [path, part] : std::initializer_list<std::pair<std::vector<std::string>, std::string_view>>{
-           {{"shell", "desktop_layout"}, "appearance"},
+           {{"shell", "desktop_layout"}, "desktop-layout"},
            {{"andromeda", "screen_corners", "enabled"}, "appearance"},
            {{"shell", "offline_mode"}, "network"},
            {{"shell", "password_style"}, "sign-in"},
