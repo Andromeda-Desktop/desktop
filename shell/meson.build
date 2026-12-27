@@ -2103,7 +2103,8 @@ if build_tests
     dependencies: noctalia_core_dep,
     override_options: ['b_ndebug=false'],
   )
-  test('recording_pipeline', recording_pipeline_test_exe, timeout: 60)
+  # Its limits are wall-clock milliseconds, which the tests beside it would use up.
+  test('recording_pipeline', recording_pipeline_test_exe, timeout: 60, is_parallel: false)
 
   recording_export_test_exe = executable('recording_export_test',
     sources: files('tests/recording_export_test.cpp'),
