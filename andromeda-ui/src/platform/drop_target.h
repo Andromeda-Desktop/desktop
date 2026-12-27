@@ -38,6 +38,13 @@ struct DropReceipt {
   void operator()(bool accepted) const { if (finish) finish(accepted); }
 };
 
+// Where a drag is over a surface, and what it carries.
+struct DragPoint {
+  float x = 0.0F;
+  float y = 0.0F;
+  const std::vector<std::string>& mimes;
+};
+
 // A surface that takes drops from other apps.
 struct DropTarget {
   using Done = DropReceipt;
@@ -48,6 +55,8 @@ struct DropTarget {
   std::function<void()> leave;
   // The bytes arrive on the main thread. Claim the offer before work, settle with its actual result.
   std::function<void(float x, float y, std::uint32_t action, const std::string& mime, std::string data, Done done)> drop;
+  // Every drag above the surface, also one it cannot take; null when the drag left or dropped. Wayland only.
+  std::function<void(const DragPoint* at)> over = {};
 };
 
 // A drag this app starts from a pointer press, offered to every drop target (its own surfaces too).

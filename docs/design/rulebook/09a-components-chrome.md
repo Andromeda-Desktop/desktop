@@ -64,6 +64,7 @@ itself grows, as elsewhere, and the live pills step back.
 | separator | 1 x 32 separator, centred vertically, g 8 each side |
 | badge | h 16 capsule, min w 16, p 0 / 4, danger, caption 600 white, "99+" cap; overhangs the icon by 4 up and right |
 | tooltip | app name, 8 above the dock (§9.11) |
+| held drag | whatever is dragged can rest on an app, here and in the taskbar: after 500 ms its window comes up and the drag goes on, so the drop lands inside it. More than one window: their pictures open as on a hover, and resting 500 ms on one brings it up. An app that is not open starts after 1 s, for files only. A drop on the icon still opens the files with the app |
 
 **In the panel** (user, 2026-12-24). An islands bar along the bottom or the top can hold the dock as one of its pills, after
 the workspaces, where the app's name stands otherwise. By itself it does so only at the bottom, from the dock's default

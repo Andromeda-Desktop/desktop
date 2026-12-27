@@ -112,6 +112,8 @@ public:
 private:
   explicit DragAndDrop(WaylandConnection& connection, wl_data_device_manager* manager);
   void updateAction(float x, float y);
+  void tellOver(float x, float y);
+  void tellGone();
   void releaseOffer(wl_data_offer* offer);
 
   WaylandConnection& m_connection;
