@@ -267,6 +267,9 @@ void LinkService::apply(const std::map<std::string, sdbus::Variant>& properties)
     try {
       const auto ids = it->second.get<std::vector<std::string>>();
       m_paused = std::set<std::string>(ids.begin(), ids.end());
+      for (auto& [id, wish] : m_connectionWishes) {
+        wish.observe(!m_paused.contains(id));
+      }
     } catch (const sdbus::Error& e) {
       kLog.warn("malformed Paused: {}", e.what());
     }
@@ -881,17 +884,25 @@ namespace {
 
 } // namespace
 
+Requested<bool>& LinkService::connectionWish(const std::string& deviceId) {
+  return m_connectionWishes.try_emplace(deviceId, [this] { notify(); }).first->second;
+}
+
 void LinkService::connect(const std::string& deviceId, std::function<void(bool)> done) {
+  const auto ticket = connectionWish(deviceId).request(true);
   constexpr auto kPhoneRetry = std::chrono::seconds(30);
   m_connectDeadline[deviceId] = std::chrono::steady_clock::now() + kPhoneRetry;
   m_connectTimer.start(kPhoneRetry + std::chrono::seconds(1), [this] { notify(); });
   m_link->callMethodAsync("Connect")
       .onInterface(kLinkInterface)
       .withArguments(deviceId)
-      .uponReplyInvoke([this, deviceId, done = std::move(done)](std::optional<sdbus::Error> error) {
+      .uponReplyInvoke([this, deviceId, ticket, done = std::move(done)](std::optional<sdbus::Error> error) {
         logFailure("Connect", error);
         if (error.has_value()) {
           m_connectDeadline.erase(deviceId);
+          connectionWish(deviceId).end(ticket);
+        } else {
+          connectionWish(deviceId).accepted(ticket, !paused(deviceId));
         }
         if (done) {
           done(!error.has_value());
@@ -902,11 +913,17 @@ void LinkService::connect(const std::string& deviceId, std::function<void(bool)>
 
 void LinkService::disconnect(const std::string& deviceId, std::function<void(bool)> done) {
   m_connectDeadline.erase(deviceId);
+  const auto ticket = connectionWish(deviceId).request(false);
   m_link->callMethodAsync("Disconnect")
       .onInterface(kLinkInterface)
       .withArguments(deviceId)
-      .uponReplyInvoke([this, done = std::move(done)](std::optional<sdbus::Error> error) {
+      .uponReplyInvoke([this, deviceId, ticket, done = std::move(done)](std::optional<sdbus::Error> error) {
         logFailure("Disconnect", error);
+        if (error.has_value()) {
+          connectionWish(deviceId).end(ticket);
+        } else {
+          connectionWish(deviceId).accepted(ticket, !paused(deviceId));
+        }
         if (done) {
           done(!error.has_value());
         }

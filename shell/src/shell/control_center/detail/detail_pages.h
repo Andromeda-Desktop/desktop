@@ -4,6 +4,7 @@
 #include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/network/network_qr.h"
+#include "shell/network/wifi_share.h"
 #include "dbus/network/network_types.h"
 #include "dbus/network/nm_hotspot.h"
 #include "dbus/bluetooth/bluetooth_search.h"
@@ -92,9 +93,6 @@ namespace control_center {
     bool m_showAll = false;
     std::string m_passwordSsid;
     std::string m_error;
-    std::optional<bool> m_pendingEnabled;
-    std::chrono::steady_clock::time_point m_pendingSince;
-    LatestRequest m_toggleRequest;
     std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
   };
 
@@ -211,7 +209,7 @@ namespace control_center {
     void setActive(bool active) override;
 
   private:
-    struct View;
+    using View = wifi_share::Code;
 
     [[nodiscard]] std::string structureKey() const override;
     void build() override;
@@ -484,9 +482,6 @@ namespace control_center {
     std::size_t m_thumbsReady = 0;
     std::string m_message;
     Timer m_messageTimer;
-    // The toggle position the user chose, held until Paused follows it, the call fails, or the time runs out.
-    std::optional<bool> m_pendingOn;
-    std::chrono::steady_clock::time_point m_pendingSince;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   };
 

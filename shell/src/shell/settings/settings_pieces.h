@@ -82,9 +82,6 @@ namespace settings::pieces {
     std::function<void()> press; // empty for a row that does nothing
   };
   [[nodiscard]] std::unique_ptr<Node> listRow(ListRow row, float scale);
-  // A name over such rows, which reach nearer to the piece's edges, and at its foot what belongs to the chosen one.
-  [[nodiscard]] std::unique_ptr<Flex>
-  listed(std::string title, std::vector<ListRow> rows, std::unique_ptr<Node> foot, float scale);
 
   struct PictureChoice {
     std::string value;

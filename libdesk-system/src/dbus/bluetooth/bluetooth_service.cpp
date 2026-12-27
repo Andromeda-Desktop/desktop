@@ -626,6 +626,7 @@ void BluetoothService::setPowered(bool enabled) {
     ++m_pendingPoweredRevision;
   }
   const auto pendingRevision = m_pendingPoweredRevision;
+  const auto ticket = m_powered.request(enabled);
   try {
     if (!enabled && m_state.discovering) {
       m_impl->adapter->callMethodAsync("StopDiscovery")
@@ -635,28 +636,35 @@ void BluetoothService::setPowered(bool enabled) {
     m_impl->adapter->setPropertyAsync("Powered")
         .onInterface(kAdapterInterface)
         .toValue(enabled)
-        .uponReplyInvoke([this, enabled, changesPower, pendingRevision](std::optional<sdbus::Error> err) {
+        .uponReplyInvoke([this, enabled, changesPower, pendingRevision, ticket](std::optional<sdbus::Error> err) {
           if (err.has_value()) {
             if (changesPower && pendingRevision == m_pendingPoweredRevision && m_pendingLocalPowered == enabled) {
               m_pendingLocalPowered.reset();
             }
             kLog.warn("setPowered failed: {}", err->what());
+            m_powered.end(ticket);
             emitState();
+            return;
           }
+          m_powered.accepted(ticket, m_state.powered);
         });
   } catch (const sdbus::Error& e) {
     if (changesPower && pendingRevision == m_pendingPoweredRevision && m_pendingLocalPowered == enabled) {
       m_pendingLocalPowered.reset();
     }
     kLog.warn("setPowered failed: {}", e.what());
+    m_powered.end(ticket);
   }
+  emitState(BluetoothStateChangeOrigin::Noctalia);
 }
 
 void BluetoothService::setDiscoverable(bool enabled, std::function<void(std::string error)> onFailed) {
   if (m_impl->adapter == nullptr) {
     return;
   }
-  const auto fail = [this, onFailed](const std::string& error) {
+  const auto ticket = m_discoverable.request(enabled);
+  const auto fail = [this, onFailed, ticket](const std::string& error) {
+    m_discoverable.end(ticket);
     kLog.warn("setDiscoverable failed: {}", error);
     if (onFailed) {
       onFailed(error);
@@ -667,11 +675,14 @@ void BluetoothService::setDiscoverable(bool enabled, std::function<void(std::str
     m_impl->adapter->setPropertyAsync("Discoverable")
         .onInterface(kAdapterInterface)
         .toValue(enabled)
-        .uponReplyInvoke([fail](std::optional<sdbus::Error> err) {
+        .uponReplyInvoke([this, fail, ticket](std::optional<sdbus::Error> err) {
           if (err.has_value()) {
             fail(err->what());
+            return;
           }
+          m_discoverable.accepted(ticket, m_state.discoverable);
         });
+    emitState(BluetoothStateChangeOrigin::Noctalia);
   } catch (const sdbus::Error& e) {
     fail(e.what());
   }
@@ -730,6 +741,7 @@ void BluetoothService::stopDiscovery() {
 }
 
 bool BluetoothService::connect(const std::string& devicePath) {
+  m_failed.erase(devicePath);
   m_localDeviceRequests[devicePath] = true;
   if (!dispatchConnect(devicePath, {})) {
     m_localDeviceRequests.erase(devicePath);
@@ -756,6 +768,7 @@ bool BluetoothService::dispatchConnect(const std::string& devicePath, std::funct
             const bool local = m_localDeviceRequests.erase(devicePath) > 0;
             if (local) {
               kLog.warn("Device.Connect failed {}: {}", devicePath, err->what());
+              m_failed.insert(devicePath);
             } else {
               kLog.debug("connect pass: {} not reachable: {}", devicePath, err->what());
             }
@@ -822,6 +835,7 @@ bool BluetoothService::pair(const std::string& devicePath) {
     dev->connecting = true;
     emitDevices();
   }
+  m_failed.erase(devicePath);
   m_localDeviceRequests[devicePath] = true;
   m_pairing.insert(devicePath);
   try {
@@ -837,6 +851,10 @@ bool BluetoothService::pair(const std::string& devicePath) {
             return;
           }
           kLog.warn("Device.Pair failed {}: {}", devicePath, err->what());
+          // A pairing the user stopped is not a failure.
+          if (err->getName() != "org.bluez.Error.AuthenticationCanceled") {
+            m_failed.insert(devicePath);
+          }
           if (auto* dev = findDevice(devicePath)) {
             dev->connecting = false;
             emitDevices();
@@ -1034,6 +1052,13 @@ void BluetoothService::connectNextQueued() {
 }
 
 void BluetoothService::emitState(BluetoothStateChangeOrigin origin) {
+  if (m_state.adapterPresent) {
+    m_powered.observe(m_state.powered);
+    m_discoverable.observe(m_state.discoverable);
+  } else {
+    m_powered.reset();
+    m_discoverable.reset();
+  }
   if (m_stateCallback) {
     m_stateCallback(m_state, origin);
   }

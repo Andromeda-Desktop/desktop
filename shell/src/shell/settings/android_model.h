@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/requested.h"
 #include "core/timer_manager.h"
 #include "shell/settings/android_info.h"
 
@@ -33,7 +34,8 @@ public:
   void show();
 
   [[nodiscard]] State state() const noexcept { return m_state; }
-  [[nodiscard]] const android::Runner& runner() const noexcept { return m_runner; }
+  // What the runner has, with the choices still on their way to it.
+  [[nodiscard]] const android::Runner& runner() const noexcept { return m_shown; }
   // Why the last thing asked of an app, a part, or (empty) the page itself was not done.
   [[nodiscard]] const std::string* error(const std::string& about) const;
   [[nodiscard]] bool busy(const std::string& about) const { return m_busy.contains(about); }
@@ -100,9 +102,18 @@ private:
     std::string text;
   };
   void run(std::vector<std::string> args, std::function<void(Answer)> done);
+  using Choice = std::pair<std::string, std::string>; // package (empty: every app), key
+  struct Wish {
+    Choice choice;
+    Requested<std::string>::Ticket ticket;
+  };
   // Runs it as the thing being done `about`, notes a failure there, then reads everything again.
-  void act(const std::string& about, std::vector<std::string> args, std::function<void()> done = {});
+  void act(
+      const std::string& about, std::vector<std::string> args, std::function<void()> done = {},
+      std::optional<Wish> wish = std::nullopt
+  );
   void actNext();
+  void showChoices();
   void refresh();
   void readPhone();
   void readIndex(std::uint64_t offset, std::string text);
@@ -117,6 +128,9 @@ private:
   State m_state = State::Loading;
   bool m_updated = false; // looked for a newer web engine this session
   android::Runner m_runner;
+  android::Runner m_shown; // m_runner with the open choices
+  std::map<Choice, Requested<std::string>> m_choices;
+  std::vector<Wish> m_toRead; // set; the next read shows what came of them
   std::uint64_t m_entries = 0; // the desktop entries at the last refresh
   std::map<std::string, std::string> m_errors;
   std::map<std::string, int> m_busy;
@@ -124,6 +138,7 @@ private:
     std::string about;
     std::vector<std::string> args;
     std::function<void()> done;
+    std::optional<Wish> wish;
   };
   std::deque<Action> m_actions; // the first one runs
   std::map<std::string, float> m_partProgress;

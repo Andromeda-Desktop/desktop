@@ -42,17 +42,22 @@ void PrintersModel::refresh() {
   for (const auto& [name, caps] : m_caps) {
     known.push_back(name);
   }
-  runDetached([this, known = std::move(known)]() -> std::function<void()> {
+  const auto reading = std::exchange(m_defaultSet, std::nullopt);
+  runDetached([this, reading, known = std::move(known)]() -> std::function<void()> {
     Snapshot s;
     s.running = printServiceRunning();
     if (s.running) {
       s.printers = listPrinters([&](const std::string& name) { return !std::ranges::contains(known, name); });
       s.jobs = listJobs();
     }
-    return [this, s = std::move(s)]() mutable {
+    return [this, reading, s = std::move(s)]() mutable {
       const bool again = m_refresh == Refresh::Stale;
       m_refresh = Refresh::Idle;
+      const bool ended = reading.has_value() && m_default.end(*reading);
       apply(std::move(s));
+      if (ended) {
+        m_changed();
+      }
       if (again) {
         refresh();
       }
@@ -144,11 +149,35 @@ void PrintersModel::discover() {
   });
 }
 
+bool PrintersModel::defaultWanted(const PrinterInfo& printer) const {
+  const auto wanted = m_default.wanted();
+  return wanted.has_value() ? *wanted == printer.name : printer.isDefault;
+}
+
+void PrintersModel::setDefault(const std::string& printer, bool on) {
+  const std::string wanted = on ? printer : std::string{};
+  const auto ticket = m_default.request(wanted);
+  act(
+      printer, [wanted] { return setDefaultPrinter(wanted); }, {},
+      [this, ticket](bool ok) {
+        if (!ok) {
+          m_default.end(ticket);
+        } else if (m_default.current(ticket)) {
+          m_defaultSet = ticket;
+        }
+      }
+  );
+}
+
 void PrintersModel::act(const std::string& printer, std::function<std::optional<JobError>()> action,
-                        std::function<void()> onSuccess) {
-  runDetached([this, printer, action = std::move(action), onSuccess = std::move(onSuccess)]() -> std::function<void()> {
+                        std::function<void()> onSuccess, std::function<void(bool ok)> settled) {
+  runDetached([this, printer, action = std::move(action), onSuccess = std::move(onSuccess),
+               settled = std::move(settled)]() -> std::function<void()> {
     std::optional<JobError> error = action();
-    return [this, printer, error = std::move(error), onSuccess] {
+    return [this, printer, error = std::move(error), onSuccess, settled] {
+      if (settled) {
+        settled(!error.has_value());
+      }
       // The action may change the printer's defaults; fetch its capabilities again.
       m_caps.erase(printer);
       if (error) {

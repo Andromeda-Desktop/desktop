@@ -139,7 +139,7 @@ namespace settings {
       std::string_view prefix;
       std::string_view part;
     };
-    constexpr std::array<PartRule, 29> kPartRules{{
+    constexpr auto kPartRules = std::to_array<PartRule>({
         {"on_screen_keyboard.", "accessibility"},
         {"andromeda.appearance.increase_contrast", "accessibility"},
         {"andromeda.appearance.reduce_transparency", "accessibility"},
@@ -172,7 +172,7 @@ namespace settings {
         {"shell.time_format", "date-time"},
         {"shell.date_format", "date-time"},
         {"shell.keyboard_layout.", "keyboard"},
-    }};
+    });
 
     // Every row's card and place: rows show in this order on their page, and rows of one group share a card. A group
     // starting with '~' has no caption. A row that is not listed follows the listed rows of its group, or the page.

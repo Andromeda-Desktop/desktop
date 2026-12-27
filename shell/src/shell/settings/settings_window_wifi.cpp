@@ -4,6 +4,7 @@
 #include "core/process/process.h"
 #include "core/shared_worker.h"
 #include "dbus/accounts/accounts_service.h"
+#include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_interactive_call.h"
 #include "i18n/i18n.h"
@@ -16,7 +17,10 @@
 #include "shell/settings/settings_content_power.h"
 #include "shell/settings/settings_content_sound.h"
 #include "shell/settings/settings_content_users.h"
+#include "shell/control_center/detail/detail_pages.h"
+#include "shell/control_center/detail/wifi_scan_page.h"
 #include "shell/settings/settings_content_wifi.h"
+#include "shell/settings/settings_hosted_page.h"
 #include "shell/settings/settings_content_workspaces.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
@@ -66,17 +70,45 @@ void SettingsWindow::addWifiContent(float scale) {
   bool joinRowShown = false;
   bool signInShown = false;
   INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
+  NmHotspot* hotspot = m_hotspotProvider ? m_hotspotProvider() : nullptr;
   m_wifiSearch.start(network);
+  if (m_detail == "hotspot") {
+    addHostedContent(scale, [this, hotspot, network] {
+      return std::make_unique<control_center::HotspotDetailPage>(hotspot, network, m_clipboardService, nullptr);
+    });
+    return;
+  }
+  if (m_detail == "wifi-scan") {
+    addHostedContent(scale, [this, network] {
+      return std::make_unique<control_center::WifiScanDetailPage>(
+          network, [this] { leaveDetail(); },
+          [this, network](const AccessPointInfo& ap, const network_sign_in::EnterpriseSignIn::Prefill& prefill) {
+            // The sheet opens under the network's row on the page.
+            signInFor(network).open(ap, prefill);
+            leaveDetail();
+          }
+      );
+    });
+    return;
+  }
+  std::function<void()> openPortal;
+  if (m_systemBus != nullptr) {
+    openPortal = [this] { openSignInPage(); };
+  }
   settings::addSettingsWifi(
       *m_contentContainer,
       settings::SettingsWifiContext{
           .scale = scale,
           .network = network,
+          .hotspot = hotspot,
+          .renderer = m_surface != nullptr ? &m_surface->renderTarget().renderer() : nullptr,
+          .page = &m_wifiPage,
           .detail = m_detail,
           .joinSsid = m_wifiJoin.ssid(),
           .joinError = m_wifiJoin.error(),
           .password = [this] { return m_wifiJoin.password(); },
           .signIn = m_signIn.get(),
+          .rebuild = [this] { requestContentRebuild(); },
           .openDetail = [this](std::string detail) { openDetail(std::move(detail)); },
           .setJoinSsid =
               [this](std::string ssid) {
@@ -99,6 +131,14 @@ void SettingsWindow::addWifiContent(float scale) {
           .joinRowShown = [&joinRowShown] { joinRowShown = true; },
           .signInShown = [&signInShown] { signInShown = true; },
           .back = [this] { leaveDetail(); },
+          .copy =
+              [this](const std::string& value) {
+                if (m_clipboardService != nullptr) {
+                  (void)m_clipboardService->copyText(value);
+                }
+              },
+          .openPortal = std::move(openPortal),
+          .openNetworkPage = [this] { navigateTo("network"); },
       }
   );
   // The network left the list, joined Known networks or a detail page is open: the row is gone with its Cancel
@@ -139,15 +179,85 @@ void SettingsWindow::closeSignIn() {
   }
 }
 
+void SettingsWindow::addHostedContent(
+    float scale, const std::function<std::unique_ptr<control_center::DetailPage>()>& make
+) {
+  const bool fresh = m_hosted == nullptr;
+  if (fresh) {
+    m_hosted = make();
+    m_hostedId = m_detail;
+    m_hosted->setHost({
+        .changed =
+            [this] {
+              if (m_surface != nullptr) {
+                m_surface->requestLayout();
+              }
+            },
+        .pointerDown = [this] { return m_inputDispatcher.pointerCaptured(); },
+    });
+    m_hosted->setOnBack([this] { leaveDetail(); });
+  }
+  m_contentContainer->addChild(settings::hostedPage(*m_hosted, scale));
+  if (fresh) {
+    m_hosted->setActive(true);
+  }
+}
+
+void SettingsWindow::releaseHostedContent(bool viewStays) {
+  if (m_hosted == nullptr) {
+    return;
+  }
+  if (viewStays && m_hostedId == m_detail) {
+    m_hosted->detach();
+    return;
+  }
+  m_hosted->setActive(false);
+  m_hosted->onClose();
+  m_hosted.reset();
+  m_hostedId.clear();
+}
+
+// NetworkManager's check address: the portal answers it with its sign-in page.
+void SettingsWindow::openSignInPage() {
+  constexpr auto kNetworkManager = "org.freedesktop.NetworkManager";
+  if (m_systemBus == nullptr) {
+    return;
+  }
+  m_portalProxy = sdbus::createProxy(
+      m_systemBus->connection(), sdbus::ServiceName{kNetworkManager},
+      sdbus::ObjectPath{"/org/freedesktop/NetworkManager"}
+  );
+  m_portalProxy->callMethodAsync("Get")
+      .onInterface(kPropertiesInterface)
+      .withArguments(std::string{kNetworkManager}, std::string{"ConnectivityCheckUri"})
+      .uponReplyInvoke([](std::optional<sdbus::Error> err, const sdbus::Variant& value) {
+        if (!err.has_value() && value.containsValueOfType<std::string>()) {
+          (void)net::openInBrowser(value.get<std::string>());
+        }
+      });
+}
+
 void SettingsWindow::onConnectivityChanged() {
   if (!isOpen()) {
+    return;
+  }
+  // A hosted page follows its services by itself.
+  if (m_hosted != nullptr) {
+    if (m_surface != nullptr) {
+      m_surface->requestLayout();
+    }
     return;
   }
   if (m_signIn != nullptr && m_signIn->isOpen()) {
     m_signIn->update();
     return;
   }
-  if (m_wifiJoin.isOpen() || (m_vpnPage != nullptr && pageHasPart("network") && m_vpnPage->holdsTyping())) {
+  BluetoothAgent* agent = m_bluetoothAgentProvider ? m_bluetoothAgentProvider() : nullptr;
+  // A half-typed code stays while its question does.
+  const bool typingCode = m_selectedSection == "bluetooth" && !m_bluetoothPage.code.empty() && agent != nullptr
+      && agent->hasPendingRequest() && agent->pendingRequest().id == m_bluetoothPage.codeFor;
+  if (m_wifiJoin.isOpen() || (m_selectedSection == "wifi" && m_wifiPage.holdsTyping()) || typingCode
+      || (m_vpnPage != nullptr && pageHasPart("network") && m_vpnPage->holdsTyping())) {
     return;
   }
   onHomeValuesChanged();
@@ -176,9 +286,12 @@ void SettingsWindow::addBluetoothContent(
           .factory = &factory,
           .scale = scale,
           .bluetooth = bluetooth,
-          .detail = m_detail,
-          .openDetail = [this](std::string detail) { openDetail(std::move(detail)); },
-          .back = [this] { leaveDetail(); },
+          .agent = m_bluetoothAgentProvider ? m_bluetoothAgentProvider() : nullptr,
+          .page = &m_bluetoothPage,
+          .highlight = m_highlightKey,
+          .rebuild = [this] { requestContentRebuild(); },
+          .openSound = [this] { navigateTo("sound"); },
+          .openBattery = [this] { navigateTo("power"); },
       }
   );
 }
@@ -212,6 +325,11 @@ void SettingsWindow::addSoundContent(
           .rows = shownRows(),
           .factory = &factory,
           .appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); },
+          .effects = m_effectsProvider ? m_effectsProvider() : nullptr,
+          .page = &m_soundPage,
+          .highlight = m_highlightKey,
+          .rebuild = [this] { requestContentRebuild(); },
+          .testSound = m_testSound,
       }
   );
 }
@@ -438,20 +556,22 @@ void SettingsWindow::addUsersContent(
               },
           .rebuild = [this] { requestContentRebuild(); },
           .loginScreens = loginScreens,
-          .activeLoginScreen = display_manager::activeUnit(),
+          .activeLoginScreen = m_loginScreen.value(display_manager::activeUnit()),
           .loginScreenStatus = m_loginScreenStatus,
           .loginScreenError = m_loginScreenError,
           .switchLoginScreen =
               [this](std::string unit) {
                 m_loginScreenStatus = i18n::tr("settings.users.login-screen-switching");
                 m_loginScreenError = false;
+                const auto ticket = m_loginScreen.request(unit);
                 requestContentRebuild();
                 display_manager::switchTo(
                     m_systemBus, unit,
-                    [this, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
+                    [this, ticket, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
                       if (alive.expired()) {
                         return;
                       }
+                      (void)m_loginScreen.end(ticket);
                       m_loginScreenError = !ok;
                       m_loginScreenStatus = ok ? i18n::tr("settings.users.login-screen-next-start")
                                                : (denied ? i18n::tr("settings.users.login-screen-denied") : error);

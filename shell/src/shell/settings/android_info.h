@@ -96,6 +96,9 @@ namespace android {
   // Nothing for a text that is no such object.
   [[nodiscard]] std::optional<Runner> parseRunner(std::string_view json);
 
+  // Puts the choice `settings set` takes as `key` `value`, of one app or (empty package) of every app, into `runner`.
+  void choose(Runner& runner, std::string_view package, std::string_view key, std::string_view value);
+
   struct PhoneApp {
     std::string package;
     std::string name;

@@ -189,7 +189,8 @@ public:
   // MAC-style serials differ in case between BlueZ-backed and kernel-backed UPower devices.
   [[nodiscard]] const UPowerDeviceInfo* peripheralBatteryForSerial(std::string_view serial) const;
   // Applies or removes UPower's configured preset. Completion is reflected in the device's
-  // chargeLimit fields and delivered through the normal change callback.
+  // chargeLimit fields and delivered through the normal change callback. A request made while one is out replaces
+  // the wish; the newest is sent after that call ends.
   [[nodiscard]] bool enableChargeThreshold(std::string_view devicePath, bool enabled);
   // UPower keeps this history across reboots. `type` is "charge" or "rate"; `done` runs on the main loop, with an
   // empty list on error. Points come newest first, at most `resolution` of them.
@@ -232,6 +233,7 @@ private:
   [[nodiscard]] RefreshChanges refreshDevice(std::string_view devicePath, bool refreshChargeLimit);
   [[nodiscard]] RefreshChanges refreshTrackedDevice(TrackedDevice& device, bool refreshChargeLimit);
   [[nodiscard]] bool chargeThresholdRequestIsCurrent(const std::string& path, std::uint64_t requestId) const;
+  bool sendChargeThreshold(const std::string& path, const std::shared_ptr<sdbus::IProxy>& proxy, bool enabled);
 
   SystemBus& m_bus;
   std::unique_ptr<sdbus::IProxy> m_upowerProxy;

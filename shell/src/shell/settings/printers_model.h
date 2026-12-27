@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/requested.h"
 #include "core/timer_manager.h"
 #include "printing/cups_printers.h"
 
@@ -40,9 +41,13 @@ public:
   // The last failed action on a printer, shown in place of its status line until the next action.
   [[nodiscard]] const std::string* error(const std::string& printer) const;
 
-  // Runs a queue action (pause, resume, cancel, set default, ...) off the main thread, then refreshes.
+  // What the "default printer" switch shows: the choice on its way to CUPS, else the queue's.
+  [[nodiscard]] bool defaultWanted(const PrinterInfo& printer) const;
+  void setDefault(const std::string& printer, bool on);
+  // Runs a queue action (pause, resume, cancel, ...) off the main thread, then refreshes. `settled` hears how it
+  // ended, before that refresh.
   void act(const std::string& printer, std::function<std::optional<JobError>()> action,
-           std::function<void()> onSuccess = {});
+           std::function<void()> onSuccess = {}, std::function<void(bool ok)> settled = {});
   void cancelJob(const std::string& printer, int jobId);
   // False, and nothing starts, while another add is still running.
   [[nodiscard]] bool add(FoundPrinter printer);
@@ -73,6 +78,9 @@ private:
   std::vector<FoundPrinter> m_found;
   std::optional<Adding> m_adding;
   std::map<std::string, std::string> m_errors;
+  // The queue that is to be the default; empty: none.
+  Requested<std::string> m_default{[this] { m_changed(); }};
+  std::optional<Requested<std::string>::Ticket> m_defaultSet; // CUPS took it; the next read shows the result
   // Capabilities per queue name, fetched once: they need a request to the printer itself.
   std::map<std::string, PrinterInfo> m_caps;
   // Added this session; CUPS may store a different URI than the found one, so they stay out of Nearby.

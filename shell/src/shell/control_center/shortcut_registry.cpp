@@ -67,10 +67,10 @@ namespace {
       return network_display::wifiGlyphForState(m_svc->state());
     }
     bool isToggle() const override { return true; }
-    bool active() const override { return m_svc != nullptr && m_svc->state().wirelessEnabled; }
+    bool active() const override { return m_svc != nullptr && m_svc->wirelessWanted(); }
     void onClick() override {
       if (m_svc != nullptr) {
-        m_svc->setWirelessEnabled(!m_svc->state().wirelessEnabled);
+        m_svc->setWirelessEnabled(!m_svc->wirelessWanted());
       }
     }
     void onRightClick() override { openTab("detail-wifi"); }
@@ -101,7 +101,7 @@ namespace {
     bool active() const override { return m_hotspot != nullptr && m_hotspot->active(); }
     void onClick() override {
       if (m_hotspot != nullptr) {
-        (void)m_hotspot->setEnabled(!m_hotspot->active());
+        m_hotspot->setEnabled(!m_hotspot->active());
       }
     }
 
@@ -181,10 +181,10 @@ namespace {
     std::string_view iconOn() const override { return "bluetooth"; }
     std::string_view iconOff() const override { return "bluetooth-off"; }
     bool isToggle() const override { return true; }
-    bool active() const override { return m_svc != nullptr && m_svc->state().powered; }
+    bool active() const override { return m_svc != nullptr && m_svc->powerWanted(); }
     void onClick() override {
       if (m_svc != nullptr) {
-        m_svc->setPowered(!m_svc->state().powered);
+        m_svc->setPowered(!m_svc->powerWanted());
       }
     }
     void onRightClick() override { openTab("detail-bluetooth"); }
@@ -650,10 +650,9 @@ namespace {
     bool isToggle() const override { return true; }
     bool enabled() const override { return m_svc != nullptr && !m_svc->vpnConnections().empty(); }
     bool active() const override {
-      return m_svc != nullptr
-          && (m_svc->state().vpn == VpnState::Up
-              || m_svc->state().vpn == VpnState::Activating
-              || std::ranges::any_of(m_svc->vpnConnections(), &VpnConnectionInfo::active));
+      return m_svc != nullptr && std::ranges::any_of(m_svc->vpnConnections(), [this](const VpnConnectionInfo& vpn) {
+        return m_svc->vpnWanted(vpn);
+      });
     }
     void onClick() override {
       if (!enabled()) {
@@ -661,9 +660,9 @@ namespace {
       }
       // The list changes with each reply, so walk a copy.
       const std::vector<VpnConnectionInfo> all = m_svc->vpnConnections();
-      if (std::ranges::any_of(all, &VpnConnectionInfo::active)) {
+      if (active()) {
         for (const VpnConnectionInfo& vpn : all) {
-          if (vpn.active) {
+          if (m_svc->vpnWanted(vpn)) {
             (void)m_svc->deactivateVpnConnection(vpn);
           }
         }

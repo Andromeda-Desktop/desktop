@@ -41,7 +41,7 @@ namespace charge_limit {
                 || mode == Mode::UPowerDisabled
                 || mode == Mode::FirmwareManaged));
     control.checked = mode == Mode::ExternallyManaged ? true : state.requestedEnabled.value_or(state.enabled);
-    control.enabled = control.visible && mode != Mode::ExternallyManaged && !state.requestPending;
+    control.enabled = control.visible && mode != Mode::ExternallyManaged;
     return control;
   }
 

@@ -61,6 +61,9 @@ public:
   ) {
     return false;
   }
+  // What a switch shows: the wish while a request is open, else the state.
+  [[nodiscard]] virtual bool wirelessWanted() const { return state().wirelessEnabled; }
+  [[nodiscard]] virtual bool vpnWanted(const VpnConnectionInfo& vpn) const { return vpn.active; }
   virtual bool activateVpnConnection(const VpnConnectionInfo& vpn) = 0;
   virtual bool deactivateVpnConnection(const VpnConnectionInfo& vpn) = 0;
   // Null for backends that keep no VPN profiles, and while NetworkManager is off the bus: ask again at each use.

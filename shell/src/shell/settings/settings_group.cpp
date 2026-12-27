@@ -1,5 +1,7 @@
 #include "shell/settings/settings_group.h"
 
+#include "render/scene/accessible.h"
+
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_selection_style.h"
@@ -109,6 +111,71 @@ namespace settings::group {
           )
       );
     }
+  }
+
+} // namespace settings::group
+
+namespace settings::group {
+
+  std::unique_ptr<Node> button(std::string text, ButtonVariant variant, float scale, std::function<void()> press) {
+    return ui::button({
+        .text = std::move(text),
+        .fontSize = Style::fontSizeBody * scale,
+        .variant = variant,
+        .minHeight = Tokens::sizeControlM * scale,
+        .paddingV = 0.0F,
+        .paddingH = Tokens::spaceP12 * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = std::move(press),
+    });
+  }
+
+  Flex& feature(Flex& content, Feature feature, float scale) {
+    constexpr float kDisc = 56.0F;
+    auto rows = card(scale);
+    Flex& out = *rows;
+    auto top = ui::row({.align = FlexAlign::Center,
+                        .gap = Tokens::spaceP16 * scale,
+                        .minHeight = 96.0F * scale,
+                        .fillWidth = true});
+    top->addChild(ui::row(
+        {.align = FlexAlign::Center,
+         .justify = FlexJustify::Center,
+         .fill = colorSpecFromRole(feature.on ? ColorRole::Accent : ColorRole::Fill2),
+         .radius = kDisc * 0.5F * scale,
+         .width = kDisc * scale,
+         .height = kDisc * scale},
+        page_rows::symbol(feature.glyph, Tokens::spaceP24 * scale, feature.on ? ColorRole::OnAccent : ColorRole::Label2)
+    ));
+    auto text = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
+    text->addChild(ui::label({
+        .text = std::move(feature.title),
+        .fontSize = Tokens::typeTitle3.size * scale,
+        .fontWeight = FontWeight::SemiBold,
+        .color = colorSpecFromRole(ColorRole::Label1),
+        .maxLines = 1,
+        .ellipsize = TextEllipsize::End,
+    }));
+    if (!feature.status.empty()) {
+      auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+      if (!feature.statusGlyph.empty()) {
+        line->addChild(page_rows::symbol(feature.statusGlyph, Tokens::sizeSymbolInline * scale, feature.statusRole));
+      }
+      line->addChild(ui::label({
+          .text = std::move(feature.status),
+          .fontSize = Style::fontSizeBody * scale,
+          .color = colorSpecFromRole(feature.statusRole),
+          .maxLines = 2,
+      }));
+      text->addChild(std::move(line));
+    }
+    top->addChild(std::move(text));
+    for (auto& action : feature.actions) {
+      top->addChild(std::move(action));
+    }
+    rows->addChild(std::move(top));
+    content.addChild(std::move(rows));
+    return out;
   }
 
 } // namespace settings::group

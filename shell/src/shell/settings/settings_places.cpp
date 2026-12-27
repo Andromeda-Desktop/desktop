@@ -20,7 +20,7 @@ namespace settings {
     // Roughly the first screen's order; rows stand in the order their part draws them.
     constexpr auto kPlaces = std::to_array<SettingsPlace>({
         {"wifi", {}, "wifi wireless wlan internet"},
-        {"wifi", "settings.wifi.known", "saved forget password join"},
+        {"wifi", "settings.wifi.nearby", "saved known forget password join"},
         {"bluetooth", {}, "wireless headphones"},
         {"bluetooth", "settings.bluetooth.mine", "pair paired connect headphones keyboard mouse"},
         {"network", {}, "internet connection lan"},

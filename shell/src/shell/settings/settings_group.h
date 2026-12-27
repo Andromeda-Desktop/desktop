@@ -1,10 +1,13 @@
 #pragma once
 
+#include "ui/controls/button.h"
 #include "ui/controls/flex.h"
+#include "ui/palette.h"
 
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 class Node;
 
@@ -27,5 +30,21 @@ namespace settings::group {
   link(std::string title, std::string value, float scale, std::function<void()> open);
   // Puts the hairlines between the rows of a filled card.
   void rule(Flex& card, float scale);
+
+  [[nodiscard]] std::unique_ptr<Node>
+  button(std::string text, ButtonVariant variant, float scale, std::function<void()> press);
+
+  // The thing a page is about: a round symbol, its name, one line of state and its actions.
+  struct Feature {
+    std::string glyph;
+    bool on = true; // the symbol stands on the accent
+    std::string title;
+    std::string status;
+    std::string statusGlyph;
+    ColorRole statusRole = ColorRole::Label2;
+    std::vector<std::unique_ptr<Node>> actions;
+  };
+  // Returns its card, for rows that belong with it.
+  Flex& feature(Flex& content, Feature feature, float scale);
 
 } // namespace settings::group
