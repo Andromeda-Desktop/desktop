@@ -129,6 +129,9 @@ namespace andromeda {
       dsk_shell_v1_send_restarted(resource);
     }
     self->m_server.showConfigDiagnostics();
+    if (configStore().plain()) {
+      (void)self->sendAction("plain-start on", KeybindSource::Program);
+    }
   }
 
   void DesktopShell::handleDestroy(wl_client*, wl_resource* resource) { wl_resource_destroy(resource); }

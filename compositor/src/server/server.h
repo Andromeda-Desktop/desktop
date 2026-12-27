@@ -518,6 +518,8 @@ namespace andromeda {
     void relayoutBanner();
     // The shell shows the diagnostics when one is bound; the compositor banner only when none is.
     void showConfigDiagnostics();
+    // The config-reload action: reads the settings again, and ends a plain start (config/plain_start.h).
+    void reloadUserConfig();
     void relayoutQuitConfirm();
     void spawn(const char* command, const char* description = nullptr, bool withActivationToken = false);
     void completeIpcLaunch(std::string_view tokenName, pid_t pid);

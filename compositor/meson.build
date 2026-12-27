@@ -1101,6 +1101,7 @@ core_sources = files(
   'src/config/fields_layout.cpp',
   'src/config/fields_output.cpp',
   'src/config/fields_rules.cpp',
+  'src/config/plain_start.cpp',
   'src/config/store.cpp',
   'src/config/config_merge.cpp',
   'src/config/overrides.cpp',
