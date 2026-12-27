@@ -1,8 +1,10 @@
 #include "shell/settings/quick_setting.h"
 
+#include "compositors/settings_control.h"
 #include "config/config_service.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_pages.h"
+#include "ui/controls/slider.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,12 +12,6 @@
 namespace settings {
 
   namespace {
-
-    double snapped(double value, double minValue, double maxValue, double step) {
-      const double clamped = std::clamp(value, minValue, maxValue);
-      return step > 0.0 ? std::clamp(minValue + std::round((clamped - minValue) / step) * step, minValue, maxValue)
-                        : clamped;
-    }
 
     std::string levelText(double value, bool integer, const std::string& suffix) {
       return formatSliderValue(value, integer) + (suffix.empty() ? std::string{} : " " + suffix);
@@ -98,14 +94,14 @@ namespace settings {
         write.values.emplace_back(toggle->valuePath, on ? toggle->onValue : toggle->offValue);
       }
     } else if (const auto* slider = std::get_if<SliderSetting>(&entry.control)) {
-      const double next = snapped(value, slider->minValue, slider->maxValue, slider->step);
+      const double next = nearestStop(value, slider->minValue, slider->maxValue, slider->step);
       write.values.emplace_back(entry.path, levelValue(next, slider->integerValue));
       if (slider->linkedCommit) {
         std::ranges::move(slider->linkedCommit(next), std::back_inserter(write.values));
       }
     } else if (const auto* stepper = std::get_if<StepperSetting>(&entry.control)) {
       const auto [low, high] = std::minmax(stepper->minValue, stepper->maxValue);
-      write.values.emplace_back(entry.path, levelValue(snapped(value, low, high, stepper->step), true));
+      write.values.emplace_back(entry.path, levelValue(nearestStop(value, low, high, stepper->step), true));
     }
     return write;
   }
@@ -155,10 +151,10 @@ namespace settings {
     if (auto* toggle = std::get_if<ToggleSetting>(&entry.control)) {
       toggle->checked = value != 0.0;
     } else if (auto* slider = std::get_if<SliderSetting>(&entry.control)) {
-      slider->value = snapped(value, slider->minValue, slider->maxValue, slider->step);
+      slider->value = nearestStop(value, slider->minValue, slider->maxValue, slider->step);
     } else if (auto* stepper = std::get_if<StepperSetting>(&entry.control)) {
       const auto [low, high] = std::minmax(stepper->minValue, stepper->maxValue);
-      stepper->value = static_cast<int>(std::lround(snapped(value, low, high, stepper->step)));
+      stepper->value = static_cast<int>(std::lround(nearestStop(value, low, high, stepper->step)));
     }
   }
 
@@ -195,6 +191,33 @@ namespace settings {
       }
     }
     return out;
+  }
+
+  void commitCompositorWrites(
+      SettingsControl& compositor, ConfigService& config,
+      const std::vector<std::pair<std::string, std::string>>& writes
+  ) {
+    using namespace noctalia::config;
+    std::vector<SettingChange> changes;
+    for (const auto& [key, value] : writes) {
+      std::vector<std::string> path{std::string(ConfigService::kCompositorRoot), key};
+      const auto held = std::ranges::find(changes, path, &SettingChange::path);
+      if (held != changes.end()) {
+        held->after = value.empty() ? std::string{} : storedText(value);
+        continue;
+      }
+      changes.push_back({
+          .path = std::move(path),
+          .before = compositor.customized(key) ? storedText(compositor.value(key)) : std::string{},
+          .after = value.empty() ? std::string{} : storedText(value),
+      });
+    }
+    config.noteChanges(std::move(changes));
+    compositor.commitBatch([&] {
+      for (const auto& [key, value] : writes) {
+        compositor.set(key, value);
+      }
+    });
   }
 
 } // namespace settings

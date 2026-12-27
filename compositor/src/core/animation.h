@@ -28,6 +28,8 @@ namespace andromeda {
   using desk::motion::BezierCurve;
   using desk::motion::Easing;
   using desk::motion::evaluateCurve;
+  using desk::motion::kSpringEndLevel;
+  using desk::motion::kSpringEndPx;
   using desk::motion::MonotonicEasing;
   using desk::motion::solveCubicBezier;
   using desk::motion::solveSpringPhysics;

@@ -8,6 +8,14 @@
 ui_scale              = 1.0
 high_contrast         = false
 flash_screen_on_alerts = false       # a bell or an alert sound flashes the screen once
+live_captions         = false        # text of what plays or what the microphone hears, at the bottom of the screen
+captions_source       = "computer"   # computer | microphone
+captions_size         = "medium"     # small | medium | large
+captions_in_screenshots = false      # captions also show in screenshots and shared screens
+captions_language     = ""           # empty = the user's language
+dictation_language    = ""           # voice typing; empty = the user's language
+read_voice            = ""           # read aloud; empty = a voice of the user's language
+read_rate             = 1.0          # 0.5 to 3.0
 
 [shell]
 corner_radius_scale   = 1.0          # 0 = square, 1 = default, 2 = extra rounded
@@ -59,6 +67,10 @@ global = true                           # also show calculator results in unpref
 [shell.launcher.providers.session]
 global = false                          # set true to include session actions in unprefixed search
 
+[shell.launcher.providers.store]
+# global = true                         # apps from Flathub that are not installed yet. Unset, search asks once before it
+                                        # contacts Flathub; false keeps search away from it
+
 [shell.launcher.providers.wallpaper]
 
 [shell.launcher.providers.windows]
@@ -90,7 +102,11 @@ path = ""                            # optional initial/default wallpaper path
 [wallpaper.automation]
 enabled                    = false
 interval_seconds           = 1800    # seconds between changes
-order                      = "random" # random | alphabetical
+order                      = "random" # random | alphabetical | time-of-day
+morning                    = ""      # time-of-day: a picture for each part of the day, by the sun
+day                        = ""      # an empty one shows the nearest that is set
+evening                    = ""
+night                      = ""
 
 # ── Theme ─────────────────────────────────────────────────────────────────────
 
@@ -138,7 +154,7 @@ grace_period_seconds    = 0           # passwordless unlock on any keypress or m
 blurred_desktop         = false       # use a desktop snapshot as the lock screen background (requires wlr-screencopy)
 transition              = ["fade", "wipe", "disc", "stripes", "zoom", "honeycomb", "vortex", "pixel", "diamond", "golden", "melt"] # empty disables lock/unlock animation
 blur_intensity          = 0.5         # lock screen background blur (0.0 = none, 1.0 = maximum)
-tint_intensity          = 0.3         # surface-color tint over the lock screen background
+tint_intensity          = 0.2         # surface-color tint over the lock screen background
 # wallpaper             = ""          # optional image path for the lock screen; empty uses the desktop wallpaper
 
 # ── Calendar ──────────────────────────────────────────────────────────────────
@@ -152,6 +168,9 @@ dedupe_events               = false         # merge an event that appears in mor
 [calendar.reminders]
 enabled              = true
 default_lead_minutes = 10       # used for events with no reminder of their own; 0 = at event start
+
+[notes]
+reminders = true                # notify at the day and time written on a line of a note
 
 # Calendar tab of the control center.
 

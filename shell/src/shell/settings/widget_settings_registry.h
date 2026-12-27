@@ -141,6 +141,10 @@ namespace settings {
   [[nodiscard]] bool isPluginWidgetType(std::string_view type);
   [[nodiscard]] bool widgetTypeRequiresNamedConfig(std::string_view type);
   [[nodiscard]] std::string widgetTypeForReference(const Config& cfg, std::string_view name);
+  // A break or a line of the bar, or the room of its clock: it has a place and no settings.
+  [[nodiscard]] bool isLanePiece(std::string_view name);
+  // False for a setting that an island_* widget fixes itself: its symbol alone, its percent alone.
+  [[nodiscard]] bool widgetTakesSetting(std::string_view name, std::string_view key);
   [[nodiscard]] std::string titleFromWidgetKey(std::string_view key);
   [[nodiscard]] WidgetReferenceInfo
   widgetReferenceInfo(const Config& cfg, std::string_view name, bool includeManifestVersion = true);

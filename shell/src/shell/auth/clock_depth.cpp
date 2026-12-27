@@ -54,20 +54,32 @@ namespace {
 } // namespace
 
 struct ClockDepth::Loaded {
+  // Where the mask is, or will be; empty for a wallpaper with none to come.
+  std::filesystem::path maskFile;
+  bool there = false;
   bool found = false;
   std::vector<std::uint8_t> cut;
+  // Set when this load judged the cut.
+  std::optional<bool> readable;
 };
 
 ClockDepth::ClockDepth(std::filesystem::path cacheDir) : m_cacheDir(std::move(cacheDir)) {}
 
+ClockDepth::~ClockDepth() { stopAwaiting(); }
+
+void ClockDepth::setFileWatcher(FileWatcher* files) {
+  stopAwaiting();
+  m_files = files;
+}
+
 std::optional<std::vector<std::uint8_t>>
-ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, bool look) {
+ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, const ClockFaces& faces) {
   if (backdrop.wallpaper.empty()) {
     if (m_key.has_value()) {
       ++m_generation;
+      stopAwaiting();
       m_key.reset();
       m_cut.reset();
-      m_loading = false;
     }
     return std::vector<std::uint8_t>{};
   }
@@ -75,38 +87,50 @@ ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, 
   if (coverage.alpha.empty()) {
     return std::vector<std::uint8_t>{};
   }
-  const Key key{.backdrop = backdrop, .box = depthBox(coverage)};
+  const Key key{.backdrop = backdrop, .box = depthBox(coverage), .place = faces.place};
   if (m_key != key) {
+    stopAwaiting();
     m_key = key;
     m_cut.reset();
-    load();
-  } else if (m_stale || (look && m_missing && !m_loading)) {
-    load();
+    load(faces);
+  } else if (m_stale) {
+    load(faces);
   }
   if (!m_cut.has_value()) {
     return std::nullopt;
   }
-  if (m_cut->empty() || !depthFrontReadable(coverage, *m_cut)) {
+  if (m_cut->empty() || !judged() || !m_verdict->readable) {
     return std::vector<std::uint8_t>{};
   }
   return *m_cut;
 }
 
-void ClockDepth::load() {
-  m_loading = true;
+bool ClockDepth::judged() const {
+  return m_verdict && m_verdict->backdrop == m_key->backdrop && m_verdict->place == m_key->place;
+}
+
+void ClockDepth::load(const ClockFaces& faces) {
+  // A mask that may have changed is judged again.
+  const bool judge = m_stale || !judged();
   m_stale = false;
   BlockingPool::instance().run<Loaded>(
       m_alive,
-      [dir = m_cacheDir, key = *m_key] {
+      [dir = m_cacheDir, key = *m_key, judge, every = judge ? faces.draw() : std::vector<GlassCoverage>{}] {
         Loaded loaded;
         const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper);
         if (!file) {
           return loaded;
         }
+        loaded.maskFile = *file;
+        std::error_code ec;
+        loaded.there = std::filesystem::is_regular_file(*file, ec);
         // The picture is read for this cut alone and dropped with it.
         if (const auto mask = readMask(*file)) {
           loaded.found = true;
           loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
+          if (judge && !loaded.cut.empty()) {
+            loaded.readable = depthFrontReadable(every, loaded.cut);
+          }
         }
         return loaded;
       },
@@ -119,13 +143,47 @@ void ClockDepth::onLoaded(std::uint64_t generation, Loaded loaded) {
   if (generation != m_generation) {
     return;
   }
-  m_loading = false;
-  m_missing = !loaded.found;
-  if (m_cut == loaded.cut) {
+  stopAwaiting();
+  if (!loaded.found && !loaded.maskFile.empty()) {
+    awaitMask(loaded.maskFile);
+    // Written between the read and the watch: look again now.
+    std::error_code ec;
+    if (m_watch && !loaded.there && std::filesystem::is_regular_file(loaded.maskFile, ec)) {
+      m_stale = true;
+    }
+  }
+  if (loaded.readable) {
+    m_verdict = Verdict{.backdrop = m_key->backdrop, .place = m_key->place, .readable = *loaded.readable};
+  } else if (m_cut == loaded.cut && !m_stale) {
     return;
   }
   m_cut = std::move(loaded.cut);
   if (m_ready) {
     m_ready();
+  }
+}
+
+void ClockDepth::awaitMask(const std::filesystem::path& maskFile) {
+  if (m_files == nullptr) {
+    return;
+  }
+  const auto id = m_files->watch(
+      maskFile,
+      [this] {
+        m_stale = true;
+        if (m_ready) {
+          m_ready();
+        }
+      },
+      FileWatcher::WatchTrigger::WriteCompleted
+  );
+  if (id >= 0) {
+    m_watch = id;
+  }
+}
+
+void ClockDepth::stopAwaiting() {
+  if (m_watch) {
+    m_files->unwatch(*std::exchange(m_watch, std::nullopt));
   }
 }

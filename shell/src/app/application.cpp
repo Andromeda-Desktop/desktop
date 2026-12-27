@@ -1,8 +1,8 @@
 #include "core/sys/sys.h"
 #include "application.h"
 #include "protocols/async_file_writer.h"
-#include "protocols/crash_capture.h"
 #include "protocols/heap.h"
+#include "protocols/run_record.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/lockscreen/lock_client.h"
 #include "a11y/atspi_bridge.h"
@@ -10,6 +10,7 @@
 #include "app/main_loop.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
+#include "compositors/andromeda/andromeda_games.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_types.h"
 #include "core/build_info.h"
@@ -20,7 +21,9 @@
 #include "core/process/process.h"
 #include "core/input/cursor_shape.h"
 #include "dbus/accounts/accounts_service.h"
+#include "dbus/andromeda/calendar_bus_service.h"
 #include "dbus/andromeda/session_activity_watch.h"
+#include "dbus/andromeda/alarm_bus_service.h"
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/andromeda/software_update_service.h"
@@ -61,6 +64,7 @@
 #include "dbus/tray/tray_service.h"
 #include "dbus/udisks/udisks_service.h"
 #include "dbus/upower/upower_service.h"
+#include "dbus/launcher_entry_watch.h"
 #include "debug/debug_service.h"
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
@@ -93,10 +97,14 @@
 #include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
+#include "app/picture_text_features.h"
+#include "app/speech_features.h"
 #include "shell/hover_click/hover_click_panel.h"
+#include "shell/large_text/large_text.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/safe_mode/safe_mode_panel.h"
 #include "shell/setup/setup_folder.h"
 #include "shell/setup/setup_keep_prompt.h"
 #include "shell/setup/setup_steps.h"
@@ -185,7 +193,8 @@ namespace {
 void Application::writeShellHandoff() const {
   const std::filesystem::path path = runtimePath("andromeda/handoff.json");
   const std::string& panel = m_panelManager.activePanelId();
-  if (path.empty() || panel.empty() || m_panelManager.activePanel() == nullptr) {
+  // Only safe mode has its card, and shows it by itself.
+  if (path.empty() || panel.empty() || panel == SafeModePanel::kPanelId || m_panelManager.activePanel() == nullptr) {
     return;
   }
   const nlohmann::json handoff{
@@ -295,6 +304,7 @@ Application::Application()
     }
   }
   m_notificationManager.restoreMutes(m_configService.stateString("notifications", "muted").value_or(""));
+  m_notificationManager.setOneAlert(m_configService.stateBool("android", "one_alert").value_or(true));
   m_notificationManager.setMutesChangedCallback([this] {
     (void)m_configService.setStateString("notifications", "muted", m_notificationManager.storeMutes());
     if (m_panelManager.isOpenPanel("notification-center") || m_panelManager.isOpenPanel("control-center")) {
@@ -336,6 +346,11 @@ Application::Application()
 Application::~Application() {
   ipc_events::setSink(nullptr);
   AtspiBridge::instance().stop();
+  // A held screen's pictures are textures, and its text is read through m_pictureText.
+  m_screenshotService.shutdown();
+  m_pictureText.reset();
+  // Gives lowered volumes back and drops the captions while PipeWire and the renderer live.
+  m_speech.reset();
   m_bar.setCenterIslandSpaceCallback({});
   m_liveActivity.setTransitionPredicate({});
   m_notificationManager.removeUnreadCountCallback(m_islandUnreadToken);
@@ -363,8 +378,9 @@ Application::~Application() {
 }
 
 void Application::run(const std::function<void()>& startupReadyCallback) {
+  const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("shell/noctalia.log");
   initLogFile("shell/noctalia.log");
-  andromeda::crash::install("andromeda-shell", noctalia::build_info::displayVersion());
+  andromeda::run_record::RunRecord runRecord("andromeda-shell", noctalia::build_info::displayVersion(), lastLog);
   initLogLevelFromEnvironment();
   kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());
   m_configService.setTokenSource([this](const Config& config, const std::optional<std::string>& overridesText) {
@@ -441,7 +457,10 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   // After login settles: the notification island has no surface during startup and drops banners.
   m_speakerOfferTimer.start(std::chrono::seconds(10), [this] { offerWindowsSpeakerTuning(); });
   // After the first frame and the bar settle, before the launcher's icon prefetch at 3 s.
-  m_panelPrewarmTimer.start(std::chrono::seconds(2), [this] { m_panelManager.prewarmPanels({"launcher", "control-center"}); });
+  m_panelPrewarmTimer.start(std::chrono::seconds(2), [this] {
+    m_panelManager.prewarmPanels({"launcher", "control-center"});
+    m_screenshotService.prepare();
+  });
 
   m_mainLoop = std::make_unique<MainLoop>(
       m_wayland, [this] { return currentPollSources(); }, [this] { m_bar.closeAllInstances(); }
@@ -470,4 +489,5 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     writeShellHandoff();
   }
   kLog.info("shutdown");
+  runRecord.endedCleanly();
 }

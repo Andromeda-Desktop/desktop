@@ -1,14 +1,18 @@
 #pragma once
 
+#include "dbus/network/nm_vpn_secrets.h"
+
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 class SystemBus;
 
 // NetworkManager secret agent. Registers with org.freedesktop.NetworkManager.AgentManager
-// on the system bus and answers GetSecrets requests for new Wi-Fi connections,
-// both pre-shared key ("802-11-wireless-security") and 802.1X ("802-1x").
+// on the system bus and asks the user for what a VPN needs to connect: the settings "vpn" and
+// "wireguard". A Wi-Fi key is typed before the join, so the Wi-Fi settings are answered without a prompt.
 //
 // The agent is single-slot: one in-flight prompt at a time. Additional GetSecrets
 // calls while a prompt is open are rejected with NoSecrets, letting NM fall back
@@ -16,16 +20,18 @@ class SystemBus;
 //
 // Lifecycle:
 //   1. NM calls GetSecrets -> onRequest(SecretRequest) fires on the main thread
-//   2. UI prompts user, calls submitSecret() or cancelSecret()
+//   2. UI prompts user, calls submit() or cancel()
 //   3. Deferred sdbus::Result replies to NM
 class NetworkSecretAgent {
 public:
   struct SecretRequest {
-    std::string ssid;
-    std::string settingName; // e.g. "802-11-wireless-security"
+    std::uint64_t id = 0; // Counts up from 1.
+    std::string name;     // The VPN's name.
+    nm_vpn_secrets::Ask ask;
   };
 
-  using RequestCallback = std::function<void(const SecretRequest&)>;
+  // Runs when a request arrives and when it ends (nullptr): answered, cancelled, or withdrawn by NetworkManager.
+  using RequestCallback = std::function<void(const SecretRequest* request)>;
 
   explicit NetworkSecretAgent(SystemBus& bus);
   ~NetworkSecretAgent();
@@ -35,13 +41,13 @@ public:
 
   void setRequestCallback(RequestCallback callback);
 
-  // Reply paths for the pending request. Safe no-ops if nothing is pending. The
-  // secret is written under the key the pending setting expects: "psk" for
-  // pre-shared keys, "password" for 802.1X.
-  void submitSecret(const std::string& secret);
-  void cancelSecret();
+  // Reply paths for the pending request. Safe no-ops if nothing is pending.
+  // `values` in the order of the request's fields; wiped here once NetworkManager has them.
+  void submit(std::vector<std::string> values);
+  void cancel();
 
-  [[nodiscard]] bool hasPendingRequest() const noexcept;
+  // Null when nothing is pending.
+  [[nodiscard]] const SecretRequest* pendingRequest() const noexcept;
 
 private:
   struct Impl;

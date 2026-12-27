@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -17,9 +18,12 @@ namespace andromeda {
 
     // Developer diagnostics: slow frames also write a stall report with stacks (protocols/stall_watch.h).
     static void setDeveloper(bool on);
+    // A sign of life of the main loop: none for `limit` writes a freeze report. Costs one timerfd_settime.
+    static void loopAlive(std::chrono::milliseconds limit);
 #ifdef ANDROMEDA_TEST_IPC
-    // Harness: the next frame sleeps `ms` on the main thread after the probe arms.
-    static void stallNextFrame(int ms);
+    // Harness: the next frame holds the main thread for `ms` after the probe arms, asleep or `inKernel`, as a wait for
+    // memory does.
+    static void stallNextFrame(int ms, bool inKernel);
 #endif
     void frameStart();
     void mark(Mark mark);

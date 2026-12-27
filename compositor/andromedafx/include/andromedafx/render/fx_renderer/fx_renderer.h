@@ -16,11 +16,15 @@ struct wlr_renderer* fx_renderer_create_with_drm_fd(int drm_fd);
 /* Creates through GBM without enumerating EGL devices. */
 struct wlr_renderer* fx_renderer_create_with_drm_fd_gbm(int drm_fd);
 struct wlr_renderer* fx_renderer_create(struct wlr_backend* backend);
+// The dmabuf formats and modifiers a render pass can draw into.
+const struct wlr_drm_format_set* fx_renderer_get_render_formats(struct wlr_renderer* renderer);
 
 struct wl_event_loop;
 // Moves every GL flush and fence of `renderer` to its own thread, completing on `loop`. False when the thread cannot
 // start; the renderer then submits on the calling thread.
 bool fx_renderer_start_render_thread(struct wlr_renderer* renderer, struct wl_event_loop* loop);
+// The loop of the thread that draws: work a draw can put off runs on its idles. Without one it runs in the draw.
+void fx_renderer_set_event_loop(struct wlr_renderer* renderer, struct wl_event_loop* loop);
 
 // Runs the flushes and fences queued so far, then `done` on the event loop (ok false when one failed). Without a render
 // thread they already ran and `done` runs now. Never blocks.
@@ -32,6 +36,8 @@ void fx_renderer_defer_submits(struct wlr_renderer* renderer, bool defer);
 void fx_renderer_cancel_kick(struct wlr_renderer* renderer, void (*done)(void* data, bool ok), void* data);
 // True while the render thread runs a job, holds queued work or has a `done` not yet run (a capture copy in flight).
 bool fx_renderer_work_pending(struct wlr_renderer* renderer);
+// Call on input: buffers freed while the screen was still are made again before an animation needs them.
+void fx_renderer_expect_frames(struct wlr_renderer* renderer);
 // CLOCK_MONOTONIC ns at which the render thread's running job started; 0 when it is idle or there is none.
 int64_t fx_renderer_busy_since_ns(struct wlr_renderer* renderer);
 // False while the render thread holds the GL context: no GL call may start on the caller's thread until a kick's done.
@@ -39,6 +45,10 @@ bool fx_renderer_context_home(struct wlr_renderer* renderer);
 // Starts to link the RGBA/RGBX texture variants, and the glass ones when `glass`, on threads of its own: after an update
 // each takes up to 0.4 s. A draw waits only for the programs it uses. False when they all link on their first draw.
 bool fx_renderer_warm_programs(struct wlr_renderer* renderer, bool glass);
+// Glass in a shape few sessions show: fx_renderer_warm_programs leaves its programs out.
+enum fx_glass_variant { FX_GLASS_FLARED, FX_GLASS_SHAPED, FX_GLASS_FRONTED };
+// Queues the programs of `variant` once, after a warm-up with `glass`; call it when such glass is about to be drawn.
+void fx_renderer_warm_glass_part(struct wlr_renderer* renderer, enum fx_glass_variant variant);
 // Test hook: the next render-thread job sleeps `ms` first. False without a render thread.
 bool fx_renderer_inject_submit_stall(struct wlr_renderer* renderer, int ms);
 // Runs on the render thread around each job, for a stall watch. Process-wide; NULL removes it. `watch` must outlive
@@ -58,11 +68,6 @@ struct fx_renderer* fx_get_renderer(struct wlr_renderer* wlr_renderer);
 bool fx_renderer_check_ext(struct wlr_renderer* renderer, const char* ext);
 GLuint fx_renderer_get_buffer_fbo(struct wlr_renderer* renderer, struct wlr_buffer* buffer);
 void fx_renderer_clear_output_effect_buffers(struct wlr_output* output);
-// True while the output draws glass over its shared blur but lacks a buffer that a glass fade needs.
-bool fx_renderer_fade_buffers_missing(struct wlr_output* output);
-// Allocates one of those buffers, blocking for about 13 ms at 2880x1800 on an HD 520: call it between animations, not in
-// one. False when none was allocated.
-bool fx_renderer_prepare_fade_buffer(struct wlr_output* output);
 
 /**
  * Begins a pass for an output swapchain buffer. HDR passes use output-local
@@ -84,6 +89,14 @@ struct fx_texture_attribs {
 };
 
 struct wlr_texture* fx_texture_from_buffer(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer);
+
+// A frame's buffer may hold a second composition for captures, which fx_texture_from_buffer reads in its place. This
+// reads what the display shows; call it while the renderer's context is home.
+struct wlr_texture* fx_texture_from_buffer_as_shown(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer);
+// Whether the buffer holds such a composition.
+bool fx_buffer_has_capture_copy(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer);
+// Keeps what `pass` has drawn so far as its buffer's composition for captures. False when it cannot be kept.
+bool fx_render_pass_keep_capture_copy(struct wlr_render_pass* pass);
 
 void fx_texture_get_attribs(struct wlr_texture* texture, struct fx_texture_attribs* attribs);
 

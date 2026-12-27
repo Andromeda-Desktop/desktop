@@ -387,24 +387,11 @@ namespace andromeda {
         const auto& mods = source->modifiers;
         wlr_keyboard_notify_modifiers(&device.keyboard, 0, 0, mods.locked, mods.group);
       } else {
-        const XkbNames names = resolveXkbNames(config().input.keyboard, nullptr, server.systemKeymap());
-        const xkb_rule_names rules{
-            .rules = nullptr,
-            .model = names.model.empty() ? nullptr : names.model.c_str(),
-            .layout = names.layout.empty() ? nullptr : names.layout.c_str(),
-            .variant = names.variant.empty() ? nullptr : names.variant.c_str(),
-            .options = names.options.empty() ? nullptr : names.options.c_str(),
-        };
-        xkb_context* xkbContext = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-        xkb_keymap* keymap = xkbContext == nullptr
-            ? nullptr
-            : xkb_keymap_new_from_names(xkbContext, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+        xkb_keymap* keymap =
+            server.compileKeymap(resolveXkbNames(config().input.keyboard, nullptr, server.systemKeymap()));
         if (keymap != nullptr) {
           wlr_keyboard_set_keymap(&device.keyboard, keymap);
           xkb_keymap_unref(keymap);
-        }
-        if (xkbContext != nullptr) {
-          xkb_context_unref(xkbContext);
         }
       }
       if (device.keyboard.keymap == nullptr) {
@@ -611,7 +598,7 @@ namespace andromeda {
           const wlr_cursor* cursor = server.cursor()->wlr();
           const Output* under = server.outputAt(cursor->x, cursor->y);
           wlr_output* output = under != nullptr ? under->wlr() : nullptr;
-          const auto mapped = xwayland->outputs().region(output, cursor->x, cursor->y);
+          const auto mapped = xwayland->pointerRegion(xwayland->outputs().region(output, cursor->x, cursor->y));
           dx /= mapped.scale;
           dy /= mapped.scale;
         }
@@ -643,7 +630,7 @@ namespace andromeda {
         double logicalX = x;
         double logicalY = y;
         if (Xwayland* xwayland = server.xwayland(); xwayland != nullptr) {
-          const auto mapped = xwayland->outputs().regionAtX(x, y);
+          const auto mapped = xwayland->pointerRegion(xwayland->outputs().regionAtX(x, y));
           logicalX = mapped.layout.x + (x - mapped.x.x) / mapped.scale;
           logicalY = mapped.layout.y + (y - mapped.x.y) / mapped.scale;
         }

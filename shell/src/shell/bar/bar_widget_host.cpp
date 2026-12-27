@@ -1,3 +1,4 @@
+#include "app/safe_mode.h"
 #include "shell/bar/bar.h"
 
 #include "shell/bar/bar_internal.h"
@@ -17,11 +18,16 @@
 #include "render/scene/input_area.h"
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_reserved_zone.h"
+#include "shell/bar/bar_symbol_margin.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
+#include "shell/bar/widgets/stats_widget.h"
+#include "shell/bar/widgets/live_pill_widget.h"
+#include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/plugin_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
+#include "shell/bar/widgets/workspaces_widget.h"
 #include "compositors/shell_wayland_connection.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/sticky_keys_widget.h"
@@ -38,6 +44,7 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <linux/input-event-codes.h>
@@ -300,6 +307,11 @@ void Bar::populateWidgets(BarInstance& instance) {
         wcPtr != nullptr ? wcPtr->type : baseName, wcPtr, &instance.barConfig.actions,
         std::format("bar.{}", instance.barConfig.name), &m_actionDispatcher
     );
+    if (instance.barConfig.position == "top" || instance.barConfig.position == "bottom") {
+      if (const auto symbol = bar_symbol_margin::symbolOf(widgetType); symbol.has_value()) {
+        widget->setSymbol(*symbol);
+      }
+    }
     widget->setBarCapsuleSpec(groupSpec != nullptr ? *groupSpec : options.capsule);
     if (options.color.has_value()) {
       widget->setWidgetForeground(options.color);
@@ -339,7 +351,7 @@ void Bar::populateWidgets(BarInstance& instance) {
   createWidgets(instance.barConfig.endWidgets, instance.endWidgets);
 
   const auto& bar = instance.barConfig;
-  if (!bar.islands && (bar.position == "top" || bar.position == "bottom") && instance.surface && m_renderContext
+  if ((bar.position == "top" || bar.position == "bottom") && instance.surface && m_renderContext
       && m_services) {
     const auto makeArrow = [&](const Widget& owner, bool task) {
       auto menu = std::make_unique<WindowMenuWidget>(
@@ -352,16 +364,53 @@ void Bar::populateWidgets(BarInstance& instance) {
       return menu;
     };
     const BarConfig defaults;
-    if (bar.startWidgets == defaults.startWidgets && bar.centerWidgets == defaults.centerWidgets
+    if (!bar.islands && bar.startWidgets == defaults.startWidgets && bar.centerWidgets == defaults.centerWidgets
         && bar.endWidgets == defaults.endWidgets && !instance.startWidgets.empty()
         && instance.startWidgets.front()->configName() == "active_window") {
       auto menu = makeArrow(*instance.startWidgets.front(), false);
       instance.startWidgets.insert(instance.startWidgets.begin() + 1, std::move(menu));
     }
+    for (const auto& widget : instance.startWidgets) {
+      if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get()); tasks && tasks->isDock()) {
+        tasks->setAppMenu(makeArrow(*tasks, true));
+        for (const auto& before : instance.startWidgets) {
+          if (auto* workspaces = dynamic_cast<WorkspacesWidget*>(before.get())) {
+            workspaces->setBesideDock(true);
+          }
+        }
+        break;
+      }
+    }
     for (const auto& widget : instance.centerWidgets) {
-      if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get()); tasks && tasks->configName() == "windows_taskbar") {
+      if (auto* tasks = dynamic_cast<TaskbarWidget*>(widget.get());
+          !bar.islands && tasks && tasks->configName() == "windows_taskbar") {
         tasks->setAppMenu(makeArrow(*tasks, true));
         break;
+      }
+    }
+  }
+
+  const auto pills = [&](LivePillWidget::Side side) {
+    std::vector<LivePillWidget*> out;
+    for (const auto* lane : {&instance.startWidgets, &instance.centerWidgets, &instance.endWidgets}) {
+      for (const auto& widget : *lane) {
+        if (auto* pill = dynamic_cast<LivePillWidget*>(widget.get()); pill != nullptr && pill->side() == side) {
+          out.push_back(pill);
+        }
+      }
+    }
+    return out;
+  };
+  for (LivePillWidget* pill : pills(LivePillWidget::Side::Ahead)) {
+    pill->setAlone(pills(LivePillWidget::Side::Left).empty());
+  }
+  for (const auto* lane : {&instance.startWidgets, &instance.endWidgets}) {
+    const bool stats = std::ranges::any_of(*lane, [](const auto& widget) {
+      return dynamic_cast<const StatsWidget*>(widget.get()) != nullptr;
+    });
+    for (const auto& widget : *lane) {
+      if (auto* live = dynamic_cast<LivePlacesWidget*>(widget.get()); live != nullptr) {
+        live->setBesideStats(stats);
       }
     }
   }
@@ -383,6 +432,32 @@ void Bar::populateWidgets(BarInstance& instance) {
 
   if (m_platform->wayland().stickyModifiers().any()) {
     instance.endWidgets.insert(instance.endWidgets.begin(), makeStickyKeysWidget(instance));
+  }
+
+  // The mark of safe mode: an island of its own before the last ones, or a cell before the symbols of a full-width bar,
+  // whose readings and live things come first.
+  if (safe_mode::active()) {
+    const auto place = instance.barConfig.islands
+        ? instance.endWidgets.begin()
+        : std::ranges::find_if_not(instance.endWidgets, [](const auto& widget) {
+            constexpr std::array<std::string_view, 3> kBefore{"debug_indicator", "stats", "live_capsules"};
+            return std::ranges::contains(kBefore, widget->configName());
+          });
+    const auto at = place - instance.endWidgets.begin();
+    for (const char* type : {"island_break", "safe_mode"}) {
+      if (type == std::string_view("island_break") && !instance.barConfig.islands) {
+        continue;
+      }
+      auto widget = m_widgetFactory->create(
+          type, instance.output, instance.barConfig.scale, instance.barConfig.position, instance.barConfig.name,
+          static_cast<float>(instance.barConfig.widgetSpacing)
+      );
+      if (widget != nullptr) {
+        widget->setConfigName(type);
+        widget->create();
+        instance.endWidgets.insert(instance.endWidgets.begin() + at, std::move(widget));
+      }
+    }
   }
 }
 
@@ -407,9 +482,12 @@ void Bar::syncStickyModifiers() {
       auto widget = makeStickyKeysWidget(*instance);
       widget->setAnimationManager(&instance->animations);
       widget->create();
-      instance->endSection->insertChildAt(0, widget->releaseRoot());
+      // Behind the mark of safe mode and the gap after it.
+      const std::size_t at =
+          instance->barConfig.islands && !widgets.empty() && widgets.front()->configName() == "safe_mode" ? 2 : 0;
+      instance->endSection->insertChildAt(at, widget->releaseRoot());
       instance->widgetByRoot[widget->outerNode()] = widget.get();
-      widgets.insert(widgets.begin(), std::move(widget));
+      widgets.insert(widgets.begin() + static_cast<std::ptrdiff_t>(at), std::move(widget));
     } else if (!any && found != widgets.end()) {
       Node* node = (*found)->outerNode();
       instance->widgetByRoot.erase(node);
@@ -500,7 +578,8 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
           anchorY = *anchorSurfaceY;
         }
         const auto island = islandRectAt(*inst, anchorX, anchorY);
-        const auto source = island ? island : widgetSourceRect(*inst, *w);
+        const Node* part = w->panelSource(panelId);
+        const auto source = island ? island : part != nullptr ? Widget::unpressedRect(*part) : widgetSourceRect(*inst, *w);
         std::optional<std::array<float, 4>> sourceOutput;
         // A sheet under an end-lane island keeps the island's trailing edge (proto .cc, .o-tray: right 8).
         const bool endIsland = island && islandLaneAt(*inst, anchorX, anchorY) == std::optional<std::size_t>{2};

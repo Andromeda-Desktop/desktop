@@ -9,6 +9,9 @@ uniform int inverse_eotf;
 uniform sampler2D lut;
 uniform float lut_dim;
 uniform int has_lut;
+uniform sampler2D lut_3d;
+uniform float lut_3d_dim;
+uniform int has_lut_3d;
 
 #define TF_SRGB 1
 #define TF_PQ 2
@@ -58,11 +61,37 @@ float sample_lut(float value, float row) {
   return mix(a, b, position - lower);
 }
 
+vec3 lut_3d_at(vec3 index) {
+  float x = (index.r + index.b * lut_3d_dim + 0.5) / (lut_3d_dim * lut_3d_dim);
+  float y = index.g + 0.5;
+  vec3 high = floor(texture2D(lut_3d, vec2(x, y / (lut_3d_dim * 2.0))).rgb * 255.0 + 0.5);
+  vec3 low = floor(texture2D(lut_3d, vec2(x, (y + lut_3d_dim) / (lut_3d_dim * 2.0))).rgb * 255.0 + 0.5);
+  return (high * 256.0 + low) / 65535.0;
+}
+
+// Tetrahedral: grey inputs mix only the cube's two grey corners, so a grey ramp takes no tint between the steps.
+vec3 sample_lut_3d(vec3 color) {
+  vec3 position = clamp(color, 0.0, 1.0) * (lut_3d_dim - 1.0);
+  vec3 base = min(floor(position), vec3(lut_3d_dim - 2.0));
+  vec3 f = position - base;
+  float high = max(f.r, max(f.g, f.b));
+  float low = min(f.r, min(f.g, f.b));
+  float middle = f.r + f.g + f.b - high - low;
+  // One step along the channel with the largest fraction, then one along the next.
+  vec3 first = f.r >= f.g && f.r >= f.b ? vec3(1.0, 0.0, 0.0) : f.g >= f.b ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+  vec3 last = f.b <= f.g && f.b <= f.r ? vec3(0.0, 0.0, 1.0) : f.g <= f.r ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  return lut_3d_at(base) * (1.0 - high) + lut_3d_at(base + first) * (high - middle)
+      + lut_3d_at(base + vec3(1.0) - last) * (middle - low) + lut_3d_at(base + vec3(1.0)) * low;
+}
+
 void main() {
   vec4 color = texture2D(tex, v_texcoord);
   float alpha = color.a;
   vec3 rgb = alpha == 0.0 ? vec3(0.0) : color.rgb / alpha;
 
+  if (has_lut_3d != 0) {
+    rgb = sample_lut_3d(rgb);
+  }
   rgb = color_matrix * rgb;
   if (inverse_eotf != TF_EXT_LINEAR || has_lut != 0) {
     rgb = max(rgb, vec3(0.0));

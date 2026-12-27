@@ -31,7 +31,8 @@ as linkd. The code in `../ptyd-proto/src/proto.rs` and `../ptyd-proto/src/frame.
 ## Clients
 
 - The window (fd client) gets the pty master by SCM_RIGHTS in `Spawned` or `Attached`. It writes input on that fd
-  and sends `Snapshot` when the holder asks with `WantSnapshot`. A version 2 window sets the size on the fd itself.
+  and sends `Snapshot` when the holder asks with `WantSnapshot`: after 4 MiB of output, and after 256 KiB or more
+  once the session gave no output for 10 s. A version 2 window sets the size on the fd itself.
 - With version 3 only the holder sets the pty size. The window sends `TakeSize` with its size after each resize,
   and after a `SizeChanged` with owner `Window` and a size other than its own. The window's take always applies:
   it takes the size back from a viewer (the window sends it on its own key, click, paste or resize). The holder records each size at its output offset, so

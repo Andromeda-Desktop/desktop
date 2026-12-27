@@ -1,4 +1,5 @@
 #include "autosave.h"
+#include "session.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -133,8 +134,31 @@ namespace {
   }
 }
 
+namespace {
+  // A document says something only while the user has to know or do something: there is no saved message.
+  void attention() {
+    Page page;
+    page.path = "/tmp/notes.txt";
+    check(page.attention(true).empty(), "a saved file says nothing");
+    page.modified = true;
+    check(page.attention(true).empty(), "edits that autosave will write say nothing");
+    check(!page.attention(false).empty(), "with autosave off, edits wait for the user");
+    page.path.clear();
+    check(!page.attention(true).empty(), "a draft without a file waits for the user");
+    page.modified = false;
+    check(page.attention(true).empty(), "an empty new draft says nothing");
+    page.readOnly = true;
+    check(!page.attention(true).empty(), "a read-only document says so");
+    page.readOnly = false;
+    page.path = "/tmp/notes.txt";
+    page.conflictPath = "/tmp/notes.txt.disk";
+    check(!page.attention(false).empty(), "a file changed on disk says so");
+  }
+} // namespace
+
 int main() {
   table();
   rules();
   exits();
+  attention();
 }

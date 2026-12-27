@@ -215,7 +215,15 @@ void main() {
     }
 
     void destroy() override {
-      if (m_surface != EGL_NO_SURFACE) {
+      releaseBuffers();
+      m_window.reset();
+    }
+
+    bool releaseBuffers() override {
+      if (m_surface == EGL_NO_SURFACE) {
+        return false;
+      }
+      {
         if (isCurrentEglSurface(m_display, m_surface)) {
           const EGLContext currentContext = eglGetCurrentContext();
           if (currentContext != EGL_NO_CONTEXT
@@ -242,8 +250,7 @@ void main() {
           }
         }
       }
-
-      m_window.reset();
+      return true;
     }
 
     [[nodiscard]] bool isReady() const noexcept override { return m_surface != EGL_NO_SURFACE; }
@@ -638,13 +645,13 @@ int GlesRenderBackend::bufferAge(RenderTarget& target) {
   return age;
 }
 
-void GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRect> damage) {
+bool GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRect> damage) {
   flushBatches();
   if (auto* offscreen = glesOffscreenTarget(target); offscreen != nullptr) {
     offscreen->markFrame();
     // A window surface's makeCurrent keeps the binding when its EGL surface is already current.
     GlesFramebuffer::bindDefault();
-    return;
+    return true;
   }
   if (m_gpuTimer) {
     m_gpuTimer->end();
@@ -688,7 +695,7 @@ void GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRec
     // context loss is detected separately via graphicsResetStatus(). Skip this
     // frame instead of killing the shell.
     kLog.warn("eglSwapBuffers failed ({}); skipping frame", eglErrorDetail(eglGetError()));
-    return;
+    return false;
   }
   if (std::cmp_not_equal(swapWidth, target.bufferWidth()) || std::cmp_not_equal(swapHeight, target.bufferHeight())) {
     target.markStaleSizeSwap();
@@ -698,6 +705,7 @@ void GlesRenderBackend::endFrame(RenderTarget& target, std::span<const DamageRec
       ms, "eglSwapBuffers took {:.1F}ms ({}x{} logical, {}x{} buffer)", ms, target.logicalWidth(),
       target.logicalHeight(), target.bufferWidth(), target.bufferHeight()
   );
+  return true;
 }
 
 RenderGraphicsResetStatus GlesRenderBackend::graphicsResetStatus() { return currentGlContextResetStatus(); }
@@ -943,6 +951,32 @@ void GlesRenderBackend::setBlendMode(RenderBlendMode mode) {
     break;
   }
   m_blendMode = mode;
+}
+
+std::unique_ptr<RenderPictureRead> GlesRenderBackend::readPicture(
+    const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
+) {
+  if (!canReadPictures() || layout.width <= 0 || layout.height <= 0 || layout.width > maxTextureSize()
+      || layout.height > maxTextureSize()) {
+    return nullptr;
+  }
+  // The reader draws whole pictures, and sets the viewport and the blending on its own.
+  applyScissor(std::nullopt);
+  auto read = m_pictureReader.read(layout, sources, textures);
+  m_viewportValid = false;
+  m_blendMode.reset();
+  return read;
+}
+
+bool GlesRenderBackend::canReadPictures() {
+  // Pixel buffers and buffer mapping come with GLES 3.
+  return makeCurrentNoSurface() && glesMajorVersion() >= 3;
+}
+
+void GlesRenderBackend::preparePictureRead() {
+  if (canReadPictures()) {
+    (void)m_pictureReader.prepare();
+  }
 }
 
 int GlesRenderBackend::maxTextureSize() {
@@ -1519,6 +1553,8 @@ void GlesRenderBackend::drawWallpaper(const WallpaperDrawParams& params) {
   startDirectDraw();
   gpuMark(GpuSplitTimer::kOtherDraw);
   m_wallpaperProgram.ensureInitialized(params.transition);
+  // A source may be see-through (a fade to a transparent colour); the output is premultiplied.
+  setBlendMode(RenderBlendMode::PremultipliedAlpha);
   m_wallpaperProgram.draw(params);
 }
 
@@ -1633,6 +1669,7 @@ void GlesRenderBackend::destroyGpuObjects() {
   m_blurProgram.destroy();
   m_fullscreenTextureProgram.destroy();
   m_fullscreenTintProgram.destroy();
+  m_pictureReader.destroy();
   m_textureManager.cleanup();
 }
 
@@ -1664,6 +1701,7 @@ void GlesRenderBackend::abandonGpuObjects() noexcept {
   m_blurProgram.abandon();
   m_fullscreenTextureProgram.abandon();
   m_fullscreenTintProgram.abandon();
+  m_pictureReader.abandon();
 }
 
 void GlesRenderBackend::cleanup() {

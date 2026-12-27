@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 class GlSharedContext;
 class Node;
@@ -50,11 +51,19 @@ public:
   void restoreAfterGraphicsReset(GlSharedContext& shared);
   void finishGraphicsResetRecovery() noexcept { m_graphicsResetPending = false; }
 
-  // Repaints what changed since the last frame; false when nothing changed and nothing was presented.
+  // Repaints what changed since the last frame; false when nothing was presented: nothing changed, or the frame failed
+  // (RenderTarget::pixelsForgotten()).
   bool renderScene(RenderTarget& target, Node* sceneRoot, const WallpaperMaskDrawParams* wallpaperMask = nullptr);
+  // The targets the idle sweep visits (RenderTarget::noteDrawn, destroy), and a sweep one idle period from now.
+  void trackIdleTarget(RenderTarget& target) { m_idleTargets.push_back(&target); }
+  void untrackIdleTarget(RenderTarget& target) { std::erase(m_idleTargets, &target); }
+  void scheduleIdleSweep();
   // Returns false if the surface could not be made current (e.g. teardown);
   // best-effort callers may ignore it, render paths must skip the frame.
   bool makeCurrent(RenderTarget& target);
+  // For uploads outside a frame: binding a window's target instead gives the window new graphics buffers. Before GL is
+  // attached there is nothing to upload to, and a pending attach waits.
+  void makeCurrentIfGlReady();
   // See RenderBackend::readPixels.
   bool readPixels(RenderTarget& target, std::span<std::uint8_t> rgba);
   // See RenderBackend::finishedOffscreenTexture.
@@ -96,8 +105,6 @@ public:
   void forgetLastTarget();
 
 private:
-  // Text setters free glyph textures only once GL is attached; before that none exist, and a pending attach waits.
-  void makeCurrentIfGlReady();
   friend class ScaledRenderer;
 
   // Scale-parameterized measurement/text ops. ScaledRenderer forwards here with
@@ -142,10 +149,11 @@ private:
       bool ignoreNodeOpacity, bool parentPaintContained, float sw, float sh, float bw, float bh,
       const DamageRect& childClip
   );
-  // gridPhases: the TerminalGridPhase bits of a TerminalGrid node; other nodes ignore it.
+  // area: the surface px the scissor lets through. gridPhases: the TerminalGridPhase bits of a TerminalGrid node; other
+  // nodes ignore it.
   void drawNodeSelf(
       float renderScale, const Node* node, const Mat3& worldTransform, float effectiveOpacity, float sw, float sh,
-      float bw, float bh, std::uint8_t gridPhases = kTerminalGridAll
+      float bw, float bh, const DamageRect& area, std::uint8_t gridPhases = kTerminalGridAll
   );
 
   enum class GlState : std::uint8_t { None, Pending, Ready, Failed };
@@ -165,9 +173,11 @@ private:
   // ANDROMEDA_PROFILE frame stats: nodes drawn and culled in the current renderScene.
   std::uint32_t m_statDrawn = 0;
   std::uint32_t m_statCulled = 0;
-  // Frees text and icon textures of a shell that stopped drawing (step 5 runs only inside frames).
+  // Frees text and icon textures of a shell that stopped drawing (step 5 runs only inside frames), and the window
+  // buffers of each target that did.
   void expireIdleCaches();
   Timer m_cacheExpiryTimer;
+  std::vector<RenderTarget*> m_idleTargets;
   std::chrono::steady_clock::time_point m_lastSceneDraw;
   // Repaint rects of a damage frame, drawn in one scene walk. They do not overlap in buffer pixels, so a node drawn
   // once per rect blends each pixel once. Empty in a full repaint.

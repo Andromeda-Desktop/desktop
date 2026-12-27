@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "core/timer_manager.h"
 #include "notification/app_mutes.h"
+#include "notification/one_alert.h"
 #include "notification.h"
 #include "notification/focus.h"
 #include "security/storage_key_provider.h"
@@ -145,6 +146,13 @@ public:
   // In-process observers of the moment a notification is gone for the user, with the same reason and timing as
   // the D-Bus NotificationClosed: an expired one with actions reports only once dismissed from history.
   void addCloseObserver(CloseCallback callback);
+  // The user copied the login code notification `id` brought, so whatever else offers it lets it go.
+  void codeCopied(uint32_t id) const {
+    if (m_codeCopiedCallback) {
+      m_codeCopiedCallback(id);
+    }
+  }
+  void setCodeCopiedCallback(std::function<void(uint32_t)> callback) { m_codeCopiedCallback = std::move(callback); }
   void setReplyCallback(ReplyCallback callback);
   [[nodiscard]] bool hasPendingDBusClose(uint32_t id) const noexcept;
   // True when `owner` sent `id` and the shell still holds it: active, suppressed, or expired with its app waiting
@@ -237,8 +245,11 @@ public:
   [[nodiscard]] std::vector<AppMute> mutedApps() const;
   [[nodiscard]] std::string storeMutes() const { return m_mutes.store(); }
   void restoreMutes(std::string_view stored);
+  // One alert for an app that is here and on the phone (one_alert.h).
+  void setOneAlert(bool on) { m_oneAlert.setOn(on); }
   void setMutesChangedCallback(std::function<void()> callback) { m_mutesChangedCallback = std::move(callback); }
   void setScreenShared(bool shared) noexcept { m_screenShared = shared; }
+  [[nodiscard]] bool screenShared() const noexcept { return m_screenShared; }
   // Focus filter hide_badges: no unread badge for an app the Focus on now holds.
   void setHideHeldBadges(bool hide) noexcept { m_hideHeldBadges = hide; }
   [[nodiscard]] bool badgeHidden(std::string_view desktopEntry) const;
@@ -328,6 +339,7 @@ private:
   std::unordered_set<uint32_t> m_popupClaims;
   std::vector<NotificationFilterConfig> m_filters;
   AppMutes m_mutes;
+  OneAlert m_oneAlert;
   std::function<void()> m_mutesChangedCallback;
   /// Expired notifications with actions: NotificationClosed deferred until dismiss, action, or history removal.
   /// The deferred signal still reaches the notification's sender, and its owner can still close it.
@@ -339,6 +351,7 @@ private:
   std::deque<NotificationHistoryEntry> m_history;
   std::unordered_map<uint32_t, size_t> m_historyIndex;
   std::vector<std::pair<int, EventCallback>> m_eventCallbacks;
+  std::function<void(uint32_t)> m_codeCopiedCallback;
   ActionInvokeCallback m_actionInvokeCallback;
   ActionInvokeCallback m_portalActionCallback;
   ReplyCallback m_portalReplyCallback;

@@ -2,6 +2,9 @@
 
 #include "core/input/keybind_matcher.h"
 #include "core/input/pointer_axis.h"
+#include "core/log.h"
+#include "i18n/i18n_service.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "platform/text_input_service.h"
@@ -14,6 +17,7 @@
 #include <vector>
 
 namespace {
+  constexpr Logger kLog("input");
   constexpr float kTouchScrollSlop = 8.0F;
   constexpr double kAxisLockSlop = 8.0;
   constexpr auto kAxisLockGap = std::chrono::milliseconds(100);
@@ -63,6 +67,28 @@ namespace {
       }
     }
     return nullptr;
+  }
+
+  // The trail of what the user pressed (protocols/action_trail.h). A label is logged only when it is one of our own
+  // texts: others name files, windows, people and messages.
+  void logUse(const InputArea& area, const char* verb) {
+    const Accessible* control = nullptr;
+    for (const Node* node = &area; node != nullptr; node = node->parent()) {
+      const Accessible* accessible = node->accessible();
+      if (accessible != nullptr && accessibleRoleNeedsName(accessible->role)) {
+        control = accessible;
+        break;
+      }
+    }
+    if (control == nullptr || control->role == AccessibleRole::Window || control->role == AccessibleRole::Dialog) {
+      return;
+    }
+    const std::string_view label = i18n::Service::instance().englishOf(control->name);
+    if (label.empty()) {
+      kLog.debug("{} a {}", verb, accessibleRoleName(control->role));
+    } else {
+      kLog.debug("{} the {} \"{}\"", verb, accessibleRoleName(control->role), label);
+    }
   }
 
 } // namespace
@@ -149,6 +175,7 @@ void InputDispatcher::pointerEnter(float x, float y, std::uint32_t serial) {
   m_lastPointerX = x;
   m_lastPointerY = y;
   m_hasPointerPosition = true;
+  m_surfaceMoved = false;
   updateHover(x, y, serial);
 }
 
@@ -174,7 +201,8 @@ void InputDispatcher::pointerMotion(float x, float y, std::uint32_t serial) {
     m_lastSerial = serial;
   }
   // Rulebook 11: pointer use hides the key focus ring; a repeat of the same position is not use.
-  const bool moved = m_hasPointerPosition && (x != m_lastPointerX || y != m_lastPointerY);
+  const bool moved = !std::exchange(m_surfaceMoved, false) && m_hasPointerPosition
+      && (x != m_lastPointerX || y != m_lastPointerY);
   if (moved && std::exchange(s_focusVisible, false) && m_focusedArea != nullptr) {
     m_focusedArea->dispatchFocusVisibleChange();
   }
@@ -322,6 +350,9 @@ bool InputDispatcher::pointerButton(
     }
     if (m_pressChangeCallback) {
       m_pressChangeCallback(*target, button, pressed);
+    }
+    if (pressed) {
+      logUse(*target, "pressed");
     }
     target->dispatchPress(localX, localY, button, pressed, x, y, serial, time);
     if (pressed) {
@@ -578,6 +609,9 @@ void InputDispatcher::keyEvent(
     }
   }
   if (m_focusedArea != nullptr) {
+    if (pressed && !preedit && KeybindMatcher::matches(KeybindAction::Validate, sym, modifiers)) {
+      logUse(*m_focusedArea, "confirmed");
+    }
     m_focusedArea->dispatchKey(sym, utf32, modifiers, pressed, preedit);
   }
 }
@@ -629,6 +663,9 @@ InputDispatcher::TabFocusSnapshot InputDispatcher::captureTabFocus() const {
 
   if (!m_focusedArea->tabFocusKey().empty()) {
     snapshot.key = std::string(m_focusedArea->tabFocusKey());
+    if (const TextInputClient* client = m_focusedArea->textInputClient(); client != nullptr) {
+      snapshot.selection = client->textSelection();
+    }
     return snapshot;
   }
 
@@ -675,6 +712,9 @@ void InputDispatcher::restoreTabFocus(TabFocusSnapshot snapshot) {
     });
     if (it != order.end()) {
       setFocus(*it);
+      if (TextInputClient* client = (*it)->textInputClient(); client != nullptr && snapshot.selection) {
+        client->selectText(*snapshot.selection);
+      }
     }
     return;
   }
@@ -700,10 +740,23 @@ void InputDispatcher::setFocus(InputArea* area) {
   if (m_focusedArea != nullptr) {
     trackArea(m_focusedArea);
     m_focusedArea->dispatchFocusGain();
+    if (m_focusedArea != nullptr) {
+      m_focusedArea->dispatchWindowActive(m_windowActive);
+    }
     syncTextInputFocus();
   }
   if (m_focusChangeCallback) {
     m_focusChangeCallback(old, m_focusedArea);
+  }
+}
+
+void InputDispatcher::setWindowActive(bool active) {
+  if (active == m_windowActive) {
+    return;
+  }
+  m_windowActive = active;
+  if (m_focusedArea != nullptr) {
+    m_focusedArea->dispatchWindowActive(active);
   }
 }
 

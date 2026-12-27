@@ -5,7 +5,9 @@
 #include "config/config_diag.h"
 #include "config/keybind_parse.h"
 #include "config/overrides.h"
+#include "config/plain_start.h"
 #include "config/schema.h"
+#include "core/application_scope.h"
 #include "core/build_info.h"
 #include "core/fdlimit.h"
 #include "core/log.h"
@@ -25,6 +27,8 @@
 #include "server/greeter_mode.h"
 #include "server/server.h"
 #include "protocols/crash_capture.h"
+#include "protocols/crash_times.h"
+#include "protocols/run_record.h"
 
 #include <algorithm>
 #include <csignal>
@@ -223,7 +227,7 @@ namespace {
     row("debug crashes [--since 1h] [--json]", "list crash reports and core dumps");
     row("debug log [component|all] [--since 15m]", "show warnings and errors from the journal");
     row("  [--level warning] [--grep RE]", "components: compositor, shell, greeter, system, link");
-    row("debug report [--since 1h]", "summarize versions, units, errors, crashes, config");
+    row("debug report [--since 1h]", "write one file with versions, errors, crash reports and logs");
 
     heading("Other");
     row("update", "check for and install updates");
@@ -545,6 +549,7 @@ int main(int argc, char** argv) {
 #ifndef NDEBUG
   setLogLevel(LogLevel::Debug);
 #endif
+  const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("andromeda.log");
   initLogFile("andromeda.log", TtyStdio::Redirect);
   andromeda::crash::install(
       "andromeda", std::format("{} ({})", andromeda::build_info::version(), andromeda::build_info::revision())
@@ -615,6 +620,14 @@ int main(int argc, char** argv) {
     }
   }
 
+  // The greeter is stopped by greetd and an agent's screen by its agent: neither end says anything.
+  std::optional<andromeda::run_record::RunRecord> runRecord;
+  if (!andromeda::greeterMode() && !andromeda::agentSession()) {
+    runRecord.emplace(
+        "andromeda", std::format("{} ({})", andromeda::build_info::version(), andromeda::build_info::revision()), lastLog
+    );
+  }
+
   // A crash during startup (systemd then starts the compositor again) must leave whole lines up to the crash.
   flushLogFileEachLineFor(std::chrono::seconds(15));
   try {
@@ -626,6 +639,17 @@ int main(int argc, char** argv) {
     sigaddset(&terminate, SIGINT);
     sigaddset(&terminate, SIGTERM);
     pthread_sigmask(SIG_BLOCK, &terminate, nullptr);
+    // Only the unit of the user's session counts crashes.
+    if (!andromeda::greeterMode()
+        && !andromeda::agentSession()
+        && andromeda::isDirectSystemdService(getpid(), std::getenv("SYSTEMD_EXEC_PID"))
+        && andromeda::plainStartDue(
+            andromeda::crash_times::read(xdg::runtimeDir() + "/andromeda-compositor-crashes"),
+            andromeda::crash_times::now()
+        )) {
+      kLog.warn("plain start after repeated crashes: effects, window rules and the user's start commands are off");
+      andromeda::configStore().setPlain(true);
+    }
     andromeda::loadConfig(configPath);
     if (andromeda::agentSession()) {
       // Every reload keeps these: the agent's screen draws no glass or motion and starts no autostart apps.
@@ -683,6 +707,9 @@ int main(int argc, char** argv) {
       andromeda::scanout_keeper::holdForNextCompositor(server.backend());
     }
     kLog.info("shutting down");
+    if (runRecord) {
+      runRecord->endedCleanly();
+    }
     return EXIT_SUCCESS;
   } catch (const std::exception& ex) {
     kLog.error("{}", ex.what());

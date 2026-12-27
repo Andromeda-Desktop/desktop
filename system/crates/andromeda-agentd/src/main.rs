@@ -6,7 +6,7 @@ use andromeda_agentd::Broker;
 use anyhow::{Context, bail};
 
 fn main() -> anyhow::Result<()> {
-    andromeda_rt::init_log();
+    andromeda_rt::crash::init("andromeda-agentd");
     let dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?);
     let listener = listener(&dir)?;
     listener.set_nonblocking(true)?;

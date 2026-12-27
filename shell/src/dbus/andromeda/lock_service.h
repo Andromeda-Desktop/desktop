@@ -14,7 +14,8 @@ class SessionBus;
 class LockDBusService {
 public:
   struct Handlers {
-    // Reasons: "user", "idle", "sleep", "phone", "lockdown". False when the lock screen is off in the config.
+    // Reasons: "user", "idle", "sleep", "phone", "lockdown", "switch". False when the lock screen is off in the
+    // config, except for "switch".
     std::function<bool(const std::string& reason)> lock;
     std::function<void()> primeCapture;
     std::function<void()> clearCapture;
@@ -24,6 +25,10 @@ public:
     std::function<void()> outputsWoke;
     // A suspend the shell starts itself (plain Suspend, or lock-then-suspend) skips the lock before sleep.
     std::function<void(bool)> skipLockOnNextSleep;
+    // The process shows its plain lock screen after crashes (shell/lockscreen/lock_recovery.h).
+    std::function<bool()> plain;
+    // Starts the process again with the user's own lock screen. False while locked, or when it is not plain.
+    std::function<bool()> leavePlain;
     std::function<bool()> active;
     std::function<bool()> locked;
   };

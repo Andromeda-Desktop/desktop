@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Settings › Battery and Power against mockup A (.agent/mockups/battery.html): a mock battery with 24 h of history,
+# Settings › Battery: a mock battery with 24 h of history,
 # a day of screen activity, andromeda-system's system part on a private system bus and its session part on the
 # session bus. Low battery starts power.low_power_plan, so "Limited by" and "What the desktop did" show. Writes
 # light/dark screenshots of the top, the middle and the end of the page to $OUT.
@@ -82,13 +82,14 @@ with_noctalia '
     grim "$OUT/battery-$mode-3.png"
     "$NOCTALIA" msg settings-close > /dev/null
   done
-  # The 10 days range (dark): Last 10 days sits in the title row.
+  # The 10 days range (dark): Last 10 days ends the Battery use heading, three notches down.
   "$NOCTALIA" msg settings-open power > /dev/null
   sleep 2
-  "$POINTER" 1280 720 move 1014 131 click 272 > /dev/null
+  scroll 3
+  "$POINTER" 1280 720 move 1132 485 click 272 > /dev/null
   sleep 1
   grim "$OUT/battery-10days-1.png"
-  scroll 8
+  scroll 5
   grim "$OUT/battery-10days-2.png"
   cp "$STATE/app-energy" "$OUT/app-energy"
   kill "$shell" "$session" "$system" "$mock" "$sysbus"

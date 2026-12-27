@@ -61,6 +61,10 @@ struct NotificationOwner {
   bool operator==(const NotificationOwner&) const = default;
 };
 
+// A ringing alarm (the notification portal's category). The shell's own ones stay in front of other banners and show
+// over a fullscreen window, as a critical one does, without its danger look.
+inline constexpr std::string_view kAlarmCategory = "alarm.ringing";
+
 struct Notification {
   uint32_t id;
   NotificationOrigin origin;
@@ -97,6 +101,10 @@ struct Notification {
   /// Wall-clock expiry when timeout-based; mirrors expiryTime where applicable.
   std::optional<WallTimePoint> expiryWallClock;
 };
+
+[[nodiscard]] inline bool isShellAlarm(const Notification& notification) {
+  return notification.origin == NotificationOrigin::Internal && notification.category == kAlarmCategory;
+}
 
 // Action pairs [key, label, ...]; a trailing key without a label is no action.
 [[nodiscard]] inline bool hasAction(const Notification& notification, std::string_view key) {

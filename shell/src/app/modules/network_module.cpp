@@ -43,6 +43,7 @@ void NetworkModule::start(const Config& /*config*/) {
 
   try {
     m_secretAgent = std::make_unique<NetworkSecretAgent>(m_bus);
+    m_secretAgent->setRequestCallback([changed = m_hooks.secretRequestChanged](const auto* /*request*/) { changed(); });
   } catch (const std::exception& e) {
     kLog.warn("network secret agent disabled: {}", e.what());
     m_secretAgent.reset();

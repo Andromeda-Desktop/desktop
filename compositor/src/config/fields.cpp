@@ -62,6 +62,7 @@ namespace andromeda {
     static const registry::Choices<VrrMode> choices = [] {
       registry::Choices<VrrMode> modes = vrrModes();
       modes.push_back({.name = "fullscreen_any", .value = VrrMode::FullscreenAny});
+      modes.push_back({.name = "games", .value = VrrMode::Games});
       return modes;
     }();
     return choices;

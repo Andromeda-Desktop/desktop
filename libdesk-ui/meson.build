@@ -44,6 +44,7 @@ _warning_args = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedan
 _loop_sources = files(
   'protocols/async_file_writer.cpp',
   'protocols/log.cpp',
+  'src/calendar/bikram_sambat.cpp',
   'src/core/deferred_call.cpp',
   'src/core/fd_watch.cpp',
   'src/core/log_platform.cpp',
@@ -174,11 +175,13 @@ foreach _p : [
   ['xdg-shell', wayland_protos_dir / 'stable/xdg-shell/xdg-shell.xml'],
   ['xdg-activation-v1', wayland_protos_dir / 'staging/xdg-activation/xdg-activation-v1.xml'],
   ['xdg-system-bell-v1', wayland_protos_dir / 'staging/xdg-system-bell/xdg-system-bell-v1.xml'],
+  ['xdg-toplevel-tag-v1', wayland_protos_dir / 'staging/xdg-toplevel-tag/xdg-toplevel-tag-v1.xml'],
   ['xdg-decoration-unstable-v1', wayland_protos_dir / 'unstable/xdg-decoration/xdg-decoration-unstable-v1.xml'],
   ['ext-idle-notify-v1', wayland_protos_dir / 'staging/ext-idle-notify/ext-idle-notify-v1.xml'],
   ['ext-background-effect-v1', wayland_protos_dir / 'staging/ext-background-effect/ext-background-effect-v1.xml'],
   ['fractional-scale-v1', wayland_protos_dir / 'staging/fractional-scale/fractional-scale-v1.xml'],
   ['viewporter', wayland_protos_dir / 'stable/viewporter/viewporter.xml'],
+  ['single-pixel-buffer-v1', wayland_protos_dir / 'staging/single-pixel-buffer/single-pixel-buffer-v1.xml'],
   ['pointer-gestures-unstable-v1', wayland_protos_dir / 'unstable/pointer-gestures/pointer-gestures-unstable-v1.xml'],
   ['presentation-time', wayland_protos_dir / 'stable/presentation-time/presentation-time.xml'],
   ['idle-inhibit-unstable-v1', wayland_protos_dir / 'unstable/idle-inhibit/idle-inhibit-unstable-v1.xml'],
@@ -273,20 +276,24 @@ _desk_ui_sources = _loop_sources + files(
   'src/render/animation/motion_service.cpp',
   'src/render/backend/draw_batches.cpp',
   'src/render/backend/gles_framebuffer.cpp',
+  'src/render/backend/gles_picture_reader.cpp',
   'src/render/backend/gles_render_backend.cpp',
   'src/render/backend/gles_texture_manager.cpp',
   'src/render/backend/render_backend.cpp',
   'src/render/core/async_texture_cache.cpp',
   'src/render/core/color.cpp',
+  'src/render/core/color_profile.cpp',
   'src/render/core/damage_region.cpp',
   'src/render/core/glass_shape.cpp',
   'src/render/core/heif_library.cpp',
+  'src/render/core/raw_preview.cpp',
   'src/render/core/image_decoder.cpp',
   'src/render/core/image_encoder.cpp',
   'src/render/core/icon_color_scheme.cpp',
   'src/render/core/box_blur.cpp',
   'src/render/core/image_file_loader.cpp',
   'src/render/core/image_orientation.cpp',
+  'src/render/core/picture_compose.cpp',
   'src/render/core/shader_program.cpp',
   'src/render/core/startup_metrics.cpp',
   'src/render/core/shared_texture_cache.cpp',
@@ -351,6 +358,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/countdown_ring.cpp',
   'src/ui/controls/drag_source.cpp',
   'src/ui/controls/drop_zone.cpp',
+  'src/ui/controls/find_bar.cpp',
   'src/ui/controls/fingerprint.cpp',
   'src/ui/controls/flex.cpp',
   'src/ui/controls/glyph.cpp',
@@ -408,6 +416,19 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/files/batch_rename.cpp',
   'src/ui/files/file_columns.cpp',
   'src/ui/files/file_gallery.cpp',
+  'src/ui/files/photo_edit.cpp',
+  'src/ui/files/photo_grid.cpp',
+  'src/ui/files/photo_rows.cpp',
+  'src/ui/files/photo_dial.cpp',
+  'src/ui/files/photo_editor.cpp',
+  'src/ui/files/photo_editor_parts.cpp',
+  'src/ui/files/photo_editor_remove.cpp',
+  'src/ui/files/photo_ink.cpp',
+  'src/ui/files/photo_marks.cpp',
+  'src/ui/files/photo_fill.cpp',
+  'src/ui/files/photo_parts.cpp',
+  'src/ui/files/photo_parts_bar.cpp',
+  'src/ui/files/photo_shader.cpp',
   'src/ui/files/tab_strip.cpp',
   'src/ui/files/this_pc.cpp',
   'src/ui/files/file_icon.cpp',
@@ -444,6 +465,9 @@ if host_machine.system() == 'darwin'
   _sys_sources = files('src/core/sys/sys_macos.cpp', 'src/core/files/directory_watcher_macos.cpp',
       'src/core/freedesktop_thumbnails_none.cpp', 'src/a11y/a11y_roots_none.cpp')
 elif host_machine.system() == 'linux'
+  # The release a crash report names; the packages set ANDROMEDA_VERSION. Only sys_linux.cpp includes it.
+  _release = run_command('sh', '-c', 'printf %s "${ANDROMEDA_VERSION:-dev}"', check: true).stdout()
+  configure_file(output: 'release_version.h', configuration: {'ANDROMEDA_RELEASE': '"' + _release + '"'})
   _sys_sources = files('src/core/sys/sys_linux.cpp', 'src/core/files/directory_watcher.cpp',
       'src/core/freedesktop_thumbnails.cpp', 'src/a11y/atspi_bridge.cpp', 'src/ui/app_icon.cpp',
       'src/system/icon_resolver.cpp', 'src/system/dconf_read.cpp', 'src/system/icon_theme_poll_source.cpp')
@@ -512,6 +536,12 @@ if is_wayland and not meson.is_subproject()
   test('draw_batches', executable('draw_batches_test', 'tests/draw_batches_test.cpp', dependencies: desk_ui_dep))
   test('text_document', executable('text_document_test', 'tests/text_document_test.cpp', dependencies: desk_ui_dep))
   test('file_name_wrap', executable('file_name_wrap_test', 'tests/file_name_wrap_test.cpp', dependencies: desk_ui_dep))
+  test('photo_edit', executable('photo_edit_test', 'tests/photo_edit_test.cpp', dependencies: desk_ui_dep))
+  test('raw_preview', executable('raw_preview_test', 'tests/raw_preview_test.cpp', dependencies: desk_ui_dep))
+  test('photo_rows', executable('photo_rows_test', 'tests/photo_rows_test.cpp', dependencies: desk_ui_dep))
+  test('photo_marks', executable('photo_marks_test', 'tests/photo_marks_test.cpp', dependencies: desk_ui_dep))
+  test('photo_parts', executable('photo_parts_test', 'tests/photo_parts_test.cpp', dependencies: desk_ui_dep))
+  test('photo_fill', executable('photo_fill_test', 'tests/photo_fill_test.cpp', dependencies: desk_ui_dep))
   test('path_fold', executable('path_fold_test', 'tests/path_fold_test.cpp', dependencies: desk_ui_dep))
   test('tooltip_rebuild', executable('tooltip_rebuild_test', 'tests/tooltip_rebuild_test.cpp', dependencies: desk_ui_dep))
   test('virtual_grid_reflow', executable('virtual_grid_reflow_test', 'tests/virtual_grid_reflow_test.cpp',

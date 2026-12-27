@@ -2,12 +2,14 @@
 #include "config/config_merge.h"
 #include "config/config_service.h"
 #include "config/config_validate.h"
+#include "config/safe_layer.h"
 #include "config/schema/ranges.h"
 #include "config/widget_config.h"
 #include "core/files/resource_paths.h"
 #include "core/input/key_chord.h"
 #include "core/log.h"
 #include "design_tokens.h"
+#include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "scripting/plugin_id.h"
 #include "shell/settings/widget_settings_registry.h"
@@ -22,13 +24,22 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+using noctalia::config::changedValues;
+using noctalia::config::kChangeJournalOwner;
+using noctalia::config::parseStoredValue;
+using noctalia::config::SettingChange;
+using noctalia::config::storedNode;
+using noctalia::config::wallClockMs;
 
 namespace {
   constexpr Logger kLog("config");
@@ -223,6 +234,7 @@ namespace {
         && a.notification == b.notification
         && a.weather == b.weather
         && a.calendar == b.calendar
+        && a.notes == b.notes
         && a.system == b.system
         && a.audio == b.audio
         && a.brightness == b.brightness
@@ -569,6 +581,23 @@ namespace {
     return true;
   }
 
+  // The types a theme-overrides value has.
+  std::optional<ConfigOverrideValue> simpleOverrideValue(const toml::node& node) {
+    if (const auto flag = node.value_exact<bool>()) {
+      return *flag;
+    }
+    if (const auto number = node.value_exact<std::int64_t>()) {
+      return *number;
+    }
+    if (const auto number = node.value_exact<double>()) {
+      return *number;
+    }
+    if (const auto text = node.value_exact<std::string>()) {
+      return *text;
+    }
+    return std::nullopt;
+  }
+
   const BarConfig* findBarConfig(const Config& cfg, std::string_view name) {
     const auto it = std::ranges::find(cfg.bars, name, &BarConfig::name);
     return it != cfg.bars.end() ? &*it : nullptr;
@@ -706,6 +735,7 @@ ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
       .notification = !(prev.notification == next.notification),
       .weather = !(prev.weather == next.weather),
       .calendar = !(prev.calendar == next.calendar),
+      .notes = !(prev.notes == next.notes),
       .system = !(prev.system == next.system),
       .audio = !(prev.audio == next.audio),
       .brightness = !(prev.brightness == next.brightness),
@@ -739,7 +769,7 @@ void ConfigService::setPluginEnabled(std::string_view pluginId, bool enabled) {
   }
 
   const std::string id(pluginId);
-  std::vector<std::string> next = m_config.plugins.enabled;
+  std::vector<std::string> next = safe_layer::active() ? m_savedPlugins : m_config.plugins.enabled;
   const bool currentlyEnabled = std::ranges::contains(next, id);
 
   if (enabled) {
@@ -1025,6 +1055,8 @@ bool ConfigService::setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWi
   if (deferWhileOverridesUnsettled([this, desktopWidgets] { setDesktopWidgetsState(desktopWidgets); })) {
     return true;
   }
+  // The widget editor has its own undo, and the shell seeds the layout itself.
+  const JournalPause pause(*this);
   if (m_overridesPath.empty()) {
     return false;
   }
@@ -1045,6 +1077,8 @@ bool ConfigService::setLockscreenWidgetsState(const LockscreenWidgetsConfig& loc
   if (deferWhileOverridesUnsettled([this, lockscreenWidgets] { setLockscreenWidgetsState(lockscreenWidgets); })) {
     return true;
   }
+  // The widget editor has its own undo, and the shell seeds the layout itself.
+  const JournalPause pause(*this);
   if (m_overridesPath.empty()) {
     return false;
   }
@@ -1133,6 +1167,8 @@ std::optional<Config> ConfigService::configWithoutOverride(const std::vector<std
   }
   return configForOverrides(without);
 }
+
+std::optional<Config> ConfigService::configWithoutOverrides() const { return configForOverrides(toml::table{}); }
 
 bool ConfigService::hasEffectiveBarLaneOverride(const std::vector<std::string>& lanePath) const {
   if (!isBarLanePath(lanePath)) {
@@ -1337,11 +1373,30 @@ noctalia::config::schema::Diagnostics ConfigService::diagnosticsForOverrides(con
   return diagnostics;
 }
 
+bool ConfigService::insertValue(
+    toml::table& table, const std::vector<std::string>& path, const ConfigOverrideValue& value
+) {
+  toml::table* at = &table;
+  for (std::size_t i = 0; at != nullptr && i + 1 < path.size(); ++i) {
+    at = ensureTable(*at, path[i]);
+  }
+  if (at == nullptr || path.empty()) {
+    return false;
+  }
+  insertOverrideValue(*at, path.back(), value);
+  return true;
+}
+
 bool ConfigService::validateOverrideMutation(const toml::table& candidateOverrides, const OverrideDiagnostics& known) {
   using Diagnostics = noctalia::config::schema::Diagnostics;
   m_lastMutationError.clear();
   if (!m_overridesParseError.empty()) {
     m_lastMutationError = m_overridesParseError.flatten(m_configDir);
+    return false;
+  }
+  if (safe_layer::active()
+      && safe_layer::layer().hidden(candidateOverrides) != safe_layer::layer().hidden(m_persistedOverridesTable)) {
+    m_lastMutationError = i18n::tr("safe-mode.setting-is-off");
     return false;
   }
 
@@ -2083,6 +2138,10 @@ std::optional<ConfigService::ThemeOverridesEdit> ConfigService::editThemeOverrid
     const std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>& sets,
     const std::vector<std::vector<std::string>>& clears
 ) {
+  if (safe_layer::active()) {
+    m_lastMutationError = i18n::tr("safe-mode.setting-is-off");
+    return std::nullopt;
+  }
   const std::filesystem::path path = noctalia::theme::themeOverridesPath();
   // Read again for each write: a hand edit since the last load is kept, and a file that does not parse is refused.
   auto text = noctalia::theme::readThemeOverridesText(path);
@@ -2160,10 +2219,21 @@ std::optional<ConfigService::ThemeOverridesEdit> ConfigService::editThemeOverrid
   }
 
   m_lastMutationError.clear();
-  return ThemeOverridesEdit{.path = path, .text = std::move(nextText), .changed = true};
+  static const toml::table kNone;
+  const auto* oldValues = before["values"].as_table();
+  const auto* newValues = next["values"].as_table();
+  return ThemeOverridesEdit{
+      .path = path,
+      .text = std::move(nextText),
+      .changes = noctalia::config::changedValues(
+          oldValues != nullptr ? *oldValues : kNone, newValues != nullptr ? *newValues : kNone, kThemeOverridesRoot
+      ),
+      .changed = true,
+  };
 }
 
 void ConfigService::writeThemeOverrides(ThemeOverridesEdit edit) {
+  noteChanges(std::move(edit.changes));
   writeTextFileAtomicAsync(
       edit.path, std::move(edit.text), std::nullopt,
       [this, alive = std::weak_ptr<int>(m_alive), path = edit.path](bool ok) {
@@ -2190,6 +2260,127 @@ void ConfigService::loadThemeOverridesTable() {
   }
 }
 
+std::vector<SettingChange> ConfigService::overrideChanges() const {
+  // A bar, a monitor override or an idle behavior that only the overrides file holds comes and goes as one value: its
+  // last key back at the default would leave an empty one behind.
+  return changedValues(m_persistedOverridesTable, m_overridesTable, {}, [this](const std::vector<std::string>& path) {
+    const auto named = [&path](std::initializer_list<std::string_view> table) {
+      return path.size() == table.size() + 1
+          && std::ranges::equal(table, path | std::views::take(table.size()), [](std::string_view want, const auto& is) {
+               return want == "*" || want == is;
+             });
+    };
+    if (named({"bar"})) {
+      return !m_configFileBarNames.contains(path[1])
+          && (m_persistedOverridesTable.at_path("bar")[path[1]].is_table()
+              || !std::ranges::contains(m_config.bars, path[1], &BarConfig::name));
+    }
+    if (named({"bar", "*", "monitor"})) {
+      const auto held = m_configFileMonitorOverrideNames.find(path[1]);
+      return held == m_configFileMonitorOverrideNames.end() || !held->second.contains(path[3]);
+    }
+    if (named({"dock", "monitor"})) {
+      return !m_configFileDockMonitorOverrideNames.contains(path[2]);
+    }
+    return named({"idle", "behavior"});
+  });
+}
+
+void ConfigService::noteChanges(std::vector<SettingChange> changes) {
+  if (m_journalPaused || changes.empty()) {
+    return;
+  }
+  m_journal.record(std::move(changes), wallClockMs());
+  saveChangeJournal();
+}
+
+void ConfigService::saveChangeJournal() { m_stateStore.setOwnerTable(kChangeJournalOwner, m_journal.toToml()); }
+
+std::optional<ConfigService::CompositorWrites> ConfigService::undoChange(std::size_t index) {
+  noctalia::config::ChangeJournal previous = m_journal;
+  const auto writes = m_journal.undo(index, [this](const std::vector<std::string>& path) -> std::optional<std::string> {
+    if (path.front() == kCompositorRoot || path.front() == kThemeOverridesRoot) {
+      return std::nullopt; // in files of their own
+    }
+    const toml::node* node = findOverrideNode(m_overridesTable, path);
+    return node != nullptr ? noctalia::config::storedValue(*node) : std::string{};
+  });
+  return applyJournal(writes, std::move(previous));
+}
+
+std::optional<ConfigService::CompositorWrites> ConfigService::redoChange() {
+  noctalia::config::ChangeJournal previous = m_journal;
+  const auto writes = m_journal.redo(wallClockMs());
+  return applyJournal(writes, std::move(previous));
+}
+
+std::optional<ConfigService::CompositorWrites>
+ConfigService::applyJournal(const std::vector<SettingChange>& writes, noctalia::config::ChangeJournal previous) {
+  const JournalPause pause(*this);
+  const auto refuse = [&](std::string error = {}) -> std::optional<CompositorWrites> {
+    m_journal = std::move(previous);
+    if (!error.empty()) {
+      m_lastMutationError = std::move(error);
+    }
+    return std::nullopt;
+  };
+  if (m_overridesPath.empty() || overridesUnsettled()) {
+    return refuse("the settings file is being saved");
+  }
+
+  CompositorWrites compositor;
+  std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> themeSets;
+  std::vector<std::vector<std::string>> themeClears;
+  toml::table next = m_overridesTable;
+  for (const auto& write : writes) {
+    const auto stored = parseStoredValue(write.after);
+    if (!stored && !write.after.empty()) {
+      return refuse("a stored value cannot be read");
+    }
+    const toml::node* value = stored ? storedNode(*stored) : nullptr;
+    if (write.path.size() == 2 && write.path[0] == kCompositorRoot) {
+      compositor.emplace_back(write.path[1], value != nullptr ? value->value_or(std::string{}) : std::string{});
+    } else if (write.path.front() == kThemeOverridesRoot) {
+      if (value == nullptr) {
+        themeClears.push_back(write.path);
+      } else if (auto simple = simpleOverrideValue(*value)) {
+        themeSets.emplace_back(write.path, std::move(*simple));
+      } else {
+        return refuse("a stored value cannot be read");
+      }
+    } else if (value == nullptr) {
+      eraseOverridePath(next, write.path, overridePreserveDepthForPath(write.path));
+    } else {
+      toml::table* table = &next;
+      for (std::size_t i = 0; table != nullptr && i + 1 < write.path.size(); ++i) {
+        table = ensureTable(*table, write.path[i]);
+      }
+      if (table == nullptr) {
+        return refuse("a stored value no longer fits");
+      }
+      value->visit([&](const auto& node) { table->insert_or_assign(write.path.back(), node); });
+    }
+  }
+
+  std::optional<ThemeOverridesEdit> themeEdit;
+  if (!themeSets.empty() || !themeClears.empty()) {
+    themeEdit = editThemeOverrides(themeSets, themeClears);
+    if (!themeEdit) {
+      return refuse();
+    }
+  }
+  if (!commitOverrideTable(std::move(next), nullptr)) {
+    return refuse();
+  }
+  if (themeEdit && themeEdit->changed) {
+    writeThemeOverrides(std::move(*themeEdit));
+    loadAll();
+    fireReloadCallbacks();
+  }
+  saveChangeJournal();
+  return compositor;
+}
+
 bool ConfigService::clearOverride(const std::vector<std::string>& path) {
   bool changed = false;
   if (!clearOverrides({path}, &changed)) {
@@ -2206,6 +2397,10 @@ void ConfigService::moveLegacyCompositorSettings(
     const std::function<std::string(std::string_view key)>& value, std::string_view failure,
     const std::function<void(const std::string& key, const std::string& value)>& set
 ) {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
+  const JournalPause pause(*this);
   using Move = LegacyCompositorMove;
   for (LegacyCompositorSection& section : m_legacyCompositorSections) {
     const auto held = [&] {
@@ -2246,6 +2441,10 @@ void ConfigService::moveLegacyCompositorSettings(
 }
 
 void ConfigService::moveLegacyThemeKeys() {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
+  const JournalPause pause(*this);
   const auto& vocabulary = noctalia::theme::shippedVocabulary();
   std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> sets;
   std::vector<std::vector<std::string>> clears;
@@ -2284,10 +2483,14 @@ void ConfigService::moveLegacyCompositorThemeKeys(
     const std::function<bool(std::string_view key)>& customized,
     const std::function<void(const std::string& key, const std::string& value)>& set, std::string_view shellAccent
 ) {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
   if (m_compositorThemeKeyMove == CompositorThemeKeyMove::Done) {
     return;
   }
   m_compositorThemeKeyMove = CompositorThemeKeyMove::Done;
+  const JournalPause pause(*this);
   const auto& vocabulary = noctalia::theme::shippedVocabulary();
   // True when `number` is a built-in or current value of the key's tokens: the compositor's default, or a value an
   // earlier shell saved as if the user had chosen it.
@@ -2383,6 +2586,10 @@ void ConfigService::moveLegacyCompositorThemeKeys(
 }
 
 void ConfigService::seedScalesFromCompositor(const std::function<std::string(std::string_view key)>& value) {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
+  const JournalPause pause(*this);
   if (m_scaleSeed == ScaleSeed::Done) {
     return;
   }
@@ -2965,6 +3172,7 @@ bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
         }
       }
   );
+  noteChanges(overrideChanges());
   m_persistedOverridesTable = m_overridesTable;
   m_appliedOverridesContent = std::move(text);
   return true;

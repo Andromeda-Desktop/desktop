@@ -176,6 +176,7 @@ void VideoSurface::setGeometry(std::int32_t x, std::int32_t y, std::int32_t widt
   }
   m_width = pixelsW;
   m_height = pixelsH;
+  m_player.setViewSize(m_width, m_height);
   if (m_width > 0 && m_height > 0) {
     (void)m_plane->resize(static_cast<std::uint32_t>(m_width), static_cast<std::uint32_t>(m_height));
     m_redraw.invalidate();

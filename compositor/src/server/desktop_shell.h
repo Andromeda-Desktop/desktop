@@ -1,13 +1,17 @@
 #pragma once
 
+#include "input/dictation.h"
 #include "input/hover_click.h"
 #include "input/key_assist.h"
+#include "protocols/action_trail.h"
 #include "server/action_grants.h"
 #include "server/utility_shortcut.h"
 #include "util/tracked.h"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -22,6 +26,7 @@ struct wl_resource;
 
 namespace andromeda {
 
+  class AreaScroller;
   class Output;
   class Seat;
   class Server;
@@ -42,6 +47,9 @@ namespace andromeda {
     void sendDragEnded(uint32_t id, bool dropped, bool alt, wl_client* source);
     // False when no shell is bound. An Input command reaches a version 8 shell as user_action with a fresh grant.
     bool sendAction(std::string_view command, KeybindSource source);
+    // Asks the shell for the menu of `view` at a layout point. False when no shell is bound or the window has no menu: a
+    // sheet belongs to its parent.
+    bool showWindowMenu(const View& view, double lx, double ly);
     void cancelUtilityShortcut();
     // False when no bound shell speaks version 2.
     bool sendBell(std::string_view appId);
@@ -53,6 +61,22 @@ namespace andromeda {
     void setHoverClick(bool enabled, HoverChoice choice, bool sticky, bool paused);
     // What the screen magnifier wants the shell to report from accessibility.
     void setZoomFollow(bool caret, bool focus);
+    // Reaches the shell that started the dictation; off ends its ownership.
+    void setDictationState(DictationState state);
+    // Commits `text` to the active text input; without one, types it as key presses.
+    void insertText(std::string_view text);
+    // Where the pointer rests: the client under it, in its window geometry and in output coordinates.
+    struct LargeTextSpot {
+      uint32_t pid = 0;
+      std::string title;
+      int x = 0;
+      int y = 0;
+      std::string output;
+      int outputX = 0;
+      int outputY = 0;
+    };
+    void sendLargeText(uint32_t serial, const LargeTextSpot& spot);
+    void sendLargeTextEnd();
     // Rect is in output coordinates. Shells that bound version 3 get the state on bind and on every change.
     void setTextInputState(bool enabled, uint32_t purpose, uint32_t hint, int x, int y, int width, int height);
     // Reaches only shells that bound version 14.
@@ -83,6 +107,7 @@ namespace andromeda {
     // A window stopped showing (unmapped, minimized, on a hidden workspace). A peeked one leaves the peek set, and once
     // the set is empty the other windows fade back in.
     void viewHidden(const View* view);
+    [[nodiscard]] AreaScroller& areaScroller() const { return *m_areaScroller; }
 
   private:
     // The scanner also declares a wl_interface variable of this name, so the struct needs its elaborated form.
@@ -96,6 +121,7 @@ namespace andromeda {
     static void handleGetGlobalShortcutsSession(wl_client* client, wl_resource* resource, uint32_t id, const char* appId);
     static void handleSleepReady(wl_client* client, wl_resource* resource);
     static void handleFreezeFrame(wl_client* client, wl_resource* resource, uint32_t serial);
+    static void handleCaptureStill(wl_client* client, wl_resource* resource, uint32_t id, uint32_t options);
     static void handleThawFrame(wl_client* client, wl_resource* resource, uint32_t serial);
     static void handleNameToken(wl_client* client, wl_resource* resource, uint32_t grant, const char* token);
     static void handleRegisterSettings(wl_client* client, wl_resource* resource, wl_resource* surface);
@@ -111,6 +137,19 @@ namespace andromeda {
     static void handleSetHoverClickPanel(wl_client* client, wl_resource* resource, wl_resource* surface);
     static void handleZoomRect(
         wl_client* client, wl_resource* resource, uint32_t source, int32_t x, int32_t y, int32_t width, int32_t height
+    );
+    static void handleDictateStart(wl_client* client, wl_resource* resource);
+    static void handleDictatePreedit(wl_client* client, wl_resource* resource, const char* text);
+    static void handleDictateCommit(wl_client* client, wl_resource* resource, const char* text);
+    static void handleDictateEnd(wl_client* client, wl_resource* resource);
+    static void handleLargeTextAnswer(wl_client* client, wl_resource* resource, uint32_t serial, uint32_t shown);
+    static void handleSetTextInputTaps(wl_client* client, wl_resource* resource, uint32_t kinds);
+    static void handleSetOnScreenKeyboard(
+        wl_client* client, wl_resource* resource, wl_resource* surface, int32_t x, int32_t y, int32_t width,
+        int32_t height
+    );
+    static void handleGetAreaScroller(
+        wl_client* client, wl_resource* resource, uint32_t id, wl_resource* output, int32_t x, int32_t y
     );
     static void handleResourceDestroyed(wl_resource* resource);
     struct UtilityRegistration {
@@ -133,8 +172,11 @@ namespace andromeda {
     void applyPeek();
 
     Server& m_server;
+    std::unique_ptr<AreaScroller> m_areaScroller;
     wl_global* m_global = nullptr;
     std::vector<wl_resource*> m_resources;
+    // The ones of the session's own shell; the greeter and test tools bind too.
+    std::vector<wl_resource*> m_sessionShells;
     bool m_capsLock = false;
     bool m_numLock = false;
     bool m_scrollLock = false;
@@ -152,6 +194,7 @@ namespace andromeda {
       bool operator==(const HoverClickState&) const = default;
     } m_hoverClick;
     uint32_t m_zoomFollow = 0; // dsk_shell_v1 zoom_source bits
+    wl_resource* m_dictationOwner = nullptr; // the shell that started the dictation
     bool m_relocked = false;
     bool m_restartPending = false;
     // The shell that sent the freeze_frame not yet answered; nullptr when none waits.
@@ -162,6 +205,10 @@ namespace andromeda {
     wl_resource* m_peekOwner = nullptr;
     // The shell whose on-screen keyboard is open.
     wl_resource* m_textInputFollower = nullptr;
+    // The shell that asked for taps other than the default.
+    wl_resource* m_tapOwner = nullptr;
+    // The shell that named its on-screen keyboard's surface.
+    wl_resource* m_keyboardOwner = nullptr;
     // The shell that named the hover to click panel.
     wl_resource* m_hoverPanelOwner = nullptr;
     struct TextInputState {
@@ -182,6 +229,7 @@ namespace andromeda {
     // keysym -> evdev keycode of each key pressed and not yet released.
     std::unordered_map<uint32_t, uint32_t> m_pressedKeys;
     ActionGrants m_grants;
+    trail::Repeats m_actionRepeats;
     UtilityRegistration m_settings;
     UtilityRegistration m_activity;
     UtilityRegistration m_wallpaper;

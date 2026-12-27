@@ -12,9 +12,12 @@
 // destroys its subsurface role while the surface lives on, and `s` maps it again, as a subsurface of the parent once
 // more after `d`. `p` maps an empty green popup of the window, and after `d`, `m` makes the child a subsurface of that
 // popup instead; `n` maps a new secure blue surface as a subsurface of the popup; `x` destroys the child's wl_surface;
-// `c` commits the child's current buffer again, without a parent commit; `w` turns the child white in one commit. Each
-// prints child-hidden, child-detached, child-shown, popup-mapped, child-moved, popup-child-mapped, child-destroyed,
-// child-committed or child-white once applied.
+// `c` commits the child's current buffer again, without a parent commit; `w` turns the child white in one commit; `g`
+// grows the window by 200x150 with no configure asking for it. Each prints child-hidden, child-detached, child-shown,
+// popup-mapped, child-moved, popup-child-mapped, child-destroyed, child-committed, child-white or grew once applied.
+// RESIZE_ORDER=parent|child splits each later resize into two commits, as Firefox does: the named surface takes the new
+// size at once (the parent with the window geometry) and prints "half-resized WxH", the other on the command `r`
+// (prints resized).
 // SECURE=child|parent makes that surface secure (dsk_surface_v1.set_secure) from its first commit.
 // DSK_DENSITY gives the parent a dsk_surface_v1 (version 16) and prints each density event as "dsk-density <value>".
 // DSK_FRAME=1 watches the inset card frame, DSK_FRAME=0 the plain window.
@@ -45,7 +48,12 @@ namespace {
     size_t size = 0;
   };
 
+  // Which surface commits a new size first; the other waits for the `r` command.
+  enum class ResizeOrder : uint8_t { Together, ParentFirst, ChildFirst };
+
   struct State {
+    ResizeOrder resizeOrder = ResizeOrder::Together;
+    bool halfOwed = false;
     wl_display* display = nullptr;
     wl_compositor* compositor = nullptr;
     wl_subcompositor* subcompositor = nullptr;
@@ -182,7 +190,10 @@ namespace {
       return false;
     }
 
-    if (!state.childHidden) {
+    const bool split = state.mapped && state.resizeOrder != ResizeOrder::Together;
+    const bool childNow = !split || state.resizeOrder == ResizeOrder::ChildFirst;
+    const bool parentNow = !split || state.resizeOrder == ResizeOrder::ParentFirst;
+    if (!state.childHidden && childNow) {
       wl_surface_attach(state.child, child.resource, 0, 0);
       wl_surface_damage_buffer(state.child, 0, 0, state.width, state.height);
       if (state.animateChild) {
@@ -190,8 +201,17 @@ namespace {
       }
       wl_surface_commit(state.child);
     }
+    state.halfOwed = split;
+    if (split) {
+      std::println("half-resized {}x{}", state.width, state.height);
+      std::fflush(stdout);
+    }
 
-    if (state.staleGeometry) {
+    if (state.resizeOrder != ResizeOrder::Together) {
+      if (parentNow) {
+        xdg_surface_set_window_geometry(state.xdgSurface, 0, 0, state.width, state.height);
+      }
+    } else if (state.staleGeometry) {
       if (!state.geometryDeclared) {
         state.geometryWidth = state.width;
         state.geometryHeight = state.height;
@@ -204,17 +224,39 @@ namespace {
       // The window box starts at the child's top-left, which is outside the parent surface.
       xdg_surface_set_window_geometry(state.xdgSurface, -state.offset, -state.offset, state.width, state.height);
     }
-    wl_surface_attach(state.surface, parent.resource, 0, 0);
-    wl_surface_damage_buffer(state.surface, 0, 0, parentWidth, parentHeight);
-    wl_surface_commit(state.surface);
+    if (parentNow) {
+      wl_surface_attach(state.surface, parent.resource, 0, 0);
+      wl_surface_damage_buffer(state.surface, 0, 0, parentWidth, parentHeight);
+      wl_surface_commit(state.surface);
+    }
 
-    destroyBuffer(state.parentBuffer);
-    destroyBuffer(state.childBuffer);
+    // A half still on screen keeps its buffer until the client exits.
+    if (parentNow) {
+      destroyBuffer(state.parentBuffer);
+    }
+    if (childNow) {
+      destroyBuffer(state.childBuffer);
+    }
     state.parentBuffer = parent;
     state.childBuffer = child;
     state.presentedWidth = state.width;
     state.presentedHeight = state.height;
     return true;
+  }
+
+  // The half of a split resize that presentSize left out.
+  void finishResize(State& state) {
+    if (state.resizeOrder == ResizeOrder::ParentFirst) {
+      wl_surface_attach(state.child, state.childBuffer.resource, 0, 0);
+      wl_surface_damage_buffer(state.child, 0, 0, state.width, state.height);
+      wl_surface_commit(state.child);
+    } else {
+      xdg_surface_set_window_geometry(state.xdgSurface, 0, 0, state.width, state.height);
+      wl_surface_attach(state.surface, state.parentBuffer.resource, 0, 0);
+      wl_surface_damage_buffer(state.surface, 0, 0, state.width, state.height);
+      wl_surface_commit(state.surface);
+    }
+    state.halfOwed = false;
   }
 
   void xdgSurfaceConfigure(void* data, xdg_surface* xdgSurface, uint32_t serial) {
@@ -343,7 +385,8 @@ namespace {
           static_cast<xdg_wm_base*>(wl_registry_bind(registry, name, &xdg_wm_base_interface, std::min(version, 1U)));
       xdg_wm_base_add_listener(state.wmBase, &kWmBaseListener, &state);
     } else if (std::strcmp(interface, dsk_surface_manager_v1_interface.name) == 0 && version >= 14) {
-      const uint32_t bound = std::getenv("DSK_ROLE") != nullptr ? std::min(version, 32U)
+      const uint32_t bound = std::getenv("EXCLUDE") != nullptr ? std::min(version, 36U)
+          : std::getenv("DSK_ROLE") != nullptr ? std::min(version, 32U)
           : std::getenv("DSK_FRAME") != nullptr ? std::min(version, 29U)
           : std::getenv("DSK_DENSITY") != nullptr ? std::min(version, 16U) : 14U;
       state.dskManager = static_cast<dsk_surface_manager_v1*>(
@@ -399,6 +442,9 @@ int main(int argc, char** argv) {
   state.opaqueContent = std::getenv("OPAQUE_CONTENT") != nullptr;
   state.childBelow = std::getenv("CHILD_BELOW") != nullptr;
   state.staleGeometry = std::getenv("STALE_GEOMETRY") != nullptr;
+  if (const char* order = std::getenv("RESIZE_ORDER")) {
+    state.resizeOrder = std::strcmp(order, "parent") == 0 ? ResizeOrder::ParentFirst : ResizeOrder::ChildFirst;
+  }
   if (const char* offset = std::getenv("OFFSET_GEOMETRY")) {
     state.offset = std::max(0, std::atoi(offset));
   }
@@ -453,6 +499,14 @@ int main(int argc, char** argv) {
     }
     wl_surface* target = std::strcmp(secure, "child") == 0 ? state.child : state.surface;
     dsk_surface_v1_set_secure(dsk_surface_manager_v1_get_surface(state.dskManager, target), 1);
+  }
+  // EXCLUDE=1 leaves the window out of captures (dsk_surface_v1.set_capture_excluded, the session shell's to ask).
+  if (std::getenv("EXCLUDE") != nullptr) {
+    if (state.dskManager == nullptr || dsk_surface_manager_v1_get_version(state.dskManager) < 35) {
+      std::println(stderr, "subsurface-client: EXCLUDE needs dsk_surface_manager_v1 version 36");
+      return EXIT_FAILURE;
+    }
+    dsk_surface_v1_set_capture_excluded(dsk_surface_manager_v1_get_surface(state.dskManager, state.surface), 1);
   }
   dsk_surface_v1* parentDsk = nullptr;
   const char* frame = std::getenv("DSK_FRAME");
@@ -570,6 +624,16 @@ int main(int argc, char** argv) {
         wl_surface_commit(state.surface);
       }
       reply = "child-shown";
+    } else if (command == 'r' && state.halfOwed) {
+      finishResize(state);
+      reply = "resized";
+    } else if (command == 'g') {
+      state.width += 200;
+      state.height += 150;
+      if (!presentSize(state)) {
+        break;
+      }
+      reply = "grew";
     } else if (command == 'c' && state.child != nullptr && !state.childHidden) {
       wl_surface_damage_buffer(state.child, 0, 0, state.width, state.height);
       wl_surface_commit(state.child);

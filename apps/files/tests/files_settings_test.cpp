@@ -1,6 +1,7 @@
 #include "files_settings.h"
 
 #include "core/files/directory_watcher.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/settings_defaults_check.h"
 #include "protocols/settings_scopes_check.h"
 
@@ -8,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <print>
+#include <semaphore>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -32,6 +34,13 @@ namespace {
     state.load();
     FilesSettingsFile file("files", dirs, files_settings::parse, files_settings::write);
     files_settings::adoptState(file, state, root / "other.json", picker);
+    // The queue keeps its order: past this, no write reaches the folder any more.
+    std::binary_semaphore written(0);
+    andromeda::runFileOpAsync([&written] {
+      written.release();
+      return true;
+    });
+    written.acquire();
     return file.settings();
   }
 } // namespace

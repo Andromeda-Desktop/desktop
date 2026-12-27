@@ -103,7 +103,7 @@ void AppLoop::recoverGraphics() {
   m_render.finishGraphicsResetRecovery();
 }
 
-bool AppLoop::reconnect(std::chrono::milliseconds timeout) {
+bool AppLoop::reconnect(std::chrono::milliseconds timeout, int stopFd) {
   if (m_egl.valid()) {
     m_egl.wait();
   }
@@ -132,7 +132,12 @@ bool AppLoop::reconnect(std::chrono::milliseconds timeout) {
       kLog.error("no compositor took over within {} ms", timeout.count());
       return false;
     }
-    std::this_thread::sleep_for(wait);
+    // A log out or shutdown stops the compositor and asks the app to quit: the wait must not sit that out.
+    pollfd stop{.fd = stopFd, .events = POLLIN, .revents = 0};
+    if (sys::pollFds(&stop, 1, static_cast<int>(wait.count())) > 0) {
+      kLog.info("asked to quit while waiting for a compositor");
+      return false;
+    }
   }
   // EGL setup talks to the compositor on its own event queue with no time limit, so a worker runs it. Windows are
   // closed and their state flushed: past the limit the process ends at once, as the worker cannot be stopped.

@@ -21,6 +21,13 @@ namespace andromeda {
 
   inline constexpr size_t kMaxWorkspaces = 64;
 
+  enum class ModifierKey {
+    Super,
+    Alt,
+    Control,
+    Shift,
+  };
+
   enum class WheelDirection {
     None,
     Up,
@@ -97,6 +104,8 @@ namespace andromeda {
     ScreenCastFollowOutput,
     ScreenCastFollowStop,
     KeyboardLayoutNext,
+    KeyboardLayoutNextOrLauncher,
+    KeyboardLayoutSet,
     ShortcutsInhibitToggle,
     LayoutScrollDrag,
     LayoutScrollLeft,
@@ -212,12 +221,16 @@ namespace andromeda {
     WindowSnap,
     WindowUnsnap,
     WindowSnapLayouts,
+    WindowFrameLimit,
+    WindowSetAside,
     Shell,
     ZoomIn,
     ZoomOut,
     ZoomReset,
     ZoomToggle,
+    ScreenReaderToggle,
     FocusOrSpawn,
+    RotationLockToggle,
     Count,
   };
 
@@ -257,6 +270,10 @@ namespace andromeda {
   struct OutputArg {
     std::string output; // empty = the focused output
     bool operator==(const OutputArg&) const = default;
+  };
+  struct KeyboardLayoutArg {
+    std::string name; // as XKB names it ("English (US)")
+    bool operator==(const KeyboardLayoutArg&) const = default;
   };
   struct ScratchpadArg {
     std::string name; // empty = the implicit default scratchpad
@@ -321,10 +338,27 @@ namespace andromeda {
     bool operator==(const WindowMoveByArg&) const = default;
   };
 
+  struct FrameLimitArg {
+    std::optional<double> framesPerSecond; // 0: none; nullopt: what the window rules say
+    std::string id;                        // empty = the focused window
+    bool operator==(const FrameLimitArg&) const = default;
+  };
+
+  struct WindowAsideArg {
+    // On the window's output, in logical pixels; a width of 0: back over the whole output.
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    std::string id; // empty = the focused window
+    bool operator==(const WindowAsideArg&) const = default;
+  };
+
   using KeybindPayload = std::variant<
-      std::monostate, SpawnArg, SubmapArg, FractionArg, WorkspaceArg, OutputArg, ScratchpadArg, WindowIdArg,
-      LayoutModeArg, ColumnDisplayArg, TabIndexArg, QuitArg, EffectWindowArg, EffectScreenArg, EffectCursorArg,
-      SdrWhiteArg, WindowMoveToArg, WindowMoveByArg, SnapRegionArg>;
+      std::monostate, SpawnArg, SubmapArg, FractionArg, WorkspaceArg, OutputArg, KeyboardLayoutArg, ScratchpadArg,
+      WindowIdArg, LayoutModeArg, ColumnDisplayArg, TabIndexArg, QuitArg, EffectWindowArg, EffectScreenArg,
+      EffectCursorArg, SdrWhiteArg, WindowMoveToArg, WindowMoveByArg, SnapRegionArg, FrameLimitArg,
+      WindowAsideArg>;
 
   struct Keybind {
     // What triggers the bind.
@@ -374,6 +408,7 @@ namespace andromeda {
     WindowWorkspace,
     Output,
     OptionalOutput,
+    KeyboardLayout,
     OptionalScratchpad,
     WindowId,
     OptionalWindowId,
@@ -392,6 +427,8 @@ namespace andromeda {
     SdrWhite,
     WindowMoveTo,
     WindowMoveBy,
+    FrameLimit,
+    WindowAside,
   };
 
   struct ActionSpec {
@@ -423,8 +460,18 @@ namespace andromeda {
   // The action text that unbinds a chord: [keybinds] "Mod+q" = "none" drops the built-in or an included bind.
   inline constexpr std::string_view kUnboundAction = "none";
 
-  // True when two binds fire on the same trigger in the same submap.
-  [[nodiscard]] bool sameChord(const Keybind& left, const Keybind& right);
+  // Whether the session runs inside another one, as the environment at the first call says: the compositor sets these
+  // variables itself once its socket is up.
+  [[nodiscard]] bool nestedSession();
+
+  // The WLR_MODIFIER_* bit `Mod` stands for with `general.mod_key` set to `configured`.
+  [[nodiscard]] uint32_t modMask(std::optional<ModifierKey> configured);
+
+  // True when two binds fire on the same trigger in the same submap, with `mod` the bit `Mod` stands for.
+  [[nodiscard]] bool sameChord(const Keybind& left, const Keybind& right, uint32_t mod);
+
+  // sameChord that keeps `Mod+x` and `Super+x` apart.
+  [[nodiscard]] bool sameSpelling(const Keybind& left, const Keybind& right);
 
   // The chord and action as parseChord and parseAction accept them, so a bind written back reads the same. Empty when
   // the bind has no textual form (a keysym without a name, an action outside the spec table).

@@ -30,6 +30,13 @@ namespace andromeda {
     return animationsActive ? OutputFrameFollowup::Schedule : OutputFrameFollowup::None;
   }
 
+  // Whether a built frame has to be drawn again before its commit: a window is on a plane of its own, and by now
+  // someone reads the output's buffer (a capture holds a render lock, or the compositor reads the frame itself). A
+  // frame built while they do gives no window a plane.
+  [[nodiscard]] inline bool frameLacksWindow(bool planesActive, int captureLocks, bool frameRead) {
+    return planesActive && (captureLocks > 0 || frameRead);
+  }
+
   // Delay before the next effect-only frame. 0 follows the output's refresh (schedule immediately); otherwise the
   // interval for max_fps minus the time already elapsed, at least 1 ms so a late timer never spins.
   [[nodiscard]] inline uint64_t effectFrameDelayMs(int maxFps, uint64_t nowMsec, uint64_t lastEffectFrameMsec) {
@@ -56,6 +63,44 @@ namespace andromeda {
     }
     return lastPresentNs + (nowNs - lastPresentNs) / refreshNs * refreshNs;
   }
+
+  // How long until an output that drew nothing gets its next frame event: 0 when the last one is a refresh ago, else
+  // the vblank after it, so an output gets at most one per refresh.
+  [[nodiscard]] inline uint64_t
+  tickDelayNs(uint64_t nowNs, uint64_t lastFrameNs, uint64_t lastPresentNs, uint64_t refreshNs) {
+    if (nowNs >= lastFrameNs + refreshNs) {
+      return 0;
+    }
+    const uint64_t vblank = latestVblankNs(nowNs, lastPresentNs, refreshNs);
+    const uint64_t due = (vblank != 0 ? vblank : lastFrameNs) + refreshNs;
+    return due > nowNs ? due - nowNs : 0;
+  }
+
+  // Whether a round of frame callbacks may go out in the refresh that began at `vblankNs`, when the last round went out
+  // in the one that began at `lastRoundVblankNs`: one round per refresh, so a client that draws a frame per callback
+  // draws one per refresh. A refresh's start is predicted until its flip reports it, and the report is a little off the
+  // prediction, so two starts less than half a refresh apart are one refresh. Without a known start every frame sends.
+  [[nodiscard]] inline bool frameDoneRoundDue(uint64_t vblankNs, uint64_t lastRoundVblankNs, uint64_t refreshNs) {
+    if (vblankNs == 0 || lastRoundVblankNs == 0 || refreshNs == 0) {
+      return true;
+    }
+    const uint64_t apart = vblankNs > lastRoundVblankNs ? vblankNs - lastRoundVblankNs : lastRoundVblankNs - vblankNs;
+    return apart >= refreshNs / 2;
+  }
+
+  // The rounds of frame callbacks an output sent. A frame that asks to tear always sends, and its round counts for its
+  // refresh whether or not its flip then tears.
+  struct FrameDoneRounds {
+    uint64_t lastVblankNs = 0;
+
+    [[nodiscard]] bool send(uint64_t vblankNs, uint64_t refreshNs, bool tearing) {
+      if (!tearing && !frameDoneRoundDue(vblankNs, lastVblankNs, refreshNs)) {
+        return false;
+      }
+      lastVblankNs = vblankNs;
+      return true;
+    }
+  };
 
   // How far a motion that starts from rest moves in the first frame drawn, ms: one refresh of `refreshNs`, or of the
   // mode's `refreshMhz` while the output's own cadence is unknown, as under variable refresh. 0 when neither is known.

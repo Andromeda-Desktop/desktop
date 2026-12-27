@@ -2,6 +2,7 @@
 
 #include "shell/auth/clock_style.h"
 #include "shell/auth/lock_ink.h"
+#include "shell/auth/person_avatar.h"
 
 #include "render/core/color.h"
 #include "render/core/render_styles.h"
@@ -18,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -60,20 +62,6 @@ namespace {
   }
 
   Glyph* addGlyph(Node& parent) { return static_cast<Glyph*>(parent.addChild(std::make_unique<Glyph>())); }
-
-  // First letter of the name (UTF-8 aware), upper-cased when ASCII.
-  std::string initialOf(const std::string& name) {
-    if (name.empty()) {
-      return {};
-    }
-    const auto lead = static_cast<unsigned char>(name[0]);
-    const std::size_t len = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
-    std::string out = name.substr(0, len);
-    if (len == 1 && out[0] >= 'a' && out[0] <= 'z') {
-      out[0] = static_cast<char>(out[0] - 'a' + 'A');
-    }
-    return out;
-  }
 
   std::string dots(std::size_t count) {
     std::string out;
@@ -168,10 +156,45 @@ void AuthColumn::build(Node& root, AnimationManager& animations) {
 
 void AuthColumn::setState(State state) { m_state = std::move(state); }
 
-GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
+GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const { return drawClockMask(renderer, 0, nullptr); }
+
+std::vector<GlassCoverage> AuthColumn::clockGlassFaces(Renderer& renderer) const {
+  std::vector<GlassCoverage> faces;
+  const bool counts = std::ranges::any_of(m_clockLines, [](const Label* label) {
+    return label->visible() && std::ranges::any_of(label->text(), [](char c) { return c >= '0' && c <= '9'; });
+  });
+  const GlassCoverage shown = counts ? clockGlassMask(renderer) : GlassCoverage{};
+  if (shown.alpha.empty()) {
+    return faces;
+  }
+  for (char digit = '0'; digit <= '9'; ++digit) {
+    faces.push_back(drawClockMask(renderer, digit, &shown));
+  }
+  return faces;
+}
+
+std::string AuthColumn::clockPlace() const {
+  std::string place = std::format(
+      "{} {} {} {} {} {}", static_cast<int>(m_place.layout), m_state.clockFamily, m_state.clockTracking,
+      m_state.clockStroke, m_state.clockStretch, m_state.clockSplit
+  );
+  if (!m_state.clockBreathes) {
+    place += std::format(" {} {}", m_state.clockWeight, m_state.clockVariations);
+  }
+  for (const Label* label : {m_clockLines[0], m_clockLines[1], m_clockLines[2], m_clockAccent}) {
+    if (!label->visible()) {
+      continue;
+    }
+    std::string text = label->text();
+    std::ranges::replace_if(text, [](char c) { return c >= '0' && c <= '9'; }, '0');
+    place += std::format("\n{} {} {}", label->fontSize(), label->y(), text);
+  }
+  return place;
+}
+
+GlassCoverage AuthColumn::drawClockMask(Renderer& renderer, char digit, const GlassCoverage* box) const {
   GlassCoverage mask;
-  // The glass has no fade: glass shows only while the glance clock is fully shown (sheet closed).
-  if (!m_state.clockGlass || !m_group->visible() || !m_glanceGroup->visible() || m_sheetOpen) {
+  if (!m_state.clockGlass || !m_group->visible() || !m_glanceGroup->visible()) {
     return mask;
   }
   struct Part {
@@ -194,7 +217,11 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
     if (!label->visible() || label->text().empty()) {
       continue;
     }
-    Part part{renderer.rasterizeTextAlpha(label->text(), label->fontSize(), label->font())};
+    std::string text = label->text();
+    if (digit != 0) {
+      std::ranges::replace_if(text, [](char c) { return c >= '0' && c <= '9'; }, digit);
+    }
+    Part part{renderer.rasterizeTextAlpha(text, label->fontSize(), label->font())};
     if (part.raster.alpha.empty()) {
       continue;
     }
@@ -239,15 +266,23 @@ GlassCoverage AuthColumn::clockGlassMask(Renderer& renderer) const {
   mask.height = static_cast<int>(std::ceil(bottom)) + kGlassShapeMargin - mask.y;
   mask.pixelWidth = static_cast<int>(std::ceil(static_cast<float>(mask.width) * scale));
   mask.pixelHeight = static_cast<int>(std::ceil(static_cast<float>(mask.height) * scale));
+  // The glass is drawn over the surface: where an open sheet reaches the clock, the digits stay ink under the sheet.
+  const AuthRect& sheet = m_place.sheet;
+  if (box != nullptr) {
+    mask = {.pixelWidth = box->pixelWidth, .pixelHeight = box->pixelHeight, .x = box->x, .y = box->y,
+            .width = box->width, .height = box->height};
+  } else if (m_unlocking
+             && !sheet.empty()
+             && static_cast<float>(mask.x) < sheet.right()
+             && static_cast<float>(mask.x + mask.width) > sheet.x
+             && static_cast<float>(mask.y) < sheet.bottom()
+             && static_cast<float>(mask.y + mask.height) > sheet.y) {
+    return {};
+  }
   mask.alpha.assign(static_cast<std::size_t>(mask.pixelWidth) * static_cast<std::size_t>(mask.pixelHeight), 0);
   for (const Part& part : parts) {
     const int ox = static_cast<int>(std::lround((part.x - static_cast<float>(mask.x)) * scale));
     const int oy = static_cast<int>(std::lround((part.y - static_cast<float>(mask.y)) * scale));
-    for (const TextAlphaRaster::Columns& glyph : part.raster.glyphs) {
-      mask.glyphs.push_back(
-          {.left = ox + glyph.left, .top = oy, .right = ox + glyph.right, .bottom = oy + part.raster.height}
-      );
-    }
     for (int y = 0; y < part.raster.height; ++y) {
       const int ty = oy + y;
       if (ty < 0 || ty >= mask.pixelHeight) {
@@ -399,10 +434,8 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   layoutMethods(renderer, goX, capH, s);
 
   // Name (title-3) 16 above the capsule, avatar 64 12 above the name; Minimal shows neither.
-  const bool row = place.account && m_state.accounts.size() > 1;
-  const bool single = place.account && !row;
-  m_name->setVisible(single);
-  m_avatar->setVisible(single);
+  m_name->setVisible(place.account);
+  m_avatar->setVisible(place.account);
   m_name->setFontSize(Tokens::typeTitle3.size * s);
   m_name->setLineHeight(Tokens::typeTitle3.line * s);
   m_name->setColor(lock_ink::ink1());
@@ -418,16 +451,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   const float avatarY = snap(nameY - 12.0F * s - avatar);
   m_avatar->setPosition(snap(cx - avatar * 0.5F), avatarY);
   m_avatar->setSize(avatar, avatar);
-  m_avatar->setStyle(
-      RoundedRectStyle{
-          .fill = lock_ink::avatarFrom(),
-          .fillMode = FillMode::LinearGradient,
-          .gradientDirection = GradientDirection::Horizontal,
-          .gradientStops = {GradientStop{0.0F, lock_ink::avatarFrom()}, GradientStop{1.0F, lock_ink::avatarTo()}, GradientStop{1.0F, lock_ink::avatarTo()},
-                            GradientStop{1.0F, lock_ink::avatarTo()}},
-          .radius = avatar * 0.5F,
-      }
-  );
+  m_avatar->setStyle(RoundedRectStyle{.fill = personColor(m_state.login), .radius = avatar * 0.5F});
   if (m_state.avatarPath != m_avatarShown) {
     m_avatarShown = !m_state.avatarPath.empty()
             && m_avatarImage->load(
@@ -440,21 +464,19 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
       m_avatarImage->clear(renderer);
     }
   }
-  const bool picture = single && !m_avatarShown.empty();
+  const bool picture = place.account && !m_avatarShown.empty();
   m_avatarImage->setVisible(picture);
-  m_initial->setVisible(single && !picture);
+  m_initial->setVisible(place.account && !picture);
   m_avatarImage->setPosition(snap(cx - avatar * 0.5F), avatarY);
   m_avatarImage->setSize(avatar, avatar);
   m_avatarImage->setRadius(avatar * 0.5F);
   m_initial->setFontSize(kInitialFontSize * s);
   m_initial->setColor(lock_ink::onAccent());
-  m_initial->setText(initialOf(m_state.user));
+  m_initial->setText(personInitial(m_state.user));
   m_initial->measure(renderer);
   m_initial->setPosition(
       snap(cx - m_initial->width() * 0.5F), snap(avatarY + (avatar - m_initial->height()) * 0.5F)
   );
-
-  layoutAccounts(renderer, cx, capY - 16.0F * s, s, row);
 
   // Hint (up to 2 lines) 12 below the capsule; owner message 24 below the hint. Both keep their place when empty.
   const float footLine = Tokens::typeFootnote.line * s;
@@ -506,7 +528,7 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
     m_card->setPosition(cardX, cardY);
     m_card->setSize(cardW, cardH);
     m_card->setStyle(RoundedRectStyle{.fill = lock_ink::glassThick(), .border = lock_ink::edge(), .radius = Style::scaledRadius(Tokens::radiusR24, s), .borderWidth = 0.5F * s});
-    m_cardGlyph->setGlyph("device-mobile");
+    m_cardGlyph->setGlyph(m_state.reasonGlyph);
     m_cardGlyph->setGlyphSize(24.0F * s);
     m_cardGlyph->setColor(lock_ink::ink1());
     m_cardGlyph->measure(renderer);
@@ -826,9 +848,45 @@ void AuthColumn::layout(Renderer& renderer, const AuthPlacement& place, float sw
   applySheet();
 }
 
-void AuthColumn::setSheetOpen(bool open, bool instant) {
-  m_sheetOpen = open;
-  const float target = open ? 1.0F : 0.0F;
+float AuthColumn::unlockShown() const noexcept {
+  if (MotionService::instance().reduced()) {
+    return m_unlocking && !m_accepted ? 1.0F : 0.0F;
+  }
+  const float shown = std::clamp(m_sheetT, 0.0F, 1.0F);
+  // The Return of an accepted login takes the column away by its opacity.
+  return m_accepted ? shown * m_columnGroup->opacity() : shown;
+}
+
+float AuthColumn::clockGlassOpacity() const noexcept { return m_glanceGroup->opacity(); }
+
+AuthDimSlots AuthColumn::dimSlots(float scale) const {
+  const Status& st = m_state.status;
+  return {
+      .scale = std::max(0.1F, scale),
+      .glassClock = m_clockGlassDrawn,
+      .greeting = !m_state.greetingText.empty(),
+      .restHint = !m_state.hint.empty(),
+      .ownerMessage = !m_state.ownerMessage.empty(),
+      .reasonCard = !m_state.reasonTitle.empty(),
+      .status = !st.batteryGlyph.empty() || !st.batteryText.empty() || !st.networkGlyph.empty()
+          || !st.layoutLabel.empty(),
+  };
+}
+
+void AuthColumn::notifyUnlockShown() const {
+  if (m_onUnlockShown) {
+    m_onUnlockShown();
+  }
+}
+
+void AuthColumn::setUnlocking(bool unlocking, bool instant) {
+  // The Return of an accepted login runs on m_sheetAnim: replacing it would lose its `done`.
+  if (m_accepted) {
+    return;
+  }
+  m_unlocking = unlocking;
+  notifyUnlockShown();
+  const float target = unlocking ? 1.0F : 0.0F;
   if (instant || m_animations == nullptr) {
     if (m_animations != nullptr && m_sheetAnim != 0) {
       m_animations->cancel(m_sheetAnim);
@@ -840,8 +898,8 @@ void AuthColumn::setSheetOpen(bool open, bool instant) {
   }
   // Reduced motion: a plain fade (applySheet keeps the full size).
   const bool reduced = MotionService::instance().reduced();
-  const auto& spring = reduced ? (open ? Tokens::springFade : Tokens::springFadeOut)
-                               : (open ? Tokens::springOpen : Tokens::springClose);
+  const auto& spring = reduced ? (unlocking ? Tokens::springFade : Tokens::springFadeOut)
+                               : (unlocking ? Tokens::springOpen : Tokens::springClose);
   m_sheetAnim = m_animations->drive(
       m_sheetAnim, m_sheetT, target, Style::spring(spring),
       [this](float t) {
@@ -873,6 +931,7 @@ void AuthColumn::playAccepted(Node* alongside, std::function<void()> done) {
         if (alongside != nullptr) {
           alongside->setOpacity(opacity);
         }
+        notifyUnlockShown();
       },
       [this, done = std::move(done)] {
         m_sheetAnim = 0;
@@ -898,6 +957,7 @@ void AuthColumn::applySheet() {
     m_columnGroup->setOpacity(1.0F);
     m_columnGroup->setScale(1.0F);
     m_glanceGroup->setOpacity(1.0F);
+    notifyUnlockShown();
     return;
   }
   const float t = std::clamp(m_sheetT, 0.0F, 1.0F);
@@ -916,6 +976,7 @@ void AuthColumn::applySheet() {
   m_columnGroup->setVisible(t > 0.0F);
   m_glanceGroup->setOpacity(1.0F - 0.6F * t);
   m_glanceHint->setOpacity(1.0F - t);
+  notifyUnlockShown();
 }
 
 void AuthColumn::finishIntro() {
@@ -957,125 +1018,8 @@ std::string accountPicturePath(const std::string& login, const std::string& home
   return {};
 }
 
-// Concept C .o-ub: avatar, g 8, headline name, p 8, r 20; the row ends 16 above the capsule (kAccountHead).
-void AuthColumn::layoutAccounts(Renderer& renderer, float cx, float bottom, float s, bool visible) {
-  const auto snap = [](float v) { return std::round(v); };
-  const std::size_t count = visible ? m_state.accounts.size() : 0;
-  while (m_accounts.size() < count) {
-    AccountItem item;
-    item.fill = addRect(*m_columnGroup);
-    item.avatar = addRect(*m_columnGroup);
-    item.image = static_cast<Image*>(m_columnGroup->addChild(std::make_unique<Image>()));
-    item.initial = addLabel(*m_columnGroup, FontWeight::SemiBold, false);
-    item.name = addLabel(*m_columnGroup, FontWeight::SemiBold, true);
-    m_accounts.push_back(item);
-  }
-  const float pad = Tokens::spaceP8 * s;
-  const float avatar = Tokens::componentLockRowAvatar * s;
-  const float nameLine = Tokens::typeHeadline.line * s;
-  const float itemH = pad + avatar + pad + nameLine + pad;
-  const float gap = 16.0F * s;
-  const float maxName = 120.0F * s;
-  std::vector<float> widths(count);
-  float total = 0.0F;
-  for (std::size_t i = 0; i < count; ++i) {
-    Label& name = *m_accounts[i].name;
-    name.setFontSize(Tokens::typeHeadline.size * s);
-    name.setLineHeight(nameLine);
-    name.setColor(lock_ink::ink1());
-    name.setText(m_state.accounts[i].name);
-    name.setMaxWidth(maxName);
-    name.setEllipsize(TextEllipsize::End);
-    name.measure(renderer);
-    widths[i] = std::max(avatar, name.width()) + 2.0F * pad;
-    total += widths[i] + (i > 0 ? gap : 0.0F);
-  }
-  const float y = snap(bottom - itemH);
-  float x = cx - total * 0.5F;
-  for (std::size_t i = 0; i < m_accounts.size(); ++i) {
-    AccountItem& item = m_accounts[i];
-    const bool shown = i < count;
-    item.fill->setVisible(shown);
-    item.avatar->setVisible(shown);
-    item.name->setVisible(shown);
-    if (!shown) {
-      item.image->setVisible(false);
-      item.initial->setVisible(false);
-      continue;
-    }
-    const Account& account = m_state.accounts[i];
-    const bool on = i == m_state.selectedAccount;
-    const float w = widths[i];
-    const float mid = x + w * 0.5F;
-    const float opacity = on ? 1.0F : Tokens::componentLockRowDim;
-    item.fill->setPosition(snap(x), y);
-    item.fill->setSize(snap(w), snap(itemH));
-    item.fill->setStyle(RoundedRectStyle{.fill = rgba(1.0F, 1.0F, 1.0F, on ? Tokens::componentLockRowSelected : 0.0F),
-                                         .radius = Style::scaledRadius(Tokens::radiusR20, s)});
-    const float ax = snap(mid - avatar * 0.5F);
-    const float ay = snap(y + pad);
-    item.avatar->setPosition(ax, ay);
-    item.avatar->setSize(avatar, avatar);
-    item.avatar->setStyle(
-        RoundedRectStyle{
-            .fill = lock_ink::avatarFrom(),
-            .fillMode = FillMode::LinearGradient,
-            .gradientDirection = GradientDirection::Horizontal,
-            .gradientStops = {GradientStop{0.0F, lock_ink::avatarFrom()}, GradientStop{1.0F, lock_ink::avatarTo()},
-                              GradientStop{1.0F, lock_ink::avatarTo()}, GradientStop{1.0F, lock_ink::avatarTo()}},
-            .radius = avatar * 0.5F,
-        }
-    );
-    item.avatar->setOpacity(opacity);
-    if (account.avatarPath != item.shown) {
-      item.shown = !account.avatarPath.empty()
-              && item.image->load(
-                     renderer, account.avatarPath,
-                     {.targetSize = static_cast<int>(avatar), .mipmap = true, .decode = {.centerSquareCrop = true}}
-                 ) != ImageLoad::Failed
-          ? account.avatarPath
-          : std::string{};
-      if (item.shown.empty()) {
-        item.image->clear(renderer);
-      }
-    }
-    const bool picture = !item.shown.empty();
-    item.image->setVisible(picture);
-    item.image->setPosition(ax, ay);
-    item.image->setSize(avatar, avatar);
-    item.image->setRadius(avatar * 0.5F);
-    item.image->setOpacity(opacity);
-    item.initial->setVisible(!picture);
-    item.initial->setFontSize(kInitialFontSize * Tokens::componentLockRowAvatar / Tokens::componentLockAvatar * s);
-    item.initial->setColor(lock_ink::onAccent());
-    item.initial->setText(initialOf(account.name));
-    item.initial->measure(renderer);
-    item.initial->setPosition(
-        snap(mid - item.initial->width() * 0.5F), snap(ay + (avatar - item.initial->height()) * 0.5F)
-    );
-    item.initial->setOpacity(opacity);
-    const float nameY = ay + avatar + pad;
-    item.name->setPosition(
-        snap(mid - item.name->width() * 0.5F), snap(nameY + (nameLine - item.name->height()) * 0.5F)
-    );
-    item.name->setOpacity(opacity);
-    x += w + gap;
-  }
-}
-
-bool AuthColumn::accountRowShown() const { return !m_accounts.empty() && m_accounts.front().fill->visible(); }
-
-int AuthColumn::accountAt(float sceneX, float sceneY) const {
-  if (m_place.layout == AuthLayout::Glance && !m_sheetOpen) {
-    return -1;
-  }
-  const std::size_t count = std::min(m_accounts.size(), m_state.accounts.size());
-  for (std::size_t i = 0; i < count; ++i) {
-    if (m_accounts[i].fill->visible() && m_accounts[i].fill->containsScenePoint(sceneX, sceneY)) {
-      return static_cast<int>(i);
-    }
-  }
-  return -1;
+bool AuthColumn::capsuleHit(float sceneX, float sceneY) const {
+  return m_columnGroup->visible() && m_capsule->containsScenePoint(sceneX, sceneY);
 }
 
 bool AuthColumn::faceHit(float sceneX, float sceneY) const {

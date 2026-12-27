@@ -4,6 +4,7 @@
 #include "render/fx_renderer/fx_render_thread.h"
 #include "render/pass.h"
 #include "render/pixel_format.h"
+#include "andromedafx/render/frame_stats.h"
 #include "andromedafx/render/fx_renderer/fx_offscreen_buffers.h"
 #include "andromedafx/render/fx_renderer/fx_renderer.h"
 
@@ -134,14 +135,30 @@ static bool gpu_snoops_cpu_cache(struct fx_renderer* renderer) {
 }
 
 #if defined(__x86_64__)
+// Copies whole cache lines and returns their length. dst starts one.
+__attribute__((target("avx2"))) static size_t stream_lines_avx2(uint8_t* dst, const uint8_t* src, size_t len) {
+  size_t done = 0;
+  for (; len - done >= 64; done += 64) {
+    const __m256i a = _mm256_loadu_si256((const __m256i*)(src + done));
+    const __m256i b = _mm256_loadu_si256((const __m256i*)(src + done + 32));
+    _mm256_stream_si256((__m256i*)(dst + done), a);
+    _mm256_stream_si256((__m256i*)(dst + done + 32), b);
+  }
+  return done;
+}
+
 // Non-temporal stores leave no dirty line in the CPU cache (as Linux memcpy_flushcache), so no flush pass follows.
 // Pixels are 4 bytes, so dst and len are multiples of 4.
 static void copy_uncached(uint8_t* dst, const uint8_t* src, size_t len) {
-  while (len >= 4 && ((uintptr_t)dst & 15) != 0) {
+  while (len >= 4 && ((uintptr_t)dst & 63) != 0) {
     int v;
     memcpy(&v, src, 4);
     _mm_stream_si32((int*)dst, v);
     dst += 4, src += 4, len -= 4;
+  }
+  if (__builtin_cpu_supports("avx2")) {
+    const size_t done = stream_lines_avx2(dst, src, len);
+    dst += done, src += done, len -= done;
   }
   for (; len >= 64; dst += 64, src += 64, len -= 64) {
     const __m128i a = _mm_loadu_si128((const __m128i*)src);
@@ -270,9 +287,33 @@ static bool shm_slot_busy(struct wlr_buffer* slot) {
   return poll(&pfd, 1, 0) != 1 || !(pfd.revents & POLLOUT);
 }
 
+#if defined(__x86_64__)
+// Whether a copy of this many bytes should bypass the CPU cache: one that does not fit it with its source would first
+// read the old pixels from memory. 16-byte stores are too slow to gain from that.
+static bool shm_copy_streams(struct fx_renderer* renderer, size_t bytes) {
+  if (renderer->shm_stream_min_bytes == 0) {
+    const long cache = sysconf(_SC_LEVEL3_CACHE_SIZE);
+    renderer->shm_stream_min_bytes = cache > 0 ? (size_t)cache / 2 : 4 << 20;
+  }
+  return bytes >= renderer->shm_stream_min_bytes && __builtin_cpu_supports("avx2");
+}
+
+static size_t region_bytes(const pixman_region32_t* region) {
+  int rects_len = 0;
+  const pixman_box32_t* rects = pixman_region32_rectangles(region, &rects_len);
+  size_t pixels = 0;
+  for (int i = 0; i < rects_len; i++) {
+    pixels += (size_t)(rects[i].x2 - rects[i].x1) * (size_t)(rects[i].y2 - rects[i].y1);
+  }
+  return pixels * 4;
+}
+#endif
+
 // Copies `region` of the client pixels into a staging slot the GPU no longer uses.
-static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* region, const uint8_t* data,
-                           size_t src_stride) {
+static void shm_slot_write(
+    struct fx_renderer* renderer, struct wlr_buffer* slot, const pixman_region32_t* region, const uint8_t* data,
+    size_t src_stride
+) {
   struct shm_staging* staging = wl_container_of(slot, staging, base);
   const size_t dst_stride = staging->dmabuf.stride[0];
   struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE};
@@ -280,14 +321,18 @@ static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* reg
   do {
     ret = ioctl(staging->dmabuf.fd[0], DMA_BUF_IOCTL_SYNC, &sync);
   } while (ret != 0 && (errno == EINTR || errno == EAGAIN));
+#if defined(__x86_64__)
+  const bool stream = staging->flush || shm_copy_streams(renderer, region_bytes(region));
+#endif
   int rects_len = 0;
   const pixman_box32_t* rects = pixman_region32_rectangles(region, &rects_len);
   for (int i = 0; i < rects_len; i++) {
     const size_t x = (size_t)rects[i].x1 * 4;
     const size_t len = (size_t)(rects[i].x2 - rects[i].x1) * 4;
+    fx_frame_stats_add_shm_copy((uint64_t)(rects[i].x2 - rects[i].x1) * (uint64_t)(rects[i].y2 - rects[i].y1));
     for (int y = rects[i].y1; y < rects[i].y2; y++) {
 #if defined(__x86_64__)
-      if (staging->flush) {
+      if (stream) {
         copy_uncached(staging->map + y * dst_stride + x, data + y * src_stride + x, len);
         continue;
       }
@@ -296,7 +341,7 @@ static void shm_slot_write(struct wlr_buffer* slot, const pixman_region32_t* reg
     }
   }
 #if defined(__x86_64__)
-  if (staging->flush) {
+  if (stream) {
     _mm_sfence();
   }
 #endif
@@ -330,14 +375,69 @@ static void slot_stats_log(void) {
           (unsigned long long)slot_stats.created, (unsigned long long)slot_stats.in_place);
 }
 
+// Writes the stale pixels of a slot nothing reads; false when only the current slot is left and the GPU reads it.
+static bool shm_texture_write(struct fx_texture* texture, int width, int height, const uint8_t* data, size_t stride) {
+  int count = 0;
+  while (count < FX_SHM_SLOTS && texture->slots[count] != NULL) {
+    ++count;
+  }
+  int next = -1;
+  for (int i = 1; i < count && next < 0; ++i) {
+    const int candidate = (texture->slot + i) % count;
+    if (texture->slots[candidate]->n_locks == 0 && !shm_slot_busy(texture->slots[candidate])) {
+      next = candidate;
+    }
+  }
+  const bool idle = count == 1 && texture->slots[0]->n_locks == 0
+      && get_current_time_msec() - texture->slot_written_ms >= FX_SHM_SLOT_IDLE_MS
+      && !shm_slot_busy(texture->slots[0]);
+  if (next < 0 && !idle && count < FX_SHM_SLOTS && !texture->slot_failed) {
+    struct wlr_egl_context prev_ctx;
+    wlr_egl_make_current(texture->fx_renderer->egl, &prev_ctx);
+    texture->slots[count] =
+        shm_slot_create(texture->fx_renderer, texture->drm_format, width, height, &texture->slot_tex[count]);
+    wlr_egl_restore_context(&prev_ctx);
+    texture->slot_failed = texture->slots[count] == NULL;
+    if (!texture->slot_failed) {
+      pixman_region32_init_rect(&texture->slot_stale[count], 0, 0, width, height);
+      next = count;
+      ++slot_stats.created;
+    }
+  }
+  if (next < 0) {
+    if (shm_slot_busy(texture->slots[texture->slot])) {
+      return false;
+    }
+    ++slot_stats.in_place;
+  }
+  slot_stats_log();
+  if (next >= 0) {
+    texture->slot = next;
+    texture->tex = texture->slot_tex[next];
+    // read_pixels attached the old slot's texture to this framebuffer.
+    if (texture->fbo != 0) {
+      struct wlr_egl_context prev_ctx;
+      wlr_egl_make_current(texture->fx_renderer->egl, &prev_ctx);
+      glDeleteFramebuffers(1, &texture->fbo);
+      wlr_egl_restore_context(&prev_ctx);
+      texture->fbo = 0;
+    }
+  }
+  shm_slot_write(texture->fx_renderer, texture->slots[texture->slot], &texture->slot_stale[texture->slot], data, stride);
+  pixman_region32_clear(&texture->slot_stale[texture->slot]);
+  texture->slot_written_ms = get_current_time_msec();
+  return true;
+}
+
 static bool fx_texture_update_from_buffer(
     struct wlr_texture* wlr_texture, struct wlr_buffer* buffer, const pixman_region32_t* damage
 ) {
   struct fx_texture* texture = texture_from_wlr(wlr_texture);
 
-  // false makes wlr_client_buffer create a new texture, which defers its upload while the context is lent.
+  // false makes wlr_client_buffer create a new texture; a texture with slots takes the update and writes it later.
+  const bool home = fx_renderer_context_home(&texture->fx_renderer->wlr_renderer);
   if (texture->drm_format == DRM_FORMAT_INVALID || texture->pending_upload != NULL
-      || !fx_renderer_context_home(&texture->fx_renderer->wlr_renderer)) {
+      || (!home && texture->slots[0] == NULL)) {
     return false;
   }
 
@@ -370,61 +470,29 @@ static bool fx_texture_update_from_buffer(
   }
 
   if (texture->slots[0] != NULL) {
-    int count = 0;
-    while (count < FX_SHM_SLOTS && texture->slots[count] != NULL) {
-      pixman_region32_union(&texture->slot_stale[count], &texture->slot_stale[count], damage);
-      ++count;
+    for (int i = 0; i < FX_SHM_SLOTS && texture->slots[i] != NULL; ++i) {
+      pixman_region32_union(&texture->slot_stale[i], &texture->slot_stale[i], damage);
     }
-    // Write a slot the last frame did not sample and the display does not scan out.
-    int next = -1;
-    for (int i = 1; i < count && next < 0; ++i) {
-      const int candidate = (texture->slot + i) % count;
-      if (texture->slots[candidate]->n_locks == 0 && !shm_slot_busy(texture->slots[candidate])) {
-        next = candidate;
+    if (!home) {
+      wlr_buffer_end_data_ptr_access(buffer);
+      // The newest frame stays locked and replaces an older one: the stale regions hold the damage of all of them.
+      struct wlr_buffer* pinned = wlr_buffer_lock(buffer);
+      if (texture->pending_update != NULL) {
+        wlr_buffer_unlock(texture->pending_update);
+      } else {
+        wl_list_insert(texture->fx_renderer->pending_textures.prev, &texture->pending_link);
       }
+      texture->pending_update = pinned;
+      return true;
     }
-    const bool idle = count == 1 && texture->slots[0]->n_locks == 0
-        && get_current_time_msec() - texture->slot_written_ms >= FX_SHM_SLOT_IDLE_MS
-        && !shm_slot_busy(texture->slots[0]);
-    if (next < 0 && !idle && count < FX_SHM_SLOTS && !texture->slot_failed) {
-      struct wlr_egl_context prev_ctx;
-      wlr_egl_make_current(texture->fx_renderer->egl, &prev_ctx);
-      texture->slots[count] = shm_slot_create(
-          texture->fx_renderer, texture->drm_format, buffer->width, buffer->height, &texture->slot_tex[count]
-      );
-      wlr_egl_restore_context(&prev_ctx);
-      texture->slot_failed = texture->slots[count] == NULL;
-      if (!texture->slot_failed) {
-        pixman_region32_init_rect(&texture->slot_stale[count], 0, 0, buffer->width, buffer->height);
-        next = count;
-        ++slot_stats.created;
-      }
+    if (texture->pending_update != NULL) {
+      wl_list_remove(&texture->pending_link);
+      wlr_buffer_unlock(texture->pending_update);
+      texture->pending_update = NULL;
     }
-    if (next < 0) {
-      if (shm_slot_busy(texture->slots[texture->slot])) {
-        wlr_buffer_end_data_ptr_access(buffer);
-        return false;
-      }
-      ++slot_stats.in_place;
-    }
-    slot_stats_log();
-    if (next >= 0) {
-      texture->slot = next;
-      texture->tex = texture->slot_tex[next];
-      // read_pixels attached the old slot's texture to this framebuffer.
-      if (texture->fbo != 0) {
-        struct wlr_egl_context prev_ctx;
-        wlr_egl_make_current(texture->fx_renderer->egl, &prev_ctx);
-        glDeleteFramebuffers(1, &texture->fbo);
-        wlr_egl_restore_context(&prev_ctx);
-        texture->fbo = 0;
-      }
-    }
-    shm_slot_write(texture->slots[texture->slot], &texture->slot_stale[texture->slot], data, stride);
-    pixman_region32_clear(&texture->slot_stale[texture->slot]);
-    texture->slot_written_ms = get_current_time_msec();
+    const bool written = shm_texture_write(texture, buffer->width, buffer->height, data, stride);
     wlr_buffer_end_data_ptr_access(buffer);
-    return true;
+    return written;
   }
 
   struct wlr_egl_context prev_ctx;
@@ -468,10 +536,20 @@ static bool fx_texture_update_from_buffer(
 }
 
 void fx_texture_destroy(struct fx_texture* texture) {
+  struct fx_offscreen_buffers* fbos;
+  wl_list_for_each(fbos, &texture->fx_renderer->offscreen_buffers, link) {
+    if (fbos->optimized_source_copy == texture) {
+      fbos->optimized_source_copy = NULL;
+    }
+  }
   wl_list_remove(&texture->link);
   if (texture->pending_upload != NULL) {
     wl_list_remove(&texture->pending_link);
     wlr_buffer_unlock(texture->pending_upload);
+  }
+  if (texture->pending_update != NULL) {
+    wl_list_remove(&texture->pending_link);
+    wlr_buffer_unlock(texture->pending_update);
   }
   if (texture->buffer != NULL) {
     if (texture->locked_buffer->n_locks == 1) {
@@ -1003,7 +1081,7 @@ static bool update_sdr_capture_buffer(struct fx_framebuffer* output_buffer) {
   }
 
   bool valid = fx_framebuffer_copy(
-      *capture_buffer, blend_buffer, WLR_COLOR_TRANSFER_FUNCTION_EXT_LINEAR, output_buffer->sdr_capture_tf
+      *capture_buffer, blend_buffer, output_buffer->blend_tf, output_buffer->sdr_capture_tf
   );
   if (output_buffers != NULL) {
     output_buffers->sdr_capture_generation = valid ? output_buffer->output_generation : 0;
@@ -1013,7 +1091,10 @@ static bool update_sdr_capture_buffer(struct fx_framebuffer* output_buffer) {
   return valid;
 }
 
-static struct wlr_texture* fx_texture_from_dmabuf(struct wlr_renderer* wlr_renderer, struct wlr_buffer* wlr_buffer) {
+// `captured`: a buffer that holds a capture copy gives that, else its own pixels.
+static struct wlr_texture* fx_texture_from_dmabuf(
+    struct wlr_renderer* wlr_renderer, struct wlr_buffer* wlr_buffer, bool captured
+) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
   struct fx_framebuffer* buffer = fx_framebuffer_get_or_create(renderer, wlr_buffer);
   if (buffer == NULL) {
@@ -1022,7 +1103,7 @@ static struct wlr_texture* fx_texture_from_dmabuf(struct wlr_renderer* wlr_rende
   fx_framebuffer_drop_shadow(buffer);
 
   struct fx_framebuffer* texture_buffer = buffer;
-  if (buffer->effect_capture_valid && buffer->effect_capture_buffer != NULL) {
+  if (captured && buffer->effect_capture_valid && buffer->effect_capture_buffer != NULL) {
     texture_buffer = buffer->effect_capture_buffer;
   } else if (buffer->capture_sdr) {
     if (!update_sdr_capture_buffer(buffer)) {
@@ -1075,7 +1156,7 @@ static struct wlr_texture* fx_texture_from_shm_slots(struct fx_renderer* rendere
   texture->drm_format = format;
   texture->tex = texture->slot_tex[0];
   pixman_region32_init_rect(&texture->slot_stale[0], 0, 0, buffer->width, buffer->height);
-  shm_slot_write(texture->slots[0], &texture->slot_stale[0], data, stride);
+  shm_slot_write(renderer, texture->slots[0], &texture->slot_stale[0], data, stride);
   pixman_region32_clear(&texture->slot_stale[0]);
   wlr_buffer_end_data_ptr_access(buffer);
   return &texture->wlr_texture;
@@ -1085,7 +1166,14 @@ struct wlr_buffer* fx_texture_get_scanout_buffer(struct wlr_texture* wlr_texture
   if (!wlr_texture_is_fx(wlr_texture)) {
     return NULL;
   }
-  struct fx_texture* texture = fx_get_texture(wlr_texture);
+  struct fx_texture* texture = texture_from_wlr(wlr_texture);
+  if (texture->pending_upload != NULL) {
+    return texture->pending_upload;
+  }
+  if (texture->buffer != NULL) {
+    // The renderer draws in its own buffers whenever it wants.
+    return texture->buffer->owned ? NULL : texture->locked_buffer;
+  }
   return texture->slots[0] != NULL ? texture->slots[texture->slot] : NULL;
 }
 
@@ -1109,7 +1197,7 @@ struct wlr_texture* fx_texture_from_buffer(struct wlr_renderer* wlr_renderer, st
   struct wlr_dmabuf_attributes dmabuf;
   struct wlr_texture* imported;
   if (wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
-    return fx_texture_from_dmabuf(&renderer->wlr_renderer, buffer);
+    return fx_texture_from_dmabuf(&renderer->wlr_renderer, buffer, true);
   } else if ((imported = fx_texture_from_shm_slots(renderer, buffer)) != NULL) {
     return imported;
   } else if (wlr_buffer_begin_data_ptr_access(buffer, WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
@@ -1119,6 +1207,14 @@ struct wlr_texture* fx_texture_from_buffer(struct wlr_renderer* wlr_renderer, st
   } else {
     return NULL;
   }
+}
+
+struct wlr_texture* fx_texture_from_buffer_as_shown(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer) {
+  struct wlr_dmabuf_attributes dmabuf;
+  if (fx_renderer_context_home(wlr_renderer) && wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
+    return fx_texture_from_dmabuf(wlr_renderer, buffer, false);
+  }
+  return fx_texture_from_buffer(wlr_renderer, buffer);
 }
 
 void fx_texture_get_attribs(struct wlr_texture* wlr_texture, struct fx_texture_attribs* attribs) {
@@ -1174,9 +1270,61 @@ bool fx_renderer_trim_shm_slots(struct fx_renderer* renderer, int64_t now_ms, in
   return spares;
 }
 
+// Moves the GL state of `real` into `texture`, which holds none, and frees `real`.
+static void texture_adopt(struct fx_texture* texture, struct fx_texture* real) {
+  texture->target = real->target;
+  texture->tex = real->tex;
+  texture->fbo = real->fbo;
+  texture->has_alpha = real->has_alpha;
+  texture->drm_format = real->drm_format;
+  texture->buffer = real->buffer;
+  texture->locked_buffer = real->locked_buffer;
+  memcpy(texture->slots, real->slots, sizeof(texture->slots));
+  memcpy(texture->slot_tex, real->slot_tex, sizeof(texture->slot_tex));
+  memcpy(texture->slot_stale, real->slot_stale, sizeof(texture->slot_stale));
+  texture->slot = real->slot;
+  texture->slot_failed = real->slot_failed;
+  wl_list_remove(&real->link);
+  free(real);
+}
+
+// Applies an update that waited for the context; when no slot can take it, the texture becomes a new one's.
+static void shm_texture_catch_up(struct fx_renderer* renderer, struct fx_texture* texture, struct wlr_buffer* source) {
+  void* data;
+  uint32_t format;
+  size_t stride;
+  if (wlr_buffer_begin_data_ptr_access(source, WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
+    const bool written = shm_texture_write(texture, source->width, source->height, data, stride);
+    wlr_buffer_end_data_ptr_access(source);
+    if (written) {
+      return;
+    }
+  }
+  struct wlr_texture* whole = fx_texture_from_buffer(&renderer->wlr_renderer, source);
+  if (whole == NULL) {
+    // As at home when no texture can be made: the picture before stays and the stale regions keep the damage.
+    wlr_log(WLR_ERROR, "deferred shm update failed; the surface keeps its previous frame");
+    return;
+  }
+  fx_renderer_delete_gl(renderer, FX_GL_FRAMEBUFFER, texture->fbo);
+  for (int i = 0; i < FX_SHM_SLOTS && texture->slots[i] != NULL; ++i) {
+    shm_slot_release(renderer, texture->slots[i]);
+    pixman_region32_fini(&texture->slot_stale[i]);
+  }
+  texture_adopt(texture, fx_get_texture(whole));
+}
+
 void fx_renderer_upload_pending_textures(struct fx_renderer* renderer) {
   struct fx_texture *texture, *tmp;
   wl_list_for_each_safe(texture, tmp, &renderer->pending_textures, pending_link) {
+    if (texture->pending_update != NULL) {
+      struct wlr_buffer* source = texture->pending_update;
+      wl_list_remove(&texture->pending_link);
+      texture->pending_update = NULL;
+      shm_texture_catch_up(renderer, texture, source);
+      wlr_buffer_unlock(source);
+      continue;
+    }
     struct wlr_buffer* buffer = texture->pending_upload;
     wl_list_remove(&texture->pending_link);
     texture->pending_upload = NULL;
@@ -1186,21 +1334,7 @@ void fx_renderer_upload_pending_textures(struct fx_renderer* renderer) {
       wlr_log(WLR_ERROR, "deferred texture upload failed; the surface draws empty");
       continue;
     }
-    // Move the GL state into the texture the scene already holds; the shell held none.
-    struct fx_texture* real = fx_get_texture(uploaded);
-    texture->target = real->target;
-    texture->tex = real->tex;
-    texture->fbo = real->fbo;
-    texture->has_alpha = real->has_alpha;
-    texture->drm_format = real->drm_format;
-    texture->buffer = real->buffer;
-    texture->locked_buffer = real->locked_buffer;
-    memcpy(texture->slots, real->slots, sizeof(texture->slots));
-    memcpy(texture->slot_tex, real->slot_tex, sizeof(texture->slot_tex));
-    memcpy(texture->slot_stale, real->slot_stale, sizeof(texture->slot_stale));
-    texture->slot = real->slot;
-    texture->slot_failed = real->slot_failed;
-    wl_list_remove(&real->link);
-    free(real);
+    // The scene already holds this texture; the shell held no GL state.
+    texture_adopt(texture, fx_get_texture(uploaded));
   }
 }

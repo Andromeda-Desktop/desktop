@@ -1,6 +1,7 @@
 #include "check.h"
 #include "output/frame_schedule.h"
 
+using andromeda::frameLacksWindow;
 using andromeda::OutputFrameFollowup;
 using andromeda::outputFrameFollowup;
 using andromeda::TearingCommitRecovery;
@@ -25,6 +26,13 @@ ANDROMEDA_TEST(stoppingCompositorCannotScheduleFrames) {
   wlr_session session{};
   session.active = true;
   CHECK_EQ(outputFrameFollowup(true, &session, false, true), OutputFrameFollowup::None);
+}
+
+ANDROMEDA_TEST(aCaptureNeverGetsAFrameWithoutAWindow) {
+  CHECK(!frameLacksWindow(true, 0, false));
+  CHECK(frameLacksWindow(true, 1, false)); // a screenshot asked while the frame was drawn
+  CHECK(frameLacksWindow(true, 0, true));  // zoom, a mirror or a theme switch began then
+  CHECK(!frameLacksWindow(false, 1, true)); // everything is in the buffer already
 }
 
 ANDROMEDA_TEST(failedCommitUsesDelayedRetry) {
@@ -108,6 +116,53 @@ ANDROMEDA_TEST(theFirstFrameOfAMotionMovesByOneRefresh) {
   // Variable refresh reports no cadence of its own: the mode's rate stands in.
   CHECK_EQ(andromeda::firstFrameStepMs(0, 125'000), 8.0);
   CHECK_EQ(andromeda::firstFrameStepMs(0, 0), 0.0);
+}
+
+ANDROMEDA_TEST(anOutputThatDrewNothingGetsOneFrameEventPerRefresh) {
+  constexpr uint64_t kRefresh = 16'000'000;
+  constexpr uint64_t kPresent = 1'000'000'000;
+  // A rest longer than a refresh: the motion starts at once.
+  CHECK_EQ(andromeda::tickDelayNs(kPresent + 5 * kRefresh, kPresent, kPresent, kRefresh), uint64_t{0});
+  // The frame event 1 ms after a vblank drew nothing: the next one is due at the next vblank.
+  const uint64_t frame = kPresent + 3 * kRefresh + 1'000'000;
+  CHECK_EQ(andromeda::tickDelayNs(frame + 1'000'000, frame, kPresent, kRefresh), kRefresh - 2'000'000);
+  // No known vblank: a refresh after the last frame event.
+  CHECK_EQ(andromeda::tickDelayNs(frame + 1'000'000, frame, 0, kRefresh), kRefresh - 1'000'000);
+}
+
+ANDROMEDA_TEST(frameCallbacksGoOutOncePerRefresh) {
+  constexpr uint64_t kRefresh = 16'671'112;
+  constexpr uint64_t kVblank = 1'000'000'000;
+  // The first round, and the round of the next refresh.
+  CHECK(andromeda::frameDoneRoundDue(kVblank, 0, kRefresh));
+  CHECK(andromeda::frameDoneRoundDue(kVblank + kRefresh, kVblank, kRefresh));
+  // A second frame in the same refresh.
+  CHECK(!andromeda::frameDoneRoundDue(kVblank, kVblank, kRefresh));
+  // A round went out for a predicted start, then the flip reports the same refresh 100 us later, or a little earlier.
+  CHECK(!andromeda::frameDoneRoundDue(kVblank + 100'000, kVblank, kRefresh));
+  CHECK(!andromeda::frameDoneRoundDue(kVblank - 100'000, kVblank, kRefresh));
+  // A mode with half the refresh: its next refresh is a new one.
+  CHECK(andromeda::frameDoneRoundDue(kVblank + kRefresh / 2, kVblank, kRefresh / 2));
+  // After a pause, and without a fixed refresh rate, every frame sends.
+  CHECK(andromeda::frameDoneRoundDue(kVblank + 600 * kRefresh, kVblank, kRefresh));
+  CHECK(andromeda::frameDoneRoundDue(0, kVblank, 0));
+  CHECK(andromeda::frameDoneRoundDue(kVblank, kVblank, 0));
+}
+
+ANDROMEDA_TEST(aTearingFrameSendsItsRoundAndCountsForItsRefresh) {
+  constexpr uint64_t kRefresh = 16'671'112;
+  constexpr uint64_t kVblank = 1'000'000'000;
+  andromeda::FrameDoneRounds rounds;
+  CHECK(rounds.send(kVblank, kRefresh, false));
+  // Flips that tear move the last presentation a few milliseconds each: every such frame sends.
+  CHECK(rounds.send(kVblank + 5'000'000, kRefresh, true));
+  CHECK(rounds.send(kVblank + 10'000'000, kRefresh, true));
+  // The flip of the last one did not tear after all, or the next frame is a regular one in the same refresh.
+  CHECK(!rounds.send(kVblank + 10'000'000, kRefresh, false));
+  CHECK(!rounds.send(kVblank + 12'000'000, kRefresh, false));
+  CHECK(rounds.send(kVblank + 10'000'000 + kRefresh, kRefresh, false));
+  // A regular frame's round, then a frame that asks to tear in the same refresh.
+  CHECK(rounds.send(kVblank + 10'000'000 + kRefresh, kRefresh, true));
 }
 
 int main() { return RUN_TESTS(); }

@@ -1,12 +1,12 @@
 ### 9.14 Launcher
 
 One sheet of glass (user 2026-12-23, "Two panes" with a small right side; it replaces the separate capsule, mode
-buttons, results panel and footer of 2026-11-19). Super+Space opens the search line only; typing Grows it down into the
-list.
+buttons, results panel and footer of 2026-11-19). Super (or Super+Space with one typing language) opens the search line
+only; typing Grows it down into the list.
 
 | Part | Spec |
 |---|---|
-| sheet | w 780, sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it |
+| sheet | w 780 (Settings: 560 to 1100), a pill (r 32) while it is the search line alone, sheet radius (r 28) once the first row is open under it, centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it |
 | search line | h 64: symbol 20 label_2 at inset 24, g 12, field 21, placeholder label_3. Right end: Apps, Files, Clipboard, Emoji and Power as plain 32 buttons while the field is empty (the mode in use on fill_2, accent_text), then "Actions Ctrl K", and "Back Esc" while the actions are open |
 | grow | typing Grows the sheet down, top edge fixed (P19); an empty field shrinks it back until Down asks for suggestions |
 | list | inset 12, rows h 50 r 16: icon 30, g 12, title body label_1, kind footnote label_2 at the row's end; current row = accent fill, on_accent text. Best match first, no section headers in a search ("Show All Files" and the web row close it); the clipboard and emoji modes keep their headers. 8 rows visible, then it scrolls; height follows content (R2) |
@@ -60,6 +60,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | hint | footnote (12 / 16) label_2, one line, ellipsis; error hints danger_text |
 | owner message | footnote label_2, two lines max, max width 320 |
 | reason card | lock from phone: thick glass, w 360, r 24, p 16; symbol 24, g 12, title-3 "Locked from <device>" + footnote label_2 "<time> · Face unlock off until you type your password"; 32 above the account column |
+| after crashes | the second crash within 10 minutes opens the plain lock screen until an unlock and "Use mine again": Centered, the compositor's blur of the desktop behind it (`#1e1e22` without one), the clock, the password and the session button; it loads no pictures, widgets, cards, face or finger; the reason card with a lock symbol, "Simple lock screen" and "Yours kept closing. Same password." |
 
 **Auth states** (the capsule and hint change; the column never moves)
 
@@ -101,6 +102,9 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | status island | §9.1 island at top 8, right 8: h 32, r 16, p 0 12 0 8, g 8; symbols 16; text headline; battery, network, keyboard layout; charging adds the bolt; at the battery warning level without a charger the battery reads "Battery low · 8%" in danger_text, and Minimal shows the island at once |
 | session button | icon button 40 (circle), regular glass, symbol 16; right 24, bottom 24; opens the power menu |
 | power menu | thick glass, r 20, p 4, w 256, E3; 8 above the session button, right-aligned with it; items h 36, r 16 (R7), p 0 / 12, symbol 16, g 12, body label_1; current item = fill_2. Sleep, Restart, Shut down; no Log out |
+| switch user | only with another account: a pill for one person, h 48, regular glass, left 24, bottom 24, p 8; avatar 32, g 10, name headline over footnote label_2 "Logged in"; with more people a button h 32 on fill_2 at its end, "N more" and a chevron. A press on the person switches |
+| people list | opens over the pill: thick glass, r 20, p 4, w 280, 8 above it, left-aligned with it; rows h 44, r 16, avatar 28, g 12, name headline, "Logged in" footnote label_2 at the end; logged-in people first, then the most recent; five rows, then it scrolls. The power menu shows the same person and list in its own materials |
+| avatar without a picture | one flat colour per account, by its number (`component.person.color_*`), white initial, no gradient; a success dot with a 2 px rim marks who is logged in |
 | inhibitor alert | §9.10 alert, title-3 "Shut down anyway?" / "Restart anyway?", body "An app is preventing shutdown. Unsaved work in open apps is lost."; names no app while locked; Cancel (regular, default) + destructive capsule |
 
 **Cards and widgets** (regular glass, r 16, p 12, g 12 unless stated)
@@ -110,7 +114,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | media card | art 40 r 8; title body 600 + footnote label_2 "artist · app", one line each; controls 32 circles, g 4, playing control on fill_2 |
 | notification group | app icon 24 r 6; body "**App** · N notifications"; footnote label_2 "Unlock to read"; trailing time footnote label_2. Content shown only when `lockscreen.notification_content = shown` |
 | chip | h 24, r 12, p 0 / 8, fill_1, footnote label_2; phone battery, notification count, charging time; g 8 |
-| timer / alarm | w 196; symbol 20, value body 600 tabular, footnote label_2 label |
+| timer / alarm | w 196; ring 32 (line 2.5, accent_text; label_2 while paused) with the hourglass 12, value body 600 tabular, footnote label_2 name (its length while content is hidden); 32 above the account; ended: the call card's shape with a bell, "Stop" on accent and "+1 min" on fill_2, no password; while it rings a dark screen is on, and goes off again if nobody came. The two lines of text share the middle of the ring, measured from the capitals' top to the last baseline |
 | call card | thick glass, w 400, r 24, p 16; avatar 48 on fill_2, g 12, title-3 "Incoming call", footnote label_2 device (caller only when content = shown); 16 below: two h 40 capsules, g 8, equal width: "Decline" on danger with a lock symbol (asks for auth), "Answer on phone" on success |
 | small widget | 112 x 56, p 12; value title-3, label footnote label_2 |
 
@@ -164,7 +168,7 @@ Modules and their detail pages:
 | Dark Mode | "On" / "Off" | none (toggle only); right-click offers Auto / Light / Dark |
 | Night Light | "Until 7:00" / "From 18:05" / "Always On" / "Off" | toggle; sunset to sunrise or always on; warmth slider (window slider §9.6); room light switch |
 | Airplane | "On" / "Off" | none |
-| VPN | the running VPN's name, "+1" with more, "Connecting..." / "Off" | a switch per VPN; the control shows once a VPN is set up and turns the last used one on |
+| VPN | the running VPN's name, "+1" with more, "Connecting..." / "Off", "Disconnected" once one drops | a switch per VPN, with "Connected", "Disconnected" or "Did not connect" under its name; the control shows once a VPN is set up and turns the last used one on |
 | Caffeine | "Until 14:00" / "Off" | durations: 30 min, 1 hour, 2 hours, until turned off; the closed-lid switch |
 | Cast Screen | "" / receiver name | receivers list; "Stop casting" when active |
 | Phone (Link) | name / "Linked · 26%" | battery, ring, find, files, clipboard; actions as rows |
@@ -214,6 +218,13 @@ A key that is on (Shift, Caps Lock, Ctrl, the symbols page) fills with the accen
 what they do (Copy, Paste). A held Nepali letter opens a ring of its vowel signs, radius 108. The case scales with
 `ui_scale`, to the output's width less 8 on each side and to half its height at most.
 
+In apps a held Latin letter opens the same ring with its accents, at most eight, each alone in the ring; the letter is
+typed when the finger lifts, and in the hub or off every accent it stays plain.
+
+A number, phone or PIN field gets a pad of four by four in place of the letters, its digits 26: Deck's case is 516 x 320
+and takes the place of Deck, Pocket's is 356 x 260 in Backlit and 364 x 242 in Clear and keeps its centre. A window that
+floats or fills the screen moves up while the case would cover the line being typed in, and back when the keyboard goes.
+
 Motion: the case opens on `open` and closes on `close`, both from the bottom edge. A key answers a finger in the same
 frame and does not animate: typing is faster than any spring.
 
@@ -223,3 +234,141 @@ the other keys that type nothing still show their state.
 
 Exceptions to other chapters: the Backlit light uses its own colours (`component.osk.glow_*`), because it is the look
 the user picked and not a state (4.1); the login column moves up to stay above the keyboard (9.15 keeps it in place).
+### 9.19 Photo edits
+
+E or the pencil in Photos (the Files Gallery). The photo is what matters: it keeps the place it has, and the controls
+stand where the Gallery's own capsules stood. The groups on top never move, the bar below shows only the open one, and
+the bar is as high for each of them, so nothing jumps. No panel over the photo, nothing to apply step by step.
+
+| Part | Anatomy |
+|---|---|
+| photo | contained in the stage: 80 from the top, 48 from the sides, 16 above the ruler; what the crop leaves out shows at 32 %. The stage's wash drops from 56 % to 16 %, so the crop stands out |
+| crop | in every group but Draw and Hide, where the photo stands alone, cropped: a 1 px white line, corner arms 24 x 4 and side bars 24 x 4 outside it, each with a dark edge; a side is caught within 16. Thirds and a size chip (24 high, r 12) only while a drag runs |
+| straighten | in the same groups, while the whole photo is chosen: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0 |
+| top left | capsule 40: X, the file name (body, semibold), where a save goes (caption): "The original is kept", "Saves as a new photo", "Saves to Pictures" |
+| top middle | capsule 40, the groups: Crop, Light, Color, Looks, Remove, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first |
+| top right | capsule 40: undo, redo, hold to see it before; then an accent capsule 40: Save, a 1 x 16 line, a menu with Save a Copy and the way back to the original; "Save a Copy" alone where the photo cannot be written |
+| bar | capsule r 20, inset 16, padding 12 / 16 / 16; each control 16 name row + 8 + 48 |
+| strip | the photo itself, r 8, in every setting of the value from left to right, with the rest of its light as it is now; a 36 x 52 white ring on the one in use, a 4 px dot over the middle ("as taken"). 24 apart, at least 88 wide |
+| tile | r 8, 64 wide (Auto and No color 72, a look 80, a drawing tool 56, a cover 96), 8 apart: a small photo, a shape's outline or a symbol. The chosen one has a 2 px accent ring, 2 outside it |
+| ink | a 32 round in the middle of its tile, a hairline around it; the chosen one has a 2 px accent ring, 2 outside it. "Ink" stands over the first |
+| size | a strip whose track is the line itself, thin to thick; for a text the track runs from a small A to a large one |
+| parts | in Light, Color and Looks, a capsule 40, 12 above the bar, at the start: Whole photo, a 28 round picture of each part, and "+ Part". The one the sliders change has the lens |
+| part in hand | in the ruler's place, a capsule 40: what a press does now, then Add, Take away, Everything else, Remove and Done, each a symbol with its name in the tip |
+| remove | in the bar, 24 apart with lines between: what to do and where the filling comes from (240 to 336 wide), the brush as a strip thin to thick (at least 152), then two tiles, Try again and Bring back. What goes has the wash and the white line of a part until its place is filled |
+| chosen mark | a 1 px white frame with a dark edge, 10 round handles on its corners (an arrow: on its two ends), and a 24 round X outside its upper right |
+
+| Group | Controls |
+|---|---|
+| Crop | Free, Original, Square, 4:3, 3:2, 16:9, 4:5, 9:16 (4:3, 3:2 and 4:5 turn over when pressed again), Turn left, Turn right, Mirror |
+| Light | Auto, Brightness, Contrast, Highlights, Shadows |
+| Color | No color, Color, Warmth, Tint |
+| Looks | None, Clear, Gold, Dusk, Film, Soft, Mono, Ink, then a line and Strength |
+| Remove | Brush (4 to 80, 24), Try again, Bring back |
+| Draw | Pen, Marker, Arrow, Text, Box, a line, seven inks (white, black, red, orange, green, blue, purple), a line, Thickness (1 to 20; for a text Size, 15 to 150) in thousandths of the photo's longer side |
+| Hide | Blur (its tile shows the photo blurred), Solid, and beside them what it does: "Drag over what others shouldn't see", "It's gone for good in the saved photo. Your original keeps it." |
+
+Rules:
+
+- The light and the colours are worked out as the photo is drawn: a step of a control sends no pixels (`photo_shader.cpp`),
+  and the saved file uses the same formula (`photo_edit::light`).
+- Auto and No color pressed again bring the photo back as it was taken.
+- A look lies under the values of Light and Color, so they keep working on top of it. It starts at full strength. A saved
+  edit holds the look's name: a look that has shipped keeps its mix, and a better one gets a new name.
+- A part is a thing in the photo or what was brushed, with a light of its own on top of the whole photo's. "+ Part" (P),
+  then a press on the thing: the pointer shows beforehand what a press would take, as a wash with a white line around it.
+  After that the same sliders, looks and Auto change only the part; the photo's other groups stay as they were. A second
+  press adds, "Take away" takes out, a drag is a brush that stops at edges. Up to 8 parts, the later one on top.
+- A part's edge follows the photo's own edges: hair, branches and wires stay on their side (`photo_parts::Edges`). Its mask
+  belongs to the untouched photo, so it turns, tilts and crops with it, and the next edit can still change it.
+- What finds things is a model that runs on this computer, in a process without files or network. It comes as a download,
+  offered with its size where it is needed, and never by itself. Its makers must have had the right to all that it learned
+  from. Without it, the brush does all of the above. Where a press finds nothing, or too little memory is free to look at the
+  photo, the hint says so and leads to the brush.
+- Remove takes out what is pressed or brushed as soon as the finger lifts, and fills the place from the rest of the photo
+  (`photo_fill`): pieces of it are matched from coarse to fine, then the seams are evened out. No model draws anything, so
+  nothing appears that the photo doesn't hold, and it works without a download. Thin things
+  that hang from what goes before a plain sky, wall or water, like a wire, go with it, and so does the soft rim of something out
+  of focus; a line that goes on and what stands beside it stay. Strokes line up while a place is being
+  filled, and Save waits for them. Try again shows the next best filling, Bring back returns that place alone; a press on
+  a place chooses it, otherwise both mean the last one. Light, looks, parts, marks and the crop all see the photo without
+  the thing. Up to 100 places. Where hardly anything is left to fill from, the hint says so.
+- The photo zooms while it is edited: the wheel and a pinch at the pointer, Ctrl + and Ctrl -, Ctrl 0 back to all of it, a
+  double click between all of it and its own pixels. A drag or two fingers move it; while a part is being picked the drag is
+  the brush, and two fingers or the middle button move it.
+- Drawing starts with the first drag, with no button before it. Pen and Marker keep drawing; an arrow, a box and a cover
+  are chosen as soon as they are drawn, a text once it is typed (a press on the photo starts one). A press on a mark
+  chooses it, a drag moves it, a handle changes its size, and the inks and the strip then change that mark. Each drag is
+  one step of Undo.
+- Marks belong to the photo: they turn, tilt and crop with it, and the next edit can still move them. A text stays
+  upright when the photo turns, and a mirror never turns its letters around.
+- A blur is made from the photo just around the part, never from the part itself, another hidden part or what the crop
+  leaves out: averages of a short code are enough to find it again by trying them all. Two photos that differ only in what
+  is hidden give the same file. Previews, the camera's own note and unknown text inside the file go too
+  (`photo_marks::blurred`, `photo_meta.cpp`), and a photo is not saved when one of its marks cannot be. A blur lies under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
+  covered stays covered the way it is.
+- A camera's raw file opens like any photo, at once, on the picture the camera keeps inside it (`raw_preview`). While that is
+  already being edited, a process without files or network makes the photo from the raw data (LibRaw, `andromeda-raw`) and
+  matches it to the camera's picture, so nothing jumps when it takes its place, with every change made so far. From then on
+  Highlights, Shadows, Brightness and Auto reach light and detail that the camera's picture has lost; at rest the photo looks
+  as the camera showed it. A raw file is never written to: "Raw, stays as it is" stands under its name, and Save as Photo, which
+  works without a change too, puts a JPEG beside it with its date, place and camera. A save made early waits for the raw data.
+  The next edit goes on from the last one. Where the raw data can't be used, the camera's picture is what is edited.
+- A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
+  and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
+  "are you sure".
+- Date, place, camera and captions stay in the file, and the photo keeps its place among the others.
+- Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
+  Ctrl+Backspace goes back to the original, 1 to 7 open the groups, P starts a part, R and Shift+R turn, M mirrors, A is Auto. Tab
+  reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
+  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it. In Remove, [ and ] change the brush and
+  Delete brings back.
+- A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when
+  there is no room.
+- Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, or Remove's words, then
+  makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
+  stands in the middle of the bar. The title keeps only its X when its words don't fit.
+
+### 9.20 Photo library
+
+- Photos opens on the library: every photo and video on this computer and the drives in it, by the day it was taken, the
+  newest first. There is no folder to add and nothing to set up. The day is the file's own date, then the date in its
+  name, then the file's time. A file that comes, goes or changes shows by itself, and the photo at the top of the view
+  stays where it is.
+- Everything in Pictures shows. From everywhere else come the photos and videos that a camera or a phone took, and a picture
+  saved from a chat (`photo_rule.cpp`): the file names its camera or place, lies in a camera's folder (DCIM) or has a name
+  that cameras give. Not there: screenshots, wallpapers, small pictures, picture shops' photos, all that a chat app
+  received, films, and what belongs to a program, a game or a project. A copy of a photo shows once.
+- Where they are comes from the file index that search uses, so nothing reads the disks twice. Hidden and private folders and
+  network drives are not in it. A drive's photos go when it is pulled out and are back when it is. Without the index,
+  Pictures shows.
+- The header is one row: the title, the tabs All, Starred, Videos and Places in the middle of the window, and the search
+  at the end, 212 wide and not under 120. The title gives way first. Under it there are only photos: no sidebar, no
+  toolbar.
+- Photos keep their own shapes, from 9:16 to 2.4:1, in rows about 144 high with 4 between them, 24 from the edge. A full
+  row is as wide as the page; the last row of a day keeps the usual height and ends early.
+- A day's heading is 32 high: the day in semibold, up to two places after it in label_2. Today and Yesterday have their
+  word; a year shows only when it is not this one.
+- The years stand in the last 72 of the page: the year, and a mark for each month with photos, the current one in accent.
+  A press or a drag there goes to that month, and a chip beside the pointer names it.
+- A click opens a photo; Escape or its back button comes back to it. A video plays where it is.
+- The round mark in a photo's corner picks it, and a drag from there picks a run. Once one is picked every mark shows, a
+  click picks more, and a bar 48 high stands 20 above the bottom: the count, Send, Star, Paste Edit, Delete, and X to let
+  go. Its menu opens above it, and a message stands over it, never on it.
+- Paste Edit is there once a photo was edited, with a small picture of that photo in the symbol's place, so it is plain
+  what comes. It puts the light, the color and the look of the photo saved last, or of the one whose edit was copied
+  (Ctrl+Shift+C, Ctrl+Shift+V), on every photo that is picked. Each keeps its own crop, parts, marks and what was removed;
+  a raw file gets a photo beside it. One Undo takes all of it back, until files are changed in another way.
+- Send works with the photos as they are. Two marks in its menu change that and stay as they were left: Smaller (at most
+  2048 pixels on the longer side) and Without the Place. The menu stays open while they are set. They hold for mail, phones
+  and Save Copies…, which puts copies in a folder. The photos themselves never change. Without the Place takes the
+  position out of photos and films, with every text that could name it; where that can't be done for sure, nothing is sent
+  and the message names the file.
+- Work on many photos runs beside everything else. After 400 ms a message counts and offers Stop, which keeps what is done.
+- Places shows the five newest photos of each place with their count; its heading opens the place. A place is the photo's
+  own position looked up in the bundled list: nothing leaves the computer.
+- The search looks for every word in the month, the year, the place, the camera, the folder and the name. Typing starts
+  it, Escape clears it.
+- Keys: arrows move, Shift extends, Space picks, Enter opens, Ctrl+A picks all, Delete moves to Trash.
+- The menu of a photo holds what people do with photos. The rest of what Files has for a file is under More.
+- An empty page names what is missing and how it gets there (9.13).

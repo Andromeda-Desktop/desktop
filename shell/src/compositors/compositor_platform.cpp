@@ -75,7 +75,7 @@ namespace {
   void logSessionExitContext(compositors::CompositorKind compositor) {
     kLog.info(
         "logout requested: compositor={} env_hint=\"{}\" xdg_session_id={} user={}", compositors::name(compositor),
-        compositors::envHint(), valueOrUnset(std::getenv("XDG_SESSION_ID")), valueOrUnset(std::getenv("USER"))
+        compositors::envHint(), valueOrUnset(std::getenv("XDG_SESSION_ID")), Private{valueOrUnset(std::getenv("USER"))}
     );
   }
 
@@ -134,6 +134,7 @@ namespace {
 
     [[nodiscard]] bool isAvailable() const noexcept override { return m_backend.isAvailable(); }
     [[nodiscard]] bool cycleLayout() const override { return m_backend.cycleLayout(); }
+    [[nodiscard]] bool setLayout(const std::string& name) const override { return m_backend.setLayout(name); }
     [[nodiscard]] std::optional<KeyboardLayoutState> layoutState() const override { return m_backend.layoutState(); }
     [[nodiscard]] std::optional<std::string> currentLayoutName() const override {
       return m_backend.currentLayoutName();
@@ -1032,6 +1033,10 @@ void CompositorPlatform::moveToplevelToOutput(const ToplevelInfo& /*window*/, wl
 
 bool CompositorPlatform::cycleKeyboardLayout() const {
   return m_keyboardLayoutBackend != nullptr && m_keyboardLayoutBackend->cycleLayout();
+}
+
+bool CompositorPlatform::setKeyboardLayout(const std::string& name) const {
+  return m_keyboardLayoutBackend != nullptr && m_keyboardLayoutBackend->setLayout(name);
 }
 
 bool CompositorPlatform::hasKeyboardLayoutBackend() const noexcept {

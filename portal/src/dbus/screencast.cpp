@@ -3,6 +3,7 @@
 #include "andromeda/ipc.h"
 #include "config/config.h"
 #include "dbus/caller.h"
+#include "dbus/name_owner_watch.h"
 #include "dbus/request.h"
 #include "dbus/session.h"
 #include "dbus/session_table.h"
@@ -12,11 +13,13 @@
 #include "core/timer_manager.h"
 #include "pipewire/pipewire.h"
 #include "pipewire/share_sound.h"
+#include "protocols/bus_names.h"
 #include "wayland/wayland.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <sdbus-c++/sdbus-c++.h>
@@ -25,6 +28,7 @@
 #include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace xdpu {
 
@@ -41,6 +45,17 @@ namespace xdpu {
 
     using StreamTuple = sdbus::Struct<uint32_t, PortalResults>;
     using RestoreTuple = sdbus::Struct<std::string, uint32_t, sdbus::Variant>;
+
+    std::vector<std::string>& trustedShells() {
+      static std::vector<std::string> paths{XDPU_SHELL};
+      return paths;
+    }
+
+    bool isShell(std::string_view program) {
+      return !program.empty() && std::ranges::any_of(trustedShells(), [program](const std::string& path) {
+        return path.ends_with('/') ? program.starts_with(path) : program == path;
+      });
+    }
 
     std::string firstLine(std::string_view text) {
       const size_t begin = text.find_first_not_of(" \t\r\n");
@@ -325,10 +340,14 @@ namespace xdpu {
 
   } // namespace
 
+  void trustShell(std::string path) { trustedShells().push_back(std::move(path)); }
+
   struct ScreenCastPortal::Impl {
     struct DynamicGrant {
       uint64_t serial = 0;
       Session::DynamicMode mode = Session::DynamicMode::Manual;
+      // What this app was given: a follow-up never takes another app's choice. Follow modes look their target up.
+      std::optional<Session::Selection> target;
       std::chrono::steady_clock::time_point createdAt;
       bool shareSound = false;
     };
@@ -352,11 +371,11 @@ namespace xdpu {
     ShareSound shareSound;
     std::map<std::string, DynamicGrant> dynamicGrants;
     ScreenCastCommand screenCastCommand;
-    std::optional<Session::Selection> manualTarget;
     std::optional<std::string> focusedWindow;
     std::optional<std::string> focusedOutput;
     std::function<void(bool)> activeChangedHandler;
     bool reportedActive = false;
+    NameOwnerWatch shellWatch;
 
     static constexpr auto kDynamicGrantLifetime = std::chrono::seconds(2);
 
@@ -375,6 +394,16 @@ namespace xdpu {
         }
         reportActive();
       });
+      // The frontend closes the sessions of an app that leaves the bus; nobody else does it for the shell.
+      shellWatch = NameOwnerWatch::changes(
+          connection, busname::kShell, [this](const std::string&, const std::string& oldOwner, const std::string&) {
+            for (const auto& [path, session] : std::map(this->sessions.sessions())) {
+              if (!oldOwner.empty() && session->owner() == oldOwner) {
+                session->close();
+              }
+            }
+          }
+      );
       object
           .addVTable(
               sdbus::registerMethod("CreateSession")
@@ -420,6 +449,26 @@ namespace xdpu {
 
     std::string sender() const { return object.getCurrentlyProcessedMessage().getSender(); }
 
+    enum class Caller : uint8_t { Frontend, Shell };
+
+    // The shell may cast a screen or window it names itself: the capture interface is where the user chose it. Every
+    // other caller must be the frontend. Any program can take the shell's name while it is free, so its program counts
+    // too.
+    Caller requireCaller() {
+      if (isNameOwner(connection, busname::kShell, sender())) {
+        const std::string program = callerProgram(connection, sender());
+        if (isShell(program)) {
+          return Caller::Shell;
+        }
+        std::fprintf(
+            stderr, "screencast: refused %s, which has the shell's bus name\n",
+            program.empty() ? "an unknown program" : program.c_str()
+        );
+      }
+      requirePortalFrontend(connection);
+      return Caller::Frontend;
+    }
+
     void reportActive(bool force = false) {
       const bool active =
           std::ranges::any_of(sessions.sessions(), [](const auto& entry) { return entry.second->hasDynamicStreams(); });
@@ -435,7 +484,7 @@ namespace xdpu {
     void createSession(
         PortalResponse&& result, const std::string& handle, const std::string& sessionPath, const std::string& appId
     ) {
-      requirePortalFrontend(connection);
+      requireCaller();
       auto request = std::make_shared<Request>(connection, handle, []() {});
       const bool created = sessions.create(sessionPath, appId, sender()) != nullptr;
       result.returnResults(uint32_t{created ? 0U : 2U}, PortalResults{});
@@ -445,7 +494,7 @@ namespace xdpu {
     void selectSources(
         PortalResponse&& result, const std::string& handle, const std::string& sessionPath, const PortalResults& options
     ) {
-      requirePortalFrontend(connection);
+      requireCaller();
       auto request = std::make_shared<Request>(connection, handle, []() {});
       const auto session = sessions.find(sessionPath, sender());
       if (!session) {
@@ -491,6 +540,7 @@ namespace xdpu {
       enum class Remembered { None, Unavailable } remembered = Remembered::None;
       Session::Choices rememberedChoices;
       bool saveShare = false;
+      Caller caller = Caller::Frontend;
 
       StartOperation(Impl& portal, StartReply reply, std::shared_ptr<Session> session)
           : portal(portal), reply(std::move(reply)), session(std::move(session)) {}
@@ -503,14 +553,21 @@ namespace xdpu {
         const auto restored = resolveRestoreSelections(
             portal.wayland, session->restoreSelections(), session->multiple(), session->sourceTypes()
         );
+        if (caller == Caller::Shell) {
+          // The shell gets the source it named or an error: no picker, no remembered share, and a fixed target that the
+          // screen-cast actions do not move to another window.
+          if (restored.empty()) {
+            std::fprintf(stderr, "screencast: the source the shell named is gone\n");
+          }
+          startResolvedCaptures(restored, Session::DynamicMode::Static);
+          return;
+        }
         if (!restored.empty()) {
           applyChoices(*session, session->restoreChoices());
           startCaptures(restored);
           return;
         }
-        if (const auto mode = joinDynamicMode()) {
-          session->setShareSound(joinedSound());
-          startDynamic(std::nullopt, *mode);
+        if (joinShare()) {
           return;
         }
         if (!ownsShare() || session->appId().empty()) {
@@ -543,55 +600,75 @@ namespace xdpu {
         runChooser();
       }
 
-      bool joinedSound() const {
-        const auto& sessions = portal.sessions.sessions();
-        const bool shared = std::ranges::any_of(sessions, [this](const auto& entry) {
-          const auto& other = entry.second;
-          return other != session && other->appId() == session->appId() && other->hasDynamicStreams()
-              && other->shareSound();
-        });
-        const auto grant = portal.dynamicGrants.find(session->appId());
-        return shared || (grant != portal.dynamicGrants.end() && grant->second.shareSound);
-      }
+      struct JoinedShare {
+        Session::DynamicMode mode = Session::DynamicMode::Manual;
+        std::optional<Session::Selection> target;
+        bool shareSound = false;
+      };
 
-      std::optional<Session::DynamicMode> activeDynamicMode() const {
+      // The share this app was given just now, or is starting now. A share that merely still runs is no consent for
+      // another one.
+      std::optional<JoinedShare> joinedShare() const {
         if (session->appId().empty()) {
           return std::nullopt;
         }
-        const auto& sessions = portal.sessions.sessions();
-        const auto existing = std::ranges::find_if(sessions, [this](const auto& entry) {
-          const auto& existing = entry.second;
-          return existing != session && existing->appId() == session->appId() && existing->hasDynamicStreams();
-        });
-        return existing == sessions.end() ? std::nullopt : existing->second->dynamicMode();
-      }
-
-      std::optional<Session::DynamicMode> joinDynamicMode() const {
-        if (const auto mode = activeDynamicMode()) {
-          return mode;
-        }
-        if (session->appId().empty()) {
-          return std::nullopt;
-        }
-        if (const auto mode = portal.recentDynamicMode(session->appId())) {
-          return mode;
+        if (const DynamicGrant* grant = portal.recentGrant(session->appId())) {
+          return JoinedShare{.mode = grant->mode, .target = grant->target, .shareSound = grant->shareSound};
         }
         const auto operation = std::ranges::find_if(portal.inflight, [this](const auto& candidate) {
-          const auto& operation = candidate;
-          return operation.get() != this
-              && operation->requestedDynamicMode.has_value()
-              && operation->session->appId() == session->appId();
+          return candidate.get() != this
+              && candidate->requestedDynamicMode.has_value()
+              && candidate->session->appId() == session->appId();
         });
-        return operation == portal.inflight.end() ? std::nullopt : (*operation)->requestedDynamicMode;
+        if (operation == portal.inflight.end()) {
+          return std::nullopt;
+        }
+        const Session& other = *(*operation)->session;
+        return JoinedShare{
+            .mode = *(*operation)->requestedDynamicMode,
+            .target = other.selections().empty() ? std::nullopt : std::optional(other.selections().front()),
+            .shareSound = other.shareSound()
+        };
+      }
+
+      // False when the user has to pick: nothing to join, or its source is gone.
+      bool joinShare() {
+        const auto joined = joinedShare();
+        if (!joined) {
+          return false;
+        }
+        std::optional<Session::Selection> target;
+        if (joined->mode == Session::DynamicMode::Manual) {
+          if (joined->target) {
+            target = resolveSelection(portal.wayland, *joined->target);
+          }
+          if (!target) {
+            return false;
+          }
+        } else {
+          target = portal.followTarget(joined->mode);
+        }
+        session->setShareSound(joined->shareSound);
+        if (target) {
+          startDynamic(std::move(*target), joined->mode);
+        } else {
+          waitingMode = joined->mode;
+          screenCastSerial = portal.screenCastCommand.serial;
+        }
+        return true;
       }
 
       void attachRequest(const std::string& handle) {
         std::weak_ptr<StartOperation> weak = shared_from_this();
-        request = std::make_shared<Request>(portal.connection, handle, [weak]() {
-          if (auto op = weak.lock()) {
-            op->cancel();
-          }
-        });
+        request = std::make_shared<Request>(
+            portal.connection, handle,
+            [weak]() {
+              if (auto op = weak.lock()) {
+                op->cancel();
+              }
+            },
+            session->owner()
+        );
       }
 
       void deferRequestDestroy() {
@@ -678,8 +755,9 @@ namespace xdpu {
 
               auto selections = parseChooserSelections(self->portal.wayland, child.output, self->session->multiple());
               if (selections.empty()) {
+                // Not its output: that names windows.
                 std::fprintf(
-                    stderr, "screencast: chooser returned no valid selections: %s\n", firstLine(child.output).c_str()
+                    stderr, "screencast: chooser returned no valid selections (%zu bytes)\n", child.output.size()
                 );
                 self->finish(1, {});
                 return;
@@ -716,27 +794,9 @@ namespace xdpu {
         startResolvedCaptures(std::move(selections), Session::DynamicMode::Static);
       }
 
-      void startDynamic(std::optional<Session::Selection> initial, Session::DynamicMode mode) {
-        requestedDynamicMode = mode;
-        std::optional<Session::Selection> target;
-        if (initial) {
-          session->setSelections({*initial});
-          target = *initial;
-          if (mode == Session::DynamicMode::Manual) {
-            portal.manualTarget = target;
-          }
-        } else {
-          target = portal.targetForMode(mode);
-          if (target) {
-            session->setSelections({*target});
-          }
-        }
-        if (target) {
-          startResolvedCaptures({std::move(*target)}, mode);
-          return;
-        }
-        waitingMode = mode;
-        screenCastSerial = portal.screenCastCommand.serial;
+      void startDynamic(Session::Selection target, Session::DynamicMode mode) {
+        session->setSelections({target});
+        startResolvedCaptures({std::move(target)}, mode);
       }
 
       void startResolvedCaptures(std::vector<Session::Selection> selections, Session::DynamicMode mode) {
@@ -746,8 +806,11 @@ namespace xdpu {
         }
         if (mode == Session::DynamicMode::Static) {
           session->setSelections(selections);
-        } else if (session->selections().empty()) {
-          session->setSelections({selections.front()});
+        } else {
+          requestedDynamicMode = mode;
+          if (session->selections().empty()) {
+            session->setSelections({selections.front()});
+          }
         }
 
         pending.clear();
@@ -809,7 +872,10 @@ namespace xdpu {
         maybeCompleteCaptures();
       }
 
-      void screenCastCommandChanged(const ScreenCastCommand& command) {
+      void screenCastCommandChanged(
+          const ScreenCastCommand& command, Session::DynamicMode mode,
+          const std::optional<Session::Selection>& selection
+      ) {
         if (done || !waitingMode || command.serial <= screenCastSerial) {
           return;
         }
@@ -822,11 +888,6 @@ namespace xdpu {
           waitingMode = Session::DynamicMode::Manual;
           return;
         }
-        const Session::DynamicMode mode = command.kind == ScreenCastCommand::Kind::FollowWindow
-            ? Session::DynamicMode::FollowWindow
-            : command.kind == ScreenCastCommand::Kind::FollowOutput ? Session::DynamicMode::FollowOutput
-                                                                    : Session::DynamicMode::Manual;
-        const auto selection = portal.targetForMode(mode);
         if (!selection) {
           waitingMode = mode;
           return;
@@ -939,7 +1000,11 @@ namespace xdpu {
         }
         if (session->hasDynamicStreams()) {
           if (const auto mode = session->dynamicMode()) {
-            portal.rememberDynamicGrant(session->appId(), *mode, session->shareSound());
+            const auto& chosen = session->selections();
+            portal.rememberDynamicGrant(
+                session->appId(), *mode, chosen.empty() ? std::nullopt : std::optional(chosen.front()),
+                session->shareSound()
+            );
           }
         }
 
@@ -949,30 +1014,32 @@ namespace xdpu {
 
     std::set<std::shared_ptr<StartOperation>> inflight;
 
-    void rememberDynamicGrant(const std::string& appId, Session::DynamicMode mode, bool sound) {
+    void rememberDynamicGrant(
+        const std::string& appId, Session::DynamicMode mode, std::optional<Session::Selection> target, bool sound
+    ) {
       if (appId.empty() || mode == Session::DynamicMode::Static) {
         return;
       }
-      dynamicGrants[appId] = DynamicGrant{screenCastCommand.serial, mode, std::chrono::steady_clock::now(), sound};
+      dynamicGrants[appId] = DynamicGrant{
+          screenCastCommand.serial, mode, std::move(target), std::chrono::steady_clock::now(), sound
+      };
     }
 
-    std::optional<Session::DynamicMode> recentDynamicMode(const std::string& appId) {
+    const DynamicGrant* recentGrant(const std::string& appId) {
       const auto grant = dynamicGrants.find(appId);
       if (grant == dynamicGrants.end()) {
-        return std::nullopt;
+        return nullptr;
       }
       const auto now = std::chrono::steady_clock::now();
       if (grant->second.serial != screenCastCommand.serial || now - grant->second.createdAt > kDynamicGrantLifetime) {
         dynamicGrants.erase(grant);
-        return std::nullopt;
+        return nullptr;
       }
-      return grant->second.mode;
+      return &grant->second;
     }
 
-    std::optional<Session::Selection> targetForMode(Session::DynamicMode mode) const {
-      if (mode == Session::DynamicMode::Manual) {
-        return manualTarget;
-      }
+    // The focused window or screen of a follow mode; none for Manual, whose target belongs to one share.
+    std::optional<Session::Selection> followTarget(Session::DynamicMode mode) const {
       if (mode == Session::DynamicMode::FollowWindow && focusedWindow) {
         if (const ToplevelInfo* toplevel = findToplevelByIdentifier(wayland, *focusedWindow)) {
           return selectionForToplevel(*toplevel);
@@ -998,49 +1065,39 @@ namespace xdpu {
         if (const ToplevelInfo* toplevel = findToplevelByIdentifier(wayland, command.value)) {
           selection = selectionForToplevel(*toplevel);
         }
-        manualTarget = selection;
       } else if (command.kind == ScreenCastCommand::Kind::Output) {
         if (const OutputInfo* output = findOutput(wayland, command.value)) {
           selection = selectionForOutput(*output);
         }
-        manualTarget = selection;
       } else if (command.kind == ScreenCastCommand::Kind::FollowWindow) {
         mode = Session::DynamicMode::FollowWindow;
-        selection = targetForMode(mode);
+        selection = followTarget(mode);
       } else if (command.kind == ScreenCastCommand::Kind::FollowOutput) {
         mode = Session::DynamicMode::FollowOutput;
-        selection = targetForMode(mode);
-      } else if (command.kind == ScreenCastCommand::Kind::Clear) {
-        manualTarget.reset();
-      } else if (command.kind == ScreenCastCommand::Kind::FollowStop) {
-        for (const auto& [path, session] : sessions.sessions()) {
-          (void)path;
-          const auto currentMode = session->dynamicMode();
-          if (currentMode == Session::DynamicMode::FollowWindow || currentMode == Session::DynamicMode::FollowOutput) {
-            manualTarget = targetForMode(*currentMode);
-            break;
-          }
-        }
+        selection = followTarget(mode);
       }
 
       for (const auto& [path, session] : sessions.sessions()) {
         (void)path;
         if (command.kind == ScreenCastCommand::Kind::FollowStop) {
-          session->setDynamicMode(Session::DynamicMode::Manual);
-          if (session->hasDynamicStreams()) {
-            rememberDynamicGrant(session->appId(), Session::DynamicMode::Manual, session->shareSound());
+          const auto followed = session->dynamicMode();
+          if (followed && *followed != Session::DynamicMode::Manual) {
+            session->setDynamicMode(Session::DynamicMode::Manual);
+            rememberDynamicGrant(
+                session->appId(), Session::DynamicMode::Manual, followTarget(*followed), session->shareSound()
+            );
           }
           continue;
         }
         session->setDynamicMode(mode);
         session->setDynamicTarget(selection);
         if (selection && session->hasDynamicStreams()) {
-          rememberDynamicGrant(session->appId(), mode, session->shareSound());
+          rememberDynamicGrant(session->appId(), mode, selection, session->shareSound());
         }
       }
       const auto operations = inflight;
       for (const auto& operation : operations) {
-        operation->screenCastCommandChanged(command);
+        operation->screenCastCommandChanged(command, mode, selection);
       }
     }
 
@@ -1049,7 +1106,7 @@ namespace xdpu {
         return;
       }
       focusedWindow = identifier;
-      const auto target = targetForMode(Session::DynamicMode::FollowWindow);
+      const auto target = followTarget(Session::DynamicMode::FollowWindow);
       for (const auto& [path, session] : sessions.sessions()) {
         (void)path;
         session->setFollowTarget(Session::DynamicMode::FollowWindow, target);
@@ -1065,7 +1122,7 @@ namespace xdpu {
         return;
       }
       focusedOutput = output;
-      const auto target = targetForMode(Session::DynamicMode::FollowOutput);
+      const auto target = followTarget(Session::DynamicMode::FollowOutput);
       for (const auto& [path, session] : sessions.sessions()) {
         (void)path;
         session->setFollowTarget(Session::DynamicMode::FollowOutput, target);
@@ -1080,7 +1137,7 @@ namespace xdpu {
         PortalResponse&& result, const std::string& handle, const std::string& sessionPath,
         const std::string& parentWindow
     ) {
-      requirePortalFrontend(connection);
+      const Caller caller = requireCaller();
       const auto session = sessions.find(sessionPath, sender());
       if (!session || !session->beginStart()) {
         auto request = std::make_shared<Request>(connection, handle, []() {});
@@ -1097,6 +1154,7 @@ namespace xdpu {
           session
       );
       op->parentWindow = parentWindow;
+      op->caller = caller;
       inflight.insert(op);
       op->start(handle);
     }

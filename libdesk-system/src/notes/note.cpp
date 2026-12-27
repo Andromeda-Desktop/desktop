@@ -306,6 +306,21 @@ namespace desk::notes {
     return std::string(trimmed(out));
   }
 
+  std::string checkLine(std::string_view words) {
+    // The blank behind makes a mark with nothing after it parse as that mark.
+    const Marker marker = markerOf(std::string(words) + ' ');
+    const bool marked = marker.kind == LineKind::Check || marker.kind == LineKind::Bullet;
+    const std::string_view said = trimmed(marked ? words.substr(std::min(marker.words, words.size())) : words);
+    if (said.empty()) {
+      return {};
+    }
+    if (marker.kind == LineKind::Check) {
+      return std::string(words);
+    }
+    const std::string_view indent = marker.kind == LineKind::Bullet ? words.substr(0, marker.words - 2) : "";
+    return std::string(indent) + "- [ ] " + std::string(marker.kind == LineKind::Bullet ? said : words);
+  }
+
   Sections splitSections(std::string_view text) {
     Sections sections;
     if (text.starts_with(kBom)) {

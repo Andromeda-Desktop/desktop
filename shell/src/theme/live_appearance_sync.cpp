@@ -50,6 +50,8 @@ LiveAppearance readLiveAppearance(const std::function<std::string(std::string_vi
               .blur = parseUnit(value("appearance.glass_blur"), glass::Settings{}.blur),
               .lens = parseUnit(value("appearance.glass_lens"), glass::Settings{}.lens),
               .edgeReflection = value("appearance.edge_reflection") != "false",
+              .edgeReflectionStrength =
+                  parseUnit(value("appearance.edge_reflection_strength"), glass::Settings{}.edgeReflectionStrength),
               .windowTint = parseUnit(value("appearance.window_glass_tint"), glass::Settings{}.windowTint),
               .windowBlur = parseUnit(value("appearance.window_glass_blur"), glass::Settings{}.windowBlur),
               .reduceTransparency = value("appearance.reduce_transparency") == "true",

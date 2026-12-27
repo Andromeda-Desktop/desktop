@@ -167,6 +167,15 @@ bool DskSurfaceClient::setSecure(bool secure) {
   return true;
 }
 
+bool DskSurfaceClient::setCaptureExcluded(bool excluded) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_CAPTURE_EXCLUDED_SINCE_VERSION) {
+    return false;
+  }
+  dsk_surface_v1_set_capture_excluded(m_surface, excluded ? 1U : 0U);
+  noteUncommitted(m_wlSurface);
+  return true;
+}
+
 bool DskSurfaceClient::setBackdropProbe(bool enabled) {
   if (wl_proxy_get_version(reinterpret_cast<wl_proxy*>(m_surface)) < DSK_SURFACE_V1_SET_BACKDROP_PROBE_SINCE_VERSION) {
     return false;
@@ -293,6 +302,15 @@ bool DskSurfaceClient::setGlassMaskFront(wl_shm* shm, std::span<const std::uint8
     }
   }
   dsk_surface_v1_set_glass_mask_front(m_surface, buffer);
+  noteUncommitted(m_wlSurface);
+  return true;
+}
+
+bool DskSurfaceClient::setGlassMaskOpacity(float opacity) {
+  if (dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_SET_GLASS_MASK_OPACITY_SINCE_VERSION) {
+    return false;
+  }
+  dsk_surface_v1_set_glass_mask_opacity(m_surface, wl_fixed_from_double(opacity));
   noteUncommitted(m_wlSurface);
   return true;
 }

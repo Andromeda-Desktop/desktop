@@ -20,6 +20,8 @@ uniform sampler2D tex;
 uniform float radius;
 uniform vec2 halfpixel;
 uniform vec4 sample_bounds;
+// From the target's coordinates to those of the same point in `tex`.
+uniform vec2 level_scale;
 // The level below is smooth enough to be read once per pixel (blur_reads_once).
 uniform bool single_tap;
 
@@ -233,9 +235,8 @@ void main() {
   float lens_weight = 0.0;
   vec2 lens_uv = texcoord;
   vec2 lens_bend = vec2(0.0);
-  float shine = max(liquid, rim);
 #if EDGE
-  if (shine > 0.0) {
+  if (max(liquid, rim) > 0.0) {
     float band = liquid_band(liquid_size, liquid, liquid_scale);
     vec2 p = gl_FragCoord.xy;
     vec2 lp = liquid_frame(p);
@@ -251,13 +252,13 @@ void main() {
       lens_weight = lens_cover(t, lens);
       // The pointer light also bleeds softly into the band, so it reads as light on glass, not a thicker line.
       float near = pointer_near(p, light);
-      specular = glass_specular(shine, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, liquid);
+      specular = glass_specular(rim, d, rim_band(liquid_size, liquid, liquid_scale), liquid_scale, normal, near, liquid);
       shade = glass_shade(liquid > 0.0 ? 1.0 : 0.0, d, liquid_scale, normal);
     }
   }
 #endif
 #endif
-  vec2 uv = texcoord / 2.0;
+  vec2 uv = texcoord * level_scale;
 
   vec4 color;
   if (single_tap) {

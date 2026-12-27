@@ -42,16 +42,12 @@ namespace {
     return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
   }
 
+  // The server alone: a path can name a user or a calendar, and a private calendar's address is its password.
   std::string urlForLog(std::string_view url) {
-    const std::size_t redactedPos = url.find_first_of("?#");
-    if (redactedPos != std::string_view::npos) {
-      const char suffix = url[redactedPos] == '?' ? '?' : '#';
-      return std::string(url.substr(0, redactedPos))
-          + suffix
-          + (suffix == '?' ? "<query redacted>" : "<fragment redacted>");
-    }
-
-    return std::string(url);
+    const std::size_t scheme = url.find("://");
+    std::string_view host = scheme == std::string_view::npos ? url : url.substr(scheme + 3);
+    host = host.substr(0, host.find_first_of("/?#"));
+    return std::string(host.substr(host.rfind('@') + 1));
   }
 
   void deferFailure(HttpClient::CompletionCallback cb) {

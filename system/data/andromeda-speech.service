@@ -1,0 +1,10 @@
+[Unit]
+Description=Andromeda speech (read aloud, live captions, voice typing)
+
+[Service]
+Type=dbus
+BusName=org.andromeda.Speech1
+ExecStart=/usr/lib/andromeda/andromeda-speech
+# One listening model takes 300 MiB and a voice 150 MiB; a model that runs away stops here.
+MemoryHigh=768M
+MemoryMax=1G

@@ -50,6 +50,10 @@ bool AndromedaKeyboardBackend::cycleLayout() const {
   return m_runtime.requestAction("keyboard-layout-next");
 }
 
+bool AndromedaKeyboardBackend::setLayout(const std::string& name) const {
+  return isAvailable() && m_runtime.requestAction("keyboard-layout-set:" + name);
+}
+
 std::optional<KeyboardLayoutState> AndromedaKeyboardBackend::layoutState() const {
   if (!isAvailable()) {
     return std::nullopt;

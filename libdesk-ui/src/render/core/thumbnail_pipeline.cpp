@@ -1,4 +1,5 @@
 #include "render/core/thumbnail_pipeline.h"
+#include "render/core/color_profile.h"
 
 #include "core/files/directory_scanner.h"
 #include "core/freedesktop_thumbnails.h"
@@ -8,6 +9,7 @@
 #include "protocols/xdg_dirs.h"
 #include "render/core/codec_libraries.h"
 #include "render/core/image_decoder.h"
+#include "render/core/raw_preview.h"
 #include "util/file_utils.h"
 
 #include <algorithm>
@@ -28,7 +30,9 @@ namespace thumbnail_pipeline {
 
     constexpr float kThumbnailWebPQuality = 82.0F;
     constexpr int kMaxCachedPx = 512;
-    constexpr std::string_view kThumbnailCacheVersion = "thumbnail-service-v3";
+    constexpr std::string_view kThumbnailCacheVersion = "thumbnail-service-v4";
+    constexpr float kCopyWebPQuality = 92.0F;
+    constexpr std::string_view kCopyCacheVersion = "small-copy-v1";
     constexpr Logger kLog("thumbnail");
     constexpr std::array<std::string_view, 5> kWuffsExtensions = {".png", ".jpg", ".jpeg", ".gif", ".bmp"};
 
@@ -66,7 +70,9 @@ namespace thumbnail_pipeline {
       return out;
     }
 
-    std::optional<std::filesystem::path> cachePathForSource(const std::string& sourcePath, int targetPx) {
+    std::optional<std::filesystem::path> cachePathForSource(
+        const std::string& sourcePath, int targetPx, std::string_view version = kThumbnailCacheVersion
+    ) {
       namespace fs = std::filesystem;
       std::error_code ec;
       const auto size = fs::file_size(sourcePath, ec);
@@ -80,7 +86,7 @@ namespace thumbnail_pipeline {
       const auto ticks = mtime.time_since_epoch().count();
       const std::string key = sourcePath + '\n' + std::to_string(size) + '\n'
           + std::to_string(static_cast<long long>(ticks)) + '\n' + std::to_string(targetPx) + '\n'
-          + std::string(kThumbnailCacheVersion);
+          + std::string(version);
       return thumbnailCacheDir() / (hex64(fnv1a64(key)) + ".webp");
     }
 
@@ -135,7 +141,8 @@ namespace thumbnail_pipeline {
     using Decoder = std::expected<DecodedRasterImage, std::string> (*)(const std::uint8_t*, std::size_t);
 
     std::optional<std::vector<std::uint8_t>> decodeFitted(
-        const std::vector<std::uint8_t>& bytes, int targetPx, int& width, int& height, Decoder decode = decodeWuffsImage
+        const std::vector<std::uint8_t>& bytes, int targetPx, int& width, int& height, Decoder decode = decodeWuffsImage,
+        ImageOrientation still = ImageOrientation::Normal
     ) {
       if (bytes.empty()) {
         return std::nullopt;
@@ -144,12 +151,14 @@ namespace thumbnail_pipeline {
       if (!decoded) {
         return std::nullopt;
       }
+      applyImageOrientation(decoded->pixels, decoded->width, decoded->height, still);
       width = decoded->width;
       height = decoded->height;
       auto rgb = rgbaToRgb(decoded->pixels);
       if (!resizeThumbnail(rgb, width, height, targetPx)) {
         return std::nullopt;
       }
+      convertToSrgb(bytes.data(), bytes.size(), rgb, 3); // small by now, so it costs next to nothing
       return rgb;
     }
 
@@ -163,6 +172,20 @@ namespace thumbnail_pipeline {
       return out;
     }
 
+    std::optional<Pixels> fromCache(const std::filesystem::path& cachePath) {
+      const auto bytes = FileUtils::readBinaryFile(cachePath.string());
+      if (bytes.empty()) {
+        return std::nullopt;
+      }
+      std::error_code ec;
+      if (auto cached = decodeRasterImage(bytes.data(), bytes.size())) {
+        std::filesystem::last_write_time(cachePath, std::filesystem::file_time_type::clock::now(), ec); // LRU
+        return Pixels{.rgba = std::move(cached->pixels), .width = cached->width, .height = cached->height};
+      }
+      std::filesystem::remove(cachePath, ec);
+      return std::nullopt;
+    }
+
   } // namespace
 
   std::optional<Pixels> resolve(const std::string& path, int targetPx, const Generator& generate) {
@@ -173,15 +196,8 @@ namespace thumbnail_pipeline {
       }
     }
     if (const auto cachePath = cachePathForSource(path, targetPx)) {
-      auto bytes = FileUtils::readBinaryFile(cachePath->string());
-      if (!bytes.empty()) {
-        if (auto cached = decodeRasterImage(bytes.data(), bytes.size())) {
-          std::error_code touch;
-          std::filesystem::last_write_time(*cachePath, std::filesystem::file_time_type::clock::now(), touch); // LRU
-          return Pixels{.rgba = std::move(cached->pixels), .width = cached->width, .height = cached->height};
-        }
-        std::error_code ec;
-        std::filesystem::remove(*cachePath, ec);
+      if (auto cached = fromCache(*cachePath)) {
+        return cached;
       }
     }
     return generate ? generate(path, targetPx) : std::nullopt;
@@ -198,6 +214,10 @@ namespace thumbnail_pipeline {
     std::optional<std::vector<std::uint8_t>> rgb;
     if (decodesInProcess(path)) {
       rgb = decodeFitted(FileUtils::readBinaryFile(path), targetPx, out.width, out.height);
+    } else if (raw_preview::isRaw(path)) {
+      if (const auto taken = raw_preview::read(path)) {
+        rgb = decodeFitted(taken->jpeg, targetPx, out.width, out.height, decodeWuffsImage, taken->orientation);
+      }
     }
     if (!rgb) {
       if (thumbnailer && thumbnailer(path, targetPx)) {
@@ -226,6 +246,26 @@ namespace thumbnail_pipeline {
     }
     out.rgba = rgbToRgba(*rgb);
     return out;
+  }
+
+  std::optional<std::filesystem::path> copyPath(const std::string& path, int targetPx) {
+    return cachePathForSource(path, targetPx, kCopyCacheVersion);
+  }
+
+  std::optional<Pixels> readCopy(const std::filesystem::path& copy) { return fromCache(copy); }
+
+  void writeCopy(const std::filesystem::path& copy, const std::vector<std::uint8_t>& rgba, int width, int height) {
+    if (width <= 0 || height <= 0) {
+      return;
+    }
+    std::uint8_t* encoded = nullptr;
+    const std::size_t size = webp().WebPEncodeRGBA(rgba.data(), width, height, width * 4, kCopyWebPQuality, &encoded);
+    if (encoded != nullptr && size > 0) {
+      (void)writeFile(copy, encoded, size);
+    }
+    if (encoded != nullptr) {
+      webp().WebPFree(encoded);
+    }
   }
 
   void pruneCache() {

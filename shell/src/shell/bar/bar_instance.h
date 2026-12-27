@@ -10,6 +10,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
+#include "shell/bar/bar_drop_target.h"
 #include "shell/bar/widget.h"
 #include "shell/chrome_transition.h"
 #include "shell/panel/attached_panel_context.h"
@@ -75,6 +76,8 @@ struct BarInstance {
   // after `surface`: it is destroyed first. Shared so an opening panel can hold it weakly.
   std::shared_ptr<DskTrackerClient> sheetTracker;
   std::array<float, 4> sheetTrackerRect{};
+  // Files dropped on the Shelf widget; destroyed before `surface`.
+  std::unique_ptr<BarDropTarget> shelfDrop;
   // Liquid glass on the islands (dsk_surface_v1 v5); destroyed before `surface`.
   DskSurfaceClient* dsk = nullptr; // surface's own, taken when the bar first needs it
   // sceneRoot must be destroyed before `animations` — ~Node() calls cancelForOwner().
@@ -124,6 +127,8 @@ struct BarInstance {
   bool peeking = false;
   // Hidden by the bar-hide command or by a full-screen overlay until shown again.
   bool forcedHidden = false;
+  // The keyboard is in this bar.
+  bool keyboardHeld = false;
   // Look transition (shell/chrome_transition.h): this instance's record, the offset toward its own edge that it
   // arrives from and leaves to, and the wait before it arrives.
   shell::ChromeTransition::Id transitionId = 0;
@@ -159,8 +164,10 @@ struct BarInstance {
   std::vector<ExtraIsland> extraIslands;
   std::optional<RoundedRectStyle> islandShadowStyle;
   ShadowDirectionOffset islandShadowOffset{};
-  std::array<float, 6> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 7> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   std::optional<CenterIslandSpace> centerSpace;
+  // The Windows taskbar's Start button, from the bar's leading edge (bar_fixed_start.h).
+  float fixedStart = 0.0F;
   Box* shadow = nullptr;
   Node* shadowLeftClip = nullptr;
   Node* shadowRightClip = nullptr;

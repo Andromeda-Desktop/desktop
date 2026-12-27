@@ -29,7 +29,7 @@ namespace {
   const andromeda::Config kRunning;
 
   // Values chosen to differ from every default, so a round trip proves the write took effect.
-  constexpr std::array<std::string_view, 27> kSamples = {
+  constexpr std::array<std::string_view, 28> kSamples = {
       "false",       "37",          "3",
       "0.5",         "flat",        "pinned",
       "window",      "clickfinger", "left_middle_right",
@@ -38,7 +38,8 @@ namespace {
       "Alt",         "light",       "#4a80ffff",
       "sticky",      "strip",       "hover",
       "macos",       "negotiated",  "sloppy",
-      "700",         "lens",        "edge",
+      "none",        "700",         "lens",
+      "edge",
   };
 
   // The config reader compiles the keymap, so XKB keys need names XKB knows.
@@ -87,6 +88,14 @@ ANDROMEDA_TEST(choicesAreClosed) {
   CHECK(accepts("overview.style", "deck"));
   CHECK(!accepts("input.touchpad.accel_profile", "custom 0.2 0 1"));
   CHECK(!accepts("input.mouse.scroll_button", "MouseSide"));
+}
+
+ANDROMEDA_TEST(gesturesOnlyOfferWhatTheyCanFollow) {
+  CHECK(accepts("gestures.three_vertical.use", "overview"));
+  CHECK(!accepts("gestures.three_horizontal.use", "overview"));
+  CHECK(!accepts("gestures.four_pinch.use", "workspaces"));
+  CHECK(accepts("gestures.four_pinch.in", "shell:volume-down"));
+  CHECK(!accepts("gestures.four_pinch.left", "overview-toggle"));
 }
 
 ANDROMEDA_TEST(layoutTextCannotBreakTheDocument) {
@@ -193,7 +202,11 @@ ANDROMEDA_TEST(writingASliderKeepsWhatTheOldGlassKeysSaid) {
     CHECK(!documentSetsKey(written, key));
   }
   CHECK(written.contains("glass_tint = 0.25"));
-  CHECK(written.contains("window_glass_blur = 0.6"));
+  // Read back, not compared as text: toml++ built without the short float format writes 0.59999999999999998 (Ubuntu's).
+  std::ofstream(path) << written;
+  store.load(path.c_str());
+  std::filesystem::remove(path);
+  CHECK_EQ(managedSettingValue(store.config(), "appearance.window_glass_blur"), std::string("0.6"));
   // A reset gives the default, not the old value.
   const std::string reset = editManagedSetting(old, "appearance.glass_tint", ManagedSettingValue{}, running);
   CHECK(!documentSetsKey(reset, "appearance.glass_tint"));

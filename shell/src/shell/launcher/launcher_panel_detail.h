@@ -37,6 +37,7 @@
 #include "ui/builders.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/scroll_view.h"
+#include "ui/controls/progress_bar.h"
 #include "ui/controls/slider.h"
 #include "ui/controls/toggle.h"
 #include "ui/controls/virtual_list_view.h"
@@ -346,6 +347,13 @@ namespace launcher_detail {
                   .glyphSize = m_style.sheet ? iconSize * kSheetSymbolShare : iconSize,
                   .color = colorSpecFromRole(ColorRole::Label1),
                   .visible = false,
+              }),
+              ui::label({
+                  .out = &m_avatarInitial,
+                  .fontSize = std::round(iconSize * 0.45F),
+                  .fontWeight = FontWeight::SemiBold,
+                  .color = colorSpecFromRole(ColorRole::OnAccent),
+                  .visible = false,
               })
           )
       );
@@ -361,6 +369,7 @@ namespace launcher_detail {
         }
         m_image->setVisible(true);
         m_glyph->setVisible(false);
+        showAvatar(false);
       });
 
       m_row->addChild(
@@ -451,6 +460,7 @@ namespace launcher_detail {
       accessible.actionName = "activate";
       m_hovered = hovered;
       m_iconPath = result.iconPath;
+      m_avatarColor = result.avatarColor;
       m_fallbackGlyph = result.glyphName.empty() ? "app-window" : result.glyphName;
       m_thumbnail = result.presentation == "clipboard-image";
       m_image->setFit(m_thumbnail ? ImageFit::Cover : ImageFit::Contain);
@@ -494,6 +504,13 @@ namespace launcher_detail {
         }
       } else {
         m_image->clear(renderer);
+      }
+      if (m_avatarColor != 0) {
+        m_image->setRadius(iconSize * 0.5F);
+        m_avatarInitial->setText(result.avatarInitial);
+        showAvatar(showAppIcon && !m_image->visible());
+      } else {
+        showAvatar(false);
       }
 
       const float gap = rowGap(m_style);
@@ -576,6 +593,7 @@ namespace launcher_detail {
       m_image->setVisible(ready);
       m_glyph->setGlyph(m_fallbackGlyph);
       m_glyph->setVisible(!ready);
+      showAvatar(!ready && m_avatarColor != 0);
       return ready;
     }
 
@@ -589,6 +607,17 @@ namespace launcher_detail {
     }
 
   private:
+    // The initial on the person's colour, in place of the symbol.
+    void showAvatar(bool shown) {
+      m_avatarInitial->setVisible(shown);
+      m_avatarInitial->setParticipatesInLayout(shown);
+      m_iconBox->setRadius(shown ? leadingSize() * 0.5F : 0.0F);
+      m_iconBox->setFill(shown ? fixedColorSpec(rgbaHex(m_avatarColor)) : clearColorSpec());
+      if (shown) {
+        m_glyph->setVisible(false);
+      }
+    }
+
     void applyVisualState() {
       m_focusRing.sync(m_selected && !m_style.sheet); // the accent fill already shows the current row
       m_row->setOpacity(m_style.behind && !m_selected ? kBehindOpacity : 1.0F);
@@ -650,9 +679,10 @@ namespace launcher_detail {
       m_originGlyph->setColor(mutedForeground);
     }
 
-    // The nodes of a switch, a level and a choice; most rows never need them.
+    // The nodes of a switch, a level, a choice and a progress; most rows never need them.
     struct Control {
       Flex* box = nullptr;
+      ProgressBar* progress = nullptr;
       Glyph* less = nullptr;
       Slider* slider = nullptr;
       Glyph* more = nullptr;
@@ -669,6 +699,12 @@ namespace launcher_detail {
       };
       auto box = ui::row({.out = &m_control.box, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
       box->addChild(chevron(&m_control.less, false));
+      box->addChild(ui::progressBar({
+          .out = &m_control.progress,
+          .radius = Style::sliderTrackHeight * scale / 2.0F,
+          .width = Style::sliderDefaultWidth * scale,
+          .height = Style::sliderTrackHeight * scale,
+      }));
       box->addChild(ui::slider({
           .out = &m_control.slider,
           .trackHeight = Style::sliderTrackHeight * scale,
@@ -720,12 +756,16 @@ namespace launcher_detail {
       const bool level = control->kind == Kind::Level;
       show(m_control.toggle, control->kind == Kind::Switch);
       show(m_control.slider, level);
+      const bool progress = control->kind == Kind::Progress;
+      show(m_control.progress, progress);
+      m_control.progress->setProgress(static_cast<float>(control->value));
       show(m_control.less, level && control->adjusting);
       show(m_control.more, level && control->adjusting);
       show(m_control.chevron, control->kind == Kind::Choice);
       show(m_control.text, control->kind != Kind::Switch);
       m_control.text->setText(singleLinePreview(control->text));
-      m_control.text->setMinWidth(level ? Tokens::sizeControlXl * m_style.scale : 0.0F);
+      // "9%" and "62%" keep the bar in its place.
+      m_control.text->setMinWidth(level || progress ? Tokens::sizeControlXl * m_style.scale : 0.0F);
       m_control.text->setMaxWidth(Style::sliderDefaultWidth * m_style.scale);
       m_control.text->setTextAlign(TextAlign::End);
       m_binding = true;
@@ -757,6 +797,10 @@ namespace launcher_detail {
       }
       m_control.text->setColor(quiet);
       m_control.slider->setColors(onAccent ? ColorRole::OnAccent : ColorRole::Accent, ColorRole::Fill3);
+      m_control.progress->setFill(colorSpecFromRole(onAccent ? ColorRole::OnAccent : ColorRole::Accent));
+      m_control.progress->setTrack(
+          onAccent ? colorSpecFromRole(ColorRole::OnAccent, 0.3F) : colorSpecFromRole(ColorRole::Fill3)
+      );
       m_control.toggle->setColors(
           onAccent ? Toggle::Colors{ColorRole::Fill3, ColorRole::OnAccent, ColorRole::OnAccent, ColorRole::Accent}
                    : Toggle::Colors{ColorRole::Fill2, ColorRole::Accent, ColorRole::OnAccent, ColorRole::OnAccent}
@@ -774,6 +818,8 @@ namespace launcher_detail {
     bool m_hovered = false;
     Flex* m_row = nullptr;
     KeyFocusRing m_focusRing;
+    Label* m_avatarInitial = nullptr;
+    std::uint32_t m_avatarColor = 0;
     Label* m_badgeLabel = nullptr;
     Flex* m_iconBox = nullptr;
     Image* m_image = nullptr;

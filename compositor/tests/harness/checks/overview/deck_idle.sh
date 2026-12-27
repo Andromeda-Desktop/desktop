@@ -47,12 +47,19 @@ idle=$(($(commits) - before))
 # the commits repeat until the frames of the first ones are written.
 readonly RIGHT_CARD_BOUND=800
 readonly REPAINTS=8
+repainted=0
+repaint() {
+  for _ in $(seq "$1"); do
+    echo B >&"$deck3_fd"
+    repainted=$((repainted + 1))
+    await_lines "$ANDROMEDA_RUNTIME_DIR/deck3.log" repainted "$repainted"
+    "$ANDROMEDA" settle > /dev/null
+  done
+}
+# A frame repaints what its buffer missed since it was last on screen: the first commits give every buffer the Deck.
+repaint 4
 t0=$(python3 -I -c 'import time; print(time.monotonic_ns())')
-for i in $(seq "$REPAINTS"); do
-  echo B >&"$deck3_fd"
-  await_lines "$ANDROMEDA_RUNTIME_DIR/deck3.log" repainted "$i"
-  "$ANDROMEDA" settle > /dev/null
-done
+repaint "$REPAINTS"
 read -r frames left < <(awk -v t0="$t0" '$2 == "HEADLESS-1" && $1 > t0 && $16 > 0 { n++; if (n == 1 || $17 < min) min = $17 } END { print n + 0, min + 0 }' "$ANDROMEDA_FRAME_LOG")
 ((frames >= 3)) || { echo "only $frames frames logged for $REPAINTS commits in desktop 3"; exit 1; }
 ((left > RIGHT_CARD_BOUND)) || { echo "the commits in desktop 3 damaged from x=$left, into the centre card"; exit 1; }

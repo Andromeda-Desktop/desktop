@@ -1,9 +1,16 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 class TextInputService;
+
+struct TextSelection {
+  std::size_t anchor = 0;
+  std::size_t caret = 0;
+};
 
 enum class TextInputChangeCause : std::uint8_t {
   InputMethod,
@@ -52,4 +59,7 @@ public:
   virtual void textInputResetPreedit() = 0;
   virtual void textInputActivated(TextInputService& service) = 0;
   virtual void textInputDeactivated(TextInputService& service) = 0;
+  // Read before a scene rebuild and given back to the control with the same tab focus key.
+  [[nodiscard]] virtual std::optional<TextSelection> textSelection() const { return std::nullopt; }
+  virtual void selectText(const TextSelection& /*selection*/) {}
 };

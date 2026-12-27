@@ -17,6 +17,7 @@ zbus = { version = "6", default-features = false, features = ["tokio"], optional
 
 [features]
 notify = ["dep:zbus"]
+network = ["dep:zbus", "zbus/proxy"]
 bus = ["dep:zbus", "zbus/proxy"]
 
 [lints]

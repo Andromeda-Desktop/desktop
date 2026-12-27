@@ -10,15 +10,35 @@ namespace andromeda::index {
 
   namespace {
     // Documents only: source and config files are found by name; their text would be mostly vendored code
-    // (a home here: 168k such files, 1.7 GB of text, against 6.8k documents).
-    constexpr std::string_view kTextExtensions[] = {"txt", "md",  "markdown", "rst", "org",
-                                                    "tex", "csv", "tsv",      "srt", "vtt"};
-
-    // Photos and audio: only their metadata is indexed (camera, date, keywords; title, artist, album).
-    constexpr std::string_view kPhotoExtensions[] = {"jpg", "jpeg", "tif", "tiff", "heic", "heif", "webp", "avif",
-                                                     "png", "dng", "cr2", "cr3", "nef", "arw", "raf", "orf"};
-    constexpr std::string_view kAudioExtensions[] = {"mp3", "flac", "ogg", "oga", "opus", "m4a",
-                                                     "aac", "wav", "aiff", "aif", "wma"};
+    // (a home here: 168k such files, 1.7 GB of text, against 6.8k documents). Of photos and audio only the metadata is
+    // indexed (camera, date, keywords; title, artist, album).
+    constexpr std::pair<std::string_view, DocumentKind> kDocuments[] = {
+        {"txt", DocumentKind::Text},   {"md", DocumentKind::Text},   {"markdown", DocumentKind::Text},
+        {"rst", DocumentKind::Text},   {"org", DocumentKind::Text},  {"tex", DocumentKind::Text},
+        {"csv", DocumentKind::Text},   {"tsv", DocumentKind::Text},  {"srt", DocumentKind::Text},
+        {"vtt", DocumentKind::Text},
+        {"html", DocumentKind::Html},  {"htm", DocumentKind::Html},  {"xhtml", DocumentKind::Html},
+        {"pdf", DocumentKind::Pdf},
+        {"odt", DocumentKind::Zip},    {"ods", DocumentKind::Zip},   {"odp", DocumentKind::Zip},
+        {"docx", DocumentKind::Zip},   {"xlsx", DocumentKind::Zip},  {"pptx", DocumentKind::Zip},
+        {"epub", DocumentKind::Zip},
+        {"jpg", DocumentKind::Photo},  {"jpeg", DocumentKind::Photo}, {"tif", DocumentKind::Photo},
+        {"tiff", DocumentKind::Photo}, {"heic", DocumentKind::Photo}, {"heif", DocumentKind::Photo},
+        {"webp", DocumentKind::Photo}, {"avif", DocumentKind::Photo}, {"png", DocumentKind::Photo},
+        {"dng", DocumentKind::Photo},  {"cr2", DocumentKind::Photo},  {"cr3", DocumentKind::Photo},
+        {"nef", DocumentKind::Photo},  {"arw", DocumentKind::Photo},  {"raf", DocumentKind::Photo},
+        {"orf", DocumentKind::Photo},
+        {"3fr", DocumentKind::Photo}, {"crw", DocumentKind::Photo}, {"dcr", DocumentKind::Photo}, {"erf", DocumentKind::Photo},
+        {"fff", DocumentKind::Photo}, {"gpr", DocumentKind::Photo}, {"iiq", DocumentKind::Photo}, {"k25", DocumentKind::Photo},
+        {"kdc", DocumentKind::Photo}, {"mef", DocumentKind::Photo}, {"mos", DocumentKind::Photo}, {"mrw", DocumentKind::Photo},
+        {"nrw", DocumentKind::Photo}, {"ori", DocumentKind::Photo}, {"pef", DocumentKind::Photo}, {"rw2", DocumentKind::Photo},
+        {"rwl", DocumentKind::Photo}, {"sr2", DocumentKind::Photo}, {"srf", DocumentKind::Photo}, {"srw", DocumentKind::Photo},
+        {"x3f", DocumentKind::Photo},
+        {"mp3", DocumentKind::Audio},  {"flac", DocumentKind::Audio}, {"ogg", DocumentKind::Audio},
+        {"oga", DocumentKind::Audio},  {"opus", DocumentKind::Audio}, {"m4a", DocumentKind::Audio},
+        {"aac", DocumentKind::Audio},  {"wav", DocumentKind::Audio},  {"aiff", DocumentKind::Audio},
+        {"aif", DocumentKind::Audio},  {"wma", DocumentKind::Audio},
+    };
 
     constexpr std::pair<std::string_view, FileKind> kKindOf[] = {
         {"pdf", FileKind::Pdf},
@@ -28,13 +48,23 @@ namespace andromeda::index {
         {"svg", FileKind::Image},     {"ico", FileKind::Image},    {"psd", FileKind::Image},   {"xcf", FileKind::Image},
         {"dng", FileKind::Image},     {"cr2", FileKind::Image},    {"cr3", FileKind::Image},   {"nef", FileKind::Image},
         {"arw", FileKind::Image},     {"raf", FileKind::Image},    {"orf", FileKind::Image},
+        {"rw2", FileKind::Image},     {"pef", FileKind::Image},    {"srw", FileKind::Image},   {"nrw", FileKind::Image},
+        {"3fr", FileKind::Image}, {"crw", FileKind::Image}, {"dcr", FileKind::Image}, {"erf", FileKind::Image},
+        {"fff", FileKind::Image}, {"gpr", FileKind::Image}, {"iiq", FileKind::Image}, {"k25", FileKind::Image},
+        {"kdc", FileKind::Image}, {"mef", FileKind::Image}, {"mos", FileKind::Image}, {"mrw", FileKind::Image},
+        {"ori", FileKind::Image}, {"rwl", FileKind::Image}, {"sr2", FileKind::Image}, {"srf", FileKind::Image},
+        {"x3f", FileKind::Image},
+        {"mts", FileKind::Video},
         {"mp4", FileKind::Video},     {"mkv", FileKind::Video},    {"webm", FileKind::Video},  {"mov", FileKind::Video},
         {"avi", FileKind::Video},     {"m4v", FileKind::Video},    {"wmv", FileKind::Video},   {"flv", FileKind::Video},
         {"mpg", FileKind::Video},     {"mpeg", FileKind::Video},   {"3gp", FileKind::Video},   {"ogv", FileKind::Video},
+        {"m2ts", FileKind::Video},    {"vob", FileKind::Video},
         {"mp3", FileKind::Audio},     {"flac", FileKind::Audio},   {"ogg", FileKind::Audio},   {"oga", FileKind::Audio},
         {"opus", FileKind::Audio},    {"m4a", FileKind::Audio},    {"aac", FileKind::Audio},   {"wav", FileKind::Audio},
         {"wma", FileKind::Audio},     {"aiff", FileKind::Audio},   {"aif", FileKind::Audio},   {"mid", FileKind::Audio},
-        {"midi", FileKind::Audio},
+        {"midi", FileKind::Audio},    {"wv", FileKind::Audio},     {"ape", FileKind::Audio},   {"alac", FileKind::Audio},
+        {"aifc", FileKind::Audio},    {"mka", FileKind::Audio},    {"mpc", FileKind::Audio},   {"tta", FileKind::Audio},
+        {"dsf", FileKind::Audio},
         {"doc", FileKind::Doc},       {"docx", FileKind::Doc},     {"odt", FileKind::Doc},     {"rtf", FileKind::Doc},
         {"txt", FileKind::Doc},       {"md", FileKind::Doc},       {"markdown", FileKind::Doc}, {"rst", FileKind::Doc},
         {"org", FileKind::Doc},       {"tex", FileKind::Doc},      {"epub", FileKind::Doc},    {"pages", FileKind::Doc},
@@ -94,36 +124,20 @@ namespace andromeda::index {
 
   DocumentKind documentKind(std::string_view name) {
     const std::string ext = extensionOf(name);
-    if (ext.empty()) {
-      return DocumentKind::None;
-    }
-    if (std::ranges::find(kTextExtensions, ext) != std::end(kTextExtensions)) {
-      return DocumentKind::Text;
-    }
-    if (ext == "html" || ext == "htm" || ext == "xhtml") {
-      return DocumentKind::Html;
-    }
-    if (ext == "pdf") {
-      return DocumentKind::Pdf;
-    }
-    if (ext == "odt"
-        || ext == "ods"
-        || ext == "odp"
-        || ext == "docx"
-        || ext == "xlsx"
-        || ext == "pptx"
-        || ext == "epub") {
-      return DocumentKind::Zip;
-    }
-    if (std::ranges::find(kPhotoExtensions, ext) != std::end(kPhotoExtensions)) {
-      return DocumentKind::Photo;
-    }
-    if (std::ranges::find(kAudioExtensions, ext) != std::end(kAudioExtensions)) {
-      return DocumentKind::Audio;
-    }
-    return DocumentKind::None;
+    const auto* it = std::ranges::find(kDocuments, ext, &std::pair<std::string_view, DocumentKind>::first);
+    return it != std::end(kDocuments) ? it->second : DocumentKind::None;
   }
 
   bool extractable(std::string_view name) { return documentKind(name) != DocumentKind::None; }
+
+  std::uint32_t documentRules() {
+    std::uint32_t hash = 2166136261U; // FNV-1a
+    const auto add = [&](std::uint8_t byte) { hash = (hash ^ byte) * 16777619U; };
+    for (const auto& [ext, kind] : kDocuments) {
+      std::ranges::for_each(ext, [&](char c) { add(static_cast<std::uint8_t>(c)); });
+      add(static_cast<std::uint8_t>(kind));
+    }
+    return hash;
+  }
 
 } // namespace andromeda::index

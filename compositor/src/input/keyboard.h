@@ -2,6 +2,7 @@
 
 #include "config/config.h"
 #include "input/key_pipeline.h"
+#include "input/text_typing.h"
 
 #include <string>
 #include <optional>
@@ -55,15 +56,19 @@ namespace andromeda {
     // The accessibility keyboard types the keys of `source`, so it takes that keymap, layout and repeat.
     void adoptKeymap(const Keyboard& source);
     void prepareInputCapture(bool ending);
-    // Runs a key through the pipeline after the bindings stage, as dsk_shell_v1 key and insert_text need. The key is
-    // the one in the current layout whose base level (insert_text) or lowest level (key) yields `keysym`; a key above
-    // the base level carries its level's modifiers. Returns its evdev keycode, or nullopt when the keymap has no such
-    // key or an input-capture session owns the keyboard.
-    std::optional<uint32_t> injectKeysym(xkb_keysym_t keysym, uint32_t state, bool baseLevelOnly);
+    // Runs a key through the pipeline after the bindings stage, as dsk_shell_v1 key needs. The key is the one in the
+    // current layout whose lowest level yields `keysym`; a key above the base level carries its level's modifiers.
+    // Returns its evdev keycode, or nullopt when the keymap has no such key or an input-capture session owns the
+    // keyboard.
+    std::optional<uint32_t> injectKeysym(xkb_keysym_t keysym, uint32_t state);
     // Same pipeline entry for a known evdev keycode. A modifier key also updates the seat modifier state.
     void injectKeycode(uint32_t keycode, uint32_t state);
+    // Types finished text into the focused window as key presses, as dsk_shell_v1 insert_text needs without a text
+    // input. Held and locked modifiers do not reach it.
+    void typeText(std::string_view text);
 
   private:
+    void typeRun(const TypedRun& run);
     void sendSeatModifiers(wlr_keyboard_modifiers modifiers);
     [[nodiscard]] bool inputCaptureOwnsKeyboard() const;
     static void onModifiers(wl_listener* listener, void* data);

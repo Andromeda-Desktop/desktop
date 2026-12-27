@@ -6,6 +6,7 @@
 
 #include "render/core/color.h"
 #include "render/core/mat3.h"
+#include "render/core/picture_compose.h"
 #include "render/core/render_styles.h"
 #include "render/core/texture_handle.h"
 #include "render/core/terminal_grid_draw.h"
@@ -132,13 +133,37 @@ public:
 
   virtual void resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight) = 0;
   virtual void destroy() = 0;
+  // Frees a window's buffers and keeps the window: isReady() is false until the next resize(). False: nothing to free.
+  virtual bool releaseBuffers() { return false; }
 
   [[nodiscard]] virtual bool isReady() const noexcept = 0;
+};
+
+// A picture on its way back from the GPU. Destroy it on the render thread, before the backend.
+class RenderPictureRead {
+public:
+  virtual ~RenderPictureRead() = default;
+
+  // A sync_file fd that signals once map() does not block, -1 when it does not now. The caller owns it.
+  [[nodiscard]] virtual int takeFence() = 0;
+  // The pixels as picture::composeCpu() writes them; empty when they cannot be mapped. Any thread may read them while
+  // this object lives.
+  [[nodiscard]] virtual std::span<const std::uint8_t> map() = 0;
 };
 
 class RenderBackend {
 public:
   virtual ~RenderBackend() = default;
+
+  // Draws `layout` from `textures`, which go with `sources` by index, and reads it back without blocking. Null when the
+  // driver cannot: before GLES 3, a picture over the texture size limit, or no memory.
+  [[nodiscard]] virtual std::unique_ptr<RenderPictureRead> readPicture(
+      const picture::Layout& layout, std::span<const picture::Source> sources, std::span<const TextureId> textures
+  ) = 0;
+  // Whether readPicture() can work at all.
+  [[nodiscard]] virtual bool canReadPictures() = 0;
+  // Builds what the first readPicture() would otherwise build, for an idle moment.
+  virtual void preparePictureRead() = 0;
 
   virtual void initialize(GlSharedContext& shared) = 0;
   virtual void cleanup() = 0;
@@ -155,7 +180,8 @@ public:
   // Frames since the current back buffer was last presented; 0 when unknown (repaint everything).
   [[nodiscard]] virtual int bufferAge(RenderTarget& target) = 0;
   // `damage`: changed rects in buffer pixels, top-left origin; empty presents the whole buffer.
-  virtual void endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) = 0;
+  // Returns false if the frame was not presented; the surface keeps the one before.
+  [[nodiscard]] virtual bool endFrame(RenderTarget& target, std::span<const DamageRect> damage = {}) = 0;
   [[nodiscard]] virtual RenderGraphicsResetStatus graphicsResetStatus() = 0;
   // ANDROMEDA_PROFILE: rects, glyph runs and images drawn through merged draws, and those draw calls, since the last
   // call.

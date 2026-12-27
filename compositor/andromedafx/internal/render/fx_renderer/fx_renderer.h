@@ -57,6 +57,11 @@ GLuint fx_framebuffer_get_fbo(struct fx_framebuffer* buffer);
 // Creates or refreshes the sampling view in the current context. Keeps the
 // active texture unit and unbinds the target after importing its EGLImage.
 GLuint fx_framebuffer_get_texture(struct fx_framebuffer* buffer);
+// Sets how a YUV buffer's texture becomes RGB; the next fx_get_texture imports it that way. What the client left open
+// (NONE) is BT.709 and limited range, as a display plane shows it.
+void fx_framebuffer_set_yuv(
+    struct fx_framebuffer* buffer, enum wlr_color_encoding encoding, enum wlr_color_range range
+);
 // A client committed the buffer again, so its contents may have changed: drop the shadow copy and import it live.
 void fx_framebuffer_drop_shadow(struct fx_framebuffer* buffer);
 
@@ -70,9 +75,9 @@ bool fx_framebuffer_ensure_stencil(struct fx_framebuffer* buffer);
 /// fx_framebuffer
 ///
 
-// How a sampled client buffer reaches the GPU. Live: its dma-buf import. Copying: the import plus a queued copy into
-// shadow_tex. Shadow: only shadow_tex, exact until the client commits the buffer again (clients reuse swapchain
-// buffers); that commit returns it to Live.
+// How a sampled client buffer reaches the GPU. Live: its dma-buf import. Copying: the import, while the render thread
+// copies it into shadow_tex. Shadow: only shadow_tex, exact until the client commits the buffer again (clients reuse
+// swapchain buffers); that commit returns it to Live.
 enum fx_import_mode {
   FX_IMPORT_LIVE,
   FX_IMPORT_COPYING,
@@ -88,6 +93,9 @@ struct fx_framebuffer {
   // An shm staging slot: an fx_texture keeps its GL name in slot_tex, so the idle trim never drops its import.
   bool staging;
   uint32_t drm_format;
+  // The matrix and range `image` was imported with; no meaning for RGB.
+  enum wlr_color_encoding yuv_encoding;
+  enum wlr_color_range yuv_range;
   // Non-NULL when this is a swapchain target using output-local scratch buffers
   struct fx_offscreen_buffers* output_buffers;
   uint64_t output_generation;
@@ -99,6 +107,8 @@ struct fx_framebuffer {
   bool sdr_capture_valid;
   // Encoding of the SDR capture: the sdr_tf of the pass that rendered this buffer
   enum wlr_color_transfer_function sdr_capture_tf;
+  // Encoding of the blend buffer that pass composited in
+  enum wlr_color_transfer_function blend_tf;
   // Unfiltered composition of this swapchain buffer while a capture is pending
   // with effects excluded from captures. dmabuf imports read it instead.
   struct fx_framebuffer* effect_capture_buffer;
@@ -165,6 +175,22 @@ bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_m
 #define FX_CLIENT_IMPORT_IDLE_MS 2000
 // A full-screen 2880x1800 window is 20.7 MB; over the budget an idle import is dropped without a shadow.
 #define FX_SHADOW_BUDGET_BYTES ((size_t)512 << 20)
+// Lets a still wallpaper sample the saved backdrop that holds the same pixels: its client buffer is released, and it
+// needs no shadow copy. Call before fx_renderer_trim_client_imports.
+void fx_renderer_share_backdrops(struct fx_renderer* renderer);
+// Frees the screen buffers and effect buffers no frame used for `idle_ms`: the scratch buffers of live blurs and
+// lenses, and each free swapchain buffer beyond the one the next frame draws into. Returns true while a recently used
+// one stays.
+bool fx_renderer_trim_frame_buffers(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms);
+#define FX_FRAME_BUFFER_IDLE_MS 10000
+// Makes one of the buffers the trim dropped again (up to 5 ms on an HD 520: the kernel clears its memory); false when
+// none is left.
+bool fx_renderer_restore_frame_buffer(struct fx_renderer* renderer);
+
+// Records a copy of the texture `import` into a new texture, on the thread that has the context; 0 = failed.
+GLuint fx_framebuffer_copy_import(GLuint import, int width, int height, bool alpha);
+// The copy of a buffer in FX_IMPORT_COPYING is submitted: the buffer takes `shadow`, or 0 when it failed.
+void fx_framebuffer_shadow_copied(struct fx_renderer* renderer, struct wlr_buffer* buffer, GLuint shadow);
 
 // Drops the buffer's effect capture and clears its owner.
 void fx_framebuffer_release_effect_capture(struct fx_framebuffer* buffer);
@@ -224,6 +250,8 @@ struct fx_texture {
   // Created while the render thread held the context: the buffer stays locked (a shm client gets its release only
   // after the upload) and is uploaded when the context returns, before any pass can sample it.
   struct wlr_buffer* pending_upload;
+  // The client's newest frame, locked while its update waits for the context; never set with pending_upload.
+  struct wlr_buffer* pending_update;
   struct wl_list pending_link; // fx_renderer.pending_textures
 };
 
@@ -231,8 +259,8 @@ struct fx_texture* fx_get_texture(struct wlr_texture* wlr_texture);
 
 void fx_texture_destroy(struct fx_texture* texture);
 
-// The staging slot that holds the texture's current pixels, as a linear
-// dmabuf for direct scanout; NULL when the texture has no staging slots.
+// The buffer that holds the texture's current pixels, for a display plane: the client's while the texture locks it,
+// else its staging slot, a linear dmabuf. NULL when only the GPU has them.
 struct wlr_buffer* fx_texture_get_scanout_buffer(struct wlr_texture* wlr_texture);
 
 bool wlr_texture_is_fx(struct wlr_texture* wlr_texture);
@@ -293,8 +321,12 @@ struct fx_renderer {
 
   // Null until fx_renderer_start_render_thread; submits then flush on the calling thread.
   struct fx_render_thread* render_thread;
+  // Null until fx_renderer_set_event_loop or a render thread: the drawing thread's loop.
+  struct wl_event_loop* loop;
   // Null until fx_renderer_warm_programs.
   struct program_warmup* warmup;
+  // Bits of enum fx_glass_variant not yet queued on `warmup`; none unless it warms glass.
+  unsigned deferred_glass;
   // Sum of the shadow_bytes of buffers and textures, at most FX_SHADOW_BUDGET_BYTES.
   size_t shadow_bytes;
   // Set around an output frame's build: its submits wait for fx_renderer_kick. Other passes submit before returning.
@@ -359,6 +391,10 @@ struct fx_renderer {
     struct tex_shader tex_rgba;
     struct tex_shader tex_rgbx;
     struct tex_shader tex_ext;
+    // CURVE variants: the plain draw of a BT.1886 buffer shown as sRGB.
+    struct tex_shader tex_rgba_curve;
+    struct tex_shader tex_rgbx_curve;
+    struct tex_shader tex_ext_curve;
     struct tex_shader tex_effects_rgba;
     struct tex_shader tex_effects_rgbx;
     struct tex_shader tex_effects_ext;
@@ -375,6 +411,7 @@ struct fx_renderer {
     struct output_shader output;
 
     struct box_shadow_shader box_shadow;
+    struct box_shadow_shader box_shadow_baked;
     struct box_shadow_persp_shader box_shadow_persp;
     struct blur_shader blur1;
     struct blur_shader blur2;
@@ -386,6 +423,9 @@ struct fx_renderer {
     // CORNER_FLARES variants, for glass with negative corner radii (joined shapes).
     struct tex_shader tex_effects_flares_rgba;
     struct tex_shader tex_effects_flares_rgbx;
+    // CONTENT variants: a stored blur with the window over it.
+    struct tex_shader tex_content_rgbx;
+    struct tex_shader tex_content_effects_rgbx;
     struct blur2_composite_shader blur2_composite_flares;
     struct blur2_composite_shader blur2_with_effects_composite_flares;
     struct blur2_composite_shader blur2_glass_composite;
@@ -396,6 +436,7 @@ struct fx_renderer {
     struct blur2_composite_shader blur2_with_effects_glass_composite_interior;
     // Role glass (glass.frag), by enum glass_source and enum glass_part.
     struct glass_shader glass[3][GLASS_PARTS];
+    struct glass_shader glass_outline;
     struct probe_shader probe_point;
     struct probe_shader probe_cell;
   } shaders;
@@ -406,6 +447,7 @@ struct fx_renderer {
   bool effect_capture_failure_logged;
   // Set only through the matching fx_renderer_fail_*_for_test functions.
   bool fail_target_copies_for_test;
+  bool fail_new_buffers_for_test;
   bool fail_effect_capture_for_test;
   bool fail_animation_capture_for_test;
   // Set only through fx_renderer_split_blur_composite_for_test.
@@ -426,9 +468,19 @@ struct fx_renderer {
   struct wl_list textures;          // fx_texture.link
   struct wl_list pending_textures;  // fx_texture.pending_link
   struct wl_list shm_slot_pool;     // shm_staging.pool_link: released staging slots, newest first
+  size_t shm_stream_min_bytes; // a copy into a staging slot from this size on bypasses the CPU cache; 0: not set yet
   struct wl_list backdrop_probes;   // fx_backdrop_probe.link
   struct wl_list offscreen_buffers; // fx_offscreen_buffers.link
   struct wl_list output_luts;       // fx_output_lut.link
+  struct fx_color_curve {
+    bool used;    // false: an empty slot, which holds no inputs
+    bool valid;   // false: draws with these inputs run the whole conversion
+    bool pending; // the inputs wait for their fit on the event loop
+    int64_t asked_ms; // when a draw last asked for these inputs
+    float lum_multiplier, min_luminance, max_luminance;
+    float line[4], toe[4], knee; // tex.frag's curve_line, curve_toe and curve_knee
+  } color_curves[8];
+  struct wl_event_source* color_curve_idle; // queued after a draw asked for a waiting slot, else NULL
 
   TRACY_FN(struct tracy_data* tracy_data;)
 };
@@ -442,5 +494,8 @@ struct fx_output_lut {
 };
 
 void fx_output_lut_destroy(struct fx_output_lut* lut);
+
+// Fits the curve of a BT.1886 buffer that states no luminances, so that its first frame takes it.
+void fx_renderer_fit_default_color_curve(struct fx_renderer* renderer);
 
 #endif

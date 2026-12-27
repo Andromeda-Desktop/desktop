@@ -2,6 +2,15 @@
 
 Every touchpad gesture that settles on a step runs the same physics: the three-finger workspace switch, the four-finger overview open and close, and the filmstrip inside the overview. `GesturePhysics` in `src/input/gesture_physics.h` holds it, and each gesture feeds it a `SwipeTracker`. The strip scroll and the overview reuse the same tracker projection.
 
+## Which use a gesture has
+
+`[gestures]` gives each swipe axis and the four-finger pinch a `GestureUse`. `swipeUse` and `pinchUse` in `src/input/gesture_choice.h` settle `auto`, whose three-finger use depends on the output's workspace axis, and everything below runs on their answer:
+
+- When only one use is possible (four fingers with nothing sideways, as built in), the overview owns the gesture from the landing.
+- When both axes have a use, the gesture stays `Pending` until the axis lock. If one of them is the overview, the landing still catches an overview that is moving, and `dropPending` lets it go again when the fingers turn out to mean the other axis or lift early.
+- libinput reports a four-finger swipe whose fingers spread a little as a pinch. Where the pinch and the upward swipe both mean the overview, the two travels add up, so it does not matter which one the hand meant. Otherwise `PinchOrSwipe` waits until one travel is clearly the larger, and a swipe found this way runs the same code as one libinput named.
+- A use that runs actions feeds its travel to `ActionTravel`. It copies the actions when it starts, so a reload under the fingers cannot swap them.
+
 ## Position
 
 A gesture accumulates the travel libinput reports, divided by the distance one step takes: `kSwipeWorkspacePx` for a workspace, the full overview distance for the overview open and close, and the viewport for the strip. The resulting fractional position drives the scene directly, so the content follows the fingers rather than moving when a counter passes a mark.
@@ -18,7 +27,7 @@ Nothing here is a threshold. On release the gesture feeds the tracker one zero-d
 - The projection is rubber-banded into the steps that exist and rounded onto one of them, which is why a release never lands between workspaces.
 - The speed the settle starts from is the release speed scaled by the rubber-band derivative at the release point, so what the settle carries is the speed that was visible, not the finger speed the damping hid.
 
-`GesturePhysics::release` is that whole decision and is a pure function over a `SwipeTracker`. That is what `tests/unit/gesture_physics.cpp` covers, and it has to be: the headless backend has no touchpad and `zwlr_virtual_pointer_v1` carries no gesture events, so no harness check can reach a gesture state machine.
+`GesturePhysics::release` is that whole decision and is a pure function over a `SwipeTracker`. That is what `tests/unit/gesture_physics.cpp` covers. The headless backend has no touchpad and `zwlr_virtual_pointer_v1` carries no gesture events, so harness checks reach the state machine through the harness-only `swipe-test` and `pinch-test` commands, as [`input/gesture_choice.sh`](../../tests/harness/checks/input/gesture_choice.sh) does.
 
 ## Settling
 

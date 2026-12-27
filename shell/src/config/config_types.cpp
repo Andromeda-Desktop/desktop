@@ -600,6 +600,8 @@ DockConfig resolveDockMonitorOverride(const DockConfig& base, const DockMonitorO
 
   if (override.enabled)
     resolved.enabled = *override.enabled;
+  if (override.place)
+    resolved.place = *override.place;
   if (override.position)
     resolved.position = *override.position;
   if (override.activeMonitorOnly)

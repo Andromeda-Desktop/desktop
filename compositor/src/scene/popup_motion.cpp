@@ -139,6 +139,7 @@ namespace andromeda {
     }
     m_tree = wlr_scene_tree_create(place.host);
     wlr_scene_node_set_position(&m_tree->node, box->x, box->y);
+    wlr_scene_node_set_capture_excluded(&m_tree->node, wlr_scene_node_capture_excluded(&place.surfaces->node));
 
     // The unmap already hid the surfaces.
     const bool enabled = place.surfaces->node.enabled;

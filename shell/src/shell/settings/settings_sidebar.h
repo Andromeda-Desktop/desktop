@@ -1,58 +1,47 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
-class Flex;
 class Node;
-class Renderer;
 class RovingListNavHost;
 class ScrollView;
 struct ScrollViewState;
 
 namespace settings {
+
   struct SettingsPage;
 
   struct SettingsSidebarContext {
-    // Pages to list, in IA order.
-    const std::vector<const SettingsPage*>& pages;
-    const std::vector<std::string>& availableBars;
     float scale = 1.0F;
-    bool globalSearchActive = false;
-    const std::string& selectedPage;
-    const std::string& selectedBarName;
-    std::string& creatingBarName;
-    // The More group (Services, Plugins, ...) stays folded unless the user opened it or a page in it is open.
-    bool& moreExpanded;
-
-    // The search field sits above the account card; the window owns it because search drives the content.
-    std::unique_ptr<Node> searchField;
-    // Icon rail: symbols only, names in tooltips, no group captions.
-    bool compact = false;
-    // Unscaled, from metrics::pageLayoutFor.
-    float width = 0.0F;
-    float rowHeight = 0.0F;
-    // Stack mode: the list fills the window.
-    bool fill = false;
-    std::string accountName;
-    std::string accountAvatarPath;
-    Renderer* renderer = nullptr;
-
-    ScrollViewState& sidebarScrollState;
-
-    std::function<void()> clearTransientState;
-    std::function<void()> requestRebuild;
-    std::function<void(std::string page, std::string bar)> navigate;
-    std::function<void()> openAccount;
-    std::function<void(std::string)> createBar;
-    std::function<void(const Node*)> scrollSidebarNodeIntoView;
-    RovingListNavHost** outNav = nullptr;
+    // In the first screen's order; a gap stands between two groups.
+    const std::vector<const SettingsPage*>& pages;
+    std::string selected;
+    // A number at the end of a page's row ("3" updates); empty for none.
+    std::function<std::string(const SettingsPage&)> badge;
+    ScrollViewState& scrollState;
+    std::function<void(std::string page)> open;
+    std::function<void(const Node*)> scrollIntoView;
     ScrollView** outScroll = nullptr;
+    // The selected page's row, for the first scroll.
     const Node** outSelected = nullptr;
   };
 
-  [[nodiscard]] std::unique_ptr<Flex> buildSettingsSidebar(SettingsSidebarContext ctx);
+  // The height of a page's row and of the gap between two groups, unscaled.
+  struct SidebarRows {
+    float row = 0.0F;
+    float gap = 0.0F;
+  };
+  // So that `names` in `groups` groups all show in a sidebar `height` high: a short window closes them up, as far as a
+  // row can still be hit.
+  [[nodiscard]] SidebarRows sidebarRows(std::size_t names, std::size_t groups, float height);
+
+  // Every page's name beside the page box, on the window's own material like the other apps' sidebars.
+  [[nodiscard]] std::unique_ptr<Node> buildSettingsSidebar(SettingsSidebarContext ctx);
+  // Gives the rows of a built sidebar the height that `height` (surface px) has room for; before its layout.
+  void fitSettingsSidebar(ScrollView& sidebar, float height, float scale);
 
 } // namespace settings

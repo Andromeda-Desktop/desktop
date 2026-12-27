@@ -12,6 +12,8 @@
 #include "overview/overview.h"
 #include "scene/fps_overlay.h"
 #include "scene/quit_confirm.h"
+#include "scene/shell_notice.h"
+#include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/focus.h"
 #include "server/server.h"
@@ -583,6 +585,9 @@ namespace andromeda {
     bool actionShell(Server& server, const Keybind& bind, std::string* error) {
       const auto* arg = payloadIf<SpawnArg>(bind);
       DesktopShell* shell = server.desktopShell();
+      if (arg != nullptr && server.shellNotice() != nullptr && server.shellNotice()->runWithoutShell(arg->command)) {
+        return true;
+      }
       if (arg == nullptr || shell == nullptr || !shell->sendAction(arg->command, server.keybindSource())) {
         if (error != nullptr) {
           *error = "no desktop shell is bound";
@@ -602,7 +607,9 @@ namespace andromeda {
         server.requestSessionExit();
         return true;
       }
-      if (DesktopShell* shell = server.desktopShell(); shell != nullptr && shell->sendAction("power-overlay end logout", KeybindSource::Program)) {
+      const bool noShell = server.shellNotice() != nullptr && server.shellNotice()->visible();
+      if (DesktopShell* shell = server.desktopShell();
+          !noShell && shell != nullptr && shell->sendAction("power-overlay end logout", KeybindSource::Program)) {
         return true;
       }
       if (confirm != nullptr && !confirm->visible()) {
@@ -614,8 +621,7 @@ namespace andromeda {
     }
 
     bool actionConfigReload(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      const ConfigReloadResult result = reloadConfig();
-      server.handleConfigReload(result);
+      server.reloadUserConfig();
       return true;
     }
 
@@ -729,8 +735,32 @@ namespace andromeda {
       return true;
     }
 
+    bool actionRotationLockToggle(Server& server, const Keybind& /*bind*/, std::string* error) {
+      return server.toggleRotationLock(error);
+    }
+
     bool actionKeyboardLayoutNext(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
       return server.cycleKeyboardLayout();
+    }
+
+    bool actionKeyboardLayoutNextOrLauncher(Server& server, const Keybind& /*bind*/, std::string* error) {
+      // The lock screen has no launcher: the chord then only switches.
+      if (server.cycleKeyboardLayout() || server.sessionLocked()) {
+        return true;
+      }
+      DesktopShell* shell = server.desktopShell();
+      if (shell == nullptr || !shell->sendAction("panel-toggle launcher", server.keybindSource())) {
+        return reject(error, "no desktop shell is bound");
+      }
+      return true;
+    }
+
+    bool actionKeyboardLayoutSet(Server& server, const Keybind& bind, std::string* error) {
+      const auto* arg = payloadIf<KeyboardLayoutArg>(bind);
+      if (arg == nullptr || !server.setKeyboardLayout(arg->name)) {
+        return reject(error, "no keyboard has the layout: " + (arg != nullptr ? arg->name : std::string()));
+      }
+      return true;
     }
 
     bool actionShortcutsInhibitToggle(Server& server, const Keybind& /*bind*/, std::string* error) {
@@ -1506,6 +1536,39 @@ namespace andromeda {
       return true;
     }
 
+    bool actionWindowFrameLimit(Server& server, const Keybind& bind, std::string* error) {
+      const auto* arg = payloadIf<FrameLimitArg>(bind);
+      const std::expected<View*, std::string> view = placementTarget(server, arg != nullptr ? arg->id : std::string());
+      if (!view) {
+        return reject(error, view.error());
+      }
+      if (*view == nullptr || arg == nullptr) {
+        return reject(error, "window-frame-limit: no window has the focus");
+      }
+      (*view)->setFrameLimit(arg->framesPerSecond);
+      return true;
+    }
+
+    bool actionWindowSetAside(Server& server, const Keybind& bind, std::string* error) {
+      const auto* arg = payloadIf<WindowAsideArg>(bind);
+      const std::expected<View*, std::string> view = placementTarget(server, arg != nullptr ? arg->id : std::string());
+      if (!view) {
+        return reject(error, view.error());
+      }
+      if (*view == nullptr || arg == nullptr) {
+        return reject(error, "window-set-aside: no window has the focus");
+      }
+      if (arg->width == 0) {
+        (*view)->setAside(std::nullopt);
+        return true;
+      }
+      if (!(*view)->layoutFullscreen()) {
+        return reject(error, "window-set-aside: the window is not fullscreen");
+      }
+      (*view)->setAside(wlr_box{.x = arg->x, .y = arg->y, .width = arg->width, .height = arg->height});
+      return true;
+    }
+
     bool actionWindowSnapLayouts(Server& server, const Keybind&, std::string* error) {
       View* view = placementTarget(server, {}, FocusSource::Layout).value_or(nullptr);
       if (view == nullptr || !view->canSnap() || view->workspace() == nullptr
@@ -2240,6 +2303,15 @@ namespace andromeda {
       return true;
     }
 
+    bool actionScreenReaderToggle(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
+      DesktopSettingsManager* settings = server.desktopSettingsManager();
+      if (settings == nullptr) {
+        return false;
+      }
+      settings->write("input.accessibility.screen_reader", config().input.accessibility.screenReader ? "false" : "true");
+      return true;
+    }
+
     bool actionFpsOverlayToggle(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
       if (FpsOverlay* overlay = server.fpsOverlay()) {
         overlay->toggle();
@@ -2472,6 +2544,8 @@ namespace andromeda {
         &actionScreenCastFollowOutput,
         &actionScreenCastFollowStop,
         &actionKeyboardLayoutNext,
+        &actionKeyboardLayoutNextOrLauncher,
+        &actionKeyboardLayoutSet,
         &actionShortcutsInhibitToggle,
         &actionLayoutScrollDrag,
         &actionLayoutScroll<-1>,
@@ -2587,12 +2661,16 @@ namespace andromeda {
         &actionWindowSnap,
         &actionWindowUnsnap,
         &actionWindowSnapLayouts,
+        &actionWindowFrameLimit,
+        &actionWindowSetAside,
         &actionShell,
         &actionZoom<1>,
         &actionZoom<-1>,
         &actionZoom<0>,
         &actionZoomToggle,
+        &actionScreenReaderToggle,
         &actionFocusOrSpawn,
+        &actionRotationLockToggle,
     };
 
     consteval bool everyActionHasHandler() {

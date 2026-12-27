@@ -9,13 +9,14 @@ namespace andromeda {
   // The click a rest makes. After one other click it is Left again, unless that one was chosen twice.
   enum class HoverChoice : uint8_t { Left, Right, Double, Drag };
 
-  // Why no count runs: something else has the pointer.
+  // Why no count runs: something else has the pointer, or a click would carry held modifiers.
   enum class HoverHold : uint8_t {
     Button, // a button or tablet tip held by hand
     Touch,
     PointerLock,
-    Capture,  // the pointer drives another computer
-    MouseKey, // the keypad moves the pointer
+    Capture,   // the pointer drives another computer
+    MouseKey,  // the keypad moves the pointer
+    LargeText, // Super and Ctrl are held for the large text
   };
 
   struct HoverButton {

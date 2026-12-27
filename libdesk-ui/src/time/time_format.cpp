@@ -433,8 +433,7 @@ int localeFirstDayOfWeek() {
   return 1; // ISO-style Monday when the platform does not expose locale week data.
 }
 
-std::string formatCurrentDate() {
-  std::string fmt = "%A, ";
+static std::string formatToday(std::string fmt) {
   fmt += nl_langinfo(D_FMT);
   for (std::size_t pos = 0; (pos = fmt.find("%y", pos)) != std::string::npos;) {
     fmt.replace(pos, 2, "%Y");
@@ -445,6 +444,10 @@ std::string formatCurrentDate() {
   localtime_r(&now, &local);
   return formatStrftime(fmt, local);
 }
+
+std::string formatCurrentDate() { return formatToday("%A, "); }
+
+std::string formatLocaleDate() { return formatToday({}); }
 
 std::string formatClockTime(std::int64_t seconds) {
   if (seconds <= 0) {

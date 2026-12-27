@@ -26,8 +26,8 @@ files = []
 [general]
 # autostart = ["andromeda-shell", "kitty"]
 # xwayland = false
-# Sharp X11 apps and games on scaled outputs; they see physical resolutions.
-# xwayland_native_resolution = true
+# Sharp X11 apps, not only games, on scaled outputs; apps that do not scale themselves look smaller.
+# xwayland_native_resolution = "on"
 # Andromeda announces the X11 interface scale and cursor theme through XSETTINGS.
 # Turn this off to run your own manager, such as xsettingsd.
 # xwayland_xsettings = false
@@ -163,21 +163,38 @@ numlock_toggle = true
 "Ctrl+Alt+T" = { action = "shell:default-app-open terminal", repeat = false }
 "Mod+E" = { action = "shell:default-app-open files", repeat = false }
 "Mod" = "shell:panel-toggle launcher"
-"Mod+Space" = { action = "shell:panel-toggle launcher", repeat = false }
+# With two or more typing languages (Settings > Keyboard) this switches between them, also on the lock screen.
+"Mod+Space" = { action = "keyboard-layout-next-or-launcher", repeat = false, allow_when_locked = true }
 "Mod+F10" = { action = "shell:app-menu", repeat = false }
 "Mod+Period" = { action = "shell:panel-toggle shelf", repeat = false }
 "Mod+Alt+Period" = { action = "shell:panel-toggle launcher /emo", repeat = false }
+# Something just went wrong: saves what the logs hold about the last minutes in one file and opens it.
+"Mod+Alt+B" = { action = "shell:report-save", repeat = false }
+# Quick capture: a note line from anywhere. Mod+Down moves the focus down.
+"Mod+J" = { action = "shell:panel-toggle quick-capture", repeat = false }
 "Mod+V" = { action = "shell:panel-toggle clipboard", repeat = false }
 "Mod+A" = { action = "shell:panel-toggle control-center", repeat = false }
 "Mod+N" = { action = "shell:panel-toggle notification-center", repeat = false }
+"Mod+B" = { action = "shell:panel-toggle live", repeat = false }
+"Mod+G" = { action = "shell:game-tools", repeat = false }
 "Mod+I" = { action = "shell:settings-open", repeat = false }
 # Presses Undo on an on-screen message, such as after a Shift gesture turned Sticky Keys on.
 "Mod+Alt+Z" = { action = "shell:osd-undo", repeat = false }
+# Read the selected text aloud, live captions, voice typing.
+"Mod+Alt+R" = { action = "shell:read-aloud", repeat = false }
+"Mod+Alt+L" = { action = "shell:captions-toggle", repeat = false }
+"Mod+Alt+V" = { action = "shell:dictate-toggle", repeat = false }
+# Copy the text of a part of the screen.
+"Mod+Shift+C" = { action = "shell:copy-text", repeat = false }
 # Zoom, also on the lock screen.
 "Mod+Alt+8" = { action = "zoom-toggle", repeat = false, allow_when_locked = true }
 "Mod+Alt+Equal" = { action = "zoom-in", allow_when_locked = true }
 "Mod+Alt+Minus" = { action = "zoom-out", allow_when_locked = true }
+# The screen reader, also on the lock screen.
+"Mod+Alt+S" = { action = "screen-reader-toggle", repeat = false, allow_when_locked = true }
 "Ctrl+Shift+Escape" = { action = "shell:activity-open", repeat = false }
+# Keyboard focus into the bar and dock, and back.
+"Mod+F2" = { action = "shell:focus-shell", repeat = false }
 "Alt+Tab" = "shell:window-switcher"
 "Mod+Tab" = "shell:window-switcher"
 "Mod+L" = { action = "shell:session lock", repeat = false }
@@ -207,6 +224,9 @@ numlock_toggle = true
 "XF86KbdBrightnessDown" = { action = "spawn:andromeda-shell msg keyboard-backlight-down", allow_when_locked = true }
 "XF86KbdLightOnOff" = { action = "spawn:andromeda-shell msg keyboard-backlight-toggle", allow_when_locked = true, repeat = false }
 
+# The rotation lock key of 2-in-1 computers.
+"XF86RotationLockToggle" = { action = "rotation-lock-toggle", allow_when_locked = true, repeat = false }
+
 # Launch keys on multimedia keyboards open the apps set in Settings > Default Apps.
 "XF86WWW" = { action = "spawn:andromeda-shell msg default-app-open browser", repeat = false }
 "XF86HomePage" = { action = "spawn:andromeda-shell msg default-app-open browser", repeat = false }
@@ -215,7 +235,7 @@ numlock_toggle = true
 "XF86MyComputer" = { action = "shell:default-app-open files", repeat = false }
 
 # Screenshots and screen recording
-"Print" = { action = "shell:screenshot-region", repeat = false }
+"Print" = { action = "shell:screenshot", repeat = false }
 "Mod+Shift+S" = { action = "shell:screenshot-region", repeat = false }
 "Ctrl+Print" = { action = "shell:screenshot-fullscreen", repeat = false }
 "Alt+Print" = { action = "shell:screenshot-window", repeat = false }

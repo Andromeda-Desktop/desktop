@@ -347,7 +347,7 @@ NmHotspot::~NmHotspot() {
         .withArguments(m_ap.interface)
         .dontExpectReply();
   } catch (const sdbus::Error& e) {
-    kLog.warn("hotspot interface {} left behind: {}", m_ap.interface, e.what());
+    kLog.warn("hotspot interface {} left behind: {}", m_ap.interface, PrivateQuotes{e.what()});
   }
 }
 
@@ -418,7 +418,7 @@ void NmHotspot::refreshDetails() {
               }
               const auto ssid = error.has_value() ? std::nullopt : nm_profile::ssidOf(settings);
               if (!ssid.has_value()) {
-                kLog.debug("hotspot credentials unavailable: {}", error.value_or("no network name"));
+                kLog.debug("hotspot credentials unavailable: {}", PrivateQuotes{error.value_or("no network name")});
                 return;
               }
               Credentials credentials{
@@ -444,7 +444,7 @@ bool NmHotspot::regeneratePassword(std::function<void(std::optional<std::string>
     }
     m_passwordBusy = false;
     if (error.has_value()) {
-      kLog.warn("hotspot key not changed: {}", *error);
+      kLog.warn("hotspot key not changed: {}", PrivateQuotes{*error});
     } else {
       if (m_credentials.has_value()) {
         m_credentials->psk = key;
@@ -610,7 +610,7 @@ void NmHotspot::watchClient(const std::string& device, const std::string& ap) {
           });
     } catch (const sdbus::Error& e) {
       slot.reset();
-      kLog.debug("Wi-Fi client watch failed: {}", e.what());
+      kLog.debug("Wi-Fi client watch failed: {}", PrivateQuotes{e.what()});
     }
   };
   // A device that associates is not activated yet: its State reaching Activated plans again.
@@ -668,14 +668,14 @@ void NmHotspot::startPlan() {
                   return;
                 }
                 if (error.has_value()) {
-                  kLog.warn("CanRunApWithClient failed, the hotspot turns off Wi-Fi: {}", error->what());
+                  kLog.warn("CanRunApWithClient failed, the hotspot turns off Wi-Fi: {}", PrivateQuotes{error->what()});
                 }
                 setPlan(!error.has_value() && can
                             ? ClientPlan{.kind = ClientPlan::Kind::BesideClient, .client = client, .channel = channel}
                             : turnsOff);
               });
         } catch (const sdbus::Error& e) {
-          kLog.warn("CanRunApWithClient failed, the hotspot turns off Wi-Fi: {}", e.what());
+          kLog.warn("CanRunApWithClient failed, the hotspot turns off Wi-Fi: {}", PrivateQuotes{e.what()});
           setPlan(turnsOff);
         }
       });
@@ -692,7 +692,7 @@ void NmHotspot::startQuery() {
       return;
     }
     if (error.has_value()) {
-      kLog.debug("hotspot state unavailable: {}", *error);
+      kLog.debug("hotspot state unavailable: {}", PrivateQuotes{*error});
       if (m_machine.retryFailedQuery(token)) {
         m_queryRetry.start(kQueryRetry, [this] { startQuery(); });
       }
@@ -753,13 +753,13 @@ void NmHotspot::watchActive(const std::string& path) {
         });
   } catch (const sdbus::Error& e) {
     m_activeWatch.reset();
-    kLog.debug("hotspot connection watch failed: {}", e.what());
+    kLog.debug("hotspot connection watch failed: {}", PrivateQuotes{e.what()});
   }
 }
 
 void NmHotspot::finishActivate(std::optional<std::string> error, const std::string& active) {
   if (error.has_value()) {
-    kLog.warn("hotspot activation failed: {}", *error);
+    kLog.warn("hotspot activation failed: {}", PrivateQuotes{*error});
   } else {
     watchActive(active);
   }
@@ -824,7 +824,7 @@ void NmHotspot::startDeactivate() {
       return;
     }
     if (error.has_value()) {
-      kLog.warn("hotspot deactivation failed: {}", *error);
+      kLog.warn("hotspot deactivation failed: {}", PrivateQuotes{*error});
     }
     advance(m_machine.apply(error.has_value() ? HotspotEvent::DeactivateFailed : HotspotEvent::DeactivateOk,
                             error.value_or("")));
@@ -860,7 +860,7 @@ void NmHotspot::startCreateInterface() {
       return;
     }
     if (error.has_value()) {
-      kLog.warn("hotspot interface beside {} not created: {}", m_ap.client, *error);
+      kLog.warn("hotspot interface beside {} not created: {}", m_ap.client, PrivateQuotes{*error});
     } else {
       kLog.info("hotspot interface {} created beside {}", ap, m_ap.client);
       m_ap.interface = std::move(ap);
@@ -919,7 +919,7 @@ void NmHotspot::checkApDevice() {
                   ready(device, state);
                 });
           } catch (const sdbus::Error& e) {
-            kLog.debug("hotspot device watch failed: {}", e.what());
+            kLog.debug("hotspot device watch failed: {}", PrivateQuotes{e.what()});
           }
           readProperty<std::uint32_t>(m_bus, device, kDeviceInterface, "State",
                                       [ready, device](std::optional<std::uint32_t> state) {
@@ -927,7 +927,7 @@ void NmHotspot::checkApDevice() {
                                       });
         });
   } catch (const sdbus::Error& e) {
-    kLog.debug("hotspot device lookup failed: {}", e.what());
+    kLog.debug("hotspot device lookup failed: {}", PrivateQuotes{e.what()});
   }
 }
 
@@ -983,7 +983,7 @@ void NmHotspot::startActivateOnInterface() {
             .withArguments(settings)
             .uponReplyInvoke([store](std::optional<sdbus::Error> reply, sdbus::ObjectPath /*profile*/) {
               if (reply.has_value()) {
-                kLog.warn("hotspot profile not saved: {}", reply->what());
+                kLog.warn("hotspot profile not saved: {}", PrivateQuotes{reply->what()});
               }
             });
         activateCopy(std::move(settings));
@@ -1014,7 +1014,7 @@ void NmHotspot::startRemoveInterface() {
       return;
     }
     if (error.has_value()) {
-      kLog.warn("hotspot interface {} not removed: {}", ap, *error);
+      kLog.warn("hotspot interface {} not removed: {}", ap, PrivateQuotes{*error});
     } else {
       kLog.info("hotspot interface {} removed", ap);
     }

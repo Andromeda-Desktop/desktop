@@ -10,7 +10,12 @@ class Node;
 
 namespace settings {
 
+  class SettingsControlFactory;
+  struct SettingEntry;
+
   struct SettingsServicesContext {
+    std::vector<const SettingEntry*> rows; // the part's, those that show now
+    SettingsControlFactory* factory = nullptr;
     float scale = 1.0F;
     struct Player {
       std::string label;
@@ -34,6 +39,8 @@ namespace settings {
     bool backgroundLoaded = false;
     std::function<void(std::string app, bool allowed)> setBackground;
     std::function<std::unique_ptr<Node>(const std::string& icon, float size)> appIcon;
+    // The line that opens Android apps; null without what runs them.
+    std::function<std::unique_ptr<Flex>()> androidApps;
   };
 
   // Apps and Services page (.agent/mockups/settings-d6.html §3): Media Players, Running in the Background.

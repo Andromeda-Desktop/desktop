@@ -29,15 +29,16 @@ namespace andromeda {
     // Presented opacity at or below which a fading window counts as hidden.
     constexpr float kFadedOutOpacity = 0.002F;
 
-    wlr_box usableArea(Server& server, Output* output) {
-      if (output == nullptr) {
-        return {};
-      }
-      wlr_box area = output->usableArea();
+    wlr_box areaOrOutput(Server& server, Output* output, wlr_box area) {
       if (area.width <= 0 || area.height <= 0) {
         wlr_output_layout_get_box(server.outputLayout(), output->wlr(), &area);
       }
       return area;
+    }
+
+    // Where the floating members keep their places.
+    wlr_box floatingArea(Server& server, Output* output) {
+      return output != nullptr ? areaOrOutput(server, output, output->floatingArea()) : wlr_box{};
     }
 
     bool sameBox(const wlr_box& first, const wlr_box& second) {
@@ -434,7 +435,7 @@ namespace andromeda {
       state->active = false;
     }
     Output* output = state->output;
-    const wlr_box targetArea = usableArea(*m_server, output);
+    const wlr_box targetArea = floatingArea(*m_server, output);
     const auto& animation = config().animation;
     const auto& scratchpad = animation.scratchpad;
     const bool animate = animateTransition && output != nullptr && animation.enabled && scratchpad.enabled;
@@ -538,10 +539,10 @@ namespace andromeda {
       }
     }
 
-    const wlr_box previousArea = state->usableArea.value_or(usableArea(*m_server, previous));
-    const wlr_box targetArea = usableArea(*m_server, output);
+    const wlr_box previousArea = state->floatingArea.value_or(floatingArea(*m_server, previous));
+    const wlr_box targetArea = floatingArea(*m_server, output);
     state->output = output;
-    state->usableArea = output != nullptr && targetArea.width > 0 && targetArea.height > 0
+    state->floatingArea = output != nullptr && targetArea.width > 0 && targetArea.height > 0
         ? std::optional<wlr_box>{targetArea}
         : std::nullopt;
     if (clearDisplacement) {
@@ -625,7 +626,7 @@ namespace andromeda {
     if (output == nullptr || m_server == nullptr) {
       return;
     }
-    const wlr_box targetArea = usableArea(*m_server, output);
+    const wlr_box targetArea = floatingArea(*m_server, output);
     if (targetArea.width <= 0 || targetArea.height <= 0) {
       return;
     }
@@ -637,12 +638,12 @@ namespace andromeda {
       if (scratchpad.output != output) {
         continue;
       }
-      if (!scratchpad.usableArea) {
-        scratchpad.usableArea = targetArea;
+      if (!scratchpad.floatingArea) {
+        scratchpad.floatingArea = targetArea;
         continue;
       }
-      const wlr_box previousArea = *scratchpad.usableArea;
-      scratchpad.usableArea = targetArea;
+      const wlr_box previousArea = *scratchpad.floatingArea;
+      scratchpad.floatingArea = targetArea;
       if (sameBox(previousArea, targetArea) || previousArea.width <= 0 || previousArea.height <= 0) {
         continue;
       }
@@ -1080,7 +1081,9 @@ namespace andromeda {
         && scratchpad != nullptr
         && scratchpad->output != nullptr
         && (view->maximizedToEdges() || view->floatingMaximized())) {
-      const wlr_box area = view->floatingMaximizedBox(usableArea(*m_server, scratchpad->output));
+      const wlr_box area = view->floatingMaximizedBox(
+          areaOrOutput(*m_server, scratchpad->output, scratchpad->output->usableArea())
+      );
       if (area.width > 0 && area.height > 0) {
         view->cancelPositionAnimation();
         view->setPosition(area.x, area.y);
@@ -1095,7 +1098,7 @@ namespace andromeda {
     }
     view->applyPresentation({
         .x = view->layoutX(),
-        .y = view->layoutY(),
+        .y = view->layoutY() - view->lift(),
         .width = width,
         .height = height,
     });
@@ -1285,7 +1288,7 @@ namespace andromeda {
     } else {
       view->setFloating(true, false);
       if (restoreOutput != nullptr && restoreOutput != scratchpadOutput) {
-        const wlr_box area = restoreOutput->usableArea();
+        const wlr_box area = restoreOutput->floatingArea();
         if (area.width > 0 && area.height > 0) {
           const int width = view->currentSize().width;
           const int height = view->currentSize().height;

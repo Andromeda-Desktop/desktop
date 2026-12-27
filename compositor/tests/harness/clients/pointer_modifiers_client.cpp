@@ -37,6 +37,8 @@ namespace {
     zwp_virtual_keyboard_manager_v1* keyboardManager = nullptr;
     ext_session_lock_manager_v1* lockManager = nullptr;
     wl_output* output = nullptr;
+    wl_data_device_manager* dataManager = nullptr;
+    uint32_t buttonSerial = 0;
     bool lockedSession = false;
     zwp_input_method_manager_v2* inputMethodManager = nullptr;
     unsigned grabbedModifiers = 0;
@@ -88,8 +90,9 @@ namespace {
     static_cast<State*>(data)->pointerInside = false;
   }
   void motion(void*, wl_pointer*, uint32_t, wl_fixed_t, wl_fixed_t) {}
-  void button(void* data, wl_pointer*, uint32_t, uint32_t, uint32_t, uint32_t) {
+  void button(void* data, wl_pointer*, uint32_t serial, uint32_t, uint32_t, uint32_t) {
     auto& s = *static_cast<State*>(data);
+    s.buttonSerial = serial;
     s.buttonModifiers = s.modifiers;
     ++s.buttons;
   }
@@ -144,6 +147,9 @@ namespace {
       s.keyboardManager = static_cast<zwp_virtual_keyboard_manager_v1*>(
           wl_registry_bind(registry, name, &zwp_virtual_keyboard_manager_v1_interface, 1)
       );
+    } else if (std::strcmp(interface, wl_data_device_manager_interface.name) == 0) {
+      s.dataManager =
+          static_cast<wl_data_device_manager*>(wl_registry_bind(registry, name, &wl_data_device_manager_interface, 1));
     } else if (std::strcmp(interface, wl_output_interface.name) == 0 && s.output == nullptr) {
       s.output = static_cast<wl_output*>(wl_registry_bind(registry, name, &wl_output_interface, 1));
     }
@@ -249,6 +255,13 @@ int main() {
     zwlr_virtual_pointer_v1_frame(pointer);
     sync(s);
   };
+  // Over the panel or off it: a move takes effect with the next frame.
+  auto moveInside = [&](bool inside) {
+    move(inside ? 100 : 600, inside ? 50 : 400);
+    while (s.pointerInside != inside) {
+      require(wl_display_dispatch(s.display) >= 0, "move over or off the panel");
+    }
+  };
   auto mods = [&](uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {
     zwp_virtual_keyboard_v1_modifiers(keyboard, depressed, latched, locked, group);
     sync(s);
@@ -274,7 +287,7 @@ int main() {
   }
   mods(logo, shift, caps, 1);
   const auto outsideEvents = s.modifierEvents;
-  move(100, 50);
+  moveInside(true);
   const std::array<uint32_t, 4> held{logo, shift, caps, 1};
   require(
       s.pointerInside && s.modifierEvents > outsideEvents && s.modifiers == held, "entry must forward current XKB state"
@@ -287,17 +300,15 @@ int main() {
   require(s.modifiers == std::array<uint32_t, 4>{0, 0, caps, 1}, "release during implicit drag");
   click(WL_POINTER_BUTTON_STATE_RELEASED);
   require(s.buttons == 2 && s.buttonModifiers == s.modifiers, "drag release modifiers");
-  move(100, 50);
+  moveInside(true);
   mods(logo, shift, caps, 1);
   require(s.modifiers == held, "modifier change during hover");
-  move(600, 400);
-  require(
-      !s.pointerInside && s.modifiers == std::array<uint32_t, 4>{0, 0, caps, 1}, "leave must clear transient state only"
-  );
+  moveInside(false);
+  require(s.modifiers == std::array<uint32_t, 4>{0, 0, caps, 1}, "leave must clear transient state only");
   const auto leaveEvents = s.modifierEvents;
   mods(shift, 0, 0, 0);
   require(s.modifierEvents == leaveEvents, "unfocused client received modifier changes");
-  move(100, 50);
+  moveInside(true);
   require(s.modifiers == std::array<uint32_t, 4>{shift, 0, 0, 0}, "re-entry used stale state");
   zwp_virtual_keyboard_v1_key(keyboard, ++time, 30, WL_KEYBOARD_KEY_STATE_PRESSED);
   zwp_virtual_keyboard_v1_key(keyboard, ++time, 30, WL_KEYBOARD_KEY_STATE_RELEASED);
@@ -371,8 +382,8 @@ int main() {
   xkb_keymap_unref(locker.keymap);
   xkb_context_unref(locker.context);
   sync(s);
-  move(600, 400);
-  move(100, 50);
+  moveInside(false);
+  moveInside(true);
   require(s.modifiers == std::array<uint32_t, 4>{shift, 0, caps, 0}, "pointer state after unlock");
   require(s.enters == 0 && s.keys == 0, "lifecycle forwarding granted keyboard focus or keys");
   // Same client now owns both foci: ordinary wlroots delivery must not double.
@@ -383,12 +394,35 @@ int main() {
   const auto before = s.modifierEvents;
   mods(logo, 0, 0, 0);
   require(s.modifierEvents == before + 1, "duplicate modifiers for keyboard-focused pointer client");
-  move(600, 400);
+  // A drag inside that client: wlroots sends no modifiers while it lasts, and Ctrl or Shift picks copy or move.
+  mods(0, 0, 0, 0);
+  require(s.dataManager != nullptr, "data device manager");
+  auto* dataDevice = wl_data_device_manager_get_data_device(s.dataManager, s.seat);
+  click(WL_POINTER_BUTTON_STATE_PRESSED);
+  auto* source = wl_data_device_manager_create_data_source(s.dataManager);
+  wl_data_source_offer(source, "text/plain");
+  wl_data_device_start_drag(dataDevice, source, s.surface, nullptr, s.buttonSerial);
+  sync(s);
+  move(120, 60);
+  const auto dragEvents = s.modifierEvents;
+  mods(shift, 0, 0, 0);
+  require(s.modifiers[0] == shift, "drag inside the keyboard-focused client: modifier press");
+  mods(0, 0, 0, 0);
+  require(s.modifiers[0] == 0, "drag inside the keyboard-focused client: modifier release");
+  require(s.modifierEvents == dragEvents + 2, "drag inside the keyboard-focused client: one event per change");
+  click(WL_POINTER_BUTTON_STATE_RELEASED);
+  wl_data_source_destroy(source);
+  wl_data_device_destroy(dataDevice);
+  moveInside(true);
+  const auto afterDrag = s.modifierEvents;
+  mods(logo, 0, 0, 0);
+  require(s.modifierEvents == afterDrag + 1, "duplicate modifiers after the drag");
+  moveInside(false);
   require(s.modifiers[0] == logo, "pointer leave cleared keyboard-focused client");
   zwlr_layer_surface_v1_set_keyboard_interactivity(layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
   wl_surface_commit(s.surface);
   sync(s);
-  move(100, 50);
+  moveInside(true);
   // Removing the active keyboard must immediately restore the remaining
   // keyboard's masks, without requiring another key or pointer event.
   auto* replacement = zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(s.keyboardManager, s.seat);

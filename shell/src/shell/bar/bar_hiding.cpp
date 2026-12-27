@@ -55,6 +55,9 @@ namespace {
 } // namespace
 
 bool Bar::pieceHeld(const BarInstance& instance, std::size_t piece) const {
+  if (instance.keyboardHeld) {
+    return true;
+  }
   const bool panel = m_autoHideSuppressionCallback != nullptr && m_autoHideSuppressionCallback(instance);
   if (instance.attachedPopupCount == 0 && !panel) {
     return false;

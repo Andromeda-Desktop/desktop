@@ -69,6 +69,8 @@ namespace glass {
     float lens = 0.5F;
     // Specular edge and its pointer light (appearance.edge_reflection).
     bool edgeReflection = true;
+    // Its brightness, 0 to 1 (appearance.edge_reflection_strength).
+    float edgeReflectionStrength = 0.5F;
     // App window glass (appearance.window_glass_tint, window_glass_blur).
     float windowTint = 0.5F;
     float windowBlur = 0.4F;

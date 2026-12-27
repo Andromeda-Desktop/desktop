@@ -2,6 +2,7 @@
 
 #include "pipewire/audio_glyphs.h"
 #include "pipewire/audio_profile_intents.h"
+#include "pipewire/away_profiles.h"
 #include "pipewire/speaker_auto_mute.h"
 #include "core/latest_request.h"
 
@@ -60,6 +61,8 @@ struct AudioNode {
   std::string portType;       // SPA route "port.type" of the node's route ("hdmi", "speaker", ...), empty without one
   bool portConnected = false; // that route reports availability yes (a jack or HDMI sink is plugged in)
   std::string enhances;       // node.name of the sink this virtual sink processes (prop andromeda.enhances), else empty
+
+  std::uint32_t processId = 0; // of a program stream; 0 when unknown or in another pid namespace
 
   std::vector<AudioPort> ports;
   std::uint64_t serial = 0;
@@ -123,6 +126,8 @@ public:
   void setChangeCallback(ChangeCallback callback) { m_changeCallback = std::move(callback); }
   void setVolumePreviewCallback(VolumePreviewCallback callback) { m_volumePreviewCallback = std::move(callback); }
   // Runs when headphones leave a card's jack (headphonesUnplugged in audio_route_selection.h).
+  // Somebody else is at the screen (switch user): the sound cards close until they are back (AwayProfiles).
+  void setAway(bool away);
   void setHeadphonesUnpluggedCallback(ChangeCallback callback) { m_headphonesUnplugged = std::move(callback); }
 
   // WirePlumber mixer used for device volume/mute (keeps pavucontrol/pulse in sync). Writes made
@@ -174,6 +179,9 @@ public:
   void setProgramOutputVolume(std::uint32_t id, float volume);
   void setProgramOutputMuted(std::uint32_t id, bool muted);
   void moveProgramOutput(std::uint32_t programStreamId, std::uint32_t targetSinkId);
+  // Plays every program stream but the reading voice at 30 %, new ones too, until turned off. Their own volumes and
+  // mutes stay as they are.
+  void setProgramDuck(bool duck);
 
   // Registers audio-related IPC commands (set/raise/lower-volume, mute, set/raise/lower-mic-volume, mute-mic).
   void registerIpc(IpcService& ipc, const ConfigService& config);
@@ -198,6 +206,7 @@ public:
     std::int32_t index = -1;
     std::int32_t priority = 0;
     std::uint32_t available = SPA_PARAM_AVAILABILITY_unknown;
+    bool off = false; // the profile named "off": the card stays closed
   };
   struct NodeData {
     PipeWireService* service = nullptr;
@@ -249,6 +258,11 @@ public:
     std::chrono::steady_clock::time_point volumeWriteGuardUntil;
     struct pw_node* proxy = nullptr;
     spa_hook* listener = nullptr;
+    // A program stream's gain per channel as the server last told it; ducking scales the soft volume from these.
+    std::vector<float> channelGains;
+    bool ducked = false;
+    // Our own soft volume writes whose Props event is still to come.
+    int duckEchoes = 0;
   };
   struct ClientData {
     PipeWireService* service = nullptr;
@@ -267,6 +281,8 @@ public:
     std::uint32_t id = 0;
     struct pw_device* proxy = nullptr;
     spa_hook* listener = nullptr;
+    std::string name; // device.name
+    std::int32_t activeProfile = -1;
     std::vector<DeviceRouteData> routes;
     std::vector<DeviceRouteData> ports;
     std::vector<DeviceProfileData> profiles;
@@ -278,6 +294,7 @@ public:
       int activeSeq = -1;
       int portsSeq = -1;
       int profilesSeq = -1;
+      int activeProfileSeq = -1;
       std::uint32_t enumFlags = 0;
       std::uint32_t profileFlags = 0;
       std::vector<DeviceRouteData> routes;
@@ -301,6 +318,7 @@ public:
   void onDeviceParam(
       std::uint32_t id, int seq, std::uint32_t paramId, const struct spa_pod* param
   );
+  void syncAwayProfile(DeviceData& device);
   void commitDeviceRoutes(std::uint32_t id, DeviceData& device, std::vector<DeviceRouteData> routes);
   void onNodeInfo(std::uint32_t id, const struct pw_node_info* info);
   void onNodeParam(
@@ -319,6 +337,7 @@ public:
 private:
   [[nodiscard]] bool connectRemote();
   void disconnectRemote(bool notifyState);
+  void awaitServer(std::chrono::milliseconds limit);
   void scheduleReconnect();
   void handleConnectionLoss();
   void announceConnection();
@@ -327,6 +346,9 @@ private:
   void enumDefaultAudioDeviceParams();
 
   void rebuildState();
+  void syncDuck();
+  void writeSoftVolume(NodeData& nd, float scale);
+  bool m_duck = false;
   AudioProfileIntents m_profileIntents;
   void noteManualDefault(AudioProfileIntents::Direction direction);
   void finishProfileSwitch(AudioProfileIntents::Direction direction, const AudioState& next);
@@ -411,6 +433,7 @@ private:
   ChangeCallback m_changeCallback;
   VolumePreviewCallback m_volumePreviewCallback;
   ChangeCallback m_headphonesUnplugged;
+  AwayProfiles m_awayProfiles;
   WirePlumberMixer* m_wpMixer = nullptr;
   RequestEpoch m_graphGeneration;
   RequestEpoch m_outputSelectionRevision;

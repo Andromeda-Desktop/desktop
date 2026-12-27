@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -24,13 +25,19 @@ namespace thumbnail_pipeline {
   // Asks an out-of-process thumbnailer to fill the freedesktop cache; true when it reports the file ready.
   using Thumbnailer = std::function<bool(const std::string& path, int targetPx)>;
 
-  // PNG, JPEG, GIF and BMP decode in process with wuffs and fill the WebP cache. Every other file, and one of those
-  // that wuffs cannot decode, goes to `thumbnailer`.
+  // PNG, JPEG, GIF, BMP and the picture inside a camera's raw file decode in process with wuffs and fill the WebP cache.
+  // Every other file, and one of those that wuffs cannot decode, goes to `thumbnailer`.
   [[nodiscard]] std::optional<Pixels>
   generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer);
 
   // generateWith Thumbnailer1 (andromeda-thumbnailer, sandboxed), unless it failed on this version of the file.
   [[nodiscard]] std::optional<Pixels> generate(const std::string& path, int targetPx);
+
+  // Where the in-process cache keeps a small copy of this version of an image file, near the original in quality
+  // (TextureDecodeOptions::smallCopy). Take it before the file is read: a file rewritten meanwhile has another one.
+  [[nodiscard]] std::optional<std::filesystem::path> copyPath(const std::string& path, int targetPx);
+  [[nodiscard]] std::optional<Pixels> readCopy(const std::filesystem::path& copy);
+  void writeCopy(const std::filesystem::path& copy, const std::vector<std::uint8_t>& rgba, int width, int height);
 
   // Keeps the in-process cache bounded: drops entries unused for 90 days, then the least recently used past 1 GiB
   // (down to 768 MiB). Blocking: run it off the UI thread.

@@ -215,16 +215,18 @@ fn pids_of(dir: &Path) -> Vec<u32> {
         .unwrap_or_default()
 }
 
-/// Every unit in `app.slice`, with the processes of a paused job counted in their own cgroup, and the paused
-/// cgroups seen.
-pub fn scan(app_slice: &Path, windows: Option<&Windows>) -> (Vec<Job>, Vec<String>) {
+/// The units of `app.slice`, or of its one cgroup `within`, with the processes of a paused job counted in their own
+/// cgroup, and the paused cgroups seen.
+pub fn scan(app_slice: &Path, within: Option<&str>, windows: Option<&Windows>) -> (Vec<Job>, Vec<String>) {
     let mut jobs = Vec::new();
     let mut paused = Vec::new();
-    let mut dirs = vec![app_slice.to_path_buf()];
+    let mut dirs = vec![app_slice.join(within.unwrap_or_default())];
     while let Some(dir) = dirs.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
-        let children = entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path());
-        dirs.extend(children.filter(|d| !d.ends_with(PAUSED)));
+        if within.is_none() {
+            let Ok(entries) = fs::read_dir(&dir) else { continue };
+            let children = entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path());
+            dirs.extend(children.filter(|d| !d.ends_with(PAUSED)));
+        }
         let cgroup = dir.strip_prefix(app_slice).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let mut pids = pids_of(&dir);
         if dir.join(PAUSED).is_dir() {
@@ -246,6 +248,66 @@ pub fn scan(app_slice: &Path, windows: Option<&Windows>) -> (Vec<Job>, Vec<Strin
 /// `full avg10` of a cgroup, the number systemd-oomd compares with its pressure limit; 0 when it cannot be read.
 pub fn stall(cgroup: &Path) -> f64 {
     parse_psi(&fs::read_to_string(cgroup.join("memory.pressure")).unwrap_or_default()).1
+}
+
+/// Pages read back after memory dropped them, and KiB read from disks, since the start; `None` when not known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reads {
+    again: u64,
+    kib: u64,
+}
+
+fn reads(vmstat: &str) -> Option<Reads> {
+    let value =
+        |key: &str| vmstat.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix(' ')?.trim().parse::<u64>().ok());
+    Some(Reads { again: value("workingset_refault_file")?, kib: value("pgpgin")? })
+}
+
+/// The share of RAM the zram swap devices take (`/proc/swaps`; `mem_used_total`, the third field of `mm_stat`).
+fn packed(swaps: &str, meminfo: &str, mm_stat: impl Fn(&str) -> Option<String>) -> f64 {
+    let devices = swaps.lines().filter_map(|l| l.split_whitespace().next()?.strip_prefix("/dev/zram"));
+    let bytes: u64 = devices
+        .filter_map(|n| mm_stat(&format!("/sys/block/zram{n}/mm_stat"))?.split_whitespace().nth(2)?.parse::<u64>().ok())
+        .sum();
+    #[allow(clippy::cast_precision_loss)] // a share of the total
+    meminfo_kb(meminfo, "MemTotal:").filter(|t| *t > 0).map_or(0.0, |total| bytes as f64 / 1024.0 / total as f64)
+}
+
+/// Whether at least an eighth of what was read between two looks was in memory shortly before. The kernel counts only
+/// some of those pages (not the ones read around them, nor another app's), so a computer that stands still shows a
+/// fifth to a half; a copy or a first start reads new files and shows next to none.
+fn again_and_again(before: Reads, now: Reads) -> bool {
+    let again_kib = now.again.saturating_sub(before.again) * 4;
+    again_kib >= 256 && again_kib * 8 >= now.kib.saturating_sub(before.kib)
+}
+
+/// How long the apps wait for files that memory just dropped, as `Pressure::reread` has it.
+fn reread(app_slice: &Path, before: Option<Reads>, now: Option<Reads>) -> f64 {
+    let (Some(before), Some(now)) = (before, now) else { return 0.0 };
+    if !again_and_again(before, now) {
+        return 0.0;
+    }
+    parse_psi(&fs::read_to_string(app_slice.join("io.pressure")).unwrap_or_default()).1
+}
+
+/// What one look at the apps' waiting gives: see `Pressure`. `reads` is `before` of a later look.
+#[derive(Debug, Default)]
+pub struct Waits {
+    pub stall: f64,
+    pub reread: f64,
+    pub packed: f64,
+    pub reads: Option<Reads>,
+}
+
+pub fn waits(app_slice: &Path, before: Option<Reads>, meminfo: &str) -> Waits {
+    let read = |path: &str| fs::read_to_string(path).unwrap_or_default();
+    let reads = reads(&read("/proc/vmstat"));
+    Waits {
+        stall: stall(app_slice),
+        reread: reread(app_slice, before, reads),
+        packed: packed(&read("/proc/swaps"), meminfo, |path| fs::read_to_string(path).ok()),
+        reads,
+    }
 }
 
 /// Freezes the job's processes in `<cgroup>/andromeda-guard`; again on each tick, it moves the ones that started since.
@@ -288,6 +350,53 @@ pub fn stop(app_slice: &Path, cgroup: &str) -> std::io::Result<()> {
     fs::write(app_slice.join(cgroup).join(PAUSED).join("cgroup.kill"), "1")
 }
 
+/// A process the guard ended because everything was full.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub pid: u32,
+    pub start: u64,
+    pub comm: String,
+    /// Its cgroup in the slice.
+    pub cgroup: String,
+}
+
+/// From this `oom_score_adj` on a process is one its app can lose: a page of a browser.
+const PAGE_ADJ: i32 = 300;
+
+/// Ends the process of `app_slice` that the kernel would choose, the one with the highest `oom_score`. A page goes at
+/// once; an app is asked first, so that it can save, and `before` names the one asked the last time.
+pub fn end_one(app_slice: &Path, before: Option<&Ended>) -> Option<Ended> {
+    let number =
+        |pid: u32, file: &str| fs::read_to_string(format!("/proc/{pid}/{file}")).ok()?.trim().parse::<i32>().ok();
+    let mut dirs = vec![app_slice.to_owned()];
+    let mut first: Option<(i32, u32, PathBuf)> = None;
+    while let Some(dir) = dirs.pop() {
+        let entries = fs::read_dir(&dir).into_iter().flatten().flatten();
+        dirs.extend(entries.filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()));
+        for pid in pids_of(&dir) {
+            if let Some(score) = number(pid, "oom_score")
+                && first.as_ref().is_none_or(|(best, ..)| score > *best)
+            {
+                first = Some((score, pid, dir.clone()));
+            }
+        }
+    }
+    let (_, pid, dir) = first?;
+    // The handle comes first: what is read after it is about the process it holds, not about a later one with this pid.
+    let raw = rustix::process::Pid::from_raw(i32::try_from(pid).ok()?)?;
+    let handle = rustix::process::pidfd_open(raw, rustix::process::PidfdFlags::empty()).ok()?;
+    let proc = read_proc(pid)?;
+    if !pids_of(&dir).contains(&pid) {
+        return None;
+    }
+    let cgroup = dir.strip_prefix(app_slice).ok()?.to_string_lossy().into_owned();
+    let ended = Ended { pid, start: proc.start, comm: proc.comm, cgroup };
+    let at_once = before == Some(&ended) || number(pid, "oom_score_adj").is_some_and(|adj| adj >= PAGE_ADJ);
+    let signal = if at_once { rustix::process::Signal::KILL } else { rustix::process::Signal::TERM };
+    rustix::process::pidfd_send_signal(&handle, signal).ok()?;
+    Some(ended)
+}
+
 pub fn meminfo_kb(text: &str, key: &str) -> Option<u64> {
     text.lines().find(|l| l.starts_with(key))?.split_whitespace().nth(1)?.parse().ok()
 }
@@ -306,6 +415,8 @@ pub fn pressure(meminfo: &str, critical: bool, stall: f64) -> Option<Pressure> {
         swap_used: share(swap_total.saturating_sub(swap_free), swap_total),
         critical,
         stall,
+        reread: 0.0,
+        packed: 0.0,
     })
 }
 
@@ -474,7 +585,7 @@ mod tests {
             .expect("systemd-run");
         let job = || {
             for _ in 0..100 {
-                let (jobs, _) = scan(&slice, Some(&Windows::default()));
+                let (jobs, _) = scan(&slice, None, Some(&Windows::default()));
                 let found = jobs.into_iter().find(|j| j.unit.key.cgroup == unit && j.unit.kind == Kind::Subtree);
                 if let Some(job) = found.filter(|j| j.pids.len() == 3) {
                     return job;
@@ -497,7 +608,11 @@ mod tests {
         }
         assert!(events().contains("frozen 1"), "not frozen: {}", events());
         assert_eq!(pids_of(&slice.join(&unit).join(PAUSED)).len(), 3);
-        assert_eq!(scan(&slice, Some(&Windows::default())).1, vec![unit.clone()], "the paused cgroup is reported");
+        let windows = Windows::default();
+        let (all, frozen) = scan(&slice, None, Some(&windows));
+        assert_eq!(frozen, vec![unit.clone()], "the paused cgroup is reported");
+        let of_unit: Vec<Job> = all.into_iter().filter(|j| j.unit.key.cgroup == unit).collect();
+        assert_eq!(scan(&slice, Some(&unit), Some(&windows)), (of_unit, frozen), "a scan of one cgroup sees the same");
         let again = job();
         assert_eq!(again.unit.key, paused.unit.key, "the frozen job keeps its key in its own cgroup");
 
@@ -525,7 +640,7 @@ mod tests {
     #[ignore = "reads the running session"]
     fn live_units() {
         let Some(slice) = app_slice() else { return };
-        let (mut jobs, _) = scan(&slice, None);
+        let (mut jobs, _) = scan(&slice, None, None);
         jobs.sort_by_key(|j| std::cmp::Reverse(j.unit.bytes));
         for j in jobs.iter().take(15) {
             println!("{:>6} MB {:?} {} [{}]", j.unit.bytes / MB, j.unit.kind, j.label, j.unit.key.cgroup);
@@ -535,11 +650,35 @@ mod tests {
     #[test]
     fn pressure_matches_oomd_and_treats_no_swap_as_full() {
         let info = "MemTotal: 1000 kB\nMemFree: 50 kB\nMemAvailable: 100 kB\nSwapTotal: 2000 kB\nSwapFree: 200 kB\n";
-        let none = Pressure { ram_used: 0.0, swap_used: 0.0, critical: true, stall: 0.0 };
+        let none = Pressure { ram_used: 0.0, swap_used: 0.0, critical: true, stall: 0.0, reread: 0.0, packed: 0.0 };
         let got = pressure(info, false, 0.0).unwrap_or(none);
         assert!((got.ram_used - 0.9).abs() < 1e-9 && (got.swap_used - 0.9).abs() < 1e-9, "{got:?}");
         let no_swap = "MemTotal: 1000 kB\nMemAvailable: 100 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n";
         assert!(pressure(no_swap, false, 0.0).is_some_and(|p| (p.swap_used - 1.0).abs() < 1e-9));
+    }
+
+    #[test]
+    fn zram_swap_counts_with_the_ram_it_takes() {
+        let swaps =
+            "Filename Type Size Used Priority\n/dev/zram0 partition 2000 1500 100\n/dev/sda2 partition 9 0 -2\n";
+        let stat =
+            |path: &str| (path == "/sys/block/zram0/mm_stat").then(|| "2657000 800000 512000 0 512000 6".to_owned());
+        assert!((packed(swaps, "MemTotal: 1000 kB\n", stat) - 0.5).abs() < 1e-9);
+        assert!(packed("Filename Type\n/dev/sda2 partition 9 0 -2\n", "MemTotal: 1000 kB\n", stat) < 1e-9);
+    }
+
+    #[test]
+    fn files_read_again_are_told_from_new_ones() {
+        let look = |again: u64, kib: u64| {
+            reads(&format!("pgpgin {kib}\nworkingset_refault_anon 9\nworkingset_refault_file {again}\n"))
+        };
+        let (Some(before), Some(again), Some(copy)) = (look(100, 5_000), look(1_100, 9_000), look(200, 90_000)) else {
+            panic!("vmstat not read");
+        };
+        assert!(again_and_again(before, again));
+        assert!(!again_and_again(before, copy));
+        assert!(!again_and_again(before, before));
+        assert_eq!(reads("pgpgin 7\n"), None);
     }
 
     #[test]
@@ -561,5 +700,37 @@ mod tests {
                 bytes: 128 * 1024,
             })
         );
+    }
+
+    #[test]
+    fn a_page_goes_first_and_at_once_an_app_is_asked_first() {
+        use std::os::unix::process::ExitStatusExt as _;
+        use std::process::{Child, Command};
+        let root = std::env::temp_dir().join(format!("end-one-{}", std::process::id()));
+        // `trap ''`: an app that does not end when asked.
+        let start = |unit: &str, adj: i32, script: &str| -> Child {
+            let child = Command::new("sh").args(["-c", script]).spawn().unwrap();
+            fs::write(format!("/proc/{}/oom_score_adj", child.id()), adj.to_string()).unwrap();
+            fs::create_dir_all(root.join(unit)).unwrap();
+            fs::write(root.join(unit).join("cgroup.procs"), format!("{}\n", child.id())).unwrap();
+            child
+        };
+        let wait = "while :; do sleep 0.05; done";
+        let mut page = start("app-browser.scope", 700, wait);
+        let mut app = start("app-x.slice/app-editor.scope", 299, &format!("trap '' TERM; {wait}"));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let ended = end_one(&root, None).unwrap();
+        assert_eq!((ended.pid, ended.cgroup.as_str()), (page.id(), "app-browser.scope"));
+        assert_eq!(page.wait().unwrap().signal(), Some(9));
+        fs::write(root.join("app-browser.scope/cgroup.procs"), "").unwrap();
+        let ended = end_one(&root, Some(&ended)).unwrap();
+        assert_eq!((ended.pid, ended.cgroup.as_str()), (app.id(), "app-x.slice/app-editor.scope"));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(app.try_wait().unwrap().is_none());
+        assert_eq!(end_one(&root, Some(&ended)), Some(ended));
+        assert_eq!(app.wait().unwrap().signal(), Some(9));
+        fs::write(root.join("app-x.slice/app-editor.scope/cgroup.procs"), "").unwrap();
+        assert_eq!(end_one(&root, None), None);
+        fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -21,8 +22,20 @@ struct OutputMode {
   bool preferred = false;
 };
 
+// A mode by its values, for a configuration that is applied later. A mode handle dies when its display reconnects, and
+// that of a custom mode as soon as the display gets a listed one.
+struct OutputModeValues {
+  std::uint64_t headId = 0; // OutputHead::id of the display that had it
+  std::int32_t width = 0;
+  std::int32_t height = 0;
+  std::int32_t refreshMhz = 0;
+
+  bool operator==(const OutputModeValues&) const = default;
+};
+
 struct OutputHead {
   zwlr_output_head_v1* handle = nullptr;
+  std::uint64_t id = 0; // never given twice, unlike a handle: a display that reconnects gets a new one
   std::string name;
   std::string description;
   std::string make;
@@ -50,6 +63,7 @@ struct OutputHeadConfig {
   std::int32_t transform = 0;
   double scale = 1.0;
   bool adaptiveSync = false;
+  std::optional<OutputModeValues> savedMode; // in place of `mode`: set only by savedConfig
 
   bool operator==(const OutputHeadConfig&) const = default;
 };
@@ -83,6 +97,8 @@ public:
   bool apply(std::span<const OutputHeadConfig> config, bool testOnly, ResultCallback done);
 
   [[nodiscard]] static OutputHeadConfig currentConfig(const OutputHead& head);
+  // The same without a mode handle, so it can be applied after the display changed its mode or reconnected.
+  [[nodiscard]] static OutputHeadConfig savedConfig(const OutputHead& head);
 
 private:
   friend struct OutputManagementListeners;
@@ -96,6 +112,7 @@ private:
   zwlr_output_manager_v1* m_manager = nullptr;
   std::uint32_t m_version = 0;
   std::vector<OutputHead> m_heads;
+  std::uint64_t m_lastHeadId = 0;
   std::uint32_t m_serial = 0;
   bool m_ready = false;
   ChangeCallback m_onChange;

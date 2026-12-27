@@ -145,6 +145,21 @@ namespace settings {
       add(KeyboardHelp, "input.accessibility.mouse_keys_speed", std::move(speed), "mouse keys pointer speed");
       toggle(KeyboardHelp, "input.accessibility.accessibility_shortcuts", "shift gestures sticky slow keys shortcut");
 
+      if (constexpr std::string_view kReader = "input.accessibility.screen_reader"; has(kReader)) {
+        const std::string labelKey = compositorLabelKey(kReader);
+        const bool installed = process::commandExists("orca");
+        const std::string key = shortcutFor(compositor, "screen-reader-toggle");
+        entries.push_back(makeEntry(
+            Accessibility, {}, tr(labelKey + ".label"),
+            !installed      ? tr(labelKey + ".description-missing")
+                : key.empty() ? tr(labelKey + ".description")
+                              : tr(labelKey + ".description-key", "key", key),
+            compositorSettingPath(kReader), ToggleSetting{.checked = isOn(kReader), .enabled = installed},
+            "accessibility assistive screen reader orca blind speak voiceover"
+        ));
+      }
+      toggle(Accessibility, "input.accessibility.large_text", "large text under the pointer magnify words low vision");
+
       if (toggle(HoverClick, "input.accessibility.hover_click", "hover to click dwell pointer")) {
         if (openPage) {
           entries.push_back(makeEntry(
@@ -291,10 +306,17 @@ namespace settings {
         slider(Appearance, "glass", "appearance.glass_lens", 0.0, 1.0, 0.05, false,
                "glass lens refraction bend subtle strong");
         toggle(Appearance, "glass", "appearance.edge_reflection", "glass edge reflection glow highlight rim shine pointer");
+        if (isOn("appearance.edge_reflection")) {
+          slider(Appearance, "glass", "appearance.edge_reflection_strength", 0.0, 1.0, 0.05, false,
+                 "glass edge reflection intensity brightness strength highlight rim shine");
+        }
         slider(Appearance, "window-glass", "appearance.window_glass_tint", 0.0, 1.0, 0.05, false,
                "window glass tint clear solid opacity transparency");
         slider(Appearance, "window-glass", "appearance.window_glass_blur", 0.0, 1.0, 0.025, false,
                "window glass blur backdrop soft strong frost");
+      }
+      if (compositor.canTurnTouchOff()) {
+        toggle(Input, "~touchscreen", "input.touch.enabled", "touch finger disable turn off");
       }
       toggle(Motion, "motion", "appearance.reduce_motion", "accessibility reduce motion animations");
       // Captioned as the shell rows they replace: the compositor runs every animation on the desktop.

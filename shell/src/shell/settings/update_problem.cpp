@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <utility>
 
 namespace settings {
   namespace {
@@ -64,6 +65,15 @@ namespace settings {
         "org.freedesktop.DBus.Error.Disconnected",    "org.freedesktop.DBus.Error.UnknownObject",
         "org.freedesktop.DBus.Error.UnknownMethod",   "org.freedesktop.DBus.Error.UnknownInterface"
     };
+    static constexpr std::array<std::pair<std::string_view, UpdateProblem>, 6> kStore{{
+        {"network", UpdateProblem::NoInternet}, {"timeout", UpdateProblem::ServerUnreachable},
+        {"space", UpdateProblem::DiskFull}, {"signature", UpdateProblem::BadSignature},
+        {"denied", UpdateProblem::SignInCancelled}, {"busy", UpdateProblem::Busy},
+    }};
+    if (const auto known = std::ranges::find(kStore, errorName, &std::pair<std::string_view, UpdateProblem>::first);
+        known != kStore.end()) {
+      return known->second;
+    }
     if (std::ranges::contains(kSignIn, errorName)) {
       return UpdateProblem::SignInCancelled;
     }

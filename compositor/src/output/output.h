@@ -7,19 +7,24 @@
 
 #include "config/value_parse.h"
 #include "core/dirty.h"
+#include "core/precise_timer.h"
 #include "layer/role_inks.h"
+#include "output/color_profile.h"
 #include "output/configured_commit.h"
 #include "output/cursor_plane_pace.h"
 #include "output/direct_scanout.h"
 #include "output/frame_schedule.h"
 #include "output/hdr_metadata.h"
 #include "output/hdr_transition.h"
+#include "output/late_latch.h"
 #include "output/stall_probe.h"
 #include "output/zoom.h"
 #include "scene/effect_audio.h"
 #include "scene/effect_selection.h"
+#include "server/still_capture.h"
 #include "util/listener.h"
 #include "util/tracked.h"
+#include "view/frame_pace.h"
 
 #include <array>
 #include <cstdint>
@@ -56,6 +61,7 @@ namespace andromeda {
   enum class HdrMode;
   enum class SdrTransfer;
   class DskSurfaceManager;
+  class ScreenFreeze;
   class Server;
   class View;
   class WorkspaceGroup;
@@ -76,11 +82,15 @@ namespace andromeda {
     // The inks the role glass on this output shares across surfaces.
     [[nodiscard]] InkGroups& inkGroups() { return m_inkGroups; }
     enum class FrameSample : std::uint8_t { Started, Busy, None };
-    // Measures the layout `box` in the last committed frame with `probe`, which fx_backdrop_probe_poll then reads. Busy:
-    // the render thread holds the GL context, ask again. None: no frame that reads as brightness.
+    // Measures the layout `box` in the last committed frame with `probe`, which fx_backdrop_probe_poll then reads.
+    // Busy: the render thread holds the GL context or the frame's buffer lacks a window there, ask again. None: no
+    // frame that reads as brightness.
     [[nodiscard]] FrameSample sampleLastFrame(fx_backdrop_probe* probe, const wlr_box& box) const;
     // Polls every backdrop sample of this output again in `ms`, or sooner when something asked for that.
     void pollBackdropsIn(int ms);
+    // Re-resolves what lies under a still pointer when the scene's hit serial moved since this output last did. A
+    // check the cursor defers (a grab, a held button, moving content) stays owed to a later call.
+    void refreshPointerOnHitChange();
     // Frees the frame-log GPU timers; call before their renderer is destroyed.
     void dropFrameTimers();
     [[nodiscard]] OutputIdentity identity() const;
@@ -102,6 +112,8 @@ namespace andromeda {
     // Whether any of `box`, in layout coordinates, is on this output.
     [[nodiscard]] bool overlaps(const wlr_box& box) const;
     [[nodiscard]] wlr_box usableArea() const;
+    // The usable area as if the on-screen keyboard reserved nothing: floating windows keep their places in it.
+    [[nodiscard]] wlr_box floatingArea() const;
     [[nodiscard]] OutputZoom& zoom() { return m_zoom; }
     [[nodiscard]] const OutputZoom& zoom() const { return m_zoom; }
     [[nodiscard]] WorkspaceGroup* workspaceGroup() const { return m_workspaceGroup.get(); }
@@ -117,7 +129,16 @@ namespace andromeda {
     // The app id of the active workspace's fullscreen window (empty when it has none), as last published to
     // dsk_output_manager_v1 clients; nullopt: no fullscreen window.
     [[nodiscard]] const std::optional<std::string>& fullscreenApp() const { return m_fullscreenApp; }
+    // What a frame limit lines up with.
+    [[nodiscard]] FramePace::Display paceDisplay() const { return {.refreshNs = m_refreshNs, .vblankNs = m_lastPresentNs}; }
+    // The client surface whose buffer the display reads directly, or null.
+    [[nodiscard]] wlr_surface* scannedOutSurface() const;
+    [[nodiscard]] const LateLatch& lateLatch() const { return m_lateLatch; }
+    // Frames held until just before their vblank.
+    [[nodiscard]] uint64_t lateLatchFrames() const { return m_lateLatchFrames; }
     [[nodiscard]] bool fullscreenShown() const { return m_fullscreenApp.has_value(); }
+    // The game that fills this output's active workspace, or null.
+    [[nodiscard]] View* fullscreenGame() const;
 
     void arrangeLayers();
     // Runs a layer arrange a mode change recorded for the next frame now, so the usable area matches the mode.
@@ -128,6 +149,9 @@ namespace andromeda {
     // The one frame request from outside Output. Skips the idle wakeup when no frame can follow: wlroots drops frame
     // events of a disabled or powered-off output, handleFrame those of an inactive session or a stopping server.
     void requestFrame();
+    // A frame event at the next refresh, for motion and frame callbacks. Unlike requestFrame it commits nothing when
+    // nothing on screen changed, so the display can stay in self refresh.
+    void requestTick();
     // requestFrame for the Output behind a wlr_output; a wlr_output no Output owns (a card bake's) is scheduled
     // directly.
     static void requestFrameOn(wlr_output* output);
@@ -173,6 +197,17 @@ namespace andromeda {
     // Powered off now, by DPMS, the lid or sleep.
     [[nodiscard]] bool dpmsOff() const { return m_dpmsOff || m_lidDark || m_sleepDark; }
     [[nodiscard]] bool lidDark() const { return m_lidDark; }
+    // The transform the display's user set. While the panel is turned with the computer (output/auto_rotate.h) the
+    // output shows another one, which is never saved.
+    [[nodiscard]] wl_output_transform chosenTransform() const {
+      return m_turn ? m_chosenTransform : m_output->transform;
+    }
+    [[nodiscard]] bool turned() const { return m_turn.has_value(); }
+    // Records a committed turn away from `chosen`, or its end (nullopt).
+    void setTurn(std::optional<wl_output_transform> turn, wl_output_transform chosen);
+    // How far a turned panel beside it moved this output from the place its user gave it.
+    [[nodiscard]] std::array<int, 2> turnShift() const { return m_turnShift; }
+    void setTurnShift(std::array<int, 2> shift) { m_turnShift = shift; }
     [[nodiscard]] bool configuredEnabled() const;
     [[nodiscard]] bool desktopEnabled() const { return m_desktopEnabled; }
     // A configured-state run is queued or waits for its render-thread submit.
@@ -184,6 +219,13 @@ namespace andromeda {
     void onThemeThaw(uint32_t serial);
     // True while this output owes the shell its frame copy.
     [[nodiscard]] bool themeCapturing() const noexcept;
+    // The frame freeze a theme switch or a capture still holds this output with.
+    [[nodiscard]] ScreenFreeze& freeze() const { return *m_freeze; }
+    // The buffer-pixel boxes of every secure surface or secure copy on this output in a frame drawn now; `zoom`: set
+    // when the frame is magnified.
+    [[nodiscard]] std::vector<wlr_box> secureFrameBoxes(const DskSurfaceManager& dsk, const ZoomFrame* zoom) const;
+    // Draws `frame` into `copy`, of the same size, with `boxes` painted black; false when it cannot.
+    [[nodiscard]] bool paintRedacted(wlr_buffer* frame, wlr_buffer* copy, const std::vector<wlr_box>& boxes) const;
     // A mirroring output leaves the desktop and follows `source`'s power, showing its frames letterboxed.
     [[nodiscard]] Output* mirrorSource() const { return m_mirrorSource; }
     // `applyState` false leaves the backend alone, for callers that already committed the output's power state.
@@ -193,6 +235,9 @@ namespace andromeda {
     [[nodiscard]] HdrMode hdrMode() const;
     [[nodiscard]] bool hdrRequested() const;
     [[nodiscard]] bool hdrActive() const;
+    // The transform from desktop content to this display's colors, or null. An HDR display takes standard colors and
+    // corrects them itself.
+    [[nodiscard]] wlr_color_transform* displayTransform(bool hdr) const;
     [[nodiscard]] bool automaticHdrAvailable() const;
     [[nodiscard]] bool bitDepthActive() const;
     [[nodiscard]] const std::string& hdrFallbackReason() const { return m_hdrFallbackReason; }
@@ -241,6 +286,15 @@ namespace andromeda {
     };
     // Observe only the scene state submitted by this attempt. Commit events also cover successful child commits
     // when a grouped output transaction later fails on another backend.
+    // What made a frame a client buffer alone on the primary plane: the scene's layout and the kind of buffer.
+    struct PlainScanout {
+      uint64_t sceneSerial = 0;
+      uint32_t format = 0;
+      uint64_t modifier = 0;
+      int width = 0;
+      int height = 0;
+      bool operator==(const PlainScanout&) const = default;
+    };
     class SceneCommit {
     public:
       // `grouped`: stay connected for the whole wlr_backend_commit; its later events for this buffer are not commits.
@@ -250,11 +304,14 @@ namespace andromeda {
       ~SceneCommit();
       SceneCommit(const SceneCommit&) = delete;
       SceneCommit& operator=(const SceneCommit&) = delete;
+      // The built frame is a client buffer alone on the primary plane.
+      [[nodiscard]] bool plainScanout() const { return m_plain.has_value(); }
 
     private:
       static void onCommit(SceneCommit* self, void* data);
       Output& m_output;
       wlr_buffer* m_buffer = nullptr;
+      std::optional<PlainScanout> m_plain;
       CaptureRedaction m_redaction;
       bool m_grouped = false;
       bool m_counted = false;
@@ -266,6 +323,15 @@ namespace andromeda {
     [[nodiscard]] View* tearingCandidate() const;
     void resetTearingState();
     void applyDirectScanoutConfig();
+    // Zoom, a mirror and the theme fade read the frame back, so everything on screen has to be composited into it.
+    [[nodiscard]] bool frameRead() const;
+    // Loads the configured color profile when the setting or the file changed, and says whether it did.
+    bool applyColorProfileConfig();
+    [[nodiscard]] const ColorProfile& colorProfile() const { return m_colorProfile; }
+    // A pixel (R G B) of the last frame as the display gets it, in buffer coordinates; nullopt without one.
+    [[nodiscard]] std::optional<std::array<uint8_t, 3>> displayPixelForTest(int x, int y) const;
+    // Whether the display describes its own colors, for color_profile = "display".
+    [[nodiscard]] bool describesColors() const;
     void applyCursorConfig();
     // Compare the live hardware cursor against the snapshot and, when it
     // changed and a cursor-metadata consumer wants it, damage the box it left
@@ -317,20 +383,37 @@ namespace andromeda {
     Dirty m_dirty = Dirty::None;
 
     static void onFrame(Output* self, void* data);
+    // Runs handleFrame and reports a stall.
+    void runFrame();
+    // Holds this frame event until just before the next vblank, for a scanned-out fullscreen client that fills every
+    // refresh (late_latch.h). False: draw now.
+    bool holdForLateLatch();
+    // Whether a round of frame callbacks may go out now: one per refresh, so a client that draws a frame per callback
+    // draws one per refresh, and one for each frame that asks to tear. Counts the round as sent. Always true without a
+    // fixed refresh rate.
+    bool frameDoneRoundDue(uint64_t nowNs, bool tearing);
+    static void onLateLatch(void* data);
+    // Sets the timer to an absolute CLOCK_MONOTONIC instant, 0 to disarm.
+    void armLateLatch(uint64_t untilNs);
     static void onRequestState(Output* self, void* data);
     static void onPresent(Output* self, void* data);
     // An output that turns off shows nothing: its last frame goes.
     static void onCommitted(Output* self, void* data);
     static void onDestroy(Output* self, void* data);
     static int onFrameRetryTimer(void* data);
+    // After a submit: the frame that something asked for while it was in flight.
+    void submitEnded(bool dirty);
+    [[nodiscard]] bool tickDue() const;
+    static int onTickTimer(void* data);
+    static void onTickIdle(void* data);
     static int onBackdropTimer(void* data);
     // Reads finished backdrop samples of liquid layers on this output; re-checks in 16 ms while one is in flight.
     void pollBackdrops();
     static int onEffectFrameTimer(void* data);
     static int onDirectScanoutTimer(void* data);
-    static int onFadeBufferTimer(void* data);
-    // Allocates the buffers of a glass fade one by one while nothing commits: in an opening each would cost a frame.
-    void armFadeBuffers();
+    // Once this output has shown no new frame for kSettleQuiet: finishes the stored backdrop, and takes a window that
+    // stopped changing off its own plane.
+    static int onSettleTimer(void* data);
 
     void handleFrame();
     // Commits the frame handleFrame built, once the render thread ran its GPU submits (`submitted` false when one
@@ -399,6 +482,10 @@ namespace andromeda {
     [[nodiscard]] bool autoHdrEligible(const View* view) const;
     [[nodiscard]] View* findAutoHdrCandidate() const;
     [[nodiscard]] bool configuredVrrEnabled() const;
+    // The window with the keyboard, when it is on this output.
+    [[nodiscard]] View* focusedView() const;
+    [[nodiscard]] bool vrrMayBlank(bool enabled) const;
+    [[nodiscard]] bool vrrRejected(bool enabled) const;
     void setHdrFallbackReason(std::string_view reason);
     void setBitDepthFallbackReason(std::string_view reason);
     void updateSceneSdrWhite();
@@ -426,18 +513,20 @@ namespace andromeda {
     void forgetFrame();
     // The buffer pixels an output-local logical `box` covers in a frame; `view`: seen through the magnifier.
     [[nodiscard]] wlr_box framePixels(const wlr_box& box, const ZoomPlacement* view) const;
-    // The buffer-pixel boxes of every secure surface or secure copy on this output in a frame drawn now; `zoom`: set
-    // when the frame is magnified.
-    [[nodiscard]] std::vector<wlr_box> secureFrameBoxes(const DskSurfaceManager& dsk, const ZoomFrame* zoom) const;
     // A locked buffer of this output's format for a redacted capture frame; null on failure.
     [[nodiscard]] wlr_buffer* acquireRedactBuffer(int width, int height);
     // A locked opaque black buffer of `width` x `height`.
     [[nodiscard]] wlr_buffer* lockedBlackBuffer(int width, int height);
     // A locked copy of `frame` with `boxes` painted black, or a locked all-black buffer when drawing it fails.
     [[nodiscard]] wlr_buffer* redactFrame(wlr_buffer* frame, const std::vector<wlr_box>& boxes);
-    // A locked copy of this output's `frame` for captures, with every secure surface painted black; null when no
-    // capture listens or no secure surface shows. A mirror target redacts the source frame it shows.
+    // A locked copy of this output's `frame` for captures, with every secure surface painted black; null when the
+    // captures read the frame as it is. A mirror target redacts the source frame it shows.
     wlr_buffer* redactedCaptureFrame(wlr_buffer* frame, const ZoomFrame* zoom);
+    // A capture of this screen, or of an output that mirrors it, has surfaces to leave out.
+    [[nodiscard]] bool captureExclusionWanted() const;
+    // Around a scene build: whether it is to leave them out of the capture copy, then what it did.
+    [[nodiscard]] bool prepareCaptureExclusion();
+    void noteCaptureExclusion(bool asked);
     void updateHdrAvailability(bool activationRejected = false);
 
     Server* m_server = nullptr;
@@ -458,6 +547,8 @@ namespace andromeda {
     bool m_blurWasOn = false;
     std::unique_ptr<WorkspaceGroup> m_workspaceGroup;
     wlr_box m_localUsableArea{};
+    int m_keyboardZone = 0; // what the on-screen keyboard reserves at the bottom of the usable area
+    int m_arrangedKeyboardZone = 0;
     wlr_box m_arrangedUsableArea{};
     int m_arrangedLayoutX = 0;
     int m_arrangedLayoutY = 0;
@@ -484,10 +575,17 @@ namespace andromeda {
       bool gammaPending = false;
       bool commitFailed = false;
       bool busyRetry = false;
+      // The frame's round of callbacks is settled before the render: sent, or left to the next refresh. A round after
+      // the commit would answer the callbacks clients asked for meanwhile within the same refresh.
+      bool frameDoneSettled = false;
       // A mirror frame: completeMirrorFrame commits it.
       bool mirror = false;
       wlr_output_state state{};
       std::optional<ZoomFrame> zoom;
+      // A still's buffers for this frame.
+      std::unique_ptr<StillTake> still;
+      // It composes a held still, so it is not what the desktop looks like.
+      bool showsStill = false;
     };
     std::optional<PendingFrame> m_pendingFrame;
     std::optional<ConfiguredSubmit> m_configuredSubmit;
@@ -496,6 +594,8 @@ namespace andromeda {
     StallProbe m_stallProbe;
     ConfiguredCommit m_configuredCommit;
     bool m_gammaDirty = false;
+    ColorProfile m_colorProfile;
+    bool m_colorProfileWaits = false; // HDR was on at the last commit
     bool m_softwareCursorLocked = false;
     bool m_hadCursorPlane = false;
     std::optional<int> m_cursorPlaneFrames;
@@ -524,8 +624,9 @@ namespace andromeda {
     // Retain an activation rejection until an explicit output reconfiguration
     // probes support again. Ordinary SDR frames must not re-advertise it.
     bool m_hdrAvailable = false;
-    // VRR value the backend refused even with a modeset; not retried until the wanted value changes.
+    // VRR value the backend refused; not retried until the wanted value changes, or until a modeset may help.
     std::optional<bool> m_vrrRejected;
+    bool m_vrrRejectedWithMode = false;
     bool m_vrrPending = false; // a VRR change waiting for the next frame commit
     std::optional<std::string> m_fullscreenApp;
     bool m_lastCommitTearing = false;
@@ -534,11 +635,22 @@ namespace andromeda {
     // unknown, including under adaptive sync, whose refresh varies.
     uint64_t m_lastPresentNs = 0;
     uint64_t m_refreshNs = 0;
+    FrameDoneRounds m_frameDoneRounds;
     uint64_t m_lastPresentSeq = 0;
     uint64_t m_lastPresentHandledNs = 0;
     bool m_appliedConfiguredScale = false;
+    std::optional<wl_output_transform> m_turn;
+    wl_output_transform m_chosenTransform = WL_OUTPUT_TRANSFORM_NORMAL;
+    std::array<int, 2> m_turnShift{};
     wl_event_source* m_frameRetryTimer = nullptr;
+    LateLatch m_lateLatch;
+    PreciseTimer m_lateLatchTimer{onLateLatch, this};
+    uint64_t m_lateLatchFrames = 0;
     bool m_frameRetryArmed = false;
+    wl_event_source* m_tickTimer = nullptr;
+    bool m_tickArmed = false;
+    bool m_tickWanted = false;  // asked for while a submit was in flight
+    uint64_t m_lastFrameNs = 0; // the last frame event handled
     wl_event_source* m_backdropTimer = nullptr;
     // When m_backdropTimer fires; unset while it is idle.
     std::optional<std::chrono::steady_clock::time_point> m_backdropDue;
@@ -558,12 +670,17 @@ namespace andromeda {
     // The buffer-pixel boxes of the secure surfaces m_lastFrame shows; mirror targets redact their captures with them.
     // Measured only while a capture listens on a mirror target and a surface is secure; nullopt: not measured.
     std::optional<std::vector<wlr_box>> m_lastFrameSecure;
+    // What the last scene build's capture copy did about excluded surfaces, and the same for m_lastFrame; nullopt:
+    // the build was not asked to leave them out, so no capture may read its frame while any are.
+    std::optional<wlr_scene_capture_exclusion> m_exclusion;
+    std::optional<wlr_scene_capture_exclusion> m_lastFrameExclusion;
     // One opaque black frame, reused while redaction fails; this output holds one lock on it.
     wlr_buffer* m_blackFrame = nullptr;
     wl_event_source* m_effectFrameTimer = nullptr;
     wl_event_source* m_directScanoutTimer = nullptr;
-    static constexpr std::chrono::milliseconds kFadeBufferQuiet{100};
-    wl_event_source* m_fadeBufferTimer = nullptr;
+    static constexpr std::chrono::milliseconds kSettleQuiet{2000};
+    wl_event_source* m_settleTimer = nullptr;
+    bool m_settleArmed = false;
     std::chrono::steady_clock::time_point m_lastCommit{};
     // Login cross (output/held_frame.h): the greeter's frame until the shell's wallpaper commits (+300 ms for the bar)
     // or 3 s pass.
@@ -571,17 +688,9 @@ namespace andromeda {
     std::vector<ForeignPlane> m_foreignPlanes; // until the first present
     bool m_awaitingFirstFrame = false;
     wl_event_source* m_heldFrameTimer = nullptr;
-    // Theme cross (dsk_shell_v1 freeze_frame): Capturing copies the next presented frame, Held shows it until
-    // thaw_frame or 1 s, Fading crosses it out. m_themeFrame exists in Held and Fading; a freeze during Fading keeps it,
-    // stopped at its opacity, until the frame on screen is copied.
-    enum class ThemeCross : uint8_t { Idle, Capturing, Held, Fading };
-    ThemeCross m_themeCross = ThemeCross::Idle;
-    std::unique_ptr<HeldFrame> m_themeFrame;
-    uint32_t m_themeSerial = 0;
-    wl_event_source* m_themeTimer = nullptr;
-    // The frame clock at each cross's last step, ms; empty before its first.
-    std::optional<double> m_themeStepMs;
+    std::unique_ptr<ScreenFreeze> m_freeze;
     HeldFramePhase m_heldFramePhase = HeldFramePhase::Gone;
+    // The frame clock at the login cross's last step, ms; empty before its first.
     std::optional<double> m_heldFrameStepMs;
     void advanceHeldFrame(HeldFrameEvent event);
     [[nodiscard]] bool greeterShowsNothing() const;
@@ -590,12 +699,6 @@ namespace andromeda {
     [[nodiscard]] bool heldFrameFits(const wlr_output_state* staged) const;
     void placeHeldFrame(const wlr_output_state* staged);
     void stepHeldFrame(double nowMsec);
-    void setThemeCross(ThemeCross next);
-    void captureThemeFrame(wlr_buffer* frame);
-    // No copy was made: a fade the capture interrupted goes on, else there is none.
-    void endThemeCapture();
-    void stepThemeFrame(double nowMsec);
-    static int onThemeTimer(void* data);
     static int onHeldFrameTimer(void* data);
     DirectScanoutTracker m_directScanout;
     uint64_t m_lastEffectFrameMsec = 0;
@@ -626,6 +729,10 @@ namespace andromeda {
 #endif
     TearingCommitRecovery m_tearingRecovery;
     std::shared_ptr<const DirectScanoutState> m_builtScanout = std::make_shared<const DirectScanoutState>();
+    // `buffer` as a plain scanout in the scene as it is now; unset for a buffer no plane can take.
+    [[nodiscard]] std::optional<PlainScanout> plainScanoutOf(wlr_buffer* buffer) const;
+    // Of the last frame the backend accepted; unset when that frame was drawn or sits on an overlay plane.
+    std::optional<PlainScanout> m_plainScanout;
     // Buffer layout of the last passed async page-flip test, reused while the layout stays the same.
     struct TearingTest {
       uint32_t format = 0;

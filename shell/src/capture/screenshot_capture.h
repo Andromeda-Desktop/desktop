@@ -18,10 +18,7 @@ public:
   [[nodiscard]] bool available() const noexcept;
   [[nodiscard]] bool busy() const noexcept { return m_busy; }
 
-  void capture(
-      wl_output* output, std::optional<LogicalRect> region, bool showCursor, bool retainCursor,
-      CompletionCallback onComplete
-  );
+  void capture(wl_output* output, bool showCursor, bool retainCursor, CompletionCallback onComplete);
   void cancelInFlight();
 
 private:
@@ -33,7 +30,6 @@ private:
   PointerCursorCapture m_cursorCapture;
   Timer m_timeout;
   wl_output* m_output = nullptr;
-  std::optional<LogicalRect> m_region;
   std::optional<capture::CapturedCursor> m_cursor;
   capture::CursorToggleStatus m_cursorStatus = capture::CursorToggleStatus::NotCaptured;
   bool m_busy = false;

@@ -20,6 +20,7 @@
 #include "config/config_diag.h"
 #include "config/config_watcher.h"
 #include "config/resolve.h"
+#include "config/store.h"
 #include "core/application_scope.h"
 #include "core/fdlimit.h"
 #include "core/log.h"
@@ -32,9 +33,13 @@
 #include "input/eis.h"
 #include "input/gestures.h"
 #include "input/hover_clicker.h"
+#include "input/keyboard_lift.h"
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
+#include "input/screen_reader.h"
+#include "input/orientation_watch.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -42,6 +47,7 @@
 #include "lock/session_lock.h"
 #include "output/magnifier.h"
 #include "output/output.h"
+#include "output/stall_probe.h"
 #include "overview/app_icons.h"
 #include "overview/overview.h"
 #include "scene/color.h"
@@ -54,6 +60,7 @@
 #include "scene/popup_motion.h"
 #include "scene/quit_confirm.h"
 #include "scene/screen_corners.h"
+#include "scene/shell_notice.h"
 #include "util/private_state_file.h"
 #include "view/snap_assist.h"
 #include "scene/ssd_frame.h"
@@ -65,6 +72,7 @@
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
+#include "server/still_capture.h"
 #include "server/background_effect.h"
 #include "server/dsk_surface.h"
 #include "server/agent_session.h"
@@ -180,7 +188,7 @@ namespace andromeda {
     // protocols. New globals stay unavailable until they are classified here.
     // [[security_context_rule]] widens the set for matching clients.
     // zwlr_layer_shell_v1 is listed because each app asks the user before its first layer surface maps.
-    constexpr std::array<std::string_view, 41> kAllowedSecurityContextGlobals{
+    constexpr std::array<std::string_view, 42> kAllowedSecurityContextGlobals{
         "wl_shm",
         "zwlr_layer_shell_v1",
         "wl_drm",
@@ -204,6 +212,7 @@ namespace andromeda {
         "wp_commit_timing_manager_v1",
         "wl_output",
         "wp_color_manager_v1",
+        "wp_color_representation_manager_v1",
         "xdg_wm_base",
         "xdg_toplevel_tag_manager_v1",
         "xdg_toplevel_icon_manager_v1",
@@ -876,6 +885,10 @@ namespace andromeda {
     if (m_hoverClicker != nullptr) {
       m_hoverClicker->hold(HoverHold::Capture, active && (capabilities & 2U) != 0);
     }
+    // The keys and the pointer go elsewhere.
+    if (active && m_largeText != nullptr) {
+      m_largeText->reset();
+    }
     if (active && m_globalShortcutService != nullptr) {
       m_globalShortcutService->suspend();
     }
@@ -905,6 +918,9 @@ namespace andromeda {
     if (m_assistKeyboard != nullptr) {
       m_assistKeyboard->interrupt();
     }
+    if (m_largeText != nullptr) {
+      m_largeText->otherInput();
+    }
   }
 
   bool Server::physicalInputDevice(const wlr_input_device* device) const {
@@ -932,10 +948,13 @@ namespace andromeda {
       // A frame that failed while the session was inactive armed no retry (armFrameRetry): draw again now.
       self->markDirty(Dirty::None);
       self->lidSessionResumed();
+      self->scheduleTabletUse();
       // After a sleep the session is active again before logind ends the sleep: a freeze between the two must show.
       requestLogSync();
       self->reopenSecondaryCards();
     }
+    // The orientation sensor belongs to the session in front.
+    self->scheduleLidHoldReconcile();
     if (self->m_globalShortcutService != nullptr) {
       if (self->m_session->active) {
         self->m_globalShortcutService->scheduleRefresh();
@@ -950,6 +969,12 @@ namespace andromeda {
       }
       if (self->m_hoverClicker != nullptr) {
         self->m_hoverClicker->reset();
+      }
+      if (self->m_largeText != nullptr) {
+        self->m_largeText->reset();
+      }
+      if (self->m_inputMethodRelay != nullptr) {
+        self->m_inputMethodRelay->endDictation();
       }
       self->forgetConsumedKeycodes();
       if (self->m_inputCapture != nullptr) {
@@ -976,6 +1001,37 @@ namespace andromeda {
     if (m_ipc != nullptr) {
       m_ipc->notifyScreenCastChanged();
     }
+  }
+
+  void Server::syncCaptureExclusion(wlr_surface* changed) {
+    if (m_dskSurfaces == nullptr) {
+      return;
+    }
+    // A mark covers the whole surface a subsurface belongs to, and lands on the trees that draw it.
+    const auto mark = [this](wlr_surface* surface) {
+      wlr_surface* root = wlr_surface_get_root_surface(surface);
+      const bool on = m_dskSurfaces->captureExcludedTree(root);
+      const auto set = [on](wlr_scene_tree* tree) {
+        if (tree != nullptr) {
+          wlr_scene_node_set_capture_excluded(&tree->node, on);
+        }
+      };
+      if (const wlr_xdg_popup* popup = wlr_xdg_popup_try_from_wlr_surface(root)) {
+        set(static_cast<wlr_scene_tree*>(popup->base->data));
+        if (View* view = View::fromSurface(root)) {
+          view->refreshCaptureHidden();
+        }
+      } else if (const LayerSurface* layer = LayerSurface::fromSurface(root)) {
+        set(layer->scene() != nullptr ? layer->scene()->tree : nullptr);
+        set(layer->popupTree());
+      } else if (View* view = View::fromSurface(root)) {
+        view->setCaptureExcluded(on);
+      }
+    };
+    if (changed != nullptr) {
+      mark(changed);
+    }
+    std::ranges::for_each(m_dskSurfaces->captureExcluded(), mark);
   }
 
   bool Server::isSessionShell(const wl_client* client) {
@@ -1018,9 +1074,7 @@ namespace andromeda {
   }
 
   Server::Server() : m_effects(*this) {
-    m_nested = std::getenv("WAYLAND_DISPLAY") != nullptr
-        || std::getenv("WAYLAND_SOCKET") != nullptr
-        || std::getenv("DISPLAY") != nullptr;
+    m_nested = nestedSession();
 
     m_display = wl_display_create();
     if (m_display == nullptr) {
@@ -1098,17 +1152,19 @@ namespace andromeda {
     m_compositor = wlr_compositor_create(m_display, 5, m_renderer);
     m_shmResidencyBarrier = std::make_unique<ShmResidencyBarrier>(m_display, m_compositor);
     if (explicitSync) {
-      m_syncobjAcquireBarrier = std::make_unique<SyncobjAcquireBarrier>(m_compositor, [this](wlr_surface* surface) {
-        for (const auto& output : m_outputs) {
-          wlr_scene_buffer* buffer =
-              output->sceneOutput() != nullptr ? wlr_scene_output_direct_scanout_buffer(output->sceneOutput()) : nullptr;
-          wlr_scene_surface* sceneSurface = buffer != nullptr ? wlr_scene_surface_try_from_buffer(buffer) : nullptr;
-          if (sceneSurface != nullptr && sceneSurface->surface == surface) {
-            return true;
+      const auto showing = [this](const wlr_surface* surface) -> const Output* {
+        const auto output = std::ranges::find_if(m_outputs, [surface](const auto& candidate) {
+          return surface == candidate->scannedOutSurface();
+        });
+        return output != m_outputs.end() ? output->get() : nullptr;
+      };
+      m_syncobjAcquireBarrier = std::make_unique<SyncobjAcquireBarrier>(
+          m_compositor, [showing](wlr_surface* surface) { return showing(surface) != nullptr; },
+          [showing](wlr_surface* surface) {
+            const Output* output = showing(surface);
+            return output != nullptr && output->lateLatch().engaged();
           }
-        }
-        return false;
-      });
+      );
       m_syncobjUnmapRelease = std::make_unique<SyncobjUnmapRelease>(m_compositor);
       m_syncobjSupersededRelease = std::make_unique<SyncobjSupersededRelease>(m_compositor);
     }
@@ -1167,11 +1223,20 @@ namespace andromeda {
       wlr_scene_node_coords(&layer->scene()->tree->node, &x, &y);
       return std::pair{x, y};
     });
-    m_dskSurfaces->setSecureHandler([](wlr_surface* surface, bool /*secure*/) {
+    m_dskSurfaces->setSecureHandler([this](wlr_surface* surface, bool /*secure*/) {
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface))) {
         view->refreshCaptureHidden();
       }
+      // The screen stays as it is, but what a capture may show of it changed.
+      for (const auto& output : m_outputs) {
+        if (outputCaptureListening(output->wlr())) {
+          Output* shown = output->mirrorSource() != nullptr ? output->mirrorSource() : output.get();
+          shown->scheduleFullFrame();
+        }
+      }
     });
+    m_dskSurfaces->setCaptureExclusionPolicy([this](const wl_client* client) { return isSessionShell(client); });
+    m_dskSurfaces->setCaptureExclusionHandler([this](wlr_surface* surface) { syncCaptureExclusion(surface); });
     m_dskSurfaces->setLaunchFromHandler([this](wl_client* /*client*/, wlr_surface* surface, const wlr_box& box) {
       setLaunchFrom(surface, box);
     });
@@ -1196,6 +1261,9 @@ namespace andromeda {
     m_commitTimingManager = std::make_unique<CommitTimingManager>(m_display);
     if (wlr_single_pixel_buffer_manager_v1_create(m_display) == nullptr) {
       throw std::runtime_error("failed to create single-pixel-buffer manager");
+    }
+    if (wlr_color_representation_manager_v1_create_with_renderer(m_display, 1, m_renderer) == nullptr) {
+      throw std::runtime_error("failed to create color-representation manager");
     }
     if (wlr_alpha_modifier_v1_create(m_display) == nullptr) {
       throw std::runtime_error("failed to create alpha-modifier global");
@@ -1226,6 +1294,8 @@ namespace andromeda {
     m_scene = wlr_scene_create();
     m_sceneBufferVisibility.notify = onSceneBufferVisibility;
     wl_signal_add(&m_scene->events.buffer_visibility, &m_sceneBufferVisibility);
+    m_sceneInputRegion.notify = onSceneInputRegion;
+    wl_signal_add(&m_scene->events.input_region, &m_sceneInputRegion);
     if (linuxDmabuf != nullptr) {
       wlr_scene_set_linux_dmabuf_v1(m_scene, linuxDmabuf);
     }
@@ -1276,6 +1346,7 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_lockTree->node, false);
     m_heldFrameTree = wlr_scene_tree_create(&m_scene->tree);
     m_screenCornersTree = wlr_scene_tree_create(&m_scene->tree);
+    m_stillTree = wlr_scene_tree_create(&m_scene->tree);
     wlr_scene_node_lower_to_bottom(&m_backdrop->node);
     m_effects.syncLightLayer();
 
@@ -1403,6 +1474,11 @@ namespace andromeda {
         }
       });
     }
+    if (sessionCompositor) {
+      m_orientationWatch = std::make_unique<OrientationWatch>(
+          wl_display_get_event_loop(m_display), [this] { scheduleLidHoldReconcile(); }
+      );
+    }
     m_idleInhibitManager = wlr_idle_inhibit_v1_create(m_display);
     m_newIdleInhibitor.notify = onNewIdleInhibitor;
     wl_signal_add(&m_idleInhibitManager->events.new_inhibitor, &m_newIdleInhibitor);
@@ -1433,6 +1509,7 @@ namespace andromeda {
     m_desktopOutputManager = std::make_unique<DesktopOutputManager>(*this);
     m_desktopSettingsManager = std::make_unique<DesktopSettingsManager>(*this);
     m_desktopShell = std::make_unique<DesktopShell>(*this);
+    m_stillCapture = std::make_unique<StillCapture>(*this);
     m_outputManagerApply.notify = onOutputManagerApply;
     wl_signal_add(&m_outputManager->events.apply, &m_outputManagerApply);
     wlr_output_power_manager_v1* outputPower = wlr_output_power_manager_v1_create(m_display);
@@ -1460,6 +1537,7 @@ namespace andromeda {
     m_dataControlFocusChange.notify = onDataControlFocusChange;
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_dataControlFocusChange);
     m_inputMethodRelay = std::make_unique<InputMethodRelay>(*this);
+    m_keyboardLift = std::make_unique<KeyboardLift>(*this);
     m_keyboardLeds =
         std::make_unique<KeyboardLeds>(wl_display_get_event_loop(m_display), [this](wlr_keyboard* keyboard) {
           return m_inputMethodRelay == nullptr || !m_inputMethodRelay->ownsKeyboard(keyboard);
@@ -1544,6 +1622,29 @@ namespace andromeda {
     m_appsBus->setPresenting(capture || mirror);
   }
 
+  void Server::updateGame() {
+    if (m_appsBus == nullptr || m_stopping) {
+      return;
+    }
+    const View* game = fullscreenGame();
+    const char* id = game != nullptr ? game->appId() : nullptr;
+    if (m_appsBus->setGame(game == nullptr ? "" : id != nullptr && *id != '\0' ? id : "unknown") && m_qos != nullptr) {
+      m_qos->schedule();
+    }
+  }
+
+  View* Server::fullscreenGame() const {
+    if (sessionLocked()) {
+      return nullptr;
+    }
+    for (const auto& output : m_outputs) {
+      if (View* view = output->fullscreenGame(); view != nullptr) {
+        return view;
+      }
+    }
+    return nullptr;
+  }
+
   Server::~Server() {
     m_stopping = true;
     fx_renderer_cancel_kick(m_renderer, onOutputApplyKick, this);
@@ -1601,6 +1702,10 @@ namespace andromeda {
     if (m_lidResumeTimer != nullptr) {
       wl_event_source_remove(m_lidResumeTimer);
       m_lidResumeTimer = nullptr;
+    }
+    if (m_tabletUseTimer != nullptr) {
+      wl_event_source_remove(m_tabletUseTimer);
+      m_tabletUseTimer = nullptr;
     }
     if (m_protocolLogger != nullptr) {
       wl_protocol_logger_destroy(m_protocolLogger);
@@ -1669,6 +1774,8 @@ namespace andromeda {
 
   void Server::clearKeyboards() {
     m_hoverClicker.reset();
+    m_largeText.reset();
+    m_screenReader.reset();
     m_keyboards.clear();
     // After the listeners above, so its keyboard finishes unheard.
     m_assistKeyboard.reset();
@@ -1676,6 +1783,8 @@ namespace andromeda {
 #ifdef ANDROMEDA_TEST_IPC
     m_seatKeyboardForTest.reset();
     m_touchForTest.reset();
+    m_mouseForTest.reset();
+    m_touchpadForTest.reset();
 #endif
   }
 
@@ -1686,10 +1795,11 @@ namespace andromeda {
   void Server::clearLayerSurfaces() { m_layerSurfaces.clear(); }
 
   void Server::raiseStatusSurfaces() {
-    for (const auto rank : {LayerSurface::Stacking::Status, LayerSurface::Stacking::Cover}) {
-      for (const auto& layer : m_layerSurfaces) {
+    LayerSurface::RaisedStack raised;
+    for (const auto rank : {LayerSurface::Stacking::Cover, LayerSurface::Stacking::Status}) {
+      for (const auto& layer : m_layerSurfaces | std::views::reverse) {
         if (layer->stacking() == rank) {
-          layer->raise();
+          layer->raiseUnder(raised);
         }
       }
     }
@@ -1792,10 +1902,12 @@ namespace andromeda {
       m_inputStartTimer = nullptr;
     }
     m_sleepWatch.reset();
+    m_orientationWatch.reset();
     if (m_watchdogTimer != nullptr) {
       wl_event_source_remove(m_watchdogTimer);
       m_watchdogTimer = nullptr;
     }
+    m_hangWatch.reset();
     if (m_resumeCheckTimer != nullptr) {
       wl_event_source_remove(m_resumeCheckTimer);
       m_resumeCheckTimer = nullptr;
@@ -1834,6 +1946,7 @@ namespace andromeda {
   void Server::destroyWlrCore() {
     if (m_scene != nullptr) {
       wl_list_remove(&m_sceneBufferVisibility.link);
+      wl_list_remove(&m_sceneInputRegion.link);
       wlr_scene_node_destroy(&m_scene->tree.node);
     }
     if (m_allocator != nullptr) {
@@ -1995,7 +2108,7 @@ namespace andromeda {
     }
   } // namespace
 
-  // WatchdogSec= in andromeda.service: a ping from the event loop, so a hung loop counts as a crash and restarts.
+  // The event loop pings systemd and the hang watch, so a hung loop counts as a crash and restarts.
   void Server::startWatchdog(const std::string& notifySocket) {
     const char* usec = std::getenv("WATCHDOG_USEC");
     const char* pid = std::getenv("WATCHDOG_PID");
@@ -2007,22 +2120,31 @@ namespace andromeda {
       return;
     }
     m_notifySocket = notifySocket;
-    m_watchdogIntervalMs = static_cast<int>(std::max(1LL, interval / 2000));
+    m_watchdogUsec = interval;
+    m_watchdogIntervalMs = static_cast<int>(std::clamp(interval / 2000, 1LL, 2500LL));
+    m_hangWatch = std::make_unique<HangWatch>(notifySocket);
     m_watchdogTimer = wl_event_loop_add_timer(
         wl_display_get_event_loop(m_display),
         [](void* data) {
           auto* server = static_cast<Server*>(data);
-          // A render thread stuck in one GPU submit for 30 s will not come back: let systemd restart the session.
-          constexpr int64_t kStuckSubmitNs = 30'000'000'000;
-          const int64_t busySince = fx_renderer_busy_since_ns(server->m_renderer);
+          // systemd kills a loop that misses two pings: its freeze report must be on disk before.
+          StallProbe::loopAlive(std::chrono::milliseconds(server->m_watchdogIntervalMs * 8LL / 5));
+          // A render thread stuck in one GPU submit will not come back: let systemd restart the session. In a machine
+          // out of memory it can: the submit waits for the kernel to free some (SubmitWatch).
+          const auto busySince = static_cast<uint64_t>(fx_renderer_busy_since_ns(server->m_renderer));
           timespec now{};
           clock_gettime(CLOCK_MONOTONIC, &now);
-          const int64_t busyNs = busySince == 0 ? 0 : now.tv_sec * 1'000'000'000LL + now.tv_nsec - busySince;
-          if (busyNs < kStuckSubmitNs) {
-            (void)notifyService(server->m_notifySocket, "WATCHDOG=1");
-            server->m_stuckSubmitLogged = false;
-          } else if (!std::exchange(server->m_stuckSubmitLogged, true)) {
-            kLog.error("render thread stuck in one GPU submit for {} s; withholding the watchdog so systemd restarts the session", busyNs / 1'000'000'000);
+          const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+          server->m_hangWatch->alive();
+          (void)notifyService(server->m_notifySocket, "WATCHDOG=1");
+          if (!server->m_submitWatch.look(busySince, nowNs, busySince != 0 ? memoryWaitUs() : -1)) {
+            server->m_stuckSubmitReported = false;
+          } else if (!std::exchange(server->m_stuckSubmitReported, true)) {
+            kLog.error(
+                "render thread stuck in one GPU submit for {} s; systemd restarts the session",
+                (nowNs - busySince) / 1'000'000'000
+            );
+            (void)notifyService(server->m_notifySocket, "WATCHDOG=trigger");
           }
           wl_event_source_timer_update(server->m_watchdogTimer, server->m_watchdogIntervalMs);
           return 0;
@@ -2030,6 +2152,7 @@ namespace andromeda {
         this
     );
     wl_event_source_timer_update(m_watchdogTimer, m_watchdogIntervalMs);
+    m_hangWatch->alive();
   }
 
   void Server::onPrepareForSleep(bool sleeping) {
@@ -2037,6 +2160,10 @@ namespace andromeda {
       m_appsBus->setDriversAwake(false);
     }
     applyActivity(sleeping ? SessionEvent::Sleep : SessionEvent::Resume);
+    if (sleeping && greeterMode() && m_sleepWatch != nullptr) {
+      // The login screen has no session to lock and no lock client that would say so: the sleep must not wait for one.
+      m_sleepWatch->ready();
+    }
     if (!sleeping) {
       darkenForSleep(false);
       for (const auto& output : m_outputs) {
@@ -2094,9 +2221,7 @@ namespace andromeda {
       return;
     }
     // systemd-sleep freezes this process but not the user manager, which then kills it at resume.
-    (void)notifyService(
-        m_notifySocket, sleeping ? "WATCHDOG_USEC=0" : std::format("WATCHDOG_USEC={}", m_watchdogIntervalMs * 2000LL)
-    );
+    (void)notifyService(m_notifySocket, sleeping ? "WATCHDOG_USEC=0" : std::format("WATCHDOG_USEC={}", m_watchdogUsec));
     if (!sleeping) {
       (void)notifyService(m_notifySocket, "WATCHDOG=1");
     }
@@ -2402,6 +2527,7 @@ namespace andromeda {
     if (m_systemdUnits->active() && (qosDisable == nullptr || std::string_view(qosDisable) != "1")) {
       m_qos = std::make_unique<qos::Controller>(wl_display_get_event_loop(m_display), *m_systemdUnits, m_applicationScopesRequired, [this] {
         qos::Snapshot snapshot;
+        snapshot.game = fullscreenGame() != nullptr;
         for (const auto& view : views()) {
           if (view->mapped()) {
             snapshot.windows.push_back(
@@ -2427,6 +2553,12 @@ namespace andromeda {
         }
         if (m_desktopShell != nullptr) {
           snapshot.shellPids = m_desktopShell->clientPids();
+        }
+        // A frozen screen reader leaves its user with nothing, so its scope is never tracked either.
+        if (m_screenReader != nullptr && m_screenReader->pid() > 0) {
+          snapshot.shellPids.push_back(m_screenReader->pid());
+        }
+        if (m_desktopShell != nullptr) {
           for (const auto& [pid, flags] : m_desktopShell->appActivities()) {
             snapshot.activity.push_back(
                 {.pid = static_cast<pid_t>(pid),
@@ -2606,11 +2738,17 @@ namespace andromeda {
       if (const std::optional<ConfigReloadResult> result = reloadConfigIfChanged()) {
         handleConfigReload(*result);
       }
+      refreshColorProfiles();
+      watchFiles();
     });
     m_configBanner = std::make_unique<ConfigBanner>(*this, m_bannerTree);
+    m_shellNotice = std::make_unique<ShellNotice>(*this, m_bannerTree);
+    if (m_lockFileManaged && !greeterMode()) {
+      m_shellNotice->shellMissing();
+    }
     m_fpsOverlay = std::make_unique<FpsOverlay>(*this, m_bannerTree);
     m_screenCorners = std::make_unique<ScreenCorners>(*this, m_screenCornersTree);
-    m_configWatcher->watch(configWatchPaths());
+    watchFiles();
     showConfigDiagnostics();
     m_quitConfirm = std::make_unique<QuitConfirm>(*this, m_quitConfirmTree);
     m_snapFlyout = std::make_unique<SnapFlyout>(*this, m_snapFlyoutTree);
@@ -2712,6 +2850,25 @@ namespace andromeda {
     return true;
   }
 
+  void Server::reloadUserConfig() {
+    const bool plain = configStore().plain();
+    configStore().setPlain(false);
+    const ConfigReloadResult result = reloadConfig();
+    // Settings that do not load leave the plain ones in place.
+    configStore().setPlain(plain && !result.success);
+    handleConfigReload(result);
+    if (!plain || !result.success) {
+      return;
+    }
+    kLog.info("the user's settings are back after a plain start");
+    if (m_desktopShell != nullptr) {
+      (void)m_desktopShell->sendAction("plain-start off", KeybindSource::Program);
+    }
+    for (const std::string& command : config().general.autostart) {
+      spawn(command.c_str());
+    }
+  }
+
   void Server::showConfigDiagnostics() {
     std::vector<ConfigDiagnostic> diagnostics = configDiagnostics();
     if (config().general.xwayland && m_xwayland == nullptr) {
@@ -2719,6 +2876,12 @@ namespace andromeda {
       diagnostic.severity = ConfigDiagnostic::Severity::Warning;
       diagnostic.message =
           "general.xwayland is enabled, but the Xwayland server could not be created; X11 applications will not work";
+      diagnostics.push_back(std::move(diagnostic));
+    }
+    if (m_screenReader != nullptr && !m_screenReader->notice().empty()) {
+      ConfigDiagnostic diagnostic;
+      diagnostic.severity = ConfigDiagnostic::Severity::Warning;
+      diagnostic.message = m_screenReader->notice();
       diagnostics.push_back(std::move(diagnostic));
     }
     for (const auto& output : m_outputs) {
@@ -2756,6 +2919,9 @@ namespace andromeda {
   void Server::relayoutBanner() {
     if (m_configBanner != nullptr) {
       m_configBanner->relayout();
+    }
+    if (m_shellNotice != nullptr) {
+      m_shellNotice->relayout();
     }
   }
 
@@ -2918,22 +3084,7 @@ namespace andromeda {
     close(resultPipe[1]);
   }
 
-  uint32_t Server::modKey() const {
-    if (!config().general.modKey) {
-      return m_nested ? WLR_MODIFIER_ALT : WLR_MODIFIER_LOGO;
-    }
-    switch (*config().general.modKey) {
-    case ModifierKey::Super:
-      return WLR_MODIFIER_LOGO;
-    case ModifierKey::Alt:
-      return WLR_MODIFIER_ALT;
-    case ModifierKey::Control:
-      return WLR_MODIFIER_CTRL;
-    case ModifierKey::Shift:
-      return WLR_MODIFIER_SHIFT;
-    }
-    return WLR_MODIFIER_LOGO;
-  }
+  uint32_t Server::modKey() const { return modMask(config().general.modKey); }
 
   std::string_view Server::modKeyName() const {
     if (!config().general.modKey) {
@@ -3095,54 +3246,87 @@ namespace andromeda {
 
     if (scopeOverBus) {
       close(gate[0]);
-      // Closing the write end without a result byte makes the child exit: no scope, no launch.
-      const auto release = std::shared_ptr<int>(new int(gate[1]), [](const int* fd) {
-        close(*fd);
-        delete fd;
-      });
-      SystemdUnits::ScopeOptions options{
-          .description = "Andromeda application",
-          .partOf = {"andromeda-session.target"},
-          .after = {m_applicationScopeAfterProperty.substr(std::string_view("--property=After=").size())},
-          .cpuWeight = std::nullopt,
-      };
+      // Without a result byte the child exits: no scope, no launch.
+      std::optional<std::uint64_t> cpuWeight;
       if (launchWeight != nullptr) {
-        options.cpuWeight = kLaunchWeight;
+        cpuWeight = kLaunchWeight;
       }
-      const bool sent = m_systemdUnits->startScope(
-          scopeUnit, pid,
-          [release, scopeUnit, requested](bool ok) {
-            const char result = ok ? '1' : '0';
-            if (write(*release, &result, 1) != 1 || !ok) {
-              kLog.error("cannot start application scope {}", scopeUnit);
-              return;
-            }
-            const auto elapsed = std::chrono::steady_clock::now() - requested;
-            kLog.info(
-                "application scope {} started in {} us", scopeUnit,
-                std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()
-            );
-          },
-          options
-      );
-      if (!sent) {
-        kLog.error("cannot request application scope {}", scopeUnit);
-      }
+      startGatedScope(scopeUnit, pid, gate[1], "Andromeda application", cpuWeight, requested);
     }
     if (scopeRequired && launchWeight != nullptr) {
       m_cpuBoost->beginLaunch(launchTokenName, scopeUnitArgument.substr(std::string_view("--unit=").size()));
     }
-    if (scopeRequired) {
-      wlr_log(
-          WLR_INFO, "launch requested for '%s' on WAYLAND_DISPLAY=%s", description == nullptr ? command : description,
-          m_socketName.c_str()
-      );
-    } else {
-      wlr_log(
-          WLR_INFO, "spawned '%s' on WAYLAND_DISPLAY=%s", description == nullptr ? command : description,
-          m_socketName.c_str()
-      );
+    // A command line can hold a file name; the description names the app.
+    const std::string what = description != nullptr ? description : std::format("{}", Private{command});
+    kLog.info("{} '{}' on WAYLAND_DISPLAY={}", scopeRequired ? "launch requested for" : "spawned", what, m_socketName);
+  }
+
+  // Closes `gateWrite` once systemd answered; the child reads the result there, or end of file.
+  void Server::startGatedScope(
+      const std::string& unit, pid_t pid, int gateWrite, const char* description,
+      std::optional<std::uint64_t> cpuWeight, std::chrono::steady_clock::time_point requested
+  ) {
+    const auto release = std::shared_ptr<int>(new int(gateWrite), [](const int* fd) {
+      close(*fd);
+      delete fd;
+    });
+    const SystemdUnits::ScopeOptions options{
+        .description = description,
+        .partOf = {"andromeda-session.target"},
+        .after = {m_applicationScopeAfterProperty.substr(std::string_view("--property=After=").size())},
+        .cpuWeight = cpuWeight,
+    };
+    const bool sent = m_systemdUnits->startScope(
+        unit, pid,
+        [release, unit, requested](bool ok) {
+          const char result = ok ? '1' : '0';
+          if (write(*release, &result, 1) != 1 || !ok) {
+            kLog.error("cannot start application scope {}", unit);
+            return;
+          }
+          const auto elapsed = std::chrono::steady_clock::now() - requested;
+          kLog.info(
+              "application scope {} started in {} us", unit,
+              std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()
+          );
+        },
+        options
+    );
+    if (!sent) {
+      kLog.error("cannot request application scope {}", unit);
     }
+  }
+
+  pid_t Server::forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child) {
+    std::string unit;
+    std::array<int, 2> gate{-1, -1};
+    if (m_applicationScopesRequired) {
+      const std::optional<std::string> suffix = private_state::randomHex(16);
+      if (suffix && m_systemdUnits != nullptr && m_systemdUnits->active() && !m_applicationScopeAfterProperty.empty()
+          && pipe2(gate.data(), O_CLOEXEC) == 0) {
+        unit = std::format("app-andromeda-{}-{}.scope", name, *suffix);
+      } else {
+        kLog.error("{} runs without a scope of its own: none can be requested", name);
+      }
+    }
+    const auto requested = std::chrono::steady_clock::now();
+    const pid_t pid = forkChild([&] {
+      if (!unit.empty()) {
+        close(gate[1]);
+        // The program runs either way; the wait keeps what it starts inside the scope.
+        (void)awaitApplicationScope(gate[0], unit.c_str());
+      }
+      child();
+    });
+    if (!unit.empty()) {
+      close(gate[0]);
+      if (pid < 0) {
+        close(gate[1]);
+      } else {
+        startGatedScope(unit, pid, gate[1], description, std::nullopt, requested);
+      }
+    }
+    return pid;
   }
 
   void Server::updateSeatCapabilities() {
@@ -3842,7 +4026,8 @@ namespace andromeda {
       style = close.style;
       scale = close.scale;
     }
-    if (durationMs <= 0) {
+    // A dark output draws no frame, and only a frame lets a finished snapshot go.
+    if (durationMs <= 0 || output->dpmsOff()) {
       if (shadow.tree != nullptr) {
         wlr_scene_node_destroy(&shadow.tree->node);
       }
@@ -3864,6 +4049,15 @@ namespace andromeda {
     for (const auto& snapshot : m_closeSnapshots) {
       if (snapshot->id() == id) {
         snapshot->present(canvasX, canvasY, visible);
+        return;
+      }
+    }
+  }
+
+  void Server::holdCloseSnapshot(CloseSnapshotId id) {
+    for (const auto& snapshot : m_closeSnapshots) {
+      if (snapshot->id() == id) {
+        snapshot->hold();
         return;
       }
     }

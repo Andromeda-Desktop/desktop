@@ -1,0 +1,12 @@
+[Unit]
+Description=Andromeda picture text (the text in a picture, read offline)
+
+[Service]
+Type=dbus
+BusName=org.andromeda.PictureText1
+ExecStart=/usr/lib/andromeda/andromeda-picture-text
+# A dump would hold the pictures and their text.
+LimitCORE=0
+# A screen takes 350 MiB and the largest picture, 64 megapixels, 800 MiB; a reader that runs away stops here.
+MemoryHigh=896M
+MemoryMax=1G

@@ -23,8 +23,9 @@ namespace andromeda::index {
   };
 
   // Reads one folder with every skip rule applied: hidden entries, generated folders, markers (ignored when
-  // isRoot), symlinks, special files, the temporary folders (/tmp and /var/tmp may also be reached through the drive
-  // that holds them) and folders on another filesystem than `device`.
+  // isRoot), the system folders of a root that holds an operating system, symlinks, special files, the temporary
+  // folders (/tmp and /var/tmp may also be reached through the drive that holds them) and folders on another filesystem
+  // than `device`.
   FolderRead readFolder(const std::string& path, bool isRoot, dev_t device, std::vector<DiskEntry>& out);
 
   // Modification time of a path in nanoseconds, or nullopt-like -1 when it cannot be read.

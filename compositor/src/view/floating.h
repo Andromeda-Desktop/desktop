@@ -141,6 +141,44 @@ namespace andromeda {
     };
   }
 
+  // Growth never pushes a side further past `usable`; a window larger than it starts at its top left.
+  [[nodiscard]] constexpr FloatingPoint floatingOriginAfterGrowth(
+      FloatingPoint origin, const std::array<int, 2>& before, const std::array<int, 2>& after, int titleBarHeight,
+      const wlr_box& usable
+  ) {
+    const auto axis = [](int start, int oldLength, int newLength, int low, int high) {
+      if (newLength <= oldLength) {
+        return start;
+      }
+      if (newLength > high - low) {
+        return low;
+      }
+      const int overEnd = std::max(0, start + oldLength - high);
+      return std::max(std::min(start, high + overEnd - newLength), std::min(start, low));
+    };
+    return {
+        .x = axis(origin.x, before[0], after[0], usable.x, usable.x + usable.width),
+        .y = axis(origin.y, before[1], after[1], usable.y + titleBarHeight, usable.y + usable.height),
+    };
+  }
+
+  // A small window that stands at a side of the screen and changes its own size: the edge nearest to a side of the usable
+  // area stays put on each axis, so the window grows into the screen, and going back it stands where it stood.
+  [[nodiscard]] constexpr FloatingPoint
+  nearEdgeOrigin(const wlr_box& before, int width, int height, const wlr_box& usable) {
+    const auto axis = [](int at, int was, int now, int start, int extent) {
+      const int far = start + extent;
+      if (far - (at + was) < at - start) {
+        at += was - now;
+      }
+      return now >= extent || at < start ? start : (at + now > far ? far - now : at);
+    };
+    return {
+        .x = axis(before.x, before.width, width, usable.x, usable.width),
+        .y = axis(before.y, before.height, height, usable.y, usable.height),
+    };
+  }
+
   // Where the window's content sits mid-resize. The edge being dragged moves and the opposite one stays put, which
   // matters because the client's geometry catches up asynchronously: without an anchor, a left- or top-edge drag would
   // visibly walk the far edge as each configure lands.

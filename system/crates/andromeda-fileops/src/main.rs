@@ -3,6 +3,7 @@
 //! exits after 10 min with no running job, and the undo history goes with it.
 
 mod archive;
+mod drive;
 mod info;
 mod jobs;
 mod ops;
@@ -22,7 +23,7 @@ const IDLE_EXIT: Duration = Duration::from_secs(600);
 const BLOCKING_THREADS: usize = 16;
 
 fn main() -> Result<()> {
-    andromeda_rt::init_log();
+    andromeda_rt::crash::init("andromeda-fileops");
     andromeda_rt::run(BLOCKING_THREADS, serve)
 }
 

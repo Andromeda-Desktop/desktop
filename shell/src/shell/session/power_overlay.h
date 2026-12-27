@@ -32,6 +32,7 @@ class InputArea;
 class IpcService;
 class Label;
 class Node;
+class PeopleService;
 class PowerConfigService;
 class SessionActionRunner;
 class SessionGuard;
@@ -77,8 +78,11 @@ public:
   void setPowerKeyHandling(LogindService* logind, const PowerConfigService* power, std::function<bool()> locked);
   // Other users' sessions show in the session-end alert; the guard is watched while a session end runs.
   void setSessionGuard(SessionGuard* guard) { m_guard = guard; }
-  // Apps that asked the Inhibit portal to delay logout join the blocker list with their reason.
-  void setInhibitPortal(InhibitPortal* portal) { m_portal = portal; }
+  // With somebody else still logged in (switch user), Restart and Shut Down ask first: they lose what they have open.
+  void setPeople(PeopleService* people) { m_people = people; }
+  // Apps that asked the Inhibit portal to delay logout join the blocker list with their reason; its monitors answer
+  // Query End before any window is closed.
+  void setInhibitPortal(InhibitPortal* portal);
   void onGuardChanged();
   // Runs the session-end action and reports its failure back, so the portal leaves Ending only for that run.
   void setSessionActionRunner(SessionActionRunner* runner) { m_runner = runner; }
@@ -87,8 +91,13 @@ public:
   [[nodiscard]] static std::vector<std::string> takeReopenApps();
   void show(wl_output* output);
   void hide();
-  // `action` is reboot, shutdown or logout.
-  void beginEnd(const std::string& action);
+  // `action` is reboot, shutdown or logout. `authorized`: the question about other people is answered.
+  void beginEnd(const std::string& action, bool authorized = false);
+  // For a restart or shutdown from anywhere but this overlay (search, Settings, IPC): with somebody else logged in it
+  // shows the question and returns true, and the caller drops its request.
+  [[nodiscard]] bool holdForOthers(std::string_view action);
+  // Switch user while `app` uses the microphone: `go` runs when the user goes on anyway.
+  void askSwitch(std::string app, std::string name, std::function<void()> go);
   void onOutputChange();
   void onToplevelChange();
   [[nodiscard]] bool isActive() const noexcept { return m_surface != nullptr; }
@@ -113,15 +122,23 @@ private:
   void run(const char* action);
   void powerKeyDown();
   void powerKeyUp();
-  enum class Mode : std::uint8_t { Choices, Closing, Countdown, Blockers, Ending };
+  enum class Mode : std::uint8_t { Choices, Others, Call, Closing, Countdown, Blockers, Ending };
   void setMode(Mode mode);
   // Drops the surface but keeps the session-end state, so windows behind it take input.
   void hideSurface();
-  // Countdown and Blockers survive a lost surface: the sheet comes back, or the action goes on without an output.
+  // Countdown and Blockers survive a lost surface: the sheet comes back. Without an output the countdown's action goes
+  // on, and the blocker sheet waits for one: apps are still open.
   void onSurfaceLost();
   void restoreSheet();
   void startCountdown();
+  // Names of the other people who are logged in.
+  [[nodiscard]] std::vector<std::string> othersIn() const;
+  void endForOthers();
+  void goOnSwitch();
+  void closeWindows();
   void buildChoices(Node& root, float scale);
+  void buildOthers(Node& root, float scale);
+  void buildCall(Node& root, float scale);
   void buildCountdown(Node& root, float scale);
   void buildBlockers(Node& root, float scale);
   // One app of the blocker sheet, as shown.
@@ -161,12 +178,26 @@ private:
   CompositorPlatform* m_platform = nullptr;
   Mode m_mode = Mode::Choices;
   std::string m_endAction;
+  PeopleService* m_people = nullptr;
+  // The switch that waits for an answer (Mode::Call).
+  struct PendingSwitch {
+    std::string app;
+    std::string name;
+    std::function<void()> go;
+  };
+  PendingSwitch m_switch;
+  // Agreed to in Mode::Others: no countdown after it.
+  bool m_authorized = false;
+  // The action that was agreed to and is on its way to the runner: holdForOthers lets it through once.
+  std::string m_agreed;
+  Timer m_queryTimer; // runs while Inhibit monitors answer Query End
   Timer m_closeTimer;
   Timer m_tickTimer;
   int m_secondsLeft = 0;
   bool m_countPaused = false;
   Label* m_countLabel = nullptr;
   Node* m_level = nullptr;
+  // The windows that were open at the last check of a session end.
   std::vector<ToplevelInfo> m_blockers;
   wl_output* m_output = nullptr;
   std::unique_ptr<LayerSurface> m_surface;
@@ -207,7 +238,7 @@ private:
 
   std::optional<Waiting> m_waiting;
   std::function<void()> m_waitingChanged;
-  // The app that Show put the sheet aside for.
+  // The app that Show put the sheet aside for; empty while the sheet shows or waits for a screen.
   std::string m_shownApp;
   // The blocker sheet: its list changes in place, so a scroll, the pointer and the focus stay where they are.
   std::vector<BlockerRow> m_blockerRows;

@@ -370,6 +370,8 @@ namespace andromeda {
           boolean("accessibility_shortcuts", &KeyAssistSettings::accessibilityShortcuts),
           boolean("hover_click", &KeyAssistSettings::hoverClick),
           integer("hover_click_delay", 400, 3000, &KeyAssistSettings::hoverClickDelayMs),
+          boolean("large_text", &KeyAssistSettings::largeText),
+          boolean("screen_reader", &KeyAssistSettings::screenReader),
           zoomKey(boolean("zoom", &ZoomSettings::enabled)),
           zoomKey(real("zoom_level", ZoomSettings::kMinLevel, ZoomSettings::kMaxLevel, &ZoomSettings::level)),
           zoomKey(choice("zoom_style", &ZoomSettings::style, zoomStyles)),
@@ -385,6 +387,7 @@ namespace andromeda {
           boolean("follows_focus_floating", &In::Cursor::followsFocusFloating),
           boolean("hide_when_typing", &In::Cursor::hideWhenTyping),
           integer("hide_timeout_ms", 0, 3600000, &In::Cursor::hideTimeoutMs),
+          boolean("shake_to_find", &In::Cursor::shakeToFind),
       };
       static const Fields<In::DragEdgeScroll> dragEdgeScroll{
           boolean("enabled", &In::DragEdgeScroll::enabled),

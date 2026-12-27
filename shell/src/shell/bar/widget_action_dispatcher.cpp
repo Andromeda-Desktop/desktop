@@ -58,7 +58,7 @@ namespace noctalia::bar {
 
     case WidgetAction::Kind::Exec:
       if (!process::runShell(action.args)) {
-        kLog.warn("{}: failed to launch \"{}\"", sourceLabel(context), action.args);
+        kLog.warn("{}: failed to launch \"{}\"", sourceLabel(context), Private{action.args});
         return false;
       }
       return true;
@@ -74,7 +74,7 @@ namespace noctalia::bar {
       const IpcService::InvocationScope scope(*m_ipc, std::move(context));
       const std::string response = m_ipc->execute(line);
       if (response.starts_with("error:")) {
-        kLog.warn("{}: \"{}\" -> {}", source, line, StringUtils::trimRightView(response));
+        kLog.warn("{}: \"{}\" -> {}", source, Private{line}, StringUtils::trimRightView(response));
         return false;
       }
       return true;

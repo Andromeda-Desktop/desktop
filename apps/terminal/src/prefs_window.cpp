@@ -107,6 +107,7 @@ namespace term {
                        return preview(renderer, s, width, height);
                      },
                      .previewKey = [this] { return m_store.settings().theme; },
+                     .previewInset = Tokens::spaceP24, // the preview's text
                      .firstKey = [this](const KeyboardEvent& event) { return captureKey(event); },
                      .paneChanged = [this] { m_capture = Idle{}; }}) {
     // A control's own callback writes the file: rebuild after it returns, not under it.
@@ -967,30 +968,7 @@ namespace term {
   }
 
   std::unique_ptr<Node> PrefsWindow::themeTiles(float s, float width) {
-    const std::vector<themes::ThemeChoice> choices = themes::themeChoices(m_store.themes());
-    const std::size_t kPerRow = width / s >= Tokens::componentPrefsColumnWide - Tokens::spaceP32 ? 4 : 3;
-    const float gap = Tokens::spaceP8 * s;
-    const float tileW = std::floor((width - gap * static_cast<float>(kPerRow - 1)) / static_cast<float>(kPerRow));
-    const float tileH = std::round(tileW * Tokens::componentTerminalThemeTileAspect);
-    const std::string& current = m_store.settings().theme;
-    auto grid = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP12 * s, .width = width});
-    std::unique_ptr<Flex> row;
-    for (std::size_t i = 0; i < choices.size(); ++i) {
-      if (i % kPerRow == 0) {
-        if (row) {
-          grid->addChild(std::move(row));
-        }
-        row = ui::row({.gap = gap, .width = width});
-      }
-      const themes::ThemeChoice& choice = choices[i];
-      const ThemePalette colors = themes::themePalette(choice.spec);
-      auto swatch = ui::column({.align = FlexAlign::Start,
-                                .gap = Tokens::spaceP2 * s,
-                                .padding = Tokens::spaceP8 * s,
-                                .fill = fixedColorSpec(colors.view),
-                                .radius = Style::scaledRadiusSm(s),
-                                .width = tileW,
-                                .height = tileH});
+    const auto draw = [s](Flex& swatch, const ThemePalette& colors, float /*width*/, float /*height*/) {
       auto prompt = ui::row({.gap = 0.0F});
       for (const auto& [text, color] : {std::pair{"❯ ", colors.accent}, std::pair{"ls", colors.label1}}) {
         prompt->addChild(ui::label({.text = text,
@@ -998,7 +976,7 @@ namespace term {
                                     .fontFamily = std::string(Tokens::fontMono),
                                     .color = fixedColorSpec(color)}));
       }
-      swatch->addChild(std::move(prompt));
+      swatch.addChild(std::move(prompt));
       auto range = ui::row({.gap = Tokens::spaceP2 * s});
       for (int i = 1; i <= 6; ++i) {
         range->addChild(ui::column({.fill = fixedColorSpec(colors.ansi[i]),
@@ -1006,17 +984,9 @@ namespace term {
                                     .width = Tokens::spaceP8 * s,
                                     .height = Tokens::spaceP8 * s}));
       }
-      swatch->addChild(std::move(range));
-      row->addChild(PrefsInspector::tile(std::move(swatch), choice.name, choice.id == current, s, tileW, tileH, false,
-                         [this, id = choice.id](const InputArea::PointerData&) {
-                           change([id](Settings& x) { x.theme = id; });
-                         }));
-    }
-    if (choices.size() % kPerRow == 0) {
-      grid->addChild(std::move(row));
-      row = ui::row({.gap = gap, .width = width});
-    }
-    row->addChild(PrefsInspector::addTile(i18n::tr("terminal.prefs.add-theme"), s, tileW, tileH, [this](const InputArea::PointerData& at) {
+      swatch.addChild(std::move(range));
+    };
+    const auto add = [this](const InputArea::PointerData& at) {
       enum : std::int32_t { kCreate = 1, kImport, kFolder };
       m_window.openContextMenu({{.id = kCreate, .label = i18n::tr("terminal.prefs.create-with-claude"), .glyph = "robot"},
                                 {.id = kImport, .label = i18n::tr("terminal.prefs.import"), .glyph = "file-import"},
@@ -1029,24 +999,14 @@ namespace term {
                                    action();
                                  }
                                }, AppWindow::ContextMenuOrigin::Button);
-    }));
-    grid->addChild(std::move(row));
-
-    // The selection ring is one node over the grid, so a new pick moves it from the old tile (P1 lens travel).
-    const auto at = std::ranges::find(choices, current, &themes::ThemeChoice::id);
-    std::optional<std::size_t> selected;
-    if (at != choices.end()) {
-      selected = static_cast<std::size_t>(at - choices.begin());
-    }
-    return m_inspector.withSelectionRing(std::move(grid),
-                                         {.width = width,
-                                          .tileW = tileW,
-                                          .tileH = tileH,
-                                          .perRow = kPerRow,
-                                          .rows = (choices.size() + kPerRow) / kPerRow, // the Add theme tile included
-                                          .gap = gap,
-                                          .rowGap = Tokens::spaceP12 * s},
-                                         selected, s);
+    };
+    return m_inspector.themeGrid({.choices = themes::themeChoices(m_store.themes()),
+                                  .selected = m_store.settings().theme,
+                                  .draw = draw,
+                                  .pick = [this](const std::string& id) { change([id](Settings& x) { x.theme = id; }); },
+                                  .addName = i18n::tr("terminal.prefs.add-theme"),
+                                  .add = add},
+                                 s, width);
   }
 
 } // namespace term

@@ -17,8 +17,9 @@ namespace app_launch {
 
   // A GIO launch context that hands `activationToken` to the launched app, so its window comes to the front: as the
   // startup id GIO sends in a D-Bus activation and sets for a StartupNotify app, and in every spawned app's environment.
-  // An empty token gives a plain context.
-  [[nodiscard]] Context context(const std::string& activationToken);
+  // An empty token gives a plain context. With `app`, the process also starts on the graphics card chosen for that app
+  // (app_graphics.h).
+  [[nodiscard]] Context context(const std::string& activationToken, GAppInfo* app = nullptr);
 
   // Mints an activation token that names `appId` (empty: names no app).
   using Minter = std::function<std::string(const std::string& appId)>;
@@ -26,6 +27,8 @@ namespace app_launch {
   // The app id an activation token names for `app` (GTK 4's rule): a Flatpak's own id, else the desktop id without
   // .desktop. The compositor wakes a frozen app that a live token names.
   [[nodiscard]] std::string appIdOf(GAppInfo* app);
+  // appIdOf the program that openUri picks for `uri`; empty without one.
+  [[nodiscard]] std::string appIdForUri(const std::string& uri);
 
   // A narrow caller policy may handle one already-selected native handler.
   // nullopt uses ordinary GIO; true/false is terminal. No resolver is called for a portal fallback.

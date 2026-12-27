@@ -23,7 +23,8 @@ for item in handbook invoice 'Q3 review' lease appendix; do
   printf '%%PDF-1.7\n' > "$temp/$item.pdf"
   files+=("$temp/$item.pdf")
 done
-c++ -std=c++23 -I"$root/src" "$root/tests/open_uris.cpp" "$root/src/system/launch_context.cpp" \
+c++ -std=c++23 -I"$root/src" -I"$root" "$root/tests/open_uris.cpp" "$root/src/system/launch_context.cpp" \
+    "$root/src/system/app_graphics.cpp" \
     $(pkg-config --cflags --libs gio-unix-2.0) -o "$temp/open"
 "$temp/open" "${files[@]}"
 for _ in {1..50}; do [[ -s $temp/received ]] && break; sleep 0.05; done

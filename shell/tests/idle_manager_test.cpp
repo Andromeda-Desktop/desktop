@@ -327,6 +327,32 @@ namespace {
     TEST_CHECK(live(60000) == 1);
   }
 
+  // Switch user: the session of somebody who is away may not turn the other person's screen off or suspend the computer.
+  void checkAwaySessionNeverIdles() {
+    Fixture fixture({
+        {.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off", .lockedTimeoutSeconds = 5},
+        {.name = "suspend", .timeoutSeconds = 600, .action = "suspend"},
+    });
+    const auto live = [&fixture] {
+      return std::ranges::count_if(fixture.server.notifications(), [](const auto& item) {
+        return item.timeoutMs != 1000 && item.resource != nullptr;
+      });
+    };
+    TEST_CHECK(live() == 2);
+    fixture.idle.setAway(true);
+    fixture.sync();
+    TEST_CHECK(live() == 0);
+    // The switch locks it, and the charger can come and go.
+    fixture.idle.setSessionLocked(true);
+    fixture.idle.setOnBattery(true);
+    fixture.sync();
+    TEST_CHECK(live() == 0);
+    fixture.idle.setAway(false);
+    fixture.sync();
+    TEST_CHECK(live() == 2);
+    TEST_CHECK(fixture.actions.empty());
+  }
+
   void checkAlreadyIdledUsesLockedTimeoutAfterResume() {
     Fixture fixture({
         {.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off", .lockedTimeoutSeconds = 5},
@@ -470,6 +496,7 @@ int main() {
   checkLockPreservesIdleActionsAndTimers();
   checkLockedTimeouts();
   checkPowerSource();
+  checkAwaySessionNeverIdles();
   checkAlreadyIdledUsesLockedTimeoutAfterResume();
   checkLockDuringFade();
   checkLockDuringCancelledFade();

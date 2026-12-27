@@ -771,7 +771,7 @@ namespace andromeda {
       // The earlier lookup found another member. Preserve a valid layout if a
       // future detach path ever removes more than the joining view.
       scrolling->insertView(view, std::clamp(previousColumn, 0, static_cast<int>(scrolling->columns().size())));
-      kLog.error("named scrolling column '{}' disappeared while moving a view", name);
+      kLog.error("named scrolling column '{}' disappeared while moving a view", Private{name});
     } else {
       joinNamedScrollingColumn(*scrolling, view, *placement);
     }
@@ -856,7 +856,15 @@ namespace andromeda {
   }
 
   void Workspace::holdCloseSnapshot(CloseSnapshotId snapshot) {
-    if (snapshot != kInvalidCloseSnapshot && config().animation.holdsClosedTile()) {
+    if (snapshot == kInvalidCloseSnapshot || m_group == nullptr) {
+      return;
+    }
+    const auto& animation = config().animation;
+    if (animation.holdsClosedTile()) {
+      m_heldCloseSnapshots.push_back(snapshot);
+    } else if (animation.enabled && animation.windowsMove.enabled) {
+      // It fades as its neighbours slide into its space, which may wait for them to redraw.
+      m_group->server()->holdCloseSnapshot(snapshot);
       m_heldCloseSnapshots.push_back(snapshot);
     }
   }
@@ -1126,7 +1134,7 @@ namespace andromeda {
     // drops) the node lags the target, and presentation derived from the target lands displaced on screen (cut-off
     // borders that reappear as the window settles).
     const int nodeX = view->layoutX();
-    const int nodeY = view->layoutY();
+    const int nodeY = view->layoutY() - view->lift();
 
     // Each case only decides the region the view occupies; everything after is common. Keeping that region off the
     // neighbouring output is the job of the output's clipped scene roots, not of this function.
@@ -1190,12 +1198,16 @@ namespace andromeda {
     // that bounds them changed: an arrange driven by anything else (a focus
     // reveal putting the strip on show, a window opening) must never
     // reposition them.
-    const bool usableChanged = usable.x != m_lastArrangeUsable.x
-        || usable.y != m_lastArrangeUsable.y
-        || usable.width != m_lastArrangeUsable.width
-        || usable.height != m_lastArrangeUsable.height;
-    const wlr_box previousUsable = m_lastArrangeUsable;
-    m_lastArrangeUsable = usable;
+    wlr_box floats = output->floatingArea();
+    if (floats.width <= 0 || floats.height <= 0) {
+      floats = outputBox;
+    }
+    const bool floatsChanged = floats.x != m_lastFloatingArea.x
+        || floats.y != m_lastFloatingArea.y
+        || floats.width != m_lastFloatingArea.width
+        || floats.height != m_lastFloatingArea.height;
+    const wlr_box previousFloats = m_lastFloatingArea;
+    m_lastFloatingArea = floats;
     // A float that sat fully inside the old area stays fully inside the new one, so a bar that reserves its space
     // after the window mapped (a session start) never hides the window's edge; other floats only stay grabbable.
     const auto keepInside = [&](View* view) {
@@ -1208,12 +1220,12 @@ namespace andromeda {
         return x >= area.x && y - titleBar >= area.y && x + geo.width <= area.x + area.width
             && y + geo.height <= area.y + area.height;
       };
-      if (previousUsable.width <= 0 || !inside(previousUsable) || inside(usable) || geo.width > usable.width
-          || geo.height + titleBar > usable.height) {
+      if (previousFloats.width <= 0 || !inside(previousFloats) || inside(floats) || geo.width > floats.width
+          || geo.height + titleBar > floats.height) {
         return false;
       }
-      const int nx = std::clamp(x, usable.x, usable.x + usable.width - geo.width);
-      const int ny = std::clamp(y, usable.y + titleBar, usable.y + usable.height - geo.height);
+      const int nx = std::clamp(x, floats.x, floats.x + floats.width - geo.width);
+      const int ny = std::clamp(y, floats.y + titleBar, floats.y + floats.height - geo.height);
       if (animate) {
         view->animateTo(nx, ny);
       } else {
@@ -1249,7 +1261,7 @@ namespace andromeda {
 
       if (m_layout->columnOf(view) < 0) {
         // Floating (non-fullscreen): clip + enable against the home output.
-        if (usableChanged && !keepInside(view)) {
+        if (floatsChanged && !keepInside(view)) {
           view->clampFloatingPosition();
         }
         syncViewPresentation(view);
@@ -1529,13 +1541,22 @@ namespace andromeda {
       return;
     }
 
-    if (wait) {
+    // A slide that grows a member starts once its client has redrawn, unless it bends a running slide.
+    const bool underway = m_motion.progress.animating() || m_motion.size.animating();
+    // The overview's cards stay live, so nothing covers a wait there.
+    const bool slideWaits =
+        !wait && !underway && !overviewActive && std::ranges::any_of(views, &LayoutMotion::ViewEntry::grows);
+    if (slideWaits && m_motion.wait == LayoutMotion::Wait::Timing && m_motion.then == LayoutMotion::Then::Slide) {
+      // The clients' time limit runs from the first of these layout changes.
+      m_motion.views = std::move(views);
+    } else if (wait || slideWaits) {
       m_motion.views = std::move(views);
       m_motion.progress.snap(0.0);
       m_motion.size.snap(0.0);
       m_motion.progressPhysics = false;
       m_motion.sizePhysics = false;
       m_motion.wait = LayoutMotion::Wait::Armed;
+      m_motion.then = wait ? LayoutMotion::Then::Switch : LayoutMotion::Then::Slide;
     } else {
       // An interrupted motion hands its speed to the next one, so repeated actions bend the motion instead of stopping
       // it and starting again from rest.
@@ -1555,6 +1576,11 @@ namespace andromeda {
       entry.view->beginLayoutMotion(
           entry.direction, entry.anchor, !output.overlaps(entry.from) && output.overlaps(entry.to)
       );
+      if (!wait
+          && !entry.slidingIn
+          && (entry.from.width != entry.to.width || entry.from.height != entry.to.height)) {
+        entry.view->holdFrameForResize(entry.from, entry.to, slideWaits);
+      }
       entry.view->presentTiledBox(entry.from);
       // Freeze what a resized member shows, so its client's redraw stays out of sight until the switch.
       if (wait
@@ -1604,8 +1630,9 @@ namespace andromeda {
       m_motion.waitStartMsec = nowMsec;
     }
     const auto answered = [](const View* view) { return !view->tiledSizeRequestPending(); };
-    bool ready =
-        std::ranges::all_of(m_motion.views, [&](const LayoutMotion::ViewEntry& entry) { return answered(entry.view); });
+    bool ready = std::ranges::all_of(m_motion.views, [&](const LayoutMotion::ViewEntry& entry) {
+      return answered(entry.view) || (m_motion.then == LayoutMotion::Then::Slide && !entry.grows());
+    });
     for (const LayoutMotion::Opener& opener : m_motion.openers) {
       ready = ready && (!heldOpenerAlive(opener.view) || answered(opener.view));
     }
@@ -1614,6 +1641,14 @@ namespace andromeda {
     }
 
     m_motion.wait = LayoutMotion::Wait::None;
+    if (m_motion.then == LayoutMotion::Then::Slide) {
+      releaseHeldCloseSnapshots();
+      for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
+        entry.view->startResizeSlide();
+      }
+      startLayoutTimelines(0.0, 0.0);
+      return false;
+    }
     // One switch: the frozen frames go, the openers appear, and every member lands at its target in this tick.
     releaseHeldCloseSnapshots();
     resumeHeldOpeners();
@@ -1643,6 +1678,11 @@ namespace andromeda {
   }
 
   bool Workspace::tickLayoutMotion(double nowMsec) {
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
+      entry.view->paceBehindHeldFrame(&now);
+    }
     if (m_motion.wait != LayoutMotion::Wait::None && tickLayoutMotionWait(nowMsec)) {
       return true;
     }
@@ -1671,7 +1711,9 @@ namespace andromeda {
     const auto [position, size] = layoutMotionProgress();
     for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
       if (entry.view->mapped() && m_layout->columnOf(entry.view) >= 0) {
-        entry.view->presentTiledBox(interpolateBox(entry.from, entry.to, position, size));
+        const wlr_box box = interpolateBox(entry.from, entry.to, position, size);
+        entry.view->handOverHeldFrame(box, entry.to);
+        entry.view->presentTiledBox(box);
       }
     }
     if (running) {
@@ -3891,7 +3933,7 @@ namespace andromeda {
     }
     // A workspace on the other side leaves the slide. One still on screen stays until it has moved off.
     slidePrune(slide, lane);
-    kLog.debug("slide workspace {} → {} on {}", slide.base->name(), target->name(), m_output->wlr()->name);
+    kLog.debug("slide workspace {} → {} on {}", Private{slide.base->name()}, Private{target->name()}, m_output->wlr()->name);
     const auto& animation = config().animation;
     const auto& workspaces = animation.workspaces;
     m_slideAnim.snap(slide.progress);
@@ -4032,7 +4074,7 @@ namespace andromeda {
       }
       m_active = workspace;
       m_active->setActive(true);
-      kLog.debug("activate workspace {} on {}", m_active->name(), m_output->wlr()->name);
+      kLog.debug("activate workspace {} on {}", Private{m_active->name()}, m_output->wlr()->name);
       if (overviewActive) {
         overview->onWorkspaceActivated(this);
       }

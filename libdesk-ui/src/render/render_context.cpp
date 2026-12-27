@@ -121,6 +121,16 @@ namespace {
     };
   }
 
+  DamageRect intersectRects(const DamageRect& a, const DamageRect& b) {
+    return {std::max(a.x0, b.x0), std::max(a.y0, b.y0), std::min(a.x1, b.x1), std::min(a.y1, b.y1)};
+  }
+
+  bool paints(const Node* node) {
+    return node->visible()
+        && (node->type() != NodeType::Base
+            || std::ranges::any_of(node->children(), [](const auto& child) { return paints(child.get()); }));
+  }
+
   template <typename Fn> void forEachChildInPaintOrder(const Node* node, Fn&& fn) {
     for (const Node* child : node->childrenInPaintOrder()) {
       fn(child);
@@ -434,10 +444,22 @@ void RenderContext::expireIdleCaches() {
   if (m_lastLayerUse < now - kGpuCacheIdleExpiry) {
     m_backend->releaseLayer();
   }
+  for (RenderTarget* target : m_idleTargets) {
+    target->releaseIdleBuffers(now - kGpuCacheIdleExpiry);
+  }
   // Entries the last frame used expire later: one more wake-up, then the timer stays off until the next frame.
   const auto next = m_lastSceneDraw + kGpuCacheIdleExpiry + kCacheExpirySlack;
   if (next > now) {
     m_cacheExpiryTimer.start(std::chrono::ceil<std::chrono::milliseconds>(next - now), [this] { expireIdleCaches(); });
+  }
+}
+
+void RenderContext::scheduleIdleSweep() {
+  if (!m_cacheExpiryTimer.active()) {
+    m_cacheExpiryTimer.start(
+        std::chrono::duration_cast<std::chrono::milliseconds>(kGpuCacheIdleExpiry + kCacheExpirySlack),
+        [this] { expireIdleCaches(); }
+    );
   }
 }
 
@@ -576,7 +598,8 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   DamageRegion damage;
   if (sceneRoot != nullptr) {
     damage = sceneRoot->takePendingDamage();
-    if (!collectDamage(sceneRoot, Mat3::identity(), false, std::nullopt, damage) && !full) {
+    // A frame that starts from no pixels paints the clean nodes too (a held first frame), so all of them are recorded.
+    if (!collectDamage(sceneRoot, Mat3::identity(), damageReset, std::nullopt, damage) && !full) {
       full = true;
       fullReason = "render-proxy";
     }
@@ -726,22 +749,21 @@ bool RenderContext::renderScene(RenderTarget& target, Node* sceneRoot, const Wal
   }
   // GPU caches drop what no frame drew for this long, not only what the LRU caps push out (GTK GSK).
   m_lastSceneDraw = std::chrono::steady_clock::now();
+  target.noteDrawn(*this, m_lastSceneDraw);
   m_textRenderer.evictUnusedBefore(m_lastSceneDraw - kGpuCacheIdleExpiry);
   m_glyphRenderer.evictUnusedBefore(m_lastSceneDraw - kGpuCacheIdleExpiry);
-  if (!m_cacheExpiryTimer.active()) {
-    m_cacheExpiryTimer.start(
-        std::chrono::duration_cast<std::chrono::milliseconds>(kGpuCacheIdleExpiry + kCacheExpirySlack),
-        [this] { expireIdleCaches(); }
-    );
+  scheduleIdleSweep();
+  const bool presented = m_backend->endFrame(target, bufferDamage);
+  if (!presented) {
+    target.forgetPixels();
   }
-  m_backend->endFrame(target, bufferDamage);
   const RenderGraphicsResetStatus resetStatus = m_backend->graphicsResetStatus();
   ms = elapsedSince(totalStart);
   logSlowRenderOperation(ms, "renderScene took {:.1F}ms total", ms);
   if (resetStatus != RenderGraphicsResetStatus::NoError) {
     handleGraphicsReset(resetStatus);
   }
-  return true;
+  return presented;
 }
 
 TextMetrics RenderContext::measureTextScaled(
@@ -978,16 +1000,19 @@ void RenderContext::renderNode(
     const auto reaches = [&](const DamageRect& r) {
       return paint && paint->overlaps(r);
     };
+    const auto draw = [&](const DamageRect& area) {
+      drawNodeSelf(renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, area, gridPhases);
+    };
     bool drawn = false;
     if (!hasClip) {
       m_backend->disableScissor();
-      drawNodeSelf(renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, gridPhases);
+      draw({0.0F, 0.0F, sw, sh});
       drawn = true;
     } else if (reaches(clip)) {
       const RenderScissor clipScissor = scissorForClip(sw, sh, bw, bh, clipLeft, clipTop, clipRight, clipBottom);
       if (m_passCount == 0) {
         m_backend->setScissor(clipScissor);
-        drawNodeSelf(renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, gridPhases);
+        draw(clip);
         drawn = true;
       }
       for (std::size_t i = 0; i < m_passCount; ++i) {
@@ -1003,7 +1028,7 @@ void RenderContext::renderNode(
           continue;
         }
         m_backend->setScissor(scissor);
-        drawNodeSelf(renderScale, node, worldTransform, effectiveOpacity, sw, sh, bw, bh, gridPhases);
+        draw(intersectRects(clip, pass.logical));
         drawn = true;
       }
     }
@@ -1029,6 +1054,14 @@ void RenderContext::renderNode(
   constexpr int kMinZ = std::numeric_limits<int>::min();
   constexpr int kMaxZ = std::numeric_limits<int>::max();
   if (node->type() == NodeType::TerminalGrid) {
+    const bool layered = std::ranges::any_of(node->children(), [](const auto& child) {
+      return child->zIndex() <= TerminalGridNode::kBelowTextZ && paints(child.get());
+    });
+    if (!layered) {
+      drawSelf(kTerminalGridAll);
+      drawChildren(kMinZ, kMaxZ);
+      return;
+    }
     drawSelf(kTerminalGridFill);
     drawChildren(kMinZ, TerminalGridNode::kBelowBackgroundZ);
     drawSelf(kTerminalGridBackgrounds);
@@ -1209,7 +1242,7 @@ bool RenderContext::renderFadedChildren(
 
 void RenderContext::drawNodeSelf(
     float renderScale, const Node* node, const Mat3& worldTransform, float effectiveOpacity, float sw, float sh, float bw,
-    float bh, std::uint8_t gridPhases
+    float bh, const DamageRect& area, std::uint8_t gridPhases
 ) {
   switch (node->type()) {
   case NodeType::Rect: {
@@ -1380,20 +1413,22 @@ void RenderContext::drawNodeSelf(
   }
   case NodeType::TerminalGrid: {
     const auto* grid = static_cast<const TerminalGridNode*>(node);
+    const Mat3 cells = worldTransform * grid->cellTransform();
+    const TextureHandle atlas = grid->atlasTexture();
     TerminalGridDraw draw{
         .width = node->width(),
         .height = node->height(),
-        .atlas = grid->atlasTexture(),
-        .atlasWidth = grid->atlasWidth(),
-        .atlasHeight = grid->atlasHeight(),
-        .rects = grid->rectLists(),
-        .glyphs = grid->glyphLists(),
-        .over = grid->cursorRectLists(),
-        .overGlyphs = grid->cursorGlyphLists(),
+        .atlas = atlas.id,
+        .atlasWidth = atlas.width,
+        .atlasHeight = atlas.height,
+        .rows = grid->quadRows(),
+        .rowHeight = grid->rowHeight(),
+        .cursor = grid->cursorQuads(),
+        .cursorRow = grid->cursorRow(),
         .surfaceWidth = sw,
         .surfaceHeight = sh,
         .transform = worldTransform,
-        .cellTransform = worldTransform * Mat3::translation(grid->cellOffset().x, grid->cellOffset().y),
+        .cellTransform = cells,
         .opacity = effectiveOpacity,
         .phases = gridPhases,
     };
@@ -1403,6 +1438,12 @@ void RenderContext::drawNodeSelf(
     draw.background[1] = static_cast<float>((bg >> 8) & 0xFF) / 255.0F * bgAlpha;
     draw.background[2] = static_cast<float>(bg & 0xFF) / 255.0F * bgAlpha;
     draw.background[3] = bgAlpha;
+    if (cells.m[1] == 0.0F && cells.m[3] == 0.0F && cells.m[4] > 0.0F) {
+      // The scissor rounds the area out to whole pixels.
+      const float pixel = sh / bh;
+      draw.areaTop = (area.y0 - pixel - cells.m[7]) / cells.m[4] - 1.0F;
+      draw.areaBottom = (area.y1 + pixel - cells.m[7]) / cells.m[4] + 1.0F;
+    }
     m_backend->drawTerminalGrid(draw);
     break;
   }
@@ -1474,6 +1515,7 @@ void RenderContext::drawNodeSelf(
           .fragment = shader->fragment(),
           .texture = shader->texture(),
           .uniforms = shader->uniforms(),
+          .textures = shader->textures(),
           .surfaceWidth = sw,
           .surfaceHeight = sh,
           .quadWidth = node->width(),
@@ -1512,6 +1554,10 @@ void RenderContext::drawNodeSelf(
 }
 
 void RenderContext::cleanup() {
+  for (RenderTarget* target : m_idleTargets) {
+    target->forgetIdleOwner();
+  }
+  m_idleTargets.clear();
   if (m_backend != nullptr) {
     // Need a current context to destroy GL resources, but we may not have a surface.
     m_backend->makeCurrentNoSurface();

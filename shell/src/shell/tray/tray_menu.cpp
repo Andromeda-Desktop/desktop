@@ -407,7 +407,7 @@ bool TrayMenu::toggleActiveItemPinned() {
     kLog.info(
         "tray pin removed token for id={} itemName='{}' title='{}' sniTitle='{}' icon='{}' process='{}' "
         "bus='{}'",
-        item->id, item->itemName, item->title, item->statusNotifierTitle, item->iconName, item->processName,
+        item->id, item->itemName, Private{item->title}, Private{item->statusNotifierTitle}, item->iconName, item->processName,
         item->busName
     );
   } else {
@@ -416,7 +416,7 @@ bool TrayMenu::toggleActiveItemPinned() {
       kLog.info(
           "tray pin skipped: no stable token for id={} itemName='{}' title='{}' sniTitle='{}' icon='{}' "
           "process='{}' bus='{}' objectPath='{}'",
-          item->id, item->itemName, item->title, item->statusNotifierTitle, item->iconName, item->processName,
+          item->id, item->itemName, Private{item->title}, Private{item->statusNotifierTitle}, item->iconName, item->processName,
           item->busName, item->objectPath
       );
       return false;
@@ -424,7 +424,7 @@ bool TrayMenu::toggleActiveItemPinned() {
     kLog.info(
         "tray pin added token='{}' for id={} itemName='{}' title='{}' sniTitle='{}' icon='{}' process='{}' "
         "bus='{}'",
-        token, item->id, item->itemName, item->title, item->statusNotifierTitle, item->iconName, item->processName,
+        token, item->id, item->itemName, Private{item->title}, Private{item->statusNotifierTitle}, item->iconName, item->processName,
         item->busName
     );
     pinned.push_back(token);

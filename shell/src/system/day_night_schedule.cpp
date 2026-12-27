@@ -120,6 +120,22 @@ namespace day_night_schedule {
 
   bool isManualMode(const LocationConfig& config) { return config.customSchedule && hasUsableCustomTimes(config); }
 
+  std::optional<SunTimes> sunTimes(
+      const LocationConfig& config, std::optional<double> resolvedLatitude, std::optional<double> resolvedLongitude
+  ) {
+    if (isManualMode(config)) {
+      return SunTimes{.sunrise = timeToMinutes(config.sunrise), .sunset = timeToMinutes(config.sunset)};
+    }
+    if (!resolvedLatitude.has_value() || !resolvedLongitude.has_value()) {
+      return std::nullopt;
+    }
+    const auto times = computeSolarTimes(*resolvedLatitude, *resolvedLongitude);
+    if (times.sunriseMinutes == 0 && (times.sunsetMinutes == 0 || times.sunsetMinutes == 1440)) {
+      return std::nullopt;
+    }
+    return SunTimes{.sunrise = times.sunriseMinutes, .sunset = times.sunsetMinutes};
+  }
+
   Evaluation evaluate(
       const LocationConfig& config, std::optional<double> resolvedLatitude, std::optional<double> resolvedLongitude
   ) {

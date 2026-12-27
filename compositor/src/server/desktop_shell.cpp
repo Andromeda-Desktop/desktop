@@ -5,12 +5,18 @@
 #include "desktop-unstable-v1-protocol.h"
 #include "input/hover_clicker.h"
 #include "input/keyboard.h"
+#include "input/keyboard_lift.h"
+#include "input/large_text_reader.h"
 #include "input/text_input.h"
 #include "output/magnifier.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "protocols/action_trail.h"
+#include "server/area_scroller.h"
+#include "scene/shell_notice.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "server/still_capture.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
@@ -18,6 +24,8 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <format>
+#include <fstream>
 #include <string>
 #include <utility>
 #include <wayland-server-protocol.h>
@@ -29,8 +37,36 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 16;
+    constexpr uint32_t kVersion = 19;
     constexpr size_t kMaxAppActivity = 256;
+    constexpr size_t kMaxDictationBytes = 4000;
+
+    // The lock screen's process is the same binary and stays bound when the shell is gone.
+    bool isLockProcess(const wl_client* client) {
+      pid_t pid = 0;
+      wl_client_get_credentials(client, &pid, nullptr, nullptr);
+      std::ifstream file(std::format("/proc/{}/cmdline", pid), std::ios::binary);
+      std::string program;
+      std::string command;
+      std::getline(file, program, '\0');
+      std::getline(file, command, '\0');
+      return command == "lock";
+    }
+
+    static_assert(static_cast<uint32_t>(DictationState::Off) == DSK_SHELL_V1_DICTATION_OFF);
+    static_assert(static_cast<uint32_t>(DictationState::Ready) == DSK_SHELL_V1_DICTATION_READY);
+    static_assert(static_cast<uint32_t>(DictationState::NoField) == DSK_SHELL_V1_DICTATION_NO_FIELD);
+    static_assert(static_cast<uint32_t>(DictationState::Protected) == DSK_SHELL_V1_DICTATION_PROTECTED);
+    static_assert(static_cast<uint32_t>(DictationState::Composing) == DSK_SHELL_V1_DICTATION_COMPOSING);
+    static_assert(static_cast<uint32_t>(DictationState::KeysOnly) == DSK_SHELL_V1_DICTATION_KEYS_ONLY);
+
+    bool dictationTextFits(const char* text) {
+      if (std::string_view(text).size() <= kMaxDictationBytes) {
+        return true;
+      }
+      kLog.warn("dictated text dropped: more than {} bytes", kMaxDictationBytes);
+      return false;
+    }
 
     bool matchesUtilityRole(const View& view, UtilityShortcutRole role) {
       if (role != UtilityShortcutRole::Wallpaper) {
@@ -53,7 +89,8 @@ namespace andromeda {
 
   } // namespace
 
-  DesktopShell::DesktopShell(Server& server) : m_server(server) {
+  DesktopShell::DesktopShell(Server& server)
+      : m_server(server), m_areaScroller(std::make_unique<AreaScroller>(server)) {
     m_global = wl_global_create(server.display(), &dsk_shell_v1_interface, kVersion, this, bind);
   }
 
@@ -75,6 +112,12 @@ namespace andromeda {
     }
     wl_resource_set_implementation(resource, &kImplementation, self, handleResourceDestroyed);
     self->m_resources.push_back(resource);
+    if (self->m_server.isSessionShell(client) && !isLockProcess(client)) {
+      self->m_sessionShells.push_back(resource);
+      if (ShellNotice* notice = self->m_server.shellNotice(); notice != nullptr) {
+        notice->shellBound();
+      }
+    }
     self->sendLockKeys(resource);
     self->sendTextInputState(resource);
     self->sendAccessibilityState(resource);
@@ -89,6 +132,9 @@ namespace andromeda {
       dsk_shell_v1_send_restarted(resource);
     }
     self->m_server.showConfigDiagnostics();
+    if (configStore().plain()) {
+      (void)self->sendAction("plain-start on", KeybindSource::Program);
+    }
   }
 
   void DesktopShell::handleDestroy(wl_client*, wl_resource* resource) { wl_resource_destroy(resource); }
@@ -96,6 +142,13 @@ namespace andromeda {
   void DesktopShell::handleResourceDestroyed(wl_resource* resource) {
     if (DesktopShell* self = shellFrom(resource)) {
       std::erase(self->m_resources, resource);
+      if (std::erase(self->m_sessionShells, resource) > 0
+          && self->m_sessionShells.empty()
+          && !self->m_server.stopping()) {
+        if (ShellNotice* notice = self->m_server.shellNotice(); notice != nullptr) {
+          notice->shellMissing();
+        }
+      }
       self->m_grants.drop(resource);
       for (auto* registration : {&self->m_settings, &self->m_activity, &self->m_wallpaper}) {
         if (registration->owner == resource) {
@@ -109,6 +162,12 @@ namespace andromeda {
       if (self->m_peekOwner == resource) {
         self->endPeek();
       }
+      if (self->m_dictationOwner == resource) {
+        self->m_dictationOwner = nullptr;
+        if (InputMethodRelay* relay = self->m_server.inputMethodRelay(); relay != nullptr) {
+          relay->endDictation();
+        }
+      }
       if (self->m_hoverPanelOwner == resource) {
         self->m_hoverPanelOwner = nullptr;
         if (HoverClicker* hover = self->m_server.hoverClicker(); hover != nullptr) {
@@ -117,6 +176,15 @@ namespace andromeda {
       }
       if (self->m_textInputFollower == resource) {
         handleFollowTextInput(nullptr, resource, 0);
+      }
+      if (self->m_tapOwner == resource) {
+        self->m_tapOwner = nullptr;
+        if (InputMethodRelay* relay = self->m_server.inputMethodRelay(); relay != nullptr) {
+          relay->setTapContacts(DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH);
+        }
+      }
+      if (self->m_keyboardOwner == resource) {
+        handleSetOnScreenKeyboard(nullptr, resource, nullptr, 0, 0, 0, 0);
       }
       if (std::erase_if(self->m_appActivity, [resource](const auto& entry) { return entry.second.owner == resource; })
           != 0) {
@@ -160,15 +228,38 @@ namespace andromeda {
       }
     }
     const std::string line(command);
+    const std::string name = trail::commandName(command);
+    const bool logged = m_actionRepeats.pass(name, trail::kHeldKey);
     for (wl_resource* resource : m_resources) {
+      // The shell logs the same id with what it does.
+      std::uint32_t id = 0;
       if (source != KeybindSource::Program
           && wl_resource_get_version(resource) >= DSK_SHELL_V1_USER_ACTION_SINCE_VERSION) {
-        dsk_shell_v1_send_user_action(resource, line.c_str(), m_grants.issue(resource, monotonicMs()));
+        id = m_grants.issue(resource, monotonicMs());
+      }
+      if (logged) {
+        kLog.info("to the shell: {}{}", name, id != 0 ? std::format(" id={}", id) : "");
+      }
+      if (id != 0) {
+        dsk_shell_v1_send_user_action(resource, line.c_str(), id);
       } else {
         dsk_shell_v1_send_action(resource, line.c_str());
       }
     }
     return !m_resources.empty();
+  }
+
+  bool DesktopShell::showWindowMenu(const View& view, double lx, double ly) {
+    const char* id = view.extForeignIdentifier();
+    const Output* output = m_server.outputAt(lx, ly);
+    if (id == nullptr || output == nullptr || view.attached()) {
+      return false;
+    }
+    const wlr_box box = output->layoutBox();
+    return sendAction(
+        std::format("window-menu {} {} {:.0f} {:.0f}", id, output->wlr()->name, lx - box.x, ly - box.y),
+        KeybindSource::Program
+    );
   }
 
   bool DesktopShell::sendBell(std::string_view appId) {
@@ -475,7 +566,7 @@ namespace andromeda {
     }
     Keyboard* keyboard = self->m_server.syntheticKeyboard();
     if (keyboard == nullptr) {
-      kLog.debug("key {:#x} dropped: no keyboard", keysym);
+      kLog.debug("key dropped: no keyboard");
       return;
     }
     if (state == WL_KEYBOARD_KEY_STATE_RELEASED) {
@@ -489,10 +580,10 @@ namespace andromeda {
     if (self->m_pressedKeys.contains(keysym)) {
       return;
     }
-    if (const std::optional<uint32_t> keycode = keyboard->injectKeysym(keysym, state, false)) {
+    if (const std::optional<uint32_t> keycode = keyboard->injectKeysym(keysym, state)) {
       self->m_pressedKeys[keysym] = *keycode;
     } else {
-      kLog.debug("key {:#x} dropped: no key for it or the keyboard is captured", keysym);
+      kLog.debug("key dropped: no key for it or the keyboard is captured");
     }
   }
 
@@ -518,34 +609,102 @@ namespace andromeda {
       }
       return;
     }
-    if (self->m_server.inputMethodRelay()->commitText(text)) {
+    self->insertText(text);
+  }
+
+  void DesktopShell::insertText(std::string_view text) {
+    if (m_server.inputMethodRelay()->commitText(text)) {
       return;
     }
-    Keyboard* keyboard = self->m_server.syntheticKeyboard();
+    Keyboard* keyboard = m_server.syntheticKeyboard();
     if (keyboard == nullptr) {
       kLog.debug("insert_text dropped: no text input and no keyboard");
       return;
     }
-    // No text input is enabled, so type the text as key presses; characters the keymap lacks at its base level drop.
-    const std::string_view line(text);
-    for (size_t i = 0; i < line.size();) {
-      const auto lead = static_cast<unsigned char>(line[i]);
-      const size_t length = lead < 0x80 ? 1 : lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2;
-      char32_t codepoint = length == 1 ? lead : lead & (0xFFU >> (length + 1));
-      for (size_t j = 1; j < length && i + j < line.size(); ++j) {
-        codepoint = (codepoint << 6) | (static_cast<unsigned char>(line[i + j]) & 0x3FU);
+    // No text input is enabled, so type the text as key presses.
+    keyboard->typeText(text);
+  }
+
+  void DesktopShell::handleDictateStart(wl_client* /*client*/, wl_resource* resource) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    if (self->m_server.sessionLocked() || !self->m_server.sessionActive()) {
+      dsk_shell_v1_send_dictation_state(resource, DSK_SHELL_V1_DICTATION_OFF);
+      return;
+    }
+    if (self->m_dictationOwner != nullptr && self->m_dictationOwner != resource) {
+      dsk_shell_v1_send_dictation_state(self->m_dictationOwner, DSK_SHELL_V1_DICTATION_OFF);
+    }
+    self->m_dictationOwner = resource;
+    self->m_server.inputMethodRelay()->startDictation();
+  }
+
+  void DesktopShell::handleDictatePreedit(wl_client* /*client*/, wl_resource* resource, const char* text) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr && self->m_dictationOwner == resource && dictationTextFits(text)) {
+      self->m_server.inputMethodRelay()->dictatePreedit(text);
+    }
+  }
+
+  void DesktopShell::handleDictateCommit(wl_client* /*client*/, wl_resource* resource, const char* text) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr && self->m_dictationOwner == resource && dictationTextFits(text)) {
+      self->m_server.inputMethodRelay()->dictateCommit(text);
+    }
+  }
+
+  void DesktopShell::handleDictateEnd(wl_client* /*client*/, wl_resource* resource) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    if (self->m_dictationOwner == resource) {
+      self->m_server.inputMethodRelay()->endDictation();
+    } else {
+      dsk_shell_v1_send_dictation_state(resource, DSK_SHELL_V1_DICTATION_OFF);
+    }
+  }
+
+  void DesktopShell::setDictationState(DictationState state) {
+    if (m_dictationOwner == nullptr) {
+      return;
+    }
+    dsk_shell_v1_send_dictation_state(m_dictationOwner, static_cast<uint32_t>(state));
+    if (state == DictationState::Off) {
+      m_dictationOwner = nullptr;
+    }
+  }
+
+  void DesktopShell::sendLargeText(uint32_t serial, const LargeTextSpot& spot) {
+    for (wl_resource* resource : m_resources) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_LARGE_TEXT_SINCE_VERSION) {
+        dsk_shell_v1_send_large_text(
+            resource, serial, spot.pid, spot.title.c_str(), spot.x, spot.y, spot.output.c_str(), spot.outputX,
+            spot.outputY
+        );
       }
-      i += length;
-      const xkb_keysym_t sym = codepoint == U'\n' ? XKB_KEY_Return
-          : codepoint == U'\t'                    ? XKB_KEY_Tab
-                                                   : xkb_utf32_to_keysym(codepoint);
-      const std::optional<uint32_t> keycode =
-          sym == XKB_KEY_NoSymbol ? std::nullopt : keyboard->injectKeysym(sym, WL_KEYBOARD_KEY_STATE_PRESSED, true);
-      if (!keycode) {
-        kLog.debug("insert_text dropped U+{:04X}: not in the keymap", static_cast<uint32_t>(codepoint));
-        continue;
+    }
+  }
+
+  void DesktopShell::sendLargeTextEnd() {
+    for (wl_resource* resource : m_resources) {
+      if (wl_resource_get_version(resource) >= DSK_SHELL_V1_LARGE_TEXT_END_SINCE_VERSION) {
+        dsk_shell_v1_send_large_text_end(resource);
       }
-      keyboard->injectKeycode(*keycode, WL_KEYBOARD_KEY_STATE_RELEASED);
+    }
+  }
+
+  void DesktopShell::handleLargeTextAnswer(
+      wl_client* /*client*/, wl_resource* resource, uint32_t serial, uint32_t shown
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    if (LargeTextReader* reader = self->m_server.largeText(); reader != nullptr) {
+      reader->answer(serial, shown != 0);
     }
   }
 
@@ -575,7 +734,35 @@ namespace andromeda {
       .pick_hover_click = DesktopShell::handlePickHoverClick,
       .set_hover_click_panel = DesktopShell::handleSetHoverClickPanel,
       .zoom_rect = DesktopShell::handleZoomRect,
+      .dictate_start = DesktopShell::handleDictateStart,
+      .dictate_preedit = DesktopShell::handleDictatePreedit,
+      .dictate_commit = DesktopShell::handleDictateCommit,
+      .dictate_end = DesktopShell::handleDictateEnd,
+      .large_text_answer = DesktopShell::handleLargeTextAnswer,
+      .set_text_input_taps = DesktopShell::handleSetTextInputTaps,
+      .set_on_screen_keyboard = DesktopShell::handleSetOnScreenKeyboard,
+      .capture_still = DesktopShell::handleCaptureStill,
+      .get_area_scroller = DesktopShell::handleGetAreaScroller,
   };
+
+  void DesktopShell::handleGetAreaScroller(
+      wl_client* client, wl_resource* resource, uint32_t id, wl_resource* output, int32_t x, int32_t y
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr) {
+      self->m_areaScroller->create(client, id, output, x, y, self->m_server.isSessionShell(client));
+    }
+  }
+
+  void DesktopShell::handleCaptureStill(wl_client* client, wl_resource* resource, uint32_t id, uint32_t options) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr && self->m_server.stillCapture() != nullptr) {
+      self->m_server.stillCapture()->create(
+          client, id, (options & DSK_SHELL_V1_STILL_OPTION_POINTER) != 0,
+          (options & DSK_SHELL_V1_STILL_OPTION_SHARED_MEMORY) != 0
+      );
+    }
+  }
 
   void DesktopShell::handlePeek(wl_client* /*client*/, wl_resource* resource, const char* identifier) {
     DesktopShell* self = shellFrom(resource);
@@ -611,6 +798,47 @@ namespace andromeda {
     }
   }
 
+  void DesktopShell::handleSetTextInputTaps(wl_client* /*client*/, wl_resource* resource, uint32_t kinds) {
+    static_assert(
+        static_cast<uint32_t>(TextFieldTap::Contact::Finger) == DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH
+        && static_cast<uint32_t>(TextFieldTap::Contact::Pen) == DSK_SHELL_V1_TEXT_INPUT_TAP_PEN
+        && static_cast<uint32_t>(TextFieldTap::Contact::Pointer) == DSK_SHELL_V1_TEXT_INPUT_TAP_POINTER
+    );
+    constexpr uint32_t kKnown =
+        DSK_SHELL_V1_TEXT_INPUT_TAP_TOUCH | DSK_SHELL_V1_TEXT_INPUT_TAP_PEN | DSK_SHELL_V1_TEXT_INPUT_TAP_POINTER;
+    if ((kinds & ~kKnown) != 0) {
+      wl_resource_post_error(
+          resource, DSK_SHELL_V1_ERROR_INVALID_TEXT_INPUT_TAP, "unknown text_input_tap bits %u", kinds
+      );
+      return;
+    }
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr) {
+      return;
+    }
+    self->m_tapOwner = resource;
+    if (InputMethodRelay* relay = self->m_server.inputMethodRelay()) {
+      relay->setTapContacts(kinds);
+    }
+  }
+
+  void DesktopShell::handleSetOnScreenKeyboard(
+      wl_client* /*client*/, wl_resource* resource, wl_resource* surface, int32_t x, int32_t y, int32_t width,
+      int32_t height
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self == nullptr || (surface == nullptr && self->m_keyboardOwner != resource)) {
+      return;
+    }
+    self->m_keyboardOwner = surface != nullptr ? resource : nullptr;
+    if (KeyboardLift* lift = self->m_server.keyboardLift()) {
+      lift->set(
+          surface != nullptr ? wlr_surface_from_resource(surface) : nullptr,
+          wlr_box{.x = x, .y = y, .width = width, .height = height}
+      );
+    }
+  }
+
   void DesktopShell::handleFollowTextInput(wl_client* /*client*/, wl_resource* resource, uint32_t follow) {
     DesktopShell* self = shellFrom(resource);
     if (self == nullptr || (follow == 0 && self->m_textInputFollower != resource)) {
@@ -632,6 +860,7 @@ namespace andromeda {
   }
 
   void DesktopShell::viewHidden(const View* view) {
+    m_areaScroller->viewHidden(view);
     if (m_peekOwner == nullptr) {
       return;
     }

@@ -80,9 +80,18 @@ finish() {
   return 1
 }
 
-# Fraction of the output covered by pixels only two red layers, or a ring over red content, can produce.
+# Pixels only two red layers, or a ring over red content, can produce. Outside the scrolling layout a maximized window
+# covers its peers and slides off them, so only what lies right of its moving edge (the blue marker) counts there.
 overlap_pixels() {
-  "$ANDROMEDA_PIXEL_PROBE" "$1" count '(r > 0.56 && g < 0.1) || (r > 0.1 && g > 0.2)'
+  local x=0 w=0
+  if [[ $1 != */scrolling-* ]]; then
+    read -r x _ w _ < <("$ANDROMEDA_PIXEL_PROBE" "$1" bbox 'b > 0.3')
+  fi
+  if ((x + w >= 1280)); then
+    echo 0
+    return
+  fi
+  "$ANDROMEDA_PIXEL_PROBE" "$1" count '(r > 0.56 && g < 0.1) || (r > 0.1 && g > 0.2)' "$((1280 - x - w))x720+$((x + w))+0"
 }
 
 # Peers are drawn at alpha 0.5 and the maximized window at 0.375, so the marker blue tells them apart.

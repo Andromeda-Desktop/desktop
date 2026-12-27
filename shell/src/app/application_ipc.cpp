@@ -8,12 +8,18 @@
 #include <system_error>
 #include <string>
 #include <fstream>
+#include "app/picture_text_features.h"
+#include "app/speech_features.h"
 #include "application.h"
 #include "ipc/ipc_events.h"
 #include "ipc/service_ipc.h"
 #include "application_internal.h"
+#include "calendar/calendar_ipc.h"
 #include "capture/screen_recorder.h"
 #include "cli/schema_msg.h"
+#include "compositors/andromeda/andromeda_runtime.h"
+#include "shell/live_activity/live_panel.h"
+#include "shell/stats/stats_panel.h"
 #include "shell/notification_center/notification_icon.h"
 #include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
@@ -99,6 +105,7 @@
 #include "shell/wallpaper/panel/wallpaper_panel.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/brightness_service.h"
+#include "system/crash_report.h"
 #include "system/distro_info.h"
 #include "system/easyeffects_service.h"
 #include "system/keyboard_backlight_service.h"
@@ -116,6 +123,7 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <cmath>
 #include <csignal>
@@ -134,6 +142,7 @@
 
 namespace {
   constexpr Logger kLog("app");
+  constexpr std::chrono::seconds kPlainStartNoticeDelay{3};
 } // namespace
 
 void Application::initIpc() {
@@ -142,6 +151,10 @@ void Application::initIpc() {
     ipc_events::setSink(&m_ipcService);
   } else {
     kLog.warn("IPC disabled: could not bind socket");
+  }
+
+  if (m_speech) {
+    m_speech->registerIpc(m_ipcService);
   }
 
   m_ipcService.setAskpassHandler([this](ipc::Peer& peer) {
@@ -168,6 +181,11 @@ void Application::initIpc() {
     }
     return desktop_layout::apply(preset, m_configService, compositor) ? "ok\n"
                                                                      : "error: unknown preset or refused write: " + preset + "\n";
+  });
+
+  m_ipcService.bind(noctalia::cli::msg::reportSave, [](const std::string&) -> std::string {
+    crash_report::save(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
+    return "ok\n";
   });
 
   // One notice for the compositor's current configuration problems: each batch replaces it, an empty one clears it.
@@ -200,6 +218,46 @@ void Application::initIpc() {
         std::string("andromeda-glyph:settings"), std::nullopt, std::nullopt, std::nullopt,
         error ? NotificationDndPolicy::ShowToast : NotificationDndPolicy::Respect
     );
+    return "ok\n";
+  });
+  // The compositor crashed twice in a minute and left effects, window rules and start commands out
+  // (compositor/src/config/plain_start.h). It says so to every shell that binds; its config-reload action ends it.
+  m_notificationManager.addInternalActionCallback(
+      [this](std::uint32_t id, const std::string& action, const std::string&, const std::string&) {
+        if (id != m_plainStartNotice) {
+          return;
+        }
+        if (action == "report") {
+          crash_report::save(0);
+        } else if (action == "again") {
+          (void)m_compositorPlatform.andromedaRuntime().requestAction("config-reload");
+        }
+      }
+  );
+  m_ipcService.bind(noctalia::cli::msg::plainStart, [this](const std::string& args) -> std::string {
+    if (StringUtils::trim(args) != "on") {
+      m_plainStartTimer.stop();
+      if (m_plainStartNotice.has_value()) {
+        m_notificationManager.close(*m_plainStartNotice);
+        m_plainStartNotice.reset();
+      }
+      return "ok\n";
+    }
+    // It comes as the shell starts, and the notification island drops banners until its surface is up.
+    m_plainStartTimer.start(kPlainStartNoticeDelay, [this] {
+      NotificationRequest request;
+      request.appName = i18n::tr("notifications.internal.desktop");
+      request.summary = i18n::tr("notifications.internal.desktop-plain");
+      request.body = i18n::tr("notifications.internal.desktop-plain-body");
+      request.origin = NotificationOrigin::Internal;
+      request.timeout = 0; // stays until dismissed: it is why the desktop looks different
+      request.persistInHistory = true;
+      request.actions = {
+          "again", i18n::tr("notifications.internal.desktop-plain-again"), "report",
+          i18n::tr("notifications.internal.desktop-report")
+      };
+      m_plainStartNotice = m_notificationManager.addOrReplace(std::move(request));
+    });
     return "ok\n";
   });
   m_ipcService.bind(noctalia::cli::msg::airplaneToggle, [](const std::string&) -> std::string {
@@ -512,12 +570,31 @@ void Application::initIpc() {
   m_ipcService.bind(noctalia::cli::msg::liveActivityStatus, [this](const std::string&) -> std::string {
     return m_liveActivity.describeActivity() + "\n";
   });
+  m_ipcService.bind(noctalia::cli::msg::livePlacesStatus, [this](const std::string&) -> std::string {
+    return m_bar.describeLivePlaces() + "\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::liveCardStatus, [this](const std::string&) -> std::string {
+    return (m_panelManager.isOpenPanel("live") && m_livePanel != nullptr ? m_livePanel->describe() : "none") + "\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::statsStatus, [this](const std::string&) -> std::string {
+    return m_bar.describeStats() + "\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::gameTools, [this](const std::string&) -> std::string {
+    toggleGameTools();
+    return "ok\n";
+  });
+  m_ipcService.bind(noctalia::cli::msg::statsCardStatus, [this](const std::string&) -> std::string {
+    if (m_gameView.isActive()) {
+      return m_gameView.describe();
+    }
+    return (m_panelManager.isOpenPanel("stats") && m_statsPanel != nullptr ? m_statsPanel->describe() : "none") + "\n";
+  });
   m_ipcService.bind(noctalia::cli::msg::liveActivityAction, [this](const std::string& args) -> std::string {
     const std::string button = StringUtils::trim(args);
-    if (button != "primary" && button != "secondary") {
-      return "error: live-activity-action takes primary or secondary\n";
+    if (button != "primary" && button != "secondary" && button != "third") {
+      return "error: live-activity-action takes primary, secondary or third\n";
     }
-    return m_liveActivity.pressActivityButton(button == "secondary") ? "ok\n" : "error: no such button\n";
+    return m_liveActivity.pressActivityButton(button) ? "ok\n" : "error: no such button\n";
   });
   m_ipcService.bind(
       noctalia::cli::msg::notificationReplyLatest, [this, latestWithAction](const std::string& args) -> std::string {
@@ -875,6 +952,14 @@ void Application::initIpc() {
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}
   );
 
+  m_ipcService.bind(noctalia::cli::msg::focusShell, [this](const std::string&) -> std::string {
+    if (m_shellFocus == nullptr) {
+      return "error: the shell is still starting\n";
+    }
+    m_shellFocus->shortcut();
+    return "ok\n";
+  });
+
   m_ipcService.bind(
       noctalia::cli::msg::activityOpen,
       [this](const std::string& args) -> std::string {
@@ -916,19 +1001,17 @@ void Application::initIpc() {
       }
     };
     if (m_compositorPlatform.hasXdgActivation()) {
-      m_compositorPlatform.requestActivationTokenAsync(source, desktopEntryAppId(entry.id), std::move(launch));
+      m_compositorPlatform.requestActivationTokenAsync(source, entry.id, std::move(launch));
     } else {
       launch({});
     }
   };
 
   m_ipcService.bind(noctalia::cli::msg::appLaunch, [launchApp, ipcLaunchGrant](const std::string& args) -> std::string {
-    std::string id = StringUtils::trim(args);
-    if (id.ends_with(".desktop")) {
-      id.resize(id.size() - std::string_view(".desktop").size());
-    }
+    const std::string id = StringUtils::trim(args);
     const auto& entries = desktopEntries();
-    const auto entry = std::ranges::find(entries, id, &DesktopEntry::id);
+    const auto entry =
+        std::ranges::find_if(entries, [&id](const DesktopEntry& installed) { return namesDesktopEntry(id, installed.id); });
     if (entry == entries.end()) {
       return "error: no desktop entry '" + id + "'\n";
     }
@@ -1024,6 +1107,7 @@ void Application::initIpc() {
       IpcService::HandlerOptions{.actionEditorVisibility = IpcService::ActionEditorVisibility::Hidden}
   );
 
+  registerCalendarIpc(m_ipcService, m_calendarService);
   registerSessionIpc(m_ipcService, m_sessionActionRunner, m_lockScreen, m_configService);
 
   if (powerProfiles() != nullptr) {
@@ -1041,6 +1125,8 @@ void Application::initIpc() {
     m_quickShareService->registerIpc(m_ipcService);
   }
   m_locationService.registerIpc(m_ipcService);
+  m_countdownService.registerIpc(m_ipcService);
+  m_alarmService.registerIpc(m_ipcService);
   if (bluetooth() != nullptr) {
     registerBluetoothIpc(m_ipcService, *bluetooth(), [this](bool enabled) {
       m_osdOverlay.show(bluetoothOsdContent(enabled));
@@ -1262,15 +1348,23 @@ void Application::initIpc() {
   m_screenshotService.registerIpc(m_ipcService, m_configService);
   m_windowSwitcher.registerIpc(m_ipcService);
   m_powerOverlay.registerIpc(m_ipcService);
+  m_windowMenu.registerIpc(m_ipcService);
   for (const noctalia::cli::Command& command : noctalia::cli::kMsgCmd.subcommands) {
     if (!m_ipcService.hasHandler(command.name))
       kLog.debug("IPC schema command '{}' has no registered handler", command.name);
   }
+  // Once every command is there: the compositor sends some as soon as the shell binds.
+  m_wayland.setShellActionCallback([this](const std::string& command, std::uint32_t grant) {
+    const IpcService::InvocationScope scope(
+        m_ipcService, grant != 0 ? std::optional(IpcInvocationContext{.actionGrant = grant}) : std::nullopt
+    );
+    (void)m_ipcService.execute(command);
+  });
 }
 
 bool Application::runShellCommand(const std::string& command) {
   if (!process::runShell(command)) {
-    kLog.warn("command failed to launch: {}", command);
+    kLog.warn("command failed to launch: {}", Private{command});
     return false;
   }
   return true;
@@ -1279,7 +1373,7 @@ bool Application::runShellCommand(const std::string& command) {
 bool Application::runShellCommandBlocking(const std::string& command) {
   const auto result = process::runShellSync(command);
   if (!result) {
-    kLog.warn("command failed: {} exit_code={} stderr={}", command, result.exitCode, result.err);
+    kLog.warn("command failed: {} exit_code={} stderr={}", Private{command}, result.exitCode, Private{result.err});
     return false;
   }
   return true;
@@ -1336,6 +1430,14 @@ void Application::syncScreenOffLock() {
 }
 
 bool Application::runIdleAction(const IdleActionRequest& action) {
+  const bool sleeps = action.kind == IdleActionKind::Suspend || action.kind == IdleActionKind::LockAndSuspend
+      || action.kind == IdleActionKind::Hibernate;
+  if (sleeps && timerHoldsSleep()) {
+    // A computer asleep cannot ring: the sleep waits for the timer, the lock does not.
+    kLog.info("idle sleep waits for a timer");
+    m_sleepAfterTimers = action;
+    return action.kind != IdleActionKind::LockAndSuspend || runIdleAction({.kind = IdleActionKind::Lock, .command = {}});
+  }
   switch (action.kind) {
   case IdleActionKind::None:
     return true;
@@ -1357,7 +1459,8 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     applyIdleDim(IdleDimSource::Idle, false);
     return true;
   case IdleActionKind::Suspend:
-    m_sessionActionRunner.requestSuspend();
+    // Only a rule with lock_before_suspend = false stays a plain suspend (normalizeIdleBehaviorAction).
+    m_sessionActionRunner.requestSuspendWithoutLock();
     return true;
   case IdleActionKind::LockAndSuspend:
     if (!m_configService.isLockScreenEnabled()) {
@@ -1377,4 +1480,44 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     return true;
   }
   return false;
+}
+
+bool Application::timerHoldsSleep() const {
+  if (m_alarmService.needsAwake() || m_othersRingEnd.active()) {
+    return true;
+  }
+  return (m_countdownService.keepsAwake() || m_alarmService.keepsAwake())
+      && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
+}
+
+void Application::lightScreenForAlarms() {
+  if (!m_alarmService.ringing().empty() || m_countdownService.rings()) {
+    if (!m_screenOnForAlarm && !m_screenOffLock.screenOn()) {
+      kLog.info("an alarm or a timer turns the screen on");
+      m_screenOnForAlarm = setOutputPower(true);
+    }
+    return;
+  }
+  // The idle timers fire again only after someone was here; that cleared this already (the live idle callback).
+  if (std::exchange(m_screenOnForAlarm, false) && m_idleManager.liveIdleSeconds() > 0) {
+    (void)setOutputPower(false);
+  }
+}
+
+void Application::wakeForAlarms() {
+  if (m_alarmWake != nullptr) {
+    m_alarmWake->follow(m_alarmService.wakeTime(), m_alarmService.needsAwake());
+  }
+}
+
+void Application::sleepAfterTimers() {
+  if (!m_sleepAfterTimers.has_value() || timerHoldsSleep()) {
+    return;
+  }
+  const IdleActionRequest action = *std::exchange(m_sleepAfterTimers, std::nullopt);
+  // Whoever is back at the computer cleared it already (the live idle callback); an app may hold it awake by now.
+  if (m_idleManager.liveIdleSeconds() > 0) {
+    kLog.info("nothing holds the sleep any more, and nobody came");
+    (void)runIdleAction(action);
+  }
 }

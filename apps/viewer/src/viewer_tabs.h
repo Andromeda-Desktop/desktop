@@ -3,12 +3,15 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
-#include <vector>
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "app/split_view.h"
+#include "app/window_toast.h"
+#include "core/timer_manager.h"
 #include "tab_set.h"
 #include "viewer_window.h"
 
@@ -22,29 +25,52 @@ class StateStore;
 
 namespace viewer {
 
+  class Comparison;
+  class KeepReading;
+  class ManyCopies;
+  class NewScans;
+
   class ViewerWindow;
 
   // The documents of one window as tabs. It alone installs the window's content, caption, sidebar, key, layout and close
   // callbacks and shows the active tab; the sidebar lists the documents with two or more.
   class ViewerTabs {
   public:
-    ViewerTabs(AppLoop& loop, AppWindow& window, StateStore& state);
+    ViewerTabs(AppLoop& loop, AppWindow& window, StateStore& state, TextShared& text);
     ~ViewerTabs();
+    // TextShared::settings changed.
+    void textSettingsChanged();
+    // TextShared::cache dropped these results.
+    void textDropped(const std::vector<TextKey>& keys);
     ViewerTabs(const ViewerTabs&) = delete;
     ViewerTabs& operator=(const ViewerTabs&) = delete;
 
     // Opens `path` in a new tab after the active one and shows it.
-    std::uint64_t add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group);
+    // `later`: the file itself opens when its tab is first shown.
+    std::uint64_t add(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group, bool later = false);
     // The tab already showing `file`, reloaded when it failed or the file changed and it holds no unsaved edits.
     [[nodiscard]] std::optional<std::uint64_t> reuse(const std::filesystem::path& path, FileId file,
                                                      const DocumentGroup& group);
     std::function<bool(const std::vector<std::filesystem::path>&)> openDropped;
+    std::function<desk::FileChooser*()> chooser;
     [[nodiscard]] ViewerWindow* active() const;
     void select(std::uint64_t id);
     void next() { step(1); }
     void previous() { step(-1); }
     // Focus moves to the split pane nearest in direction (dx, dy).
     void focusPane(float dx, float dy);
+    // Shows where the active document and another differ: the one beside it, or one that is chosen.
+    void compareWith();
+    [[nodiscard]] bool comparing() const { return m_comparison != nullptr; }
+    // A PDF with a page for each, cleaned if they are scans, in a new tab. `folder`: all there is in one.
+    void newFromScans(const std::vector<std::filesystem::path>& pictures, bool folder);
+    void say(std::string text) { showToast(std::move(text), {}, {}); }
+    // One job for all of its PDFs.
+    [[nodiscard]] bool canChangeAll() const; // more than one PDF is open
+    void changeAll();
+    void nextChange() { stepChange(1); }
+    void previousChange() { stepChange(-1); }
+    void endCompare();
     // Asks first when the tab has unsaved edits; the last tab closes the window.
     void closeActive();
 
@@ -74,6 +100,8 @@ namespace viewer {
     // The shown documents fill the emptied slot, with the focused one's caption and sidebar; the window keeps its scene.
     void refill();
     void fillSlot(Renderer& renderer, float width, float height);
+    void showToast(std::string text, std::string actionLabel, std::function<void()> action);
+    void syncToast();
     // These ViewerWindow::Part of a shown document build again in place.
     void rebuildPane(std::uint64_t id, unsigned parts);
     // rebuildPane once, after the current event, with every part asked for until then.
@@ -84,20 +112,42 @@ namespace viewer {
     void rowDrag(std::uint64_t id, bool drop, float sceneX, float sceneY);
     void openRowMenu(std::uint64_t id, float sceneX, float sceneY);
     [[nodiscard]] SplitView::Callbacks splitCallbacks();
-    // Files dropped on the window open as tabs.
+    [[nodiscard]] std::vector<OpenPdf> pdfsBeside(std::uint64_t id) const;
+    void stepChange(int by);
+    // The comparison goes, and with it what it drew.
+    void dropComparison();
+    // The two stand side by side, the older one first, and show where they differ.
+    void compare(std::uint64_t older, std::uint64_t newer);
+    // compare(), older first by the time of the files.
+    void compareByTime(std::uint64_t a, std::uint64_t b);
+    // `path` in a tab of this window, not shown.
+    [[nodiscard]] std::uint64_t tabFor(const std::filesystem::path& path);
+    // Starts a comparison that waits for its documents, ends one whose documents went apart, and offers one.
+    void syncCompare();
+    void syncCompareLater();
+    // Files dropped on the window open as tabs, or go into the document whose pages are being arranged.
     void registerDropTarget();
 
     AppLoop& m_loop;
     AppWindow& m_window;
     StateStore& m_state;
+    TextShared& m_text;
     ViewerWindow::RenderBudget m_budget; // before the documents: they give their jobs back on destruction
     TabSet m_set;
     std::unordered_map<std::uint64_t, std::unique_ptr<ViewerWindow>> m_docs;
     std::vector<std::unique_ptr<ViewerWindow>> m_closed; // the scene still holds their nodes, which call into them
+    std::unique_ptr<Comparison> m_comparison; // of two of them, and it goes before they do
+    std::optional<std::pair<std::uint64_t, std::uint64_t>> m_toCompare; // the older and the newer, until both show pages
+    std::unique_ptr<NewScans> m_newScans; // while the file is put together
+    std::unique_ptr<ManyCopies> m_manyCopies;
+    Node* m_manyRow = nullptr; // in the sidebar
     std::uint64_t m_nextId = 1;
     SplitView m_split;
+    WindowToast m_toast; // over the documents, in the slot
+    Timer m_toastTimer;
     // A window with no tab shows this never-opened one: the toolbar and the open-or-drop message.
     std::unique_ptr<ViewerWindow> m_blank;
+    std::unique_ptr<KeepReading> m_keepReading; // in its place, once there are documents to go back to
     Node* m_caption = nullptr; // the header accessory of the last build
     wl_surface* m_dropSurface = nullptr;
     bool m_immersive = false;

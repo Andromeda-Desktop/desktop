@@ -8,6 +8,7 @@
 #include "overview/overview.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
+#include "server/desktop_shell.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "view/snap_assist.h"
@@ -58,6 +59,11 @@ namespace andromeda {
   void View::onRequestMinimize(wl_listener* listener, void* data) {
     View* self = wl_container_of(listener, self, m_requestMinimize);
     self->handleRequestMinimize(data);
+  }
+
+  void View::onRequestWindowMenu(wl_listener* listener, void* data) {
+    View* self = wl_container_of(listener, self, m_requestWindowMenu);
+    self->handleRequestWindowMenu(data);
   }
 
   void View::onAcceptClientMaximizeRequests(void* data) {
@@ -174,12 +180,12 @@ namespace andromeda {
             }}
           : std::nullopt;
 
-      placeFloatingMaximized(floatingMaximizedBox(floatingUsableArea()), animateFloating);
+      placeFloatingMaximized(floatingMaximizedBox(maximizedUsableArea()), animateFloating);
     } else if (!maximized && wasMaximized && m_maximizeRestore) {
       restoreFloat(*std::exchange(m_maximizeRestore, std::nullopt), animateFloating);
     } else if (maximized) {
       // Maximize and maximize-to-edges fill different boxes, so a float switching between them is refit.
-      placeFloatingMaximized(floatingMaximizedBox(floatingUsableArea()), false);
+      placeFloatingMaximized(floatingMaximizedBox(maximizedUsableArea()), false);
     }
     setMaximizedState(maximized);
     if (!sizeAnimating()) {
@@ -210,7 +216,7 @@ namespace andromeda {
     if (m_server->cursor()->isDraggingView(this)) {
       return;
     }
-    const wlr_box box = floatingMaximizedBox(floatingUsableArea());
+    const wlr_box box = floatingMaximizedBox(maximizedUsableArea());
     const bool moved = box.x != m_floatingMaximizedBox.x
         || box.y != m_floatingMaximizedBox.y
         || box.width != m_floatingMaximizedBox.width
@@ -287,6 +293,20 @@ namespace andromeda {
     } else {
       setMinimized(false);
     }
+  }
+
+  // A right-click on a header the app draws itself: xdg-shell gives the point from the window's top-left corner.
+  void View::handleRequestWindowMenu(void* data) {
+    const auto* event = static_cast<wlr_xdg_toplevel_show_window_menu_event*>(data);
+    DesktopShell* shell = m_server->desktopShell();
+    if (!mapped() || shell == nullptr || m_server->sessionLocked() || event->seat->seat != m_server->seat()->wlr()) {
+      return;
+    }
+    const wlr_box box = committedContentBox();
+    shell->showWindowMenu(
+        *this, layoutX() + std::clamp(event->x, 0, std::max(0, box.width - 1)),
+        layoutY() + std::clamp(event->y, 0, std::max(0, box.height - 1))
+    );
   }
 
   bool View::minimizable() const {
@@ -434,9 +454,10 @@ namespace andromeda {
     showDecorations(!maximized && !scheduledFullscreen());
     if (m_workspace != nullptr) {
       m_workspace->snapVisible(this);
-      if (leavingFullscreen) {
+      if (leavingFullscreen || (tiled() && !maximized)) {
         // setFullscreen deferred its layout so this final maximize state and edge size replace the pending fullscreen
-        // configure together.
+        // configure together. An unmaximized tile starts its slide from the box it still shows: until the arrange, any
+        // presentation would put it in its slot's size.
         m_workspace->arrange(animate);
       } else {
         m_workspace->markArrange(animate);
@@ -1069,6 +1090,7 @@ namespace andromeda {
     if (fullscreen) {
       leaveDrag();
     }
+    dropAside();
     m_deferredUnfullscreen.clear();
     const bool refreshHoverFocus = !fullscreen
         && mapped()

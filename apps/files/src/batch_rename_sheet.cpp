@@ -232,7 +232,7 @@ void BatchRenameSheet::updatePreview() {
     m_summary->setText(clashes > 0 && clashes == problems
                            ? i18n::tr("files.batch.clash", "count", clashes)
                            : summary);
-    m_summary->setColor(colorSpecFromRole(problems > 0 ? ColorRole::Warning : ColorRole::Label2));
+    m_summary->setColor(colorSpecFromRole(problems > 0 ? ColorRole::WarningText : ColorRole::Label2));
   }
   if (m_ok != nullptr) {
     m_ok->setText(changed > 0 ? i18n::tr("files.batch.rename-n", "count", changed) : std::string(i18n::tr("files.batch.rename")));
@@ -241,7 +241,7 @@ void BatchRenameSheet::updatePreview() {
   for (std::size_t i = 0; i < std::min<std::size_t>(m_results.size(), 3); ++i) {
     first += std::format("{}{} -> {}", i > 0 ? " | " : "", m_items[i].name, m_results[i].name);
   }
-  kLog.debug("batch preview {}: {}", summary, first);
+  kLog.debug("batch preview {}: {}", summary, Private{first});
   if (m_ok != nullptr) {
     m_ok->setEnabled(problems == 0 && changed > 0);
   }

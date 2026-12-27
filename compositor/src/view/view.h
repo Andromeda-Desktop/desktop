@@ -15,6 +15,7 @@
 #include "view/drag_physics.h"
 #include "view/effects.h"
 #include "view/floating.h"
+#include "view/frame_limit.h"
 #include "view/presence.h"
 #include "view/presentation.h"
 #include "view/snap.h"
@@ -182,6 +183,8 @@ namespace andromeda {
     // Hides the capture tree behind a black rectangle of the window's size, so a window capture shows no content,
     // while any mapped surface of the window (its subsurfaces and popups included) is secure (dsk_surface_v1.set_secure).
     void refreshCaptureHidden();
+    // dsk_surface_v1.set_capture_excluded: output captures leave the window and its shadow out.
+    void setCaptureExcluded(bool excluded);
     // The last refreshCaptureHidden result; IPC windows report it as capture_blocked (the share picker's lock tile).
     [[nodiscard]] bool captureBlocked() const { return m_captureBlocked; }
     // Watches a popup's surface tree, so a subsurface that maps or unmaps in it refreshes the capture.
@@ -196,10 +199,26 @@ namespace andromeda {
     // The output currently presenting this view. Unassigned views follow the
     // preferred output until they are attached to a workspace.
     [[nodiscard]] Output* currentOutput() const;
+    // Buffers the client committed on `surface` of this window since it was mapped: the client's own frame rate.
+    [[nodiscard]] uint64_t clientFrames(const wlr_surface* surface) const;
+    // The last frames of a game, of its surface that draws the most. None for other windows.
+    [[nodiscard]] const FrameTimes* frameTimes() const;
+    // Frames a second this window may draw at most; 0: no limit. One set for this window goes before the rule's.
+    [[nodiscard]] double frameLimit();
+    // A window rule sets one, whichever goes first.
+    [[nodiscard]] bool frameLimitRuled();
+    // nullopt: the rule's again.
+    void setFrameLimit(std::optional<double> framesPerSecond) { m_frameLimit = framesPerSecond; }
+    // Shows a fullscreen window smaller, in `box` on its output, without telling it; nullopt: over the whole output.
+    void setAside(const std::optional<wlr_box>& box);
+    [[nodiscard]] bool aside() const { return m_aside.has_value(); }
     // Effective optional window-rule override used by tearing diagnostics.
     [[nodiscard]] std::optional<bool> tearingRuleOverride();
+    // Whether the window is a game (view/game_identity.h). The process and the desktop entry are read once per app id.
+    [[nodiscard]] bool game();
     [[nodiscard]] bool confinePointer();
-    [[nodiscard]] double touchpadScrollFactor();
+    // What a window rule multiplies a touchpad's scrolling by; without one the app's own scale applies (FingerScroll).
+    [[nodiscard]] std::optional<double> touchpadScrollFactor();
     [[nodiscard]] bool allowsShortcutsInhibit();
     // A `background_render` rule applies, or the window declares the `game` content type: while hidden, the window
     // stays unsuspended and gets frame callbacks at its output's refresh rate.
@@ -288,6 +307,11 @@ namespace andromeda {
     // A title-bar button's cell in layout coordinates; empty without a server-side title bar or that button.
     [[nodiscard]] std::optional<wlr_box> ssdButtonBox(TitleBarButton button) const;
     [[nodiscard]] SsdFrame* ssdFrame() const { return m_ssdFrame.get(); }
+    // The title bar that belongs to this window's own picture, drawn under `parent` as the window shows it at rest;
+    // null without one.
+    [[nodiscard]] std::unique_ptr<ViewChromeAttachment> makeStillTitleBar(wlr_scene_tree* parent, float scale) const;
+    // Radius of the window's corners inside its border.
+    [[nodiscard]] int contentCornerRadius() const { return surfaceRadius(); }
     [[nodiscard]] int decorationBorderWidth() const { return m_decoration.borderWidth(); }
     [[nodiscard]] int decorationOuterBorderWidth() const { return m_decoration.outerBorderWidth(); }
     [[nodiscard]] int decorationCornerRadius() const { return m_decoration.cornerRadius(); }
@@ -406,6 +430,14 @@ namespace andromeda {
     // Continues a running animateTo on `spring` at this speed, px per second.
     void carryPosition(const SpringConfig& spring, double speedX, double speedY);
     void setPosition(int x, int y);
+    // The on-screen keyboard's lift (KeyboardLift): the frame is shown this many pixels higher than its place. It is an
+    // offset of the scene node alone: layoutX() and layoutY(), what is saved and what the client is told keep the place.
+    [[nodiscard]] bool liftable() const;
+    void setLift(int pixels);
+    [[nodiscard]] int lift() const { return m_liftShift; }
+    [[nodiscard]] bool liftSettled() const { return !m_lift.animating(); }
+    // Makes the place shown the window's place and ends the lift, for a move by hand. Returns how far it was lifted.
+    int adoptLift();
     // True once a placement has put the node somewhere; an unpositioned tile is opening and has no `from` box.
     [[nodiscard]] bool positioned() const { return m_positioned; }
     // Record the authoritative layout slot origin without moving the node. An established view's workspace motion or an
@@ -431,6 +463,14 @@ namespace andromeda {
     // supplies the target buffer is still outstanding, compositor presentation remains authoritative until it lands.
     void completeLayoutMotion(const wlr_box& target);
     void endLayoutMotion();
+    // Show the frame on screen now in place of the live surfaces while the box goes from `from` to `to`.
+    void holdFrameForResize(const wlr_box& from, const wlr_box& to, bool waits);
+    void startResizeSlide();
+    // Show the redrawn frame once the box is as good as at rest, not only after the slide's long still tail.
+    void handOverHeldFrame(const wlr_box& box, const wlr_box& target);
+    void releaseHeldFrame();
+    // A held frame hides the surfaces from the scene, which then stops pacing their client.
+    void paceBehindHeldFrame(timespec* now) const;
     // The pointer let go of a tiled resize: keep the box until the client has drawn at its size.
     void finishTiledResize();
     // Where the frame is now in layout coordinates, mid-animation included, without the workspace slide offset. Frames
@@ -483,8 +523,9 @@ namespace andromeda {
     // The size a float episode lands on: the remembered floating size, else the
     // last size the client acked, was configured with, or was assigned.
     [[nodiscard]] std::array<int, 2> floatingRestoreSize() const;
-    // The home output's usable area.
+    // The home output's areas: where a float keeps its place, and what a maximized one fills.
     [[nodiscard]] wlr_box floatingUsableArea() const;
+    [[nodiscard]] wlr_box maximizedUsableArea() const;
     // `usable` less the margin a maximized tile keeps (struts, then gap and border), so the border stays on screen.
     // A client capped below that box by its maximum size keeps the capped size, centered in it. `titleBar` stands in
     // for titleBarHeight() before map, when the window's title bar mode and workspace are not set yet.
@@ -508,7 +549,8 @@ namespace andromeda {
     // The usable area an opening window is sized against: the target output's,
     // then its full layout box, then whatever sits under the cursor. A hotplug
     // race can leave an output with no usable area computed yet.
-    [[nodiscard]] wlr_box openingUsableArea(Output* targetOutput) const;
+    // `floats`: for a window that opens floating and not maximized.
+    [[nodiscard]] wlr_box openingUsableArea(Output* targetOutput, bool floats) const;
     // Record the floating position as a fraction of the current usable area,
     // so a cross-output move can land the window proportionally. No-op when tiled.
     void rememberFloatingPosition();
@@ -627,6 +669,12 @@ namespace andromeda {
 
     // Move the frame, and a lent shadow with it.
     void setScenePosition(int x, int y);
+    [[nodiscard]] wlr_box homeArea(bool floats) const;
+    // Move the frame node by the part of the lift it does not carry yet; applyLift() presents the window there too.
+    void moveLift();
+    void applyLift();
+    // Ends the lift at once, for a window that leaves the screen or its own placement.
+    void dropLift();
     // Shared by both constructors once the role pointer is set.
     void initCommon();
     // Role mechanism behind the opening and configure paths.
@@ -684,6 +732,9 @@ namespace andromeda {
       wlr_surface* surface = nullptr;
       wlr_subsurface* subsurface = nullptr;
       ContentType contentType = ContentType::None;
+      uint64_t frames = 0;
+      std::unique_ptr<FrameTimes> times;  // of a game
+      std::unique_ptr<FrameLimit> limit; // while the window has one
       wl_listener commit{};
       wl_listener newSubsurface{};
       wl_listener subsurfaceDestroy{};
@@ -691,6 +742,8 @@ namespace andromeda {
       wl_listener unmap{};
       wl_listener destroy{};
     };
+
+    void paceFrame(ViewSurfaceWatch& watch);
 
     static void onMap(wl_listener* listener, void* data);
     static void onUnmap(wl_listener* listener, void* data);
@@ -702,6 +755,7 @@ namespace andromeda {
     static void onRequestResize(wl_listener* listener, void* data);
     static void onRequestMaximize(wl_listener* listener, void* data);
     static void onRequestMinimize(wl_listener* listener, void* data);
+    static void onRequestWindowMenu(wl_listener* listener, void* data);
     static void onAcceptClientMaximizeRequests(void* data);
     static void onEffectSelectionIdle(void* data);
     static void onRequestFullscreen(wl_listener* listener, void* data);
@@ -736,6 +790,7 @@ namespace andromeda {
     void handleRequestResize(void* data);
     void handleRequestMaximize();
     void handleRequestMinimize(void* data);
+    void handleRequestWindowMenu(void* data);
     void setMaximized(bool maximized, bool animate = true);
     void handleRequestFullscreen();
     void recordOpeningParentRequest(bool parentRequested);
@@ -803,6 +858,8 @@ namespace andromeda {
     [[nodiscard]] FadeFacts fadeFacts() const;
     [[nodiscard]] bool fadeComposited() const;
     [[nodiscard]] bool fadeInPlace() const;
+    // Whether every output that shows the window can draw `surface` and the glass behind it at once.
+    [[nodiscard]] bool joinsGlass(wlr_surface* surface) const;
     [[nodiscard]] float opacityWithoutFade() const;
     [[nodiscard]] bool shapeCoversSurface() const;
     [[nodiscard]] bool contentOpaque() const;
@@ -969,6 +1026,8 @@ namespace andromeda {
     void releaseOpeningPresentation(bool completed = false, bool pointerTakeover = false);
     void syncFloatingResizePosition();
     void adoptFloatingClientSize();
+    // Moves a floating window that its client grows from `before` to `after`, as floatingOriginAfterGrowth says.
+    void keepGrownFloatInside(const ClientSize& before, const ClientSize& after, bool animate);
     // Where `origin` has to move to satisfy the clamp, or nullopt if it already does. `resize` selects
     // clampFloatingOriginForResize over clampFloatingOrigin.
     [[nodiscard]] std::optional<FloatingPoint>
@@ -1069,6 +1128,19 @@ namespace andromeda {
     // result.
     [[nodiscard]] const ResolvedWindowRule& resolvedRules();
 
+    // What game() read for this app id.
+    std::optional<double> m_frameLimit; // set for this window alone
+    void dropAside();
+    bool tickAside(double nowMsec); // true while it moves
+    void applyAside();
+    // Where a fullscreen window of this size shows now, from its own top-left corner.
+    [[nodiscard]] wlr_box asideBox(int width, int height) const;
+    wlr_box m_presentedTile{};      // the box of the last applyPresentation(), whole
+    std::optional<wlr_box> m_aside; // until it covers its output again
+    AnimatedValue m_asideProgress;  // 0 over the output, 1 in the box
+    std::optional<std::string> m_gameAppId;
+    bool m_launchedAsGame = false;
+    bool m_desktopEntryGame = false;
     // Cache for resolvedRules(); m_rulesGeneration 0 means never resolved.
     ResolvedWindowRule m_rules;
     uint64_t m_rulesGeneration = 0;
@@ -1135,6 +1207,10 @@ namespace andromeda {
       int height = 0;
     } m_xConfigured;
     double m_xScale = 1.0;
+    // The window has the size of its output in X pixels without being fullscreen.
+    bool m_xCoversOutput = false;
+    // A game that covers its output while only games are drawn at physical resolution (Xwayland::gamesOnly).
+    bool m_xNativeGame = false;
     // The size the compositor wants an X11 window at (0 = the client's own), the counterpart of xdg's scheduled size.
     ClientSize m_xScheduled;
     // The size of the emulated RandR mode a fullscreen X11 window switched to, in X pixels, while it fills the output
@@ -1264,6 +1340,12 @@ namespace andromeda {
     void stopLayoutMotion();
     // A completed layout motion keeps its final logical size until the client commit for that configure arrives.
     bool m_layoutPresentationHeld = false;
+    struct ContentCover {
+      const wlr_surface* surface = nullptr;
+      bool covers = false;
+    };
+    // Whether subsurface `of` covers the window geometry; for nullptr, the largest one that does.
+    [[nodiscard]] ContentCover contentCover(const wlr_surface* of) const;
     struct TiledSizeRequest {
       uint32_t serial = 0;
       int width = 0;
@@ -1271,8 +1353,37 @@ namespace andromeda {
       // The committed content and buffer size when the request went out.
       ClientSize base;
       ClientSize baseBuffer;
+      // The subsurface that draws the window's content, only ever compared; nullptr when the root draws it.
+      const wlr_surface* contentSurface = nullptr;
     };
     std::optional<TiledSizeRequest> m_tiledSizeRequest;
+    // The last frame drawn before a resize, shown for the live surfaces; it exists only while m_layoutMotion is set.
+    struct HeldFrame {
+      enum class Until : uint8_t {
+        SlideStart, // the slide waits for the client
+        Redraw,     // the slide runs without the client, over a backdrop
+        Beside,     // the client redrew smaller on one axis; the frame fills only that strip
+        SlideEnd,   // the frame covers the whole slide
+      };
+      struct Buffer {
+        wlr_scene_buffer* node = nullptr;
+        float opacity = 1.0F; // without the window's own opacity
+      };
+      wlr_scene_tree* tree = nullptr;
+      std::vector<Buffer> buffers;
+      wlr_scene_rect* backdrop = nullptr;
+      ClientSize size;
+      // The surfaces' place in the window's content when it was captured.
+      int offsetX = 0;
+      int offsetY = 0;
+      Until until = Until::SlideStart;
+    };
+    std::optional<HeldFrame> m_heldFrame;
+    void captureFrame(HeldFrame::Until until);
+    void setHeldUntil(HeldFrame::Until until);
+    void addHeldBackdrop();
+    void revealRedraw();
+    void syncHeldFrame();
     // The declared geometry a redraw at another size left behind; void once the client declares another.
     std::optional<wlr_box> m_staleGeometry;
     // The window geometry and surface size of the last commit.
@@ -1319,6 +1430,8 @@ namespace andromeda {
     DeferredActivation m_deferredActivation;
     AnimatedValue m_posX;
     AnimatedValue m_posY;
+    AnimatedValue m_lift;
+    int m_liftShift = 0; // the part of m_lift the frame node carries
     AnimatedValue m_fade;
     bool m_customFade = false;
     AnimatedColor m_borderColorAnim;
@@ -1366,6 +1479,7 @@ namespace andromeda {
     wl_listener m_requestResize{};
     wl_listener m_requestMaximize{};
     wl_listener m_requestMinimize{};
+    wl_listener m_requestWindowMenu{};
     wl_listener m_requestFullscreen{};
     wl_listener m_setParent{};
     wl_listener m_setTitle{};

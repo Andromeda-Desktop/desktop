@@ -1,4 +1,6 @@
 #include "config/config_service.h"
+#include "config/island_lanes.h"
+#include "config/safe_layer.h"
 
 #include "compositors/compositor_detect.h"
 #include "config/atomic_file.h"
@@ -423,7 +425,9 @@ namespace {
       return files;
     }
     for (const auto& entry : std::filesystem::directory_iterator(configDir, ec)) {
-      if (entry.is_regular_file() && entry.path().extension() == ".toml") {
+      // As sortedTomlInDir: a link that loops or leads into a closed folder must not keep the shell from starting.
+      std::error_code typeEc;
+      if (entry.is_regular_file(typeEc) && entry.path().extension() == ".toml") {
         files.push_back(entry.path());
       }
     }
@@ -626,20 +630,23 @@ ConfigService::ConfigService(DirectoryWatcher* dirs) : m_dirs(dirs) {
   if (m_dirs != nullptr) {
     m_files.emplace(*m_dirs);
   }
-  m_configDir = FileUtils::configDir();
+  const std::string& scratch = safe_layer::layer().scratch;
+  m_configDir = scratch.empty() ? FileUtils::configDir() : scratch;
 
   // Create the state dir eagerly so override writes don't
   // race with directory creation later.
-  if (auto dir = FileUtils::stateDir(); !dir.empty()) {
+  if (auto dir = scratch.empty() ? FileUtils::userStateDir() : scratch + "/settings"; !dir.empty()) {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     m_overridesPath = resolveOverridesPath(dir);
-    m_stateStore.setPath(dir + "/state.toml");
+    // Written by the shell alone: with the histories, which safe mode sets aside.
+    m_stateStore.setPath((scratch.empty() ? FileUtils::stateDir() : dir) + "/state.toml");
     m_setupMarkerPath = dir + "/.setup-complete";
   }
 
   loadOverridesFromFile();
   m_stateStore.load();
+  m_journal.load(m_stateStore.ownerTable(noctalia::config::kChangeJournalOwner), noctalia::config::wallClockMs());
   loadAll();
   setupWatch();
 }
@@ -768,6 +775,7 @@ void ConfigService::fireReloadCallbacks() {
     add(m_lastChange.notification, "notification");
     add(m_lastChange.weather, "weather");
     add(m_lastChange.calendar, "calendar");
+    add(m_lastChange.notes, "notes");
     add(m_lastChange.system, "system");
     add(m_lastChange.audio, "audio");
     add(m_lastChange.brightness, "brightness");
@@ -987,6 +995,7 @@ Config ConfigService::makeDefaultConfig() {
   config.bars.push_back(BarConfig{});
   config.shell.session.actions = defaultSessionPanelActions();
   config.plugins.sources = defaultPluginSources();
+  noctalia::config::seedTaskbarPins(config);
   return config;
 }
 
@@ -1142,30 +1151,7 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
     break; // first match wins
   }
 
-  if (resolved.islands) {
-    const BarConfig defaults;
-    const std::vector<std::string> previousDefaultEnd = {"tray", "island_network", "island_bluetooth", "island_battery",
-                                                         "notifications", "island_divider", "control_center_button"};
-    // The on-screen keyboard's button shows only on a computer with a touch screen.
-    const std::vector<std::string> defaultEnd = {
-        "tray",           "island_break",  "island_network",     "island_bluetooth", "island_volume",
-        "island_battery", "notifications", "on_screen_keyboard", "island_divider",   "control_center_button"
-    };
-    if (resolved.endWidgets == previousDefaultEnd) {
-      resolved.endWidgets = defaultEnd;
-    }
-    if (resolved.startWidgets == defaults.startWidgets
-        && resolved.centerWidgets == defaults.centerWidgets
-        && resolved.endWidgets == defaults.endWidgets) {
-      // proto bar (concept-c.html:147-150): the clock island in the centre holds date and time.
-      resolved.startWidgets = {"launcher_button", "island_app", "island_divider", "island_workspaces"};
-      // The tray has its own island and shows only while the drawer has items; volume sits with the status symbols.
-      resolved.endWidgets = defaultEnd;
-      if (resolved.widgetSpacing == defaults.widgetSpacing) {
-        resolved.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
-      }
-    }
-  }
+  island_lanes::resolve(resolved);
   // ui_scale grows the bar: its thickness and its content scale.
   const float scale = std::max(0.1F, uiScale);
   resolved.thickness = static_cast<std::int32_t>(std::lround(static_cast<float>(resolved.thickness) * scale));
@@ -1507,15 +1493,20 @@ void ConfigService::deepMerge(toml::table& base, const toml::table& overlay) {
 
 void ConfigService::setTokenSource(TokenSource source) {
   m_tokenSource = std::move(source);
-  if (m_tokenSource(m_config, m_themeOverridesText)) {
+  if (m_tokenSource(m_config, themeOverridesInEffect())) {
     loadConfigFiles();
     m_lastChange = ConfigChangeSet{};
   }
 }
 
+const std::optional<std::string>& ConfigService::themeOverridesInEffect() const {
+  static const std::optional<std::string> kNone;
+  return safe_layer::active() ? kNone : m_themeOverridesText;
+}
+
 void ConfigService::loadAll() {
   loadConfigFiles();
-  if (m_tokenSource && m_tokenSource(m_config, m_themeOverridesText)) {
+  if (m_tokenSource && m_tokenSource(m_config, themeOverridesInEffect())) {
     loadConfigFiles();
     m_lastChange = ConfigChangeSet{};
   }
@@ -1529,8 +1520,9 @@ void ConfigService::loadConfigFiles() {
   Config nextConfig;
   noctalia::config::seedBuiltinWidgets(nextConfig);
 
-  auto mergeResult =
-      noctalia::config::mergeConfigWithIncludes(m_configDir, noctalia::config::systemConfigDirs(m_configDir));
+  const auto systemDirs = safe_layer::layer().scratch.empty() ? noctalia::config::systemConfigDirs(m_configDir)
+                                                              : std::vector<std::filesystem::path>{};
+  auto mergeResult = noctalia::config::mergeConfigWithIncludes(m_configDir, systemDirs);
   toml::table merged = std::move(mergeResult.merged);
   std::string firstError = std::move(mergeResult.firstError);
   const noctalia::config::schema::SourceOrigin firstErrorOrigin = std::move(mergeResult.firstErrorOrigin);
@@ -1638,7 +1630,19 @@ void ConfigService::loadConfigFiles() {
     }
   }
 
-  if (m_includeLoadedFiles.empty() && m_overridesTable.empty()) {
+  m_scaleKeysSet = {
+      .uiScale = static_cast<bool>(merged.at_path("accessibility.ui_scale")),
+      .cornerScale = static_cast<bool>(merged.at_path("shell.corner_radius_scale")),
+  };
+  m_savedPlugins.clear();
+  if (const auto* enabled = merged.at_path("plugins.enabled").as_array()) {
+    m_savedPlugins = readStringArray(*enabled);
+  }
+  if (safe_layer::active()) {
+    merged = safe_layer::layer().apply(merged);
+  }
+
+  if (m_includeLoadedFiles.empty() && m_overridesTable.empty() && !safe_layer::active()) {
     kLog.info("no config files found, using defaults");
     m_lastChange = ConfigChangeSet{};
     m_config = makeDefaultConfig();
@@ -1689,10 +1693,6 @@ void ConfigService::loadConfigFiles() {
       kLog.warn("config validation error: {}", e.what());
     }
   }
-  m_scaleKeysSet = {
-      .uiScale = static_cast<bool>(merged.at_path("accessibility.ui_scale")),
-      .cornerScale = static_cast<bool>(merged.at_path("shell.corner_radius_scale")),
-  };
   if (semanticError.empty()) {
     try {
       parseConfigTable(merged, nextConfig, true, false);
@@ -1713,9 +1713,10 @@ void ConfigService::loadConfigFiles() {
     extractWallpaperFromTable(merged);
     updateLegacyConfigIssues(std::move(legacyIssues));
 
-    if (sidecarNeedsPersist) {
+    if (sidecarNeedsPersist && !safe_layer::active()) {
       toml::table previousOverrides = m_overridesTable;
       m_overridesTable = std::move(effectiveOverrides);
+      const JournalPause pause(*this);
       if (!writeOverridesToFile()) {
         kLog.warn("failed to persist migrated config overrides to {}", m_overridesPath);
         m_overridesTable = std::move(previousOverrides);
@@ -1871,6 +1872,7 @@ void ConfigService::parseConfigTable(
   if (config.idle.behaviors.empty()) {
     config.idle.behaviors = defaultIdleBehaviors();
   }
+  noctalia::config::seedTaskbarPins(config);
 
   // Launcher providers are resolved after the registry pass, once config.shell is
   // populated. Providers that name nothing real (or a disabled plugin, or the fixed

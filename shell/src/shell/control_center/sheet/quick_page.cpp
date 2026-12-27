@@ -6,6 +6,7 @@
 #include "shell/session/session_action_meta.h"
 #include "shell/control_center/sheet/power_menu_page.h"
 
+#include "compositors/rotation_lock.h"
 #include "core/files/resource_paths.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/link/link_service.h"
@@ -1033,7 +1034,8 @@ const std::vector<std::string>& QuickPage::tileOrderDefault() {
   // Page 1: the controls with a page behind them as pills (concept-c.html:165-175 opens with Wi-Fi and Bluetooth), then
   // the plain toggles and actions as drops. Page 2 follows the same way.
   static const std::vector<std::string> kDefault = {
-      "wifi",     "bluetooth", "notification",  "nightlight", "dark_mode",       "airplane",    "lid_keep_awake", "screen-record",
+      "wifi",     "bluetooth", "notification",  "nightlight", "rotation_lock",   "dark_mode",       "airplane",
+      "lid_keep_awake", "screen-record",
       "clipboard", "audio",    "caffeine",      "vpn",        "hotspot",    "power_profile",   "mic_mute",    "keyboard_layout", "screen_time",
       "wallpaper", "system"};
   return kDefault;
@@ -1089,6 +1091,10 @@ bool QuickPage::tileAvailable(std::string_view id) const {
   }
   if (id == "caffeine" || id == "lid_keep_awake") {
     return m_services.idleInhibitor != nullptr;
+  }
+  if (id == "rotation_lock") {
+    // Only on a computer that can tell which way it is held.
+    return m_services.rotationLock != nullptr && m_services.rotationLock->available();
   }
   if (id == "screen-record") {
     return m_services.screenRecorder != nullptr;

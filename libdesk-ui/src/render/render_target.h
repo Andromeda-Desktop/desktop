@@ -7,7 +7,9 @@
 #include "render/core/renderer.h"
 #include "render/core/wallpaper_types.h"
 
+#include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -126,6 +128,7 @@ public:
   // The next frame repaints everything. Whoever replaces the scene root calls it: the old tree's pixels have no nodes
   // left to damage them, and a new root can sit at the freed one's address.
   void forgetPixels() noexcept { m_damageWidth = 0; }
+  [[nodiscard]] bool pixelsForgotten() const noexcept { return m_damageWidth == 0; }
   // True when the wallpaper mask (set, cleared, moved or a new image: WallpaperMaskDrawParams::revision) differs from
   // the last frame's.
   [[nodiscard]] bool takeWallpaperMaskChange(const WallpaperMaskDrawParams* mask) {
@@ -150,7 +153,21 @@ public:
     m_logicalHeight = h;
   }
 
+  // RenderContext records each frame here and, in its idle sweep, asks for the buffers of a target that drew none since
+  // `before`: the compositor keeps the last frame, and the next one makes new buffers and repaints everything.
+  void noteDrawn(RenderContext& context, std::chrono::steady_clock::time_point at);
+  void releaseIdleBuffers(std::chrono::steady_clock::time_point before);
+  // The surface the user works in keeps its buffers however long it is still.
+  void setKeepsBuffers(bool keeps);
+  // Runs in the idle sweep when the target drew nothing for the idle period: its owner drops what only a redraw needs.
+  void setIdleCallback(std::function<void()> callback) { m_idleCallback = std::move(callback); }
+  void forgetIdleOwner() noexcept { m_idleOwner = nullptr; }
+
 private:
+  RenderContext* m_idleOwner = nullptr;
+  std::function<void()> m_idleCallback;
+  std::chrono::steady_clock::time_point m_lastDraw;
+  bool m_keepsBuffers = false;
   std::unique_ptr<RenderSurfaceTarget> m_surfaceTarget;
   ScaledRenderer m_renderer;
   float m_contentScale = 1.0F;

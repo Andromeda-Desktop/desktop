@@ -1,6 +1,7 @@
 #include "app/main_loop.h"
 
 #include "app/application.h"
+#include "app/frozen_end.h"
 #include "core/poll_source.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -303,21 +304,31 @@ MainLoop::MainLoop(WaylandConnection& wayland, PollSourcesProvider sourcesProvid
     : m_wayland(wayland), m_sourcesProvider(std::move(sourcesProvider)), m_closeSurfaces(std::move(closeSurfaces)) {}
 
 namespace {
-  // Created on the first enable, so a shell with diagnostics off runs no watch thread.
   std::unique_ptr<andromeda::stall::Watch> gStallWatch;
+  bool gDeveloperDiagnostics = false;
 } // namespace
 
 void MainLoop::setDeveloperDiagnostics(bool on) {
-  if (on && gStallWatch == nullptr) {
-    gStallWatch = std::make_unique<andromeda::stall::Watch>("andromeda-shell");
-  }
+  gDeveloperDiagnostics = on;
   if (gStallWatch != nullptr) {
     gStallWatch->setDeveloper(on);
+    gStallWatch->setTiming(on ? andromeda::stall::Timing::Sampled : andromeda::stall::Timing::Lazy);
   }
+}
+
+void MainLoop::watchStart() {
+  gStallWatch = std::make_unique<andromeda::stall::Watch>(
+      andromeda::crash::component(), andromeda::stall::Timing::Lazy, frozen_end::kStartFreezeNs
+  );
+  frozen_end::install(*gStallWatch, frozen_end::kStartHungNs);
+  gStallWatch->arm(andromeda::stall::monotonicNs());
 }
 
 void MainLoop::run() {
   const andromeda::LoopThreadScope loopThread;
+  gStallWatch = std::make_unique<andromeda::stall::Watch>(andromeda::crash::component(), andromeda::stall::Timing::Lazy);
+  frozen_end::install(*gStallWatch, frozen_end::kHungNs);
+  setDeveloperDiagnostics(gDeveloperDiagnostics);
   if (idleProfileEnabled()) {
     kLog.info(
         "ANDROMEDA_IDLE_PROFILE enabled; logging idle wake/render profile every {}s",
@@ -474,13 +485,9 @@ void MainLoop::run() {
 
     const auto pollStart = std::chrono::steady_clock::now();
     opStart = pollStart;
-    if (gStallWatch != nullptr) {
-      gStallWatch->disarm();
-    }
+    gStallWatch->disarm();
     const int pollResult = ::poll(pollFds.data(), pollFds.size(), pollTimeout);
-    if (gStallWatch != nullptr && gStallWatch->developer()) {
-      gStallWatch->arm(andromeda::stall::monotonicNs());
-    }
+    gStallWatch->arm(andromeda::stall::monotonicNs());
     ms = elapsedSince(pollStart);
     if (idleProfileEnabled()) {
       auto& profile = idleProfile();

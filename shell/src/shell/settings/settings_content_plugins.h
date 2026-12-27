@@ -25,7 +25,8 @@ namespace settings {
   // from the PluginManager; the section is fully custom (no registry entries).
   struct SettingsPluginsContext {
     float scale = 1.0F;
-    std::string_view selectedSection;
+    // The page part being drawn (settings_pages.h).
+    std::string_view part;
     std::vector<scripting::PluginStatus> plugins;
     std::vector<PluginSourceConfig> sources;
     bool pluginsLoading = false;
@@ -53,7 +54,7 @@ namespace settings {
     std::function<void()> openStore;
   };
 
-  // Render the Plugins section into `content` when ctx.selectedSection == "plugins".
+  // Render the Plugins section into `content` when ctx.part == "plugins".
   void addSettingsPlugins(Flex& content, SettingsPluginsContext ctx);
 
   // True when the plugin exposes anything the settings editor can show.

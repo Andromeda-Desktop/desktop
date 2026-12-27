@@ -101,6 +101,7 @@ namespace noctalia::config {
     windowsTaskbar.settings["running_bar"] = true;
     windowsTaskbar.settings["window_previews"] = true;
     windowsTaskbar.settings["combine_apps"] = std::string("always");
+    windowsTaskbar.settings["pinned_opacity"] = 1.0; // the running bar says what is open, not a faded icon
     seed("windows_taskbar", std::move(windowsTaskbar));
 
     // Desktop Layouts: Wi-Fi in the status cell is the symbol alone; the network name stays in its flyout.
@@ -162,7 +163,7 @@ namespace noctalia::config {
 
     WidgetConfig controlCenterButton;
     controlCenterButton.type = "control-center";
-    controlCenterButton.settings["glyph"] = std::string("adjustments-horizontal");
+    controlCenterButton.settings["glyph"] = std::string(kControlCenterGlyph);
     seed("control_center_button", std::move(controlCenterButton));
 
     WidgetConfig macosApp;
@@ -196,6 +197,13 @@ namespace noctalia::config {
     keyboardLayout.settings["hide_when_single_layout"] = false;
     seed("keyboard_layout", std::move(keyboardLayout));
 
+    // Every bar's language button: the short name alone, once there are two typing languages.
+    WidgetConfig typingLanguage;
+    typingLanguage.type = "keyboard_layout";
+    typingLanguage.settings["hide_when_single_layout"] = true;
+    typingLanguage.settings["show_glyph"] = false;
+    seed("typing_language", std::move(typingLanguage));
+
     WidgetConfig lockKeys;
     lockKeys.type = "lock_keys";
     lockKeys.settings["show_caps_lock"] = true;
@@ -209,6 +217,13 @@ namespace noctalia::config {
     spacer.type = "spacer";
     spacer.settings["interactive"] = false;
     seed("spacer", std::move(spacer));
+  }
+
+  void seedTaskbarPins(Config& config) {
+    const auto taskbar = config.widgets.find("windows_taskbar");
+    if (taskbar != config.widgets.end() && !taskbar->second.hasSetting("pinned")) {
+      taskbar->second.settings["pinned"] = config.dock.pinned;
+    }
   }
 
   WidgetConfig

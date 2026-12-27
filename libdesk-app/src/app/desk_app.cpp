@@ -15,6 +15,7 @@
 #include "protocols/xdg_dirs.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/text/cairo_text_renderer.h"
+#include "time/time_locale.h"
 #include "ui/controls/input.h"
 #include "ui/tooltip/tooltip_manager.h"
 #include "platform/text_input_service.h"
@@ -89,7 +90,8 @@ namespace {
   };
 
   std::string toUri(const std::string& arg) {
-    if (arg.find("://") != std::string::npos) {
+    // An appstream: address (an app's page in a store) has no "//" in the form most sites write it.
+    if (arg.find("://") != std::string::npos || arg.starts_with("appstream:")) {
       return arg;
     }
     std::error_code ec;
@@ -129,10 +131,17 @@ namespace {
   void initLogLevelOnce() {
     [[maybe_unused]] static const bool done = (initLogLevelFromEnvironment(), true);
   }
+
+  // The reports carry the command's name: andromeda-files.
+  void installCrashReportsOnce(const char* command) {
+    [[maybe_unused]] static const bool done =
+        (sys::installCrashReports(std::filesystem::path(command != nullptr ? command : "app").filename().string()), true);
+  }
 } // namespace
 
 std::optional<int> DeskApp::forwardToRunning(const std::string& appId, int argc, char* argv[]) {
   initLogLevelOnce();
+  installCrashReportsOnce(argv[0]);
   const LaunchArgs args = parseLaunchArgs(argc, argv);
   if (args.serviceStart) {
     return std::nullopt;
@@ -174,6 +183,7 @@ void DeskApp::acceptDocumentOpens(std::function<bool(const std::vector<std::stri
 int DeskApp::run(int argc, char* argv[]) { return run(argc, argv, {}); }
 
 int DeskApp::run(int argc, char* argv[], std::chrono::seconds serviceTimeout) {
+  installCrashReportsOnce(argv[0]);
   std::optional<int> exit;
   try {
     exit = start(argc, argv, serviceTimeout);
@@ -214,6 +224,10 @@ std::filesystem::path DeskApp::fontWarmupDir() {
 
 std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds serviceTimeout) {
   initLogLevelOnce();
+  // Month and day names and the first day of the week are the locale's; numbers stay as written (LC_NUMERIC "C").
+  if (!initializeTimeLocale()) {
+    kLog.warn("the locale for dates is not available");
+  }
   auto [uris, applicationService, startAction, launchDocument] = parseLaunchArgs(argc, argv);
   if (applicationService) serviceTimeout = std::chrono::seconds(30);
   const bool serviceStart = serviceTimeout.count() > 0 && uris.empty() && startAction.empty();
@@ -290,8 +304,8 @@ std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds s
       }
     }
   });
-  // Command labels translate when they register: a shell language that already arrived applies first.
-  m_services->processPendingEvents();
+  // Command labels translate and windows take their size at once: the shell's language and scales come first.
+  m_services->awaitAppearance();
   addStandardCommands();
   m_loop.display().setPointerEventCallback([this](const PointerEvent& event) { routePointer(event); });
   m_loop.display().setReopenCallback([this] {
@@ -343,7 +357,8 @@ std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds s
     request();
   }
   if (quitting()) return m_exitCode;
-  if (!serviceStart && m_windows.empty() && quitWithLastWindow()) {
+  // A lease: a window comes once its file was looked at.
+  if (!serviceStart && m_windows.empty() && m_leases == 0 && quitWithLastWindow()) {
     kLog.error("{} opened no window", m_info.id);
     return 1;
   }
@@ -437,7 +452,7 @@ bool DeskApp::reconnect() {
   Input::setTextClipboard(nullptr);
   m_clipboard.reset();
   gpuLost();
-  if (!m_loop.reconnect(std::chrono::seconds(10))) {
+  if (!m_loop.reconnect(std::chrono::seconds(10), g_signalPipe[0])) {
     return false;
   }
   m_clipboard = std::make_unique<AppClipboard>(m_loop.display());

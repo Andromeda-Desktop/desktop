@@ -32,10 +32,6 @@ namespace settings {
     bool renaming = false;
     // The error of the last rename; empty when it worked.
     std::string renameError;
-    // The Software Update row value ("Up to date", "3 updates"); empty while unknown.
-    std::string updateStatus;
-    // Opens Settings › Software Update.
-    std::function<void()> openSoftwareUpdate;
     // Opens the rename sheet with the current device name.
     std::function<void(std::string current)> openRename;
     std::function<void()> openLegal;

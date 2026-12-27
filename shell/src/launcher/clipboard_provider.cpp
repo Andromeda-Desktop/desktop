@@ -2,6 +2,7 @@
 
 #include "clipboard/clipboard_service.h"
 #include "i18n/i18n.h"
+#include "launcher/snippet_provider.h"
 #include "net/url_open.h"
 #include "shell/panel/panel_manager.h"
 #include "time/time_format.h"
@@ -245,6 +246,21 @@ std::string ClipboardProvider::text(const LauncherResult& result) const {
   return paths;
 }
 
+void ClipboardProvider::withText(const LauncherResult& result, std::function<void(const std::string&)> use) {
+  const std::size_t index = indexOf(result);
+  if (index == static_cast<std::size_t>(-1) || result.presentation != "clipboard-text") {
+    return;
+  }
+  m_clipboard->withEntryPayload(
+      m_clipboard->history()[index].storageId,
+      [use = std::move(use), alive = std::weak_ptr<int>(m_alive)](const ClipboardEntry* loaded) {
+        if (!alive.expired() && loaded != nullptr) {
+          use(std::string(loaded->data.begin(), loaded->data.end()));
+        }
+      }
+  );
+}
+
 void ClipboardProvider::withFilePaths(
     const LauncherResult& result, std::function<bool(const std::vector<std::filesystem::path>&)> use
 ) {
@@ -310,6 +326,9 @@ std::vector<LauncherAction> ClipboardProvider::actions(const LauncherResult& res
   std::vector<LauncherAction> out{{.id = "open", .title = i18n::tr("launcher.pill.paste"), .glyph = "clipboard"}};
   if (result.presentation == "clipboard-image") {
     out.push_back({.id = "open-image", .title = i18n::tr("launcher.clipboard.open"), .glyph = "photo"});
+  } else if (result.presentation == "clipboard-text") {
+    out.push_back({.id = std::string(SnippetProvider::kSaveAction), .title = i18n::tr("launcher.snippets.save"),
+                   .glyph = "cursor-text"});
   } else if (result.presentation == "clipboard-files") {
     out.push_back({.id = "reveal", .title = i18n::tr("launcher.actions.reveal"), .glyph = "folder-open"});
     out.push_back({.id = "copy-paths", .title = i18n::tr("launcher.files.copy-path"), .glyph = "copy",

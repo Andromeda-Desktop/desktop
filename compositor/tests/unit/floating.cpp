@@ -11,6 +11,7 @@ using andromeda::clampFloatingOriginForResize;
 using andromeda::floatingFractionSize;
 using andromeda::FloatingGeometry;
 using andromeda::floatingKeepVisible;
+using andromeda::floatingOriginAfterGrowth;
 using andromeda::FloatingPoint;
 using andromeda::floatingSizeFraction;
 using andromeda::serialSettled;
@@ -547,6 +548,57 @@ ANDROMEDA_TEST(openingContentFitDoesNotRoundANarrowDimensionToZero) {
 ANDROMEDA_TEST(openingContentFitLeavesUnusableAreasAlone) {
   CHECK(!andromeda::fitFloatingOpeningContent(200, 200, 28, 12, {0, 0, 48, 48}));
   CHECK(!andromeda::fitFloatingOpeningContent(0, 200, 0, 0, kUsable));
+}
+
+// Growth chosen by the client
+ANDROMEDA_TEST(growthMovesAWindowThatWouldLeaveTheAreaItWasIn) {
+  const FloatingPoint kept = floatingOriginAfterGrowth({1600, 780}, {300, 200}, {500, 400}, 30, kUsable);
+  CHECK_EQ(kept.x, 1420);
+  CHECK_EQ(kept.y, 680);
+}
+
+ANDROMEDA_TEST(growthWithRoomLeftOrShrinkingKeepsTheOrigin) {
+  const FloatingPoint roomy = floatingOriginAfterGrowth({100, 100}, {300, 200}, {500, 400}, 30, kUsable);
+  CHECK_EQ(roomy.x, 100);
+  CHECK_EQ(roomy.y, 100);
+  const FloatingPoint smaller = floatingOriginAfterGrowth({1800, 1000}, {300, 200}, {200, 100}, 30, kUsable);
+  CHECK_EQ(smaller.x, 1800);
+  CHECK_EQ(smaller.y, 1000);
+}
+
+ANDROMEDA_TEST(growthKeepsAnOverhangWithoutAddingToIt) {
+  const FloatingPoint right = floatingOriginAfterGrowth({1720, 980}, {300, 200}, {500, 400}, 30, kUsable);
+  CHECK_EQ(right.x, 1520);
+  CHECK_EQ(right.y, 780);
+  const FloatingPoint left = floatingOriginAfterGrowth({-100, 100}, {300, 200}, {500, 400}, 30, kUsable);
+  CHECK_EQ(left.x, -100);
+  CHECK_EQ(left.y, 100);
+}
+
+ANDROMEDA_TEST(growthPastTheAreaStartsAtItsTopLeftBelowTheTitleBar) {
+  const wlr_box area{8, 48, 1264, 664};
+  const FloatingPoint kept = floatingOriginAfterGrowth({400, 300}, {300, 200}, {1300, 640}, 30, area);
+  CHECK_EQ(kept.x, 8);
+  CHECK_EQ(kept.y, 78);
+}
+
+ANDROMEDA_TEST(aSmallWindowGrowsAwayFromItsCornerAndGoesBack) {
+  const wlr_box area{0, 40, 1000, 700}; // 40 to 740
+  const FloatingPoint tall = andromeda::nearEdgeOrigin({624, 620, 360, 104}, 360, 250, area);
+  CHECK_EQ(tall.x, 624);
+  CHECK_EQ(tall.y, 474);
+  const FloatingPoint back = andromeda::nearEdgeOrigin({tall.x, tall.y, 360, 250}, 360, 104, area);
+  CHECK_EQ(back.y, 620);
+  const FloatingPoint top = andromeda::nearEdgeOrigin({16, 56, 360, 104}, 400, 250, area);
+  CHECK_EQ(top.x, 16);
+  CHECK_EQ(top.y, 56);
+}
+
+ANDROMEDA_TEST(aSmallWindowThatOutgrowsTheScreenStaysReachable) {
+  const wlr_box area{0, 40, 1000, 700};
+  const FloatingPoint origin = andromeda::nearEdgeOrigin({900, 700, 360, 104}, 1200, 250, area);
+  CHECK_EQ(origin.x, 0);
+  CHECK_EQ(origin.y, 490);
 }
 
 int main() { return RUN_TESTS(); }

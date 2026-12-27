@@ -63,6 +63,8 @@ namespace desk::themes {
 
   // A colour role under a built-in theme: System follows the desktop scheme, AMOLED is Dark on pure black.
   [[nodiscard]] Color themeColor(Theme theme, ColorRole role);
+  // A role the theme's derived palette has no colour for: the built-in theme's, else the desktop scheme's token.
+  [[nodiscard]] Color roleColor(const ThemeSpec& theme, ColorRole role);
   // The colours of a theme, derived from its view, label and accent anchors.
   [[nodiscard]] ThemePalette themePalette(const ThemeSpec& theme);
   // The theme an id names; an unknown id falls back to System.

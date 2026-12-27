@@ -1,4 +1,6 @@
 #include "check.h"
+#include "config/fields.h"
+#include "config/keybind_parse.h"
 #include "config/managed_settings.h"
 #include "config/overrides.h"
 #include "config/resolve.h"
@@ -1058,6 +1060,46 @@ ANDROMEDA_TEST(keybindTableLoadsPostActionSubmaps) {
   CHECK(std::ranges::none_of(store.config().keybinds, [](const auto& bind) { return bind.submap == "outer"; }));
 }
 
+ANDROMEDA_TEST(gesturesLoadUsesAndActions) {
+  using andromeda::GestureUse;
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+
+  file.write(
+      "[gestures.three_vertical]\nuse = \"overview\"\n"
+      "[gestures.four_horizontal]\nuse = \"actions\"\nleft = \"workspace-next\"\nright = \"workspace-previous\"\n"
+      "[gestures.four_vertical]\nuse = \"actions\"\nup = \"shell:volume-up\"\ndown = \"shell:volume-down\"\n"
+      "repeat = true\n"
+      "[gestures.four_pinch]\nuse = \"none\"\n"
+  );
+  CHECK(store.reload().success);
+  CHECK(store.diagnostics().empty());
+  const andromeda::Config::Gestures& gestures = store.config().gestures;
+  CHECK(gestures.threeHorizontal == andromeda::Config::Gesture{});
+  CHECK(gestures.threeVertical.use == GestureUse::Overview);
+  CHECK(gestures.fourHorizontal.use == GestureUse::Actions);
+  CHECK(!gestures.fourHorizontal.repeat);
+  CHECK(
+      gestures.fourHorizontal.actions[0]
+      && gestures.fourHorizontal.actions[0]->action == andromeda::KeybindAction::WorkspaceNext
+  );
+  CHECK(
+      gestures.fourHorizontal.actions[1]
+      && gestures.fourHorizontal.actions[1]->action == andromeda::KeybindAction::WorkspacePrevious
+  );
+  CHECK(gestures.fourVertical.repeat);
+  CHECK(gestures.fourPinch.use == GestureUse::None);
+
+  // The overview cannot follow a sideways swipe, and a pinch has no left; both keep what was there.
+  file.write("[gestures.three_horizontal]\nuse = \"overview\"\n"
+             "[gestures.four_pinch]\nleft = \"overview-open\"\nin = \"not-an-action\"\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().gestures == andromeda::Config::Gestures{});
+  CHECK(containsDiagnostic(store, "gestures.three_horizontal.use"));
+  CHECK(containsDiagnostic(store, "gestures.four_pinch.in"));
+}
+
 ANDROMEDA_TEST(hotCornersLoadActionsAndValidate) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
@@ -1678,7 +1720,7 @@ scale = 2.0
   CHECK(containsDiagnostic(store, "duplicate output section"));
 }
 
-ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsDisabled) {
+ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsToGames) {
   const TempConfig file;
   ConfigStore& store = andromeda::configStore();
   store.setRootPath(file.path(), true);
@@ -1696,18 +1738,26 @@ ANDROMEDA_TEST(outputVrrPolicyLoadsAndDefaultsDisabled) {
   CHECK(store.reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::FullscreenAny);
 
+  file.write("[output.DP-1]\nvrr = \"games\"\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
+
+  file.write("[output.DP-1]\nenabled = true\n");
+  CHECK(store.reload().success);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
+
   file.write("[output.DP-1]\nvrr = \"disabled\"\n");
   CHECK(store.reload().success);
   CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
 
   file.write("[output.DP-1]\nvrr = \"sometimes\"\n");
   CHECK(store.reload().success);
-  CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.vrr"));
 
   file.write("[output.DP-1]\n");
   CHECK(store.reload().success);
-  CHECK(store.config().outputs[0].vrr == VrrMode::Disabled);
+  CHECK(store.config().outputs[0].vrr == VrrMode::Games);
 }
 
 ANDROMEDA_TEST(outputTearingPermissionLoadsAndDefaultsDisabled) {
@@ -3122,6 +3172,7 @@ ANDROMEDA_TEST(hardwareCursorCanBeDisabled) {
 hardware_cursor = false
 follows_focus = true
 hide_when_typing = true
+shake_to_find = false
 )");
 
   ConfigStore& store = andromeda::configStore();
@@ -3132,6 +3183,8 @@ hide_when_typing = true
   CHECK(!store.config().input.cursor.hardwareCursor);
   CHECK(store.config().input.cursor.followsFocus);
   CHECK(store.config().input.cursor.hideWhenTyping);
+  CHECK(!store.config().input.cursor.shakeToFind);
+  CHECK(!containsDiagnostic(store, "unknown key input.cursor.shake_to_find"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hardware_cursor"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.follows_focus"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hide_when_typing"));
@@ -3869,6 +3922,33 @@ ANDROMEDA_TEST(initialMissingExplicitConfigStartsWithDefaults) {
   CHECK(containsDiagnostic(store, "config file not found"));
 }
 
+ANDROMEDA_TEST(outputColorProfileIsAPathOrTheDisplaysOwn) {
+  const TempConfig file;
+  file.write(R"(
+[output.DP-1]
+color_profile = "/usr/share/color/icc/../icc/panel.icc"
+[output.DP-2]
+color_profile = "display"
+[output.DP-3]
+color_profile = "none"
+[output.DP-4]
+color_profile = "panel.icc"
+)");
+
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  CHECK(store.reload().success);
+  const auto profile = [&store](std::string_view name) {
+    const auto rule = std::ranges::find(store.config().outputs, name, &andromeda::OutputRule::name);
+    return rule != store.config().outputs.end() ? rule->colorProfile : std::string("no rule");
+  };
+  CHECK_EQ(profile("DP-1"), std::string{"/usr/share/color/icc/panel.icc"});
+  CHECK_EQ(profile("DP-2"), std::string{"display"});
+  CHECK_EQ(profile("DP-3"), std::string{});
+  CHECK_EQ(profile("DP-4"), std::string{});
+  CHECK(containsDiagnostic(store, "color_profile"));
+}
+
 ANDROMEDA_TEST(eventsLoadCanonicalLidCommands) {
   const TempConfig file;
   file.write(R"(
@@ -3885,6 +3965,126 @@ lid_open = "notify-send awake"
   CHECK_EQ(store.config().events.lidClose, std::string{"systemctl suspend"});
   CHECK_EQ(store.config().events.lidOpen, std::string{"notify-send awake"});
   CHECK(store.diagnostics().empty());
+}
+
+// `Mod+J` and `Super+J` are one chord where Mod is Super, in whichever layer either is written.
+ANDROMEDA_TEST(aUsersChordWinsUnderEitherSpellingOfTheModKey) {
+  using andromeda::ModifierKey;
+  const auto commandsOnJ = [](std::string_view shipped, std::string_view user, ModifierKey mod) {
+    andromeda::Config config;
+    config.general.modKey = mod;
+    andromeda::readShippedKeybinds(toml::parse(shipped), config);
+    andromeda::readShippedKeybinds(toml::parse(user), config);
+    std::string commands;
+    for (const auto& bind : config.keybinds) {
+      const auto* spawn = andromeda::payloadIf<andromeda::SpawnArg>(bind);
+      if (bind.keysym == XKB_KEY_j && spawn != nullptr) {
+        commands += spawn->command + ";";
+      }
+    }
+    return commands;
+  };
+  constexpr std::string_view kMod = "[keybinds]\n'Mod+J' = 'spawn:shipped'\n";
+  constexpr std::string_view kSuper = "[keybinds]\n'Super+J' = 'spawn:shipped'\n";
+
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Super+J' = 'spawn:user'\n", ModifierKey::Super), "user;");
+  CHECK_EQ(commandsOnJ(kSuper, "[keybinds]\n'Mod+J' = 'spawn:user'\n", ModifierKey::Super), "user;");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Super+J' = 'none'\n", ModifierKey::Super), "");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Alt+J' = 'spawn:user'\n", ModifierKey::Super), "shipped;user;");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Alt+J' = 'spawn:user'\n", ModifierKey::Alt), "user;");
+  CHECK_EQ(commandsOnJ(kMod, "[keybinds]\n'Super+J' = 'spawn:user'\n", ModifierKey::Alt), "shipped;user;");
+}
+
+// The include merge and the settings overlay read `general.mod_key` before the config is parsed.
+ANDROMEDA_TEST(aLaterFilesChordReplacesOneSpelledWithTheModKey) {
+  const TempConfig file;
+  const auto settingsPath = andromeda::managedSettingsFile(file.path());
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  const auto spawns = [&](std::string_view command) {
+    return std::ranges::any_of(store.config().keybinds, [command](const auto& bind) {
+      const auto* spawn = andromeda::payloadIf<andromeda::SpawnArg>(bind);
+      return spawn != nullptr && spawn->command == command;
+    });
+  };
+
+  file.writeInclude("[keybinds]\n\"Mod+J\" = \"spawn:included\"\n");
+  file.write(
+      "[include]\nfiles = [\"" + file.includeName() + "\"]\n[general]\nmod_key = \"Alt\"\n"
+      "[keybinds]\n\"Alt+J\" = \"spawn:own\"\n\"Super+T\" = \"spawn:old-terminal\"\n"
+  );
+  CHECK(store.reload().success);
+  CHECK(spawns("own"));
+  CHECK(!spawns("included"));
+
+  std::ofstream(settingsPath) << "[keybinds]\n'Alt+j' = 'spawn:saved'\n'Super+t' = 'spawn:new-terminal'\n";
+  const bool saved = store.reload().success;
+  std::ofstream(settingsPath) << "[keybinds]\n'Mod+j' = 'spawn:saved-mod'\n";
+  const bool respelled = saved && spawns("saved") && spawns("new-terminal") && !spawns("old-terminal")
+      && store.reload().success;
+  std::filesystem::remove(settingsPath);
+  CHECK(respelled);
+  CHECK(spawns("saved-mod"));
+  CHECK(!spawns("own"));
+  CHECK(!containsDiagnostic(store, "duplicate keybind"));
+}
+
+// The starter file wrote its lines as `Mod+…`, so only that spelling is a copy of one.
+ANDROMEDA_TEST(aRetiredLineSpelledWithSuperIsTheUsersOwn) {
+  const TempConfig file;
+  ConfigStore& store = andromeda::configStore();
+  store.setRootPath(file.path(), true);
+  store.setLayeredKeybinds(true);
+  const auto actionsOnJ = [&](std::string_view line) {
+    andromeda::Config config;
+    config.general.modKey = andromeda::ModifierKey::Super;
+    andromeda::readShippedKeybinds(toml::parse("[keybinds]\n'Mod+J' = 'spawn:shipped'\n"), config);
+    file.write(std::format("[keybinds]\n{}\n", line));
+    andromeda::readShippedKeybinds(toml::parse_file(file.path().string()), config);
+    std::string actions;
+    for (const auto& bind : config.keybinds) {
+      actions += andromeda::formatAction(bind) + ";";
+    }
+    return actions;
+  };
+  const std::string copied = actionsOnJ("'Mod+J' = 'window-focus-down'");
+  const std::string own = actionsOnJ("'Super+J' = 'window-focus-down'");
+  store.setLayeredKeybinds(false);
+
+  CHECK_EQ(copied, "spawn:shipped;");
+  CHECK_EQ(own, "window-focus-down;");
+}
+
+// The packaged shortcut takes the built-in Mod+J, and a user's own binding of those keys takes it back.
+ANDROMEDA_TEST(aUsersModJWinsOverThePackagedQuickCapture) {
+  ConfigStore& store = andromeda::configStore();
+  const auto shellCommandOfModJ = [&store]() -> std::string {
+    for (const auto& bind : store.config().keybinds) {
+      if (bind.useMod && bind.modifiers == 0 && bind.keysym == XKB_KEY_j) {
+        const auto* command = andromeda::payloadIf<andromeda::SpawnArg>(bind);
+        return command != nullptr ? command->command : "a window action";
+      }
+    }
+    return {};
+  };
+  store.setRootPath(ANDROMEDA_EXAMPLE_CONFIG, true);
+  CHECK(store.reload().success);
+  CHECK_EQ(shellCommandOfModJ(), "panel-toggle quick-capture");
+
+  const TempConfig file;
+  store.setRootPath(file.path(), true);
+  file.write(std::format(
+      "[include]\nfiles = [\"{}\"]\n[keybinds]\n\"Mod+J\" = \"spawn:my-jot\"\n", ANDROMEDA_EXAMPLE_CONFIG
+  ));
+  CHECK(store.reload().success);
+  CHECK_EQ(shellCommandOfModJ(), "my-jot");
+  CHECK_EQ(
+      std::ranges::count_if(
+          store.config().keybinds,
+          [](const auto& bind) { return bind.useMod && bind.modifiers == 0 && bind.keysym == XKB_KEY_j; }
+      ),
+      1
+  );
 }
 
 ANDROMEDA_TEST(packagedAnimationDefaultsMatchCompiledDefaults) {

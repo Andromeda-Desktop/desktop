@@ -380,10 +380,10 @@ namespace andromeda {
     bool m_arrangeAnimate = true;
     std::vector<CloseSnapshotId> m_heldCloseSnapshots;
     void releaseHeldCloseSnapshots();
-    // The usable area the last applyPositions pass clamped floating windows
+    // The area the last applyPositions pass clamped floating windows
     // against. An arrange whose area is unchanged, such as a focus reveal, must not
     // reposition them.
-    wlr_box m_lastArrangeUsable{};
+    wlr_box m_lastFloatingArea{};
     bool m_scrollHoverFocusDeferred = false;
     // Remembers the last state each occupancy question was answered in, so the answers are only recomputed when they
     // changed.
@@ -410,6 +410,7 @@ namespace andromeda {
         // Opened in this motion, so its content rides on the edge it came in by.
         bool slidingIn = false;
         double stripFrom = 0.0; // `from` along the strip, at scroll 0
+        [[nodiscard]] bool grows() const { return to.width > from.width || to.height > from.height; }
       };
       // windows_move drives position and windows_resize size; the motion runs until both have settled. A timeline
       // restarted mid-flight with a spring carries the members' speed and runs the physics solver, whose value is the
@@ -420,10 +421,13 @@ namespace andromeda {
       AnimatedValue size;
       MonotonicEasing sizeCurve;
       bool sizePhysics = false;
-      // windows_resize.wait_for_redraw: the timelines have not started, because a resized member's client has not
-      // redrawn at its new size. Armed until the first held tick, which sets waitStartMsec on the animation clock.
+      // The timelines have not started, because a resized member's client has not redrawn at its new size. Armed until
+      // the first held tick, which sets waitStartMsec on the animation clock.
       enum class Wait : uint8_t { None, Armed, Timing };
       Wait wait = Wait::None;
+      // What ends the wait: every member lands at once (windows_resize.wait_for_redraw), or the slide starts.
+      enum class Then : uint8_t { Switch, Slide };
+      Then then = Then::Switch;
       double waitStartMsec = 0.0;
       // Openers kept hidden, and members whose frame is frozen, until the held motion switches.
       struct Opener {

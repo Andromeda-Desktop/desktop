@@ -572,7 +572,7 @@ void NotificationService::onInvokeAction(uint32_t id, const std::string& actionK
     );
   }
 
-  kLog.debug("notification action #{} key='{}'", id, sanitizedKey);
+  kLog.debug("notification action #{} key='{}'", id, Private{sanitizedKey});
 }
 
 void NotificationService::emitActionInvoked(
@@ -581,7 +581,7 @@ void NotificationService::emitActionInvoked(
   if (actionKey == "inline-reply") {
     kLog.warn("notification #{}: ActionInvoked with bare inline-reply (missing reply text)", id);
   } else {
-    kLog.debug("notification #{}: action '{}'", id, actionKey);
+    kLog.debug("notification #{}: action '{}'", id, Private{actionKey});
   }
   if (m_object == nullptr) {
     return;
@@ -603,7 +603,7 @@ void NotificationService::emitActionInvoked(
     signal << id << actionKey;
     m_object->emitSignal(signal);
   } catch (const sdbus::Error& e) {
-    kLog.debug("notification #{}: ActionInvoked emit failed key='{}': {}", id, actionKey, e.what());
+    kLog.debug("notification #{}: ActionInvoked emit failed key='{}': {}", id, Private{actionKey}, e.what());
   }
 }
 

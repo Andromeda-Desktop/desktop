@@ -23,17 +23,21 @@ namespace andromeda {
   // called List() in the last 2 minutes.
   class AppsBus {
   public:
-    // `reloadConfig` runs after SetAppRule rewrote the settings file; `refreshCapChanged` after the refresh cap moved.
+    // `reloadConfig` runs after SetAppRule or SetWindowRule rewrote the settings file; `refreshCapChanged` after the refresh cap moved.
     AppsBus(wl_display* display, std::function<void()> reloadConfig, std::function<void()> refreshCapChanged);
     ~AppsBus();
     AppsBus(const AppsBus&) = delete;
     AppsBus& operator=(const AppsBus&) = delete;
     // The `Presenting` property: an app other than the shell captures a screen or window, or a display mirrors one.
     void setPresenting(bool presenting);
+    // The `Game` property: the app id of the game that fills a screen, empty for none. Whether it changed.
+    bool setGame(std::string_view appId);
     // The `Idle` property: ScreenActivityRecorder::idle().
     void setIdle(bool idle);
     // The `Activity` property: activityName() of Server::activity().
     void setActivity(std::string_view activity);
+    // The `WindowRulesChanged` signal: a reload changed the window rules.
+    void windowRulesChanged();
     // The `DriversAwake` property: false from the start of a sleep until logind says that every driver has resumed.
     void setDriversAwake(bool awake);
 
@@ -51,11 +55,16 @@ namespace andromeda {
     static int onSetAppRule(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onAppRules(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onBuiltInAppRules(sd_bus_message* message, void* data, sd_bus_error* error);
+    static int onSetWindowRule(sd_bus_message* message, void* data, sd_bus_error* error);
+    static int onWindowRules(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onSetRefreshCap(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onSetHiddenFpsCap(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onSetFreezeHidden(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onRelease(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onList(sd_bus_message* message, void* data, sd_bus_error* error);
+    // What is left of the app in a unit that lost a process: its app id, whether the unit still runs, its windows, and
+    // for how long it has had none (ms). An unknown unit, one that never had a window, answers an empty app id.
+    static int onApp(sd_bus_message* message, void* data, sd_bus_error* error);
     // The focused window's process (0: none) and the process of each Wayland client and mapped window: the memory
     // job guard never freezes them.
     static int onWindows(sd_bus_message* message, void* data, sd_bus_error* error);
@@ -63,6 +72,8 @@ namespace andromeda {
     static int onOwnerChanged(sd_bus_message* message, void* data, sd_bus_error* error);
     static int getPresenting(sd_bus* bus, const char* path, const char* interface, const char* property,
                              sd_bus_message* reply, void* data, sd_bus_error* error);
+    static int getGame(sd_bus* bus, const char* path, const char* interface, const char* property,
+                       sd_bus_message* reply, void* data, sd_bus_error* error);
     static int getIdle(sd_bus* bus, const char* path, const char* interface, const char* property,
                        sd_bus_message* reply, void* data, sd_bus_error* error);
     static int getActivity(sd_bus* bus, const char* path, const char* interface, const char* property,
@@ -80,6 +91,7 @@ namespace andromeda {
     std::function<void()> m_reloadConfig;
     std::function<void()> m_refreshCapChanged;
     bool m_presenting = false;
+    std::string m_game;
     bool m_idle = false;
     bool m_driversAwake = true;
     std::string_view m_activity = "active"; // a literal from activityName()

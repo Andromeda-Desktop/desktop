@@ -71,7 +71,8 @@ EOF
 
 spawn() {
   local title=$1 color=$2
-  FILL_COLOR="$color" "$ANDROMEDA_UNMAP_CLIENT" "$title" 1280 720 \
+  # A growing tile's motion starts once its client draws at the larger size, so these clients follow configures.
+  FOLLOW_CONFIGURES=1 FILL_COLOR="$color" "$ANDROMEDA_UNMAP_CLIENT" "$title" 1280 720 \
     > "$ANDROMEDA_RUNTIME_DIR/$title.log" 2>&1 &
   for _ in $(seq 100); do
     if "$ANDROMEDA" windows --json | jq -e --arg title "$title" 'any(.[]; .title == $title)' > /dev/null; then

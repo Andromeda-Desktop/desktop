@@ -35,6 +35,7 @@
 #include "ui/controls/alert.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
+#include "ui/controls/find_bar.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/spinner.h"
 #include "ui/controls/flex.h"
@@ -279,8 +280,12 @@ namespace term {
         auto row = std::make_unique<StatusRow>(m_window.uiScale());
         row->setRail(m_rail);
         StatusRow::Data data;
-        data.name = shownPath(held.cwd);
-        data.status = held.program;
+        data.name = !held.cwd.empty()      ? shownPath(held.cwd)
+                    : !held.program.empty() ? held.program
+                                            : std::string(i18n::tr("terminal.window.untitled"));
+        if (data.name != held.program) {
+          data.status = held.program;
+        }
         row->setData(data);
         row->setOnClick([this, id = held.id] { attachHeld(id); });
         m_unheldRows.emplace_back(std::move(held), row.get());
@@ -329,96 +334,82 @@ namespace term {
       const float s = m_window.uiScale();
       const float button = Tokens::spaceP24 * s;
       auto slot = ui::row({.align = FlexAlign::Center, .flexGrow = 1.0F});
-      auto bar = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s, .flexGrow = 1.0F});
-      auto field = ui::row({.align = FlexAlign::Center, .maxWidth = Tokens::componentTerminalFindWidth * s, .flexGrow = 1.0F});
-      field->addChild(ui::searchCapsule({
-          .out = &m_findInput,
-          .placeholder = i18n::tr("terminal.find.title"),
-          .scale = s,
-          .value = m_findQuery,
-          .flexGrow = 1.0F,
-          .onChange =
+      const auto step = [this](bool older) {
+        if (TerminalView* view = shownTerminal(); view != nullptr) {
+          view->findStep(older);
+        }
+      };
+      auto bar = std::make_unique<ui::FindBar>(ui::FindBarProps{
+          .keys = "terminal.find",
+          .query = m_findQuery,
+          .options = {{.glyph = "letter-case",
+                       .tooltip = i18n::tr("terminal.find.match-case"),
+                       .on = m_findOptions.matchCase,
+                       .key = 'c',
+                       .toggled = [this] {
+                         m_findOptions.matchCase = !m_findOptions.matchCase;
+                         findAgain();
+                       }},
+                      {.glyph = "regex",
+                       .tooltip = i18n::tr("terminal.find.regex"),
+                       .on = m_findOptions.regex,
+                       .key = 'r',
+                       .toggled = [this] {
+                         m_findOptions.regex = !m_findOptions.regex;
+                         findAgain();
+                       }}},
+          .scale = m_window.uiScale(),
+          .changed =
               [this](const std::string& text) {
                 m_findQuery = text;
                 if (TerminalView* view = shownTerminal(); view != nullptr) {
                   view->setFindQuery(text, m_findOptions);
                 }
                 if (text.empty()) {
-                  setFindCount(0, std::nullopt, FindError::None);
+                  showFindCount({});
                 }
               },
-          .onSubmit =
-              [this](const std::string& /*text*/) {
-                if (TerminalView* view = shownTerminal(); view != nullptr) {
-                  view->findStep(true);
+          .next = [step] { step(true); },
+          .previous = [step] { step(false); },
+          .close = [this] { closeFind(); },
+          .gone =
+              [this, alive = std::weak_ptr<bool>(m_alive)](const ui::FindBar* gone) {
+                if (!alive.expired() && m_findBar == gone) {
+                  m_findBar = nullptr;
                 }
-              },
-          .onKeyEvent = [this](std::uint32_t sym, std::uint32_t mods) {
-            constexpr std::uint32_t kEscape = 0xff1b;
-            constexpr std::uint32_t kReturn = 0xff0d;
-            if (sym == kEscape) {
-              closeFind();
-              return true;
-            }
-            if (sym == kReturn && (mods & KeyMod::Shift) != 0) {
-              if (TerminalView* view = shownTerminal(); view != nullptr) {
-                view->findStep(false);
-              }
-              return true;
-            }
-            const bool altOnly = (mods & (KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt | KeyMod::Super)) == KeyMod::Alt;
-            if (altOnly && (sym == 'c' || sym == 'r')) {
-              toggleFindOption(sym == 'r');
-              return true;
-            }
-            return false;
-          },
-      }));
-      bar->addChild(std::move(field));
-      const auto toggle = [&](const char* glyph, const std::string& tooltip, bool on, Button** out, bool regex) {
-        return ui::button({.out = out, .glyph = std::string(glyph), .glyphSize = Tokens::spaceP12 * s, .controlHeight = button, .selected = on,
-                           .variant = ButtonVariant::Ghost, .tooltip = std::string(tooltip),
-                           .radius = button / 2.0F, .width = button, .height = button,
-                           .onClick = [this, regex] { toggleFindOption(regex); }});
-      };
-      bar->addChild(toggle("letter-case", i18n::tr("terminal.find.match-case"), m_findOptions.matchCase, &m_findToggles[0], false));
-      bar->addChild(toggle("regex", i18n::tr("terminal.find.regex"), m_findOptions.regex, &m_findToggles[1], true));
-      bar->addChild(ui::label({.out = &m_findCount, .fontSize = Tokens::typeFootnote.size * s,
-                               .fontFeatures = std::string("tnum"), .color = colorSpecFromRole(ColorRole::Label2),
-                               .maxLines = 1}));
-      const auto round = [&](const char* glyph, const std::string& tooltip, Button** out, std::function<void()> onClick) {
-        return ui::button({.out = out, .glyph = std::string(glyph), .glyphSize = Tokens::spaceP12 * s, .controlHeight = button,
-                           .variant = ButtonVariant::Ghost, .tooltip = std::string(tooltip), .radius = button / 2.0F,
-                           .width = button, .height = button, .onClick = std::move(onClick)});
-      };
-      bar->addChild(round("chevron-up", i18n::tr("terminal.find.previous"), &m_findSteps[0], [this] {
-        if (TerminalView* view = shownTerminal(); view != nullptr) {
-          view->findStep(false);
-        }
-      }));
-      bar->addChild(round("chevron-down", i18n::tr("terminal.find.next"), &m_findSteps[1], [this] {
-        if (TerminalView* view = shownTerminal(); view != nullptr) {
-          view->findStep(true);
-        }
-      }));
-      bar->addChild(round("x", i18n::tr("terminal.find.close"), nullptr, [this] { closeFind(); }));
+              }});
       m_findBar = bar.get();
+      m_findBar->setFlexGrow(1.0F);
       m_findBar->setVisible(m_findOpen);
       m_findBar->setParticipatesInLayout(m_findOpen);
       slot->addChild(std::move(bar));
+      slot->addChild(ui::button({.out = &m_backToPanes, .text = std::string(), .glyph = std::string("arrows-minimize"),
+                                 .fontSize = Tokens::typeFootnote.size * s, .glyphSize = Tokens::sizeSymbolInline * s,
+                                 .variant = ButtonVariant::Secondary, .paddingV = 0.0F, .paddingH = Tokens::spaceP12 * s,
+                                 .gap = Tokens::spaceP8 * s, .radius = button / 2.0F, .height = button, .visible = false,
+                                 .onClick = [this] {
+                                   DeferredCall::callLater([this, alive = std::weak_ptr<bool>(m_alive)] {
+                                     if (!alive.expired()) toggleFullPane();
+                                   });
+                                 }}));
+      syncBackToPanes();
       auto agentBar = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .flexGrow = 1.0F});
       m_agentBar = agentBar.get();
       fillAgentBar();
       slot->addChild(std::move(agentBar));
       m_window.setHeaderSearchMode(m_findOpen);
-      setFindCount(0, std::nullopt, FindError::None);
+      if (TerminalView* view = shownTerminal(); m_findOpen && view != nullptr) {
+        showFindCount(view->findStatus());
+      }
       return slot;
     });
     m_window.setHeaderAccessoryWidths([this](Renderer& renderer) {
-      const float floor = m_agentBar->measure(renderer, {}).width;
+      const float back = m_backToPanes != nullptr && m_backToPanes->visible() ? m_backToPanes->measure(renderer, {}).width : 0.0F;
+      const float floor = m_agentBar->measure(renderer, {}).width + back;
       return AppWindow::HeaderAccessoryWidths{
           .floor = floor,
-          .keep = m_agentBar->children().empty() ? floor : AgentView::bandKeep(*m_agentBar->children().front(), renderer)};
+          .keep = m_agentBar->children().empty() ? floor : back + AgentView::bandKeep(*m_agentBar->children().front(), renderer),
+          .line = m_findOpen && m_findBar != nullptr ? m_findBar->lineWidth(renderer) : 0.0F};
     });
     m_window.setFirstKeyHandler([this](const KeyboardEvent& event) {
       constexpr std::uint32_t kEscape = 0xff1b;
@@ -519,7 +510,7 @@ namespace term {
             },
         .bellRang =
             [this, id] {
-              if (std::ranges::contains(m_sessions.visible(), id)) {
+              if (std::ranges::contains(visiblePanes(), id)) {
                 m_window.pulseScene(AppWindow::ScenePulse::Bell);
               }
               if (const Toplevel* top = m_window.surface(); top != nullptr && !top->state().activated) {
@@ -563,7 +554,7 @@ namespace term {
         .notify =
             [this, id](const Notice& notice, std::function<void(const std::string&, int)> clicked,
                        std::function<void()> closed) {
-              if (notice.when == Notice::When::Invisible && m_active && std::ranges::contains(m_sessions.visible(), id)) {
+              if (notice.when == Notice::When::Invisible && m_active && std::ranges::contains(visiblePanes(), id)) {
                 return;
               }
               m_notifier.notify(
@@ -604,7 +595,7 @@ namespace term {
             [this, id](const std::string& path) {
               const SessionInfo* info = m_sessions.find(id);
               // The first cwd of a new session is no change.
-              if (info != nullptr && !info->cwd.empty() && std::ranges::contains(m_sessions.visible(), id)) {
+              if (info != nullptr && !info->cwd.empty() && std::ranges::contains(visiblePanes(), id)) {
                 m_window.pulseScene(AppWindow::ScenePulse::Cwd);
               }
               const std::string shown = shownPath(path);
@@ -620,7 +611,7 @@ namespace term {
               } else {
                 m_remoteSessions.erase(id);
               }
-              if (moved && std::ranges::contains(m_sessions.visible(), id)) {
+              if (moved && std::ranges::contains(visiblePanes(), id)) {
                 m_window.pulseScene(AppWindow::ScenePulse::Host);
               }
               const SessionInfo* info = m_sessions.find(id);
@@ -643,7 +634,7 @@ namespace term {
         .findChanged =
             [this, id](std::size_t total, std::optional<std::size_t> current, FindError error) {
               if (m_sessions.shown() == id) {
-                setFindCount(total, current, error);
+                showFindCount({.total = total, .current = current, .error = error});
               }
             },
         .textBacking = [this] { return m_window.sceneTextBacking(); },
@@ -763,8 +754,9 @@ namespace term {
     ref.setSecureInput(m_keysSecure, m_window.input());
     m_views.push_back({id, std::move(view)});
     const auto* reattach = std::get_if<Reattach>(&origin);
+    const bool reattached = reattach != nullptr && ref.reattach(reattach->held.id);
     std::string joinDir = homeDir();
-    if (reattach == nullptr || !ref.reattach(reattach->heldId)) {
+    if (!reattached) {
       const auto* fresh = std::get_if<NewShell>(&origin);
       std::string cwd = fresh != nullptr ? fresh->cwd : std::string();
       if (cwd.empty() && m_settings.settings().startDir == StartDir::Current) {
@@ -790,11 +782,20 @@ namespace term {
     }
     if (const auto held = ref.session().heldId(); held && m_joinWorkspace) m_joinWorkspace(*held, joinDir);
     apply(session_event::Open{id, SessionKind::Shell, "", ""});
+    if (reattached) {
+      ref.restoreContext(reattach->held);
+    }
     return id;
   }
 
   // Another window or client may take the session first: then nothing opens, and the next table drops its row.
   void TerminalWindow::attachHeld(std::uint64_t held) {
+    holder::SessionInfo known{.id = held};
+    for (holder::SessionInfo& info : m_unheld ? m_unheld() : std::vector<holder::SessionInfo>{}) {
+      if (info.id == held) {
+        known = std::move(info);
+      }
+    }
     const std::uint64_t id = s_nextId++;
     auto view = std::make_unique<TerminalView>(terminalHost(id));
     TerminalView& ref = *view;
@@ -807,6 +808,7 @@ namespace term {
     }
     if (m_joinWorkspace) m_joinWorkspace(held, ref.cwd());
     apply(session_event::Open{id, SessionKind::Shell, "", ""});
+    ref.restoreContext(known);
     apply(session_event::Show{id});
     focusGrid();
   }
@@ -1003,7 +1005,7 @@ namespace term {
   }
 
   void TerminalWindow::updateSceneState() {
-    const std::vector<std::uint64_t> visible = m_sessions.visible();
+    const std::vector<std::uint64_t> visible = visiblePanes();
     const bool secret = std::ranges::any_of(visible, [this](std::uint64_t id) { return m_secretSessions.contains(id); });
     m_window.setSceneSecret(secret);
     const bool secure = m_secureEntry || secret;
@@ -1033,7 +1035,7 @@ namespace term {
       return;
     }
     if (const auto* end = std::get_if<session_event::CommandEnd>(&event);
-        end != nullptr && end->exitCode && std::ranges::contains(m_sessions.visible(), end->id)) {
+        end != nullptr && end->exitCode && std::ranges::contains(visiblePanes(), end->id)) {
       m_window.pulseScene(*end->exitCode == 0 ? AppWindow::ScenePulse::Success : AppWindow::ScenePulse::Failure);
     }
     if (const auto* close = std::get_if<session_event::Close>(&event)) {
@@ -1082,9 +1084,6 @@ namespace term {
           applyFilter();
         }
       });
-    } else if (!m_filter.query().empty() && (std::holds_alternative<session_event::Rename>(event) ||
-                                            std::holds_alternative<session_event::Cwd>(event))) {
-      applyFilter();
     }
     if (const auto* close = std::get_if<session_event::Close>(&event); close != nullptr && m_rowList != nullptr && !regroup) {
       if (const auto it = std::ranges::find(m_rows, close->id, &std::pair<std::uint64_t, StatusRow*>::first);
@@ -1094,17 +1093,74 @@ namespace term {
         m_rowList->removeAnimated(row, [this] { m_window.input().forgetDetached(); });
       }
     }
-    if (m_sessions.shown() != before || m_sessions.visible() != m_builtPanes) {
+    if (const auto shown = m_sessions.shown()) {
+      dropFullPane(*shown);
+    }
+    if (m_sessions.shown() != before || visiblePanes() != m_builtPanes) {
       show(*m_sessions.shown());
     }
     refreshRows();
     m_window.invalidate();
   }
 
+  std::vector<std::uint64_t> TerminalWindow::visiblePanes() const {
+    const auto shown = m_sessions.shown();
+    return m_full && shown == m_full->pane ? std::vector{*shown} : m_sessions.visible();
+  }
+
+  bool TerminalWindow::toggleFullPane() {
+    const auto shown = m_sessions.shown();
+    const auto* split = shown ? m_sessions.splitOf(*shown) : nullptr;
+    if (split == nullptr) {
+      return false;
+    }
+    if (m_full && m_full->pane == *shown) {
+      m_full.reset();
+    } else {
+      m_full = FullPane{.pane = *shown, .split = *split};
+    }
+    show(*shown);
+    focusGrid();
+    return true;
+  }
+
+  std::string TerminalWindow::fullPaneLabel(std::uint64_t id) const {
+    const auto* split = m_full && m_full->pane == id && m_sessions.shown() == id ? m_sessions.splitOf(id) : nullptr;
+    return split != nullptr ? i18n::tr("terminal.session.back-to-panes", "count", split->size())
+                            : i18n::tr("terminal.session.full-pane");
+  }
+
+  // Its split is gone or has a new pane, or another pane of it is asked for: the split shows again.
+  void TerminalWindow::dropFullPane(std::uint64_t shown) {
+    if (!m_full) {
+      return;
+    }
+    const auto* split = m_sessions.splitOf(m_full->pane);
+    if (split == nullptr || (shown != m_full->pane && std::ranges::contains(*split, shown))
+        || !std::ranges::all_of(*split, [&](std::uint64_t pane) { return std::ranges::contains(m_full->split, pane); })) {
+      m_full.reset();
+    }
+  }
+
+  void TerminalWindow::syncBackToPanes() {
+    if (m_backToPanes == nullptr) {
+      return;
+    }
+    const auto shown = m_sessions.shown();
+    const auto* split = m_full && shown == m_full->pane ? m_sessions.splitOf(*shown) : nullptr;
+    m_backToPanes->setVisible(split != nullptr);
+    m_backToPanes->setParticipatesInLayout(split != nullptr);
+    if (split != nullptr) {
+      m_backToPanes->setText(i18n::tr("terminal.session.back-to-panes", "count", split->size()));
+    }
+  }
+
   void TerminalWindow::show(std::uint64_t id) {
-    const std::vector<std::uint64_t> panes = m_sessions.visible();
+    dropFullPane(id);
+    syncBackToPanes();
+    const std::vector<std::uint64_t> panes = visiblePanes();
     const bool rebuild = panes != m_builtPanes;
-    if (m_findOpen && (rebuild || (m_split.split() && m_split.focusedPane() != id))) {
+    if (m_findOpen && id != m_findSession) {
       closeFind();
     }
     if (std::holds_alternative<PaletteOpen>(m_palette) && (rebuild || (m_split.split() && m_split.focusedPane() != id))) {
@@ -1129,6 +1185,8 @@ namespace term {
     }
     if (m_contentSlot != nullptr && !m_rebuildPending) {
       m_window.updateInPlace([this](Renderer& renderer) {
+        InputDispatcher::TabFocusSnapshot kept = m_window.input().captureTabFocus();
+        kept.index.reset(); // only a keyed control (the find field) comes back with the new panes
         for (Session& session : m_views) {
           session.view->sceneDestroyed();
         }
@@ -1139,6 +1197,7 @@ namespace term {
         m_window.input().forgetDetached(); // while the removed areas still live
         removed.clear();
         fillSlot(renderer);
+        m_window.input().restoreTabFocus(std::move(kept));
         m_contentSlot->markLayoutDirty();
       });
     }
@@ -1156,8 +1215,9 @@ namespace term {
     m_window.setMainFill(view->surface());
     m_window.setSceneContentBacked(dynamic_cast<TerminalView*>(view) != nullptr);
     // Before the window's frame follows (a rebuild is pending), the shown session fills the slot alone.
-    const auto panes = m_sessions.visible();
+    const auto panes = visiblePanes();
     const bool cards = panes.size() > 1 && m_window.contentCards();
+    kLog.debug("shows {} of {} panes", cards ? panes.size() : 1, m_sessions.visible().size());
     m_builtPanes = cards ? panes : std::vector<std::uint64_t>{*m_sessions.shown()};
     m_split.fill(renderer, m_contentSlot, m_contentWidth, m_contentHeight, panes, *m_sessions.shown(), cards);
     if (cards) {
@@ -1170,8 +1230,15 @@ namespace term {
         return;
       }
       std::erase_if(m_retired, [before](const auto& retired) { return retired.first < before; });
-      focusGrid();
+      focusContent();
     });
+  }
+
+  void TerminalWindow::focusContent() {
+    if (m_findOpen && m_findBar != nullptr && m_window.input().focusedArea() == m_findBar->field().inputArea()) {
+      return;
+    }
+    focusGrid();
   }
 
   Settings TerminalWindow::viewSettings() const {
@@ -1265,6 +1332,7 @@ namespace term {
       case Action::Find: openFind(); return true;
       case Action::CommandPalette: openPalette(); return true;
       case Action::BrowseFiles: openBrowse(); return true;
+      case Action::FullPane: return toggleFullPane();
       case Action::ToggleSidebar: m_window.toggleSidebar(); return true;
       case Action::PreviousWorkspace:
       case Action::NextWorkspace: {
@@ -1467,7 +1535,9 @@ namespace term {
                                               entry(Action::SplitRight, i18n::tr("terminal.menu.split-right"), roomy), entry(Action::SplitDown, i18n::tr("terminal.menu.split-down"), roomy),
                                               entry(Action::SplitLeft, i18n::tr("terminal.menu.split-left"), roomy), entry(Action::SplitUp, i18n::tr("terminal.menu.split-up"), roomy),
                                               entry(Action::RotateSplit, i18n::tr("terminal.menu.rotate-split"), split != nullptr),
+                                              entry(Action::FullPane, fullPaneLabel(id), split != nullptr),
                                               {.separator = true}, entry(Action::Find, i18n::tr("terminal.find.title")),
+                                              entry(Action::OpenLinks, i18n::tr("terminal.menu.open-links")),
                                               entry(Action::ClearScrollback, i18n::tr("terminal.menu.clear-scrollback")),
                                               entry(Action::ResetTerminal, i18n::tr("terminal.menu.reset")), {.separator = true},
                                               entry(Action::Preferences, i18n::tr("terminal.menu.preferences"))}) {
@@ -1504,7 +1574,7 @@ namespace term {
   void TerminalWindow::openRowMenu(std::uint64_t id, float sceneX, float sceneY) {
     const Keybindings& keys = m_settings.settings().keys;
     enum : std::int32_t {
-      kSplit = 1, kLeave, kRename, kDuplicate, kMoveToWindow, kShowScrollback, kSaveScrollback, kSecureEntry, kCloseOthers, kClose,
+      kSplit = 1, kLeave, kRename, kDuplicate, kMoveToWindow, kShowScrollback, kSaveScrollback, kSecureEntry, kCloseOthers, kClose, kFull,
       kMoveTo = 100 // + index into the other windows
     };
     const bool others = m_sessions.sessions().size() > 1;
@@ -1512,6 +1582,9 @@ namespace term {
     const bool canSplit = canJoinShown(id);
     std::vector<ContextMenuControlEntry> entries{{.id = kSplit, .label = i18n::tr("terminal.session.split-with-current"), .enabled = canSplit}};
     if (member) {
+      entries.push_back({.id = kFull,
+                         .label = fullPaneLabel(id),
+                         .shortcut = keys.label(Action::FullPane)});
       entries.push_back({.id = kLeave, .label = i18n::tr("terminal.session.leave-split")});
     }
     entries.push_back({.id = kRename, .label = i18n::tr("terminal.session.rename")});
@@ -1544,6 +1617,10 @@ namespace term {
                                }
                                switch (item) {
                                case kSplit: joinShown(id); break;
+                               case kFull:
+                                 apply(session_event::Show{id});
+                                 toggleFullPane();
+                                 break;
                                case kLeave: apply(session_event::Leave{id}); break;
                                case kRename: renameSession(id); break;
                                case kDuplicate: duplicateSession(id); break;
@@ -1614,10 +1691,7 @@ namespace term {
       return;
     }
     const SessionInfo* source = m_sessions.find(id);
-    std::string name = source != nullptr ? rowData(*source).name : std::string();
-    if (name.empty()) {
-      name = i18n::tr("terminal.window.untitled");
-    }
+    const std::string name = source != nullptr ? rowData(*source).name : i18n::tr("terminal.window.untitled");
     const std::string title = i18n::tr("terminal.session.scrollback-title", "name", name);
     std::string prompt;
     for (char c : i18n::tr("terminal.session.scrollback-prompt", "title", title)) {
@@ -1899,15 +1973,7 @@ fi)", {path, prompt})});
     if (session == nullptr) {
       return;
     }
-    if (!session->name.empty() || !session->title.empty()) {
-      m_window.setTitle(session->name.empty() ? session->title : session->name);
-    } else if (session->kind == SessionKind::Agent) {
-      ContentView* view = shownView();
-      const agent::Session* model = view != nullptr && view->agent() != nullptr ? view->agent()->session() : nullptr;
-      m_window.setTitle(model != nullptr && !model->title().empty() ? model->title() : std::string(i18n::tr("terminal.session.new")));
-    } else if (!session->cwd.empty()) {
-      m_window.setTitle(session->cwd);
-    }
+    m_window.setTitle(sessionName(*session));
   }
 
   // The agent works in the shown session's directory; the sidebar keeps it with ~ for $HOME.
@@ -2038,9 +2104,31 @@ fi)", {path, prompt})});
     }
   }
 
+  std::string TerminalWindow::sessionName(const SessionInfo& session) const {
+    if (!session.name.empty()) {
+      return session.name;
+    }
+    if (!session.title.empty()) {
+      return session.title;
+    }
+    const auto it = std::ranges::find(m_views, session.id, &Session::id);
+    if (session.kind == SessionKind::Agent) {
+      const agent::Session* model =
+          it != m_views.end() && it->view->agent() != nullptr ? it->view->agent()->session() : nullptr;
+      return model != nullptr && !model->title().empty() ? model->title() : std::string(i18n::tr("terminal.session.new"));
+    }
+    if (const std::string& place = session.host.empty() ? session.cwd : session.host; !place.empty()) {
+      return place;
+    }
+    if (const TerminalView* view = it != m_views.end() ? it->view->terminal() : nullptr;
+        view != nullptr && !view->programName().empty()) {
+      return view->programName();
+    }
+    return i18n::tr("terminal.window.untitled");
+  }
+
   StatusRow::Data TerminalWindow::rowData(const SessionInfo& session) const {
-    const std::string& place = session.host.empty() ? session.cwd : session.host;
-    StatusRow::Data data{.name = session.name.empty() ? place : session.name,
+    StatusRow::Data data{.name = sessionName(session),
                          .unseen = session.seen == Seen::Unseen,
                          .selected = session.id == m_rowSelected};
     if (session.kind == SessionKind::Agent) {
@@ -2080,9 +2168,6 @@ fi)", {path, prompt})});
           }
           break;
       }
-      if (model != nullptr && !model->title().empty()) {
-        data.name = model->title();
-      }
       return data;
     }
     // The ssh or container command runs for the whole remote session: the row names the place, not that command.
@@ -2092,7 +2177,7 @@ fi)", {path, prompt})});
     } else if (const auto* running = std::get_if<CommandRunning>(&session.command)) {
       // A quiet program (an editor, a pager, a sleep) is not loading work: no spinner and no frames (rulebook P21).
       // A shown session's grid already shows its output, so only sessions off screen spin.
-      data.spinning = running->output == CommandOutput::Active && !std::ranges::contains(m_sessions.visible(), session.id);
+      data.spinning = running->output == CommandOutput::Active && !std::ranges::contains(visiblePanes(), session.id);
       data.symbol = data.spinning ? "" : "player-play";
       data.status = withCommand("running", running->command);
     } else if (const auto* finished = std::get_if<CommandFinished>(&session.command)) {
@@ -2157,6 +2242,9 @@ fi)", {path, prompt})});
       }
       row->setData(data);
     }
+    if (!m_filter.query().empty()) {
+      applyFilter(); // a name can come from the program or the agent, with no event of the list
+    }
     const SessionInfo* shown = m_sessions.shown() ? m_sessions.find(*m_sessions.shown()) : nullptr;
     StatusRow::Data data = shown != nullptr ? rowData(*shown) : StatusRow::Data{};
     const std::string state = shown != nullptr ? captionState(*shown, data.status) : std::string{};
@@ -2193,15 +2281,12 @@ fi)", {path, prompt})});
   void TerminalWindow::applyFilter() {
     for (const auto& [id, row] : m_rows) {
       const SessionInfo* session = m_sessions.find(id);
-      const bool visible = session != nullptr && m_filter.matches(*session);
+      const bool visible = session != nullptr && m_filter.matches(sessionName(*session), session->cwd);
       row->setVisible(visible);
       row->setParticipatesInLayout(visible);
     }
     for (const auto& [held, row] : m_unheldRows) {
-      SessionInfo shown;
-      shown.name = held.program;
-      shown.cwd = held.cwd;
-      const bool visible = m_filter.matches(shown);
+      const bool visible = m_filter.matches(held.program, held.cwd);
       row->setVisible(visible);
       row->setParticipatesInLayout(visible);
     }
@@ -2212,7 +2297,7 @@ fi)", {path, prompt})});
 
   void TerminalWindow::openFirstMatch() {
     for (const SessionInfo& session : m_sessions.sessions()) {
-      if (m_filter.matches(session)) {
+      if (m_filter.matches(sessionName(session), session.cwd)) {
         apply(session_event::Show{session.id});
         break;
       }
@@ -2231,28 +2316,29 @@ fi)", {path, prompt})});
   }
 
   void TerminalWindow::openFind() {
-    if (m_findBar == nullptr || m_findInput == nullptr || shownTerminal() == nullptr) {
+    if (m_findBar == nullptr || shownTerminal() == nullptr) {
       return;
     }
     m_findOpen = true;
+    m_findSession = *m_sessions.shown();
     m_findBar->setVisible(true);
     m_findBar->setParticipatesInLayout(true);
     m_window.setHeaderSearchMode(true);
     syncAgentBar();
-    m_window.input().setFocus(m_findInput->inputArea());
+    fitFindBar();
+    m_window.input().setFocus(m_findBar->field().inputArea());
+    findAgain();
+  }
+
+  void TerminalWindow::findAgain() {
     if (TerminalView* view = shownTerminal(); view != nullptr && !m_findQuery.empty()) {
       view->setFindQuery(m_findQuery, m_findOptions);
     }
   }
 
-  void TerminalWindow::toggleFindOption(bool regex) {
-    bool& option = regex ? m_findOptions.regex : m_findOptions.matchCase;
-    option = !option;
-    if (Button* button = m_findToggles[regex ? 1 : 0]; button != nullptr) {
-      button->setSelected(option);
-    }
-    if (TerminalView* view = shownTerminal(); view != nullptr && !m_findQuery.empty()) {
-      view->setFindQuery(m_findQuery, m_findOptions);
+  void TerminalWindow::fitFindBar() {
+    if (m_split.split()) {
+      m_window.updateInPlace([this](Renderer& renderer) { m_split.fitCaptions(renderer); });
     }
   }
 
@@ -2269,6 +2355,7 @@ fi)", {path, prompt})});
     }
     m_window.setHeaderSearchMode(false);
     syncAgentBar();
+    fitFindBar();
     focusGrid();
   }
 
@@ -2712,21 +2799,16 @@ fi)", {path, prompt})});
     }
   }
 
-  void TerminalWindow::setFindCount(std::size_t total, std::optional<std::size_t> current, FindError error) {
-    if (m_findCount == nullptr) {
+  void TerminalWindow::showFindCount(const TerminalView::FindStatus& status) {
+    if (m_findBar == nullptr) {
       return;
     }
-    m_findCount->setText(m_findQuery.empty()                    ? std::string()
-                         : error == FindError::InvalidPattern ? std::string(i18n::tr("terminal.find.invalid"))
-                         : error == FindError::TooComplex     ? std::string(i18n::tr("terminal.find.too-complex"))
-                         : total == 0                         ? std::string(i18n::tr("terminal.find.none"))
-                         : current          ? i18n::tr("terminal.find.position", "current", *current, "total", total)
-                                            : i18n::tr("terminal.find.matches", "count", total));
-    for (Button* step : m_findSteps) {
-      if (step != nullptr) {
-        step->setEnabled(total > 0);
-      }
-    }
+    using Problem = ui::FindCount::Problem;
+    m_findBar->setCount(ui::FindCount{.total = status.total,
+                                      .current = status.current,
+                                      .problem = status.error == FindError::InvalidPattern ? Problem::InvalidPattern
+                                                 : status.error == FindError::TooComplex   ? Problem::TooComplex
+                                                                                           : Problem::None});
   }
 
   void TerminalWindow::registerDropTarget() {
@@ -2804,10 +2886,32 @@ fi)", {path, prompt})});
     m_sessionOffer = false;
     m_dragIcon.reset();
     m_dragImage.reset();
+    // The scene is freed, and sessions still report (output, titles) before the next build sets these again.
+    m_rows.clear();
+    m_groups.clear();
+    m_unheldRows.clear();
+    m_barWindows.clear();
+    m_captionLeads.clear();
+    m_builtPanes.clear();
+    m_rowList = nullptr;
+    m_dropLine = nullptr;
+    m_search = nullptr;
+    m_newButton = nullptr;
+    m_prefsButton = nullptr;
+    m_footTrack = nullptr;
+    m_footBar = nullptr;
+    m_agentBar = nullptr;
     m_bandStatus = nullptr;
+    m_backToPanes = nullptr;
+    m_contentSlot = nullptr;
+    m_bannerText = nullptr;
     for (Session& session : m_views) {
       session.view->sceneDestroyed();
     }
+    // After the views let go of their grids: closing a theme preview applies the settings to them.
+    closePalette(true);
+    closeBrowse(true);
+    m_split.reset();
   }
 
   void TerminalWindow::openUri(const std::string& uri) {
@@ -2850,22 +2954,26 @@ fi)", {path, prompt})});
                              .label = colorSpecFromRole(ColorRole::Label1)};
               ghost.pressed = {.bg = colorSpecFromRole(ColorRole::Fill2), .border = clear, .label = ghost.hover.label};
               ghost.disabled = ghost.normal;
-              Button* menu = nullptr;
-              auto button = ui::button({.out = &menu,
-                                        .glyph = std::string("dots"),
-                                        .glyphSize = Tokens::spaceP12 * s,
-                                        .customPalette = ghost,
-                                        .tooltip = std::string(i18n::tr("terminal.session.menu")),
-                                        .radius = Tokens::spaceP24 * s / 2.0F,
-                                        .width = Tokens::spaceP24 * s,
-                                        .height = Tokens::spaceP24 * s});
-              menu->setOnClick([this, menu, id] {
-                float x = 0.0F;
-                float y = 0.0F;
-                Node::absolutePosition(menu, x, y);
-                openRowMenu(id, x, y + menu->height());
-              });
-              return SplitView::Caption{.lead = std::move(row), .trail = std::move(button)};
+              auto trail = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * s});
+              trail->addChild(ui::button({.glyph = std::string("arrows-maximize"),
+                                          .glyphSize = Tokens::spaceP12 * s,
+                                          .customPalette = ghost,
+                                          .tooltip = std::string(i18n::tr("terminal.session.full-pane")),
+                                          .radius = Tokens::spaceP24 * s / 2.0F,
+                                          .width = Tokens::spaceP24 * s,
+                                          .height = Tokens::spaceP24 * s,
+                                          .onClick = [this, id] {
+                                            // The cards, this button's among them, go with the change.
+                                            DeferredCall::callLater([this, id, alive = std::weak_ptr<bool>(m_alive)] {
+                                              if (!alive.expired()) {
+                                                apply(session_event::Show{id});
+                                                toggleFullPane();
+                                              }
+                                            });
+                                          }}));
+              trail->addChild(m_window.buildMoreButton(i18n::tr("terminal.session.menu"),
+                                                       [this, id](float x, float y) { openRowMenu(id, x, y); }));
+              return SplitView::Caption{.lead = std::move(row), .trail = std::move(trail)};
             },
         .surface =
             [this](std::uint64_t id) {
@@ -3252,7 +3360,8 @@ fi)", {path, prompt})});
 
   bool TerminalWindow::focusPane(float dx, float dy) {
     if (!m_split.split()) {
-      return false;
+      // The pane that fills the window makes room first: the next press goes to its neighbour.
+      return visiblePanes() != m_sessions.visible() && toggleFullPane();
     }
     if (const auto best = m_split.paneInDirection(dx, dy)) {
       apply(session_event::Show{*best});

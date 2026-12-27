@@ -11,6 +11,14 @@ enum class OskLook : std::uint8_t { Backlit, Clear };
 // Login and Lock take a password: no function or shortcut keys, and the Enter key says what it does.
 enum class OskPlace : std::uint8_t { App, Lock, Login };
 
+// What the keys show: the letters, Pocket's digits and signs, or the pad of a number, phone or PIN field.
+enum class OskPage : std::uint8_t { Letters, Symbols, Number, Phone, Pin };
+
+// The page a text field asks for, by its text-input-v3 content_purpose.
+[[nodiscard]] OskPage oskPageFor(std::uint32_t purpose) noexcept;
+// Four by four big keys in place of the letters.
+[[nodiscard]] bool oskPad(OskPage page) noexcept;
+
 // What a key does when it types no character of its own.
 enum class OskAction : std::uint8_t { None, Shift, Caps, Ctrl, Alt, Super, Language, Symbols, Emoji, Hide, Move };
 
@@ -36,7 +44,7 @@ struct OskKey {
   OskAction action = OskAction::None;
   // Its evdev code; 0 for an action or a symbol.
   std::uint32_t code = 0;
-  // A key of the symbols page types this character.
+  // A key of the symbols page or a pad types this character.
   char32_t character = 0;
   // Shows the shifted symbol above the plain one.
   bool stacked = false;
@@ -51,6 +59,8 @@ struct OskBoard {
   float w = 0.0F;
   float h = 0.0F;
   float radius = 0.0F;
+  // The width of the design's letters page: every page draws at the scale that fits it, centred in its room.
+  float room = 0.0F;
   std::vector<OskKey> keys;
 };
 
@@ -58,12 +68,14 @@ struct OskBoardInput {
   OskDesign design = OskDesign::Deck;
   OskLook look = OskLook::Backlit;
   OskPlace place = OskPlace::App;
-  // Pocket shows digits and signs in place of the letters.
-  bool symbols = false;
+  // Symbols is Pocket's; the pads show over apps only.
+  OskPage page = OskPage::Letters;
   // Pocket: a layout with letters on the key right of L (Nepali) gets that key.
   bool wide = false;
   // More than one layout: the globe key shows.
   bool languages = false;
+  // The decimal sign of the user's locale, on the Number pad.
+  char32_t decimal = U'.';
 };
 
 [[nodiscard]] OskBoard oskBoard(const OskBoardInput& in);

@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <fcntl.h>
 #include <map>
 #include <memory>
@@ -31,6 +32,8 @@ namespace {
     Client() {
       m_bus = sdbus::createSessionBusConnection();
       ownFrontend();
+      const char* appVariable = std::getenv("APP_ID");
+      const std::string appId = appVariable != nullptr ? appVariable : "org.andromeda.TransformTest";
       m_portal = sdbus::createProxy(
           *m_bus, sdbus::ServiceName{kService}, sdbus::ObjectPath{"/org/freedesktop/portal/desktop"}
       );
@@ -42,7 +45,7 @@ namespace {
       m_portal->callMethod("CreateSession")
           .onInterface(kInterface)
           .withArguments(
-              sdbus::ObjectPath{request + "create"}, m_session, std::string("org.andromeda.TransformTest"), Dict{}
+              sdbus::ObjectPath{request + "create"}, m_session, appId, Dict{}
           )
           .storeResultsTo(response, results);
       require(response == 0, "CreateSession failed");
@@ -50,21 +53,21 @@ namespace {
       m_portal->callMethod("SelectSources")
           .onInterface(kInterface)
           .withArguments(
-              sdbus::ObjectPath{request + "select"}, m_session, std::string("org.andromeda.TransformTest"), options
+              sdbus::ObjectPath{request + "select"}, m_session, appId, options
           )
           .storeResultsTo(response, results);
       require(response == 0, "SelectSources failed");
       m_portal->callMethod("Start")
           .onInterface(kInterface)
           .withArguments(
-              sdbus::ObjectPath{request + "start"}, m_session, std::string("org.andromeda.TransformTest"), std::string{},
-              Dict{}
+              sdbus::ObjectPath{request + "start"}, m_session, appId, std::string{}, Dict{}
           )
           .storeResultsTo(response, results);
       require(response == 0 && results.contains("streams"), "Start failed");
       const auto streams = results.at("streams").get<std::vector<Stream>>();
       require(streams.size() == 1, "expected one portal stream");
       m_sourceNode = streams.front().get<0>();
+      std::println("source type={}", streams.front().get<1>().at("source_type").get<uint32_t>());
 
       pw_init(nullptr, nullptr);
       m_loop = pw_main_loop_new(nullptr);

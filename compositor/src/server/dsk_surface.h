@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <wayland-server-core.h>
@@ -84,7 +85,10 @@ namespace andromeda {
       // glassMaskFrontSerial changes with every committed front.
       wlr_buffer* glassMaskFront = nullptr;
       uint32_t glassMaskFrontSerial = 0;
+      // dsk_surface_v1.set_glass_mask_opacity (v37), 0 to 1.
+      float glassMaskOpacity = 1.0F;
       bool secure = false; // dsk_surface_v1.set_secure (v14)
+      bool captureExcluded = false; // dsk_surface_v1.set_capture_excluded (v36)
     };
 
     explicit DskSurfaceManager(wl_display* display);
@@ -111,6 +115,14 @@ namespace andromeda {
     // Called when a surface's committed secure flag changes, and with false when its dsk_surface_v1 goes while the
     // surface lives.
     void setSecureHandler(std::function<void(wlr_surface*, bool)> handler) { m_secureHandler = std::move(handler); }
+    // Who may ask to be left out of captures; without a policy nobody may.
+    void setCaptureExclusionPolicy(std::function<bool(const wl_client*)> policy) {
+      m_captureExclusionPolicy = std::move(policy);
+    }
+    // Called like the secure handler, for set_capture_excluded.
+    void setCaptureExclusionHandler(std::function<void(wlr_surface*)> handler) {
+      m_captureExclusionHandler = std::move(handler);
+    }
     // dsk_surface_v1.request_attention (v31): `surface` is the one the client extended.
     void setAttentionHandler(std::function<void(wlr_surface*)> handler) { m_attentionHandler = std::move(handler); }
     void setDocumentReceiverPolicy(std::function<bool(wlr_surface*)> policy) {
@@ -142,6 +154,11 @@ namespace andromeda {
     void markMirror(wlr_scene_buffer* copy, wlr_surface* source);
     [[nodiscard]] bool secureCopy(const wlr_scene_buffer* buffer) const;
 
+    // Every surface left out of captures (also while its mark outlives its dsk_surface_v1); one may repeat.
+    [[nodiscard]] const std::unordered_multiset<wlr_surface*>& captureExcluded() const { return m_captureExcluded; }
+    // True when `surface`, the surface it is a subsurface of, or a popup parent of it is left out of captures.
+    [[nodiscard]] bool captureExcludedTree(wlr_surface* surface) const;
+
     // The committed state of `surface`; nullptr when it has no dsk_surface_v1.
     [[nodiscard]] State* state(wlr_surface* surface) const;
     // Advances the surface's animations to `nowMs` and sends their started and done events. Returns true when a
@@ -154,7 +171,7 @@ namespace andromeda {
     void sendLuminance(wlr_surface* surface, float luminance) const;
     // dsk_surface_v1.ink (v32) of the shape `identity`, or of the surface's own glass as 0.
     void sendInk(wlr_surface* surface, uint64_t identity, glass::Ink ink, bool animate) const;
-    // dsk_surface_v1.glass_mask_ink (v33).
+    // dsk_surface_v1.glass_mask_ink (v35).
     void sendGlassMaskInk(wlr_surface* surface, glass::Ink ink, bool animate) const;
     // dsk_surface_v1.presence (v20) of one surface; sends only a changed value.
     void sendPresence(wlr_surface* surface, Presence presence) const;
@@ -257,6 +274,7 @@ namespace andromeda {
       GlassMaskShape glassMaskShape{};
       bool glassMaskFrontSet = false;
       wlr_buffer* glassMaskFront = nullptr;
+      std::optional<float> glassMaskOpacity{};
     };
 
     // Lives with its wl_surface while the protocol object exists.
@@ -276,7 +294,9 @@ namespace andromeda {
       GlassMaskShape pendingGlassMaskShape{};
       bool pendingGlassMaskFrontSet = false;
       wlr_buffer* pendingGlassMaskFront = nullptr;
+      std::optional<float> pendingGlassMaskOpacity{};
       std::optional<bool> pendingSecure{};
+      std::optional<bool> pendingCaptureExcluded{};
       std::optional<bool> pendingProbe{};
       std::optional<wlr_box> pendingProbeRect{};
       std::optional<AnnouncedGlass> pendingAnnounced{};
@@ -321,7 +341,9 @@ namespace andromeda {
     );
     static void handleSetGlassMaskShape(wl_client* client, wl_resource* resource, wl_fixed_t spread, wl_fixed_t thickness);
     static void handleSetGlassMaskFront(wl_client* client, wl_resource* resource, wl_resource* buffer);
+    static void handleSetGlassMaskOpacity(wl_client* client, wl_resource* resource, wl_fixed_t opacity);
     static void handleSetSecure(wl_client* client, wl_resource* resource, uint32_t secure);
+    static void handleSetCaptureExcluded(wl_client* client, wl_resource* resource, uint32_t excluded);
     static void handleWatchFrame(wl_client*, wl_resource* resource, uint32_t contentCard);
     static void handleRegisterDocumentReceiver(wl_client*, wl_resource* resource);
     static void handleOfferDocumentOpen(wl_client*, wl_resource*, const char*, const char*);
@@ -368,6 +390,7 @@ namespace andromeda {
     static void handleClientCommit(wl_listener* listener, void* data);
     static void handleCommit(wl_listener* listener, void* data);
     static void setSecure(Surface* state, bool secure);
+    static void setCaptureExcluded(Surface* state, bool excluded);
     static void handleAddonDestroy(wlr_addon* addon);
     // timeMs stamps started events: the frame time from tick(), or the commit time.
     static void sendEvents(Surface& state, uint32_t timeMs);
@@ -405,6 +428,9 @@ namespace andromeda {
     std::function<void(wl_client*, wlr_surface*, const wlr_box&)> m_launchFromHandler;
     std::function<void(wlr_surface*, std::string_view, const wlr_box&)> m_windowIconHandler;
     std::function<void(wlr_surface*, bool)> m_secureHandler;
+    std::function<bool(const wl_client*)> m_captureExclusionPolicy;
+    std::function<void(wlr_surface*)> m_captureExclusionHandler;
+    std::unordered_multiset<wlr_surface*> m_captureExcluded; // one entry per state or tail that holds the mark
     std::function<void(wlr_surface*)> m_attentionHandler;
     std::function<bool(wlr_surface*)> m_documentReceiverPolicy;
     std::unordered_map<std::string, Surface*> m_documentRegistrations;
@@ -423,17 +449,23 @@ namespace andromeda {
       wl_listener sourceDestroy;
     };
     void addCopy(wlr_scene_buffer* copy, wlr_surface* source);
-    // A secure surface whose dsk_surface_v1 went: it stays secure until the state of its next commit applies.
-    struct SecureTail {
+    // A surface whose dsk_surface_v1 went while secure or left out of captures: the marks stay until the state of its
+    // next commit applies.
+    struct Tail {
       DskSurfaceManager* manager;
       wlr_surface* surface;
       uint32_t seq;
+      bool secure;
+      bool captureExcluded;
       wl_listener commit;
       wl_listener destroy;
     };
-    void addSecureTail(wlr_surface* surface);
-    void endSecureTail(SecureTail* tail, bool surfaceAlive);
-    std::vector<std::unique_ptr<SecureTail>> m_secureTails;
+    void addTail(wlr_surface* surface, bool secure, bool captureExcluded);
+    void endTail(Tail* tail, bool surfaceAlive);
+    void releaseCaptureExclusion(wlr_surface* surface);
+    // Marks the scene buffers that follow a surface's buffers as that surface is marked.
+    void syncMirrorExclusion() const;
+    std::vector<std::unique_ptr<Tail>> m_tails;
     std::unordered_map<const wlr_scene_buffer*, std::unique_ptr<SecureCopy>> m_secureCopies;
     size_t m_fixedCopies = 0;
   };

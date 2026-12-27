@@ -47,6 +47,9 @@ public:
 
   [[nodiscard]] bool ready() const noexcept { return m_ready; }
   [[nodiscard]] const std::vector<InputDevice>& devices() const noexcept { return m_devices; }
+  [[nodiscard]] bool has(InputDeviceKind kind) const;
+  // The compositor keeps a touchscreen on while no mouse or touchpad is connected.
+  [[nodiscard]] bool canTurnTouchOff() const;
   [[nodiscard]] const std::unordered_map<std::string, CompositorSetting>& settings() const noexcept {
     return m_settings;
   }

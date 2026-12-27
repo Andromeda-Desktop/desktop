@@ -153,6 +153,8 @@ void AppPopover::layoutSheet(float contentWidth, float contentHeight) {
 PopupSurfaceConfig AppPopover::popupConfig() const { return popupConfig(m_request.width, m_request.height); }
 
 PopupSurfaceConfig AppPopover::popupConfig(float requestWidth, float requestHeight) const {
+  // Flips first, then slides back on screen; one taller than the screen is cut at the bottom, keeping its top.
+  constexpr std::uint32_t kOnScreen = PopupConstraint::SlideX | PopupConstraint::SlideY | PopupConstraint::ResizeY;
   const auto width = static_cast<std::uint32_t>(std::max(1.0F, requestWidth));
   const auto height = static_cast<std::uint32_t>(std::max(1.0F, requestHeight));
   if (m_request.side == Side::Beside) {
@@ -165,7 +167,7 @@ PopupSurfaceConfig AppPopover::popupConfig(float requestWidth, float requestHeig
         .height = height,
         .anchor = PopupAnchor::BottomRight,
         .gravity = PopupGravity::TopRight,
-        .constraintAdjustment = PopupConstraint::SlideY | PopupConstraint::FlipX,
+        .constraintAdjustment = kOnScreen | PopupConstraint::FlipX,
         .offsetX = static_cast<std::int32_t>(Tokens::spaceP8 * m_request.scale),
         .offsetY = 0,
         .serial = m_request.serial,
@@ -182,14 +184,14 @@ PopupSurfaceConfig AppPopover::popupConfig(float requestWidth, float requestHeig
         .height = height,
         .anchor = PopupAnchor::TopRight,
         .gravity = PopupGravity::TopLeft,
-        .constraintAdjustment = PopupConstraint::SlideX | PopupConstraint::FlipY,
+        .constraintAdjustment = kOnScreen | PopupConstraint::FlipY,
         .offsetX = 0,
         .offsetY = -static_cast<std::int32_t>(Tokens::spaceP8 * m_request.scale),
         .serial = m_request.serial,
         .grab = true,
     };
   }
-  // Under the control, its right edges lined up; slides back on screen near the edges.
+  // Under the control, its right edges lined up.
   return PopupSurfaceConfig{
       .anchorX = m_request.anchorX,
       .anchorY = m_request.anchorY,
@@ -199,7 +201,7 @@ PopupSurfaceConfig AppPopover::popupConfig(float requestWidth, float requestHeig
       .height = height,
       .anchor = PopupAnchor::BottomRight,
       .gravity = PopupGravity::BottomLeft,
-      .constraintAdjustment = PopupConstraint::SlideX | PopupConstraint::FlipY,
+      .constraintAdjustment = kOnScreen | PopupConstraint::FlipY,
       .offsetX = 0,
       .offsetY = static_cast<std::int32_t>(Tokens::spaceP8 * m_request.scale),
       .serial = m_request.serial,
@@ -254,6 +256,7 @@ void AppPopover::morphTo(float width, float height, Content content) {
   } else {
     crossFaces();
   }
+  focusContent(); // while the face still fades in: the next letter is for it
 
   // The surface holds the larger of both sizes until the card settles, so the card never clips.
   resizePopup(popupConfig(std::max(width, m_cardWidth), std::max(height, m_cardHeight)));
@@ -390,6 +393,29 @@ void AppPopover::clearMotion() {
   m_cardGlass.reset();
 }
 
+namespace {
+  InputArea* focusArea(Node* node) {
+    if (node == nullptr || !node->visible()) {
+      return nullptr;
+    }
+    if (auto* area = dynamic_cast<InputArea*>(node); area != nullptr && area->tabFocusKey() == AppPopover::kFocusKey) {
+      return area;
+    }
+    for (const auto& child : node->children()) {
+      if (InputArea* found = focusArea(child.get())) {
+        return found;
+      }
+    }
+    return nullptr;
+  }
+} // namespace
+
+InputArea* AppPopover::initialFocusArea() {
+  auto* handler = dynamic_cast<KeyHandler*>(m_body);
+  InputArea* area = handler != nullptr ? handler->popoverFocus() : nullptr;
+  return area != nullptr ? area : focusArea(m_body);
+}
+
 void AppPopover::refresh() {
   if (!isOpen() || m_parent == nullptr) {
     return;
@@ -405,7 +431,14 @@ void AppPopover::refresh() {
     m_body->setOpacity(0.0F);
     m_body->setScale(kFaceScale);
   }
+  focusContent();
   requestLayout();
+}
+
+void AppPopover::focusContent() {
+  if (InputArea* area = initialFocusArea()) {
+    m_inputDispatcher.setFocus(area);
+  }
 }
 
 bool AppPopover::preDispatchKeyboard(const KeyboardEvent& event) {

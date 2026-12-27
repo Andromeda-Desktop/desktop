@@ -14,6 +14,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -32,6 +33,7 @@
 #include "scene/screen_corners.h"
 #include "server/allocator.h"
 #include "server/apps_bus.h"
+#include "server/area_scroller.h"
 #include "server/backend_manager.h"
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
@@ -39,6 +41,7 @@
 #include "server/ipc.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "server/still_capture.h"
 #include "server/server_events_internal.h"
 #include "view/popup.h"
 #include "view/view.h"
@@ -147,6 +150,9 @@ namespace andromeda {
       return;
     }
 
+    // The lock screen's clock is glass in the shape of digits: its programs link while the lock client starts drawing.
+    fx_renderer_warm_glass_part(m_renderer, FX_GLASS_FRONTED);
+    fx_renderer_warm_glass_part(m_renderer, FX_GLASS_SHAPED);
     m_sessionLock = std::make_unique<SessionLock>(*this, lock);
     m_sessionLock->start();
     if (m_inputCapture != nullptr) {
@@ -246,6 +252,14 @@ namespace andromeda {
       return true;
     }
     invalidateUtilityShortcut();
+    // Before the lock surfaces show: a held still is above them.
+    if (m_stillCapture != nullptr) {
+      if (sleeping(next)) {
+        m_stillCapture->sessionSleeping();
+      } else if (locked(next)) {
+        m_stillCapture->sessionLocked();
+      }
+    }
     m_sessionActivityEpoch.advance();
     if (m_restartLockEscape != nullptr) {
       wl_event_source_remove(m_restartLockEscape);
@@ -256,6 +270,13 @@ namespace andromeda {
       m_hoverClicker->setLocked(locked(next));
     }
     if (!locked(from) && locked(next)) {
+      // While the field still has the focus, so its preedit goes with the dictation.
+      if (m_inputMethodRelay != nullptr) {
+        m_inputMethodRelay->endDictation();
+      }
+      if (m_largeText != nullptr) {
+        m_largeText->reset();
+      }
       // Focus authority granted before lock may never become current on unlock.
       m_activationLockEpoch.advance();
       m_lockFocusOutput.clear();
@@ -278,6 +299,7 @@ namespace andromeda {
       }
       if (m_desktopShell != nullptr) {
         m_desktopShell->releaseKeys();
+        m_desktopShell->areaScroller().end();
       }
       m_activity = next;
       dismissSnapChrome();
@@ -295,6 +317,8 @@ namespace andromeda {
       m_cursor->resetMode();
       m_cursor->clearConstraint();
       clearNormalFocus();
+      // After the focus is gone: per-window layouts remember the window's own.
+      usePasswordLayout();
       updateIdleInhibit();
       scheduleSuspensionSync();
     } else {
@@ -311,6 +335,7 @@ namespace andromeda {
     if (m_appsBus != nullptr) {
       m_appsBus->setActivity(activityName(next));
     }
+    updateGame();
     if (m_inputCapture != nullptr) {
       m_inputCapture->refreshBlocked();
     }
@@ -370,6 +395,10 @@ namespace andromeda {
     updateIdleInhibit();
     scheduleSuspensionSync();
     setLockBlankEnabled(false);
+    // Before the focus returns, so the window gets its layout with it.
+    if (!m_layoutBeforeLock.empty()) {
+      setKeyboardLayout(std::exchange(m_layoutBeforeLock, {}));
+    }
     // The cursor need not sit on the output that had focus, so restore the
     // remembered one. refocus() then keeps that output's active workspace, which
     // is what makes unlocking on an empty workspace stay there.
@@ -452,6 +481,9 @@ namespace andromeda {
   void Server::raiseScreenCorners() {
     if (m_screenCornersTree != nullptr) {
       wlr_scene_node_raise_to_top(&m_screenCornersTree->node);
+    }
+    if (m_stillTree != nullptr) {
+      wlr_scene_node_raise_to_top(&m_stillTree->node);
     }
   }
 

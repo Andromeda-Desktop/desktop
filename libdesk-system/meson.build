@@ -56,16 +56,29 @@ configure_file(output: 'lazy-sonames.txt', command: ['printf', '%s\\n'] + _lazy_
 
 _sources = files(
   'src/calculator/calculation_worker.cpp',
+  'src/dbus/andromeda/app_access.cpp',
+  'src/markup/markup_wire.cpp',
+  'src/notes/attach.cpp',
+  'src/notes/capture.cpp',
   'src/notes/folder.cpp',
   'src/notes/index.cpp',
+  'src/notes/links.cpp',
   'src/notes/merge.cpp',
   'src/notes/note.cpp',
+  'src/notes/phrase.cpp',
   'src/notes/store.cpp',
   'src/dbus/andromeda/session_activity_watch.cpp',
   'src/dbus/andromeda/system_health_service.cpp',
   'src/dbus/andromeda/session_outdated.cpp',
   'src/dbus/andromeda/software_update_service.cpp',
+  'src/dbus/andromeda/store_reach.cpp',
+  'src/dbus/andromeda/store_service.cpp',
   'src/dbus/mpris/mpris_service.cpp',
+  'src/dbus/picture_text/dbus_picture_text_client.cpp',
+  'src/dbus/picture_text/picture_text.cpp',
+  'src/dbus/picture_text/picture_text_settings.cpp',
+  'src/dbus/speech/dbus_speech_client.cpp',
+  'src/dbus/shell1/shell_text_client.cpp',
   'src/dbus/link/link_lock_client.cpp',
   'src/dbus/link/link_phone_state.cpp',
   'src/dbus/network/iwd_diagnostics.cpp',
@@ -80,13 +93,25 @@ _sources = files(
   'src/dbus/network/wpa_supplicant_service.cpp',
   'src/dbus/network/nm_hotspot.cpp',
   'src/dbus/network/nm_profile.cpp',
+  'src/dbus/network/nm_vpn_activation.cpp',
+  'src/dbus/network/nm_vpn_secrets.cpp',
+  'src/dbus/network/nm_vpn_settings.cpp',
+  'src/dbus/network/nm_vpn_setup.cpp',
+  'src/dbus/network/vpn_keeper.cpp',
+  'src/dbus/network/openvpn_config.cpp',
+  'src/dbus/network/openvpn_import.cpp',
+  'src/dbus/network/vpn_notes.cpp',
+  'src/dbus/network/vpn_read.cpp',
+  'src/dbus/network/wireguard_config.cpp',
   'src/dbus/network/network_qr.cpp',
   'src/dbus/network/hotspot_clients.cpp',
   'src/dbus/bluetooth/bluetooth_agent.cpp',
   'src/dbus/bluetooth/bluetooth_service.cpp',
   'src/dbus/bluetooth/bluetooth_uuid_names.cpp',
+  'src/system/app_graphics.cpp',
   'src/system/default_apps.cpp',
   'src/system/index_client.cpp',
+  'src/system/index_files.cpp',
   'src/system/index_search.cpp',
   'src/system/launch_context.cpp',
   'src/system/open_terminal_here.cpp',
@@ -149,6 +174,20 @@ desk_system_dep = declare_dependency(
   dependencies: _deps,
   include_directories: _inc,
 )
+
+test('picture_text', executable('picture_text_test', 'tests/picture_text_test.cpp', 'src/dbus/picture_text/picture_text.cpp',
+  dependencies: dependency('glib-2.0'), include_directories: _inc))
+test('index_files', executable('index_files_test', 'tests/index_files_test.cpp', link_with: desk_system_lib,
+  dependencies: _deps, include_directories: _inc))
+_dbus_run_session = find_program('dbus-run-session', required: false)
+if _dbus_run_session.found()
+  test('picture_text_client', _dbus_run_session, args: ['--',
+    executable('picture_text_client_test', 'tests/picture_text_client_test.cpp', link_with: desk_system_lib,
+      dependencies: _deps, include_directories: _inc)])
+  test('shell_text_client', _dbus_run_session, args: ['--',
+    executable('shell_text_client_test', 'tests/shell_text_client_test.cpp', link_with: desk_system_lib,
+      dependencies: _deps, include_directories: _inc)])
+endif
 
 if not get_option('calculator').disabled()
   _qalculate_dep = dependency('libqalculate', required: get_option('calculator'))

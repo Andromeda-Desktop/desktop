@@ -10,9 +10,12 @@
 #include "i18n/i18n.h"
 #include "ui/builders.h"
 #include "render/render_target.h"
+#include "render/scene/input_area.h"
 #include "ui/controls/button.h"
+#include "ui/controls/find_bar.h"
 #include "ui/controls/markdown_view.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/label.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/selection_list.h"
 #include "ui/controls/status_row.h"
@@ -20,6 +23,7 @@
 
 #include <charconv>
 #include <format>
+#include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
 
 namespace editor {
@@ -101,7 +105,7 @@ namespace editor {
 
   std::unique_ptr<Node> Editor::actionButton(std::string text, std::string glyph, std::string command) {
     const auto* action = commands().find(command);
-    return ui::button({.text=std::move(text), .glyph=std::move(glyph),
+    return ui::button({.text=std::move(text), .glyph=glyph.empty() ? std::nullopt : std::optional(std::move(glyph)),
                        .controlHeight=Style::controlHeight * m_window->uiScale(), .enabled=action!=nullptr,
                        .variant=ButtonVariant::Ghost, .tooltip=action ? action->label : command,
                        .onClick=[this, command] { commands().run(command); }});
@@ -124,8 +128,12 @@ namespace editor {
     if (!m_wait) {
       auto col = ui::column({.align=FlexAlign::Center, .gap=Style::spaceLg*s});
       auto row = ui::row({.gap=Style::spaceSm*s});
-      row->addChild(actionButton(i18n::tr("editor.commands.new-draft"), "plus", "file.new"));
-      row->addChild(actionButton(i18n::tr("editor.commands.open"), "folder-open", "file.open"));
+      auto draft = actionButton(i18n::tr("editor.commands.new-draft"), "plus", "file.new");
+      static_cast<Button&>(*draft).setVariant(ButtonVariant::Primary);
+      row->addChild(std::move(draft));
+      auto open = actionButton(i18n::tr("editor.commands.open"), "folder-open", "file.open");
+      static_cast<Button&>(*open).setVariant(ButtonVariant::Default);
+      row->addChild(std::move(open));
       col->addChild(std::move(row));
       const auto recent=state().get("/recent",std::vector<std::string>{});
       if (!recent.empty()) col->addChild(ui::label({.text=i18n::tr("editor.empty.recent"), .color=colorSpecFromRole(ColorRole::Label2)}));
@@ -164,7 +172,8 @@ namespace editor {
             {i18n::tr("editor.sidebar.folder")},{i18n::tr("editor.sidebar.outline")},{i18n::tr("editor.sidebar.search")}},
         .selectedIndex=m_sidebar, .fontSize=Tokens::typeFootnote.size, .scale=s, .compact=true,
         .onChange=[this](std::size_t i){ remember(); m_sidebar=i; redraw(); }}));
-    auto scroll = ui::scrollView({.out=&m_sideScroll, .flexGrow=1.0F});
+    auto scroll = ui::scrollView({.out=&m_sideScroll, .contentScale=s, .viewportPaddingH=0.0F, .viewportPaddingV=0.0F,
+                                  .flexGrow=1.0F});
     auto rows = ui::column({.align=FlexAlign::Stretch,.gap=Style::spaceXs*s,.width=m_sideWidth});
     rows->addChild(ui::column({.out=&m_sideHead,.align=FlexAlign::Stretch,.gap=Style::spaceXs*s}));
     rows->addChild(ui::column({.out=&m_sideSlot,.align=FlexAlign::Stretch}));
@@ -243,15 +252,27 @@ namespace editor {
       const bool active=t && (tab ? tab==t : path==t->path);
       if (active) selected=row;
       if (tab) {
+        const auto status=rowStatus(*tab);
+        row->setOneLine(status.empty());
         row->setData({.symbol=!tab->conflictPath.empty() ? "alert-circle" : languageSymbol(tab->language),
             .symbolDanger=tab->failed || !tab->conflictPath.empty(), .name=tab->title(),
-            .status=tab->status(m_settings.autosave), .selected=active});
+            .status=status, .selected=active});
       } else if (active!=(row==m_sideSelected)) {
         row->setData({.symbol="file-text",.name=path.lexically_relative(m_session->project->root).string(),.selected=active});
       }
     }
     if (m_sideRowList && selected!=m_sideSelected) m_sideRowList->setSelected(selected,m_sideSelected!=nullptr);
     m_sideSelected=selected;
+  }
+
+  std::string Editor::rowStatus(const Page& page) const {
+    auto status=page.attention(m_settings.autosave);
+    if (!status.empty() || page.path.empty()) return status;
+    const auto title=page.title();
+    if (std::ranges::none_of(m_session->tabs(),[&](const Tab& other){ return other.get()!=&page && other->title()==title; }))
+      return status;
+    status=folderOf(page.path,m_session->project ? m_session->project->root : Path{});
+    return status.empty() ? tildePath(page.path.parent_path()) : status;
   }
 
   std::unique_ptr<Node> Editor::sideList() {
@@ -267,7 +288,7 @@ namespace editor {
       rows->addChild(std::move(header));
       auto list = std::make_unique<SelectionList>(s);
       for (const auto& tab : m_session->tabs()) {
-        auto row = listRow(s, {.name=tab->title(), .status=tab->status(m_settings.autosave)},
+        auto row = listRow(s, {.name=tab->title(), .status=rowStatus(*tab)},
             [this,tab]{ remember(); m_session->focus(tab); focusText(); });
         row->setActions({{.glyph="x", .tooltip=i18n::tr("editor.commands.close"),
                           .onClick=[this,tab]{ remember(); m_session->requestClose(tab); }}});
@@ -610,29 +631,23 @@ namespace editor {
     const auto gap = Style::spaceXs*s;
     auto box = ui::column({.out=&m_findBox, .align=FlexAlign::Stretch, .gap=gap, .padding=gap,
         .fill=colorSpecFromRole(ColorRole::Fill3), .radius=Style::scaledRadiusLg(s), .width=findWidth()});
-    auto row = ui::row({.align=FlexAlign::Center,.gap=gap});
-    row->addChild(ui::input({.out=&m_prompt, .value=m_query, .placeholder=i18n::tr("editor.commands.find"), .frameVisible=false,
-        .flexGrow=1.0F, .onChange=[this](const std::string& q){ m_query=q; },
-        .onSubmit=[this](const std::string&){ find(false); }}));
-    const auto toggle = [&](std::string text, std::string title, bool& setting) {
-      auto button=ui::button({.text=std::move(text), .fontSize=Tokens::typeFootnote.size*s,
-          .selected=setting, .variant=ButtonVariant::Ghost, .tooltip=std::move(title), .paddingH=gap});
-      button->setOnClick([this,&setting,source=button.get()]{
-        setting=!setting;
-        source->setSelected(setting);
-        focusText();
-      });
-      row->addChild(std::move(button));
+    const auto option = [this](std::string glyph, std::string title, bool& setting) {
+      return ui::FindOption{.glyph=std::move(glyph), .tooltip=std::move(title), .on=setting,
+                            .toggled=[this,&setting]{ setting=!setting; markMatches(true); focusText(); }};
     };
-    toggle("Aa",i18n::tr("editor.find.match-case"),m_case);
-    toggle("ab",i18n::tr("editor.find.whole-word"),m_word);
-    toggle(".*",i18n::tr("editor.find.regex"),m_regex);
-    row->addChild(ui::button({.glyph="chevron-up",.variant=ButtonVariant::Ghost,.tooltip=i18n::tr("editor.find.previous"),
-                             .onClick=[this]{ find(true); }}));
-    row->addChild(ui::button({.glyph="chevron-down",.variant=ButtonVariant::Ghost,.tooltip=i18n::tr("editor.find.next"),
-                             .onClick=[this]{ find(false); }}));
-    row->addChild(actionButton("","x","view.dismiss"));
-    box->addChild(std::move(row));
+    auto bar = std::make_unique<ui::FindBar>(ui::FindBarProps{
+        .keys="editor.find", .query=m_query,
+        .options={option("letter-case",i18n::tr("editor.find.match-case"),m_case),
+                  option("abc",i18n::tr("editor.find.whole-word"),m_word),
+                  option("regex",i18n::tr("editor.find.regex"),m_regex)},
+        .scale=s,
+        .changed=[this](const std::string& q){ m_query=m_findText=q; markMatches(true); },
+        .next=[this]{ find(false); },
+        .previous=[this]{ find(true); },
+        .close=[this]{ commands().run("view.dismiss"); }});
+    m_findBar=bar.get();
+    m_prompt=&bar->field();
+    box->addChild(std::move(bar));
     auto second = ui::row({.align=FlexAlign::Center,.gap=gap,.visible=false});
     second->addChild(ui::input({.value=m_replacement, .placeholder=i18n::tr("editor.find.replace-with"), .frameVisible=false,
          .flexGrow=1.0F, .onChange=[this](const std::string& v){ m_replacement=v; },
@@ -643,6 +658,7 @@ namespace editor {
                                  .onClick=[this]{ find(false,true,true); }}));
     m_replaceRow=second.get();
     box->addChild(std::move(second));
+    showCount();
     return box;
   }
 
@@ -932,12 +948,21 @@ namespace editor {
     pane.field->reveal(pane.view,pane.viewport);
   }
 
-  void Editor::number(bool second) {
+  void Editor::number(bool second, bool renumber) {
     const auto& pane=m_panes[second ? 1 : 0];
     if (!pane.field || !pane.number || !m_built) return;
     auto* surface=m_window->surface();
     ScaledRenderer renderer(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
-    pane.number(*pane.field,*m_built->buffer,renderer);
+    // The matches on screen: they are in order and do not overlap.
+    std::span<const Selection> matches;
+    if (m_marks && m_marks->buffer==m_built->buffer && m_marks->revision==m_built->buffer->revision()) {
+      if (const auto shown=pane.field->visibleBytes()) {
+        const auto first=std::ranges::lower_bound(m_marks->ranges,shown->first,{},&Selection::end);
+        const auto last=std::ranges::upper_bound(first,m_marks->ranges.end(),shown->second,{},&Selection::start);
+        matches={first,last};
+      }
+    }
+    pane.number(*pane.field,*m_built->buffer,renderer,matches,renumber);
   }
 
   void Editor::stylePanes() {
@@ -946,6 +971,9 @@ namespace editor {
     auto* surface=m_window->surface();
     ScaledRenderer measure(loop().renderContext(),surface ? surface->renderTarget().contentScale() : 1.0F);
     m_advance=characterAdvance(*m_style,measure);
+    auto numbers=*m_style; // the numbers keep the code font beside prose
+    numbers.family=monoFamily(m_settings);
+    m_numberAdvance=characterAdvance(numbers,measure);
     for (auto* field : {m_primary,m_second,m_disk}) {
       if (!field) continue;
       styleField(*field,*m_style,m_settings,t,[this]{
@@ -961,10 +989,15 @@ namespace editor {
     }
   }
 
+  std::size_t Editor::lineDigits() const {
+    return m_built ? std::to_string(m_built->buffer->text().lines()).size() : 0;
+  }
+
   void Editor::fitPanes() {
     if (!m_primary || !m_style) return;
     const auto width=paneWidth();
-    const auto gutterWidth=m_settings.lineNumbers ? std::min(width/5,Tokens::sizeControlM*m_window->uiScale()) : 0.0F;
+    m_digits=lineDigits();
+    const auto gutterWidth=m_settings.lineNumbers ? std::min(width/5,std::max(Tokens::sizeControlM*m_window->uiScale(),static_cast<float>(m_digits)*m_numberAdvance)) : 0.0F;
     const auto layout=fieldLayout(*m_style,m_settings,m_advance,width,gutterWidth);
     for (auto& pane : m_panes) {
       if (!pane.field) continue;
@@ -1011,14 +1044,18 @@ namespace editor {
       const auto view=input->selection();
       if (m_position && m_built==t && secondary==m_secondary && !input->composing() && text.boundary(view.caret))
         m_position->setText(position(text,view,m_terseChip));
-      if (m_built==t && secondary==m_secondary) refreshChip();
+      if (m_built==t && secondary==m_secondary) {
+        refreshChip();
+        if (finding() && input->inputArea()->focused()) m_findOrigin=view.start();
+        showCount();
+      }
     });
     m_panes[secondary ? 1 : 0].spacer=group->addChild(ui::node({}));
     field->onCommand([this,t,input](auto k,auto mods){
-      if (k==XKB_KEY_Tab && !mods && !t->readOnly && !input->composing()) {
-        const auto indent=t->indent.style==IndentStyle::Tabs ? std::string("\t")
-                                                             : std::string(static_cast<std::size_t>(t->indent.width),' ');
-        input->textInputApplyEdit({.commitText=indent,.hasCommitText=true});
+      if (KeySymbol::isTab(k) && (!mods || mods==KeyMod::Shift) && !t->readOnly && !input->composing()) {
+        if (mods) changeLines(LineEdit::Outdent);
+        else if (severalLines(t->buffer->text(),input->selection())) changeLines(LineEdit::Indent);
+        else input->textInputApplyEdit({.commitText=indentText(t->indent),.hasCommitText=true});
         return true;
       }
       return commands().handleKey(k,mods);
@@ -1042,6 +1079,8 @@ namespace editor {
         showView(!secondary);
       }
       m_session->edit(t);
+      if (lineDigits()!=m_digits) fitPanes();
+      moveMarks();
       if (m_chip) m_chip->setVisible(false);
       m_chipDelay.start(std::chrono::milliseconds(750),[this,t]{
         m_chipDelay.stop();
@@ -1080,6 +1119,7 @@ namespace editor {
     m_replaceRow=m_side2=m_chip=nullptr;
     m_previewScroll=nullptr;
     m_prompt=nullptr;
+    m_findBar=nullptr;
     m_primary=m_second=m_disk=nullptr;
     m_panes={};
     m_textButton=m_position=nullptr;
@@ -1169,17 +1209,24 @@ namespace editor {
         m_findBox=nullptr;
         m_replaceRow=nullptr;
         m_prompt=nullptr;
+        m_findBar=nullptr;
       }
       if (find && !m_findBox) fill(*m_findSlot,search());
       if (m_replaceRow) m_replaceRow->setVisible(panel==Panel::Replace);
       if (find) m_focus=true;
     }
     const bool asked=!std::exchange(m_queryShown,true);
-    if (asked && m_prompt && m_prompt->value()!=m_query) m_prompt->setValue(m_query);
+    if (asked && m_prompt) {
+      if (m_prompt->value()!=m_query) m_prompt->setValue(m_query);
+      m_prompt->selectAll(); // typing starts a new search
+    }
     syncNotice(t);
     syncBar(t);
     syncArea(t,previewed);
     syncChip(t);
+    // Another document, or a change that came from no pane.
+    if (finding() && t && !m_findText.empty() && !m_marking && !m_markDelay.active() &&
+        (!m_marks || m_marks->buffer!=t->buffer || m_marks->revision!=t->buffer->revision())) markMatches(false);
     syncPalette(asked);
     refreshChip();
   }
@@ -1273,7 +1320,7 @@ namespace editor {
       m_look=look;
       stylePanes();
       fitPanes();
-    }
+    } else if (lineDigits()!=m_digits) fitPanes();
     for (const bool second : {false,true}) {
       const auto& pane=m_panes[second ? 1 : 0];
       if (!pane.field) continue;

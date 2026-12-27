@@ -2,7 +2,7 @@
 //! state from the system part, places each episode's holds there (`Knobs.Hold`), alerts through
 //! org.freedesktop.Notifications, and serves the merged explain log on the session bus.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -22,7 +22,9 @@ use crate::policy::now_ms;
 use crate::rules::RuleValues;
 use crate::rules::{self, Alert, Scope};
 use crate::state::{AppRow, AppValues, Fields, InstanceRow, InstanceValues, Snapshot};
-use crate::{NAME, crashes, guard, jobs, knobs, memory, network, nm, power, procs, startup, storage, thermal, units};
+use crate::{
+    NAME, closed, crashes, guard, jobs, knobs, memory, network, nm, power, procs, startup, storage, thermal, units,
+};
 use andromeda_rt::logged::Logged;
 use andromeda_rt::notify;
 
@@ -45,9 +47,13 @@ const PROCS_EVERY_TICKS: u32 = 5;
 const UNITS_EVERY: Duration = Duration::from_secs(2 * 60);
 /// How often crash counts are read again, so a crash leaves `crash.count` 24 h after it.
 const CRASHES_EVERY: Duration = Duration::from_secs(10 * 60);
+/// How long after its journal reader ended the crash source starts a new one.
+const CRASHES_RETRY: Duration = Duration::from_secs(5 * 60);
 /// The memory job guard reads /proc/meminfo each second once RAM or swap passes `guard::WATCH_LINE` (zram fills
 /// swap in seconds), each 5 s while RAM is more than 60 % used, else each 15 s.
 const GUARD_NEAR_EVERY: Duration = Duration::from_secs(1);
+/// Reads are compared over this long: a slow disk brings few files in one second.
+const GUARD_READS: Duration = Duration::from_secs(10);
 const GUARD_BUSY_EVERY: Duration = Duration::from_secs(5);
 const GUARD_CALM_EVERY: Duration = Duration::from_secs(15);
 const GUARD_BUSY_LINE: f64 = 0.6;
@@ -241,13 +247,15 @@ struct Session {
     /// Open episodes whose alert comes again: episode -> (its start entry, the whole unit the field must fall below).
     again: HashMap<u64, (Entry, f64)>,
     state: Snapshot,
+    /// The state of the last rule step.
+    stepped: Snapshot,
     /// The last Compositor1.Apps sample, for per-app rules.
     apps: Vec<AppRow>,
     /// Open per-app episodes: episode -> the compositor hold ids.
     app_held: HashMap<u64, Vec<String>>,
     /// The last rows of each kind in `KINDS`.
     instances: HashMap<&'static str, Vec<InstanceRow>>,
-    /// Wakes the step loop when a new app sample lands.
+    /// Wakes the step loop when rows, rules or fields changed outside it.
     wake: Arc<Notify>,
 }
 
@@ -507,14 +515,18 @@ impl Session {
         }
     }
 
-    /// Steps the rules on the current state, then the per-app rules on the last app sample.
-    async fn step_all(&mut self, system: &Connection, session: &Connection) {
+    /// Steps the rules on the current state, then the per-app rules on the last app sample. `due`: rows or rules
+    /// changed, or a deadline passed; else only a changed field asks for a step.
+    async fn step_all(&mut self, system: &Connection, session: &Connection, due: bool) {
         let by_rule = self
             .held
             .values()
             .any(|(rule, _)| self.specs.get(rule).is_some_and(|s| s.holds.iter().any(|h| h.knob == "power.profile")));
         self.state.set_flag(PROFILE_BY_RULE, by_rule);
         self.state.set_clock(now_ms() / 1000);
+        if !due && self.state == self.stepped {
+            return;
+        }
         let state = self.state.clone();
         let changes = self.engine.step(&state, Instant::now(), now_ms());
         self.commit(system, session, changes).await;
@@ -538,6 +550,7 @@ impl Session {
             };
             self.commit(system, session, changes).await;
         }
+        self.stepped = state;
     }
 
     /// Sends an open episode's alert again once its `again` field is below the next whole unit.
@@ -820,6 +833,7 @@ impl RulesObject {
         }
         save_setting(id, entry).map_err(|e| zbus::fdo::Error::Failed(format!("{e:#}")))?;
         inner.commit(&self.system, session, changes).await;
+        inner.wake.notify_one();
         Ok(())
     }
 }
@@ -854,6 +868,7 @@ pub async fn run(shutdown: andromeda_rt::Shutdown) -> Result<()> {
         alerts: HashMap::new(),
         again: HashMap::new(),
         state: Snapshot::default(),
+        stepped: Snapshot::default(),
         apps: Vec::new(),
         app_held: HashMap::new(),
         instances: HashMap::new(),
@@ -869,9 +884,11 @@ pub async fn run(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     tokio::spawn(follow_apps(session.clone(), shared.clone()));
     tokio::spawn(follow_presenting(session.clone(), shared.clone()));
     tokio::spawn(follow_procs(shared.clone()));
-    let guard = tokio::spawn(follow_guard(session.clone(), shared.clone(), shutdown.clone(), guard_undos));
+    let (hit, hits) = tokio::sync::mpsc::unbounded_channel();
+    let guard = tokio::spawn(follow_guard(session.clone(), shared.clone(), shutdown.clone(), guard_undos, hit.clone()));
     tokio::spawn(follow_units(system.clone(), session.clone(), shared.clone()));
     tokio::spawn(follow_crashes(shared.clone()));
+    tokio::spawn(follow_closed(system.clone(), session.clone(), shared.clone(), hit, hits));
     tokio::spawn(follow_startup(
         system.clone(),
         session.clone(),
@@ -968,14 +985,19 @@ async fn follow(system: &Connection, session: &Connection, shared: &Shared) -> R
         inner.resume(system).await;
     }
     tokio::pin!(gone);
+    let mut woken = true;
+    let mut deadline: Option<Instant> = None;
     loop {
-        shared.lock().await.step_all(system, session).await;
-        let (deadline, wake) = {
-            let inner = shared.lock().await;
+        // A change can win the race against a deadline that passed: past a dwell the engine names no new one.
+        let due = std::mem::take(&mut woken) || deadline.is_some_and(|at| at <= Instant::now());
+        let wake;
+        {
+            let mut inner = shared.lock().await;
+            inner.step_all(system, session, due).await;
             let clock = inner.state.clock_runs().then(|| Instant::now() + CLOCK_STEP);
-            let deadline = [inner.engine.deadline(Instant::now()), clock].into_iter().flatten().min();
-            (deadline, inner.wake.clone())
-        };
+            deadline = [inner.engine.deadline(Instant::now()), clock].into_iter().flatten().min();
+            wake = inner.wake.clone();
+        }
         let sleep = async {
             match deadline {
                 Some(at) => tokio::time::sleep_until(at.into()).await,
@@ -1028,7 +1050,7 @@ async fn follow(system: &Connection, session: &Connection, shared: &Shared) -> R
                 shared.lock().await.action(system, session, note, &action).await;
             }
             () = sleep => {}
-            () = wake.notified() => {}
+            () = wake.notified() => woken = true,
         }
     }
 }
@@ -1270,7 +1292,7 @@ async fn guard_notify(session: &Connection, notice: &GuardNotice, replaces: u32,
         (
             format!("{} is paused", notice.label),
             format!(
-                "Memory is almost full, so it was paused ({}). Resume it when you have closed something, or stop it. \
+                "Memory is almost full, so it was paused ({}). It continues by itself when enough memory is free. \
                  If memory keeps filling, it is stopped.",
                 human_bytes(notice.bytes)
             ),
@@ -1303,12 +1325,13 @@ async fn guard_notify(session: &Connection, notice: &GuardNotice, replaces: u32,
 
 /// The memory job guard (docs/system-health.md §4.4): before systemd-oomd kills a whole terminal tab
 /// or app, the largest job that is not a tab's shell or the focused window is frozen, then killed if memory keeps
-/// filling. One guard per user manager: it holds a lock on `app.slice`. Every way out resumes a paused job.
+/// filling or resumed once memory is calm. One guard per user manager: it holds a lock on `app.slice`. Every way out resumes a paused job.
 async fn follow_guard(
     session: Connection,
     shared: Shared,
     shutdown: andromeda_rt::Shutdown,
     mut undo: tokio::sync::mpsc::Receiver<GuardUndo>,
+    hit: tokio::sync::mpsc::UnboundedSender<closed::Hit>,
 ) {
     let Some(slice) = jobs::app_slice() else {
         log::warn!("guard: this process is not under a user manager; no memory job guard");
@@ -1352,6 +1375,10 @@ async fn follow_guard(
         slice,
         clock: Instant::now(),
         guard: guard::Guard::new(),
+        full: guard::Full::default(),
+        reads: VecDeque::new(),
+        ended: None,
+        hit,
         notice: None,
         tidy: true,
         wait: GUARD_NEAR_EVERY,
@@ -1429,6 +1456,12 @@ struct GuardRun {
     slice: PathBuf,
     clock: Instant,
     guard: guard::Guard,
+    full: guard::Full,
+    /// What the disks had read at each look of the last `GUARD_READS`.
+    reads: VecDeque<(Instant, Option<jobs::Reads>)>,
+    /// The app that was asked to end when all was full.
+    ended: Option<jobs::Ended>,
+    hit: tokio::sync::mpsc::UnboundedSender<closed::Hit>,
     notice: Option<GuardNotice>,
     /// A frozen cgroup the guard does not hold may be left (at start, after a stop or a failed resume): the next
     /// pass scans and resumes it.
@@ -1466,8 +1499,15 @@ impl GuardRun {
         let critical = matches!(level, Some(Value::Str(level)) if level == "critical");
         let meminfo = tokio::fs::read_to_string("/proc/meminfo").await.unwrap_or_default();
         let slice = self.slice.clone();
-        let stall = tokio::task::spawn_blocking(move || jobs::stall(&slice)).await.unwrap_or(0.0);
-        let Some(pressure) = jobs::pressure(&meminfo, critical, stall) else {
+        self.reads.retain(|(at, _)| at.elapsed() < GUARD_READS);
+        let before = self.reads.front().and_then(|(_, reads)| *reads);
+        let info = meminfo.clone();
+        let looked = move || jobs::waits(&slice, before, &info);
+        let jobs::Waits { stall, reread, packed, reads } =
+            tokio::task::spawn_blocking(looked).await.unwrap_or_default();
+        self.reads.push_back((Instant::now(), reads));
+        let pressure = jobs::pressure(&meminfo, critical, stall);
+        let Some(pressure) = pressure.map(|p| guard::Pressure { reread, packed, ..p }) else {
             log::warn!("guard: /proc/meminfo has no MemTotal or MemAvailable");
             return false;
         };
@@ -1475,10 +1515,16 @@ impl GuardRun {
             || critical
             || pressure.above(guard::WATCH_LINE)
             || pressure.stall >= guard::STALL_WATCH_LINE;
-        let found = if near || self.tidy { self.scan().await } else { Vec::new() };
+        let now = self.ms();
+        let look = if self.tidy { guard::Look::All } else { self.guard.look(now, pressure) };
+        let found = match look {
+            guard::Look::Nothing => Vec::new(),
+            guard::Look::Paused(cgroup) => self.scan(Some(cgroup)).await,
+            guard::Look::All => self.scan(None).await,
+        };
         let units: Vec<guard::Unit> = found.iter().map(|j| j.unit.clone()).collect();
         let held = self.guard.paused().is_some();
-        let actions = self.guard.tick(self.ms(), pressure, &units);
+        let actions = self.guard.tick(now, pressure, &units);
         if actions.is_empty() && held && self.guard.paused().is_none() {
             self.end("exited", false).await;
         }
@@ -1489,7 +1535,11 @@ impl GuardRun {
         {
             log::warn!("guard: pause {}: {e}", job.label);
         }
+        let busy = held || !actions.is_empty();
         self.apply(actions, &found).await;
+        if self.full.step(now, pressure, busy) {
+            self.end_one().await;
+        }
         let now = self.ms();
         if let Some(notice) = self.notice.as_mut()
             && let Shown::Down { at, replaces } = notice.shown
@@ -1510,15 +1560,34 @@ impl GuardRun {
         true
     }
 
-    /// The jobs of `app.slice`; resumes each frozen cgroup the guard does not hold.
-    async fn scan(&mut self) -> Vec<jobs::Job> {
+    /// Everything is full and no job is left to pause: one process of the apps goes. When that was the whole app, the
+    /// notice of a closed app says so; a browser shows itself which page it lost.
+    async fn end_one(&mut self) {
+        let (slice, before) = (self.slice.clone(), self.ended.take());
+        let end = move || jobs::end_one(&slice, before.as_ref());
+        let Ok(Some(ended)) = tokio::task::spawn_blocking(end).await else {
+            log::warn!("guard: memory is full and no process could be ended");
+            return;
+        };
+        log::info!("guard: memory is full: ended {} {} in {}", ended.comm, ended.pid, ended.cgroup);
+        if let Some(unit) = closed::unit_in_slice(&ended.cgroup)
+            && self.hit.send(closed::Hit { unit: unit.to_owned(), whole: false }).is_err()
+        {
+            log::debug!("guard: nobody follows closed apps");
+        }
+        self.ended = Some(ended);
+    }
+
+    /// The jobs of `app.slice`, or of its one cgroup `within`; resumes each frozen cgroup the guard does not hold.
+    async fn scan(&mut self, within: Option<String>) -> Vec<jobs::Job> {
         if let Some(windows) = compositor_windows(&self.session).await {
             self.windows = Some((Instant::now(), windows));
         }
         let dir = self.slice.clone();
         let windows =
             self.windows.as_ref().filter(|(at, _)| at.elapsed() < GUARD_WINDOWS_FRESH).map(|(_, w)| w.clone());
-        let Ok((found, frozen)) = tokio::task::spawn_blocking(move || jobs::scan(&dir, windows.as_ref())).await else {
+        let scan = move || jobs::scan(&dir, within.as_deref(), windows.as_ref());
+        let Ok((found, frozen)) = tokio::task::spawn_blocking(scan).await else {
             return Vec::new();
         };
         let held = self.guard.paused().map(|u| u.key.cgroup.clone());
@@ -1718,6 +1787,201 @@ impl GuardRun {
     }
 }
 
+const CLOSED_RULE: &str = "memory.closed";
+/// Apps closed within this time of the last one join its notice.
+const CLOSED_TOGETHER: Duration = Duration::from_secs(60);
+/// One kill often follows another, and the compositor needs a moment to see the windows go.
+const CLOSED_SETTLE: Duration = Duration::from_secs(2);
+/// A large process takes a while to go when memory is short: what still ran is looked at once more after this.
+const CLOSED_AGAIN: Duration = Duration::from_secs(4);
+/// Notices whose button still opens its apps.
+const CLOSED_KEPT: usize = 16;
+const REOPEN: &str = "reopen";
+
+struct ClosedNotice {
+    id: u32,
+    at: Instant,
+    apps: Vec<closed::App>,
+}
+
+/// What is left of the app in `unit`; `None` when the compositor does not answer.
+async fn compositor_app(session: &Connection, unit: &str) -> Option<closed::Left> {
+    let body = (unit,);
+    let call = session.call_method(Some(COMPOSITOR), APPS_PATH, Some(APPS), "App", &body);
+    // Not GUARD_WINDOWS_WAIT: nothing waits for this answer, and the compositor may be slow right now.
+    let Ok(reply) = tokio::time::timeout(Duration::from_secs(10), call).await else {
+        log::warn!("closed: the compositor did not say which app {unit} is");
+        return None;
+    };
+    let reply = reply.logged("Compositor1.Apps.App")?;
+    let (app_id, runs, windows, windowless_ms) = reply.body().deserialize().ok()?;
+    Some(closed::Left { app_id, runs, windows, windowless_ms })
+}
+
+/// The app ids of the hit units whose app is gone.
+async fn closed_apps(session: &Connection, mut hits: Vec<closed::Hit>) -> Vec<String> {
+    let mut gone: Vec<String> = Vec::new();
+    for again in [false, true] {
+        if again {
+            tokio::time::sleep(CLOSED_AGAIN).await;
+        }
+        let mut left = Vec::new();
+        for hit in hits {
+            match compositor_app(session, &hit.unit).await {
+                Some(app) if app.closed() => {
+                    // A browser can run in two units.
+                    if !gone.iter().any(|id| id.eq_ignore_ascii_case(&app.app_id)) {
+                        gone.push(app.app_id);
+                    }
+                }
+                Some(app) if app.app_id.is_empty() => {}
+                Some(_) => left.push(hit),
+                None => log::info!("closed: {} ran out of memory (whole unit: {})", hit.unit, hit.whole),
+            }
+        }
+        hits = left;
+        if hits.is_empty() {
+            break;
+        }
+    }
+    gone
+}
+
+/// Says which app was closed when memory ran out, and opens it again on a click. A browser
+/// that lost one page, a job in a terminal and a job the memory guard stopped are not its business: they say so
+/// themselves.
+async fn follow_closed(
+    system: Connection,
+    session: Connection,
+    shared: Shared,
+    hit: tokio::sync::mpsc::UnboundedSender<closed::Hit>,
+    mut hits: tokio::sync::mpsc::UnboundedReceiver<closed::Hit>,
+) {
+    let slice = jobs::app_slice();
+    if slice.is_none() {
+        log::info!("closed: this process is not under a user manager; only apps that systemd-oomd ends are named");
+    }
+    closed::watch(system, slice, hit);
+    let Some(mut notices) =
+        interface_signals(&session, notify::NAME, None, None).await.logged("closed: notification signals")
+    else {
+        return;
+    };
+    // Oldest first. A notice whose banner has gone waits in the notification center, and its button still counts.
+    let mut shown: Vec<ClosedNotice> = Vec::new();
+    loop {
+        tokio::select! {
+            hit = hits.recv() => {
+                let Some(hit) = hit else { return };
+                tokio::time::sleep(CLOSED_SETTLE).await;
+                let mut units = vec![hit];
+                while let Ok(hit) = hits.try_recv() {
+                    if !units.iter().any(|h| h.unit == hit.unit) {
+                        units.push(hit);
+                    }
+                }
+                let ids = closed_apps(&session, units).await;
+                if !ids.is_empty() {
+                    let last = shown.pop_if(|n| n.at.elapsed() < CLOSED_TOGETHER);
+                    shown.extend(say_closed(&session, &shared, ids, last).await);
+                    let old = shown.len().saturating_sub(CLOSED_KEPT);
+                    shown.drain(..old);
+                }
+            }
+            message = notices.next() => {
+                let Some(Ok(message)) = message else { return };
+                let member = message.header().member().map(ToString::to_string);
+                match member.as_deref() {
+                    Some("ActionInvoked") => {
+                        let Ok((id, action)) = message.body().deserialize::<(u32, String)>() else { continue };
+                        if action == REOPEN && let Some(at) = shown.iter().position(|n| n.id == id) {
+                            shown.remove(at).apps.iter().for_each(open_again);
+                        }
+                    }
+                    Some("NotificationClosed") => {
+                        let Ok((id, _reason)) = message.body().deserialize::<(u32, u32)>() else { continue };
+                        shown.retain(|n| n.id != id);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn open_again(app: &closed::App) {
+    if app.entry.is_empty() {
+        return;
+    }
+    match tokio::process::Command::new("andromeda-shell").args(["msg", "app-launch", &app.entry]).spawn() {
+        Ok(mut child) => {
+            tokio::spawn(async move { child.wait().await });
+        }
+        Err(e) => log::warn!("closed: could not open {}: {e}", app.entry),
+    }
+}
+
+/// Shows one notice for the closed apps, together with those of `last`, the notice of a moment ago.
+async fn say_closed(
+    session: &Connection,
+    shared: &Shared,
+    ids: Vec<String>,
+    last: Option<ClosedNotice>,
+) -> Option<ClosedNotice> {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|v| !v.is_empty()));
+    let found = tokio::task::spawn_blocking(move || {
+        let (dirs, languages) = (closed::entry_dirs(), closed::languages(&locale.unwrap_or_default()));
+        ids.iter().map(|id| closed::app(id, &dirs, &languages)).collect::<Vec<_>>()
+    });
+    let new = found.await.logged("closed: desktop entries")?;
+    for app in &new {
+        let time_ms = now_ms();
+        let entry = Entry {
+            id: format!("{time_ms}-{CLOSED_RULE}"),
+            time_ms,
+            rule: CLOSED_RULE.to_owned(),
+            episode: 0,
+            event: "cleared".to_owned(),
+            trigger: Vec::new(),
+            holds: Vec::new(),
+            changes: Vec::new(),
+            measured: None,
+            note: "closed".to_owned(),
+            instance: app.name.clone(),
+        };
+        guard_append(shared, session, &entry).await;
+    }
+    let (replaces, mut apps) = last.map_or((0, Vec::new()), |n| (n.id, n.apps));
+    for app in new {
+        if !apps.contains(&app) {
+            apps.push(app);
+        }
+    }
+    let summary = closed::notice(&apps);
+    let can_open = apps.iter().any(|a| !a.entry.is_empty());
+    let mut hints = HashMap::from([("urgency", 1u8.into()), ("x-andromeda-rule", CLOSED_RULE.into())]);
+    let mut icon = "dialog-warning";
+    if let [app] = apps.as_slice()
+        && !app.entry.is_empty()
+    {
+        hints.insert("desktop-entry", app.entry.as_str().into());
+        if !app.icon.is_empty() {
+            icon = &app.icon;
+        }
+    }
+    let notice = notify::Notice {
+        app: "Andromeda",
+        replaces,
+        icon,
+        summary: &summary,
+        body: "The computer ran out of memory.",
+        actions: if can_open { &[REOPEN, "Open Again"] } else { &[] },
+        hints,
+    };
+    let id = notify::notify(session, &notice).await.logged("closed: notice")?;
+    Some(ClosedNotice { id, at: Instant::now(), apps })
+}
+
 /// Feeds `per = "unit"` rules: failed units of the system and the user manager.
 async fn follow_units(system: Connection, session: Connection, shared: Shared) {
     // Units first seen failed soon after a compositor crash; they stay its victims until they recover.
@@ -1745,34 +2009,37 @@ async fn follow_units(system: Connection, session: Connection, shared: Shared) {
     }
 }
 
-/// Feeds `per = "crash"` rules from `journalctl -f`; a crash counts for 24 h.
+/// Feeds `per = "crash"` rules from `journalctl -f`; a crash counts for 24 h. The reader starts again when it ends, as
+/// it does when journald restarts.
 async fn follow_crashes(shared: Shared) {
+    let mut recent = crashes::Recent::default();
+    loop {
+        if let Err(e) = read_crashes(&shared, &mut recent).await {
+            log::warn!("session: no crash source: {e}");
+            return;
+        }
+        log::warn!("session: journalctl ended; crashes are followed again in {} s", CRASHES_RETRY.as_secs());
+        tokio::time::sleep(CRASHES_RETRY).await;
+    }
+}
+
+/// Until `journalctl` ends; an error when it cannot start.
+async fn read_crashes(shared: &Shared, recent: &mut crashes::Recent) -> std::io::Result<()> {
     use tokio::io::AsyncBufReadExt;
-    let child = tokio::process::Command::new("journalctl")
+    let mut child = tokio::process::Command::new("journalctl")
         .args(["-f", "-n", "0", "-o", "json", "--output-fields=MESSAGE_ID,COREDUMP_EXE,COREDUMP_COMM"])
         .arg(format!("MESSAGE_ID={}", crashes::COREDUMP_ID))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)
-        .spawn();
-    let mut child = match child {
-        Ok(child) => child,
-        Err(e) => {
-            log::warn!("session: no crash source: {e}");
-            return;
-        }
-    };
-    let Some(stdout) = child.stdout.take() else { return };
+        .spawn()?;
+    let Some(stdout) = child.stdout.take() else { return Ok(()) };
     let mut lines = tokio::io::BufReader::new(stdout).lines();
-    let mut recent = crashes::Recent::default();
     let mut tick = tokio::time::interval(CRASHES_EVERY);
     loop {
         tokio::select! {
             line = lines.next_line() => {
-                let Ok(Some(line)) = line else {
-                    log::warn!("session: journalctl ended; crashes are not followed");
-                    return;
-                };
+                let Ok(Some(line)) = line else { return Ok(()) };
                 let Some(exe) = crashes::exe_of(&line) else { continue };
                 recent.add(exe, Instant::now());
             }
@@ -1786,7 +2053,7 @@ async fn follow_crashes(shared: Shared) {
                 (exe, vec![("crash.count", Value::Num(n as f64)), ("crash.with_desktop", Value::Bool(with_desktop))])
             })
             .collect();
-        set_rows(&shared, "crash", rows).await;
+        set_rows(shared, "crash", rows).await;
     }
 }
 

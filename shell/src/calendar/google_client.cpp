@@ -253,7 +253,7 @@ namespace calendar {
               const auto j = nlohmann::json::parse(evResp.body);
               parseEventsInto(j, meta, ctx->events);
             } catch (const std::exception& e) {
-              kLog.warn("events parse error for calendar {}: {}", meta.name, e.what());
+              kLog.warn("events parse error for calendar {}: {}", Private{meta.name}, e.what());
             }
           } else {
             kLog.warn("events fetch failed http={}", evResp.status);

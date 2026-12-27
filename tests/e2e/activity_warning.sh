@@ -39,6 +39,7 @@ with_noctalia '
   echo max > "$OC/memory.high"
   "$NOCTALIA" msg activity-open opencode.service > /dev/null
   sleep 1.5 # real time: the Activity window maps and paints
+  settle_shell # and the workspace has scrolled to it: the click takes its place
   grim "$OUT/activity-limit.png"
   bash "$E2E/activity_click.sh" "10 %" # the Limit picker, a real click
   poll_for 5 grep -q "^SetUnitProperties opencode.service True CPUQuotaPerSecUSec=$(( $(nproc) * 100000 )) " "$OUT/calls.txt" || true

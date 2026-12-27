@@ -25,7 +25,11 @@ bool LauncherPanel::usesBrowserLayout() const {
 }
 
 float LauncherPanel::preferredWidth() const {
-  return scaled(usesStartLayout() ? Tokens::componentLauncherStartWidth : Tokens::componentLauncherWidth);
+  if (usesStartLayout()) {
+    return scaled(Tokens::componentLauncherStartWidth);
+  }
+  const bool chosen = m_config != nullptr && usesBrowserLayout();
+  return scaled(chosen ? static_cast<float>(m_config->config().shell.launcher.width) : Tokens::componentLauncherWidth);
 }
 
 float LauncherPanel::preferredHeight() const {
@@ -33,6 +37,14 @@ float LauncherPanel::preferredHeight() const {
     return scaled(Tokens::componentLauncherStartMaxHeight);
   }
   return scaled(usesBrowserLayout() ? std::max(launcherSheetHeight(), launcherListSheetHeight()) : 500.0F);
+}
+
+// The bare search line is a pill; the first row that opens under it turns its corners into the sheet's.
+float LauncherPanel::sheetPieceRadius(float height) const {
+  const float scale = contentScale();
+  const float field = Tokens::componentLauncherSearch * scale;
+  const float open = std::clamp((height - field) / (Tokens::componentLauncherRow * scale), 0.0F, 1.0F);
+  return std::lerp(field * 0.5F, Style::scaledRadius(Tokens::componentLauncherSearchRadius, scale), open);
 }
 
 float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*contentWidth*/) {
@@ -122,7 +134,7 @@ void LauncherPanel::finishActivation(
   const bool isImage = activated != m_results.end()
       && (activated->presentation == "clipboard-image" || isMediaPresentation(*activated));
   PanelManager::instance().closePanel(false);
-  if (copied && provider.supportsAutoPaste() && m_onCopiedActivation) {
+  if (copied && provider.pastes(resultId) && m_onCopiedActivation) {
     m_onCopiedActivation(isImage);
   }
   if (appLaunch && m_onAppLaunch) {
@@ -135,6 +147,15 @@ void LauncherPanel::addProvider(std::unique_ptr<LauncherProvider> provider) {
   provider->initialize();
   LauncherProvider* providerPtr = provider.get();
   provider->setResultsChangedCallback([this, providerPtr] { onProviderResultsChanged(*providerPtr); });
+  provider->setControlChangedCallback([this, providerPtr](const std::string& id) {
+    const auto it = std::ranges::find_if(m_results, [&](const LauncherResult& r) {
+      return r.id == id && r.providerId == providerPtr->id();
+    });
+    if (m_ui.input != nullptr && it != m_results.end()) {
+      syncControl(static_cast<std::size_t>(it - m_results.begin()));
+      PanelManager::instance().requestLayout();
+    }
+  });
   provider->setQueryRequestedCallback([this](const std::string& query) { setQuery(query); });
   provider->setActivationDoneCallback([this, providerPtr](const std::string& resultId, bool copied) {
     finishActivation(*providerPtr, resultId, copied);
@@ -183,63 +204,12 @@ void LauncherPanel::prefetchAppIcons() {
       },
       [this, size, key](Prefetch prefetch) {
         m_iconPrefetching = false;
-        const bool first = m_iconPrefetchKey == 0;
         m_iconPrefetchKey = key;
         for (auto& [name, path] : prefetch.paths) {
           m_iconResolver.prime(name, size, std::move(path), prefetch.generation);
         }
-        if (first) {
-          warmModeText();
-        }
       }
   );
-}
-
-void LauncherPanel::warmModeText() {
-  const float scale = shell::panel_surface::contentScale(m_config);
-  const auto firstPage = [this](std::string_view id) {
-    const auto provider = std::ranges::find(m_providers, id, [](const auto& p) { return p->id(); });
-    return provider != m_providers.end() ? (*provider)->query("") : std::vector<LauncherResult>{};
-  };
-  constexpr std::size_t kRows = 8;
-  const auto emoji = firstPage("Emoji");
-  for (std::size_t i = 0; i < std::min(emoji.size(), kRows * kEmojiColumns); ++i) {
-    m_textWarmup.emplace_back(emoji[i].badge, Tokens::componentLauncherEmoji * scale);
-  }
-  const auto symbols = firstPage("Symbols");
-  for (std::size_t i = 0; i < std::min<std::size_t>(symbols.size(), 3 * kRows); ++i) {
-    m_textWarmup.emplace_back(symbols[i].title, Style::fontSizeCaption * scale);
-    m_textWarmup.emplace_back(symbols[i].title, Style::fontSizeBody * scale);
-  }
-  struct Progress {
-    std::size_t items = 0;
-    std::size_t waited = 0;
-    noctalia::profiling::StopWatch watch;
-  };
-  const auto step = [this, progress = std::make_shared<Progress>(Progress{.items = m_textWarmup.size()})](
-                        const auto& self
-                    ) -> void {
-    RenderContext* context = PanelManager::instance().renderContext();
-    if (m_textWarmup.empty() || context == nullptr) {
-      kLog.info(
-          "text warm-up done: {} layouts in {:.0f} ms, {} ticks waited for a frame", progress->items,
-          progress->watch.elapsedMs(), progress->waited
-      );
-      m_textWarmup.clear();
-      return;
-    }
-    // One layout per tick, and none while a frame waits: a fallback-font layout takes 5-11 ms and cannot be split.
-    if (!Surface::hasPendingFrameWork() && !Surface::hasPendingRenders()) {
-      ScaledRenderer renderer(*context, 1.0F);
-      const auto [text, size] = std::move(m_textWarmup.back());
-      m_textWarmup.pop_back();
-      (void)renderer.measureText(text, size);
-    } else {
-      ++progress->waited;
-    }
-    m_textWarmupTimer.start(std::chrono::milliseconds(16), [self] { self(self); });
-  };
-  step(step);
 }
 
 void LauncherPanel::clearDynamicProviders() {
@@ -543,7 +513,7 @@ void LauncherPanel::create() {
         .fillWidth = true,
         .fillHeight = true,
     });
-    styleGlassPiece(*container, Style::scaledRadius(Tokens::componentLauncherSearchRadius, scale), scale, panelCardOpacity());
+    styleGlassPiece(*container, sheetPieceRadius(Tokens::componentLauncherSearch * scale), scale, panelCardOpacity());
     input->setFlexGrow(1.0F);
     // DESIGN.md "Show all" B: fill_1 capsule h 24, footnote label_1, x symbol; a click leaves the scope.
     const auto filesToken = [this, scale] {
@@ -817,6 +787,11 @@ void LauncherPanel::doLayout(Renderer& renderer, float width, float height) {
     m_ui.startFooter->setRadii(Radii{0.0F, 0.0F, body.br, body.bl});
   }
 
+  if (m_browserMode) {
+    const float radius = sheetPieceRadius(height);
+    m_ui.container->setRadius(radius);
+    m_ui.container->setGlassPiece(radius);
+  }
   m_ui.container->setSize(width, height);
   m_ui.container->layout(renderer);
   const float previousRowHeight = m_launcherRowHeight;

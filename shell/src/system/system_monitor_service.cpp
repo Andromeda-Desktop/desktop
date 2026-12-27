@@ -980,7 +980,9 @@ void SystemMonitorService::retainSampling() {
   {
     std::scoped_lock wakeLock{m_wakeMutex};
     ++m_samplingRefs;
+    m_wakeGeneration.fetch_add(1, std::memory_order_relaxed); // it may be parked at the resting pace
   }
+  m_wakeCv.notify_one();
   start();
 }
 
@@ -995,11 +997,37 @@ void SystemMonitorService::releaseSampling() {
   m_wakeCv.notify_one();
 }
 
+void SystemMonitorService::retainResting() {
+  {
+    std::scoped_lock wakeLock{m_wakeMutex};
+    ++m_restingRefs;
+  }
+  start();
+}
+
+void SystemMonitorService::releaseResting() {
+  {
+    std::scoped_lock wakeLock{m_wakeMutex};
+    if (--m_restingRefs != 0) {
+      return;
+    }
+    m_wakeGeneration.fetch_add(1, std::memory_order_relaxed);
+  }
+  m_wakeCv.notify_one();
+}
+
+void SystemMonitorService::setOnBattery(bool onBattery) {
+  std::scoped_lock wakeLock{m_wakeMutex};
+  m_onBattery = onBattery; // from the next reading on
+}
+
 void SystemMonitorService::touchSampling() {
   {
     std::scoped_lock wakeLock{m_wakeMutex};
     m_samplingLeaseEnd = std::chrono::steady_clock::now() + kSamplingLease;
+    m_wakeGeneration.fetch_add(1, std::memory_order_relaxed);
   }
+  m_wakeCv.notify_one();
   start();
 }
 
@@ -1245,9 +1273,30 @@ void SystemMonitorService::samplingLoop() {
   auto nextNetwork = Clock::now();
   auto nextDisk = Clock::now();
   auto nextHistory = Clock::now();
+  auto lastNetwork = Clock::now();
+  bool wasResting = false;
+  bool firstCpu = true;
 
   while (m_running.load()) {
     const std::uint64_t wakeGeneration = m_wakeGeneration.load();
+    bool resting = false;
+    std::chrono::seconds pace{0};
+    {
+      std::scoped_lock wakeLock{m_wakeMutex};
+      resting = m_samplingRefs == 0 && Clock::now() >= m_samplingLeaseEnd;
+      pace = restingInterval(m_onBattery);
+    }
+    // At rest every interval is a whole number of paces, so the readings share their wake-ups.
+    const auto every = [resting, pace](std::chrono::seconds interval) {
+      return resting ? pace * ((interval + pace - std::chrono::seconds(1)) / pace) : interval;
+    };
+    if (wasResting && !resting) {
+      const auto due = Clock::now();
+      for (auto* next : {&nextCpu, &nextGpu, &nextMemory, &nextNetwork, &nextDisk, &nextHistory}) {
+        *next = std::min(*next, due);
+      }
+    }
+    wasResting = resting;
     // Per-core is opt-in via retainCpuCores() and runs on a 1 s cadence, apart from the 2 s aggregate:
     // its consumers want per-second resolution.
     const bool cpuCoresEnabled = m_cpuCoreRefs.load(std::memory_order_relaxed) > 0;
@@ -1281,6 +1330,7 @@ void SystemMonitorService::samplingLoop() {
           const auto split = cpu_stat::splitBetween(*prevCpu, *currentCpu).value_or(cpu_stat::Split{});
           std::scoped_lock lock{m_statsMutex};
           m_latest.cpuUsagePercent = *usage;
+          m_latest.cpuUsageAvailable = true;
           m_latest.cpuUserPercent = split.user;
           m_latest.cpuSystemPercent = split.system;
         }
@@ -1308,7 +1358,11 @@ void SystemMonitorService::samplingLoop() {
         }
       }
 
-      nextCpu = now + kCpuInterval;
+      // The first one only starts the count, and the second comes between the others: at rest it then joins their round.
+      nextCpu = firstCpu ? now + std::chrono::seconds(1)
+          : resting && nextMemory > now + std::chrono::seconds(1) ? nextMemory
+                                                                  : now + every(kCpuInterval);
+      firstCpu = false;
       const auto freq = noctalia::system::cpu_freq::readFreqs();
       {
         std::scoped_lock lock{m_statsMutex};
@@ -1366,13 +1420,14 @@ void SystemMonitorService::samplingLoop() {
         m_latest.zramAvailable = zramBytes.has_value();
         m_latest.zramUsedMb = zramBytes.value_or(0) / (1024 * 1024);
       }
-      nextMemory = now + kMemoryInterval;
+      nextMemory = now + every(kMemoryInterval);
       statsTouched = true;
     }
 
     if (now >= nextNetwork) {
       if (const auto currentNetBytes = readNetBytes(); currentNetBytes.has_value()) {
-        const double scale = 1.0 / std::chrono::duration<double>(kNetworkInterval).count();
+        const double scale = 1.0 / std::max(0.1, std::chrono::duration<double>(now - lastNetwork).count());
+        lastNetwork = now;
         double totalRx = 0.0;
         double totalTx = 0.0;
         double virtualRx = 0.0;
@@ -1411,7 +1466,7 @@ void SystemMonitorService::samplingLoop() {
         m_latest.netTxBytesPerSec = totalTx;
         m_latest.netThroughputByInterface = std::move(byInterface);
       }
-      nextNetwork = now + kNetworkInterval;
+      nextNetwork = now + every(kNetworkInterval);
       statsTouched = true;
     }
 
@@ -1475,7 +1530,7 @@ void SystemMonitorService::samplingLoop() {
           }
         }
       }
-      nextGpu = now + kGpuInterval;
+      nextGpu = now + every(kGpuInterval);
       statsTouched = true;
     }
 
@@ -1506,7 +1561,7 @@ void SystemMonitorService::samplingLoop() {
           it->second.latestAvailBytes = data.availBytes;
         }
       }
-      nextDisk = now + kDiskInterval;
+      nextDisk = now + every(kDiskInterval);
     }
 
     if (statsTouched) {
@@ -1531,7 +1586,7 @@ void SystemMonitorService::samplingLoop() {
         disk.history[writeIndex] = disk.latestPercent;
       }
       m_historyHead = (m_historyHead + 1) % kHistorySize;
-      nextHistory = now + kHistoryInterval;
+      nextHistory = now + every(kHistoryInterval);
     }
 
     auto nextWake = std::min({nextCpu, nextGpu, nextMemory, nextNetwork, nextDisk, nextHistory});
@@ -1541,9 +1596,9 @@ void SystemMonitorService::samplingLoop() {
 
     std::unique_lock wakeLock{m_wakeMutex};
     // A release can land during a sample or while parked on a long metric deadline.
-    const auto wanted = [this]() { return m_samplingRefs > 0 || Clock::now() < m_samplingLeaseEnd; };
+    const auto wanted = [this]() { return m_samplingRefs > 0 || m_restingRefs > 0 || Clock::now() < m_samplingLeaseEnd; };
     if (wanted()) {
-      if (m_samplingRefs == 0) {
+      if (m_samplingRefs == 0 && Clock::now() < m_samplingLeaseEnd) {
         nextWake = std::min(nextWake, m_samplingLeaseEnd);
       }
       m_wakeCv.wait_until(wakeLock, nextWake, [this, wakeGeneration]() {

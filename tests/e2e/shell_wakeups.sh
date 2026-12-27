@@ -2,7 +2,8 @@
 # Shell wakeup and redraw budget: the headless shell's main thread per scenario, measured two ways:
 # voluntary context switches of that thread, and the shell's own main-loop profiler (ANDROMEDA_IDLE_PROFILE: loops,
 # redraws, top wake sources). Scenarios: idle; media playing with no local audio stream (phone media over Link; a test
-# MPRIS player whose Position does not advance), where the island waveform must still move (compositor dsk loop).
+# MPRIS player whose Position does not advance), on the shipped bar; the same on a bar without the pills beside the
+# clock, where the island shows the song and its waveform must still move (compositor dsk loop).
 # Run after any change that can add timers, polling or redraws: `just e2e-one shell_wakeups`.
 # Writes result.txt and per-scenario profiles to $OUT (default ./artifacts/shell-wakeups).
 set -euo pipefail
@@ -51,12 +52,22 @@ with_noctalia '
   python3 "$(dirname "$NOCTALIA")/../../tests/e2e/mpris_test_player.py" "$OUT/player-calls.txt" &
   mpris_owned() { gdbus call --session -d org.freedesktop.DBus -o / -m org.freedesktop.DBus.NameHasOwner org.mpris.MediaPlayer2.e2e 2>/dev/null | grep -q true; }
   poll_for 5 mpris_owned || true
-  sleep 3 # real time: the island grows into the media face and the position probe gives up
+  sleep 3 # real time: the pill takes the song and the position probe gives up
+  scenario media
+
+  cat >> "$HOME/.config/andromeda/shell/config.toml" <<CONFIG
+
+[bar.default]
+start = ["launcher_button", "island_workspaces", "island_break", "island_app"]
+center = []
+end = ["tray", "shelf", "clipboard", "screenshot", "island_break", "island_network", "island_bluetooth", "island_volume", "island_battery", "notifications", "control_center_button"]
+CONFIG
+  sleep 3 # real time: the bar comes back without the pills and the island grows into the media face
   grim -g "0,0 1280x40" "$OUT/media-a.png"
   sleep 0.1 # real time: the waveform loop moves on the compositor clock
   grim -g "0,0 1280x40" "$OUT/media-b.png"
   cmp -s "$OUT/media-a.png" "$OUT/media-b.png" && { echo "FAIL: the island waveform did not move in 100 ms" | tee -a "$OUT/result.txt"; fail=1; }
-  scenario media
+  scenario waveform
   exit $fail
 '
 echo "PASS; artifacts: $OUT"

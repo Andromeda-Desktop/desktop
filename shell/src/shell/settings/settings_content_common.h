@@ -57,8 +57,6 @@ namespace settings {
   void applyWallpaperIllustration(Flex& flex);
   // Its three colours, at 0, 0.6 and 1 across.
   [[nodiscard]] std::array<Color, 3> wallpaperIllustrationColors(bool light);
-  // A live miniature of the dock on a wallpaper-like plane: edge, icon size and magnification follow `dock`.
-  [[nodiscard]] std::unique_ptr<Flex> makeDockPreview(const DockConfig& dock, float scale);
   // Hairline between the rows of a card body.
   void addSettingsRowSeparators(Flex& body, float scale);
   // A full-width chevron row that opens another view or a fold; `trailing` is a muted value or count.
@@ -88,5 +86,8 @@ namespace settings {
   [[nodiscard]] std::string
   sessionActionRowSummary(const std::vector<SelectOption>& kindOptions, const SessionPanelActionConfig& row);
   [[nodiscard]] std::string sessionActionDisplayTitle(const SessionPanelActionConfig& row);
+
+  // The first shortcut bound to `action`, as its keys are printed; empty when none is.
+  [[nodiscard]] std::string shortcutFor(const SettingsControl& compositor, std::string_view action);
 
 } // namespace settings

@@ -28,6 +28,10 @@
 #include "shell/bar/widgets/keyboard_layout_widget_definition.h"
 #include "shell/bar/widgets/launcher_widget.h"
 #include "shell/bar/widgets/launcher_widget_definition.h"
+#include "shell/bar/widgets/live_pill_widget.h"
+#include "shell/bar/widgets/stats_widget_definition.h"
+#include "shell/bar/widgets/live_pill_widget_definition.h"
+#include "shell/bar/widgets/live_places_widget.h"
 #include "shell/bar/widgets/lock_keys_widget.h"
 #include "shell/bar/widgets/lock_keys_widget_definition.h"
 #include "shell/bar/widgets/media_widget.h"
@@ -43,6 +47,7 @@
 #include "shell/bar/widgets/power_profile_widget.h"
 #include "shell/bar/widgets/privacy_widget.h"
 #include "shell/bar/widgets/privacy_widget_definition.h"
+#include "shell/bar/widgets/safe_mode_widget.h"
 #include "shell/bar/widgets/screenshot_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/bar/widgets/screenshot_widget_definition.h"
@@ -50,6 +55,9 @@
 #include "shell/bar/widgets/session_widget_definition.h"
 #include "shell/bar/widgets/settings_widget.h"
 #include "shell/bar/widgets/settings_widget_definition.h"
+#include "shell/bar/widgets/shelf_widget.h"
+#include "shell/bar/widgets/dock_trash_widget.h"
+#include "shell/bar/widgets/shelf_widget_definition.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/show_desktop_widget_definition.h"
 #include "shell/bar/widgets/spacer_widget_definition.h"
@@ -82,6 +90,7 @@ namespace {
   // Workspace dots (user, 2026-11-02): the current workspace is a 20 wide capsule.
   constexpr float kIslandDot = 7.0F;
   constexpr float kIslandDotActiveWidth = 20.0F;
+  constexpr float kAppIslandMax = 200.0F;
   constexpr Logger kLog("shell");
 
   template <typename T, typename... Args> std::unique_ptr<Widget> createWidget(float contentScale, Args&&... args) {
@@ -90,20 +99,54 @@ namespace {
     return widget;
   }
 
+  // The dock's pill: icons of 22 in places of 32.
+  constexpr float kDockIcon = 22.0F;
+  constexpr std::int32_t kDockCell = 32;
+
+  // The dock as set for one display, and where a change made in its pill is saved.
+  struct DockHere {
+    DockConfig config;
+    std::string table; // the display's own table, if it has one
+    bool pinnedHere = false;
+    bool trashHere = false;
+
+    [[nodiscard]] std::vector<std::string> path(const char* key, bool own) const {
+      return own ? std::vector<std::string>{"dock", "monitor", table, key} : std::vector<std::string>{"dock", key};
+    }
+  };
+
+  DockHere dockHere(const Config& config, const WaylandOutput* output) {
+    DockHere here{.config = config.dock};
+    if (output == nullptr) {
+      return here;
+    }
+    here.config = ConfigService::resolveForOutput(config.dock, *output, config.accessibility.uiScale);
+    for (const auto& override : config.dock.monitorOverrides) {
+      if (!override.tableName.empty() && outputMatchesSelector(override.match, *output)) {
+        here.table = override.tableName;
+        here.pinnedHere = override.pinned.has_value();
+        here.trashHere = override.showTrash.has_value();
+        break;
+      }
+    }
+    return here;
+  }
+
 } // namespace
 
 WidgetFactory::WidgetFactory(const BarServices& services)
     : m_platform(services.platform), m_configService(services.config), m_config(services.config.config()),
       m_notifications(services.notifications), m_tray(services.tray), m_audio(services.audio),
-      m_easyEffects(services.easyEffects), m_upower(services.upower), m_sysmon(services.sysmon),
+      m_easyEffects(services.easyEffects), m_upower(services.upower), m_sysmon(services.sysmon), m_games(services.games),
       m_powerProfiles(services.powerProfiles), m_network(services.network), m_modem(services.modem),
       m_mpris(services.mpris),
       m_audioSpectrum(services.audioSpectrum), m_httpClient(services.httpClient), m_weather(services.weather),
+      m_calendar(services.calendar), m_liveActivities(services.liveActivities),
       m_nightLight(services.nightLight), m_bluetooth(services.bluetooth),
       m_link(services.link), m_brightness(services.brightness), m_lockKeys(services.lockKeys),
       m_clipboard(services.clipboard), m_fileWatcher(services.fileWatcher), m_screenshots(services.screenshots),
       m_renderContext(services.renderContext), m_scriptApi(services.scriptApi), m_bus(services.bus),
-      m_appMenuRegistrar(services.appMenuRegistrar) {
+      m_appMenuRegistrar(services.appMenuRegistrar), m_shelf(services.shelf), m_trash(services.trash), m_left(services.left) {
   scripting::PluginRegistry::instance().ensureScanned();
 }
 
@@ -142,6 +185,46 @@ std::unique_ptr<Widget> WidgetFactory::create(
     bool verticalBar;
   };
 
+  // Narrower screens show the mark of safe mode without its words.
+  static constexpr int kSafeModeWordsWidth = 1400;
+
+  static constexpr auto liveServices = [](const WidgetFactory& f) {
+    return LiveFaces::Services{
+        .activities = f.m_liveActivities,
+        .left = f.m_left,
+        .mpris = f.m_mpris,
+        .weather = f.m_weather,
+        .calendar = f.m_calendar,
+        .notifications = f.m_notifications,
+        .clipboard = f.m_clipboard,
+    };
+  };
+  static constexpr auto createLivePill = [](const WidgetFactory& f, const BuiltinWidgetContext& context, LivePillWidget::Side side) {
+    const auto& definition = side == LivePillWidget::Side::Left ? liveLeftWidgetDefinition() : liveAheadWidgetDefinition();
+    LivePillWidget::Options options = definition.resolve(context.config, context.settingContext);
+    if (side == LivePillWidget::Side::Ahead) {
+      // What the user left moved here from `live_left`: what was turned off there stays off.
+      const auto& widgets = f.m_configService.config().widgets;
+      if (const auto left = widgets.find("live_left"); left != widgets.end()) {
+        const auto keep = [&](const char* key, bool& on) {
+          if (context.config == nullptr || context.config->findSetting(key) == nullptr) {
+            on = on && left->second.getBool(key, true);
+          }
+        };
+        keep("show_codes", options.codes);
+        keep("show_downloads", options.downloads);
+        keep("show_song", options.song);
+        keep("show_files", options.files);
+      }
+    }
+    return createWidget<LivePillWidget>(
+        context.contentScale, side, liveServices(f), f.m_configService, context.output, std::move(options)
+    );
+  };
+  static constexpr auto createLivePlaces = [](const WidgetFactory& f, const BuiltinWidgetContext& context, LivePlacesWidget::Look look) {
+    return createWidget<LivePlacesWidget>(context.contentScale, look, liveServices(f), f.m_configService, context.output);
+  };
+
   // A clock without its own format follows the Date & Time settings. One with its own format and
   // follow_time_format (the layout presets' clocks) keeps its layout but takes the 24-Hour Time switch.
   static constexpr auto clockOptions = [](const ShellConfig& shell, const BuiltinWidgetContext& context) {
@@ -176,6 +259,8 @@ std::unique_ptr<Widget> WidgetFactory::create(
             auto options = activeWindowWidgetDefinition().resolve(context.config, context.settingContext);
             options.iconSize = static_cast<int>(Tokens::componentIslandIcon);
             options.minWidth = 0;
+            // The app's island ends at 200: beside the longest one the live pill left of the clock still has its room.
+            options.maxWidth = std::min(options.maxWidth, static_cast<int>(kAppIslandMax - 2.0F * Tokens::componentIslandEndInset));
             options.appName = true;
             options.iconGap = Tokens::componentIslandGap * context.contentScale;
             if (f.m_renderContext != nullptr) {
@@ -202,6 +287,42 @@ std::unique_ptr<Widget> WidgetFactory::create(
             return createWidget<WindowMenuWidget>(
                 context.contentScale, context.output, f.m_configService, f.m_platform, *f.m_renderContext,
                 context.barPosition, f.m_bus, f.m_appMenuRegistrar
+            );
+          }},
+      {"dock_apps", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            const DockHere dock = dockHere(f.m_config, f.m_platform.findOutputByWl(context.output));
+            TaskbarWidgetOptions options;
+            options.showAllOutputs = !dock.config.activeMonitorOnly;
+            options.showRunning = dock.config.showRunning;
+            options.pinned = dock.config.pinned;
+            options.pinnedOpacity = 1.0F;
+            options.combineApps = TaskbarCombine::Always;
+            options.iconScale = kDockIcon / Style::baseGlyphSize;
+            options.cellSize = kDockCell;
+            options.itemSpacing = 0;
+            options.runningBar = true;
+            options.windowPreviews = true;
+            options.dock = true;
+            return createWidget<TaskbarWidget>(
+                context.contentScale, f.m_platform, f.m_configService, context.output, std::move(options),
+                TaskbarWidgetContext{
+                    .barPosition = context.barPosition,
+                    .barName = context.barName,
+                    .widgetName = context.name,
+                    .activities = f.m_liveActivities,
+                    .pinnedPath = dock.path("pinned", dock.pinnedHere),
+                    .notifications = f.m_notifications,
+                }
+            );
+          }},
+      {"dock_trash", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            if (f.m_trash == nullptr || f.m_renderContext == nullptr) {
+              return std::unique_ptr<Widget>{};
+            }
+            const DockHere dock = dockHere(f.m_config, f.m_platform.findOutputByWl(context.output));
+            return createWidget<DockTrashWidget>(
+                context.contentScale, f.m_platform, f.m_configService, *f.m_renderContext, context.output, *f.m_trash,
+                context.barPosition, dock.path("show_trash", dock.trashHere)
             );
           }},
       {"island_battery", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
@@ -248,9 +369,17 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 context.contentScale, context.verticalBar, SpacerWidget::Options{.length = 0, .islandBreak = true}
             );
           }},
+      {"clock_room", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
+            return createWidget<SpacerWidget>(
+                context.contentScale, context.verticalBar, SpacerWidget::Options{.length = 0, .clockRoom = true}
+            );
+          }},
       {"island_divider", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
             return createWidget<SpacerWidget>(
-                context.contentScale, context.verticalBar, SpacerWidget::Options{.length = 1, .line = true}
+                context.contentScale, context.verticalBar,
+                SpacerWidget::Options{
+                    .length = 1, .line = true, .lead = std::max(0.0F, Tokens::componentIslandGroupGap - context.widgetSpacing)
+                }
             );
           }},
       {"island_workspaces", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
@@ -294,7 +423,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
               return std::unique_ptr<Widget>{};
             }
             return createWidget<ClipboardWidget>(
-                context.contentScale, context.output,
+                context.contentScale, f.m_clipboard, f.m_liveActivities,
                 clipboardWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
@@ -316,7 +445,8 @@ std::unique_ptr<Widget> WidgetFactory::create(
 #endif
       {"keyboard_layout", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<KeyboardLayoutWidget>(
-                context.contentScale, f.m_platform, f.m_tray,
+                context.contentScale, context.output, f.m_configService, f.m_platform, f.m_renderContext, f.m_tray,
+                context.barPosition,
                 keyboardLayoutWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
@@ -334,6 +464,18 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 context.contentScale, f.m_platform, target,
                 launcherWidgetDefinition().resolve(context.config, context.settingContext)
             );
+          }},
+      {"live_ahead", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            return createLivePill(f, context, LivePillWidget::Side::Ahead);
+          }},
+      {"live_capsules", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            return createLivePlaces(f, context, LivePlacesWidget::Look::Capsules);
+          }},
+      {"live_left", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            return createLivePill(f, context, LivePillWidget::Side::Left);
+          }},
+      {"live_places", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            return createLivePlaces(f, context, LivePlacesWidget::Look::Places);
           }},
       {"lock_keys", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             if (f.m_lockKeys == nullptr) {
@@ -377,6 +519,19 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 privacyWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
+      {"safe_mode", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            const auto& bars = f.m_configService.config().bars;
+            const auto bar = std::ranges::find(bars, context.barName, &BarConfig::name);
+            using Form = SafeModeWidget::Form;
+            const WaylandOutput* output = f.m_platform.findOutputByWl(context.output);
+            return createWidget<SafeModeWidget>(
+                context.contentScale,
+                bar == bars.end() || bar->islands                              ? Form::Pill
+                    : static_cast<float>(bar->thickness) >= Tokens::sizeControlL ? Form::Place
+                                                                                 : Form::Capsule,
+                output != nullptr && output->logicalWidth > 0 && output->logicalWidth < kSafeModeWordsWidth
+            );
+          }},
       {"screenshot", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             if (f.m_screenshots == nullptr || f.m_renderContext == nullptr
                 || !f.m_screenshots->available()) {
@@ -386,6 +541,14 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 context.contentScale, context.output, *f.m_screenshots, f.m_configService,
                 f.m_platform, *f.m_renderContext, context.barPosition,
                 screenshotWidgetDefinition().resolve(context.config, context.settingContext)
+            );
+          }},
+      {"shelf", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            if (f.m_shelf == nullptr) {
+              return std::unique_ptr<Widget>{};
+            }
+            return createWidget<ShelfWidget>(
+                context.contentScale, f.m_shelf, shelfWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
       {"session", [](const WidgetFactory&, const BuiltinWidgetContext& context) {
@@ -423,6 +586,29 @@ std::unique_ptr<Widget> WidgetFactory::create(
                 spacerWidgetDefinition().resolve(context.config, context.settingContext)
             );
           }},
+      {"stats", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            if (f.m_sysmon == nullptr || context.verticalBar) {
+              return std::unique_ptr<Widget>{};
+            }
+            const auto& bars = f.m_configService.config().bars;
+            const auto bar = std::ranges::find(bars, context.barName, &BarConfig::name);
+            const StatsWidget::Form form = bar == bars.end() || bar->islands ? StatsWidget::Form::Pill
+                : static_cast<float>(bar->thickness) >= Tokens::sizeControlL ? StatsWidget::Form::Place
+                                                                             : StatsWidget::Form::Capsule;
+            return createWidget<StatsWidget>(
+                context.contentScale, form,
+                StatsWidget::Services{
+                    .monitor = f.m_sysmon,
+                    .upower = f.m_upower,
+                    .config = f.m_configService,
+                    .platform = f.m_platform,
+                    .renderContext = f.m_renderContext,
+                    .games = f.m_games,
+                },
+                context.output, context.barPosition,
+                statsWidgetDefinition().resolve(context.config, context.settingContext)
+            );
+          }},
       {"taskbar", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             return createWidget<TaskbarWidget>(
                 context.contentScale, f.m_platform, f.m_configService, context.output,
@@ -431,6 +617,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
                     .barPosition = context.barPosition,
                     .barName = context.barName,
                     .widgetName = context.name,
+                    .activities = f.m_liveActivities,
                 }
             );
           }},

@@ -5,6 +5,7 @@
 #include "output/output.h"
 #include "scene/surface_shape.h"
 #include "server/server.h"
+#include "view/view.h"
 #include "wlr.h"
 #include "xwayland/xwayland.h"
 
@@ -17,9 +18,10 @@ namespace andromeda {
   namespace {
 
     // An override-redirect window that takes the keyboard says so through its window type. A managed menu or dropdown
-    // is focused by the window manager, as on X11; a tooltip or drag icon never is.
+    // is focused by the window manager, as on X11; a tooltip, notification or drag icon never is.
     bool takesKeyboard(const wlr_xwayland_surface* xsurface) {
-      if (wlr_xwayland_surface_icccm_input_model(xsurface) == WLR_ICCCM_INPUT_MODEL_NONE) {
+      if (wlr_xwayland_surface_has_window_type(xsurface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_NOTIFICATION)
+          || wlr_xwayland_surface_icccm_input_model(xsurface) == WLR_ICCCM_INPUT_MODEL_NONE) {
         return false;
       }
       if (xsurface->override_redirect) {
@@ -42,6 +44,28 @@ namespace andromeda {
     // A drag icon follows the pointer and has no way in or out of its own.
     bool isDragIcon(const wlr_xwayland_surface* xsurface) {
       return wlr_xwayland_surface_has_window_type(xsurface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DND);
+    }
+
+    // The window a popup belongs to: the one it names, else the focused or newest window of its process.
+    const View* ownerOf(Server& server, const wlr_xwayland_surface* xsurface) {
+      for (const wlr_xwayland_surface* parent = xsurface->parent; parent != nullptr; parent = parent->parent) {
+        if (parent->surface != nullptr) {
+          if (const View* view = View::fromSurface(parent->surface); view != nullptr) {
+            return view;
+          }
+        }
+      }
+      const View* found = nullptr;
+      for (const auto& view : server.registry().all()) {
+        if (xsurface->pid > 0
+            && view->mapped()
+            && view->xwayland()
+            && view->pid() == xsurface->pid
+            && (found == nullptr || view->activated())) {
+          found = view.get();
+        }
+      }
+      return found;
     }
 
   } // namespace
@@ -205,8 +229,26 @@ namespace andromeda {
   void XwaylandUnmanaged::handleSetGeometry() { syncPosition(); }
 
   void XwaylandUnmanaged::syncPosition() {
-    const XwaylandRegion region = m_server.xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y);
-    wlr_scene_node_set_position(&m_tree->node, region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
+    XwaylandRegion region = m_server.xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y);
+    int x = region.toLayoutX(m_xsurface->x);
+    int y = region.toLayoutY(m_xsurface->y);
+    if (m_server.xwayland()->gamesOnly()) {
+      const View* owner = ownerOf(m_server, m_xsurface);
+      if (owner == nullptr) {
+        // A splash screen centred on the X screen, which is larger than the layout: its middle keeps its place.
+        x = region.toLayoutX(m_xsurface->x + (m_xsurface->width / 2)) - (m_xsurface->width / 2);
+        y = region.toLayoutY(m_xsurface->y + (m_xsurface->height / 2)) - (m_xsurface->height / 2);
+        region = region.atLayoutSize();
+      } else if (owner->xwaylandScale() != region.scale) {
+        // A menu of an ordinary window keeps clear of the end of the X screen, which lies beyond the end of the output.
+        region = region.atLayoutSize();
+        const int right = region.layout.x + region.layout.width - m_xsurface->width;
+        const int bottom = region.layout.y + region.layout.height - m_xsurface->height;
+        x = std::max(region.layout.x, std::min(region.toLayoutX(m_xsurface->x), right));
+        y = std::max(region.layout.y, std::min(region.toLayoutY(m_xsurface->y), bottom));
+      }
+    }
+    wlr_scene_node_set_position(&m_tree->node, x, y);
     if (region.scale != m_scale) {
       m_scale = region.scale;
       m_motion.apply(place());

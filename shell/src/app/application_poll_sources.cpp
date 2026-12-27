@@ -9,7 +9,6 @@
 #include "dbus/idle/screensaver_service.h"
 #include "dbus/polkit/polkit_poll_source.h"
 #include "dbus/session_bus_poll_source.h"
-#include "system/accessibility_follow.h"
 #include "dbus/system_bus_poll_source.h"
 #include "pipewire/pipewire_poll_source.h"
 #include "pipewire/pipewire_spectrum_poll_source.h"
@@ -23,9 +22,7 @@ std::vector<PollSource*> Application::currentPollSources() {
   if (m_poll.bus != nullptr) {
     sources.push_back(m_poll.bus.get());
   }
-  if (m_accessibilityFollow != nullptr) {
-    sources.push_back(m_accessibilityFollow.get());
-  }
+  sources.push_back(&m_accessibilityBus);
   if (screenSaver() != nullptr
       && screenSaver()->hasScreenSaverBus()
       && m_poll.screenSaver != nullptr) {
@@ -41,6 +38,7 @@ std::vector<PollSource*> Application::currentPollSources() {
   sources.push_back(&m_poll.process);
   if (m_screenRecorder != nullptr) {
     sources.push_back(m_screenRecorder.get());
+    sources.push_back(&m_recordingInterface.pollSource());
   }
   sources.push_back(&m_poll.time);
   if (m_filesProvider != nullptr) {
@@ -87,10 +85,12 @@ std::vector<PollSource*> Application::currentPollSources() {
   sources.push_back(&m_poll.weather);
   sources.push_back(&m_poll.calendar);
   sources.push_back(&m_poll.calendarReminder);
+  sources.push_back(&m_noteReminders);
   sources.push_back(&m_thumbnailService);
   sources.push_back(&m_asyncTextureCache);
   sources.push_back(&m_sharedTextureCache);
   sources.push_back(&m_pixelStreamService);
+  sources.push_back(&m_screenshotService.pollSource());
   static AtspiPollSource atspiPollSource;
   sources.push_back(&atspiPollSource);
   return sources;

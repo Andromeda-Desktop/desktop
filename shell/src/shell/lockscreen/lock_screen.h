@@ -11,9 +11,11 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_lifecycle.h"
+#include "shell/lockscreen/lock_timers.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -37,12 +39,14 @@ class ConfigService;
 
 class CompositorPlatform;
 class FaceAuthenticator;
+class FileWatcher;
 class FingerprintAuthenticator;
 class HttpClient;
 class LockSurface;
 class LinkPhoneState;
 class LockClient;
 class MprisService;
+class PeopleService;
 class RenderContext;
 class SessionActionRunner;
 class SharedTextureCache;
@@ -69,12 +73,20 @@ public:
       SessionActionRunner* sessionActions, MprisService* mpris, const WeatherService* weather, HttpClient* httpClient
   );
   void setPhoneServices(LinkPhoneState* link);
+  // Switch user; call it again when the service's list changes.
+  void setPeople(PeopleService* people);
   // While the client delegates, the lock process (`noctalia lock`) owns the lock: lock(), state, captures and output
   // power-off go to it, and the session hooks fire from its state. Without the process (and no lock it left held), or
   // while this instance has its own lock pending or held, everything stays in process.
   void setRemote(LockClient* client);
   [[nodiscard]] bool remote() const noexcept;
+  // After crashes (lock_recovery.h): no account picture, and a card that says why the lock screen looks simple.
+  void setPlain(bool plain) { m_plain = plain; }
   void setNoticeProvider(LockNoticeProvider notices);
+  // Call requestUpdate() when the list changes.
+  void setTimers(LockTimers timers);
+  // For the lock process: surfaces made after this wait on `files` for a depth mask that is not there yet.
+  void setFileWatcher(FileWatcher* files) { m_files = files; }
   void setOpenPlayer(LockOpenPlayer openPlayer);
   // Wall-clock ms of each rejected password since the last unlock; clears it.
   [[nodiscard]] std::vector<std::int64_t> takeRejectedWhileLocked() { return std::exchange(m_rejectedAt, {}); }
@@ -86,6 +98,11 @@ public:
   bool lockDown();
   // Lock for a suspend: no grace, also when the lock is queued behind an unlock.
   bool lockForSleep(bool relock = false);
+  // Somebody else gets the screen (switch user): no grace, and the lock runs even with the lock screen turned off.
+  bool lockForSwitch();
+  // Whether somebody else is at the screen: face and fingerprint are off then, and a password check ends. Otherwise the
+  // reader would open this session for a finger or a face that is there for theirs.
+  void setAway(bool away);
   // Battery and network for the status island; the keyboard layout comes from the surface indicators.
   void setStatus(AuthColumn::Status status);
   // Gradient clock colors from the resolved palette, packed 0xRRGGBBAA.
@@ -130,9 +147,9 @@ public:
   [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> clockGradient() const noexcept {
     return {m_clockGradientFrom, m_clockGradientTo};
   }
-  // A lock image of its own (lockscreen.wallpaper or wallpaper_outputs), not the desktop wallpaper.
-  [[nodiscard]] bool hasOwnWallpaper(const std::string& connectorName) const;
   [[nodiscard]] std::string wallpaperPathForOutput(const std::string& connectorName) const;
+  // An enrolled face or finger can unlock: the lock then shows their hint line.
+  [[nodiscard]] bool hasUnlockMethod() const;
   // "video" or "shader" for a wallpaper the lock helper plays (by file extension), else empty.
   [[nodiscard]] static std::string liveWallpaperType(const std::string& path);
   // wallpaper_outputs value that shows the desktop wallpaper on that display, whatever lockscreen.wallpaper says.
@@ -180,7 +197,8 @@ private:
   };
 
   void syncInstances();
-  [[nodiscard]] bool captureDesktopSnapshots();
+  // The outputs not captured within the timeout get no entry transition.
+  [[nodiscard]] bool captureDesktopSnapshots(std::chrono::milliseconds timeout);
   void invalidateDesktopCaptures();
   [[nodiscard]] bool shouldCaptureDesktop() const;
   [[nodiscard]] bool allSurfacesReady() const;
@@ -248,6 +266,11 @@ private:
   [[nodiscard]] bool biometricsAllowed() const noexcept {
     return passwordReason() == PasswordRequirement::Reason::None;
   }
+  // This user is at the screen, and nobody is about to take it.
+  [[nodiscard]] bool here() const noexcept { return !m_away && !m_leavingTimer.active(); }
+  // Face and fingerprint of a held lock on or off, by the settings and by who is at the screen.
+  void syncBiometrics();
+  void dropAuthentication();
   void requirePassword(PasswordRequirement::Reason reason);
   // Stops face and fingerprint in a held lock once a password is required, else arms the timer for its age limit.
   void syncPasswordRequirement();
@@ -307,6 +330,8 @@ private:
   LockLifecycle m_lifecycle;
   bool m_desktopCapturesPrimed = false;
   RequestEpoch m_desktopCaptureEpoch;
+  // The lock that runs: superseded by the next one, cancelled when it ends.
+  LatestRequest m_lockRequest;
   bool m_transitionSuppressed = false;
   bool m_unlockFinishQueued = false;
   std::optional<LockscreenTransition> m_activeTransition;
@@ -331,7 +356,10 @@ private:
   // Decline pressed on the call card: declined after the next successful unlock if that call still rings.
   std::string m_pendingDecline;
   LockNoticeProvider m_notices;
+  LockTimers m_timers;
+  FileWatcher* m_files = nullptr;
   LockOpenPlayer m_openPlayer;
+  PeopleService* m_people = nullptr;
   Timer m_suspendTimeoutTimer;
   Timer m_outputPowerOffTimer;
   // CLOCK_BOOTTIME millis of the last resume or output power-on; guards wake keys.
@@ -348,6 +376,9 @@ private:
   std::string m_accountNotice;
   PasswordRequirement m_passwordRequirement;
   Timer m_passwordAgeTimer;
+  bool m_away = false;
+  bool m_plain = false;
+  Timer m_leavingTimer; // from lockForSwitch() until AtScreen says who came, or the switch has failed
   // A reader answered in this process: only then does the lock screen explain why face and fingerprint are off.
   bool m_biometricsSeen = false;
   // Wrong passwords in this lock. The limit is pam_faillock's default `deny`, so a password lockout ends face and

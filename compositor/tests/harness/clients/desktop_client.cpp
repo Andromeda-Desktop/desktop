@@ -8,6 +8,7 @@
 //   desktop-client settings-state            print "KEY=VALUE" per managed setting, with " customized" when the
 //                                            settings file holds it
 //   desktop-client settings-set KEY VALUE    exit 1 and print the reason if the compositor rejects it
+//   desktop-client settings-devices          print "KIND:NAME" per input device
 //   desktop-client settings-watch            print every "KEY=VALUE" event, as settings-state does, and "done" after
 //                                            each batch, until killed
 //   desktop-client settings-commit GEN REQ.. bind version 3 and send each REQ ("KEY=VALUE" sets, "LAYER/KEY=VALUE"
@@ -31,7 +32,19 @@
 //                                            prints "text-input-tapped" and takes "follow-text-input 0|1". Version 16 prints
 //                                            "accessibility features=F latched=L locked=K", "accessibility-toggled
 //                                            feature=F enabled=E" and "hover-click enabled=E action=A sticky=S
-//                                            paused=P" and "zoom-follow sources=S". "hover-pick CHOICE" picks on the panel; "hover-panel" maps a
+//                                            paused=P" and "zoom-follow sources=S". Version 17: "dictation-state S", "large-text
+//                                            serial=N title=T at=X,Y output=O at=X,Y" and "large-text-end".
+//                                            "dictate-start", "dictate-preedit TEXT", "dictate-commit TEXT",
+//                                            "dictate-end" and "large-text-answer SERIAL SHOWN" send those requests,
+//                                            as does "text-input-taps KINDS". Version 19: "scroller X Y" (on the
+//                                            first output), "scroll NOTCHES" and "scroller-destroy" drive an area
+//                                            scroller, which prints "scroller-gone".
+//                                            "keyboard-open HEIGHT [X WIDTH] [early]"
+//                                            maps an overlay that high at the bottom edge, reserves it and names it as
+//                                            the on-screen keyboard, with X and WIDTH as its case (else all of it),
+//                                            before its first commit with "early" and after it without (prints
+//                                            "keyboard-open"); "keyboard-close" destroys it.
+//                                            "hover-pick CHOICE" picks on the panel; "hover-panel" maps a
 //                                            40x200 overlay at the middle of the right edge as that panel (prints
 //                                            "hover-panel"), "hover-panel-close" destroys it. With version 6:
 //                                            "sleep-ready". With version 5: "shortcuts-open APP", "shortcut-add ID
@@ -46,6 +59,7 @@
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #undef namespace
 
+#include <array>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -72,11 +86,13 @@ namespace {
     wl_shm* shm = nullptr;
     zwlr_layer_shell_v1* layerShell = nullptr;
     wl_seat* seat = nullptr;
+    wl_output* output = nullptr; // the first one advertised
     bool inputDone = false;
     bool printDone = false;
     std::optional<uint32_t> applied;
     bool printInput = false;
     bool printKeybinds = false;
+    bool printDevices = false;
     bool done = false;
     std::string failure;
     bool print = false;
@@ -105,7 +121,12 @@ namespace {
       .failed = onFailed,
   };
 
-  void onDeviceAdded(void*, dsk_settings_manager_v1*, const char*, uint32_t) {}
+  void onDeviceAdded(void* data, dsk_settings_manager_v1*, const char* name, uint32_t kind) {
+    if (static_cast<State*>(data)->printDevices) {
+      constexpr std::array<std::string_view, 6> kKinds{"unknown", "keyboard", "mouse", "touchpad", "touch", "tablet"};
+      std::println("{}:{}", kKinds.at(kind), name);
+    }
+  }
   void onDeviceRemoved(void*, dsk_settings_manager_v1*, const char*) {}
   void onSetting(void* data, dsk_settings_manager_v1*, const char* key, const char* value, uint32_t customized) {
     if (static_cast<State*>(data)->printInput) {
@@ -228,6 +249,24 @@ namespace {
     std::fflush(stdout);
   }
 
+  void onShellDictationState(void*, dsk_shell_v1*, uint32_t state) {
+    std::println("dictation-state {}", state);
+    std::fflush(stdout);
+  }
+
+  void onShellLargeText(
+      void*, dsk_shell_v1*, uint32_t serial, uint32_t, const char* title, int32_t x, int32_t y, const char* output,
+      int32_t outputX, int32_t outputY
+  ) {
+    std::println("large-text serial={} title={} at={},{} output={} at={},{}", serial, title, x, y, output, outputX, outputY);
+    std::fflush(stdout);
+  }
+
+  void onShellLargeTextEnd(void*, dsk_shell_v1*) {
+    std::println("large-text-end");
+    std::fflush(stdout);
+  }
+
   constexpr int kPanelWidth = 40;
   constexpr int kPanelHeight = 200;
 
@@ -310,6 +349,97 @@ namespace {
     wl_display_roundtrip(display);
   }
 
+  struct KeyboardSurface {
+    wl_shm* shm = nullptr;
+    wl_surface* surface = nullptr;
+    zwlr_layer_surface_v1* layer = nullptr;
+    wl_buffer* buffer = nullptr;
+    int width = 0;
+    int height = 0;
+    bool failed = false;
+  };
+
+  void onKeyboardConfigure(
+      void* data, zwlr_layer_surface_v1* layer, uint32_t serial, uint32_t width, uint32_t height
+  ) {
+    auto* keyboard = static_cast<KeyboardSurface*>(data);
+    zwlr_layer_surface_v1_ack_configure(layer, serial);
+    const int wide = static_cast<int>(width);
+    const int high = static_cast<int>(height);
+    if (keyboard->buffer == nullptr || wide != keyboard->width || high != keyboard->height) {
+      const int size = wide * 4 * high;
+      const int fd = memfd_create("keyboard", MFD_CLOEXEC);
+      if (fd < 0 || ftruncate(fd, size) != 0) {
+        keyboard->failed = true;
+        return;
+      }
+      wl_shm_pool* pool = wl_shm_create_pool(keyboard->shm, fd, size);
+      if (keyboard->buffer != nullptr) {
+        wl_buffer_destroy(keyboard->buffer);
+      }
+      keyboard->buffer = wl_shm_pool_create_buffer(pool, 0, wide, high, wide * 4, WL_SHM_FORMAT_ARGB8888);
+      wl_shm_pool_destroy(pool);
+      close(fd);
+      keyboard->width = wide;
+      keyboard->height = high;
+    }
+    wl_surface_attach(keyboard->surface, keyboard->buffer, 0, 0);
+    wl_surface_commit(keyboard->surface);
+  }
+  const zwlr_layer_surface_v1_listener kKeyboardListener = {.configure = onKeyboardConfigure, .closed = onPanelClosed};
+
+  // `arguments` as keyboard-open takes them.
+  bool openKeyboard(wl_display* display, const State& state, KeyboardSurface& keyboard, const char* arguments) {
+    if (state.compositor == nullptr || state.shm == nullptr || state.layerShell == nullptr) {
+      return false;
+    }
+    int height = 0;
+    int caseX = 0;
+    int caseWidth = 0;
+    const int numbers = std::sscanf(arguments, "%d %d %d", &height, &caseX, &caseWidth);
+    const bool early = std::string_view(arguments).ends_with("early");
+    if (numbers != 1 && numbers != 3) {
+      return false;
+    }
+    keyboard.shm = state.shm;
+    keyboard.surface = wl_compositor_create_surface(state.compositor);
+    keyboard.layer = zwlr_layer_shell_v1_get_layer_surface(
+        state.layerShell, keyboard.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "test-keyboard"
+    );
+    zwlr_layer_surface_v1_add_listener(keyboard.layer, &kKeyboardListener, &keyboard);
+    zwlr_layer_surface_v1_set_size(keyboard.layer, 0, static_cast<uint32_t>(height));
+    zwlr_layer_surface_v1_set_anchor(
+        keyboard.layer,
+        ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT
+    );
+    zwlr_layer_surface_v1_set_exclusive_zone(keyboard.layer, height);
+    // A case given by the whole surface is as wide as any output.
+    const auto name = [&] {
+      dsk_shell_v1_set_on_screen_keyboard(
+          state.shell, keyboard.surface, numbers == 3 ? caseX : 0, 0, numbers == 3 ? caseWidth : 1 << 16, height
+      );
+    };
+    if (early) {
+      name();
+    }
+    wl_surface_commit(keyboard.surface);
+    if (!early) {
+      name();
+    }
+    // The configure maps the surface; the second roundtrip has the compositor handle that.
+    wl_display_roundtrip(display);
+    wl_display_roundtrip(display);
+    return !keyboard.failed && keyboard.buffer != nullptr;
+  }
+
+  void closeKeyboard(wl_display* display, KeyboardSurface& keyboard) {
+    zwlr_layer_surface_v1_destroy(keyboard.layer);
+    wl_surface_destroy(keyboard.surface);
+    wl_buffer_destroy(keyboard.buffer);
+    keyboard = {};
+    wl_display_roundtrip(display);
+  }
+
   const dsk_shell_v1_listener kShell = {
       .action = onShellAction,
       .lock_keys = onShellLockKeys,
@@ -331,6 +461,9 @@ namespace {
       .accessibility_toggled = onShellAccessibilityToggled,
       .hover_click_state = onShellHoverClickState,
       .zoom_follow = onShellZoomFollow,
+      .dictation_state = onShellDictationState,
+      .large_text = onShellLargeText,
+      .large_text_end = onShellLargeTextEnd,
   };
 
   uint32_t gSettingsVersion = 2;
@@ -362,6 +495,9 @@ namespace {
     } else if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
       static_cast<State*>(data)->compositor =
           static_cast<wl_compositor*>(wl_registry_bind(registry, name, &wl_compositor_interface, 4));
+    } else if (std::strcmp(interface, wl_output_interface.name) == 0 && static_cast<State*>(data)->output == nullptr) {
+      static_cast<State*>(data)->output =
+          static_cast<wl_output*>(wl_registry_bind(registry, name, &wl_output_interface, 1));
     } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
       static_cast<State*>(data)->seat = static_cast<wl_seat*>(wl_registry_bind(registry, name, &wl_seat_interface, 1));
     } else if (std::strcmp(interface, wl_shm_interface.name) == 0) {
@@ -379,6 +515,7 @@ namespace {
 int main(int argc, char** argv) {
   const std::string_view command = argc > 1 ? argv[1] : "";
   const bool inputCommand = command == "settings-state"
+      || command == "settings-devices"
       || command == "settings-set"
       || command == "layer-hold"
       || command == "settings-watch"
@@ -393,6 +530,7 @@ int main(int argc, char** argv) {
       && !(command == "properties-watch" && argc == 2)
       && !(command == "property-set" && argc == 5)
       && !(command == "settings-state" && argc == 2)
+      && !(command == "settings-devices" && argc == 2)
       && !(command == "settings-set" && argc == 4)
       && !(command == "layer-hold" && argc == 5)
       && !(command == "settings-watch" && argc == 2)
@@ -404,7 +542,7 @@ int main(int argc, char** argv) {
     std::println(
         stderr,
         "usage: desktop-client state | mirror TARGET SOURCE | clear TARGET | properties-state | properties-watch | property-set TARGET KEY "
-        "VALUE | settings-state | settings-set KEY VALUE | keybinds-state | keybind-set CHORD ACTION | chord-capture | shell-events"
+        "VALUE | settings-state | settings-devices | settings-set KEY VALUE | keybinds-state | keybind-set CHORD ACTION | chord-capture | shell-events"
     );
     return 2;
   }
@@ -418,6 +556,7 @@ int main(int argc, char** argv) {
   state.printProperties = command == "properties-state" || command == "properties-watch";
   state.printInput = command == "settings-state" || command == "settings-watch";
   state.printKeybinds = command == "keybinds-state";
+  state.printDevices = command == "settings-devices";
   state.printDone = command == "settings-watch";
   if (command == "settings-commit") {
     gSettingsVersion = 3;
@@ -436,7 +575,12 @@ int main(int argc, char** argv) {
     bool stdinOpen = true;
     std::string pending;
     dsk_global_shortcuts_session_v1* shortcuts = nullptr;
+    dsk_area_scroller_v1* scroller = nullptr;
+    static constexpr dsk_area_scroller_v1_listener kScroller = {
+        .gone = [](void*, dsk_area_scroller_v1*) { printLine("scroller-gone"); },
+    };
     HoverPanel panel;
+    KeyboardSurface keyboard;
     while (wl_display_flush(display) >= 0) {
       while (wl_display_prepare_read(display) != 0) {
         wl_display_dispatch_pending(display);
@@ -492,12 +636,35 @@ int main(int argc, char** argv) {
           dsk_global_shortcuts_session_v1_add_shortcut(
               shortcuts, id, description, std::string_view(trigger) == "-" ? "" : trigger
           );
+        } else if (text.starts_with("scroller ") && state.output != nullptr) {
+          int x = 0;
+          int y = 0;
+          std::sscanf(line.c_str() + 9, "%d %d", &x, &y);
+          scroller = dsk_shell_v1_get_area_scroller(state.shell, state.output, x, y);
+          dsk_area_scroller_v1_add_listener(scroller, &kScroller, nullptr);
+        } else if (text.starts_with("scroll ") && scroller != nullptr) {
+          dsk_area_scroller_v1_step(scroller, std::stoi(std::string(text.substr(7))));
+        } else if (text == "scroller-destroy" && scroller != nullptr) {
+          dsk_area_scroller_v1_destroy(std::exchange(scroller, nullptr));
         } else if (text.starts_with("freeze ")) {
           dsk_shell_v1_freeze_frame(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(7)))));
         } else if (text.starts_with("thaw ")) {
           dsk_shell_v1_thaw_frame(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(5)))));
         } else if (text.starts_with("hover-pick ")) {
           dsk_shell_v1_pick_hover_click(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(11)))));
+        } else if (text == "dictate-start") {
+          dsk_shell_v1_dictate_start(state.shell);
+        } else if (text.starts_with("dictate-preedit ")) {
+          dsk_shell_v1_dictate_preedit(state.shell, line.c_str() + 16);
+        } else if (text.starts_with("dictate-commit ")) {
+          dsk_shell_v1_dictate_commit(state.shell, line.c_str() + 15);
+        } else if (text == "dictate-end") {
+          dsk_shell_v1_dictate_end(state.shell);
+        } else if (text.starts_with("large-text-answer ")) {
+          unsigned long serial = 0;
+          unsigned long shown = 0;
+          std::sscanf(line.c_str() + 18, "%lu %lu", &serial, &shown);
+          dsk_shell_v1_large_text_answer(state.shell, static_cast<uint32_t>(serial), static_cast<uint32_t>(shown));
         } else if (text == "hover-panel" && panel.surface == nullptr) {
           if (!openPanel(display, state, panel)) {
             std::println(stderr, "desktop-client: cannot map the hover panel");
@@ -515,6 +682,16 @@ int main(int argc, char** argv) {
           dsk_shell_v1_end_peek(state.shell);
         } else if (text.starts_with("follow-text-input ")) {
           dsk_shell_v1_follow_text_input(state.shell, text.ends_with('1') ? 1 : 0);
+        } else if (text.starts_with("text-input-taps ")) {
+          dsk_shell_v1_set_text_input_taps(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(16)))));
+        } else if (text.starts_with("keyboard-open ") && keyboard.surface == nullptr) {
+          if (!openKeyboard(display, state, keyboard, line.c_str() + 14)) {
+            std::println(stderr, "desktop-client: cannot map the keyboard");
+            return 1;
+          }
+          printLine("keyboard-open");
+        } else if (text == "keyboard-close" && keyboard.surface != nullptr) {
+          closeKeyboard(display, keyboard);
         } else if (text == "shortcuts-bind" && shortcuts != nullptr) {
           dsk_global_shortcuts_session_v1_bind(shortcuts);
         } else if (text == "shortcuts-close" && shortcuts != nullptr) {

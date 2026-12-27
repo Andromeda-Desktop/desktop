@@ -814,9 +814,11 @@ namespace noctalia::config::schema {
                  {"clear", "settings.schema.on-screen-keyboard.look.clear"}}
             )
         ),
-        field(
-            &OnScreenKeyboardConfig::openOnTouch, "open_on_touch",
-            row("on-screen-keyboard.open-on-touch", "on-screen keyboard open automatically touch tap text field")
+        enumField(
+            &OnScreenKeyboardConfig::open, "open", kOnScreenKeyboardOpens,
+            select(
+                "on-screen-keyboard.open", "on-screen keyboard open automatically touch tap click mouse text field", {}
+            )
         ),
     };
     return s;
@@ -1383,7 +1385,7 @@ namespace noctalia::config::schema {
               }
           ),
           field(&WallpaperAutomationConfig::intervalSeconds, "interval_seconds", kWallpaperAutomationIntervalRange),
-          // order accepts case-insensitive random|alphabetical.
+          // order accepts case-insensitive random|alphabetical|time-of-day.
           custom<WallpaperAutomationConfig>(
               "order",
               [](const toml::table& tbl, WallpaperAutomationConfig& out, std::string_view parentPath,
@@ -1393,7 +1395,9 @@ namespace noctalia::config::schema {
                   if (auto parsed = enumFromKey(kWallpaperAutomationOrders, lowered)) {
                     out.order = *parsed;
                   } else {
-                    diag.warn(joinPath(parentPath, "order"), "expected random|alphabetical, got \"" + *v + "\"");
+                    diag.warn(
+                        joinPath(parentPath, "order"), "expected random|alphabetical|time-of-day, got \"" + *v + "\""
+                    );
                   }
                 } else {
                   warnWrongType(
@@ -1415,6 +1419,10 @@ namespace noctalia::config::schema {
                   .choices = enumChoices(kWallpaperAutomationOrders),
               }
           ),
+          pathStringField(&WallpaperAutomationConfig::morning, "morning"),
+          pathStringField(&WallpaperAutomationConfig::day, "day"),
+          pathStringField(&WallpaperAutomationConfig::evening, "evening"),
+          pathStringField(&WallpaperAutomationConfig::night, "night"),
       };
       return s;
     }
@@ -1914,6 +1922,14 @@ namespace noctalia::config::schema {
       return s;
     }
 
+    const Schema<ShellConfig::PictureTextConfig>& shellPictureTextSchema() {
+      static const Schema<ShellConfig::PictureTextConfig> s = {
+          field(&ShellConfig::PictureTextConfig::keepLineBreaks, "keep_line_breaks"),
+          field(&ShellConfig::PictureTextConfig::selectInViewer, "select_in_viewer"),
+      };
+      return s;
+    }
+
     // NOTE: the serializer previously never emitted [shell.screenshot] (read-only gap);
     // including it here fixes the export, mirroring the calendar gap-fix.
     const Schema<ShellConfig::ScreenshotConfig>& shellScreenshotSchema() {
@@ -1936,15 +1952,7 @@ namespace noctalia::config::schema {
                   .tags = "screenshot capture clipboard copy",
               }
           ),
-          field(
-              &ShellConfig::ScreenshotConfig::freezeScreen, "freeze_screen",
-              RowSpec{
-                  .section = "screenshot",
-                  .group = "screenshot-capture",
-                  .label = "shell.screenshot-freeze-screen",
-                  .tags = "screenshot capture freeze region selection",
-              }
-          ),
+          retiredField<ShellConfig::ScreenshotConfig>("freeze_screen"),
           field(
               &ShellConfig::ScreenshotConfig::rememberLastRegion, "remember_last_region",
               RowSpec{
@@ -1963,6 +1971,16 @@ namespace noctalia::config::schema {
                   .tags = "screenshot capture show cursor pointer mouse",
               }
           ),
+          enumField(
+              &ShellConfig::ScreenshotConfig::timer, "timer", kScreenshotTimers,
+              RowSpec{
+                  .kind = RowSpec::Kind::Select,
+                  .section = "screenshot",
+                  .group = "screenshot-capture",
+                  .label = "shell.screenshot-timer",
+                  .tags = "screenshot capture timer delay countdown wait",
+              }
+          ),
           field(
               &ShellConfig::ScreenshotConfig::annotate, "annotate",
               RowSpec{
@@ -1970,6 +1988,15 @@ namespace noctalia::config::schema {
                   .group = "screenshot-annotation",
                   .label = "shell.screenshot-annotate",
                   .tags = "screenshot annotate annotation draw edit markup",
+              }
+          ),
+          field(
+              &ShellConfig::ScreenshotConfig::showPreview, "show_preview",
+              RowSpec{
+                  .section = "screenshot",
+                  .group = "screenshot-annotation",
+                  .label = "shell.screenshot-show-preview",
+                  .tags = "screenshot preview card thumbnail drag pin after",
               }
           ),
           field(
@@ -2353,6 +2380,7 @@ namespace noctalia::config::schema {
         subTable(&ShellConfig::windowSwitcher, "window_switcher", shellWindowSwitcherSchema()),
         subTable(&ShellConfig::mpris, "mpris", shellMprisSchema()),
         subTable(&ShellConfig::screenshot, "screenshot", shellScreenshotSchema()),
+        subTable(&ShellConfig::pictureText, "picture_text", shellPictureTextSchema()),
         subTable(&ShellConfig::session, "session", shellSessionSchema()),
         subTable(&ShellConfig::greeterSync, "greeter_sync", shellGreeterSyncSchema()),
     };
@@ -2568,6 +2596,21 @@ namespace noctalia::config::schema {
             &CalendarConfig::accounts, "account", calendarAccountSchema(),
             [](CalendarConfig::Account& a, std::string_view id) { a.id = std::string(id); },
             [](const CalendarConfig::Account& a) { return a.id; }, true
+        ),
+    };
+    return s;
+  }
+
+  const Schema<NotesConfig>& notesSchema() {
+    static const Schema<NotesConfig> s = {
+        field(
+            &NotesConfig::reminders, "reminders",
+            RowSpec{
+                .section = "calendar",
+                .group = "calendar-reminders",
+                .label = "services.note-reminders",
+                .tags = "note reminder notification alarm time",
+            }
         ),
     };
     return s;
@@ -2994,6 +3037,7 @@ namespace noctalia::config::schema {
       static const Schema<DockMonitorOverride> s = {
           field(&DockMonitorOverride::match, "match"),
           optionalBoolField(&DockMonitorOverride::enabled, "enabled"),
+          optionalEnumField(&DockMonitorOverride::place, "place", kDockPlaces),
           optionalEnumField(&DockMonitorOverride::position, "position", kDockEdges),
           optionalBoolField(&DockMonitorOverride::activeMonitorOnly, "active_monitor_only"),
           optionalIntField(&DockMonitorOverride::iconSize, "icon_size", kDockIconSizeRange),
@@ -3055,6 +3099,7 @@ namespace noctalia::config::schema {
             &DockConfig::enabled, "enabled",
             RowSpec{.section = "dock", .group = "general", .tags = "launcher apps"}
         ),
+        enumField(&DockConfig::place, "place", kDockPlaces),
         enumField(
             &DockConfig::position, "position", kDockEdges,
             RowSpec{
@@ -3321,6 +3366,14 @@ namespace noctalia::config::schema {
                 .tags = "accessibility hearing deaf visual bell flash notification sound",
             }
         ),
+        field(&AccessibilityConfig::liveCaptions, "live_captions"),
+        enumField(&AccessibilityConfig::captionsSource, "captions_source", kCaptionsSources),
+        enumField(&AccessibilityConfig::captionsSize, "captions_size", kCaptionsSizes),
+        field(&AccessibilityConfig::captionsInScreenshots, "captions_in_screenshots"),
+        field(&AccessibilityConfig::captionsLanguage, "captions_language"),
+        field(&AccessibilityConfig::dictationLanguage, "dictation_language"),
+        field(&AccessibilityConfig::readVoice, "read_voice"),
+        field(&AccessibilityConfig::readRate, "read_rate", Range<float>{0.5F, 3.0F}),
     };
     return s;
   }

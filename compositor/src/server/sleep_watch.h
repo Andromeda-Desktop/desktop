@@ -22,7 +22,9 @@ namespace andromeda {
   // A sleep starts only through the relay that holds it, but ends through either: System1 can leave the bus across a
   // resume before it relays logind's end, and a missed end keeps the session in its sleep phase, refusing every
   // unlock. When System1 leaves or comes back, or the bus reopens, during a sleep, logind's PreparingForSleep says
-  // whether the sleep is already over. Without a system bus it does nothing.
+  // whether the sleep is already over. It also says, once System1 takes the hold, whether a sleep is already on its
+  // way: System1 then waits for this session, which started too late to hear of it. Without a system bus it does
+  // nothing.
   // System1 also ends the sleep for the session when a driver hangs in its resume, so `sleeping(false)` says only that
   // the session is awake; `resumed()` follows when logind says the kernel's whole resume is done, and `stalled()` runs
   // when that takes over 1 s.
@@ -69,8 +71,12 @@ namespace andromeda {
     void wakeSession(const char* source);
     // The system is awake too: Awake, through wakeSession() when nothing woke the session before.
     void endSleep(const char* source);
+    // A sleep waits for this session: Waiting, unless it already is on its way through the hold.
+    void startSleep();
     // During a sleep: reads logind's PreparingForSleep and ends the sleep when it is false.
     void checkSleepEnded();
+    // The answer ends a sleep that is over, or starts one that began before this session held sleeps.
+    void readPreparing();
     void holdThroughSystem1();
     void holdThroughLogind();
     void inhibit();

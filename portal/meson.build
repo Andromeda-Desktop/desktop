@@ -61,12 +61,17 @@ endforeach
 
 conf_data = configuration_data()
 conf_data.set('libexecdir', get_option('prefix') / get_option('libexecdir'))
+conf_data.set('bindir', get_option('prefix') / get_option('bindir'))
 
 defaults_h = configure_file(
   input: 'src/config/defaults.h.in',
   output: 'defaults.h',
   configuration: conf_data,
 )
+
+# The release a crash report names; the packages set ANDROMEDA_VERSION. Only main.cpp includes it.
+_release = run_command('sh', '-c', 'printf %s "${ANDROMEDA_VERSION:-dev}"', check: true).stdout()
+release_h = configure_file(output: 'release_version.h', configuration: {'ANDROMEDA_RELEASE': '"' + _release + '"'})
 
 # --- daemon ------------------------------------------------------------------
 
@@ -90,7 +95,7 @@ daemon_sources = files(
 
 executable(
   'xdg-desktop-portal-andromeda',
-  daemon_sources + protocol_sources + [defaults_h],
+  daemon_sources + protocol_sources + [defaults_h, release_h],
   include_directories: [include_directories('src'), include_directories('.')],
   dependencies: [
     sdbus_dep,

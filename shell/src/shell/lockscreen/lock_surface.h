@@ -23,6 +23,8 @@
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
+#include "shell/lockscreen/lock_timer_card.h"
+#include "shell/lockscreen/lock_timers.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
@@ -55,6 +57,7 @@ class Input;
 class Label;
 class LinkPhoneState;
 class MprisService;
+class PeopleService;
 class Renderer;
 class SessionActionRunner;
 class WallpaperNode;
@@ -66,8 +69,15 @@ struct SessionPanelActionConfig;
 class LockscreenWidgetsHost;
 
 inline constexpr float kLockTransitionDurationMs = 1500.0F;
+// The way back is short: the user is already let in, and the desktop takes no input until it ends.
+inline constexpr float kUnlockTransitionDurationMs = 200.0F;
 inline constexpr float kLockTransitionEdgeSmoothness = 0.3F;
 
+// How a still wallpaper shows blurred on a screen of width x height logical px at the Blur setting `intensity`.
+[[nodiscard]] SharedTextureScreen lockBlurredScreen(
+    int width, int height, WallpaperFillMode fillMode, Color fillColor, const WallpaperSpanParams& span,
+    float intensity
+);
 // The power-saver profile is active: clock motion stops (set by Application::syncLockStreamPause).
 void setLockClockPowerSaver(bool powerSaver);
 // lockscreen.clock_* as the shared clock options (lock screen and its editor).
@@ -96,6 +106,10 @@ public:
   void setKeyboardIndicators(bool capsLock, bool hasMultipleLayouts, bool layoutSwitchable, std::string layoutLabel);
   // Told where the password hint is; empty for none.
   void setKeyNotice(std::string notice);
+  // Escape: the layouts that always show the column drop the blur at once; Glance keeps its sheet until it is idle.
+  void endUnlocking();
+  // A depth mask that is not there yet is waited for on `files`.
+  void setFileWatcher(FileWatcher* files) { m_clockDepth.setFileWatcher(files); }
   // Auth facts the Andromeda column shows beyond the status line.
   struct AuthExtras {
     PasswordRequirement::Reason passwordReason = PasswordRequirement::Reason::None;
@@ -127,10 +141,12 @@ public:
   // Gradient clock colors, packed 0xRRGGBBAA.
   void setClockGradient(std::uint32_t from, std::uint32_t to);
   void setTextureCache(SharedTextureCache* cache) noexcept { m_textureCache = cache; }
+  // LockScreen::setPlain. Set it before setPeople().
+  void setPlain(bool plain) noexcept { m_plain = plain; }
   void setWallpaperPath(std::string wallpaperPath);
-  // The compositor blurs only the desktop wallpaper behind the lock; a lock image of its own is blurred once at load.
-  void setOwnWallpaper(bool own);
   void setWallpaperFillMode(WallpaperFillMode fillMode);
+  // This output's part of a spanned wallpaper; all zero in every other fill mode.
+  void setWallpaperSpan(const WallpaperSpanParams& span);
   void setWallpaperCoverage(TextureCoverage coverage);
   void setWallpaperFillColor(Color fillColor);
   // The desktop snapshot taken before lock, used only by the entry transition.
@@ -159,7 +175,12 @@ public:
       SessionActionRunner* sessionActions, MprisService* mpris, const WeatherService* weather, HttpClient* httpClient
   );
   void setPhoneServices(const LinkPhoneState* link);
+  // Switch user in the bottom left corner; again when the service's list changes.
+  void setPeople(PeopleService* people);
+  // Restart and Shut Down wait for an unlock while somebody else is logged in: true shows why nothing happens.
+  bool refuseForOthers(std::string_view action);
   void setNoticeProvider(LockNoticeProvider notices);
+  void setTimers(LockTimers timers);
   void setOpenPlayer(LockOpenPlayer openPlayer) { m_openPlayer = std::move(openPlayer); }
   void selectAllPassword();
   void clearPasswordSelection();
@@ -235,7 +256,6 @@ private:
     EnterEndpoint,
     Stable,
     Exiting,
-    ExitEndpoint,
     ExitComplete,
   };
 
@@ -253,8 +273,23 @@ private:
   void invalidateSleepFrame();
   static void handleSleepFrameDone(void* data, wl_callback* callback, std::uint32_t callbackData);
   void applyWallpaperTexture();
-  // With blur on and a compositor that blurs (ext-background-effect-v1), the surface draws no wallpaper and asks the
-  // compositor to blur the cached wallpaper behind it.
+  void syncBlurredCopy();
+  // Which pictures show under the dim, and whether the compositor blurs behind the surface.
+  void applyBackdrop();
+  // The brightness of the sharp wallpaper as it lies on the output; empty = unknown.
+  [[nodiscard]] LumaGrid wallpaperLuma(float sw, float sh) const;
+  // Black at tint_intensity (rulebook 9.15), raised until the text of `place` reaches 4.5:1, at rest and unlocked.
+  void updateBackdropDim(const AuthPlacement& place, AuthDimSlots slots, float sw, float sh);
+  void applyBackdropDim();
+  // The black as drawn and the value it glides to.
+  struct BackdropDim {
+    float drawn = 0.0F;
+    float wanted = 0.0F;
+    AnimationManager::Id glide = 0;
+  };
+  void setBackdropDim(BackdropDim& dim, float wanted);
+  // With blur on and a compositor that blurs (ext-background-effect-v1), the surface asks the compositor to blur the
+  // cached wallpaper behind it, and draws none of its own where the blurred picture is to show.
   void syncBlurRegion(bool enabled, std::uint32_t width, std::uint32_t height);
   void releaseCaptureTextures();
   void layoutScene(std::uint32_t width, std::uint32_t height);
@@ -268,7 +303,12 @@ private:
       RyokuScene& ryoku, Renderer& renderer, float sw, float sh, const lockscreen_login_box::LoginBoxStyle& style
   );
   void layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer, float sw, float sh);
-  void wakeGlance();
+  [[nodiscard]] bool glanceLayout() const;
+  // Any input on the surface: Glance unlocks on it; an unlock that runs stays.
+  void noteInput();
+  // The column and the blur go in (rulebook 9.15), and out again after 10 s idle with an empty field.
+  void startUnlocking();
+  void restartUnlockIdle();
   // Pointer press on the session button or its menu; true when the chrome took the press.
   bool handleChromePress(float x, float y);
   void attachKeyboard();
@@ -278,6 +318,7 @@ private:
   [[nodiscard]] bool keyboardPress(OskModel::Contact contact, float x, float y);
   // Runs power menu item `index`, or first asks with the inhibitor alert when another app blocks it.
   void requestPower(int index);
+  void invokeSessionAction(const SessionPanelActionConfig& cfg);
   void runPower(int index, bool skipInhibitors);
   void startAndromedaClock();
   void startRyokuSweep();
@@ -308,7 +349,8 @@ private:
   // Andromeda theme: media card, chips, Glance cards, Split widgets (rulebook 9.15).
   LockCards m_cards;
   LockCallCard m_callCard;
-  // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down.
+  LockTimerCard m_timerCard;
+  // Session button + power menu (rulebook 9.15): Sleep, Restart, Shut down; switch user.
   AuthChrome m_chrome;
   LockAlert m_alert;
   // Drawn inside the lock surface: nothing of another surface shows over a lock.
@@ -331,6 +373,13 @@ private:
   // The only writer of m_power. Any state returns to Idle; otherwise Idle -> Menu -> (Menu | Checking) -> Alert.
   // Returns false and changes nothing for any other move.
   bool setPower(PowerState next);
+  PeopleService* m_people = nullptr;
+  std::vector<AuthPerson> m_others;
+  // The list of the others is open; the person under the pointer, -1 = none.
+  bool m_peopleOpen = false;
+  int m_peopleHover = -1;
+  void closePeople();
+  void switchTo(int person);
   // Shown as an error hint when logind refused to override the inhibitors; cleared on the next key.
   std::string m_powerError;
   std::function<void(const std::string&)> m_onDeclineCall;
@@ -338,6 +387,7 @@ private:
   std::string m_declinePending;
   const LinkPhoneState* m_link = nullptr;
   LockNoticeProvider m_notices;
+  LockTimers m_timers;
   LockOpenPlayer m_openPlayer;
   Flex* m_infoRow = nullptr;
   Flex* m_mediaBlock = nullptr;
@@ -365,6 +415,8 @@ private:
   ClockDepth m_clockDepth{WallpaperDepth::defaultCacheDir()};
   ClockGlassSync m_clockGlass{&m_clockDepth};
   bool m_liveWallpaper = false;
+  // The wallpaper is sharp until the user unlocks, then blurred along the column's motion (rulebook 9.15).
+  bool m_restsSharp = false;
   // Minimal layout: the island shows after the first pointer move of this lock.
   bool m_pointerMoved = false;
   // Times the greeting and the logo were asked to play; the auth column plays on each new value.
@@ -377,11 +429,13 @@ private:
   LockIntro m_introHeld;
   AuthExtras m_authExtras;
   AuthColumn::Status m_statusIsland;
-  bool m_ownWallpaper = false;
   std::uint32_t m_clockGradientFrom = 0;
   std::uint32_t m_clockGradientTo = 0;
   Timer m_andromedaClock;
-  Timer m_glanceIdle;
+  // Runs only while the user unlocks.
+  Timer m_unlockIdle;
+  // The next second of the timer card.
+  Timer m_timerSecond;
   // Clock style font file -> the family fontconfig registered it under.
   std::uint32_t m_configuredWidth = 0;
   std::uint32_t m_configuredHeight = 0;
@@ -391,6 +445,11 @@ private:
   SharedTextureCache* m_textureCache = nullptr;
   SharedTextureCache::Lease m_wallpaperLease;
   SharedTextureCache::Lease m_pendingWallpaperLease;
+  // A picture that rests sharp: its blurred copy, held before the column asks for it, of the picture m_blurredPath.
+  SharedTextureCache::Lease m_blurredLease;
+  SharedTextureCache::Lease m_pendingBlurredLease;
+  SharedTextureRequest m_blurredRequest;
+  std::string m_blurredPath;
   TextureHandle m_transitionCaptureTexture{};
   std::optional<ScreencopyImage> m_desktopCapture;
   LockscreenTransitionKind m_transition = LockscreenTransitionKind::Fade;
@@ -399,7 +458,12 @@ private:
   AnimationManager::Id m_transitionAnimation = 0;
   float m_transitionProgress = 1.0F;
   float m_blurIntensity = 0.5F;
-  float m_tintIntensity = 0.3F;
+  float m_tintIntensity = Tokens::componentLockDim;
+  // The black over the wallpaper at rest and unlocked; the overlay moves between them with the column.
+  BackdropDim m_restDim;
+  BackdropDim m_unlockDim;
+  // The locked screen has shown a dim made for its picture: later changes glide.
+  bool m_dimShown = false;
   float m_regularContentScale = 1.0F;
   bool m_blackout = false;
   bool m_enterTransitionRequested = false;
@@ -407,9 +471,8 @@ private:
   std::string m_wallpaperPath;
   std::string m_shownWallpaperPath;
   std::string m_pendingWallpaperPath;
-  float m_shownWallpaperBlur = 0.0F;
-  float m_pendingWallpaperBlur = 0.0F;
   WallpaperFillMode m_wallpaperFillMode = WallpaperFillMode::Crop;
+  WallpaperSpanParams m_wallpaperSpan{};
   TextureCoverage m_wallpaperCoverage;
   Color m_wallpaperFillColor = rgba(0.0F, 0.0F, 0.0F, 0.0F);
   bool m_wallpaperDirty = false;
@@ -419,6 +482,7 @@ private:
   std::function<void()> m_onCycleLayout;
   std::function<void(const std::string&)> m_onPasswordChanged;
   bool m_locked = false;
+  bool m_plain = false;
   std::string m_user;
   security::SecureBuffer m_password;
   std::string m_status;

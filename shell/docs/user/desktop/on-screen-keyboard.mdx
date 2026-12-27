@@ -18,14 +18,21 @@ The keys show your own keyboard layouts, and the globe key goes to the next one.
 ## Opening it
 
 - **Lock and login screens:** the keyboard button at the bottom right, or a tap on the password field with a finger.
-- **Apps:** a tap on a text field with a finger, or the [`on_screen_keyboard`](/noctalia/bar/widgets/on-screen-keyboard/) button in the bar, which shows on a computer with a touch screen.
+- **Apps:** a tap on a text field with a finger or a pen, or the [`on_screen_keyboard`](/noctalia/bar/widgets/on-screen-keyboard/) button in the bar, which shows on a computer with a touch screen.
 - **A shortcut or a script:**
 
 ```bash
 andromeda-shell msg on-screen-keyboard-toggle
 ```
 
-A keyboard that a tap opened closes again when no text field has the caret. Your real keyboard works all the time.
+**Open by Itself** in **Settings > Keyboard** decides what a tap does: **Never** opens nothing, **Touch** (the default) is a finger or a pen, and **Touch and Click** also opens it on a click, on the lock and login screens too.
+
+A keyboard that a tap opened closes again when no text field has the caret. A window that floats or fills the screen moves up while the keyboard would cover the line you type in. Your real keyboard works all the time.
+
+## Accents, numbers and phone numbers
+
+- **Accents:** hold a letter until a ring opens, slide to one and let go. Letting go in the middle types the plain letter. There is no ring in a password field.
+- **Number, phone and PIN fields** show big digits in place of the letters. **ABC** brings the letters back.
 
 While a field holds a password, the keys do not light up, so nobody beside you can read it from them.
 
@@ -33,17 +40,17 @@ While a field holds a password, the keys do not light up, so nobody beside you c
 
 ```toml
 [on_screen_keyboard]
-enabled       = true
-design        = "deck"     # deck | pocket
-look          = "backlit"  # backlit | clear
-open_on_touch = true
+enabled = true
+design  = "deck"     # deck | pocket
+look    = "backlit"  # backlit | clear
+open    = "touch"    # never | touch | click
 ```
 
-| Setting         | Type   | Default     | Description                                                                |
-| --------------- | ------ | ----------- | -------------------------------------------------------------------------- |
-| `enabled`       | bool   | `true`      | Show its button on the lock and login screens and in the bar               |
-| `design`        | string | `"deck"`    | `"deck"` or `"pocket"`                                                     |
-| `look`          | string | `"backlit"` | `"backlit"` or `"clear"`                                                   |
-| `open_on_touch` | bool   | `true`      | Open when a finger taps a text field in an app. Needs the Andromeda compositor |
+| Setting   | Type   | Default     | Description                                                                                  |
+| --------- | ------ | ----------- | -------------------------------------------------------------------------------------------- |
+| `enabled` | bool   | `true`      | Show its button on the lock and login screens and in the bar                                 |
+| `design`  | string | `"deck"`    | `"deck"` or `"pocket"`                                                                       |
+| `look`    | string | `"backlit"` | `"backlit"` or `"clear"`                                                                     |
+| `open`    | string | `"touch"`   | What opens it on a text field: `"never"`, `"touch"` or `"click"`. Needs the Andromeda compositor in apps |
 
 The login screen follows these settings after the next [greeter sync](/noctalia/configuration/shell/#greeter-sync).

@@ -1,3 +1,4 @@
+#include "async_file_wait.h"
 #include "calendar/calendar_service.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"

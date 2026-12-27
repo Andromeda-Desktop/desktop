@@ -2,6 +2,7 @@
 #include "scene/surface_shape.h"
 #include "scene/rounded_glass_coverage.h"
 
+#include "view/view.h"
 #include "server/background_effect.h"
 
 #include "scene/effect_draw.h"
@@ -38,6 +39,9 @@ extern "C" {
 namespace andromeda {
 
   namespace {
+    // The shell's tools around a fullscreen game (window-set-aside).
+    constexpr std::string_view kGameViewNamespace = "andromeda-game-view";
+
 
     // A spring overshoot above 1 would upscale the buffer and flip its whole-pixel position and size for the frames it
     // takes to settle, so the shown scale stops at the buffer's own size.
@@ -716,6 +720,7 @@ namespace andromeda {
       return;
     }
     wlr_scene_node_set_position(&snap->node, tree->node.x, tree->node.y);
+    wlr_scene_node_set_capture_excluded(&snap->node, wlr_scene_node_capture_excluded(&tree->node));
 
     if (copyShownBuffers(tree, snap, m_server->dskSurfaces()).empty()) {
       wlr_scene_node_destroy(&snap->node);
@@ -807,21 +812,43 @@ namespace andromeda {
                                                                                                     : Stacking::Normal;
   }
 
-  void LayerSurface::raise() {
-    if (m_scene != nullptr) {
-      wlr_scene_node_raise_to_top(&m_scene->tree->node);
-      wlr_scene_node_raise_to_top(&m_popupTree->node);
+  void LayerSurface::raiseUnder(RaisedStack& raised) {
+    if (m_scene == nullptr) {
+      return;
+    }
+    for (wlr_scene_node* node : {&m_popupTree->node, &m_scene->tree->node}) {
+      const auto [lowest, top] = raised.try_emplace(node->parent, node);
+      if (top) {
+        wlr_scene_node_raise_to_top(node);
+      } else {
+        wlr_scene_node_place_below(node, std::exchange(lowest->second, node));
+      }
     }
   }
 
-  void LayerSurface::reparentToLayer(uint32_t layer) {
-    Output* out = output();
-    if (out == nullptr || m_scene == nullptr) {
+  void LayerSurface::reparentToLayer(Output* out, uint32_t layer) {
+    // A lifted surface takes its new layer when it is lowered.
+    if (out == nullptr || m_scene == nullptr || m_liftedOn != nullptr) {
       return;
     }
     wlr_scene_node_reparent(&m_popupTree->node, out->layerPopupTree(layer));
     wlr_scene_node_reparent(&m_scene->tree->node, out->layerTree(layer));
     m_server->raiseStatusSurfaces();
+  }
+
+  void LayerSurface::lift(Output& output, wlr_scene_tree* tree) {
+    if (m_scene == nullptr) {
+      return;
+    }
+    m_liftedOn = &output;
+    wlr_scene_node_reparent(&m_scene->tree->node, tree);
+    wlr_scene_node_reparent(&m_popupTree->node, tree);
+  }
+
+  void LayerSurface::lower() {
+    if (Output* out = std::exchange(m_liftedOn, nullptr); out != nullptr) {
+      reparentToLayer(out, m_layerSurface->current.layer);
+    }
   }
 
   void LayerSurface::syncPopupTree() {
@@ -869,6 +896,7 @@ namespace andromeda {
     wlr_seat_keyboard_end_grab(seat);
 
     // Give the layer seat keyboard focus so clients (e.g. Noctalia) receive Escape.
+    m_server->layerTakesSeat();
     m_server->notifyKeyboardEnter(surface);
     m_server->refreshOutputPolicies();
   }
@@ -882,6 +910,7 @@ namespace andromeda {
     }
 
     // focus() would end the popup's keyboard grab, and wlroots answers that by dismissing the popup. Enter past it.
+    m_server->layerTakesSeat();
     m_server->notifyKeyboardEnter(m_layerSurface->surface, Server::KeyboardGrab::Bypass);
     m_server->refreshOutputPolicies();
   }
@@ -935,7 +964,10 @@ namespace andromeda {
     }
     m_nodeLuminance.resize(m_shapeBlurs.size() + 1);
     bool sampled = false;
-    bool pending = false;
+    int recheckMs = 0;
+    const auto soonest = [&recheckMs](int ms) {
+      recheckMs = ms > 0 && (recheckMs == 0 || ms < recheckMs) ? ms : recheckMs;
+    };
     for (std::size_t i = 0; i <= m_shapeBlurs.size(); ++i) {
       SurfaceBlur& blur = i == 0 ? m_blur : m_shapeBlurs[i - 1];
       fx_backdrop_luminance sample{};
@@ -943,7 +975,7 @@ namespace andromeda {
         m_nodeLuminance[i] = sample;
         sampled = true;
       }
-      pending = pending || blur.backdropPending();
+      soonest(blur.backdropPollMs());
     }
     double weighted = 0.0;
     double weightedLower = 0.0;
@@ -979,15 +1011,13 @@ namespace andromeda {
         densityChanged(m_density.sample(m_glass, darkest, brightest));
       }
     }
-    constexpr int kBackdropRecheckMs = 16;
-    int recheckMs = pending ? kBackdropRecheckMs : 0;
-    const int maskDueMs = m_glassMask.pollBackdrop(m_server->dskSurfaces(), m_layerSurface->surface);
+    soonest(m_glassMask.pollBackdrop(m_server->dskSurfaces(), m_layerSurface->surface));
     if (Output* out = output(); m_glassMask.animating() && out != nullptr) {
       out->requestFrame();
     }
-    for (const int dueMs :
-         {area > 0.0 ? sendLuminance(sampled) : 0, area > 0.0 ? measureInks(sampled) : 0, maskDueMs}) {
-      recheckMs = dueMs > 0 && (recheckMs == 0 || dueMs < recheckMs) ? dueMs : recheckMs;
+    if (area > 0.0) {
+      soonest(sendLuminance(sampled));
+      soonest(measureInks(sampled));
     }
     return recheckMs;
   }
@@ -1104,7 +1134,7 @@ namespace andromeda {
       }
     }
     if (Output* out = m_inks.animating() ? output() : nullptr) {
-      out->requestFrame();
+      out->requestTick();
     }
   }
 
@@ -1226,7 +1256,6 @@ namespace andromeda {
       return role && (glass::followsBackdrop(role->from) || glass::followsBackdrop(role->to));
     };
     bool frontInkFollows = inkFollows(m_role);
-    applyDskGlass(m_blur, m_glass, look);
     if (state != nullptr) {
       const auto& c = state->motion.value(SurfaceMotion::Property::Clip);
       const double scale = shownScale(state->motion, m_layerSurface->surface);
@@ -1466,7 +1495,6 @@ namespace andromeda {
       m_glass = first.glass;
       frontInkFollows = inkFollows(first.role);
       look = first.look;
-      applyDskGlass(m_blur, m_glass, look);
     } else if (m_rule.blur.value_or(true) && dskClip
                && (clipGlass || (region != nullptr && dskClipRounded && pixman_region32_not_empty(region)))) {
       // The clip and its corner radius are the exact shape; a client region is a pixel staircase that shows past the
@@ -1555,6 +1583,8 @@ namespace andromeda {
       }
     }
     m_blurOpacity = firstShapeBlur == 1 && !m_shapeMaterials.empty() ? m_shapeMaterials.front().opacity : 1.0F;
+    // Once per update: the scene redraws the glass for each value it gets, also when the last one is the old one again.
+    applyDskGlass(m_blur, m_glass, look);
     m_blur.setAlpha(m_glassAlpha * m_blurOpacity);
     m_blur.setMerge(merges.empty() ? std::vector<SurfaceBlur::MergedShape>{} : merges.front(), mergeReach);
     m_blur.setContentScale(static_cast<float>(motionScale));
@@ -1612,6 +1642,10 @@ namespace andromeda {
         region, glassOcclusion.empty() ? nullptr : &glassOcclusion.front()
     );
     m_glassMask.update(m_scene->tree, m_layerSurface->surface, state);
+    // A removed front starts to fade without damage of its own.
+    if (Output* out = output(); m_glassMask.animating() && out != nullptr) {
+      out->requestFrame();
+    }
     pixman_region32_fini(&scaledRegion);
     pixman_region32_fini(&rest);
     if (m_shapeBlurs.size() + firstShapeBlur < shapes.size()) {
@@ -1794,6 +1828,14 @@ namespace andromeda {
     if (Output* out = output()) {
       out->markDirty(Dirty::LayerArrange);
     }
+    // The tools around a game: without them, a crashed shell included, the game has its whole display back.
+    if (ruleText(m_layerSurface->namespace_) == kGameViewNamespace) {
+      for (const auto& view : m_server->views()) {
+        if (view->aside() && view->currentOutput() == output()) {
+          view->setAside(std::nullopt);
+        }
+      }
+    }
     notifyDesktopStack();
     if (hadFocus) {
       m_server->refocus();
@@ -1819,13 +1861,13 @@ namespace andromeda {
       applySurfaceMotion();
       applyFadeAlpha();
       if (Output* out = hasActiveAnimations() ? output() : nullptr) {
-        out->requestFrame();
+        out->requestTick();
       }
     }
     if (m_layerSurface->initial_commit) {
       if (Output* out = output()) {
+        // Asks for no frame itself: the surface has nothing to show yet.
         out->arrangeLayers();
-        out->markDirty(Dirty::LayerArrange);
       }
       if (m_inks.choosing()) {
         lookBehind(m_opening);
@@ -1841,7 +1883,7 @@ namespace andromeda {
           config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer), m_server->uptimeMs()
       );
       updateBlur();
-      reparentToLayer(m_layerSurface->current.layer);
+      reparentToLayer(output(), m_layerSurface->current.layer);
       notifyDesktopStack();
     }
 

@@ -31,8 +31,9 @@ public:
   };
   // Request to send on the lock object; None frees only the client proxy. Teardown to Idle follows it.
   enum class Wire : std::uint8_t { None, Destroy, UnlockAndDestroy };
-  // Why a lock runs, ordered by strength: Sleep offers no grace, Phone also asks for the password only.
-  enum class Relock : std::uint8_t { None, Plain, Sleep, Phone };
+  // Why a lock runs, ordered by strength: Switch (somebody else gets the screen) and Sleep offer no grace, Phone also
+  // asks for the password only.
+  enum class Relock : std::uint8_t { None, Plain, Switch, Sleep, Phone };
 
   // The passwordless grace of the lock that runs or waits. It opens once per lock request, a revoke (sleep,
   // resume, an unlock attempt) closes it for the rest of that lock, and only the lock's end clears it.

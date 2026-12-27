@@ -2,11 +2,13 @@
 #include "config/config.h"
 #include "config/config_watcher.h"
 #include "config/store.h"
+#include "core/json_text.h"
 #include "core/log.h"
 #include "core/main_loop_worker.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/assist_keyboard.h"
 #include "input/assist_pointer.h"
+#include "input/caps_lock.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
@@ -14,6 +16,8 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/large_text_reader.h"
+#include "input/screen_reader.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
@@ -35,6 +39,7 @@
 #include "scene/hint_rect.h"
 #include "scene/quit_confirm.h"
 #include "server/allocator.h"
+#include "server/apps_bus.h"
 #include "server/backend_manager.h"
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
@@ -130,9 +135,7 @@ namespace andromeda {
       for (const auto& tablet : m_tabletDevices) {
         applyTabletConfig(*tablet);
       }
-      for (const auto& touch : m_touchDevices) {
-        applyTouchConfig(*touch);
-      }
+      applyTouchConfigs();
       for (const auto& pad : m_tabletPads) {
         applyTabletPadConfig(*pad);
       }
@@ -180,13 +183,18 @@ namespace andromeda {
       // clients keep mapping input with the stale scale.
       refreshSurfaceScales();
     }
-    // A changed lid_close or enable policy takes effect now, not at the next lid event.
-    if (effects.outputState || effects.lidHold) {
+    // A changed lid_close, enable or auto_rotate policy takes effect now, not at the next lid or sensor event.
+    if (effects.outputState || effects.lidHold || effects.autoRotate) {
       scheduleLidHoldReconcile();
     }
     if (effects.tearingPolicy) {
       for (const auto& output : m_outputs) {
         output->resetTearingState();
+      }
+    }
+    if (effects.colorProfile) {
+      for (const auto& output : m_outputs) {
+        output->applyColorProfileConfig();
       }
     }
     if (effects.directScanoutPolicy) {
@@ -281,7 +289,7 @@ namespace andromeda {
         return nullptr;
       }
       xkb_keymap_unref(m_compiledKeymap);
-      m_compiledKeymap = keymap;
+      m_compiledKeymap = releaseCapsLockOnPress(keymap);
       m_compiledKeymapNames = names;
     }
     return xkb_keymap_ref(m_compiledKeymap);
@@ -292,6 +300,7 @@ namespace andromeda {
     xkb_keymap_unref(m_compiledKeymap);
     m_compiledKeymap = nullptr;
     m_surfaceLayouts.clear();
+    m_seat->applyKeymap();
     for (const auto& keyboard : m_keyboards) {
       keyboard->applyConfig();
       if (m_inputCapture != nullptr && !keyboard->virtualDevice()) {
@@ -320,6 +329,25 @@ namespace andromeda {
     } else if (m_hoverClicker != nullptr) {
       m_hoverClicker->stop();
       m_hoverClicker.reset();
+    }
+    const bool largeText = settings.largeText;
+    if (largeText != (m_largeText != nullptr)) {
+      if (largeText) {
+        m_largeText = std::make_unique<LargeTextReader>(*this);
+      } else {
+        m_largeText->reset();
+        m_largeText.reset();
+      }
+      // Its password check needs the text inputs entered, also without an input method.
+      if (m_inputMethodRelay != nullptr) {
+        m_inputMethodRelay->refreshTextInputFocus();
+      }
+    }
+    if (settings.screenReader && m_screenReader == nullptr) {
+      m_screenReader = std::make_unique<ScreenReader>(*this);
+    }
+    if (m_screenReader != nullptr) {
+      m_screenReader->setEnabled(settings.screenReader);
     }
     if (m_assistKeyboard == nullptr && (settings.filtering() || settings.accessibilityShortcuts)) {
       m_assistKeyboard = std::make_unique<AssistKeyboard>(*this);
@@ -418,6 +446,7 @@ namespace andromeda {
         m_overview->forceClose();
       }
       applyConfig(result.effects);
+      updateGame();
       if (result.effects.overview == ConfigEffects::Overview::Look) {
         m_overview->refreshLook();
       }
@@ -426,6 +455,9 @@ namespace andromeda {
       }
       if (m_desktopOutputManager != nullptr) {
         m_desktopOutputManager->propertiesChanged();
+      }
+      if (result.change.windowRules && m_appsBus != nullptr) {
+        m_appsBus->windowRulesChanged();
       }
       if ((result.change.colors || result.change.appearance) && m_ipc != nullptr) {
         m_ipc->notifyThemeChanged();
@@ -438,8 +470,29 @@ namespace andromeda {
       );
     }
     showConfigDiagnostics();
-    if (m_configWatcher != nullptr) {
-      m_configWatcher->watch(configWatchPaths());
+    watchFiles();
+  }
+
+  void Server::watchFiles() {
+    if (m_configWatcher == nullptr) {
+      return;
+    }
+    std::vector<std::filesystem::path> files = configWatchPaths();
+    for (const OutputRule& rule : config().outputs) {
+      if (rule.colorProfile.starts_with('/')) {
+        files.emplace_back(rule.colorProfile);
+      }
+    }
+    m_configWatcher->watch(files);
+  }
+
+  void Server::refreshColorProfiles() {
+    bool changed = false;
+    for (const auto& output : m_outputs) {
+      changed = output->applyColorProfileConfig() || changed;
+    }
+    if (changed && m_desktopOutputManager != nullptr) {
+      m_desktopOutputManager->propertiesChanged();
     }
   }
 
@@ -594,6 +647,13 @@ namespace andromeda {
     self->scheduleSuspensionSync();
   }
 
+  void Server::onSceneInputRegion(wl_listener* listener, void* /*data*/) {
+    Server* self = wl_container_of(listener, self, m_sceneInputRegion); // NOLINT(modernize-use-auto)
+    if (self->m_cursor != nullptr) {
+      self->m_cursor->refreshAfterHitChange();
+    }
+  }
+
   std::optional<Presence> Server::surfacePresence(wlr_surface* surface) const {
     // A cached presence may be stale until the pending sync, which sends to every surface tree.
     if (m_suspensionSyncIdle != nullptr) {
@@ -629,6 +689,10 @@ namespace andromeda {
         }
       }
     }
+    return outputExportPending(output);
+  }
+
+  bool Server::outputExportPending(const wlr_output* output) const {
     if (m_exportDmabufManager != nullptr) {
       wlr_export_dmabuf_frame_v1* frame = nullptr;
       wl_list_for_each(frame, &m_exportDmabufManager->frames, link) {
@@ -689,6 +753,7 @@ namespace andromeda {
   }
 
   void Server::startRenderThread() {
+    fx_renderer_set_event_loop(m_renderer, wl_display_get_event_loop(m_display));
     const char* env = std::getenv("ANDROMEDA_RENDER_THREAD");
     if (env != nullptr && std::string_view(env) == "0") {
       return;
@@ -911,6 +976,9 @@ namespace andromeda {
     if (server->m_hoverClicker != nullptr) {
       server->m_hoverClicker->reset();
     }
+    if (server->m_largeText != nullptr) {
+      server->m_largeText->pointerRemoved();
+    }
     if (server->m_inputCapture != nullptr) {
       server->m_inputCapture->forgetAbsoluteDevice(watch->device);
       if ((server->m_inputCapture->capabilities() & 2U) != 0) {
@@ -918,6 +986,10 @@ namespace andromeda {
       }
     }
     wl_list_remove(&watch->destroy.link);
+    server->scheduleTabletUse();
+    if (server->m_cursor != nullptr) {
+      server->m_cursor->inputDeviceGone(watch->device);
+    }
     std::erase_if(server->m_pointers, [watch](const std::unique_ptr<PointerDevice>& pointer) {
       return pointer.get() == watch;
     });
@@ -1040,6 +1112,7 @@ namespace andromeda {
 
   void Server::notifyIdleActivity() {
     wlr_idle_notifier_v1_notify_activity(m_idleNotifier, m_seat->wlr());
+    fx_renderer_expect_frames(m_renderer);
     if (m_screenActivity != nullptr) {
       m_screenActivity->inputActivity();
     }
@@ -1151,7 +1224,7 @@ namespace andromeda {
         window["placement"] = sessionPlacementJson(sessionPlacementOf(*view->second));
       }
     }
-    writeFileAsync(dir / "session.json", nlohmann::json{{"version", 1}, {"windows", windows}}.dump());
+    writeFileAsync(dir / "session.json", jsonText({{"version", 1}, {"windows", windows}}));
   }
 
   void Server::emitIpcWindowsEvent() {

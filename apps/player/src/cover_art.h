@@ -11,7 +11,8 @@ class Image;
 // A square album cover. fill_1 shows while the cover decodes; without a cover the disc symbol sits on it.
 class CoverArt final : public Node {
 public:
-  explicit CoverArt(float scale);
+  // `round`: an artist's picture is a circle.
+  explicit CoverArt(float scale, bool round = false);
 
   // Decodes only when the file or the size changes.
   void show(Renderer& renderer, const std::filesystem::path& path, float size);
@@ -25,4 +26,5 @@ private:
   Image* m_image = nullptr;
   std::filesystem::path m_path;
   float m_size = 0.0F;
+  bool m_round = false;
 };

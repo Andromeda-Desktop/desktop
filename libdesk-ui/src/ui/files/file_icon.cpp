@@ -331,7 +331,7 @@ namespace {
       text->setColor(rgbHex(0xffffff));
       text->layout(renderer);
       const float bh = 12.0F * u;
-      badge->setSize(text->width() + 8.0F * u, bh);
+      badge->setSize(text->width() + Tokens::spaceP8 * u, bh);
       badge->setPosition(4.0F * u, h * u - bh - 4.0F * u);
       badge->setRadius(grid(2, u));
       badge->setFill(rgbHex(kind.color));

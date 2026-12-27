@@ -29,16 +29,20 @@ _desk_term_dep = subproject('libdesk-term').get_variable('desk_term_dep')
 _desk_app_dep = _desk_app_sp.get_variable('desk_app_dep')
 # Gallery video in place: the preview's subsurface player and sandboxed media helper (audio loads lazily).
 _preview_media_dep = subproject('andromeda-preview').get_variable('preview_media_dep')
+# Copy Text decodes pictures through glycin's sandboxed loaders.
+_preview_client_dep = subproject('andromeda-preview').get_variable('preview_client_dep')
 _gio_unix_dep = dependency('gio-unix-2.0') # GUnixMountMonitor, GDesktopAppInfo
 add_project_arguments('-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"', language: 'cpp')
 # The terminal pane's strings: Andromeda Terminal (a dependency of the package) installs that catalog.
 add_project_arguments('-DANDROMEDA_TERMINAL_TRANSLATIONS_DIR="' + meson.current_source_dir() / '..' / 'terminal' / 'translations' + '"', language: 'cpp')
+# Photo edits read HEIC, AVIF, JPEG XL and TIFF through it, loaded on first use (photo_codec.cpp).
+_glycin_headers = dependency('glycin-2').partial_dependency(compile_args: true, includes: true)
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
 _files_lib = static_library('files_core',
   sources: files('src/trash.cpp', 'src/archive_listing.cpp', 'src/permission_access.cpp', 'src/server_url.cpp',
-    'src/tags.cpp', 'src/exif_date.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp',
-    'src/files_settings.cpp'),
+    'src/tags.cpp', 'src/exif_date.cpp', 'src/media_facts.cpp', 'src/photo_rule.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp',
+    'src/files_settings.cpp', 'src/photo_meta.cpp', 'src/photo_save.cpp', 'src/photo_copy.cpp'),
   dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
   cpp_args: _warnings,
 )
@@ -55,7 +59,7 @@ _files_app = shared_library('andromeda-files',
     'src/select_pattern_sheet.cpp',
     'src/settings_window.cpp',
     'src/folder_compare.cpp',
-    'src/smart_folders.cpp',
+    'src/smart_folders.cpp', 'src/photo_library.cpp', 'src/photos_page.cpp',
     'src/smart_folder_sheet.cpp',
     'src/compress_sheet.cpp',
     'src/extract_sheet.cpp',
@@ -66,6 +70,7 @@ _files_app = shared_library('andromeda-files',
     'src/folder_sizes.cpp',
     'src/git_status.cpp',
     'src/file_manager1.cpp',
+    'src/open_folders.cpp',
     'src/phone_page.cpp',
     'src/storage_page.cpp',
     'src/vaults.cpp',
@@ -77,11 +82,16 @@ _files_app = shared_library('andromeda-files',
     'src/details_pane.cpp',
     'src/job_pill.cpp',
     'src/files_window.cpp',
+    'src/files_window_photo.cpp',
     'src/pane_stack.cpp',
+    'src/photo_codec.cpp',
+    'src/photo_finder.cpp', 'src/photo_raw.cpp', 'src/files_window_photos.cpp',
     'src/view_store.cpp',
     'src/service_menus.cpp',
     'src/files_window_picker.cpp',
     'src/files_window_picker_folder.cpp',
+    'src/files_window_text.cpp',
+    'src/copy_text_job.cpp',
     'src/picker_targets.cpp',
     'src/app_chooser_portal.cpp',
     'src/email_portal.cpp',
@@ -96,7 +106,7 @@ _files_app = shared_library('andromeda-files',
   ),
   link_with: _files_lib,
   dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _gio_unix_dep, _desk_term_dep,
-    _preview_media_dep],
+    _preview_media_dep, _glycin_headers, _preview_client_dep],
   cpp_args: _warnings,
   install: true,
   install_dir: _app_dir,
@@ -122,7 +132,19 @@ test('server_url', executable('server_url_test', 'tests/server_url_test.cpp', li
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('exif_date', executable('exif_date_test', 'tests/exif_date_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('media_facts', executable('media_facts_test', 'tests/media_facts_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('photo_rule', executable('photo_rule_test', 'tests/photo_rule_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('photo_library', executable('photo_library_test', 'tests/photo_library_test.cpp', 'src/photo_library.cpp', 'src/offline_map.cpp',
+  link_with: _files_lib, dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('pdf_save', executable('pdf_save_test', 'tests/pdf_save_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('photo_save', executable('photo_save_test', 'tests/photo_save_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('photo_meta', executable('photo_meta_test', 'tests/photo_meta_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('photo_copy', executable('photo_copy_test', 'tests/photo_copy_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('print_settings', executable('print_settings_test', 'tests/print_settings_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
@@ -139,13 +161,18 @@ if _dbus_run_session.found()
     cpp_args: _warnings)
   test('picker_portal_dbus', _dbus_run_session, args: ['--', _picker_portal_dbus_exe.full_path()],
     depends: _picker_portal_dbus_exe)
+  _open_folders_exe = executable('open_folders_test', 'tests/open_folders_test.cpp', 'src/open_folders.cpp',
+    dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings)
+  test('open_folders', _dbus_run_session, args: ['--', _open_folders_exe.full_path()], depends: _open_folders_exe)
   _print_portal_dbus_exe = executable('print_portal_dbus_test', 'tests/print_portal_dbus_test.cpp',
     'src/print_portal.cpp', 'src/print_jobs.cpp', link_with: _files_lib,
     dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings)
   test('print_portal_dbus', _dbus_run_session, args: ['--', _print_portal_dbus_exe.full_path()],
     depends: _print_portal_dbus_exe)
 endif
-test('drop_job_handoff', executable('drop_job_handoff_test', 'tests/drop_job_handoff_test.cpp',
+test('copy_text_job', executable('copy_text_job_test', 'tests/copy_text_job_test.cpp', 'src/copy_text_job.cpp',
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('drop_job_handoff',executable('drop_job_handoff_test', 'tests/drop_job_handoff_test.cpp',
   include_directories: include_directories('src')))
 test('admin_session', executable('admin_session_test', 'tests/admin_session_test.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))

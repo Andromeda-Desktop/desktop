@@ -41,6 +41,9 @@ public:
   // (Node::absolutePosition), as AppWindow::openContextMenu takes it.
   [[nodiscard]] virtual bool hasItemMenu() const { return false; }
   virtual void onItemMenu(std::size_t /*index*/, float /*sceneX*/, float /*sceneY*/) {}
+  // True: every item has the height of the first and itemHeightOverride() is not used. The list then measures one item
+  // and asks for the key and revision of the items in view only, so a layout costs the same at any length.
+  [[nodiscard]] virtual bool itemsShareHeight() const { return false; }
 };
 
 class VirtualListView : public Flex {

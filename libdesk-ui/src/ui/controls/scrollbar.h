@@ -37,7 +37,7 @@ public:
 
   void update(float viewportExtent, float contentExtent, float scrollOffset);
 
-  // Marks on the track (commands, find hits), as fractions of the content extent, 0 = start.
+  // Marks along the bar (commands, find hits), as fractions of the content extent, 0 = start.
   void setMarks(std::vector<float> marks);
   // One mark drawn over the others in `color` (the current find hit); nullopt removes it.
   void setCurrentMark(std::optional<float> mark, const ColorSpec& color);

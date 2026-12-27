@@ -1,5 +1,6 @@
 #include "config/keybind_parse.h"
 
+#include "config/frame_limits.h"
 #include "protocols/key_names.h"
 
 // <cmath> must precede the Wayland headers to avoid a libstdc++ 16 include-order failure.
@@ -19,6 +20,7 @@ extern "C" {
 #include <cctype>
 #include <charconv>
 #include <cstddef>
+#include <cstdlib>
 #include <format>
 #include <iterator>
 #include <ranges>
@@ -272,6 +274,26 @@ namespace andromeda {
       return true;
     }
 
+    bool parseWindowAsideArg(std::string_view arg, WindowAsideArg& output) {
+      if (arg == "off" || arg.starts_with("off/")) {
+        output = {.id = std::string(arg.substr(std::min(arg.size(), std::string_view("off/").size())))};
+        return arg != "off/";
+      }
+      WindowAsideArg parsed;
+      const auto tokens = splitWithOptionalWindowId(arg, 4, parsed.id);
+      if (!tokens
+          || !parseSignedPixels((*tokens)[0], parsed.x)
+          || !parseSignedPixels((*tokens)[1], parsed.y)
+          || !parseSignedPixels((*tokens)[2], parsed.width)
+          || !parseSignedPixels((*tokens)[3], parsed.height)
+          || parsed.width <= 0
+          || parsed.height <= 0) {
+        return false;
+      }
+      output = std::move(parsed);
+      return true;
+    }
+
     constexpr ActionSpec kActionSpecs[] = {
         {"column-center", "", "Center the focused column in the viewport", KeybindAction::ColumnCenter},
         {"column-focus-first", "", "Focus the first column in the workspace", KeybindAction::ColumnFocusFirst},
@@ -356,6 +378,10 @@ namespace andromeda {
          KeybindAction::FpsOverlayToggle},
         {"keyboard-layout-next", "", "Switch one keyboard to its next configured layout",
          KeybindAction::KeyboardLayoutNext},
+        {"keyboard-layout-next-or-launcher", "", "Switch typing language; with only one, open launcher",
+         KeybindAction::KeyboardLayoutNextOrLauncher},
+        {"keyboard-layout-set", "<layout>", "Switch to the configured layout with this name",
+         KeybindAction::KeyboardLayoutSet, ActionArgKind::KeyboardLayout},
         {"layout-master-count-decrease", "", "Demote the last master window to the stack",
          KeybindAction::LayoutMasterCountDecrease},
         {"layout-master-count-increase", "", "Promote the first stack window to master",
@@ -384,6 +410,8 @@ namespace andromeda {
         {"overview-close", "", "Close the workspace overview", KeybindAction::OverviewClose},
         {"overview-open", "", "Open the workspace overview", KeybindAction::OverviewOpen},
         {"overview-toggle", "", "Open or close the workspace overview", KeybindAction::OverviewToggle},
+        {"rotation-lock-toggle", "", "Lock or unlock the rotation of the built-in display",
+         KeybindAction::RotationLockToggle},
         {"scratchpad-focus-next", "[<scratchpad>]", "Focus the next visible scratchpad window",
          KeybindAction::ScratchpadFocusNext, ActionArgKind::OptionalScratchpad},
         {"scratchpad-toggle", "[<scratchpad>]", "Show or hide the selected scratchpad windows",
@@ -392,6 +420,7 @@ namespace andromeda {
          KeybindAction::ScratchpadWindowShowNext, ActionArgKind::OptionalScratchpad},
         {"scratchpad-window-show-previous", "[<scratchpad>]", "Show only the previous scratchpad window",
          KeybindAction::ScratchpadWindowShowPrevious, ActionArgKind::OptionalScratchpad},
+        {"screen-reader-toggle", "", "Turn the screen reader on or off", KeybindAction::ScreenReaderToggle},
         {"screencast-clear", "", "Pause the screencast and stop following", KeybindAction::ScreenCastClear},
         {"screencast-follow-output", "", "Follow the focused output", KeybindAction::ScreenCastFollowOutput},
         {"screencast-follow-stop", "", "Stop following and keep the current target",
@@ -460,6 +489,9 @@ namespace andromeda {
         {"window-focus-up", "", "Focus the next window up in the column", KeybindAction::WindowFocusUp},
         {"window-focus-warp", "<window-id>", "Focus or reveal a window and warp the cursor to it",
          KeybindAction::WindowFocusWarpId, ActionArgKind::WindowId},
+        {"window-frame-limit", "<fps|off|rule>[/<window-id>]",
+         "Limit the frames a second of the focused or given window", KeybindAction::WindowFrameLimit,
+         ActionArgKind::FrameLimit},
         {"window-kill", "[<window-id>]", "Forcefully close the focused or given window's client",
          KeybindAction::WindowKill, ActionArgKind::OptionalWindowId},
         {"window-minimize", "[<window-id>]", "Minimize the focused window, or the given window",
@@ -531,6 +563,9 @@ namespace andromeda {
          KeybindAction::WindowRestoreFromScratchpad, ActionArgKind::OptionalScratchpad},
         {"window-restore-minimized", "", "Restore the latest minimized window on this workspace",
          KeybindAction::WindowRestoreMinimized},
+        {"window-set-aside", "<x>/<y>/<width>/<height>|off[/<window-id>]",
+         "Show a fullscreen window smaller without resizing it", KeybindAction::WindowSetAside,
+         ActionArgKind::WindowAside},
         {"window-set-primary-extent", "<fraction>", "Set the focused area's primary extent fraction",
          KeybindAction::WindowSetPrimaryExtent, ActionArgKind::Fraction},
         {"window-set-secondary-extent", "<fraction>", "Set the focused area's secondary extent fraction",
@@ -811,6 +846,13 @@ namespace andromeda {
           return true;
         }
         break;
+      case ActionArgKind::KeyboardLayout:
+        if (takeActionArg(value, spec, arg)) {
+          output.action = spec.action;
+          output.payload = KeyboardLayoutArg{.name = std::string(arg)};
+          return true;
+        }
+        break;
       case ActionArgKind::OptionalOutput:
         if (value == spec.name) {
           output.action = spec.action;
@@ -854,6 +896,33 @@ namespace andromeda {
           return true;
         }
         break;
+      case ActionArgKind::FrameLimit: {
+        if (!takeActionArg(value, spec, arg)) {
+          break;
+        }
+        const size_t slash = arg.find('/');
+        const std::string_view rate = arg.substr(0, slash);
+        FrameLimitArg limit;
+        if (slash != std::string_view::npos) {
+          limit.id = arg.substr(slash + 1);
+          if (limit.id.empty()) {
+            break;
+          }
+        }
+        if (rate == "off") {
+          limit.framesPerSecond = 0.0;
+        } else if (rate != "rule") {
+          double fps = 0.0;
+          const auto [end, failed] = std::from_chars(rate.data(), rate.data() + rate.size(), fps);
+          if (failed != std::errc{} || end != rate.data() + rate.size() || !(fps >= kLeastFrameLimit && fps <= kMostFrameLimit)) {
+            break;
+          }
+          limit.framesPerSecond = fps;
+        }
+        output.action = spec.action;
+        output.payload = std::move(limit);
+        return true;
+      }
       case ActionArgKind::SnapRegion:
         if (takeActionArg(value, spec, arg)) {
           if (const auto region = snapSpotNamed(arg)) {
@@ -957,6 +1026,18 @@ namespace andromeda {
         }
         WindowMoveToArg payload;
         if (!parseWindowMoveToArg(arg, payload)) {
+          break;
+        }
+        output.action = spec.action;
+        output.payload = std::move(payload);
+        return true;
+      }
+      case ActionArgKind::WindowAside: {
+        if (!takeActionArg(value, spec, arg)) {
+          break;
+        }
+        WindowAsideArg payload;
+        if (!parseWindowAsideArg(arg, payload)) {
           break;
         }
         output.action = spec.action;
@@ -1069,6 +1150,27 @@ namespace andromeda {
     auto& emoji = add(KeybindAction::Shell, XKB_KEY_period, WLR_MODIFIER_ALT);
     emoji.payload = SpawnArg{.command = "panel-toggle launcher /emo"};
     emoji.repeat = false;
+    // Keeps the trail of a wrong behaviour that crashed nothing, while it is still in the logs.
+    auto& report = add(KeybindAction::Shell, XKB_KEY_b, WLR_MODIFIER_ALT);
+    report.payload = SpawnArg{.command = "report-save"};
+    report.repeat = false;
+    for (const auto& [key, command] : {
+             std::pair{XKB_KEY_r, "read-aloud"},
+             std::pair{XKB_KEY_l, "captions-toggle"},
+             std::pair{XKB_KEY_v, "dictate-toggle"},
+         }) {
+      auto& speech = add(KeybindAction::Shell, key, WLR_MODIFIER_ALT);
+      speech.payload = SpawnArg{.command = command};
+      speech.repeat = false;
+    }
+    // Copies the text of a part of the screen.
+    auto& copyText = add(KeybindAction::Shell, XKB_KEY_c, WLR_MODIFIER_SHIFT);
+    copyText.payload = SpawnArg{.command = "copy-text"};
+    copyText.repeat = false;
+    // Keyboard focus into the bar and dock, and back.
+    auto& focusShell = add(KeybindAction::Shell, XKB_KEY_F2);
+    focusShell.payload = SpawnArg{.command = "focus-shell"};
+    focusShell.repeat = false;
     add(KeybindAction::WindowConsumeFromLeft, XKB_KEY_comma, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowConsumeFromRight, XKB_KEY_period, WLR_MODIFIER_CTRL);
     add(KeybindAction::WindowCyclePrimaryExtent, XKB_KEY_r);
@@ -1087,6 +1189,9 @@ namespace andromeda {
     Keybind& zoomToggle = add(KeybindAction::ZoomToggle, XKB_KEY_8, WLR_MODIFIER_ALT);
     zoomToggle.repeat = false;
     zoomToggle.allowWhenLocked = true;
+    Keybind& screenReader = add(KeybindAction::ScreenReaderToggle, XKB_KEY_s, WLR_MODIFIER_ALT);
+    screenReader.repeat = false;
+    screenReader.allowWhenLocked = true;
 
     for (int index = 0; index < 9; ++index) {
       const uint32_t digit = XKB_KEY_1 + static_cast<uint32_t>(index);
@@ -1149,14 +1254,41 @@ namespace andromeda {
     return keybinds;
   }
 
-  bool sameChord(const Keybind& left, const Keybind& right) {
+  bool nestedSession() {
+    static const bool nested = std::getenv("WAYLAND_DISPLAY") != nullptr
+        || std::getenv("WAYLAND_SOCKET") != nullptr
+        || std::getenv("DISPLAY") != nullptr;
+    return nested;
+  }
+
+  uint32_t modMask(std::optional<ModifierKey> configured) {
+    if (!configured) {
+      return nestedSession() ? WLR_MODIFIER_ALT : WLR_MODIFIER_LOGO;
+    }
+    switch (*configured) {
+    case ModifierKey::Super:
+      return WLR_MODIFIER_LOGO;
+    case ModifierKey::Alt:
+      return WLR_MODIFIER_ALT;
+    case ModifierKey::Control:
+      return WLR_MODIFIER_CTRL;
+    case ModifierKey::Shift:
+      return WLR_MODIFIER_SHIFT;
+    }
+    return WLR_MODIFIER_LOGO;
+  }
+
+  bool sameChord(const Keybind& left, const Keybind& right, uint32_t mod) {
     return left.submap == right.submap
-        && left.modifiers == right.modifiers
-        && left.useMod == right.useMod
+        && (left.modifiers | (left.useMod ? mod : 0U)) == (right.modifiers | (right.useMod ? mod : 0U))
         && left.modifierOnly == right.modifierOnly
         && left.keysym == right.keysym
         && left.wheel == right.wheel
         && left.mouseButton == right.mouseButton;
+  }
+
+  bool sameSpelling(const Keybind& left, const Keybind& right) {
+    return left.useMod == right.useMod && left.modifiers == right.modifiers && sameChord(left, right, 0);
   }
 
   std::string canonicalChord(std::string_view chord) {
@@ -1270,6 +1402,11 @@ namespace andromeda {
         return withArg(output->output);
       }
       return spec->argKind == ActionArgKind::OptionalOutput ? name : std::string();
+    case ActionArgKind::KeyboardLayout:
+      if (const auto* layout = payloadIf<KeyboardLayoutArg>(bind)) {
+        return withArg(layout->name);
+      }
+      return {};
     case ActionArgKind::OptionalScratchpad:
       if (const auto* scratchpad = payloadIf<ScratchpadArg>(bind)) {
         return withArg(scratchpad->name);
@@ -1301,6 +1438,21 @@ namespace andromeda {
         case LayoutMode::Floating:
           return withArg("floating");
         }
+      }
+      return {};
+    case ActionArgKind::WindowAside:
+      if (const auto* aside = payloadIf<WindowAsideArg>(bind)) {
+        const std::string box =
+            aside->width == 0 ? "off" : std::format("{}/{}/{}/{}", aside->x, aside->y, aside->width, aside->height);
+        return withArg(aside->id.empty() ? box : box + "/" + aside->id);
+      }
+      return {};
+    case ActionArgKind::FrameLimit:
+      if (const auto* limit = payloadIf<FrameLimitArg>(bind)) {
+        const std::string rate = !limit->framesPerSecond ? "rule"
+            : *limit->framesPerSecond == 0.0            ? "off"
+                                                         : std::format("{}", *limit->framesPerSecond);
+        return withArg(limit->id.empty() ? rate : rate + "/" + limit->id);
       }
       return {};
     // Not editable from a settings app yet: such binds are left out of what it is sent.
