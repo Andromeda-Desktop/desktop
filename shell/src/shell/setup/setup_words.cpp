@@ -356,7 +356,7 @@ namespace setup {
       return shownName(words);
     }
 
-    // "Bar, dock, 6 widgets": the words that apply, the first one capitalized.
+    // "System bar, dock, 6 widgets": the words that apply, the first one capitalized.
     std::string listed(const std::vector<std::string>& words) {
       std::string out;
       for (const std::string& word : words) {

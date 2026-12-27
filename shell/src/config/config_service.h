@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -388,6 +389,7 @@ private:
   // App-owned UI/runtime state. This is not a config layer and is never
   // deep-merged into Config.
   StateStore m_stateStore;
+  bool m_stateSaveFailing = false; // told once: state is saved often, and by itself
   noctalia::config::ChangeJournal m_journal;
   bool m_journalPaused = false;
   // Marker file (state dir): its existence means onboarding has been completed
@@ -487,6 +489,6 @@ private:
     ReloadCallback callback;
     std::string label;
   };
-  std::vector<ReloadSubscriber> m_reloadCallbacks;
+  std::deque<ReloadSubscriber> m_reloadCallbacks; // a deque: a callback may add another while it runs
   TokenSource m_tokenSource;
 };

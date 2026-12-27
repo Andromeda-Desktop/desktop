@@ -37,6 +37,8 @@ namespace andromeda::qos {
     bool release(const std::string& id, const std::string& owner);
     // Returns true when the owner had holds.
     bool releaseOwner(const std::string& owner);
+    // Ends every hold: the bus went, and every owner with it. Returns true when there were holds.
+    bool releaseAll();
     // A unit that ended takes its holds with it.
     void forget(const std::string& unit);
 

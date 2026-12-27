@@ -229,6 +229,11 @@ void SettingsWindow::initialize(
         markSettingsWriteError(i18n::tr("settings.errors.write"));
       }
     });
+    // The last shell ended before the user kept what it had applied.
+    m_displayUndo = settings::readDisplayUndo(m_config->stateString("displays", "undo").value_or(""));
+    if (!m_displayUndo.empty()) {
+      bindDisplays();
+    }
   }
   settings::prefetchFontFamilies();
   KeybindRecorder::setRecordingObserver([this](bool recording) {
@@ -799,8 +804,8 @@ void SettingsWindow::destroyWindow() {
   if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {
     m_speakerPhase = *next;
   }
-  // A pending display confirmation keeps its binding so the revert timer still fires after the window closes.
-  if (m_displayConfirmSecondsLeft == 0) {
+  // A display that may have to go back keeps the binding after the window closes.
+  if (!displaysInUse()) {
     m_outputManagement.reset();
     m_mirrorControl.reset();
     m_displayEdits.clear();

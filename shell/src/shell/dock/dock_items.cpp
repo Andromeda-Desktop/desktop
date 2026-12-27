@@ -721,6 +721,10 @@ namespace shell::dock {
           iconPath = deps.iconResolver.resolve("application-x-executable", iconDecodeTarget);
         }
       }
+      const std::string clockFace = isShelf ? std::string() : clockFacePath(iconPath);
+      if (!clockFace.empty()) {
+        iconPath = clockFace;
+      }
       auto iconImg = ui::image({
           .width = iSize,
           .height = iSize,
@@ -741,6 +745,12 @@ namespace shell::dock {
         item.iconFallback->setPosition(kCellPad, kCellPad);
       } else if (iconImg->loadState() != ImageLoad::Failed) {
         item.iconImage = static_cast<Image*>(areaNode->addChild(std::move(iconImg)));
+        if (!clockFace.empty()) {
+          item.clock = addClockHands(
+              renderer, *item.iconImage, iSize, iconDecodeTarget,
+              effectiveShellAppIconColorizationTint(deps.model.config.config().shell)
+          );
+        }
       } else {
         item.iconFallback = static_cast<Glyph*>(areaNode->addChild(
             ui::glyph({
@@ -1056,6 +1066,8 @@ namespace shell::dock {
       const bool dragActive = instance.drag.active();
       const bool isDraggedItem = dragActive && itemIndex == instance.drag.sourceIndex;
       applyShellAppIconColorization(item.iconImage, shell);
+      applyShellAppIconColorization(item.clock.hour, shell);
+      applyShellAppIconColorization(item.clock.minute, shell);
       Node* iconNode =
           item.iconImage != nullptr ? static_cast<Node*>(item.iconImage) : static_cast<Node*>(item.iconFallback);
 

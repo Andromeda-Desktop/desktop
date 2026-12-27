@@ -584,6 +584,7 @@ _noctalia_source_paths = [
   'src/shell/bar/bar_surface.cpp',
   'src/shell/bar/bar_widget_host.cpp',
   'src/shell/clipboard/clipboard_paste.cpp',
+  'src/shell/dock/clock_icon.cpp',
   'src/shell/dock/dock.cpp',
   'src/shell/dock/dock_context_menu.cpp',
   'src/shell/dock/dock_focus.cpp',
@@ -756,6 +757,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_page_columns.cpp',
   'src/shell/settings/settings_content_plugins.cpp',
   'src/shell/settings/settings_color_profiles.cpp',
+  'src/shell/settings/display_undo.cpp',
   'src/shell/settings/settings_content_displays.cpp',
   'src/shell/settings/gesture_choices.cpp',
   'src/shell/settings/settings_content_appearance.cpp',
@@ -1501,6 +1503,7 @@ if build_tests
     'battery_tone',
     'brightness_schedule',
     'idle_dim',
+    'dimmed_levels',
     'idle_times',
     'battery_health',
     'battery_hook_state',
@@ -1515,6 +1518,7 @@ if build_tests
     'calendar_cache_permissions',
     'calendar_credential_store',
     'calendar_discovery_state',
+    'calendar_late_cache',
     'calendar_local_edit',
     'calendar_stale_refresh',
     'calendar_reminder_monitor',
@@ -1649,6 +1653,7 @@ if build_tests
     'input_readline_shortcuts',
     'multi_click',
     'dmenu_exec',
+    'dmenu_ipc',
     'emoji_provider',
     'ipc_service',
     'askpass_request',
@@ -1697,6 +1702,7 @@ if build_tests
     'lock_lifecycle',
     'lock_before_sleep',
     'screen_off_lock',
+    'refused_sleep',
     'password_requirement',
     'safe_mode',
     'session_action_runner',
@@ -1841,6 +1847,7 @@ if build_tests
     'virtual_list_view',
     'wallpaper_scan_symlink',
     'wallpaper_day',
+    'wallpaper_external_outputs',
     'wallpaper_shuffle_state',
     'wayland_output_scale',
     'wayland_toplevels_identity',
@@ -2076,7 +2083,7 @@ if build_tests
 
   speaker_auto_mute_exe = executable('speaker_auto_mute_test',
     sources: files('tests/speaker_auto_mute_test.cpp', 'src/pipewire/speaker_auto_mute.cpp'),
-    include_directories: include_directories('src'),
+    include_directories: include_directories('.', 'src'),
     link_args: ['-Wl,--wrap=open,--wrap=open64,--wrap=ioctl,--wrap=close'],
     override_options: ['b_ndebug=false'],
   )
@@ -2118,6 +2125,11 @@ if build_tests
   )
   fingerprint_integration_exe = executable('fingerprint_authenticator_integration_test',
     sources: files('tests/fingerprint_authenticator_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  biometric_enrollment_integration_exe = executable('biometric_enrollment_integration_test',
+    sources: files('tests/biometric_enrollment_integration_test.cpp'),
     dependencies: noctalia_core_dep,
     override_options: ['b_ndebug=false'],
   )
@@ -2252,7 +2264,7 @@ if build_tests
       args: ['--', name_owner_watch_integration_exe.full_path()],
       depends: name_owner_watch_integration_exe,
     )
-    foreach mode : ['registration', 'discovery', 'vanished', 'connections']
+    foreach mode : ['registration', 'discovery', 'vanished', 'connections', 'takeover']
       test('tray_' + mode + '_integration',
         dbus_run_session,
         args: ['--', tray_registration_integration_exe.full_path(), mode],
@@ -2287,6 +2299,15 @@ if build_tests
         'sh', fingerprint_integration_exe.full_path(),
       ],
       depends: fingerprint_integration_exe,
+    )
+    test('biometric_enrollment_integration',
+      dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', biometric_enrollment_integration_exe.full_path(),
+      ],
+      depends: biometric_enrollment_integration_exe,
     )
     gtk_menu_reload_integration_exe = executable('gtk_menu_reload_integration_test',
       sources: files('tests/gtk_menu_reload_integration_test.cpp'),

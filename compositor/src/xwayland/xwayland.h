@@ -93,6 +93,7 @@ namespace andromeda {
     static void onServerStart(wl_listener* listener, void* data);
     static void onClientDestroy(wl_listener* listener, void* data);
     static bool onXEvent(wlr_xwayland* xwayland, xcb_generic_event_t* event);
+    void notePong(const xcb_generic_event_t* event);
     static void onReady(wl_listener* listener, void* data);
     static void onNewSurface(wl_listener* listener, void* data);
     static void onKeyboardFocusChange(wl_listener* listener, void* data);

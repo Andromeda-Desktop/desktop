@@ -630,8 +630,10 @@ struct wlr_scene_output {
     // it.
     pixman_region32_t plane_content;
     bool plane_content_backdrop;
-    // The output buffer drawn last while a window is on a plane: locked, since the next frames may show it again.
+    // The output buffer drawn last while a window is on a plane: locked, since the next frames may show it again. The
+    // in_timeline point ends its drawing.
     struct wlr_buffer* plane_picture;
+    uint64_t plane_picture_point;
     // This frame shows plane_picture again: nothing it draws changed, so nothing renders.
     bool plane_picture_reused;
     // A box (buffer px) someone reads from the output's buffer until then (wlr_scene_output_picture_holds).
@@ -768,6 +770,14 @@ void wlr_scene_update_batch_end(struct wlr_scene* scene);
 void wlr_scene_node_for_each_buffer(
     struct wlr_scene_node* node, wlr_scene_buffer_iterator_func_t iterator, void* user_data
 );
+/**
+ * Import what client buffers show under `node`, disabled nodes included, into
+ * `renderer`. Call it when a new renderer takes over, before the old one is
+ * destroyed: the client only sends its buffer again when it draws, and the old
+ * renderer's textures are what keeps a dma-buf from being reused. A buffer the
+ * client has destroyed stays without a texture until the next commit.
+ */
+void wlr_scene_node_import_client_buffers(struct wlr_scene_node* node, struct wlr_renderer* renderer);
 /**
  * Find the topmost node in this scene-graph that contains the point at the
  * given layout-local coordinates. (For surface nodes, this means accepting
@@ -1573,8 +1583,12 @@ void wlr_scene_output_set_overlay_planes_enabled(struct wlr_scene_output* scene_
 /** Whether a window has a plane of its own, which wlr_scene_output_settle_planes ends. */
 bool wlr_scene_output_planes_active(const struct wlr_scene_output* scene_output);
 
-/** The frame last built is not shown: the next one draws everything and tests its planes again. */
-void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output);
+/**
+ * The frame last built is not shown: the next one draws everything and tests its planes again. `failed`: it could not
+ * be drawn or the display refused it, so a window on a plane is composited for a while; false when only a capture
+ * asks for another picture.
+ */
+void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output, bool failed);
 
 /** While a window has a plane of its own: the output buffer with the rest of the desktop. Else NULL. */
 struct wlr_buffer* wlr_scene_output_picture(const struct wlr_scene_output* scene_output);

@@ -1249,6 +1249,27 @@ struct BrightnessService::Impl {
     writeSysfsBacklight(display, rawValue);
   }
 
+  bool setBacklightNow(const std::string& displayId, float value) {
+    const DisplayInternal* display = findInternal(displayId);
+    if (display == nullptr || display->backend != RuntimeBackend::Backlight || loginProxy == nullptr) {
+      return false;
+    }
+    fades.erase(displayId);
+    try {
+      loginProxy->callMethod("SetBrightness")
+          .onInterface(kSystem1LoginInterface)
+          .withTimeout(std::chrono::milliseconds(500))
+          .withArguments(
+              sessionId(), std::string("backlight"), display->backlightName,
+              static_cast<std::uint32_t>(std::round(value * static_cast<float>(display->maxRaw)))
+          );
+      return true;
+    } catch (const sdbus::Error& e) {
+      kLog.warn("SetBrightness failed for '{}': {}", displayId, e.what());
+      return false;
+    }
+  }
+
   void writeSysfsBacklight(const DisplayInternal& display, std::uint32_t rawValue) {
     const std::string brightnessPath = display.sysfsPath + "/brightness";
     const std::weak_ptr<int> token = aliveToken;
@@ -1745,7 +1766,16 @@ void BrightnessService::fadeBrightness(const std::string& displayId, float value
   m_impl->fadeBrightness(displayId, value, duration);
 }
 
+bool BrightnessService::setBacklightNow(const std::string& displayId, float value) {
+  return m_impl->setBacklightNow(displayId, value);
+}
+
 bool BrightnessService::fading(const std::string& displayId) const { return m_impl->fades.contains(displayId); }
+
+float BrightnessService::settledBrightness(const BrightnessDisplay& display) const {
+  const auto fade = m_impl->fades.find(display.id);
+  return fade != m_impl->fades.end() ? fade->second.to : display.brightness;
+}
 
 void BrightnessService::requestDdcRefresh() { m_impl->queueDdcRefreshes(); }
 

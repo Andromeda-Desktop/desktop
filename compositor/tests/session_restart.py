@@ -172,7 +172,8 @@ def main(binary, mode):
             RESTART_ROOT=str(root),
             LISTEN_FDS="1",
             WATCHDOG_USEC="400000",
-            ANDROMEDA_LOCK_ESCAPE_MS="3000",
+            # A sleep holds up to 3.5 s for the lock client: the escape must still wait after it.
+            ANDROMEDA_LOCK_ESCAPE_MS="6000" if mode == "lock-sleep" else "3000",
             WLR_BACKENDS="headless",
             ANDROMEDA_TEST_SESSION_UNIT=own_unit(),
             WLR_HEADLESS_OUTPUTS="1",
@@ -197,7 +198,7 @@ def main(binary, mode):
         bus = logind = None
         with (root / "compositor.log").open("w+") as log:
             try:
-                if mode == "socket":
+                if mode != "lock":
                     # A private bus stands in for the system bus, with a fake logind that announces sleep.
                     bus = subprocess.run(["dbus-daemon", f"--config-file={E2E / 'private-bus.conf'}", "--fork",
                                           "--print-address=1", "--print-pid=1"],
@@ -210,6 +211,10 @@ def main(binary, mode):
                                               stdin=subprocess.PIPE, stdout=logind_log.open("w"),
                                               stderr=subprocess.STDOUT, env=environment)
                     await_line(logind_log, "OWNED", 5)
+                lock_file = root / "andromeda" / "locked"
+                if mode == "lock-sleep":
+                    lock_file.parent.mkdir()
+                    lock_file.touch()
                 processes.append(start(log))
                 await_notify(notify, b"READY=1", 10)
                 if mode == "socket":
@@ -373,11 +378,62 @@ def main(binary, mode):
                     assert len(crashes.read_text().splitlines()) == 2, "a kill for memory counted as a crash"
                     after_stop(environment, "success")
                     assert not crashes.exists(), "a clean end did not forget the crashes"
+                elif mode == "lock-sleep":
+                    # The restarted compositor is in the restart lock when a sleep comes.
+                    client_env = {k: v for k, v in environment.items() if not k.startswith(("LISTEN_", "WATCHDOG_"))}
+                    client_env.update(WAYLAND_DISPLAY="wayland-andromeda")
+
+                    def tell(line):
+                        logind.stdin.write(line + "\n")
+                        logind.stdin.flush()
+
+                    def logged(text, count, timeout):
+                        deadline = time.monotonic() + timeout
+                        while (root / "compositor.log").read_text().count(text) < count:
+                            assert time.monotonic() < deadline, f"'{text}' came fewer than {count} times"
+                            time.sleep(0.02)
+
+                    await_line(logind_log, "INHIBIT sleep delay", 5)
+                    # A lock client that shows during the hold ends it: the sleep does not wait for the late lock.
+                    tell("sleep")
+                    await_line(logind_log, "SLEEP sent", 2)
+                    out = (root / "lock.log").open("w")
+                    clients.append(subprocess.Popen([os.environ["ANDROMEDA_LOCK_CLIENT"]], env=client_env,
+                                                    stdin=subprocess.PIPE, stdout=out, stderr=out))
+                    await_line(root / "lock.log", "locked", 5)
+                    logged("ready for sleep", 1, 1)
+                    assert "budget nearly spent" not in (root / "compositor.log").read_text(), \
+                        "the sleep waited for the late lock although a lock client had shown"
+                    tell("wake")
+                    logged("sleep ended", 1, 2)
+                    clients[-1].stdin.write(b"unlock\n")
+                    clients[-1].stdin.flush()
+                    await_line(root / "lock.log", "unlocked", 5)
+                    assert not lock_file.exists(), "the unlock left the lock file"
+
+                    # Without a lock client the late lock ends the hold, and the escape still ends the session after it.
+                    lock_file.touch()
+                    os.kill(processes[0].pid, signal.SIGSEGV)
+                    processes[0].wait(timeout=10)
+                    processes.append(start(log))
+                    await_notify(notify, b"READY=1", 10)
+                    deadline = time.monotonic() + 5
+                    while logind_log.read_text().count("INHIBIT sleep delay") < 3:
+                        assert time.monotonic() < deadline, "the restarted compositor took no sleep delay lock"
+                        time.sleep(0.02)
+                    tell("sleep")
+                    logged("ready for sleep", 2, 6)
+                    tell("wake")
+                    try:
+                        assert processes[1].wait(timeout=8) == 0, "the restart lock did not end the session cleanly"
+                    except subprocess.TimeoutExpired:
+                        raise AssertionError("no lock client came and nothing ended the restart lock after a sleep") from None
+                    assert not lock_file.exists(), "the escape left the lock file"
+
                 else:
                     # R3: a crash while locked restarts into the lock; only a lock client's unlock ends it.
                     client_env = {k: v for k, v in environment.items() if not k.startswith(("LISTEN_", "WATCHDOG_"))}
                     client_env.update(WAYLAND_DISPLAY="wayland-andromeda", LOG_LOCK_INPUT="1")
-                    lock_file = root / "andromeda" / "locked"
 
                     def client(argv, name, stdin=None):
                         out = (root / name).open("w")
@@ -470,7 +526,9 @@ def main(binary, mode):
                             process.wait(timeout=5)
         print({"socket": "a crashed compositor restarts on the same socket; a client from the gap is served",
                "plain": "the third start in a minute is plain, keeps screens, input and shortcuts, and config-reload ends it",
-               "lock": "a crash while locked restarts into a blank lock that only a lock client ends"}[mode])
+               "lock": "a crash while locked restarts into a blank lock that only a lock client ends",
+               "lock-sleep": "a sleep in the restart lock goes on at once with a lock client, and keeps the escape without"
+               }[mode])
 
 
 if __name__ == "__main__":

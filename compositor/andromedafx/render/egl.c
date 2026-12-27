@@ -352,12 +352,14 @@ static bool egl_init_display(struct wlr_egl* egl, EGLDisplay display, bool allow
     return false;
   }
 
-  if (check_egl_ext(display_exts_str, "EGL_KHR_fence_sync")
-      && check_egl_ext(display_exts_str, "EGL_ANDROID_native_fence_sync")) {
+  // A fence that only this process waits on needs no native fence, which a software driver lacks.
+  if (check_egl_ext(display_exts_str, "EGL_KHR_fence_sync")) {
     load_egl_proc(&egl->procs.eglCreateSyncKHR, "eglCreateSyncKHR");
     load_egl_proc(&egl->procs.eglDestroySyncKHR, "eglDestroySyncKHR");
-    load_egl_proc(&egl->procs.eglDupNativeFenceFDANDROID, "eglDupNativeFenceFDANDROID");
     load_egl_proc(&egl->eglClientWaitSyncKHR, "eglClientWaitSyncKHR");
+    if (check_egl_ext(display_exts_str, "EGL_ANDROID_native_fence_sync")) {
+      load_egl_proc(&egl->procs.eglDupNativeFenceFDANDROID, "eglDupNativeFenceFDANDROID");
+    }
   }
 
   if (check_egl_ext(display_exts_str, "EGL_KHR_wait_sync")) {
@@ -1184,8 +1186,15 @@ int wlr_egl_dup_drm_fd(struct wlr_egl* egl) {
   return fd >= 0 ? fd : dup_gbm_drm_fd(egl);
 }
 
-EGLSyncKHR wlr_egl_create_sync(struct wlr_egl* egl, int fence_fd) {
+EGLSyncKHR wlr_egl_create_fence(struct wlr_egl* egl) {
   if (!egl->procs.eglCreateSyncKHR) {
+    return EGL_NO_SYNC_KHR;
+  }
+  return egl->procs.eglCreateSyncKHR(egl->display, EGL_SYNC_FENCE_KHR, NULL);
+}
+
+EGLSyncKHR wlr_egl_create_sync(struct wlr_egl* egl, int fence_fd) {
+  if (!egl->procs.eglDupNativeFenceFDANDROID) {
     return EGL_NO_SYNC_KHR;
   }
 

@@ -52,7 +52,8 @@ namespace scripting {
 
     [[nodiscard]] SubscriberId subscribe(ScriptResultCallback callback);
     void unsubscribe(SubscriberId id);
-    // Stop the runtime and pass its reason to onExit(signal, reason).
+    // Stop the runtime and pass its reason to onExit(signal, reason). Waits for onExit, but not for a call that
+    // blocks: that script ends later, and nothing of it is delivered any more.
     void stop(ScriptExitReason exitReason = ScriptExitReason::Reload);
 
     // Records the process signal delivered during graceful shell shutdown so

@@ -284,7 +284,9 @@ void WaylandExtForeignToplevels::onHandleTitle(ext_foreign_toplevel_handle_v1* h
   if (it == m_handles.end()) {
     return;
   }
-  it->second.pending.title = StringUtils::windowTitleSingleLine(title != nullptr ? title : "");
+  // Neither the title nor the app id of a window has to be UTF-8.
+  it->second.pending.title =
+      StringUtils::toValidUtf8(StringUtils::windowTitleSingleLine(title != nullptr ? title : ""));
 }
 
 void WaylandExtForeignToplevels::onHandleAppId(ext_foreign_toplevel_handle_v1* handle, const char* appId) {
@@ -292,7 +294,7 @@ void WaylandExtForeignToplevels::onHandleAppId(ext_foreign_toplevel_handle_v1* h
   if (it == m_handles.end()) {
     return;
   }
-  it->second.pending.appId = appId != nullptr ? appId : "";
+  it->second.pending.appId = StringUtils::toValidUtf8(appId != nullptr ? appId : "");
 }
 
 void WaylandExtForeignToplevels::onHandleIdentifier(ext_foreign_toplevel_handle_v1* handle, const char* identifier) {

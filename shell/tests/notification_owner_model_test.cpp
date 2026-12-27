@@ -17,6 +17,7 @@ namespace {
   struct Entry {
     NotificationOwner owner;
     Held held;
+    bool saved = false; // in the history, so an expiry waits for the user there
   };
 
   const std::vector<NotificationOwner> kOwners{
@@ -62,6 +63,7 @@ namespace {
         });
         if (replacing && it->second.held == Held::Active) {
           expect(id == replaces, step, "an owned active id is replaced in place, muted or not");
+          it->second.saved = !muted;
           break;
         }
         if (replacing && it->second.held == Held::Suppressed && muted) {
@@ -72,7 +74,7 @@ namespace {
           model.erase(replaces); // suppressed now shown, or pending closed: a new id
         }
         expect(id != 0 && !model.contains(id), step, "a new id is fresh");
-        model[id] = Entry{.owner = owner, .held = muted ? Held::Suppressed : Held::Active};
+        model[id] = Entry{.owner = owner, .held = muted ? Held::Suppressed : Held::Active, .saved = !muted};
         seen.push_back(id);
         break;
       }
@@ -87,7 +89,11 @@ namespace {
       case 2: // expiry
         if (it != model.end() && it->second.held == Held::Active) {
           expect(manager.close(target, CloseReason::Expired), step, "an active id expires");
-          it->second.held = Held::Pending;
+          if (it->second.saved) {
+            it->second.held = Held::Pending;
+          } else {
+            model.erase(it);
+          }
         }
         break;
       default: // the user dismisses a pending one from history

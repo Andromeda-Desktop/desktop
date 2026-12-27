@@ -2,12 +2,15 @@
 
 #include "core/log.h"
 #include "core/process/process.h"
+#include "core/timer_manager.h"
 #include "dbus/system_bus.h"
 #include "i18n/i18n.h"
 #include "protocols/ipc_channel.h"
 #include "util/secure_wipe.h"
 #include "dbus/name_owner_watch.h"
 #include "dbus/polkit/polkit_helper_turn.h"
+#include "dbus/polkit/polkit_session_support.h"
+#include "protocols/backoff.h"
 
 #include <algorithm>
 #include <array>
@@ -443,6 +446,8 @@ struct PolkitAgent::Impl {
   NameOwnerWatch busWatch;
   Subject subject;
   Registration registration = Registration::Idle;
+  Timer registerAgain;
+  retry::Backoff registerDelay{std::chrono::seconds(1), std::chrono::minutes(5)};
   std::unique_ptr<PendingAuth> pending;
   // Requests that came while another one is shown, oldest first. Each gets its own helper when its turn comes.
   std::deque<std::unique_ptr<PendingAuth>> waiting;
@@ -472,14 +477,18 @@ struct PolkitAgent::Impl {
     cancelWaiting("PolkitAgent is being destroyed");
     finishPending(kErrorCancelled, "PolkitAgent is being destroyed");
     if (registration != Registration::Idle && authority != nullptr) {
-      try {
-        authority->callMethod("UnregisterAuthenticationAgent")
-            .onInterface(kAuthorityInterface)
-            .withArguments(subject, std::string{kAgentObjectPath})
-            .dontExpectReply();
-      } catch (const sdbus::Error& e) {
-        kLog.debug("UnregisterAuthenticationAgent failed: {}", e.what());
-      }
+      unregister();
+    }
+  }
+
+  void unregister() {
+    try {
+      authority->callMethod("UnregisterAuthenticationAgent")
+          .onInterface(kAuthorityInterface)
+          .withArguments(subject, std::string{kAgentObjectPath})
+          .dontExpectReply();
+    } catch (const sdbus::Error& e) {
+      kLog.debug("UnregisterAuthenticationAgent failed: {}", e.what());
     }
   }
 
@@ -530,6 +539,8 @@ struct PolkitAgent::Impl {
             guard("NameOwnerChanged", [&] {
               registration = Registration::Idle;
               ++registerCall;
+              registerAgain.stop();
+              registerDelay.reset();
               if (!oldOwner.empty()) {
                 cancelWaiting("polkitd restarted");
                 clearPending(kErrorCancelled, "polkitd restarted");
@@ -556,18 +567,37 @@ struct PolkitAgent::Impl {
               return; // a reply from the polkitd that the last owner change replaced
             }
             if (e.has_value()) {
-              registration = Registration::Idle;
-              ready(false, e->getMessage());
+              registrationFailed(e->getMessage());
               return;
             }
             registration = Registration::Registered;
+            registerDelay.reset();
             kLog.info("registered Polkit authentication agent at {}", kAgentObjectPath);
             ready(true, std::string{});
           });
     } catch (const sdbus::Error& e) {
-      registration = Registration::Idle;
-      ready(false, e.getMessage());
+      registrationFailed(e.getMessage());
     }
+  }
+
+  void registrationFailed(const std::string& error) {
+    registration = Registration::Idle;
+    if (polkit_session::isNoSessionForPidError(error)) {
+      ready(false, error);
+      return;
+    }
+    kLog.warn("polkit agent not registered, trying again: {}", error);
+    registerAgain.start(registerDelay.nextDelay(), [this] {
+      // A call that timed out may have registered this agent after all: polkitd asks through it, or takes no second
+      // one.
+      if (pending != nullptr) {
+        registration = Registration::Registered;
+        ready(true, std::string{});
+        return;
+      }
+      unregister();
+      registerWithAuthority();
+    });
   }
 
   // sd-bus dispatches these handlers from C; nothing may unwind through it.

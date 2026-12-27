@@ -22,6 +22,7 @@
 #include "protocols/xdg_dirs.h"
 #include "security/secret_store.h"
 #include "time/time_format.h"
+#include "util/json_text.h"
 #include "util/secure_wipe.h"
 
 #include <algorithm>
@@ -591,22 +592,32 @@ void CalendarService::onVdirEvent(const std::filesystem::path& path, DirectoryWa
   m_vdirDebounceUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds{300};
 }
 
-void CalendarService::scheduleNextRefresh() {
-  constexpr int kCalendarRefreshMinutes = 15;
-  m_nextRefreshAt = std::chrono::steady_clock::now() + std::chrono::minutes{kCalendarRefreshMinutes};
+void CalendarService::scheduleNextRefresh() { m_nextRefreshAt = std::chrono::steady_clock::now() + kRefreshInterval; }
+
+void CalendarService::retrySoonIfUnreachable() {
+  const bool unreachable = std::ranges::any_of(m_lastFailures, [](const auto& entry) {
+    return entry.second == calendar::SyncFailure::Network || entry.second == calendar::SyncFailure::Timeout;
+  });
+  if (!unreachable) {
+    m_retry.reset();
+    return;
+  }
+  m_nextRefreshAt = std::min(m_nextRefreshAt, std::chrono::steady_clock::now() + m_retry.nextDelay());
 }
 
 void CalendarService::requestRefresh() {
   if (!m_activeConfig.enabled) {
     return;
   }
+  m_retry.reset();
   m_nextRefreshAt = std::chrono::steady_clock::now();
   notifyChanged();
 }
 
 void CalendarService::startRefresh() {
+  // Scheduled before the work starts: a refresh asked for meanwhile moves it to right after this one.
+  scheduleNextRefresh();
   if (m_activeConfig.accounts.empty()) {
-    scheduleNextRefresh();
     return;
   }
   m_refreshState = RefreshState::Running;
@@ -635,7 +646,8 @@ void CalendarService::startRefresh() {
 }
 
 void CalendarService::accountDone(
-    const std::string& accountId, calendar::SyncFailure failure, std::vector<CalendarEvent> events
+    const std::string& accountId, calendar::SyncFailure failure, std::vector<CalendarEvent> events,
+    const std::vector<std::string>& failedCalendars
 ) {
   if (m_refreshState == RefreshState::Superseded) {
     if (m_pendingAccounts > 0) {
@@ -650,6 +662,13 @@ void CalendarService::accountDone(
   if (failure == calendar::SyncFailure::None) {
     kLog.debug("calendar account {} refreshed: {} event(s)", accountId, events.size());
     m_eventsByAccount[accountId] = std::move(events);
+  } else if (!failedCalendars.empty()) {
+    kLog.warn(
+        "calendar account {}: {} calendar(s) failed; keeping their previously loaded events", accountId,
+        failedCalendars.size()
+    );
+    auto& known = m_eventsByAccount[accountId];
+    known = calendar::keepFailedCalendars(std::move(events), std::move(known), failedCalendars);
   } else {
     const auto it = m_eventsByAccount.find(accountId);
     const auto* status = failure == calendar::SyncFailure::Cancelled ? "was cancelled" : "failed";
@@ -668,7 +687,7 @@ void CalendarService::accountDone(
     m_refreshState = RefreshState::Idle;
     rebuildSnapshot();
     saveCache();
-    scheduleNextRefresh();
+    retrySoonIfUnreachable();
   }
   // Each account's status changes when it finishes, not only when the last one does.
   notifyChanged();
@@ -859,6 +878,7 @@ void CalendarService::fetchCalDav(const CalendarConfig::Account& account) {
                 std::size_t pending = 0;
                 bool anyOk = false;
                 calendar::SyncFailure firstFailure = calendar::SyncFailure::None;
+                std::vector<std::string> failedCalendars;
                 std::vector<CalendarEvent> events;
               };
               auto ctx = std::make_shared<FetchContext>();
@@ -877,16 +897,20 @@ void CalendarService::fetchCalDav(const CalendarConfig::Account& account) {
 
                 m_caldav.fetchEvents(
                     caldav, now - kWindowBefore, now + kWindowAfter, allowRedirectAuth,
-                    [ctx,
+                    [ctx, calendarId = collection.id,
                      calendarName = collection.name](calendar::SyncFailure failure, std::vector<CalendarEvent> events) {
                       if (failure == calendar::SyncFailure::None) {
                         ctx->anyOk = true;
+                        for (CalendarEvent& event : events) {
+                          event.calendarId = calendarId;
+                        }
                         ctx->events.insert(
                             ctx->events.end(), std::make_move_iterator(events.begin()),
                             std::make_move_iterator(events.end())
                         );
                       } else {
                         kLog.warn("caldav account {}: calendar '{}' failed to load", ctx->accountId, Private{calendarName});
+                        ctx->failedCalendars.push_back(calendarId);
                         if (ctx->firstFailure == calendar::SyncFailure::None) {
                           ctx->firstFailure = failure;
                         }
@@ -895,10 +919,11 @@ void CalendarService::fetchCalDav(const CalendarConfig::Account& account) {
                         --ctx->pending;
                       }
                       if (ctx->pending == 0) {
-                        // Calendars that synced are kept when others failed.
+                        if (!ctx->anyOk) {
+                          ctx->failedCalendars.clear();
+                        }
                         ctx->service->accountDone(
-                            ctx->accountId, ctx->anyOk ? calendar::SyncFailure::None : ctx->firstFailure,
-                            std::move(ctx->events)
+                            ctx->accountId, ctx->firstFailure, std::move(ctx->events), ctx->failedCalendars
                         );
                       }
                     }
@@ -1088,7 +1113,7 @@ void CalendarService::keepFolder(const std::string& accountId, FolderRead& read)
     );
   } else if (read.failure == calendar::SyncFailure::NoCalendars) {
     // The folder was read and holds nothing: events kept from before are gone from it.
-    m_eventsByAccount.erase(accountId);
+    m_eventsByAccount[accountId].clear();
   }
   m_localCalendars[accountId] = std::move(read.calendars);
   m_discoveredVdirPathsByAccount[accountId] = std::move(read.watchedPaths);
@@ -1267,9 +1292,17 @@ void CalendarService::replayEdit(
   }
   auto changes = calendar::reversed(std::move(from.back()));
   from.pop_back();
+  // Out of `from` while the disk works, so that a second undo takes the step before this one.
+  const std::size_t position = from.size();
   SharedWorker::instance().post<calendar::EditStatus>(
       m_alive, [changes] { return calendar::applyChanges(changes); },
-      [this, &to, changes, done = std::move(done)](calendar::EditStatus status) mutable {
+      [this, &from, &to, position, changes, done = std::move(done)](calendar::EditStatus status) mutable {
+        if (status == calendar::EditStatus::FileError) {
+          // Nothing was written and the disk may take it later. A changed file never matches the step again: that one
+          // goes, or it would stand in the way of every older one.
+          const auto at = from.begin() + static_cast<std::ptrdiff_t>(std::min(position, from.size()));
+          from.insert(at, calendar::reversed(changes));
+        }
         if (status != calendar::EditStatus::Done) {
           done({.status = status});
           return;
@@ -1366,7 +1399,10 @@ void CalendarService::googleFetchWithToken(
   const auto now = std::chrono::system_clock::now();
   m_google.fetchEvents(
       accessToken, now - kWindowBefore, now + kWindowAfter,
-      [this, accountId, allowRefreshRetry](calendar::SyncFailure failure, std::vector<CalendarEvent> events) {
+      [this, accountId, allowRefreshRetry](
+          calendar::SyncFailure failure, std::vector<CalendarEvent> events,
+          const std::vector<std::string>& failedCalendars
+      ) {
         if (failure == calendar::SyncFailure::Authentication && allowRefreshRetry) {
           refreshGoogleToken(
               accountId, [this, accountId](calendar::SyncFailure refreshFailure, const std::string& newToken) {
@@ -1379,7 +1415,7 @@ void CalendarService::googleFetchWithToken(
           );
           return;
         }
-        accountDone(accountId, failure, std::move(events));
+        accountDone(accountId, failure, std::move(events), failedCalendars);
       }
   );
 }
@@ -1717,10 +1753,13 @@ void CalendarService::loadCache() {
         if (!load.has_value() || m_cacheKey != key || m_cacheWriteGate->generation != generation) {
           return;
         }
-        if (load->events.has_value()) {
-          m_eventsByAccount = std::move(*load->events);
-          if (!m_eventsByAccount.empty()) {
+        if (load->events.has_value() && m_activeConfig.enabled) {
+          // An account read since the start is newer than the cache; only the others come from it.
+          const std::size_t known = m_eventsByAccount.size();
+          m_eventsByAccount.merge(*load->events);
+          if (m_eventsByAccount.size() > known) {
             rebuildSnapshot();
+            notifyChanged();
           }
         }
         if (load->encryptedWritten) {
@@ -1805,6 +1844,7 @@ std::optional<CalendarService::EventsByAccount> CalendarService::decodeCache(std
       CalendarEvent event;
       event.id = item.value("id", std::string{});
       event.title = item.value("title", std::string{});
+      event.calendarId = item.value("calendar_id", std::string{});
       event.calendarName = item.value("calendar", std::string{});
       event.colorHex = item.value("color", std::string{});
       event.location = item.value("location", std::string{});
@@ -1847,6 +1887,7 @@ void CalendarService::saveCache() {
           {"account", accountId},
           {"id", event.id},
           {"title", event.title},
+          {"calendar_id", event.calendarId},
           {"calendar", event.calendarName},
           {"color", event.colorHex},
           {"location", event.location},
@@ -1870,7 +1911,7 @@ void CalendarService::saveCache() {
   // The write encrypts the whole cache: it runs on SharedWorker, whose one thread keeps cache jobs in order.
   SharedWorker::instance().post<std::optional<bool>>(
       m_alive,
-      [path = cacheFilePath(), contents = nlohmann::json{{"events", std::move(events)}}.dump(), key = m_cacheKey,
+      [path = cacheFilePath(), contents = jsonText(nlohmann::json{{"events", std::move(events)}}), key = m_cacheKey,
        gate = m_cacheWriteGate, generation = m_cacheWriteGate->generation.load()]() -> std::optional<bool> {
         if (gate->generation != generation) {
           return std::nullopt;

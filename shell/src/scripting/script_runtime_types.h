@@ -213,7 +213,7 @@ namespace scripting {
     // IdleWatch: hostId and callbackRef identify the watch, timeoutMs its timeout, flag ignoreInhibitors.
     // IdleUnwatch: hostId and callbackRef identify the watch.
     std::uint32_t timeoutMs = 0;
-    // SetWallpaperEnabled: title holds the output connector, flag the enabled state.
+    // SetWallpaperEnabled: title holds the output connector, flag the enabled state, and hostId the owner.
     // SetWallpaper: title holds the output connector (empty = all outputs), body the image path.
     // SetWallpaperMask: title holds output, body mask path, extra wallpaper path, and hostId the owner.
     // TogglePanel: title holds the panel id ("author/plugin:panel").

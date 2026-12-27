@@ -4,6 +4,7 @@
 #include "input/gesture_choice.h"
 #include "input/gesture_physics.h"
 #include "input/swipe_tracker.h"
+#include "util/tracked.h"
 
 #include <algorithm>
 #include <array>
@@ -162,7 +163,7 @@ namespace andromeda {
     int m_naturalScrollDirection = 1;
 
     // Scroll state (horizontal 3-finger).
-    Workspace* m_scrollWorkspace = nullptr;
+    Ref<Workspace> m_scrollWorkspace; // null once it is gone
     double m_scrollStart = 0; // on screen when the gesture took the strip
     // Where the strip rested or was heading then; a cancel returns there.
     double m_scrollRest = 0;

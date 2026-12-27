@@ -21,9 +21,12 @@ int main() {
   sources.idle = false;
   TEST_CHECK(sources.level() == Level::Deep);
 
-  TEST_CHECK(idle_dim::target(Level::None, 0.8F) == 0.8F);
-  TEST_CHECK(idle_dim::target(Level::Half, 0.8F) == 0.4F);
-  TEST_CHECK(idle_dim::target(Level::Half, 0.06F) == idle_dim::kFloor);
-  TEST_CHECK(idle_dim::target(Level::Deep, 0.8F) == idle_dim::kFloor);
+  TEST_CHECK(idle_dim::target(Level::None, 0.8F, 0.0F) == 0.8F);
+  TEST_CHECK(idle_dim::target(Level::Half, 0.8F, 0.0F) == 0.4F);
+  TEST_CHECK(idle_dim::target(Level::Half, 0.06F, 0.0F) == idle_dim::kFloor);
+  TEST_CHECK(idle_dim::target(Level::Deep, 0.8F, 0.0F) == idle_dim::kFloor);
+  // The display stops at the user's minimum brightness, and that is the level it is found at later.
+  TEST_CHECK(idle_dim::target(Level::Half, 0.5F, 0.3F) == 0.3F);
+  TEST_CHECK(idle_dim::target(Level::Deep, 0.5F, 0.3F) == 0.3F);
   return 0;
 }

@@ -26,7 +26,8 @@ public:
       const std::string& behaviorName, std::chrono::milliseconds fadeDuration, bool willLockSession,
       std::function<void()> onFadeComplete
   )>;
-  /// `userCancelled` is true when input resumed during the fade before the idle action ran.
+  /// `userCancelled` is true when the fade ends without its idle action: input resumed, an inhibit started, or the
+  /// settings or the power source changed.
   /// `willLockSession` is true when a pending idle action would lock the session (Lock / LockAndSuspend).
   /// Invoked before idle actions run so the overlay can be torn down before suspend freezes the process.
   using GraceEndCallback = std::function<void(bool userCancelled, bool willLockSession)>;

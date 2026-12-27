@@ -55,7 +55,12 @@ public:
   // Moves a backlight to value over duration in perceptually even steps; a DDC display jumps. A later set or fade
   // on the display replaces it.
   void fadeBrightness(const std::string& displayId, float value, std::chrono::milliseconds duration);
+  // For a shell that is about to end: sets a backlight and waits for the answer. False when it was not set, which goes
+  // for every DDC display, whose write takes seconds.
+  [[nodiscard]] bool setBacklightNow(const std::string& displayId, float value);
   [[nodiscard]] bool fading(const std::string& displayId) const;
+  // The level the display has once its fade ends; its level now without one.
+  [[nodiscard]] float settledBrightness(const BrightnessDisplay& display) const;
   void requestDdcRefresh();
   void requestDdcRescan();
   void reload(const BrightnessConfig& config);

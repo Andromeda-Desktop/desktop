@@ -1456,7 +1456,13 @@ namespace andromeda {
     if (holdsSleep) {
       m_sleepWatch = std::make_unique<SleepWatch>(
           wl_display_get_event_loop(m_display), [this](bool sleeping) { onPrepareForSleep(sleeping); },
-          [this] { lockBehindBlank(); },
+          [this] {
+            lockBehindBlank();
+            // Nobody holds this lock yet: whoever serves the lock screen must put one on, now or after the resume.
+            if (m_sessionLock == nullptr && m_desktopShell != nullptr) {
+              m_desktopShell->sendRelock();
+            }
+          },
           [this] { darkenForSleep(true); },
           [this] { return std::ranges::all_of(m_outputs, [](const auto& output) { return output->darkForSleep(); }); },
           [this] { m_backendManager->closeSecondaryCards(); }, [this] { reopenSecondaryCards(); },

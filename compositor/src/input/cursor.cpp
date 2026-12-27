@@ -718,8 +718,8 @@ namespace andromeda {
     if (const auto* grab = std::get_if<MoveGrab>(&m_grab)) {
       return grab->view == view
           || grab->drop.view == view
-          || onWorkspace(grab->sourceWorkspace)
-          || onWorkspace(grab->drop.workspace)
+          || onWorkspace(grab->sourceWorkspace.get())
+          || onWorkspace(grab->drop.workspace.get())
           || (grab->view != nullptr && onWorkspace(grab->view->workspace()));
     }
     if (const auto* grab = std::get_if<FloatingResizeGrab>(&m_grab)) {
@@ -727,12 +727,12 @@ namespace andromeda {
     }
     if (const auto* grab = std::get_if<TiledResizeGrab>(&m_grab)) {
       return grab->view == view
-          || onWorkspace(grab->workspace)
+          || onWorkspace(grab->workspace.get())
           || (grab->view != nullptr && onWorkspace(grab->view->workspace()));
     }
     if (const auto* grab = std::get_if<PendingResizeGrab>(&m_grab)) {
       return grab->view == view
-          || onWorkspace(grab->workspace)
+          || onWorkspace(grab->workspace.get())
           || (grab->view != nullptr && onWorkspace(grab->view->workspace()));
     }
     // A scroll drag names no workspace of its own: any unmap may change the strip under it.
@@ -972,7 +972,8 @@ namespace andromeda {
       // makes them mean something else.
       if (pending->view == nullptr
           || (pending->layout != nullptr
-              && (pending->view->workspace() != pending->workspace
+              && (pending->workspace == nullptr
+                  || pending->view->workspace() != pending->workspace
                   || &pending->workspace->layout() != pending->layout))) {
         resetMode();
       }
@@ -2882,9 +2883,13 @@ namespace andromeda {
       return;
     }
     View* view = grab->view;
-    Workspace* target = grab->drop.workspace != nullptr ? grab->drop.workspace : grab->sourceWorkspace;
+    Workspace* target = grab->drop.workspace != nullptr ? grab->drop.workspace.get() : grab->sourceWorkspace.get();
     if (target == nullptr && view != nullptr) {
       target = view->workspace();
+      if (target != nullptr && target->layout().columnOf(view) >= 0) {
+        // A keybind moved the window during the drag and its old workspace is gone: it stays where the keybind put it.
+        target = nullptr;
+      }
     }
     if (view != nullptr && view->mapped() && target != nullptr) {
       applyDrop(

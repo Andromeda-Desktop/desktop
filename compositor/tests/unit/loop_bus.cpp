@@ -3,6 +3,8 @@
 // client; every call of a live client gets exactly one reply; after a loss every client sees nullptr, then the new bus.
 #include "core/loop_bus.h"
 
+#include "private_bus.h"
+
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -11,9 +13,7 @@
 #include <memory>
 #include <random>
 #include <set>
-#include <signal.h>
 #include <string>
-#include <sys/wait.h>
 #include <systemd/sd-bus.h>
 #include <unistd.h>
 #include <vector>
@@ -32,46 +32,6 @@ namespace {
       ++g_failures;
     }
   }
-
-  struct Daemon {
-    std::string address;
-    pid_t pid = -1;
-
-    void start() {
-      int fds[2];
-      if (pipe(fds) != 0) {
-        std::perror("pipe");
-        std::exit(2);
-      }
-      pid = fork();
-      if (pid == 0) {
-        close(fds[0]);
-        const std::string printFd = "--print-address=" + std::to_string(fds[1]);
-        const std::string addr = "--address=" + address;
-        execlp(
-            "dbus-daemon", "dbus-daemon", "--session", "--nofork", "--nopidfile", addr.c_str(), printFd.c_str(),
-            static_cast<char*>(nullptr)
-        );
-        _exit(127);
-      }
-      close(fds[1]);
-      char buffer[512];
-      const ssize_t n = read(fds[0], buffer, sizeof buffer);
-      close(fds[0]);
-      if (n <= 0) {
-        std::fprintf(stderr, "dbus-daemon did not start\n");
-        std::exit(77);
-      }
-    }
-
-    void stop() {
-      if (pid > 0) {
-        kill(pid, SIGTERM);
-        waitpid(pid, nullptr, 0);
-        pid = -1;
-      }
-    }
-  };
 
   struct Model {
     wl_event_loop* loop = nullptr;
@@ -157,7 +117,7 @@ namespace {
 int main() {
   const auto dir = std::filesystem::temp_directory_path() / ("loop-bus-" + std::to_string(getpid()));
   std::filesystem::create_directories(dir);
-  Daemon daemon{.address = "unix:path=" + (dir / "bus").string()};
+  PrivateBus daemon{.address = "unix:path=" + (dir / "bus").string()};
   daemon.start();
   setenv("DBUS_SESSION_BUS_ADDRESS", daemon.address.c_str(), 1);
 

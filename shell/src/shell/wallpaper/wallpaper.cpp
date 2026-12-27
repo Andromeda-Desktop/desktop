@@ -900,13 +900,19 @@ void Wallpaper::syncInstances() {
   }
 }
 
-void Wallpaper::setOutputExternallyManaged(const std::string& connector, bool managed) {
+void Wallpaper::setOutputExternallyManaged(std::uint64_t ownerId, const std::string& connector, bool managed) {
   if (connector.empty()) {
     return;
   }
-  const bool changed =
-      managed ? m_externallyManagedOutputs.insert(connector).second : (m_externallyManagedOutputs.erase(connector) > 0);
+  const bool changed = managed ? m_externallyManagedOutputs.claim(ownerId, connector)
+                               : m_externallyManagedOutputs.giveBack(connector);
   if (changed && m_wallpaperEnabled && m_wayland != nullptr) {
+    syncInstances();
+  }
+}
+
+void Wallpaper::releaseExternallyManagedOutputs(std::uint64_t ownerId) {
+  if (m_externallyManagedOutputs.release(ownerId) && m_wallpaperEnabled && m_wayland != nullptr) {
     syncInstances();
   }
 }
@@ -1108,8 +1114,9 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
     return;
   }
 
-  if (m_lastAutomationSwitchSecond >= 0
-      && (secondStamp - m_lastAutomationSwitchSecond) < static_cast<std::int64_t>(automation.intervalSeconds)) {
+  if (!wallpaper::rotationDue(
+          m_lastAutomationSwitchSecond, secondStamp, static_cast<std::int64_t>(automation.intervalSeconds)
+      )) {
     return;
   }
 
@@ -1351,7 +1358,7 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->surface->setSceneRoot(instance->sceneRoot.get());
 
   auto* inst = instance.get();
-  instance->surface->setConfigureCallback([this, inst, wallpaperPath](std::uint32_t width, std::uint32_t height) {
+  instance->surface->setConfigureCallback([this, inst](std::uint32_t width, std::uint32_t height) {
     const auto sw = static_cast<float>(width);
     const auto sh = static_cast<float>(height);
     inst->sceneRoot->setSize(sw, sh);
@@ -1361,8 +1368,10 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
     inst->wallpaperNode->setSize(sw, sh);
 
     refreshTextureCoverage(*inst);
-    if (inst->source == WallpaperSource::Shown && inst->currentPath.empty() && !wallpaperPath.empty()) {
-      loadWallpaper(*inst, wallpaperPath);
+    // The path of now: it may have changed since this surface was created.
+    if (const std::string path = shownPath(inst->connectorName);
+        inst->source == WallpaperSource::Shown && inst->currentPath.empty() && !path.empty()) {
+      loadWallpaper(*inst, path);
     } else {
       updateRendererState(*inst);
     }
