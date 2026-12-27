@@ -6,6 +6,10 @@
 #include "app/speech_features.h"
 #include "dbus/picture_text/dbus_picture_text_client.h"
 #include "application.h"
+#include "growth_build.h"
+#ifdef ANDROMEDA_GROWTH_TEST
+#include "app/growth_features.h"
+#endif
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
 #include "shell/shelf/shelf_panel.h"
@@ -1701,6 +1705,9 @@ void Application::initPanelManagerAndPanels() {
       m_setupWizard->onSettingsGone();
     }
   });
+#ifdef ANDROMEDA_GROWTH_TEST
+  registerGrowthFeatures(m_panelManager, m_configService);
+#endif
 
   if (SetupWizardPanel::isFirstRun(m_configService)) {
     DeferredCall::callLater([] { PanelManager::instance().togglePanel("setup-wizard"); });
