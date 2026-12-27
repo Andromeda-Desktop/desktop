@@ -161,6 +161,10 @@ core-check *flags:
 map-check:
     @tools/tests/map_test.sh
 
+# Regression counts of a built shell against tests/counts-limits.tsv, in its own headless session: `just counts shell/build-f7`; --update lowers the limits.
+counts *args:
+    @tests/counts.sh {{args}}
+
 # How much of Andromeda each language has; `just translations ne` also lists every text Nepali still needs.
 translations *codes:
     @shell/tools/i18n-check.py --languages {{codes}}

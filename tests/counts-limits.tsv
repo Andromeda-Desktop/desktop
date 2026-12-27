@@ -1,0 +1,34 @@
+# tests/counts.sh: name, limit, why. Limits only fall (--update); a count without a line is printed, not checked.
+# subscribers_per_reload: settings subscribers run by one reload of one key; it gets a line once the profile log has it.
+# A "<=" limit is a ceiling above what runs of one build differ by; --update leaves it.
+# No line, they differ too much between runs: tick_draws, launcher_draws, control_center_draws.
+rest_timeouts	<=28	17 to 22 seen; a timer that runs once a second adds 20
+control_center_frames	<=30	screen frames for opening Control Center; 21 to 23 seen
+control_center_shell_frames	<=30	shell repaints for opening Control Center; 21 to 23 seen
+dock_frames	<=32	screen frames for showing the dock; 24 to 26 seen
+rest_frames	5	an idle desktop draws nothing
+rest_panels_built	3	a panel nobody opened costs memory
+tick_frames	1	screen frames for a clock tick
+tick_shell_frames	1	shell repaints for a clock tick
+launcher_frames	16	screen frames for opening the launcher
+launcher_shell_frames	14	shell repaints for opening the launcher
+dock_shell_frames	3	shell repaints for showing the dock
+dock_draws	21	merged draw calls in the busiest shell frame of showing the dock
+deps_rank_01	662	objects compiled after an edit of the header at this place among the most included
+deps_rank_02	624	objects compiled after an edit of the header at this place among the most included
+deps_rank_03	616	objects compiled after an edit of the header at this place among the most included
+deps_rank_04	589	objects compiled after an edit of the header at this place among the most included
+deps_rank_05	587	objects compiled after an edit of the header at this place among the most included
+deps_rank_06	577	objects compiled after an edit of the header at this place among the most included
+deps_rank_07	523	objects compiled after an edit of the header at this place among the most included
+deps_rank_08	512	objects compiled after an edit of the header at this place among the most included
+deps_rank_09	503	objects compiled after an edit of the header at this place among the most included
+deps_rank_10	502	objects compiled after an edit of the header at this place among the most included
+deps_rank_11	498	objects compiled after an edit of the header at this place among the most included
+deps_rank_12	497	objects compiled after an edit of the header at this place among the most included
+deps_rank_13	477	objects compiled after an edit of the header at this place among the most included
+deps_rank_14	469	objects compiled after an edit of the header at this place among the most included
+deps_rank_15	465	objects compiled after an edit of the header at this place among the most included
+deps_config_types_h	422	objects compiled after an edit of config/config_types.h
+deps_panel_h	49	objects compiled after an edit of shell/panel/panel.h
+deps_builders_h	297	objects compiled after an edit of ui/builders.h

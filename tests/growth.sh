@@ -8,23 +8,22 @@ set -euo pipefail
 SELF=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")
 ROOT=${SELF%/tests/*}
 
-# A closed panel is an id in a map and a factory: a few hundred bytes. The limit is one page per feature, which is
-# above the allocator noise between two sessions spread over 50 features (200 KB) and far below a built panel.
-LIMIT_FEATURE_BYTES=4096
 WINDOW_S=20
 REST_S=11 # past the shell's one-shot start-up work (the speaker offer runs 10 s after start)
 REST_CLOSED_S=8 # past the allocator's 1 s + 5 s decay (kJemallocConf in shell/src/main.cpp)
 # Two reads of the same shell differ by a few hundred KB of allocator slack; the test panel's own cache is 4 MB.
 NOISE_BYTES=524288
+# A closed panel is an id in a map and a factory, a few hundred bytes; over 50 of them only the noise shows.
+LIMIT_FEATURE_BYTES=$((NOISE_BYTES / 50))
 REOPENS=10
+
+# shellcheck source=tests/e2e/measure.sh
+source "$ROOT/tests/e2e/measure.sh"
 
 # Runs inside the session, beside the shell that with_noctalia started last.
 session_body() {
-  shell=$!
   fail() { echo "FAIL: count $COUNT $KIND: $*" >&2; exit 1; }
-  msg() { "$NOCTALIA" msg "$@"; }
-  result() { echo "$1=$2" >> "$OUT/result"; }
-  [[ $(readlink "/proc/$shell/exe") == "$(readlink -f "$NOCTALIA")" ]] || fail "process $shell is not the shell"
+  check_shell
 
   # Clean pages do not count: the shell's own code is private while no second shell maps it, 50 MB that come and go.
   memory() { # NAME: written private bytes and proportional bytes of the shell
@@ -41,18 +40,6 @@ session_body() {
         echo "${task##*/} ${name// /_} $(awk '/^voluntary_ctxt_switches/ {print $2}' "$task/status")"; } 2> /dev/null || true
     done | sort > "$1"
   }
-  lines() { wc -l < "$1"; }
-  profiles() { grep -cE 'idle profile [0-9.]+s: loops=' "$OUT/noctalia.log" || true; }
-  # The shell reports its idle profile on the first wake at least 10 s after the last report: ask until it does.
-  new_profile() {
-    local before
-    before=$(profiles)
-    for _ in {1..15}; do
-      msg status > /dev/null
-      poll_for 1 log_since "$OUT/noctalia.log" 0 'idle profile [0-9.]+s: loops=' "$((before + 1))" && return 0
-    done
-    fail "the shell wrote no idle profile"
-  }
 
   msg status > "$OUT/status.json"
   result registered "$(jq '[.panelsBuilt | keys[] | select(startswith("growth-"))] | length' "$OUT/status.json")"
@@ -60,40 +47,18 @@ session_body() {
     fail "the shell has $(grep '^registered=' "$OUT/result" | cut -d= -f2) growth panels, not $COUNT: is it built with -Dgrowth_test=true?"
   sleep "$REST_S"
 
-  # The window stays inside one clock minute, so that no run counts the minute tick another one misses.
-  local second
-  while :; do
-    second=$((10#$(date +%S)))
-    if ((second < 1 || second > 37)); then
-      sleep $(((61 - second) % 60))
-      continue
-    fi
-    new_profile
-    second=$((10#$(date +%S)))
-    ((second >= 1 && second <= 37)) && break
-  done
-  sleep 0.5 # the request's own work
-  local reports frames0
-  reports=$(profiles)
-  switches "$OUT/switches-before"
-  frames0=$(lines "$OUT/frames.log")
-  ((frames0 > 0)) || fail "the frame log is empty after start-up"
-  sleep "$WINDOW_S"
-  switches "$OUT/switches-after"
+  sample() { # before|after
+    switches "$OUT/switches-$1"
+    [[ $1 == after ]] || return 0
+    memory rest
+    msg status > "$OUT/status.json"
+  }
+  rest_window sample
   # Only threads that live through the whole window; a pool thread that ends would take its count with it.
   result switches "$(join "$OUT/switches-before" "$OUT/switches-after" | awk '{s += $5 - $3} END {print s + 0}')"
-  result frames "$(($(lines "$OUT/frames.log") - frames0))"
-  memory rest
-  msg status > "$OUT/status.json"
+  result frames "$rest_frames"
   result built "$(jq '[.panelsBuilt | to_entries[] | select((.key | startswith("growth-")) and .value)] | length' "$OUT/status.json")"
-  new_profile
-  # Poll time-outs of the main loop, without the zero-length ones, scaled from the reports' span to the window.
-  result timers "$(grep -E 'idle profile [0-9.]+s: loops=' "$OUT/noctalia.log" | tail -n +"$((reports + 1))" |
-    awk -v window="$WINDOW_S" '
-      match($0, /idle profile [0-9.]+s/) { seconds += substr($0, RSTART + 13, RLENGTH - 14) }
-      match($0, /poll\(fd\/timeout\/immediate\)=[0-9]+\/[0-9]+\/[0-9]+/) {
-        split(substr($0, RSTART, RLENGTH), part, "="); split(part[2], n, "/"); wakes += n[2] - n[3] }
-      END { if (seconds <= 0) exit 1; printf "%.0f", wakes * window / seconds }')"
+  result timers "$rest_timers"
   result ready_ms "$(sed -nE 's/.*first frame at ([0-9]+) ms after process start.*/\1/p' "$OUT/noctalia.log" | head -n 1)"
 
   ((COUNT > 0)) || return 0
@@ -130,13 +95,8 @@ if [[ ${1:-} == --session ]]; then
   export ANDROMEDA_FRAME_LOG=$OUT/frames.log
   export NOCTALIA=$GROWTH_BUILD/andromeda-shell
   export WINDOW_S REST_S REST_CLOSED_S REOPENS
-  rm -rf "$OUT"
-  # shellcheck source=tests/e2e/lib.sh
-  source "$ROOT/tests/e2e/lib.sh"
-  mkdir -p "$OUT"
-  boot_headless 1
-  export -f session_body
-  with_noctalia session_body
+  measure_boot
+  measure_run session_body
   exit 0
 fi
 
@@ -153,22 +113,9 @@ done
 [[ -n $build ]] || { echo "usage: tests/growth.sh [--dry-run] [--serial] <shell build dir>" >&2; exit 2; }
 
 missing=0
-need() { # DESCRIPTION COMMAND...
-  "${@:2}" > /dev/null 2>&1 || { echo "missing: $1" >&2; missing=1; }
-}
-for tool in jq awk grep sed dbus-daemon grim readlink; do need "$tool on PATH" command -v "$tool"; done
-need "the shell build dir $build" test -d "$build"
-build=$(cd "$build" 2> /dev/null && pwd -P || echo "$build")
-# The compositor trusts only binaries under the repo, /usr/bin and the session's runtime dir.
-need "a build dir under $ROOT (got $build)" test "${build#"$ROOT"/}" != "$build"
-need "$build/andromeda-shell" test -x "$build/andromeda-shell"
+need_build "$build"
 need "a build dir configured with -Dgrowth_test=true" \
   jq -e '.[] | select(.name == "growth_test") | .value == true' "$build/meson-info/intro-buildoptions.json"
-compositor=${ANDROMEDA:-$ROOT/compositor/build-debug/andromeda}
-need "the compositor $compositor (set ANDROMEDA)" test -x "$compositor"
-for file in tests/e2e/lib.sh tests/e2e/wait.sh tests/headless.sh tests/e2e/private-bus.conf tools/scope.sh; do
-  need "$ROOT/$file" test -r "$ROOT/$file"
-done
 ((missing == 0)) || exit 1
 if ((dry_run)); then
   echo "dry run: tools and paths are in place"
