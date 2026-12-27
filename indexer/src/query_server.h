@@ -1,15 +1,18 @@
 #pragma once
 
 #include "index_db.h"
+#include "live_index.h"
 #include "passage.h"
 #include "protocols/ipc_channel.h"
 
 #include <poll.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace andromeda::index {
@@ -32,7 +35,7 @@ namespace andromeda::index {
     static constexpr int kMaxLimit = 100;
 
     // Takes ownership of listenFd, a listening socket.
-    QueryServer(const IndexDb& db, int listenFd);
+    QueryServer(const IndexDb& db, const LiveIndex& live, int listenFd);
     ~QueryServer();
     QueryServer(const QueryServer&) = delete;
     QueryServer& operator=(const QueryServer&) = delete;
@@ -44,10 +47,21 @@ namespace andromeda::index {
 
     // The socket systemd passed (socket activation), else a new one bound at path; -1 on error.
     static int listenSocket(const std::filesystem::path& path);
-    // The answer to one request line, final empty line included.
-    [[nodiscard]] std::string answer(std::string_view line) const;
+    // The answer to one request line, final empty line included. Each row is compared with the disk first: one that is
+    // gone is left out, and one that changed has its present time and size and counts by its name only.
+    [[nodiscard]] std::string answer(std::string_view line);
+    // The paths where the answers so far found the index out of date, for LiveIndex::recheck().
+    [[nodiscard]] std::vector<std::string> takeStale() { return std::exchange(m_stale, {}); }
 
   private:
+    enum class Row : std::uint8_t { Current, Changed, Gone };
+    // Compares a row with what is at its path now and gives it the present time and size.
+    Row check(FileRow& row, const DiskState& now);
+    // The first `wanted` rows of search(limit) of that kind that are still there and, for a match by text, unchanged.
+    // Searches again for more when some are not.
+    template <typename Search>
+    std::vector<FileRow> present(int limit, std::size_t wanted, FileKind kind, bool byText, Search search);
+    std::vector<FileRow> newestFiles(std::string_view folder, std::size_t limit);
     void accept();
     // Reads what the client sent and answers each full line; false when the client is gone or misbehaves.
     bool serve(int fd);
@@ -63,6 +77,8 @@ namespace andromeda::index {
     };
 
     const IndexDb& m_db;
+    const LiveIndex& m_live;
+    std::vector<std::string> m_stale;
     int m_listen = -1;
     bool m_answered = false; // since handle() started
     ipc::ClientSlots m_slots{32};

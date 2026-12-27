@@ -1,19 +1,22 @@
 #pragma once
 
+#include "index_db.h"
+
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
 #include <thread>
-#include <unordered_set>
+#include <unordered_map>
+#include <vector>
 
 namespace andromeda::index {
 
   // Reads the text of new and changed files into the content index. Two threads, each with its own database
-  // connection: the live lane reads up to kLiveBatch files changed in the last kLiveWindow at SCHED_BATCH, so a busy
-  // CPU cannot starve a fresh file; the bulk lane reads the rest at SCHED_IDLE with idle I/O priority. Both pause
-  // while a battery runs below kLowBattery percent and discharges.
+  // connection: the live lane reads the files of readFirst() and up to kLiveBatch files changed in the last kLiveWindow
+  // at SCHED_BATCH, so a busy CPU cannot starve a fresh file; the bulk lane reads the rest, newest first, at SCHED_IDLE
+  // with idle I/O priority. Both pause while a battery runs below kLowBattery percent and discharges.
   class ContentWorker {
   public:
     static constexpr int kLowBattery = 20;
@@ -29,6 +32,8 @@ namespace andromeda::index {
     // Files changed: look for work again. Live: the live lane first, then the bulk lane.
     void wake();
     void wakeLive();
+    // Reads these files before all others.
+    void readFirst(const std::vector<std::int64_t>& ids);
 
   private:
     struct Lane {
@@ -39,6 +44,8 @@ namespace andromeda::index {
     void run(bool live);
     bool mayWork(Lane& lane); // waits while the battery is low; false once the worker stops
     void wakeLane(Lane& lane);
+    // The files to read now, most urgent first; after `last` when the lane goes on with its pass.
+    std::vector<ContentTask> nextTasks(IndexDb& db, bool live, const ContentTask* last);
     bool claim(std::int64_t id);
     void release(std::int64_t id);
 
@@ -46,7 +53,8 @@ namespace andromeda::index {
     std::mutex m_mutex;
     Lane m_bulk;
     Lane m_live;
-    std::unordered_set<std::int64_t> m_claimed;
+    std::vector<std::int64_t> m_first; // readFirst(), for the live lane
+    std::unordered_map<std::int64_t, bool> m_claimed; // the files being read; true: the other lane wanted it meanwhile
     bool m_stop = false;
     std::thread m_bulkThread;
     std::thread m_liveThread;

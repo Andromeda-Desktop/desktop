@@ -136,7 +136,7 @@ int main() {
     write(root / "Many" / ("d" + std::to_string(i)) / "first.txt");
   }
   settle(live, fd);
-  live.beginSweep();
+  live.beginSweep(false);
   check(!live.sweepSlice(std::chrono::milliseconds(0)), "a zero-budget slice stops part way");
   for (int i = 0; i < kMany; ++i) {
     write(root / "Many" / ("d" + std::to_string(i)) / ("again-" + std::to_string(i) + ".txt"));

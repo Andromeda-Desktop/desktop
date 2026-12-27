@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace andromeda::index {
@@ -123,14 +124,56 @@ namespace andromeda::index {
     lane.cv.notify_one();
   }
 
+  void ContentWorker::readFirst(const std::vector<std::int64_t>& ids) {
+    {
+      const std::lock_guard lock(m_mutex);
+      m_first.insert(m_first.end(), ids.begin(), ids.end());
+    }
+    wakeLive();
+  }
+
+  std::vector<ContentTask> ContentWorker::nextTasks(IndexDb& db, bool live, const ContentTask* last) {
+    if (!live) {
+      {
+        // Work that came since the pass began is newer than what is left of it.
+        const std::lock_guard lock(m_mutex);
+        last = std::exchange(m_bulk.woken, false) ? nullptr : last;
+      }
+      return db.contentTasks(kBulkBatch, 0, last);
+    }
+    std::vector<std::int64_t> first;
+    {
+      const std::lock_guard lock(m_mutex);
+      first.swap(m_first);
+    }
+    std::vector<ContentTask> tasks;
+    for (const std::int64_t id : first) {
+      if (auto task = db.contentTask(id)) {
+        tasks.push_back(std::move(*task));
+      }
+    }
+    // Of the rest it takes one batch.
+    if (last == nullptr) {
+      const auto since = (std::chrono::system_clock::now() - kLiveWindow).time_since_epoch();
+      tasks.append_range(db.contentTasks(kLiveBatch, std::chrono::duration_cast<std::chrono::nanoseconds>(since).count()));
+    }
+    return tasks;
+  }
+
   bool ContentWorker::claim(std::int64_t id) {
     const std::lock_guard lock(m_mutex);
-    return m_claimed.insert(id).second;
+    const auto [it, free] = m_claimed.try_emplace(id, false);
+    it->second = !free;
+    return free;
   }
 
   void ContentWorker::release(std::int64_t id) {
     const std::lock_guard lock(m_mutex);
-    m_claimed.erase(id);
+    if (m_claimed.extract(id).mapped()) {
+      m_first.push_back(id);
+      m_live.woken = true;
+      m_live.cv.notify_one();
+    }
   }
 
   bool ContentWorker::mayWork(Lane& lane) {
@@ -170,14 +213,8 @@ namespace andromeda::index {
       const auto start = std::chrono::steady_clock::now();
       std::size_t done = 0;
       std::optional<Extractor> extractor;
-      const std::int64_t since = live ? std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                            (std::chrono::system_clock::now() - kLiveWindow).time_since_epoch())
-                                            .count()
-                                      : 0;
       bool helper = true;
-      // The live lane takes one batch of the newest files, the bulk lane one after another down to the oldest.
-      for (auto tasks = db.contentTasks(live ? kLiveBatch : kBulkBatch, since); helper && !tasks.empty();
-           tasks = live ? std::vector<ContentTask>{} : db.contentTasks(kBulkBatch, since, &tasks.back())) {
+      for (auto tasks = nextTasks(db, live, nullptr); helper && !tasks.empty(); tasks = nextTasks(db, live, &tasks.back())) {
         for (const ContentTask& task : tasks) {
           if (!mayWork(lane)) {
             return;

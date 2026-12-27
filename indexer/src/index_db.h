@@ -60,7 +60,9 @@ namespace andromeda::index {
     [[nodiscard]] bool ok() const { return m_db != nullptr; }
 
     void begin();
-    void commit();
+    // False when a write since begin() failed (a full disk, another connection that held the file too long): the index
+    // is then as it was before begin().
+    bool commit();
     // Inserts a row with a known id into a bulk database.
     void insert(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size,
                 EntryType type);
@@ -76,6 +78,11 @@ namespace andromeda::index {
     void setType(std::int64_t id, EntryType type);
     [[nodiscard]] std::vector<FileRow> newestFiles(std::string_view folder, int limit) const;
     [[nodiscard]] std::vector<Child> children(std::int64_t parent) const;
+    // At most `limit` files of a folder by name, from the one behind `after`.
+    [[nodiscard]] std::vector<Child> files(std::int64_t folder, std::string_view after, int limit) const;
+    [[nodiscard]] std::optional<Child> entry(std::int64_t id) const;
+    // Absolute path of an entry; empty when it is gone.
+    [[nodiscard]] std::string pathOf(std::int64_t id) const;
     // Every indexed folder with its absolute path, roots first.
     [[nodiscard]] std::vector<Folder> folders() const;
     // Removes an entry and everything below it.
@@ -109,6 +116,11 @@ namespace andromeda::index {
     bool completeContentTasks(int ids = kListedAtOnce);
     // True while the file is one of contentTasks() with this mtime.
     [[nodiscard]] bool needsContent(std::int64_t id, std::int64_t mtime) const;
+    // The task for one file, if it is one of contentTasks().
+    [[nodiscard]] std::optional<ContentTask> contentTask(std::int64_t id) const;
+    // Makes a file one of contentTasks() again although its time is the one its text was read at. Until then its text
+    // does not match.
+    void readAgain(std::int64_t id);
     // Keeps the text of a file out of the index: it is found by name only.
     void keepNameOnly(std::int64_t id);
     // Marks a file as being read before extraction starts, so a crash in an extractor skips the file next time.
@@ -120,7 +132,8 @@ namespace andromeda::index {
     // Gives back the names and the page cache of this connection; the next search loads the names again.
     void releaseMemory();
     // Files whose text holds every word of text, best match first, files inside repositories after all others; skips
-    // the paths in excludePaths. With `under` (an indexed folder) only files below it.
+    // the paths in excludePaths, and files that changed since their text was read. With `under` (an indexed folder) only
+    // files below it.
     [[nodiscard]] std::vector<FileRow> queryContent(std::string_view text, int limit,
                                                     const std::vector<std::string>& excludePaths = {},
                                                     std::optional<std::int64_t> under = std::nullopt) const;
@@ -145,9 +158,12 @@ namespace andromeda::index {
       std::uint64_t starts;  // letterMask of the bytes that start a word in it
     };
 
+    // Starts reading the pages of all names in large pieces and returns their number. A scan reads them one by one, and
+    // they lie scattered.
+    std::size_t fetchNames() const;
     bool run(const std::string& sql); // reports an error and rolls back
     [[nodiscard]] std::int64_t number(const char* sql) const; // the first column of the first row, else 0
-    [[nodiscard]] std::string pathOf(std::int64_t id) const;
+    void write(sqlite3_stmt* stmt); // runs it; commit() reports a failure
     [[nodiscard]] NameEntry* entryOf(std::int64_t id) const;
     void appendName(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, EntryType type) const;
     [[nodiscard]] bool belowRepo(std::size_t position) const;
@@ -157,10 +173,9 @@ namespace andromeda::index {
     sqlite3_stmt* m_row = nullptr;
     sqlite3_stmt* m_parentOf = nullptr;
     sqlite3_stmt* m_child = nullptr;
+    sqlite3_stmt* m_files = nullptr;
+    bool m_writeFailed = false; // since begin()
     // The largest id seen or given out: LiveIndex and the content lanes may still hold the id of a removed entry.
-    // Starts reading the pages of all names in large pieces and returns their number. A scan reads them one by one, and
-    // they lie scattered.
-    std::size_t fetchNames() const;
     std::int64_t m_lastId = 0;
     // Folded names (foldName), each followed by a NUL (names never hold one), so a match never spans two names.
     mutable std::string m_folded;
