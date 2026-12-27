@@ -31,6 +31,7 @@
 #include "output/lid_hold.h"
 #include "output/magnifier.h"
 #include "output/output.h"
+#include "output/output_configurator.h"
 #include "overview/overview.h"
 #include "protocols/xdg_dirs.h"
 #include "qos/controller.h"
@@ -151,17 +152,18 @@ namespace andromeda {
       // a currently disconnected monitor.
       m_outputEnableOverrides.clear();
       applyConfiguredMirrors();
-      // An output-management apply may hold the suppression across its restore steps: the reload must not end it.
-      const bool applyDeferred = std::exchange(m_deferOutputManagerConfig, true);
-      // Built-in panels go last: the lid hold decides them from the other displays' new state.
-      for (const bool builtIn : {false, true}) {
-        for (const auto& output : m_outputs) {
-          if (builtInPanelName(output->wlr()->name) == builtIn) {
-            (void)output->applyOutputState();
+      {
+        // An output-management apply may hold the suppression across its restore steps: the reload must not end it.
+        const auto publicationHold = m_outputConfigurator->holdPublication();
+        // Built-in panels go last: the lid hold decides them from the other displays' new state.
+        for (const bool builtIn : {false, true}) {
+          for (const auto& output : m_outputs) {
+            if (builtInPanelName(output->wlr()->name) == builtIn) {
+              (void)output->applyOutputState();
+            }
           }
         }
       }
-      m_deferOutputManagerConfig = applyDeferred;
       for (const auto& output : m_outputs) {
         if (output->desktopEnabled()) {
           continue;

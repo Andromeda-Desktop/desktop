@@ -1,7 +1,7 @@
 #include "input/finger_scroll.h"
 
 #include "core/log.h"
-#include "core/main_loop_worker.h"
+#include "util/main_loop_worker.h"
 
 #include <algorithm>
 #include <cerrno>

@@ -19,7 +19,6 @@
 #include "scene/effect_selection.h"
 #include "server/focus.h"
 #include "server/hang_watch.h"
-#include "server/output_manager_apply.h"
 #include "server/xdg_session_state.h"
 #include "util/tracked.h"
 #include "view/first_map_launch_receipt.h"
@@ -33,7 +32,6 @@ extern "C" {
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <deque>
 #include <expected>
 #include <filesystem>
 #include <functional>
@@ -53,6 +51,8 @@ struct wlr_allocator;
 struct wlr_backend;
 struct wlr_compositor;
 struct wlr_content_type_manager_v1;
+struct wlr_data_control_manager_v1;
+struct wlr_ext_data_control_manager_v1;
 struct wlr_image_description_v1_data;
 struct wlr_ext_foreign_toplevel_handle_v1;
 struct wlr_ext_foreign_toplevel_list_v1;
@@ -62,6 +62,7 @@ struct wlr_ext_image_copy_capture_session_v1;
 struct wlr_ext_image_capture_source_v1;
 struct wlr_foreign_toplevel_manager_v1;
 struct wlr_idle_inhibit_manager_v1;
+struct wlr_idle_inhibitor_v1;
 struct wlr_idle_notifier_v1;
 struct wlr_input_device;
 struct wlr_keyboard;
@@ -70,6 +71,7 @@ struct wlr_keyboard_shortcuts_inhibitor_v1;
 struct wlr_layer_shell_v1;
 struct wlr_output;
 struct wlr_output_layout;
+struct wlr_pointer;
 struct wlr_pointer_constraints_v1;
 struct wlr_pointer_gestures_v1;
 struct wlr_relative_pointer_manager_v1;
@@ -78,6 +80,7 @@ struct wlr_scene;
 struct wlr_scene_output_layout;
 struct wlr_scene_rect;
 struct wlr_scene_tree;
+struct wlr_screencopy_manager_v1;
 struct wlr_security_context_manager_v1;
 struct wlr_security_context_v1_state;
 struct wlr_session;
@@ -90,10 +93,12 @@ struct wlr_tablet_pad;
 struct wlr_tablet_v2_tablet;
 struct wlr_tablet_v2_tablet_pad;
 struct wlr_tearing_control_manager_v1;
+struct wlr_touch;
 struct wlr_xdg_activation_v1;
 struct wlr_xdg_activation_token_v1;
 struct wlr_xdg_decoration_manager_v1;
 struct wlr_xdg_shell;
+struct wlr_xdg_toplevel;
 struct wlr_xdg_toplevel_tag_manager_v1;
 struct wlr_server_decoration_manager;
 struct wlr_ext_workspace_group_handle_v1;
@@ -134,6 +139,7 @@ namespace andromeda {
   class DisplayLayoutStore;
   class LayerShellPermissions;
   class OrientationWatch;
+  struct SavedOutput;
   class SleepWatch;
 
   enum class ScreenCastCommandKind : uint8_t {
@@ -214,6 +220,7 @@ namespace andromeda {
   class KeyboardLift;
   class LayerSurface;
   class Output;
+  class OutputConfigurator;
   class Overview;
   class Seat;
   class SessionLock;
@@ -373,6 +380,7 @@ namespace andromeda {
 
     [[nodiscard]] AnimationLoop& animationLoop() const { return *m_animationLoop; }
     [[nodiscard]] CloseSnapshots& closeSnapshots() const { return *m_closeSnapshots; }
+    [[nodiscard]] OutputConfigurator& outputConfigurator() const { return *m_outputConfigurator; }
     // The frame's animation work: one pass of the loop in one scene update, then the finished pictures go. Reports
     // whether anything is still animating.
     bool tickAnimations(double nowMsec);
@@ -815,6 +823,7 @@ namespace andromeda {
     void closeSessionExitResult();
     void startSessionShutdown();
     friend class Output;
+    friend struct OutputPolicy;
 
     bool requestScreenCastCommand(ScreenCastCommandKind kind, std::string value, std::string* error);
     // Moves the share's consent; the pending command lives only while the consent is Asking.
@@ -968,9 +977,6 @@ namespace andromeda {
     void scheduleTabletUse();
     static int onTabletUseTimer(void* data);
     void reconcileAutoRotate();
-    // The turn that brings a display to its wanted transform; nullopt when every one has it.
-    [[nodiscard]] std::optional<OutputTurn> nextTurn() const;
-    void adoptOutputTurn(const OutputManagerApply& apply);
     // Tells the screen activity recorder whether any display is lit.
     void syncScreenActivity();
     void lidSourceRemoved(LidStateCoordinator::SourceId source, bool suspended);
@@ -1006,53 +1012,6 @@ namespace andromeda {
     void setLockBlankEnabled(bool enabled);
     void handleWorkspaceCommit(void* data);
     [[nodiscard]] Workspace* workspaceFromHandle(wlr_ext_workspace_handle_v1* handle) const;
-    // An enable request builds its heads from live state when it starts, so it keeps what the applies before it set.
-    struct QueuedOutputEnable {
-      Output* output;
-      bool enabled;
-      // The lid hold's own enable: it saves nothing and records no session choice.
-      bool lid = false;
-    };
-    // A saved layout for the connected set; its heads are built from live state when it starts.
-    struct QueuedOutputLayout {
-      std::vector<std::string> names; // sorted: the set it was found for
-      std::vector<SavedOutput> outputs;
-      std::vector<HeldOutputEnable> heldEnables;
-    };
-    using QueuedOutputConfig =
-        std::variant<wlr_output_configuration_v1*, QueuedOutputEnable, QueuedOutputLayout, OutputTurn>;
-    // False when the configuration fails before its draw; the commit and the client's reply follow the draw's kick.
-    bool applyOutputManagerConfig(QueuedOutputConfig config, bool testOnly);
-    bool runOutputManagerConfig(
-        wlr_output_configuration_v1* config, bool testOnly, OutputApplyOrigin origin,
-        std::vector<HeldOutputEnable> heldEnables, std::optional<OutputTurn> turn
-    );
-    // The apply in flight: draws its current step once the GL context is home; false when the states fail to build.
-    bool drawOutputApplyStep();
-    static void onOutputApplyKick(void* data, bool drawn);
-    // Commits the current step's draw and moves to the next step (OutputManagerApply::Step).
-    void outputApplyStepDone(bool drawn);
-    void continueOutputRestore();
-    void finishOutputApply();
-    // Sends the result, makes the configuration live when it applied, and frees the apply.
-    void completeOutputManagerApply(OutputManagerApply& apply);
-    static void onOutputManagerContextHome(void* data, bool ok);
-    // Starts queued applies, oldest first, until one is in flight or the GL context is away (then an
-    // onOutputManagerContextHome kick is armed).
-    void startQueuedOutputConfig();
-    void dropStaleOutputConfigs();
-    // Fails the apply in flight and the queued ones: an output they name goes away.
-    void abortOutputManagerApply();
-    bool buildOutputManagerSceneStates(
-        OutputManagerApply::FrameMasks& masks, wlr_output_swapchain_manager& manager, wlr_backend_output_state* pending,
-        size_t pendingLen
-    );
-    bool commitOutputManagerSceneStates(wlr_backend_output_state* pending, size_t pendingLen);
-    [[nodiscard]] wlr_output_configuration_v1* outputConfigFrom(const QueuedOutputConfig& config) const;
-    [[nodiscard]] static OutputApplyOrigin originOf(const QueuedOutputConfig& config);
-    [[nodiscard]] static std::vector<HeldOutputEnable> heldEnablesOf(const QueuedOutputConfig& config);
-    [[nodiscard]] static std::optional<OutputTurn> turnOf(const QueuedOutputConfig& config);
-    [[nodiscard]] wlr_output_configuration_v1* turnConfig(const OutputTurn& turn) const;
     // The live state of every output, for the layout of the connected set; nullopt when two share a saved name.
     // A panel the lid holds off, or one in heldOff (held when the apply that just committed started, and left off by
     // it), is reported as its policy, so the hold never reaches a saved layout.
@@ -1065,7 +1024,6 @@ namespace andromeda {
     // On the desktop by config and session choices, ignoring the lid.
     [[nodiscard]] bool policyOutputEnabled(const Output& output);
     void rememberOutputEnableOverride(const Output& output, bool enabled);
-    void rememberHeldOutputEnable(const HeldOutputEnable& held);
     void restoreDisplacedViews();
     void refreshDisplacedWorkspace(Workspace& workspace);
     [[nodiscard]] WorkspaceGroup* workspaceGroupFromHandle(wlr_ext_workspace_group_handle_v1* handle) const;
@@ -1192,22 +1150,10 @@ namespace andromeda {
     wlr_xdg_activation_v1* m_xdgActivation = nullptr;
     wlr_gamma_control_manager_v1* m_gammaManager = nullptr;
     wlr_output_manager_v1* m_outputManager = nullptr;
-    // Layout mutations emit synchronously. Hold manager publication until a
-    // multi-output transaction has reached its final logical state.
-    bool m_deferOutputManagerConfig = false;
     uint64_t m_configuredCount = 0;
-    std::unique_ptr<OutputManagerApply> m_outputApplyInFlight;
-    std::deque<QueuedOutputConfig> m_queuedOutputConfigs;
-    bool m_startingQueuedOutputConfig = false;
+    std::unique_ptr<OutputConfigurator> m_outputConfigurator;
     std::unique_ptr<DisplayLayoutStore> m_displayLayouts;
     wl_event_source* m_displayLayoutRestoreIdle = nullptr;
-    // Test IPC: the next output-management commit fails, and the next GPU submit after it stalls this long (ms).
-    int m_failNextOutputCommitStallMs = 0;
-
-  public:
-    void failNextOutputCommit(int stallMs) { m_failNextOutputCommitStallMs = stallMs; }
-
-  private:
     wlr_scene_tree* m_shellLayerTrees[kLayerCount]{};
     wlr_scene_tree* m_xdgTree = nullptr;
     wlr_scene_tree* m_overviewBlurTree = nullptr;
