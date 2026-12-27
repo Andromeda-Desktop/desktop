@@ -429,7 +429,9 @@ namespace settings::pieces {
       row->addChild(
           ui::button({
               .text = chip.label,
+              .glyph = chip.glyph.empty() ? std::nullopt : std::optional{chip.glyph},
               .fontSize = Style::fontSizeBody * scale,
+              .glyphSize = Tokens::sizeSymbolInline * scale,
               .variant = chip.on ? ButtonVariant::Primary : ButtonVariant::Ghost,
               .customPalette = chip.on
                   ? std::nullopt

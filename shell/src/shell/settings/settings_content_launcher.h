@@ -2,10 +2,13 @@
 
 #include "shell/settings/settings_row_pieces.h"
 
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 class Flex;
+class Node;
 class Renderer;
 
 namespace settings {
@@ -14,6 +17,12 @@ namespace settings {
   struct SettingEntry;
 
   struct SettingsLauncherContext {
+    // An app as the launcher shows it, for the picture.
+    struct App {
+      std::string name;
+      std::function<std::unique_ptr<Node>(float size)> icon;
+    };
+    std::vector<App> apps;
     std::vector<const SettingEntry*> rows; // the page's, those that show now
     SettingsControlFactory* factory = nullptr;
     Renderer* renderer = nullptr;

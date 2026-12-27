@@ -638,6 +638,8 @@ namespace settings {
             && settingsPartForEntry(entry).id == "lock-screen")
         // The Launcher page's: a cleared history, and clipboard storage that needs a hand.
         || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
+        // The Launcher page's nicknames and quick links open from a row of its own.
+        || (entry.section == SettingsSection::Launcher && entry.group == "short-names")
         // All of the Accessibility page's.
         || settingsPartForEntry(entry).id == "accessibility"
         // Text in pictures stands under the screenshots.

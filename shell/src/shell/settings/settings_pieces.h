@@ -103,6 +103,7 @@ namespace settings::pieces {
     std::string label;
     bool on = false;
     std::function<void()> press;
+    std::string glyph{}; // before the label; empty for none
   };
   [[nodiscard]] std::unique_ptr<Flex> chips(std::vector<Chip> chips, float scale);
 

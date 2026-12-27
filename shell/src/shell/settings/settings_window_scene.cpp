@@ -64,6 +64,7 @@
 #include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
 #include "system/distro_info.h"
+#include "system/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/control_motion.h"
@@ -85,6 +86,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1285,9 +1287,22 @@ void SettingsWindow::addLauncherContent(const std::function<settings::SettingsCo
     return;
   }
   settings::SettingsControlFactory factory(contentContext());
+  std::vector<const DesktopEntry*> listed;
+  const auto entries = desktopEntriesSnapshot();
+  for (const auto& entry : *entries) {
+    if (!entry.noDisplay && !entry.hidden && !entry.icon.empty()) {
+      listed.push_back(&entry);
+    }
+  }
+  std::ranges::sort(listed, {}, &DesktopEntry::nameLower);
+  std::vector<settings::SettingsLauncherContext::App> apps;
+  for (const DesktopEntry* entry : listed | std::views::take(8)) {
+    apps.push_back({.name = entry->name, .icon = [this, entries, entry](float size) { return appIcon(*entry, size); }});
+  }
   settings::addSettingsLauncher(
       *m_contentContainer,
       settings::SettingsLauncherContext{
+          .apps = std::move(apps),
           .rows = shownRows(),
           .factory = &factory,
           .renderer = &m_surface->renderTarget().renderer(),
