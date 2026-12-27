@@ -1,13 +1,15 @@
-//! Plug history for `battery.optimized_charging` (docs/system-health.md §4.3): each charger plug and unplug, kept 30
-//! days in the state directory, and the learned unplug time of day.
+//! Plug history for `battery.optimized_charging` (docs/system-health.md §4.3): each charger plug and unplug, kept in
+//! the state directory, and the unplug time of day learned from the last 30 days.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
-const KEEP_S: u64 = 30 * 86_400;
+const WINDOW_S: u64 = 30 * 86_400;
+/// The file keeps this many events. It does not drop them by age: a clock that is wrong for a while would empty it.
+const KEEP: usize = 2000;
 const LEARN_AFTER_S: u64 = 14 * 86_400;
 /// Only an unplug after a long charge (the overnight one) teaches the unplug time.
 const LONG_CHARGE_S: u64 = 3 * 3600;
@@ -27,16 +29,24 @@ struct Plugs {
 
 static PLUGS: OnceLock<Mutex<Plugs>> = OnceLock::new();
 
-/// Loads the history from `path`, drops events older than 30 days and writes the rest back.
-pub fn init(path: PathBuf, now: u64) {
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let events: Vec<Event> =
-        text.lines().filter_map(|l| serde_json::from_str::<Event>(l).ok()).filter(|e| e.t + KEEP_S >= now).collect();
+/// Loads the history from `path`.
+pub fn init(path: PathBuf) {
+    let events = load(&path);
+    let _ = PLUGS.set(Mutex::new(Plugs { path, events }));
+}
+
+/// The newest `KEEP` events, which are also written back when the file held more, or lines that do not parse.
+fn load(path: &Path) -> Vec<Event> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut events: Vec<Event> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    events.drain(..events.len().saturating_sub(KEEP));
     let lines: String = events.iter().filter_map(|e| serde_json::to_string(e).ok()).map(|l| l + "\n").collect();
-    if let Err(e) = std::fs::write(&path, lines) {
+    if lines != text
+        && let Err(e) = crate::store::replace(path, &lines)
+    {
         log::warn!("plug history {}: {e}", path.display());
     }
-    let _ = PLUGS.set(Mutex::new(Plugs { path, events }));
+    events
 }
 
 /// Records a change of the power source; a repeat of the last state is ignored.
@@ -61,12 +71,13 @@ pub fn learned(now: u64) -> Option<u32> {
 }
 
 fn learned_from(events: &[Event], now: u64) -> Option<u32> {
+    let events: Vec<Event> = events.iter().copied().filter(|e| e.t <= now && e.t + WINDOW_S >= now).collect();
     if events.first().is_none_or(|e| e.t + LEARN_AFTER_S > now) {
         return None;
     }
     let mut minutes: Vec<u32> = events
         .windows(2)
-        .filter(|w| w[0].plugged && !w[1].plugged && w[1].t - w[0].t >= LONG_CHARGE_S)
+        .filter(|w| w[0].plugged && !w[1].plugged && w[1].t.saturating_sub(w[0].t) >= LONG_CHARGE_S)
         .filter_map(|w| u32::try_from(w[1].t % 86_400 / 60).ok())
         .collect();
     if minutes.len() < MIN_UNPLUGS {
@@ -107,5 +118,30 @@ mod tests {
             .flat_map(|d| [Event { t: d * DAY, plugged: true }, Event { t: d * DAY + 1800, plugged: false }])
             .collect();
         assert_eq!(learned_from(&short, 21 * DAY), None);
+    }
+
+    #[test]
+    fn a_wrong_clock_leaves_the_history_as_it_is() {
+        let path = std::env::temp_dir().join(format!("andromeda-plugs-{}.jsonl", std::process::id()));
+        let events = nights(20, |_| 450);
+        let line = |e: &Event| serde_json::to_string(e).unwrap() + "\n";
+        std::fs::write(&path, events.iter().map(line).collect::<String>() + "cut off").unwrap();
+        assert_eq!(load(&path), events);
+        assert_eq!(learned_from(&events, 3000 * DAY), None);
+        assert_eq!(learned_from(&load(&path), 21 * DAY), Some(450));
+
+        let many: String = (0..KEEP as u64 + 5).map(|t| line(&Event { t, plugged: t % 2 == 0 })).collect();
+        std::fs::write(&path, many).unwrap();
+        assert_eq!(load(&path).len(), KEEP);
+        assert_eq!(load(&path)[0].t, 5);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_clock_that_steps_back_in_a_charge_teaches_nothing() {
+        let back: Vec<Event> = (1..=20)
+            .flat_map(|d| [Event { t: d * DAY + 3600, plugged: true }, Event { t: d * DAY, plugged: false }])
+            .collect();
+        assert_eq!(learned_from(&back, 21 * DAY), None);
     }
 }

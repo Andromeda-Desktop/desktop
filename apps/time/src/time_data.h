@@ -128,9 +128,11 @@ public:
   // someone there.
   [[nodiscard]] const time_rules::City* cityOf(const TimeEvent& event) const;
 
-  // time.toml as text and back; a broken file is no cities.
+  // time.toml as text and back. Part: entries without a known time zone are left out. None: the text is not TOML, and
+  // `home` and `cities` stay as they are.
+  enum class Read : std::uint8_t { All, Part, None };
   [[nodiscard]] static std::string write(const time_rules::City& home, const std::vector<time_rules::City>& cities);
-  static void read(const std::string& text, time_rules::City& home, std::vector<time_rules::City>& cities);
+  static Read read(const std::string& text, time_rules::City& home, std::vector<time_rules::City>& cities);
 
 private:
   void load();
@@ -151,6 +153,7 @@ private:
   std::unique_ptr<sdbus::IProxy> m_proxy;
   NameOwnerWatch m_owner;
   ConfigFile m_file;
+  bool m_leftOut = false; // the file holds something that is not in m_cities
   Signal<>::ScopedConnection m_fileChanged;
   Stock m_stock = Stock::Loading;
   std::chrono::local_days m_day{};

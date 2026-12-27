@@ -64,6 +64,7 @@ namespace {
       {kAndromeda, "language", [](const Values& v) -> Value { return v.language; }},
       {kAndromeda, "note-reminders", [](const Values& v) -> Value { return v.noteReminders; }},
       {kWmPreferences, "button-layout", [](const Values& v) -> Value { return v.buttonLayout; }},
+      {kAndromeda, "window-button-style", [](const Values& v) -> Value { return v.buttonStyle; }},
       {kInterfaceSettings, "clock-format", [](const Values& v) -> Value { return v.clockFormat; }},
       {kPictureText, "keep-line-breaks", [](const Values& v) -> Value { return v.keepLineBreaks; }},
       {kPictureText, "select-in-viewer", [](const Values& v) -> Value { return v.selectInViewer; }},
@@ -208,6 +209,11 @@ void SettingsPortal::setLanguage(const std::string& language) {
 void SettingsPortal::setButtonsLeft(bool left) {
   m_staged.buttonLayout = left ? "close,minimize,maximize:" : ":minimize,maximize,close";
   stage("button-layout");
+}
+
+void SettingsPortal::setButtonStyle(Style::WindowButtonStyle style) {
+  m_staged.buttonStyle = Style::windowButtonStyleName(style);
+  stage("window-button-style");
 }
 
 void SettingsPortal::setClock(bool hour24) {

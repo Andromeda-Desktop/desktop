@@ -241,6 +241,11 @@ impl Store {
         self.fetch(conn).await;
     }
 
+    /// Updates of kept apps that the last run did not see end. Before the name is taken, so before any other job.
+    pub async fn finish_updates(&self) {
+        blocking(|| updates::finish(&updates::Notes::file()?)).await.logged("the updates that were cut off");
+    }
+
     /// Reads the catalogue on disk. Before the name is taken, so the call that started the daemon finds it.
     pub async fn load(&self) {
         let languages = self.0.languages.clone();
@@ -410,6 +415,21 @@ impl Store {
         self.0.added.notify_one();
         self.emit_jobs(conn).await;
         Ok(number)
+    }
+
+    /// Puts an install that a person asked for in line. A trial of the app that waits or runs becomes this install: the
+    /// last wish counts.
+    fn enqueue_install(&self, source: Source, app: &str, reference: &str) -> u32 {
+        self.used();
+        let number = {
+            // One lock for both, as in `try_out`: the job must not end as a trial in between.
+            let mut trying = lock(&self.0.trying);
+            let number = lock(&self.0.queue).add_from(source, Kind::Install, app, reference);
+            trying.remove(&number);
+            number
+        };
+        self.0.added.notify_one();
+        number
     }
 
     fn enqueue(&self, kind: Kind, app: &str, reference: &str) -> u32 {
@@ -959,9 +979,7 @@ impl Store {
     /// so without a password.
     async fn install(&self, id: &str, #[zbus(connection)] conn: &Connection) -> Result<u32, Error> {
         let app = self.app(id)?;
-        let number = self.enqueue(Kind::Install, &app.id, &app.reference);
-        // The same install as a trial still waited: the last wish counts.
-        lock(&self.0.trying).remove(&number);
+        let number = self.enqueue_install(Source::Flathub, &app.id, &app.reference);
         self.emit_jobs(conn).await;
         Ok(number)
     }
@@ -1114,9 +1132,7 @@ impl Store {
                 snap_reference(&found.ok_or_else(|| Error::Failed(format!("gone: no snap has {}", app.id)))?)
             }
         };
-        self.used();
-        let number = lock(&self.0.queue).add_from(source, Kind::Install, &app.id, &reference);
-        self.0.added.notify_one();
+        let number = self.enqueue_install(source, &app.id, &reference);
         self.emit_jobs(conn).await;
         Ok(number)
     }
@@ -1309,8 +1325,9 @@ impl Store {
         blocking(move || Ok(ids.iter().map(|id| data::size(&apps, id)).collect())).await.map_err(|e| failed(&e))
     }
 
-    /// Takes a waiting job out of the line or stops the running one. A job that ended stays as it is.
-    async fn cancel(&self, job: u32, #[zbus(connection)] conn: &Connection) {
+    /// Takes a waiting job out of the line or stops the running one. A job that ended stays as it is. A running change of
+    /// the distribution's packages cannot be stopped: "Failed", and it goes on.
+    async fn cancel(&self, job: u32, #[zbus(connection)] conn: &Connection) -> Result<(), Error> {
         self.used();
         {
             let cancel = lock(&self.0.cancel);
@@ -1318,10 +1335,14 @@ impl Store {
             match found {
                 Cancel::Stop => cancel.cancel(),
                 Cancel::Dropped => drop(lock(&self.0.installing).remove(&job)),
+                Cancel::Refused => {
+                    return Err(Error::Failed("other: a change of the system's packages cannot be stopped".into()));
+                }
                 Cancel::Nothing => {}
             }
         }
         self.emit_jobs(conn).await;
+        Ok(())
     }
 
     /// Forgets the jobs that ended.

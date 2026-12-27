@@ -671,6 +671,13 @@ FilesWindow::FilesWindow(FilesApp& app, AppWindow& window, fs::path location, Mo
       m_terminal->setWidth(width);
     }
   });
+  m_window.setCloseGuard([this] {
+    if (unsavedPhoto() == nullptr) {
+      return true;
+    }
+    closeAfterPhotos();
+    return false;
+  });
   m_window.setLayoutCallback([this] {
     showPanes();
     if (std::exchange(m_hoverStale, false)) {
@@ -1381,7 +1388,8 @@ FilesWindow::~FilesWindow() {
       dnd->clearTarget(m_dropSurface);
     }
   }
-  // No window is left to answer these: a conflict would hang the job in the daemon.
+  // Files quits (a window that closes hands its jobs over): nobody is left to answer a conflict, which would hang the
+  // job in the daemon.
   if (FileOpsClient* ops = m_app.fileOps()) {
     for (const std::string& job : m_jobs) {
       ops->cancel(job);
@@ -3653,8 +3661,8 @@ void FilesWindow::refreshCompare() {
     return out;
   };
   ++m_compareRun;
+  m_compare = {}; // the old answer is not for these folders, and after a sync not for what they hold
   if (!m_compareOn || !m_panes[0]->listingId().empty() || !m_panes[1]->listingId().empty()) {
-    m_compare = {};
     for (const auto& pane : m_panes) {
       if (pane != nullptr) {
         pane->setRowMarks({});
@@ -3735,37 +3743,38 @@ void FilesWindow::sendToFolder(bool move) {
 }
 
 void FilesWindow::syncCompare() {
-  if (!m_compareOn || m_panes[1] == nullptr) {
+  if (!m_compareOn || m_panes[1] == nullptr || m_syncing) {
     return;
   }
-  // The lists hold paths relative to the folders that were compared; a pane that moved on since must not count.
-  if (m_comparedDirs != std::pair{m_panes[0]->location(), m_panes[1]->location()}) {
-    refreshCompare();
+  // Only what was compared is sent: a pane that moved on since must not count, nor a compare that still runs.
+  const std::pair shown{m_panes[0]->location(), m_panes[1]->location()};
+  if (std::pair{m_compare.leftRoot, m_compare.rightRoot} != shown) {
+    if (m_comparedDirs != shown) {
+      refreshCompare();
+    }
     return;
   }
-  const std::size_t from = m_activePane;
-  const fs::path source = from == 0 ? m_comparedDirs.first : m_comparedDirs.second;
-  const fs::path destination = from == 0 ? m_comparedDirs.second : m_comparedDirs.first;
+  const bool fromLeft = m_activePane == 0;
   // One copy job per destination folder: the daemon copies many sources into one folder.
-  std::map<fs::path, std::vector<fs::path>> byFolder;
-  for (const fs::path& rel : from == 0 ? m_compare.sendLeft : m_compare.sendRight) {
-    byFolder[rel.parent_path()].push_back(source / rel);
-  }
-  kLog.debug("sync {} items in {} folders {} -> {}", (from == 0 ? m_compare.sendLeft : m_compare.sendRight).size(),
-             byFolder.size(), source.string(), destination.string());
+  auto byFolder = folder_compare::syncPlan(m_compare, fromLeft);
+  kLog.debug("sync {} items in {} folders {} -> {}", (fromLeft ? m_compare.sendLeft : m_compare.sendRight).size(),
+             byFolder.size(), (fromLeft ? shown.first : shown.second).string(),
+             (fromLeft ? shown.second : shown.first).string());
   if (byFolder.empty()) {
     showToast(i18n::tr("files.toast.in-sync"), false);
     return;
   }
   // One job at a time: the window shows one conflict sheet, so a second job's question would wait unseen.
   for (auto& [folder, sources] : byFolder) {
-    m_syncQueue.emplace_back(destination / folder, std::move(sources));
+    m_syncQueue.emplace_back(folder, std::move(sources));
   }
+  m_syncing = true;
   runSyncQueue();
 }
 
 void FilesWindow::runSyncQueue() {
   if (m_syncQueue.empty()) {
+    m_syncing = false;
     refreshCompare();
     return;
   }
@@ -4655,31 +4664,12 @@ void FilesWindow::importFiles(const fs::path& dcim, std::vector<fs::path> files)
   fs::create_directories(dest, ec);
   startJob(
       "import", files.size(), [&](FileOpsClient& ops, auto done) { ops.copy(files, dest, done); },
-      [this, files, dest](const std::string& job) {
-        m_renameDone[job] = [this, files, dest](const std::string& error) {
-          if (!error.empty()) {
-            return;
-          }
-          // A conflict the user skipped copied nothing: only a photo that is now in the destination counts as
-          // imported (same name and size), so a skipped one is offered again next time.
-          BlockingPool::instance().run([this, files, dest, alive = std::weak_ptr<bool>(m_alive)] {
-            std::vector<fs::path> done;
-            for (const fs::path& f : files) {
-              std::error_code a;
-              std::error_code b;
-              const auto size = fs::file_size(f, a);
-              if (!a && fs::file_size(dest / f.filename(), b) == size && !b) {
-                done.push_back(f);
-              }
-            }
-            DeferredCall::callLater([this, done = std::move(done), dest, alive] {
-              if (!alive.expired()) {
-                m_app.imports().remember(done);
-                kLog.debug("imported {} files to {}", done.size(), dest.string());
-              }
-            });
-          });
-        };
+      {}, {},
+      // Also after this window closed: the copy goes on without it.
+      [app = &m_app, files, dest](const FileOpsClient::Job* job) {
+        if (job != nullptr && job->state == "done") {
+          app->rememberImport(files, dest);
+        }
       });
 }
 
@@ -4712,8 +4702,14 @@ void FilesWindow::askFormat() {
     showToast(i18n::tr("files.toast.no-format-tools"), false);
     return;
   }
+  const std::optional<Drives::Identity> drive = Drives::identify(device);
+  if (!drive.has_value()) {
+    showToast(i18n::tr("files.drive.unknown"), false);
+    return;
+  }
   m_formatName = location().filename().string();
   m_formatDevice = device;
+  m_formatDrive = *drive;
   m_formatTypes = types;
   m_formatType = 0;
   m_formatError.clear();
@@ -4755,7 +4751,7 @@ void FilesWindow::askFormat() {
         // The sheet stays until the erase ends, so its completion closes this sheet and no other.
         footer->addChild(ui::button({.text = std::string(i18n::tr("common.actions.cancel")), .enabled = !m_formatBusy,
                                      .variant = ButtonVariant::Default,
-                                     .onClick = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { m_window.dismissSheet(); }); }}));
+                                     .onClick = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { closeFormatSheet(); }); }}));
         footer->addChild(ui::button({.text = i18n::tr(m_formatBusy ? "files.erase.erasing" : "files.erase.erase"), .enabled = !m_formatBusy,
                                      .variant = ButtonVariant::Destructive, .onClick = [this] { eraseDrive(); }}));
         sheet->addChild(std::move(footer));
@@ -4763,29 +4759,56 @@ void FilesWindow::askFormat() {
       },
       [this] {
         if (!m_formatBusy) {
-          m_window.dismissSheet();
+          closeFormatSheet();
         }
       });
 }
 
+void FilesWindow::closeFormatSheet() {
+  m_formatDevice.clear();
+  // The leaving sheet keeps its builder for a moment: forget it, so nothing takes it for an open one.
+  if (!std::exchange(m_formatSheet, {}).expired()) {
+    m_window.dismissSheet();
+  }
+}
+
+void FilesWindow::checkFormatDrive() {
+  // After a failed erase the sheet stays with its error; the next press compares again.
+  if (m_formatDevice.empty() || m_formatSheet.expired() || m_formatBusy || !m_formatError.empty()) {
+    return;
+  }
+  BlockingPool::instance().run([this, device = m_formatDevice, wanted = m_formatDrive, sheet = m_formatSheet,
+                                alive = std::weak_ptr<bool>(m_alive)] {
+    if (Drives::identify(device) == wanted) {
+      return;
+    }
+    DeferredCall::callLaterIfAlive(alive, [this, sheet] {
+      if (!m_formatBusy && !sheet.expired() && sheet.lock() == m_formatSheet.lock()) {
+        closeFormatSheet();
+        showToast(i18n::tr("files.erase.changed"), false);
+      }
+    });
+  });
+}
+
 void FilesWindow::eraseDrive() {
-  if (m_formatBusy || m_formatDevice.empty() || m_formatTypes.empty()) {
+  if (m_formatBusy || m_formatDevice.empty() || m_formatSheet.expired() || m_formatTypes.empty()) {
     return;
   }
   m_formatBusy = true;
   m_window.requestRebuild();
   go(g_get_home_dir()); // the window's own folder watch would keep the drive busy
-  Drives::format(m_formatDevice, m_formatTypes[std::min(m_formatType, m_formatTypes.size() - 1)], m_formatName,
-                 [this, alive = std::weak_ptr<bool>(m_alive)](const std::string& error) {
+  Drives::format(m_formatDevice, m_formatDrive, m_formatTypes[std::min(m_formatType, m_formatTypes.size() - 1)],
+                 m_formatName, [this, alive = std::weak_ptr<bool>(m_alive)](const std::string& error, bool changed) {
                    if (alive.expired()) {
                      return;
                    }
                    m_formatBusy = false;
-                   if (error.empty()) {
-                     m_formatDevice.clear();
-                     if (!m_formatSheet.expired()) {
-                       m_window.dismissSheet();
-                     }
+                   if (changed) {
+                     closeFormatSheet();
+                     showToast(i18n::tr("files.erase.changed"), false);
+                   } else if (error.empty()) {
+                     closeFormatSheet();
                      showToast(i18n::tr("files.erase.done", "name", m_formatName), false);
                      refreshPlaces();
                    } else if (m_formatSheet.expired()) {
@@ -5656,7 +5679,10 @@ void FilesWindow::startJob(const char* verb, std::size_t count, std::function<vo
         });
       };
       if (alive.expired()) {
-        if (!settled) return;
+        if (!settled) {
+          (void)app->adoptLateDropJob(job);
+          return;
+        }
         handoffLateDrop(observe, [&] {
           const auto* current = ops->job(job);
           return current != nullptr && current->finished();
@@ -5688,6 +5714,9 @@ void FilesWindow::paste() {
   if (!canAddHere()) {
     return;
   }
+  // The clipboard's owner may answer late, when the window shows another folder.
+  const AdminView* admin = adminHere();
+  const fs::path into = admin != nullptr ? admin->dir() : location();
   // Files another app copied come from the system clipboard; our own copy stays in m_app.clipboard().
   DragAndDrop* dnd = m_app.loop().wayland().dragAndDrop();
   if (dnd != nullptr && !dnd->ownsSelection() && !dnd->selectionTypes().empty()) {
@@ -5708,7 +5737,8 @@ void FilesWindow::paste() {
       }
     }
     dnd->readSelection({"x-special/gnome-copied-files", uri::kUriListMime},
-                       [this, alive = std::weak_ptr<bool>(m_alive)](const std::string& mime, std::string bytes) {
+                       [this, into, asAdmin = admin != nullptr,
+                        alive = std::weak_ptr<bool>(m_alive)](const std::string& mime, std::string bytes) {
                          if (alive.expired() || mime.empty()) {
                            return;
                          }
@@ -5736,32 +5766,34 @@ void FilesWindow::paste() {
                            return;
                          }
                          m_app.clipboard() = {.paths = std::move(paths), .cut = cut};
-                         pasteInternal();
+                         pasteInternal(into, asAdmin);
                        });
     return;
   }
-  pasteInternal();
+  pasteInternal(into, admin != nullptr);
 }
 
-void FilesWindow::pasteInternal() {
+void FilesWindow::pasteInternal(const fs::path& folder, bool admin) {
   auto clip = m_app.clipboard();
   if (clip.paths.empty()) {
     return;
   }
-  if (AdminView* admin = adminHere()) {
-    if (clip.cut) {
-      m_app.clipboard() = {};
-      refreshCommandBar();
+  if (admin) {
+    if (AdminView* view = adminHere()) {
+      if (clip.cut) {
+        m_app.clipboard() = {};
+        refreshCommandBar();
+      }
+      view->transfer(clip.paths, folder, clip.cut);
     }
-    admin->transfer(clip.paths, admin->dir(), clip.cut);
     return;
   }
   if (clip.cut) {
     m_app.clipboard() = {};
     refreshCommandBar();
-    startJob("move", clip.paths.size(), [&](FileOpsClient& ops, auto done) { ops.move(clip.paths, location(), done); });
+    startJob("move", clip.paths.size(), [&](FileOpsClient& ops, auto done) { ops.move(clip.paths, folder, done); });
   } else {
-    startJob("copy", clip.paths.size(), [&](FileOpsClient& ops, auto done) { ops.copy(clip.paths, location(), done); });
+    startJob("copy", clip.paths.size(), [&](FileOpsClient& ops, auto done) { ops.copy(clip.paths, folder, done); });
   }
 }
 
@@ -5804,31 +5836,42 @@ void FilesWindow::restoreSelection() {
   startJob("restore", items.size(), [&](FileOpsClient& ops, auto done) { ops.restore(items, done); });
 }
 
-void FilesWindow::undo() { pasteIsLast() ? undoPaste() : runHistory(HistoryStep::Undo); }
-void FilesWindow::redo() { runHistory(HistoryStep::Redo); }
+void FilesWindow::undo() { pasteIsLast() ? undoPaste() : runHistory(JobHistory::Step::Undo); }
+void FilesWindow::redo() { runHistory(JobHistory::Step::Redo); }
 
-void FilesWindow::runHistory(HistoryStep step) {
+void FilesWindow::runHistory(JobHistory::Step step) {
   FileOpsClient* ops = m_app.fileOps();
-  auto& stack = step == HistoryStep::Undo ? m_app.undoStack() : m_app.redoStack();
-  if (ops == nullptr || stack.empty()) {
+  const auto taken = ops != nullptr ? m_app.history().take(step) : std::nullopt;
+  if (!taken.has_value()) {
     return;
   }
-  const std::string job = stack.back();
-  stack.pop_back();
-  kLog.debug("{} {}", step == HistoryStep::Undo ? "undo" : "redo", job);
+  const std::string& job = taken->job;
+  kLog.debug("{} {}", step == JobHistory::Step::Undo ? "undo" : "redo", job);
   // Redo is the undo of an undo job: the daemon keeps each undo's own inverse.
-  startJob(step == HistoryStep::Undo ? "undo" : "redo", 1, [&](FileOpsClient& c, auto done) { c.undo(job, done); },
-           [this, step, tagJob = m_app.tags().ownsJob(job)](const std::string& undoJob) {
-             m_historyJobs[undoJob] = step;
+  startJob(step == JobHistory::Step::Undo ? "undo" : "redo", 1,
+           [&](FileOpsClient& c, auto done) {
+             c.undo(job, [app = &m_app, ops, taken = *taken, done](const std::string& undoJob, const std::string& error) {
+               if (undoJob.empty()) {
+                 app->history().refused(taken, ops->job(taken.job));
+               } else {
+                 app->history().accepted(taken, undoJob);
+               }
+               done(undoJob, error);
+             });
+           },
+           [this, tagJob = m_app.tags().ownsJob(job)](const std::string& undoJob) {
              if (tagJob) {
                m_renameDone[undoJob] = [this](const std::string&) { m_app.tags().refresh(true); };
              }
-           });
+           },
+           [this] { refreshCommandBar(); });
 }
 
 // An admin tab hides Undo: its changes have no undo, and undoing another tab's change from here confuses.
-bool FilesWindow::canUndo() const noexcept { return adminHere() == nullptr && (pasteIsLast() || !m_app.undoStack().empty()); }
-bool FilesWindow::canRedo() const noexcept { return adminHere() == nullptr && !m_app.redoStack().empty(); }
+bool FilesWindow::canUndo() const noexcept {
+  return adminHere() == nullptr && (pasteIsLast() || !m_app.history().jobs(JobHistory::Step::Undo).empty());
+}
+bool FilesWindow::canRedo() const noexcept { return adminHere() == nullptr && !m_app.history().jobs(JobHistory::Step::Redo).empty(); }
 
 void FilesWindow::showConflict(const FileOpsClient::Job& job) {
   const auto& [source, target] = *job.conflict;
@@ -6252,28 +6295,15 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
   }
   m_jobs.erase(job.path);
   m_conflictClosed.erase(job.path);
-  std::optional<HistoryStep> history;
-  if (auto node = m_historyJobs.extract(job.path)) {
-    history = node.mapped();
-  }
+  const bool undoable = m_app.history().ended(job);
   if (auto it = m_renameDone.find(job.path); it != m_renameDone.end()) {
     auto done = std::move(it->second);
     m_renameDone.erase(it);
     done(job.state == "done" ? std::string() : job.error.empty() ? i18n::tr("files.window.name-not-changed") : job.error);
   }
   kLog.debug("job {} {}{}", job.kind, job.state, job.undoable ? " undoable" : "");
+  refreshCommandBar();
   if (job.state == "done") {
-    // An undo feeds Redo; a redo or any new job feeds Undo, and a new job ends the redo history.
-    const bool undoable = job.undoable && history != HistoryStep::Undo;
-    if (job.undoable && history == HistoryStep::Undo) {
-      m_app.redoStack().push_back(job.path);
-    } else if (undoable) {
-      m_app.undoStack().push_back(job.path);
-      if (!history.has_value()) {
-        m_app.redoStack().clear();
-      }
-    }
-    refreshCommandBar();
     showToast(jobResultText(job), undoable);
   } else if (job.state == "failed" && job.kind == "extract" && m_extracts.contains(job.path) &&
              (job.error.ends_with("password needed") || job.error.ends_with("wrong password"))) {
@@ -6281,7 +6311,7 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
                                                            ? ExtractSheet::State::WrongPassword
                                                            : ExtractSheet::State::PasswordNeeded);
   } else if (job.state == "failed") {
-    showToast(jobResultText(job), false);
+    showToast(jobResultText(job), undoable);
   }
   // A finished, failed or cancelled extract leaves the map; only a done one runs its follow-up.
   if (const auto extract = m_extracts.find(job.path);
@@ -6295,6 +6325,11 @@ void FilesWindow::onJobChanged(const FileOpsClient::Job& job) {
       m_browser->jump(done.request.destination);
     }
   }
+}
+
+void FilesWindow::onJobRemoved(const std::string& job) {
+  m_trashReloaded.erase(job);
+  refreshCommandBar();
 }
 
 void FilesWindow::showOperationError(const std::string& reason, std::function<void()> retry) {

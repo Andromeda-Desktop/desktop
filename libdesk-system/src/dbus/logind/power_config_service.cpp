@@ -144,8 +144,8 @@ PowerConfigService::PowerConfigService(SystemBus& bus) {
   } catch (const sdbus::Error& e) {
     kLog.warn("System1 Login unavailable: {}", e.what());
   }
-  // "pending <boot id> <epoch>" from another boot: the trial hibernate never resumed. From this boot (the shell
-  // restarted around it): the kernel log decides.
+  // "pending <boot id> <epoch> [resumed]" from another boot: the trial hibernate never resumed, or it did and the check
+  // was never answered, which proves nothing. From this boot (the shell restarted around it): the kernel log decides.
   std::istringstream saved(trimmed(readFile(trialPath().c_str())));
   std::string word, boot;
   if (saved >> word >> boot && word == "pending") {
@@ -153,7 +153,11 @@ PowerConfigService::PowerConfigService(SystemBus& bus) {
     if (!(saved >> m_trialSince)) {
       m_trialSince = 0;
     }
-    if (boot != bootId()) {
+    m_trialResumed = saved >> word && word == "resumed";
+    if (boot != bootId() && m_trialResumed) {
+      kLog.info("hibernate trial was not checked before the restart");
+      writeTrial("");
+    } else if (boot != bootId()) {
       kLog.warn("hibernate trial failed: the machine booted fresh instead of resuming");
       writeTrial("failed");
     } else {
@@ -185,7 +189,7 @@ PowerConfigService::~PowerConfigService() = default;
 void PowerConfigService::writeTrial(const std::string& value) {
   std::string line = value;
   if (value == "pending") {
-    line += " " + bootId() + " " + std::to_string(m_trialSince);
+    line += " " + bootId() + " " + std::to_string(m_trialSince) + (m_trialResumed ? " resumed" : "");
   } else if (value == "ok") {
     line += " " + resumeFingerprint();
   }
@@ -210,6 +214,7 @@ void PowerConfigService::startTrial() {
       return;
     }
     m_trialSince = std::time(nullptr);
+    m_trialResumed = false;
     writeTrial("pending");
     notify();
     const std::weak_ptr<int> alive = m_aliveToken;
@@ -231,6 +236,8 @@ void PowerConfigService::startTrial() {
 
 void PowerConfigService::onResumed() {
   if (m_state.trial == "pending") {
+    m_trialResumed = true;
+    writeTrial("pending");
     finishTrial();
   }
 }

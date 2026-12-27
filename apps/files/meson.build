@@ -42,7 +42,7 @@ _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic'
 _files_lib = static_library('files_core',
   sources: files('src/trash.cpp', 'src/archive_listing.cpp', 'src/permission_access.cpp', 'src/server_url.cpp',
     'src/tags.cpp', 'src/exif_date.cpp', 'src/media_facts.cpp', 'src/photo_rule.cpp', 'src/state_file.cpp', 'src/admin_session.cpp', 'src/pdf_save.cpp',
-    'src/files_settings.cpp', 'src/photo_meta.cpp', 'src/photo_save.cpp', 'src/photo_copy.cpp'),
+    'src/files_settings.cpp', 'src/phone_imports.cpp', 'src/photo_meta.cpp', 'src/photo_save.cpp', 'src/photo_copy.cpp'),
   dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
   cpp_args: _warnings,
 )
@@ -167,6 +167,9 @@ if _dbus_run_session.found()
   _print_portal_dbus_exe = executable('print_portal_dbus_test', 'tests/print_portal_dbus_test.cpp',
     'src/print_portal.cpp', 'src/print_jobs.cpp', link_with: _files_lib,
     dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings)
+  _drives_dbus_exe = executable('drives_dbus_test', 'tests/drives_dbus_test.cpp', 'src/drives.cpp', link_with: _files_lib,
+    dependencies: [_desk_app_dep, _gio_unix_dep], include_directories: include_directories('src'), cpp_args: _warnings)
+  test('drives_dbus', _dbus_run_session, args: ['--', _drives_dbus_exe.full_path()], depends: _drives_dbus_exe)
   test('print_portal_dbus', _dbus_run_session, args: ['--', _print_portal_dbus_exe.full_path()],
     depends: _print_portal_dbus_exe)
 endif
@@ -174,7 +177,19 @@ test('copy_text_job', executable('copy_text_job_test', 'tests/copy_text_job_test
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('drop_job_handoff',executable('drop_job_handoff_test', 'tests/drop_job_handoff_test.cpp',
   include_directories: include_directories('src')))
+test('folder_compare', executable('folder_compare_test', 'tests/folder_compare_test.cpp', 'src/folder_compare.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
+test('unattended_jobs', executable('unattended_jobs_test', 'tests/unattended_jobs_test.cpp',
+  dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+  include_directories: include_directories('src'), cpp_args: _warnings))
+test('job_history', executable('job_history_test', 'tests/job_history_test.cpp',
+  dependencies: _desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+  include_directories: include_directories('src'), cpp_args: _warnings))
 test('admin_session', executable('admin_session_test', 'tests/admin_session_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('phone_imports', executable('phone_imports_test', 'tests/phone_imports_test.cpp', link_with: _files_lib,
+  dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
+test('state_file', executable('state_file_test', 'tests/state_file_test.cpp', 'src/starred.cpp', link_with: _files_lib,
   dependencies: _desk_app_dep, include_directories: include_directories('src'), cpp_args: _warnings))
 test('trash', executable('trash_test', 'tests/trash_test.cpp', link_with: _files_lib, dependencies: _desk_app_dep,
   include_directories: include_directories('src'), cpp_args: _warnings))

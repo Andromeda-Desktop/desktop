@@ -205,7 +205,7 @@ if is_wayland
   )
 endif
 
-foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header', 'config_file', 'settings_file', 'palette_model', 'command_palette']
+foreach _t : ['app_lifecycle', 'app_update', 'shown_timer', 'file_watcher', 'notice_keys', 'command_table', 'state_store', 'file_model', 'type_ahead', 'thumbnail_pipeline', 'batch_rename', 'file_model_bench', 'thumbnail_service', 'glib_source', 'floating_sidebar', 'window_header', 'config_file', 'app_clipboard', 'settings_file', 'palette_model', 'command_palette']
   test(_t, executable(_t + '_test', 'tests/' + _t + '_test.cpp', dependencies: desk_app_dep, cpp_args: _warnings))
 endforeach
 # The zygote's g_thread_new interposer restarts Pango's worker in each child; the executable must export it.
@@ -215,6 +215,11 @@ _single_instance_test = executable('single_instance_test', 'tests/single_instanc
   dependencies: desk_app_dep, cpp_args: _warnings)
 test('single_instance', _dbus_run_session,
   args: ['--', _single_instance_test],
+  timeout: 30,
+)
+test('a11y_bus_restart', _dbus_run_session,
+  args: ['--', executable('a11y_bus_restart_test', 'tests/a11y_bus_restart_test.cpp', dependencies: desk_app_dep,
+    cpp_args: _warnings)],
   timeout: 30,
 )
 test('document_open_bus', find_program('bash'), args: [files('tests/document_open_bus.sh'), _single_instance_test],

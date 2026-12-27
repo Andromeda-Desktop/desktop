@@ -18,7 +18,13 @@ namespace term {
   // window shows it or a shell in it runs, so the first table of each connection closes the ones with no shell.
   class WorkspaceWatcher final : public PollSource {
   public:
-    explicit WorkspaceWatcher(std::function<void()> changed);
+    struct Port {
+      std::function<void()> changed; // a new table
+      std::function<void()> disconnected;
+      // After the first table of each connection, with the workspaces from before it that stay.
+      std::function<void(const std::set<std::uint64_t>& ids)> reconnected;
+    };
+    explicit WorkspaceWatcher(Port port);
     ~WorkspaceWatcher() override;
     WorkspaceWatcher(const WorkspaceWatcher&) = delete;
     WorkspaceWatcher& operator=(const WorkspaceWatcher&) = delete;
@@ -47,9 +53,9 @@ namespace term {
     void flush();
     void read();
     void disconnect();
-    void closeEmpty();
+    std::set<std::uint64_t> closeEmpty(); // the ones from before this connection that stay
 
-    std::function<void()> m_changed;
+    Port m_port;
     int m_fd = -1; // -1: not connected
     std::vector<std::uint8_t> m_in;
     std::vector<std::uint8_t> m_out;
@@ -57,6 +63,7 @@ namespace term {
     holder::Workspaces m_table;
     std::uint32_t m_nextReq = 1;
     std::map<std::uint32_t, PutDone> m_puts; // by request id
+    std::set<std::uint64_t> m_made;          // workspaces answered on this connection before its first table
   };
 
 } // namespace term

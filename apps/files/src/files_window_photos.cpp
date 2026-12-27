@@ -181,7 +181,7 @@ void FilesWindow::pasteEdit() {
           return;
         }
         m_pasted = saved;
-        m_pastedAfter = m_app.undoStack().size();
+        m_pastedAfter = m_app.history().jobs(JobHistory::Step::Undo).size();
         std::string text = i18n::trp("files.photos.pasted", static_cast<long>(saved.size()));
         if (!failed.empty()) {
           text += ", " + i18n::trp("files.photos.not-pasted", static_cast<long>(failed.size()));
@@ -192,7 +192,7 @@ void FilesWindow::pasteEdit() {
   });
 }
 
-bool FilesWindow::pasteIsLast() const noexcept { return !m_pasted.empty() && m_app.undoStack().size() <= m_pastedAfter; }
+bool FilesWindow::pasteIsLast() const noexcept { return !m_pasted.empty() && m_app.history().jobs(JobHistory::Step::Undo).size() <= m_pastedAfter; }
 
 void FilesWindow::undoPaste() {
   auto saved = std::exchange(m_pasted, {});

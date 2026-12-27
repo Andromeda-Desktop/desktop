@@ -80,6 +80,8 @@ public:
   void setVisibilityCallback(VisibilityCallback callback);
   void setSpaceProvider(SpaceProvider provider);
   // Runs when the island of an output opens over the bar row beside it, and when it is back at rest.
+  // The clock's width at rest in a row, which the pills beside it stand clear of.
+  void setClockWidthCallback(std::function<void(wl_output*, float width)> callback) { m_clockWidth = std::move(callback); }
   void setCoverCallback(std::function<void(wl_output*, bool covered)> callback) { m_cover = std::move(callback); }
   // True while a look change is moving the bars on this output: an island surface created or dropped then fades
   // and scales instead of appearing or vanishing. Unset, every island surface appears and vanishes at once.
@@ -199,6 +201,7 @@ private:
     Signal<>::ScopedConnection glassConn;
     float width = 0.0F; // surface width: the widest card
     CenterIslandSpace space;
+    float outputWidth = 0.0F; // logical
     float liveWidth = 0.0F; // widest card the free center space allows
     // Last blur and input regions sent; nullopt = none yet. A tick with the same rects sends nothing.
     std::optional<std::vector<InputRect>> sentBlur;
@@ -559,7 +562,7 @@ private:
   [[nodiscard]] static std::int32_t surfaceMargin(const CenterIslandSpace& space);
   [[nodiscard]] static std::uint32_t islandAnchor(const CenterIslandSpace& space);
   // Layer margins: top, right, bottom, left.
-  [[nodiscard]] static std::array<std::int32_t, 4> surfaceMargins(const CenterIslandSpace& space);
+  [[nodiscard]] static std::array<std::int32_t, 4> surfaceMargins(const Instance& inst, const CenterIslandSpace& space);
   [[nodiscard]] static std::int32_t endMargin();
   [[nodiscard]] static float endPad(const Instance& inst);
   [[nodiscard]] Rect faceRect(const Instance& inst, Face face) const;
@@ -626,6 +629,7 @@ private:
   VisibilityCallback m_visibilityCallback;
   SpaceProvider m_spaceProvider;
   std::function<void(wl_output*, bool)> m_cover;
+  std::function<void(wl_output*, float)> m_clockWidth;
   std::function<PipeWireService*()> m_pipewire;
   PrivacyActions m_privacyActions;
   std::function<MprisService*()> m_mpris;

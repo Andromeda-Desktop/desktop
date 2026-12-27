@@ -52,6 +52,7 @@
 #include <ctime>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <system_error>
 #include <unistd.h>
 #include <utility>
 
@@ -294,7 +295,11 @@ namespace viewer {
     m_window.animations().cancel(m_arrowFade);
     resetColumn(); // its springs call into this document
     if (unsaved()) {
-      kLog.info("unsaved edits dropped: {}", m_path.string());
+      const bool kept = m_keptCount > 0 && losesWork() && !m_discard;
+      kLog.info("unsaved edits {}: {}", kept ? "kept for the next time" : "dropped", m_path.string());
+    }
+    if (m_kept && m_keeps && (m_discard || !losesWork())) {
+      m_kept->forget();
     }
     m_edit.reset(); // its textures go with the others
     m_aloud.reset();
@@ -332,9 +337,7 @@ namespace viewer {
     }
   }
 
-  void ViewerWindow::open(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
-    m_asleep.reset();
-    m_identity = file;
+  void ViewerWindow::clearDocument() {
     ++m_generation;
     m_decoder.cancel();
     m_decoding.clear();
@@ -344,10 +347,6 @@ namespace viewer {
     m_pageText.clear();
     m_showText = false;
     dropHelper();
-    m_depth = 0;
-    m_savedDepth = 0;
-    m_copiedDepth.reset();
-    m_changing = 0;
     m_stamp.reset();
     m_pendingNote.reset();
     m_shapeFocus.reset();
@@ -392,7 +391,6 @@ namespace viewer {
       m_tool = Tool::Select;
     }
     m_drawing = false;
-    m_path = path;
     for (Page& page : m_pages) {
       dropPage(page);
     }
@@ -412,6 +410,8 @@ namespace viewer {
     dropPhoto();
     m_photoAhead.reset();
     m_selection.reset();
+    // The answers these wait for belong to the helper before.
+    m_scanPending = m_snippetPending = m_selectPending = m_selectDirty = m_selecting = false;
     m_searchText.clear();
     m_model.clearSearch();
     m_scrollOffset = 0.0F;
@@ -424,6 +424,27 @@ namespace viewer {
     m_noOffice = false;
     m_lockedOffice = false;
     m_unlocked = false;
+  }
+
+  void ViewerWindow::open(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group) {
+    m_asleep.reset();
+    m_identity = file;
+    clearDocument();
+    ++m_document;
+    m_saving = false;
+    m_file.reset();
+    m_lost = false;
+    m_losses = {};
+    m_again.clear();
+    m_waitingSave.reset();
+    m_kept.reset();
+    m_keptCount = 0;
+    m_keeps = m_bringingBack = m_discard = false;
+    m_depth = 0;
+    m_savedDepth = 0;
+    m_copiedDepth.reset();
+    m_changing = 0;
+    m_path = path;
     updateTitle();
     std::string failure;
     const auto kind = preview::kindForContentType(contentTypeOf(path, failure));
@@ -479,7 +500,9 @@ namespace viewer {
     } else {
       ++m_generation;
       dropHelper();
-      m_identity = FileId::read(m_path); // the helper opens the file again
+      if (!m_lost) {
+        m_identity = FileId::read(m_path); // the helper opens the file again
+      }
       if (m_lockedOffice) {
         openOffice(value);
         rebuild();
@@ -492,12 +515,17 @@ namespace viewer {
 
   void ViewerWindow::openPdf(const std::string& password) {
     m_mode = Mode::Loading;
-    m_helper = preview::HelperClient::start(preview::HelperKind::Pdf, m_path.string());
+    if (!m_lost) {
+      m_file = OpenedFile::open(m_path);
+    }
+    // Without a file the helper says what is wrong with its name.
+    m_helper = preview::HelperClient::start(preview::HelperKind::Pdf, m_file ? m_file->path() : m_path.string());
     m_paper = Paper::White; // a new helper draws on white
     if (!m_helper) {
-      fail(i18n::tr("viewer.errors.helper"));
+      m_lost ? tellNotRepaired(false) : fail(i18n::tr("viewer.errors.helper"));
       return;
     }
+    watchHelper();
     m_loop.addSource(m_helper.get());
     std::vector<std::uint8_t> bytes(password.begin(), password.end());
     m_helper->request({.op = preview::op::Info}, bytes,
@@ -516,6 +544,8 @@ namespace viewer {
           m_focusPassword = true;
           m_error = withPassword ? i18n::tr("viewer.locked.wrong") : "";
           rebuild();
+        } else if (m_lost) {
+          tellNotRepaired(false);
         } else {
           fail(pdfFailure(reply));
         }
@@ -524,22 +554,29 @@ namespace viewer {
       m_unlocked = withPassword;
       m_error.clear();
       m_encrypted = withPassword;
-      m_model.reset(std::min<std::uint32_t>(reply.msg.b, 100000), static_cast<float>(reply.msg.c) / 100.0F,
-                    static_cast<float>(reply.msg.d) / 100.0F);
-      m_pages.assign(m_model.pageCount(), {});
-      m_thumbs.assign(m_model.pageCount(), {});
-      m_links.assign(m_model.pageCount(), {});
-      m_cameFrom.clear();
-      m_marks.assign(m_model.pageCount(), {});
-      m_pageText.assign(m_model.pageCount(), PageText::Unasked);
-      if (m_model.pageCount() > 1) {
-        requestSizes(0);
+      if (m_lost) {
+        changeAgain();
       } else {
-        showPdf();
+        layOutPages(reply.msg);
       }
     });
     if (!bytes.empty()) {
       util::secureWipe(bytes.data(), bytes.size());
+    }
+  }
+
+  void ViewerWindow::layOutPages(const preview::HelperMsg& info) {
+    m_model.reset(std::min<std::uint32_t>(info.b, 100000), static_cast<float>(info.c) / 100.0F, static_cast<float>(info.d) / 100.0F);
+    m_pages.assign(m_model.pageCount(), {});
+    m_thumbs.assign(m_model.pageCount(), {});
+    m_links.assign(m_model.pageCount(), {});
+    m_cameFrom.clear();
+    m_marks.assign(m_model.pageCount(), {});
+    m_pageText.assign(m_model.pageCount(), PageText::Unasked);
+    if (m_model.pageCount() > 1) {
+      requestSizes(0);
+    } else {
+      showPdf();
     }
   }
 
@@ -595,6 +632,11 @@ namespace viewer {
     }
     if (m_cleanNew) {
       cleanScans();
+    }
+    if (m_lost) {
+      repaired();
+    } else {
+      lookForUnsaved();
     }
   }
 
@@ -2716,7 +2758,7 @@ namespace viewer {
         return true;
       }
       if (m_pendingNote) {
-        endNote();
+        endNote(false);
         return true;
       }
       if (!m_searchText.empty()) {
@@ -2867,7 +2909,8 @@ namespace viewer {
     case Mode::Locked:
       m_unlockPane = root.get();
       root->addChild(buildMessage(i18n::tr("viewer.locked.title"),
-                                  i18n::tr("viewer.locked.caption", "name", m_path.filename().string())));
+                                  m_lost && unsaved() ? i18n::tr("viewer.repair.locked")
+                                                      : i18n::tr("viewer.locked.caption", "name", m_path.filename().string())));
       break;
     case Mode::Error:
       root->addChild(buildMessage(m_noOffice ? i18n::tr("viewer.office.needs", "name", m_path.filename().string()) : i18n::tr("viewer.errors.file-open"), m_error));
@@ -3245,7 +3288,7 @@ namespace viewer {
   }
 
   // The note field floats beside its pin on the page, so the caption tools never move.
-  std::unique_ptr<Node> ViewerWindow::buildNoteField(std::size_t page, annot::Point at, float pageWidth) {
+  std::unique_ptr<Node> ViewerWindow::buildNoteField(annot::Point at, float pageWidth) {
     const float s = m_window.uiScale();
     const float pad = Tokens::spaceP8 * s;
     const float w = std::min(240.0F * s, pageWidth);
@@ -3255,16 +3298,14 @@ namespace viewer {
     card->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * s);
     auto note = m_pendingNote->editor ? std::move(m_pendingNote->editor) : ui::input({
         .placeholder = i18n::tr("viewer.tools.note"),
-        .onSubmit =
-            [this, page](const std::string& text) {
-              if (!text.empty() && m_pendingNote) {
-                // The place of the note's icon, by its top left corner in the file.
-                const annot::Point at = m_pendingNote->at;
-                const RectF icon = toFile(page, {at.x, at.y, at.x + kNoteIcon, at.y + kNoteIcon});
-                addMark(page, preview::kAnnotNote, kNoteRgb, annot::noteBody({icon.x0, icon.y0}, m_notes->author(), text));
+        .onChange =
+            [this](const std::string& text) {
+              if (m_pendingNote) {
+                m_pendingNote->text = text;
+                updateTitle();
               }
-              endNote();
             },
+        .onSubmit = [this](const std::string&) { endNote(); },
     });
     note->setSize(w - 2.0F * pad, note->height());
     m_pendingNote->field = static_cast<Input*>(note.get());
@@ -3287,17 +3328,23 @@ namespace viewer {
     fillMarks(page);
     if (page < m_markLayers.size() && m_markLayers[page] != nullptr) {
       Node* sheet = m_markLayers[page]->parent();
-      sheet->addChild(buildNoteField(page, m_pendingNote->at, sheet->width()));
+      sheet->addChild(buildNoteField(m_pendingNote->at, sheet->width()));
     }
     m_window.invalidate();
   }
 
-  void ViewerWindow::endNote() {
+  void ViewerWindow::endNote(bool keep) {
     if (!m_pendingNote) {
       return;
     }
     const std::size_t page = m_pendingNote->page;
-    m_pendingNote.reset();
+    const annot::Point at = m_pendingNote->at;
+    const std::string text = std::exchange(m_pendingNote, std::nullopt)->text;
+    if (keep && !text.empty()) {
+      // The place of the note's icon, by its top left corner in the file.
+      const RectF icon = toFile(page, {at.x, at.y, at.x + kNoteIcon, at.y + kNoteIcon});
+      addMark(page, preview::kAnnotNote, kNoteRgb, annot::noteBody({icon.x0, icon.y0}, m_notes->author(), text));
+    }
     if (m_noteCard != nullptr) {
       std::shared_ptr<Node> removed = m_noteCard->parent()->removeChild(std::exchange(m_noteCard, nullptr));
       m_window.input().forgetDetached();
@@ -3374,7 +3421,7 @@ namespace viewer {
       edge->setParticipatesInLayout(false);
       sheet->addChild(std::move(edge));
       if (m_pendingNote && m_pendingNote->page == i) {
-        sheet->addChild(buildNoteField(i, m_pendingNote->at, w));
+        sheet->addChild(buildNoteField(m_pendingNote->at, w));
       }
       if (m_comment && m_comment->page == i) {
         if (auto card = buildComment(renderer, w, h)) {
@@ -4163,20 +4210,34 @@ namespace viewer {
   } // namespace
 
   void ViewerWindow::saveTo(const SaveTo& to, std::function<void()> then) {
+    endNote();
     finishTyping();
     if (m_edit) {
       m_edit->finish();
     }
-    if (!unsaved() || m_saving || !m_helper) {
+    if (!unsaved()) {
+      if (then) {
+        then();
+      }
+      return;
+    }
+    if (m_saving || m_lost || !m_helper || !m_helper->alive()) {
+      saveLater(to, std::move(then));
       return;
     }
     // A temp file next to the original, renamed over it once complete: a failed save leaves the original intact.
     // The real file behind a symlink is the one replaced; the link stays a link.
     std::error_code ec;
-    const std::filesystem::path target = std::filesystem::canonical(m_path, ec);
+    std::filesystem::path target = std::filesystem::canonical(m_path, ec);
     struct stat st{};
-    if (ec || stat(target.c_str(), &st) != 0) {
-      kLog.warn("cannot save {}: {}", m_path.string(), ec ? ec.message() : std::strerror(errno));
+    if (ec == std::errc::no_such_file_or_directory && m_file && fstat(m_file->fd(), &st) == 0) {
+      // Deleted or moved while it was open: it is written again.
+      target = std::filesystem::canonical(m_path.parent_path(), ec) / m_path.filename();
+    } else if (!ec && stat(target.c_str(), &st) != 0) {
+      ec.assign(errno, std::generic_category());
+    }
+    if (ec) {
+      sayNotSaved(ec.message().c_str());
       return;
     }
     if (!to.copy) {
@@ -4188,7 +4249,7 @@ namespace viewer {
     std::string tmp = (target.parent_path() / ("." + target.filename().string() + ".XXXXXX")).string();
     const int fd = mkostemp(tmp.data(), O_CLOEXEC);
     if (fd < 0) {
-      kLog.warn("cannot save {}: {}", m_path.string(), std::strerror(errno));
+      sayNotSaved(std::strerror(errno));
       return;
     }
     // Same mode and owner as the original (mkostemp makes 0600); the owner change works only for our own files.
@@ -4199,7 +4260,16 @@ namespace viewer {
     m_saving = true;
     m_helper->request(
         {.op = preview::op::Save}, fd,
-        [this, temp, target, to, then = std::move(then), generation = m_generation](const preview::HelperReply& reply) {
+        [this, temp, target, to, then = std::move(then), document = m_document](const preview::HelperReply& reply) {
+          if (reply.msg.op == 0) {
+            m_saving = false;
+            if (m_losses.saves > 1) {
+              sayNotSaved("the document reader ended twice over it");
+            } else {
+              saveLater(to, then);
+            }
+            return;
+          }
           const bool saved = reply.msg.op == preview::op::Saved;
           const std::size_t depth = m_depth; // replies come in order: this is what the file holds
           auto placed = std::make_shared<Placed>();
@@ -4218,42 +4288,59 @@ namespace viewer {
                 *placed = to.copy ? placeBeside(part, target) : placeOver(part, target, to.over);
                 return placed->ok();
               },
-              [this, alive = std::weak_ptr<bool>(m_alive), copy = to.copy, placed, depth, then, generation](bool ok) {
-                if (alive.expired() || generation != m_generation) {
+              [this, alive = std::weak_ptr<bool>(m_alive), copy = to.copy, placed, depth, then, document](bool ok) {
+                if (alive.expired() || document != m_document) {
                   return;
                 }
                 m_saving = false;
+                m_losses.saves = 0;
                 if (!ok) {
                   if (placed->other) {
                     askChanged(*placed->other, then);
                     return;
                   }
-                  kLog.warn("saving {} failed", m_path.string());
-                  if (m_toast) {
-                    m_toast(i18n::tr("viewer.save.failed"), {}, {});
-                  }
+                  sayNotSaved();
                   return;
                 }
                 if (copy) {
                   // The tab goes on with the copy: later saves go there, and the changed file is left alone.
                   m_path = placed->path;
                   m_documentKey = documentKey(m_path);
+                  if (m_kept) {
+                    m_kept->forget();
+                    m_kept = std::make_unique<UnsavedChanges>(unsavedFolder(m_state) / m_documentKey);
+                    m_keptCount = 0;
+                  }
                   m_savedView.reset();
                   saveViewState();
                   rebuild(kAllParts); // the sidebar names the file too
                 }
                 m_identity = placed->file;
-                m_savedDepth = depth;
+                if (!m_lost || m_savedDepth) { // else changes wait for the next helper
+                  m_savedDepth = depth;
+                }
                 kLog.info("saved {}", m_path.string());
+                keepUnsaved();
                 updateTitle();
                 if (then && !unsaved()) {
-                  then();
+                  then(); // this document may be closed now
+                  return;
                 }
+                saveWaiting();
               }
           );
         }
     );
     close(fd);
+  }
+
+  void ViewerWindow::sayNotSaved(const char* why) {
+    kLog.warn("saving {} failed: {}", m_path.string(), why);
+    m_waitingSave.reset();
+    m_losses.saves = 0;
+    if (m_toast) {
+      m_toast(i18n::tr("viewer.save.failed"), {}, {});
+    }
   }
 
   void ViewerWindow::askChanged(const FileId& other, std::function<void()> then) {
@@ -4277,6 +4364,7 @@ namespace viewer {
   }
 
   void ViewerWindow::openCopy(std::function<void(std::shared_ptr<preview::SharedFd>)> ready) {
+    endNote();
     finishTyping();
     if (m_edit) {
       m_edit->finish();
@@ -4380,6 +4468,7 @@ namespace viewer {
                      {.text = i18n::tr("viewer.save.discard"), .variant = ButtonVariant::Destructive,
                       .onClick = [this, close] {
                         m_window.dismissSheet();
+                        m_discard = true;
                         close();
                       }},
                      {.text = i18n::tr("common.actions.cancel"), .onClick = [this] { m_window.dismissSheet(); }}}},

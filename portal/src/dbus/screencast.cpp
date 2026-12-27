@@ -371,6 +371,7 @@ namespace xdpu {
     ShareSound shareSound;
     std::map<std::string, DynamicGrant> dynamicGrants;
     ScreenCastCommand screenCastCommand;
+    bool knowsCommand = false;
     std::optional<std::string> focusedWindow;
     std::optional<std::string> focusedOutput;
     std::function<void(bool)> activeChangedHandler;
@@ -688,6 +689,7 @@ namespace xdpu {
         if (response != 0 && session) {
           session->clearStreams();
         }
+        portal.reportActive();
         reply(response, std::move(results));
         deferRequestDestroy();
         process.reset();
@@ -965,11 +967,24 @@ namespace xdpu {
           }
         }
 
-        // Process pending PipeWire events so stream node IDs are resolved.
-        portal.pipewire.processPending();
-        portal.reportActive();
+        std::weak_ptr<StartOperation> weakSelf = shared_from_this();
+        timeoutTimer.start(std::chrono::seconds(5), [weakSelf]() {
+          if (const auto self = weakSelf.lock(); self && !self->done) {
+            std::fprintf(stderr, "screencast: timed out waiting for PipeWire\n");
+            self->finish(2, {});
+          }
+        });
+        session->whenNodesKnown([weakSelf]() {
+          if (const auto self = weakSelf.lock(); self && !self->done) {
+            self->share();
+          }
+        });
+      }
+
+      // The streams exist in PipeWire: the app may have them.
+      void share() {
         if (session->shareSound()) {
-          session->setSoundHold(portal.shareSound.hold(session->appId()));
+          session->setSound([&sound = portal.shareSound, appId = session->appId()]() { return sound.hold(appId); });
         }
         if (saveShare && !session->appId().empty()) {
           portal.shareGrants.save(session->appId(), session->restoreDataVariant());
@@ -1054,6 +1069,11 @@ namespace xdpu {
     }
 
     void setScreenCastCommand(const ScreenCastCommand& command) {
+      if (!std::exchange(knowsCommand, true)) {
+        // What the compositor did last before this portal joined it, maybe for a share of long ago.
+        screenCastCommand = command;
+        return;
+      }
       if (command.serial <= screenCastCommand.serial) {
         return;
       }

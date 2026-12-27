@@ -41,6 +41,7 @@ fn main() -> Result<()> {
 async fn serve(shutdown: Shutdown) -> Result<()> {
     let home = std::env::var_os("HOME").map(PathBuf::from).filter(|p| p.is_absolute()).context("no HOME")?;
     let store = service::Store::new(home.join(".var/app"));
+    store.finish_updates().await;
     store.load().await;
     let conn = zbus::connection::Builder::session().serve_at(service::PATH, store.clone()).name(NAME).build().await?;
     log::info!("serving {NAME}");

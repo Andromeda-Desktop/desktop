@@ -83,6 +83,7 @@ _sources = files(
   'src/dbus/link/link_phone_state.cpp',
   'src/dbus/network/iwd_diagnostics.cpp',
   'src/dbus/network/network_lock_client.cpp',
+  'src/dbus/network/agent_registration.cpp',
   'src/dbus/network/iwd_secret_agent.cpp',
   'src/dbus/network/iwd_service.cpp',
   'src/dbus/network/enterprise_cert_store.cpp',
@@ -186,6 +187,12 @@ if _dbus_run_session.found()
       dependencies: _deps, include_directories: _inc)])
   test('shell_text_client', _dbus_run_session, args: ['--',
     executable('shell_text_client_test', 'tests/shell_text_client_test.cpp', link_with: desk_system_lib,
+      dependencies: _deps, include_directories: _inc)])
+  test('secret_agents', _dbus_run_session, args: ['--',
+    executable('secret_agents_test', 'tests/secret_agents_test.cpp', link_with: desk_system_lib,
+      dependencies: _deps, include_directories: _inc)])
+  test('network_manager', _dbus_run_session, args: ['--',
+    executable('network_manager_test', 'tests/network_manager_test.cpp', link_with: desk_system_lib,
       dependencies: _deps, include_directories: _inc)])
 endif
 

@@ -21,6 +21,10 @@ namespace viewer {
   }
 
   void ViewerWindow::change(const Change& change, std::function<void(std::uint32_t)> done, std::function<void(std::uint32_t)> refused) {
+    if (m_lost) {
+      changeLater(change);
+      return;
+    }
     if (!m_helper) {
       return;
     }
@@ -50,6 +54,7 @@ namespace viewer {
         }
       }
       m_depth = depth;
+      keepUnsaved();
       std::vector<std::size_t> pages;
       std::vector<std::uint32_t> was;
       if (reply.data != nullptr) {

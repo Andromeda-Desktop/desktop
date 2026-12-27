@@ -82,26 +82,31 @@ private:
   // `span`: another time that the form starts with.
   void openEvent(const TimeEvent& event, std::optional<time_rules::Span> span);
   void showEvent(std::shared_ptr<time_event::Draft> draft);
-  void saveEvent(const time_event::Draft& draft);
+  void saveEvent(const std::shared_ptr<time_event::Draft>& kept);
   void moveEvent(const TimeEvent& event, time_rules::Span span);
   void removeEvent(const TimeEvent& event, Scope scope);
   void showAlarm(std::shared_ptr<alarm_form::Draft> draft);
-  // Saves `alarm` as one of the list; nullopt: a new one. Undo puts back `before`; nullopt: takes it out again.
+  // Saves `alarm` as one of the list; nullopt: a new one. Undo puts back `before`; nullopt: takes it out again. `again`
+  // shows the form as it was, after an alarm that was not saved.
   void saveAlarm(
-      std::optional<std::uint32_t> id, const AlarmForm& alarm, std::optional<AlarmForm> before, const std::string& says
+      std::optional<std::uint32_t> id, const AlarmForm& alarm, std::optional<AlarmForm> before, const std::string& says,
+      std::function<void()> again = {}
   );
   void removeAlarm(std::uint32_t id);
-  // Says how it ended; `undo` runs when the user takes it back.
-  [[nodiscard]] AlarmData::Done alarmEnded(const std::string& says, std::function<void(std::uint32_t id)> undo);
-  // Says how an edit ended, with Undo.
-  [[nodiscard]] TimeData::Done ended(const std::string& says, bool changed);
+  // Says how it ended; `undo` runs when the user takes it back, `again` after the alert that it failed.
+  [[nodiscard]] AlarmData::Done alarmEnded(
+      const std::string& says, std::function<void(std::uint32_t id)> undo, std::function<void()> again = {}
+  );
+  // Says how an edit ended, with Undo; `again` runs after the alert that it failed.
+  [[nodiscard]] TimeData::Done ended(const std::string& says, bool changed, std::function<void()> again = {});
   // After the control that calls it is done with its own event.
   [[nodiscard]] std::function<void()> later(std::function<void()> run);
   void closeSheet();
   void chooseCity();
   // 0: where the user is; past the last one: `city` is new.
   void editCity(std::size_t index, time_rules::City city);
-  void failed(const std::string& why, bool changed);
+  void failed(const std::string& why, bool changed, std::function<void()> again = {});
+  void alert(std::string title, std::string body, std::function<void()> again);
 
   DirectoryWatcher m_watcher;
   std::unique_ptr<TimeData> m_data;

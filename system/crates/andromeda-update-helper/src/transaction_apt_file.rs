@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 
 use super::{Event, apt_get, apt_run, simulate, uris, why};
 use crate::apps::{Report, Stop, reason_of};
+use crate::guard::Journal;
 
 /// Where scripts put a source of the maker's own and its key.
 const SOURCES: [&str; 4] =
@@ -209,7 +210,7 @@ pub fn install(
     state_dir: &Path,
     stop: &AtomicBool,
     report: &Report,
-    before_commit: &mut dyn FnMut(&[String]) -> Result<()>,
+    before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
 ) -> Result<()> {
     let stopped = || stop.load(Ordering::SeqCst);
     let cancelled = || Stop::error("cancelled", "cancelled");
@@ -273,7 +274,7 @@ pub fn install(
     };
     let mut targets = plan.targets.clone();
     targets.push(package.clone());
-    before_commit(&targets)?;
+    before_commit(&targets)?.start()?;
     // Before the commit: after a power cut the boot's repair finishes the install, and it still can go again.
     record.save(&folder)?;
 
@@ -441,7 +442,11 @@ fn undo(before: &Packages, back: &Path, made: &[PathBuf]) -> Result<()> {
 
 /// Removes a package that came from a file, with its settings and everything that came with it and that nothing else
 /// needs.
-pub fn remove(package: &str, state_dir: &Path, before_commit: &mut dyn FnMut(&[String]) -> Result<()>) -> Result<()> {
+pub fn remove(
+    package: &str,
+    state_dir: &Path,
+    before_commit: &mut dyn FnMut(&[String]) -> Result<Journal>,
+) -> Result<()> {
     let folder = state_dir.join("files");
     let record = Record::get(&folder, package)
         .ok_or_else(|| Stop::error("gone", format!("{package} did not come from a file")))?;
@@ -463,7 +468,7 @@ pub fn remove(package: &str, state_dir: &Path, before_commit: &mut dyn FnMut(&[S
     let brought: Vec<String> = unused.into_iter().filter(|name| came(name)).collect();
     let mut targets = vec![format!("-{package}")];
     targets.extend(brought.iter().map(|name| format!("-{name}")));
-    before_commit(&targets)?;
+    before_commit(&targets)?.start()?;
     apt_run(&words(&["purge", package]), true, &mut |_| {}).map_err(|e| why(&e))?;
     drop_sources(&record.sources);
     Record::forget(&folder, package);

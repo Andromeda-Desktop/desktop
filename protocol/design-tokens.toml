@@ -640,12 +640,9 @@ overhang = 4.0
 [component.bar_scrim]  # a bar with no surface (macOS layout): gradient from the screen edge, alpha at the edge -> mid -> 0
 height = 56.0
 mid_at = 0.5        # depth fraction of height where the wash reaches its mid alpha
-bright_hold = 0.65  # a bright wash thinner than height follows the full ramp over this fraction of the bar body, then fades to 0
 dark_edge = 0.32    # black, behind white ink over a dark backdrop
 dark_mid = 0.12
-bright_edge = 0.45  # white, behind label_1 ink over a bright backdrop
-bright_mid = 0.15
-ink_flip = 0.45    # mean backdrop luminance (the probe's, display-encoded: linear^(1/2.2)) where white ink over the dark scrim and label_1 ink over the bright scrim give the same contrast at text height (both ~7:1); glass::kAdaptDeadband each side
+ink_flip = 0.55    # mean backdrop luminance (the probe's, display-encoded: linear^(1/2.2)) where white ink over the dark scrim and label_1 ink on the bare backdrop give the same contrast at text height (both ~5:1); glass::kAdaptDeadband each side
 
 [component.button]  # 9.5; small and regular r 8, large and primary capsules
 radius = 8.0
@@ -1148,6 +1145,13 @@ scene_pulse_ms = 1200  # a scene's success, bell, cwd and host pulse rise and fa
 scene_failure_pulse_ms = 2400  # a failure is one slow pulse (D-SPEC comfort)
 scene_busy_ms = 400  # scene_busy, scene_secret and scene_remote ease between 0 and 1 in this time
 scene_secret_dim = 0.75  # at a password prompt the scene fades this far toward the theme surface
+
+[component.window_buttons]  # 9.12, the macOS and Windows button styles: title bars and our own headers
+light = 12.0          # a macOS light
+cell = 46.0           # a Windows button cell, the width
+close = "#ff5f57ff"
+minimize = "#febc2eff"
+zoom = "#28c840ff"
 
 [component.launcher]  # 9.14
 width = 780.0  # one glass sheet: the search line, the list and, beside it, a preview or the actions

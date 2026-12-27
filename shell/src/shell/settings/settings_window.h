@@ -43,6 +43,7 @@
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "ui/dialogs/search_picker_popup.h"
+#include "ui/signal.h"
 #include "wayland/toplevel_surface.h"
 
 #include <cstdint>
@@ -173,7 +174,7 @@ public:
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   void onThemeChanged();
-  // Title bar button position changed (Style::windowButtonsLeft): the header moves its window buttons.
+  // Title bar button side or style changed (Style::windowButtonsLeft, windowButtonStyle): the header rebuilds them.
   void onWindowButtonsChanged();
   // Settings › Glass or Reduce Transparency changed: the window glass follows at once.
   void onGlassChanged();
@@ -622,6 +623,7 @@ private:
   // m_sceneRoot must be destroyed before m_animations — ~Node() calls cancelForOwner().
   AnimationManager m_animations;
   std::unique_ptr<ToplevelSurface> m_surface;
+  Signal<bool> m_activeChanged; // for window buttons that dim with the window
   std::unique_ptr<Node> m_sceneRoot;
   Flex* m_mainContainer = nullptr; // Outer Flex inside m_sceneRoot, sized to the window
   Box* m_panelBackground = nullptr;

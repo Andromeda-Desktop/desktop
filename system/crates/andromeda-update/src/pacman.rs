@@ -75,6 +75,38 @@ pub async fn check(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
         _ => bail!("checkupdates: {}", String::from_utf8_lossy(&out.stderr).trim()),
     }
     let (mut updates, held) = parse_upgrades(&String::from_utf8_lossy(&out.stdout));
+    describe(db, &mut updates).await?;
+    Ok((updates, held))
+}
+
+/// What is left of the last check's list after packages changed, from its databases in `db`; nothing is downloaded.
+pub async fn relist(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
+    relist_with("pacman", db).await
+}
+
+async fn relist_with(pacman: &str, db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
+    let out = Command::new(pacman)
+        .args(["-Qu", "--dbpath"])
+        .arg(db)
+        .env("LC_ALL", "C")
+        .output()
+        .await
+        .context("pacman -Qu")?;
+    // It also ends with 1 when nothing is left.
+    let nothing = out.status.code() == Some(1) && out.stderr.is_empty();
+    if !out.status.success() && !nothing {
+        bail!("pacman -Qu: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    let (mut updates, held) = parse_upgrades(&String::from_utf8_lossy(&out.stdout));
+    describe(db, &mut updates).await?;
+    Ok((updates, held))
+}
+
+/// Adds the download sizes and which updates are from the Andromeda repository.
+async fn describe(db: &Path, updates: &mut [Update]) -> Result<()> {
+    if updates.is_empty() {
+        return Ok(());
+    }
     let sizes = Command::new("pacman")
         .args(["-Sup", "--print-format", "%n %s %r", "--dbpath"])
         .arg(db)
@@ -84,19 +116,41 @@ pub async fn check(db: &Path) -> Result<(Vec<Update>, Vec<Update>)> {
         .context("pacman -Sup")?;
     if sizes.status.success() {
         let sizes = parse_sizes(&String::from_utf8_lossy(&sizes.stdout));
-        for update in &mut updates {
+        for update in updates {
             if let Some((size, repo)) = sizes.get(&update.name) {
                 update.size = *size;
                 update.ours = repo == andromeda_update::repo::PACMAN_REPO;
             }
         }
     }
-    Ok((updates, held))
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A script in the place of pacman.
+    fn stand_in(dir: &Path, name: &str, body: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let file = dir.join(name);
+        std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        file.display().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_list_without_updates_is_no_failure_and_a_missing_database_is() {
+        let dir = std::env::temp_dir().join(format!("andromeda-relist-{}", std::process::id()));
+        let pacman = |name: &str, body: &str| stand_in(&dir, name, body);
+        let done = relist_with(&pacman("done", "exit 1"), &dir).await.unwrap();
+        assert!(done.0.is_empty() && done.1.is_empty());
+        let left = relist_with(&pacman("left", "echo 'mesa 1-1 -> 2-1 [ignored]'"), &dir).await.unwrap();
+        assert_eq!((left.0.len(), left.1.len()), (0, 1));
+        assert!(relist_with(&pacman("gone", "echo 'no database' >&2; exit 1"), &dir).await.is_err());
+        tokio::fs::remove_dir_all(&dir).await.unwrap();
+    }
 
     #[test]
     fn ignored_packages_are_held_and_noise_is_skipped() {

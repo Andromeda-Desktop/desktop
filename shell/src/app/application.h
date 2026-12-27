@@ -4,6 +4,7 @@
 #include "core/graphics_recovery.h"
 #include "app/greeter_sync.h"
 #include "app/lock_before_sleep.h"
+#include "app/bluetooth_pairing_notice.h"
 #include "app/modules/bluetooth_module.h"
 #include "app/modules/mpris_module.h"
 #include "app/modules/network_module.h"
@@ -322,6 +323,7 @@ private:
   void syncAuthPanel();
   // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
   void syncVpnPrompt();
+  void openBluetoothPage();
   void dropPolkitAgent();
   [[nodiscard]] bool likelySupportsInSessionPolkit() const noexcept;
   void syncClipboardService();
@@ -674,6 +676,18 @@ private:
   // Before m_panelManager: the first start shows its state.
   std::unique_ptr<setup::Steps> m_setupSteps;
   PanelManager m_panelManager;
+  BluetoothPairingNotice m_bluetoothPairingNotice{
+      m_notificationManager,
+      {
+          .pageShown =
+              [this] {
+                return m_panelManager.isOpenPanel("control-center") && !m_panelManager.isClosing()
+                    && m_panelManager.isActivePanelContext("detail-bluetooth");
+              },
+          .pageMayOpen = [this] { return !m_panelManager.isOpen() && !m_lockScreen.isActive(); },
+          .openPage = [this] { openBluetoothPage(); },
+      }
+  };
   // Owned by m_panelManager; kept raw so plugin launcher providers can be re-applied.
   LauncherPanel* m_launcherPanel = nullptr;
   // Owned by the launcher panel; polled for index daemon answers.

@@ -105,6 +105,9 @@ struct Status {
 
 type Answer = Option<(Resolution, bool)>;
 
+/// The kinds that reach `Control::pause_point`; another one would say "paused" and go on.
+const PAUSES: [&str; 6] = ["copy", "move", "link", "trash", "restore", "undo"];
+
 struct Shared {
     kind: &'static str,
     /// The folder a copy, move, link or extract writes into; empty for other jobs.
@@ -135,6 +138,9 @@ impl Shared {
         let mut status = lock(&self.status);
         if status.state != State::Running {
             return Err(format!("a {} job cannot pause", status.state.name()));
+        }
+        if !PAUSES.contains(&self.kind) {
+            return Err(format!("a {} job has no place to pause", self.kind));
         }
         self.paused.store(true, Ordering::Relaxed);
         status.state = State::Paused;
@@ -567,9 +573,16 @@ fn totals(request: &Request) -> (u64, u64, u64) {
     (files, bytes, conflicts)
 }
 
+/// Job numbers start elsewhere in each run: an app that kept a job of the last run must not reach a new one with it.
+/// The low bits of the time in ms, as no run starts a job each ms.
+fn first_number() -> u32 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    u32::try_from(now.as_millis() & u128::from(u32::MAX)).unwrap_or_default()
+}
+
 impl Manager {
     pub fn new(activity: Activity, shutdown: Arc<AtomicBool>) -> Self {
-        Self { jobs: Vec::new(), next: AtomicU32::new(0), activity, shutdown }
+        Self { jobs: Vec::new(), next: AtomicU32::new(first_number()), activity, shutdown }
     }
 
     async fn start(
@@ -1107,6 +1120,22 @@ mod tests {
         thread.join().expect("join");
         assert_eq!(lock(&job.status).state, State::Running);
         assert!(job.resume().is_err(), "a running job cannot resume");
+    }
+
+    #[test]
+    fn only_a_job_with_pause_points_pauses() {
+        let mut job = shared(0);
+        Arc::get_mut(&mut job).expect("sole owner").kind = "extract";
+        assert!(job.pause().is_err());
+        assert_eq!(lock(&job.status).state, State::Running);
+    }
+
+    #[test]
+    fn a_new_run_does_not_use_the_job_numbers_of_the_last_one() {
+        let run = || Manager::new(Activity::default(), Arc::default()).next.load(Ordering::Relaxed);
+        let first = run();
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(run().wrapping_sub(first) >= 20);
     }
 
     #[test]

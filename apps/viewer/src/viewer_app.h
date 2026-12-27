@@ -28,6 +28,7 @@ namespace viewer {
 
   protected:
     void startup() override;
+    void activate(const std::string& activationToken) override;
     void open(const std::vector<std::string>& uris, const std::string& activationToken) override;
     // "search" with one string: searches the active window (the same path as typing in its search field).
     void action(const std::string& name, const std::vector<std::string>& parameter, const std::string& token) override;

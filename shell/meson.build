@@ -384,6 +384,7 @@ _noctalia_source_paths = [
   'src/app/application_plugins.cpp',
   'src/app/application_poll_sources.cpp',
   'src/app/application_services.cpp',
+  'src/app/bluetooth_pairing_notice.cpp',
   'src/app/modules/bluetooth_module.cpp',
   'src/app/modules/mpris_module.cpp',
   'src/app/modules/ui_modules.cpp',
@@ -1505,6 +1506,7 @@ if build_tests
     'battery_hook_state',
     'battery_warning_threshold',
     'bikram_sambat',
+    'bluetooth_pairing_notice',
     'bluetooth_uuid_names',
     'bounded_cache',
     'button_layout',
@@ -1531,6 +1533,8 @@ if build_tests
     'surface_presence',
     'service_readiness',
     'surface_state_commit',
+    'surface_scale_drain',
+    'signal',
     'chrome_hiding',
     'chrome_transition',
     'clipboard_persistence_model',
@@ -1639,6 +1643,7 @@ if build_tests
     'input_bidi',
     'input_dispatcher',
     'input_password_mode',
+    'input_late_paste',
     'large_text',
     'shell_focus',
     'input_readline_shortcuts',
@@ -2199,6 +2204,44 @@ if build_tests
       ],
       depends: polkit_owner_exe,
     )
+    polkit_queue_exe = executable('polkit_queue_integration_test',
+      sources: files('tests/polkit_queue_integration_test.cpp'),
+      include_directories: include_directories('.'),
+      dependencies: desk_system_dep,
+      link_args: ['-Wl,--wrap=access,--wrap=connect'],
+      override_options: ['b_ndebug=false'],
+    )
+    test('polkit_queue_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', polkit_queue_exe.full_path(),
+      ],
+      depends: polkit_queue_exe,
+    )
+    foreach name : [
+      'bluetooth_adapter',
+      'bluetooth_agent',
+      'hibernate_trial',
+      'inhibit_portal',
+      'screensaver_inhibit',
+      'software_update_check',
+    ]
+      _system_test_exe = executable(name + '_integration_test',
+        sources: files('tests/' + name + '_integration_test.cpp'),
+        include_directories: include_directories('.'),
+        dependencies: desk_system_dep,
+        override_options: ['b_ndebug=false'],
+      )
+      test(name + '_integration', dbus_run_session,
+        args: [
+          '--', 'sh', '-c',
+          'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+          'sh', _system_test_exe.full_path(),
+        ],
+        depends: _system_test_exe,
+      )
+    endforeach
     name_owner_watch_integration_exe = executable('name_owner_watch_integration_test',
       sources: files('tests/name_owner_watch_integration_test.cpp'),
       dependencies: noctalia_core_dep,
@@ -2511,6 +2554,32 @@ if build_tests
       dbus_run_session,
       args: ['--', notification_reply_integration_exe.full_path()],
       depends: notification_reply_integration_exe,
+    )
+  endif
+
+  link_service_state_integration_exe = executable('link_service_state_integration_test',
+    sources: files('tests/link_service_state_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  if dbus_run_session.found()
+    test('link_service_state_integration',
+      dbus_run_session,
+      args: ['--', link_service_state_integration_exe.full_path()],
+      depends: link_service_state_integration_exe,
+    )
+  endif
+
+  screensaver_uninhibit_integration_exe = executable('screensaver_uninhibit_integration_test',
+    sources: files('tests/screensaver_uninhibit_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  if dbus_run_session.found()
+    test('screensaver_uninhibit_integration',
+      dbus_run_session,
+      args: ['--', screensaver_uninhibit_integration_exe.full_path()],
+      depends: screensaver_uninhibit_integration_exe,
     )
   endif
 

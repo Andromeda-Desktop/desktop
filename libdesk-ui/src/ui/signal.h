@@ -30,6 +30,11 @@ private:
     std::vector<Slot> slots;
     std::uint64_t nextId = 0;
     std::size_t dead = 0;
+    [[nodiscard]] bool connected(std::uint64_t id) const {
+      const auto it = std::lower_bound(slots.begin(), slots.end(), id,
+                                       [](const Slot& slot, std::uint64_t value) { return slot.id < value; });
+      return it != slots.end() && it->id == id && it->callback;
+    }
     void reap() {
       slots.erase(std::remove_if(slots.begin(), slots.end(), [](const Slot& s) { return !s.callback; }), slots.end());
       dead = 0;
@@ -100,14 +105,16 @@ public:
   }
 
   void emit(Args... args) {
-    // Snapshot live slots so connects/disconnects during dispatch are safe.
-    auto snapshot = m_state->slots;
+    // Snapshot live slots so connects/disconnects during dispatch are safe; a slot disconnected by an earlier one is
+    // skipped, as its owner may be gone. The state is held: a slot may destroy the signal itself.
+    const std::shared_ptr<State> state = m_state;
+    auto snapshot = state->slots;
     for (auto& slot : snapshot) {
-      if (slot.callback) {
+      if (slot.callback && state->connected(slot.id)) {
         slot.callback(args...);
       }
     }
-    m_state->reap();
+    state->reap();
   }
 
 private:

@@ -6556,7 +6556,7 @@ void FileBrowser::startRename(std::size_t index, bool all) {
     return;
   }
   const FileInfo& info = *m_rows[index];
-  m_rename = Rename{.name = info.name, .text = info.displayName()};
+  m_rename = Rename{.id = ++m_renames, .name = info.name, .text = info.displayName()};
   setCursor(index, true);
   Input& field = *ui.renameField;
   field.setValue(info.displayName());
@@ -6677,9 +6677,9 @@ void FileBrowser::commitRename(bool next) {
       m_host.invalidate();
     }
   };
-  const auto advance = [this, next, index] {
+  const auto advance = [this, next, index, folder = m_location] {
     cancelRename();
-    if (next && *index + 1 < m_rows.size()) {
+    if (next && m_location == folder && *index + 1 < m_rows.size()) {
       m_selected = {m_rows[*index + 1]->name};
       m_anchor = m_rows[*index + 1]->name;
       startRename(*index + 1, false);
@@ -6716,8 +6716,10 @@ void FileBrowser::commitRename(bool next) {
     // The renamed item stays selected once the listing has it; listing rows are named by their path.
     m_pendingSelect = {.names = {m_listing.has_value() ? renamed.string() : value}};
   }
-  m_host.rename(pathOf(info), value, [this, alive = std::weak_ptr<bool>(m_alive), advance, showError](const std::string& error) {
-    if (alive.expired()) {
+  m_host.rename(pathOf(info), value, [this, alive = std::weak_ptr<bool>(m_alive), id = m_rename->id, advance,
+                                      showError](const std::string& error) {
+    // On a slow drive the field may have been left, or opened for another file, before the answer.
+    if (alive.expired() || !m_rename.has_value() || m_rename->id != id) {
       return;
     }
     if (!error.empty()) {

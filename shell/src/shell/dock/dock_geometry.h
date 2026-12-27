@@ -77,6 +77,24 @@ namespace shell::dock {
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators = 0,
       std::size_t glyphCells = 0
   );
+  // Moves the dock's surface in from its edge; `Margins` is a DockSurfaceGeometry or a LayerSurfaceConfig.
+  template <typename Margins> void raiseFromEdge(Margins& margins, DockEdge edge, std::int32_t depth) {
+    switch (edge) {
+    case DockEdge::Top:
+      margins.marginTop += depth;
+      break;
+    case DockEdge::Bottom:
+      margins.marginBottom += depth;
+      break;
+    case DockEdge::Left:
+      margins.marginLeft += depth;
+      break;
+    case DockEdge::Right:
+      margins.marginRight += depth;
+      break;
+    }
+  }
+
   [[nodiscard]] LayerSurfaceConfig makeLayerSurfaceConfig(
       const DockConfig& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight,

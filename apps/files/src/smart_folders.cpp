@@ -152,7 +152,7 @@ namespace smart_folders {
     for (const auto& f : folders) {
       doc.push_back({{"name", f.name}, {"text", f.text}, {"kind", f.kind}, {"days", f.days}, {"folder", f.folder.string()}});
     }
-    return writeStateFile(configPath(), doc.dump(2) + '\n');
+    return writeStateJson(configPath(), doc, 2);
   }
 
   void run(const SmartFolder& folder, IndexSearch* index, std::weak_ptr<bool> alive, std::function<void(Rows)> done) {

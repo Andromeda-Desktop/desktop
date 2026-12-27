@@ -11,6 +11,7 @@
 #include "file_manager1.h"
 #include "open_folders.h"
 #include "files_settings.h"
+#include "job_history.h"
 #include "photo_copy.h"
 #include "system/index_search.h"
 #include "share/link_share.h"
@@ -24,6 +25,7 @@
 #include "print_sheet.h"
 #include "system_portals.h"
 #include "tags.h"
+#include "unattended_jobs.h"
 #include "dbus/picture_text/picture_text_client.h"
 #include "dbus/picture_text/picture_text_settings.h"
 
@@ -61,10 +63,8 @@ public:
   [[nodiscard]] FileOpsClient* fileOps() noexcept { return m_fileOps.get(); }
   [[nodiscard]] Clipboard& clipboard() noexcept { return m_clipboard; }
   [[nodiscard]] ThumbnailService& thumbnails() noexcept { return m_thumbnails; }
-  // One undo stack for the app (D10): finished undoable jobs of every window, newest last.
-  [[nodiscard]] std::vector<std::string>& undoStack() noexcept { return m_undo; }
-  // Finished undo jobs, newest last: Redo undoes one. A new undoable job clears it.
-  [[nodiscard]] std::vector<std::string>& redoStack() noexcept { return m_redo; }
+  // One undo history for the app (D10): the undoable jobs of every window.
+  [[nodiscard]] JobHistory& history() noexcept { return m_history; }
 
   // The user's choices (Files Settings, files.toml); loaded before any window.
   [[nodiscard]] const FilesSettings& settings() const noexcept { return m_settings->settings(); }
@@ -80,6 +80,8 @@ public:
   void setListLayout(const ListColumnLayout& layout);
   // The FilesWindow of the active AppWindow, or null.
   [[nodiscard]] FilesWindow* activeFilesWindow() const;
+  // Import Photos ended: those of `files` that are in `dest` now are not offered again.
+  void rememberImport(std::vector<std::filesystem::path> files, std::filesystem::path dest);
   [[nodiscard]] bool adoptLateDropJob(const std::string& path);
   void refreshPlaces(); // sidebar drives and Trash count in every window
   // The folders of every tab of every Files window, the one used last first; in the picker, what Files told.
@@ -142,6 +144,8 @@ private:
   void applyKeys();
   void openSettingsFile();
   void onJobChanged(const FileOpsClient::Job& job);
+  // To an open window, else they go on without one. False in the picker service, where no Files window opens.
+  bool handOverJobs(const std::set<std::string>& jobs);
   void openPicker(std::uint64_t id, const PickerPortal::Request& request);
   void closePicker(std::uint64_t id);
   void openChooser(std::uint64_t id, const AppChooserPortal::ChooseRequest& request);
@@ -165,8 +169,7 @@ private:
   std::unique_ptr<FileOpsClient> m_fileOps;
   std::unique_ptr<AppNotifier> m_notifier;
   Clipboard m_clipboard;
-  std::vector<std::string> m_undo;
-  std::vector<std::string> m_redo;
+  JobHistory m_history;
   // Before the windows, whose jobs use them.
   std::unique_ptr<picture_text::Client> m_textClient;
   std::unique_ptr<picture_text::SettingsFollower> m_textSettings;
@@ -231,4 +234,5 @@ private:
   GUnixMountMonitor* m_mounts = nullptr; // mounts-changed refreshes the sidebar drives
   std::set<std::string> m_movesApplied; // jobs whose moves the starred and pinned paths already followed
   std::map<std::string, Lease> m_jobLeases; // a running job keeps a hidden Files alive until it ends
+  UnattendedJobs m_unattended;
 };

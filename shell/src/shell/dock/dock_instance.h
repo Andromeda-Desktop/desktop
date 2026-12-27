@@ -66,6 +66,7 @@ namespace shell::dock {
     std::int32_t outputLogicalY = 0;
     std::int32_t outputLogicalWidth = 0;
     std::int32_t outputLogicalHeight = 0;
+    std::int32_t barDepth = 0; // of the bars on its edge that reserve nothing (hidingBarDepth): it stands past them
     DockConfig config;
     std::string monitorOverrideTable;
     bool pinnedOverridden = false;

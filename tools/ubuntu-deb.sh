@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: [DEB_VERSION=x.y.z] [ANDROMEDA_APP=libdesk] [UBUNTU_DEB_CHECK=1] tools/ubuntu-deb.sh [--clean | --trim-cache] [ubuntu-version | debian-suite]
-# UBUNTU_DEB_CHECK=1 (check-ubuntu): no debug info and no fat LTO objects (debian/rules), so its ccache stays small.
+# UBUNTU_DEB_CHECK=1 (check-ubuntu): no debug info (debian/rules), so its ccache stays small.
 # --trim-cache only trims the CI ccache to UBUNTU_DEB_CCACHE_SIZE (default 1.5G) and gives the caches back to the
 # user: a CI step runs it under always(), so a cancelled build saves no untrimmed cache.
 # Builds the Ubuntu or Debian (a suite name, e.g. testing) .deb packages (debian/) from the working tree in a container, then installs them with apt to

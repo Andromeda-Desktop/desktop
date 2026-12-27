@@ -2445,8 +2445,7 @@ namespace andromeda {
     // A scene that changed its layout since the scanned-out frame, or a buffer of another kind, may need drawing: that
     // frame cannot wait.
     const wlr_scene_buffer* scanned = wlr_scene_output_direct_scanout_buffer(m_sceneOutput);
-    const bool samePlainScanout =
-        m_plainScanout.has_value() && scanned != nullptr && m_plainScanout == plainScanoutOf(scanned->buffer);
+    const bool samePlainScanout = m_plainScanout.has_value() && m_plainScanout == plainScanoutOf(scanned);
     armLateLatch(m_lateLatch.holdUntil(nowNs, busy || !samePlainScanout ? 0 : m_lastPresentNs));
     return m_lateLatchTimer.at() != 0;
   }
@@ -2778,16 +2777,16 @@ namespace andromeda {
     m_buffer = state.buffer;
     m_state = output.builtDirectScanout();
     if (wlr_scene_output_direct_scanout_status(output.m_sceneOutput) == WLR_SCENE_DIRECT_SCANOUT_ACTIVE) {
-      m_plain = output.plainScanoutOf(state.buffer);
+      m_plain = output.plainScanoutOf(wlr_scene_output_direct_scanout_buffer(output.m_sceneOutput));
     }
     // Unknown until the backend takes this frame.
     output.m_plainScanout.reset();
     m_commit.connect(&output.m_output->events.commit, this, onCommit);
   }
 
-  std::optional<Output::PlainScanout> Output::plainScanoutOf(wlr_buffer* buffer) const {
+  std::optional<Output::PlainScanout> Output::plainScanoutOf(const wlr_scene_buffer* buffer) const {
     wlr_dmabuf_attributes dmabuf{};
-    if (buffer == nullptr || !wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
+    if (buffer == nullptr || !wlr_scene_buffer_get_plane_dmabuf(buffer, &dmabuf)) {
       return std::nullopt;
     }
     return PlainScanout{

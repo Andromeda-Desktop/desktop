@@ -2,6 +2,8 @@
 //! `org.andromeda.UpdateHelper1`, D-Bus activated through systemd; exits after 5 idle minutes.
 
 mod apps;
+#[cfg(feature = "arch")]
+mod databases;
 mod guard;
 mod helper;
 mod migrations;
@@ -12,9 +14,7 @@ mod transaction;
 #[cfg(feature = "arch")]
 mod transaction;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::Result;
 
@@ -33,30 +33,20 @@ fn main() -> Result<()> {
         Some("--run-migrations") => migrations::run(migrations_dir, &state_dir, true).map(|_| ()),
         // andromeda-update-recover.service at boot. SIGTERM only cancels the token, which recover ignores: a stop
         // waits.
-        Some("--recover") => {
-            andromeda_rt::run(
-                1,
-                |_| async move { tokio::task::spawn_blocking(move || guard::recover(&state_dir)).await? },
-            )
-        }
+        Some("--recover") => andromeda_rt::run(1, |_| async move {
+            let questions = tokio::task::spawn_blocking(move || guard::recover(&state_dir, &[])).await??;
+            anyhow::ensure!(questions.is_empty(), "the next update asks first: {}", questions.join("; "));
+            Ok(())
+        }),
         _ => andromeda_rt::run(andromeda_rt::BLOCKING_THREADS, |shutdown| serve(shutdown, state_dir)),
     }
 }
 
 async fn serve(shutdown: andromeda_rt::Shutdown, state_dir: std::path::PathBuf) -> Result<()> {
-    let running = Arc::new(AtomicBool::new(false));
-    let last_call = Arc::new(AtomicU64::new(0));
-    let started = Instant::now();
-    let helper = helper::Helper {
-        state_dir,
-        running: running.clone(),
-        app: Arc::default(),
-        last_call: last_call.clone(),
-        started,
-    };
+    let helper = helper::Helper::new(state_dir);
     let _conn = zbus::connection::Builder::system()
         .serve_at(helper::PATH, helper.clone())
-        .serve_at(apps::PATH, apps::Apps::new(helper))
+        .serve_at(apps::PATH, apps::Apps::new(helper.clone()))
         .name(NAME)
         .build()
         .await?;
@@ -73,8 +63,7 @@ async fn serve(shutdown: andromeda_rt::Shutdown, state_dir: std::path::PathBuf) 
                 stopping = true;
             }
         }
-        let since_call = started.elapsed().saturating_sub(Duration::from_secs(last_call.load(Ordering::Relaxed)));
-        if !running.load(Ordering::Relaxed) && (stopping || since_call > IDLE_EXIT) {
+        if helper.may_exit(stopping, IDLE_EXIT) {
             return Ok(());
         }
     }

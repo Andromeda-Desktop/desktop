@@ -738,6 +738,12 @@ void Application::syncVpnPrompt() {
   }
 }
 
+// The control center page that answers a pairing question.
+void Application::openBluetoothPage() {
+  wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
+  m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "detail-bluetooth"});
+}
+
 void Application::dropPolkitAgent() {
   m_poll.polkit.reset();
   m_polkitAgent.reset();
@@ -2075,19 +2081,34 @@ void Application::initSystemBusServices() {
                 [refreshBluetoothUi](const std::vector<BluetoothDeviceInfo>& /*devices*/) { refreshBluetoothUi(); },
             .pairingRequest =
                 [this, shouldRefreshControlCenter](const BluetoothPairingRequest& request) {
-                  const auto show = [this, shouldRefreshControlCenter]() {
+                  const auto show = [this, shouldRefreshControlCenter, request] {
                     if (shouldRefreshControlCenter()) {
                       m_panelManager.refresh();
                     }
+                    std::string device = request.devicePath;
+                    if (const auto it = std::ranges::find(bluetooth()->devices(), device, &BluetoothDeviceInfo::path);
+                        it != bluetooth()->devices().end() && !it->alias.empty()) {
+                      device = it->alias;
+                    }
+                    m_bluetoothPairingNotice.show(request, device, bluetooth()->isPairing(request.devicePath));
                   };
+                  if (request.kind == BluetoothPairingKind::None) {
+                    show();
+                    return;
+                  }
                   kLog.info(
                       "bluetooth pairing request: kind {} for {}", static_cast<int>(request.kind), request.devicePath
                   );
                   // A phone that reported this code over its Link session is confirmed without asking.
                   if (request.kind == BluetoothPairingKind::Confirm && m_linkService != nullptr) {
-                    m_linkService->confirmBluetoothPairing(request.passkey, [this, show](bool confirmed) {
-                      if (confirmed && bluetoothAgent() != nullptr) {
-                        bluetoothAgent()->acceptConfirm();
+                    const std::uint64_t id = request.id;
+                    m_linkService->confirmBluetoothPairing(request.passkey, [this, show, id](bool confirmed) {
+                      // The question may have ended, and another one come, while the phone was asked.
+                      if (bluetoothAgent() == nullptr || bluetoothAgent()->pendingRequest().id != id) {
+                        return;
+                      }
+                      if (confirmed) {
+                        bluetoothAgent()->acceptConfirm(id);
                       } else {
                         show();
                       }

@@ -91,8 +91,7 @@ jobs:
     timeout-minutes: 200
     env:
       UBUNTU_BUILD_CPUS: 4
-      # No debug info and no fat LTO objects: the check's compiles differ from a release's, so they keep their own
-      # cache.
+      # No debug info: the check's compiles differ from a release's, so they keep their own cache.
       UBUNTU_DEB_CHECK: "1"
       # A cold build fills 1.6 GiB (run 48796856018); the rest is room for other branches.
       UBUNTU_DEB_CCACHE_SIZE: 3G

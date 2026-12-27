@@ -61,6 +61,7 @@
 #include "ui/builders.h"
 #include "ui/controls/control_motion.h"
 #include "ui/controls/select_dropdown_popup.h"
+#include "ui/controls/window_buttons.h"
 #include "ui/palette.h"
 #include "ui/scroll_into_view.h"
 #include "ui/style.h"
@@ -688,6 +689,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   settings::RegistryEnvironment env;
   if (m_config != nullptr) {
     env.shellAvatarPath = shell::resolvedAvatarPath(m_accounts, m_config->config());
+    env.layoutBarStashed = m_config->hasStash(desktop_layout::kBarStash);
     env.layoutGlassStashed = m_config->hasStash(desktop_layout::kGlassStash);
   }
   if (m_compositorSettings != nullptr && m_compositorSettings->ready()) {
@@ -1705,34 +1707,19 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   row->setMinHeight((home ? settings::metrics::kTitleBarHeight : settings::metrics::kPageTitleBarHeight) * scale);
   row->setFillWidth(true);
   row->setPadding(0.0F, (home ? Tokens::spaceP24 : Tokens::spaceP12) * scale);
-  const auto windowButton = [&](const char* glyph, std::function<void()> onClick) {
+  const auto windowButtons = [&] {
     row->addChild(
-        ui::button({
-            .glyph = glyph,
-            .glyphSize = Tokens::sizeSymbolInline * scale,
-            .variant = ButtonVariant::Ghost,
-            .minWidth = Tokens::sizeControlS * scale,
-            .minHeight = Tokens::sizeControlS * scale,
-            .padding = 0.0F,
-            .radius = Tokens::sizeControlS * 0.5F * scale,
-            .onClick = std::move(onClick),
-            .configure = [](Button& button) { button.setTabStop(false); },
+        std::make_unique<WindowButtons>(WindowButtons::Spec{
+            .scale = scale,
+            .ghost = true,
+            .maximized = m_surface->state().maximized,
+            .active = m_surface->state().activated,
+            .activeChanged = &m_activeChanged,
+            .close = Style::closeButtonsEnabled() ? std::function<void()>{[this] { close(); }} : std::function<void()>{},
+            .minimize = [this] { m_surface->setMinimized(); },
+            .maximize = [this] { m_surface->setMaximized(!m_surface->state().maximized); },
         })
     );
-  };
-  // The desktop's button layout (Settings › Appearance › Title Bar): close, minimize, maximize leading the header, or
-  // minimize, maximize, close ending it.
-  const auto windowButtons = [&](bool left) {
-    if (left && Style::closeButtonsEnabled()) {
-      windowButton("close", [this] { close(); });
-    }
-    windowButton("minus", [this] { m_surface->setMinimized(); });
-    windowButton(m_surface->state().maximized ? "minimize" : "square", [this] {
-      m_surface->setMaximized(!m_surface->state().maximized);
-    });
-    if (!left && Style::closeButtonsEnabled()) {
-      windowButton("close", [this] { close(); });
-    }
   };
   // A round button that is only its symbol.
   const auto iconButton = [scale](std::string_view glyph, std::string_view tooltip, std::function<void()> onClick) {
@@ -1750,7 +1737,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   };
 
   if (Style::windowButtonsLeft()) {
-    windowButtons(true);
+    windowButtons();
   }
   if (!home) {
     // The one way out of a page's box: from search to the page, from a detail to its page, from a page to every page.
@@ -1805,7 +1792,10 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   row->addChild(ui::spacer());
   if (home) {
     // Room beside the field: the back button or the title, and the buttons at the end.
-    const float beside = narrow ? 252.0F : 460.0F;
+    const int buttons = Style::closeButtonsEnabled() ? 3 : 2;
+    const float wider = WindowButtons::width(Style::windowButtonStyle(), buttons, 1.0F)
+        - WindowButtons::width(Style::WindowButtonStyle::Andromeda, buttons, 1.0F);
+    const float beside = (narrow ? 252.0F : 460.0F) + wider;
     const float width = std::min(settings::metrics::kSearchFieldWidth, windowWidth - beside);
     row->setMiddle(row->addChild(ui::row({.width = std::max(width, 160.0F) * scale}, buildSearchField(scale))));
     row->addChild(ui::spacer());
@@ -1862,7 +1852,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
     row->addChild(std::move(menu));
   }
   if (!Style::windowButtonsLeft()) {
-    windowButtons(false);
+    windowButtons();
   }
   return row;
 }

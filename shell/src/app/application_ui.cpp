@@ -1771,6 +1771,7 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
   m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
+  m_liveActivity.setClockWidthCallback([this](wl_output* output, float width) { m_bar.setClockWidth(output, width); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,
@@ -2479,8 +2480,10 @@ void Application::initWidgetControllersAndCallbacks() {
     Style::setGlass(appearance.glass, appearance.blurEnabled);
     // Reduce Transparency turns the lock clock's depth off.
     syncWallpaperDepth();
-    if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft) {
+    if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft
+        || Style::windowButtonStyle() != appearance.titleBarStyle) {
       Style::setWindowButtonsLeft(appearance.titleBarButtonsLeft);
+      Style::setWindowButtonStyle(appearance.titleBarStyle);
       m_settingsWindow.onWindowButtonsChanged();
     }
     MainLoop::setDeveloperDiagnostics(appearance.developerDiagnostics);
@@ -2494,6 +2497,7 @@ void Application::initWidgetControllersAndCallbacks() {
       m_settingsPortal->setAnimationSpeed(appearance.animationEnabled ? appearance.animationSpeed : 0.0);
       m_settingsPortal->setGlass(appearance.glass, appearance.blurEnabled);
       m_settingsPortal->setButtonsLeft(appearance.titleBarButtonsLeft);
+      m_settingsPortal->setButtonStyle(appearance.titleBarStyle);
       m_settingsPortal->publish();
     }
     syncToolkitTheme();

@@ -97,6 +97,7 @@ private:
   IconResolver m_iconResolver;
   std::string m_lastIconName;
   bool m_iconResolved = false;
+  std::string m_shownCookie; // the polkit request on screen; an answer is sent to no other
   bool m_lastResponseRequired = false;
   bool m_closeTold = false; // this opening's close has reached the dialog state
   AskpassBroker* m_askpass = nullptr;

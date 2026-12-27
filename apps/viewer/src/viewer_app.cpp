@@ -332,6 +332,16 @@ namespace viewer {
     return window;
   }
 
+  void ViewerApp::activate(const std::string& activationToken) {
+    // Started without a document: what a Viewer that ended left unsaved comes back by itself.
+    if (activeWindow() == nullptr) {
+      if (const auto waiting = UnsavedChanges::waiting(unsavedFolder(state())); !waiting.empty() && openPaths(nullptr, waiting, activationToken)) {
+        return;
+      }
+    }
+    DeskApp::activate(activationToken);
+  }
+
   void ViewerApp::open(const std::vector<std::string>& uris, const std::string& activationToken) {
     std::vector<std::filesystem::path> paths;
     for (const std::string& uri : uris) {
