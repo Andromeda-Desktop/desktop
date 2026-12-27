@@ -89,7 +89,7 @@ namespace viewer {
   bool ViewerWindow::lookingForPlaces() const { return wordOf(m_tool) == Word::Sign && m_places.asked; }
 
   void ViewerWindow::showPlaces() {
-    const std::size_t before = std::erase_if(m_fields, &Field::place);
+    const std::size_t before = std::erase_if(m_fields, [](const Field& f) { return f.place(); });
     std::vector<Field> shown;
     if (wordOf(m_tool) == Word::Sign && m_tool != Tool::Form) {
       for (const Places::Page& page : m_places.pages) {
@@ -134,7 +134,7 @@ namespace viewer {
 
   void ViewerWindow::forgetPlaces() {
     m_places = {.asked = m_places.asked, .whole = m_places.whole, .age = m_places.age + 1};
-    std::erase_if(m_fields, &Field::place);
+    std::erase_if(m_fields, [](const Field& f) { return f.place(); });
   }
 
   bool ViewerWindow::beingMade(const Field& place) const {
