@@ -1583,7 +1583,7 @@ constexpr EnumOption<CaptionsSize> kCaptionsSizes[] = {
 };
 
 struct AccessibilityConfig {
-  float uiScale = 1.0F;
+  float uiScale = Tokens::interfaceDefaultScale;
   float textScale = 1.05F; // text only; ui_scale scales the whole interface
   bool highContrast = false;
   bool flashScreenOnAlerts = false;

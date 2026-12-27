@@ -32,6 +32,9 @@ p48 = 48.0
 p64 = 64.0
 chrome_gap = 8.0     # R8: floating chrome to the screen edge and to other chrome
 
+[interface]
+default_scale = 1.1  # accessibility.ui_scale and the compositor's mirror of it, until the user picks a size
+
 [size]  # rulebook 2.1
 control_s = 24.0
 control_m = 32.0

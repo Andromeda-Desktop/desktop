@@ -121,11 +121,24 @@ int main() {
   {
     ConfigService config;
     batch(config, "abc", "");
-    expect(near(config.config().accessibility.uiScale, 1.0F), "an unparsable compositor value changed the shell key");
+    expect(
+        near(config.config().accessibility.uiScale, Tokens::interfaceDefaultScale),
+        "an unparsable compositor value changed the shell key"
+    );
     if (!waitForWrite(overridesFile)) {
       return 1;
     }
     expect(!readFile(overridesFile).contains("scale"), "an unparsable compositor value was written");
+  }
+
+  std::filesystem::remove(overridesFile);
+  {
+    ConfigService config;
+    batch(config, "1", "1");
+    expect(near(config.config().accessibility.uiScale, 1.0F), "a compositor ui scale of 1 chosen by the user was lost");
+    if (!waitForWrite(overridesFile)) {
+      return 1;
+    }
   }
 
   removeTree(root);
