@@ -42,6 +42,19 @@ struct IconThemeRoot {
   std::vector<std::size_t> entryHashes;
 };
 
+// Where the active theme is searched. Shared by all resolvers and never changed once made.
+struct IconThemePlan {
+  std::vector<std::string> baseDirs;     // XDG icon theme roots
+  std::vector<std::string> themeRoots;
+  std::vector<IconSearchDir> searchDirs; // ordered list of concrete theme dirs to search
+  std::vector<std::string> pixmapDirs;   // XDG pixmap fallback roots
+  std::string activeTheme;
+  // Covers every field above and followsColorScheme.
+  std::size_t signature = 0;
+  // The active theme's index.theme sets FollowsColorScheme.
+  bool followsColorScheme = false;
+};
+
 namespace {
 
   constexpr Logger kLog("icon-resolver");
@@ -50,18 +63,6 @@ namespace {
   // Image flags in GTK's icon-theme.cache.
   constexpr std::uint16_t kCacheSvgFlag = 1 << 1;
   constexpr std::uint16_t kCachePngFlag = 1 << 2;
-
-  struct IconThemePlan {
-    std::vector<std::string> baseDirs;
-    std::vector<std::string> themeRoots;
-    std::vector<IconSearchDir> searchDirs;
-    std::vector<std::string> pixmapDirs;
-    std::string activeTheme;
-    std::string planSignature;
-    // The active theme's index.theme sets FollowsColorScheme.
-    bool followsColorScheme = false;
-    std::string contentSignature;
-  };
 
   void pushUniqueDir(std::vector<IconSearchDir>& dirs, IconSearchDir dir) {
     if (dir.path.empty()) {
@@ -92,10 +93,10 @@ namespace {
   // script worker threads; every access goes through `mutex`.
   struct IconThemeState {
     std::mutex mutex;
-    bool initialized = false;
     std::uint64_t generation = 1;
-    IconThemePlan plan;
-    // Parallel to plan.searchDirs; each index is built on first use.
+    std::shared_ptr<const IconThemePlan> plan; // null until the theme is read
+    std::size_t contentSignature = 0;
+    // Parallel to plan->searchDirs; each index is built on first use.
     std::vector<std::shared_ptr<const IconDirIndex>> dirIndexes;
     std::unordered_map<std::string, std::shared_ptr<const IconThemeRoot>> themeRoots;
     // Bumped when the indexes are dropped, so one that was being built at the time isn't kept.
@@ -539,29 +540,46 @@ namespace {
 
     // hicolor is the mandatory base theme — always include it last
     buildThemeSearchPaths("hicolor", plan.baseDirs, visited, plan.themeRoots, plan.searchDirs);
-    plan.planSignature = planSignatureFor(plan);
-    plan.contentSignature = contentSignatureFor(plan);
+    plan.signature = std::hash<std::string>{}(planSignatureFor(plan));
     return plan;
+  }
+
+  struct ThemeRead {
+    bool first = false;
+    bool planChanged = false;
+    bool contentChanged = false;
+  };
+
+  // Reads the theme from disk. An unchanged plan keeps its copy, which the resolvers hold. Requires state.mutex to be
+  // held.
+  ThemeRead readThemeLocked(IconThemeState& state) {
+    IconThemePlan next = buildThemePlan();
+    const std::size_t content = std::hash<std::string>{}(contentSignatureFor(next));
+    const ThemeRead read{
+        .first = state.plan == nullptr,
+        .planChanged = state.plan == nullptr || state.plan->signature != next.signature,
+        .contentChanged = content != state.contentSignature,
+    };
+    state.contentSignature = content;
+    if (read.planChanged) {
+      state.plan = std::make_shared<const IconThemePlan>(std::move(next));
+    }
+    return read;
   }
 
   // Requires state.mutex to be held.
   void ensureThemeStateLocked(IconThemeState& state) {
-    if (!state.initialized) {
-      state.plan = buildThemePlan();
-      state.initialized = true;
+    if (state.plan == nullptr) {
+      readThemeLocked(state);
     }
   }
 
   bool updateThemeStateLocked(IconThemeState& state, bool includeContentChanges) {
-    IconThemePlan next = buildThemePlan();
-    if (!state.initialized) {
-      state.plan = std::move(next);
-      state.initialized = true;
+    const ThemeRead read = readThemeLocked(state);
+    if (read.first) {
       return false;
     }
-    const bool changed = next.planSignature != state.plan.planSignature
-        || (includeContentChanges && next.contentSignature != state.plan.contentSignature);
-    state.plan = std::move(next);
+    const bool changed = read.planChanged || (includeContentChanges && read.contentChanged);
     if (changed) {
       startGenerationLocked(state);
     }
@@ -589,9 +607,7 @@ bool IconResolver::checkThemePlanChanged() {
 void IconResolver::invalidateThemeContent() {
   auto& state = iconThemeState();
   std::scoped_lock lock(state.mutex);
-  IconThemePlan next = buildThemePlan();
-  state.plan = std::move(next);
-  state.initialized = true;
+  readThemeLocked(state);
   startGenerationLocked(state);
 }
 
@@ -600,13 +616,13 @@ IconThemeWatchPaths IconResolver::themeWatchPaths() {
   std::scoped_lock lock(state.mutex);
   ensureThemeStateLocked(state);
   IconThemeWatchPaths paths{
-      .baseDirs = state.plan.baseDirs,
-      .themeRoots = state.plan.themeRoots,
-      .iconDirs = state.plan.pixmapDirs,
+      .baseDirs = state.plan->baseDirs,
+      .themeRoots = state.plan->themeRoots,
+      .iconDirs = state.plan->pixmapDirs,
       .settingsFiles = {},
   };
-  paths.iconDirs.reserve(paths.iconDirs.size() + state.plan.searchDirs.size());
-  for (const auto& dir : state.plan.searchDirs) {
+  paths.iconDirs.reserve(paths.iconDirs.size() + state.plan->searchDirs.size());
+  for (const auto& dir : state.plan->searchDirs) {
     pushUnique(paths.iconDirs, dir.path);
   }
   paths.settingsFiles = themeSettingsFiles();
@@ -628,7 +644,7 @@ std::vector<std::string> IconResolver::themeSettingsFiles() {
 bool IconResolver::themeLoaded() {
   auto& state = iconThemeState();
   std::scoped_lock lock(state.mutex);
-  return state.initialized;
+  return state.plan != nullptr;
 }
 
 std::uint64_t IconResolver::themeGeneration() {
@@ -642,27 +658,25 @@ std::string IconResolver::activeThemeName() {
   auto& state = iconThemeState();
   std::scoped_lock lock(state.mutex);
   ensureThemeStateLocked(state);
-  return state.plan.activeTheme;
+  return state.plan->activeTheme;
 }
 
 std::vector<std::string> IconResolver::colorSchemeThemeRoots() {
   auto& state = iconThemeState();
   std::scoped_lock lock(state.mutex);
   ensureThemeStateLocked(state);
-  return state.plan.followsColorScheme ? state.plan.themeRoots : std::vector<std::string>{};
+  return state.plan->followsColorScheme ? state.plan->themeRoots : std::vector<std::string>{};
 }
 
 void IconResolver::rebuild() {
   auto& state = iconThemeState();
   std::scoped_lock lock(state.mutex);
   ensureThemeStateLocked(state);
-  m_baseDirs = state.plan.baseDirs;
-  m_searchDirs = state.plan.searchDirs;
-  m_pixmapDirs = state.plan.pixmapDirs;
+  m_plan = state.plan;
   m_cache.clear();
   m_symbolicPreferredCache.clear();
   m_missingCache.clear();
-  m_dirIndexes.assign(m_searchDirs.size(), nullptr);
+  m_dirIndexes.clear();
   m_generation = state.generation;
 }
 
@@ -764,10 +778,10 @@ std::string IconResolver::resolveStatusVector(const std::string& iconName, int t
     return normal;
   }
 
-  const auto owner = std::ranges::find_if(m_searchDirs, [&](const IconSearchDir& dir) {
+  const auto owner = std::ranges::find_if(m_plan->searchDirs, [&](const IconSearchDir& dir) {
     return dir.path + iconName + ".svg" == normal;
   });
-  if (owner == m_searchDirs.end()) {
+  if (owner == m_plan->searchDirs.end()) {
     return normal;
   }
 
@@ -775,7 +789,7 @@ std::string IconResolver::resolveStatusVector(const std::string& iconName, int t
   std::string best = normal;
   int bestDistance = std::numeric_limits<int>::max();
   int bestNominalDistance = std::numeric_limits<int>::max();
-  for (const auto& dir : m_searchDirs) {
+  for (const auto& dir : m_plan->searchDirs) {
     if (dir.theme != owner->theme) {
       continue;
     }
@@ -801,7 +815,7 @@ std::string IconResolver::resolveStatusVector(const std::string& iconName, int t
 void IconResolver::invalidateMissingCache() {
   m_missingCache.clear();
   m_symbolicPreferredCache.clear();
-  m_dirIndexes.assign(m_searchDirs.size(), nullptr);
+  m_dirIndexes.clear();
   // Drop the shared indexes too, so new lookups see the current directory contents.
   auto& state = iconThemeState();
   std::scoped_lock lock(state.mutex);
@@ -1059,6 +1073,7 @@ namespace {
 } // namespace
 
 const IconDirIndex& IconResolver::dirIndex(std::size_t searchDir) const {
+  m_dirIndexes.resize(m_plan->searchDirs.size());
   if (m_dirIndexes[searchDir] != nullptr) {
     return *m_dirIndexes[searchDir];
   }
@@ -1075,11 +1090,11 @@ const IconDirIndex& IconResolver::dirIndex(std::size_t searchDir) const {
     epoch = state.indexEpoch;
   }
   // Build without the lock so other threads' lookups don't wait on disk I/O.
-  auto index = buildDirIndex(state, m_generation, m_searchDirs[searchDir], m_baseDirs);
+  auto index = buildDirIndex(state, m_generation, m_plan->searchDirs[searchDir], m_plan->baseDirs);
   {
     std::scoped_lock lock(state.mutex);
     if (state.generation == m_generation && state.indexEpoch == epoch) {
-      state.dirIndexes.resize(state.plan.searchDirs.size());
+      state.dirIndexes.resize(state.plan->searchDirs.size());
       auto& shared = state.dirIndexes[searchDir];
       if (shared == nullptr) {
         shared = index;
@@ -1093,7 +1108,7 @@ const IconDirIndex& IconResolver::dirIndex(std::size_t searchDir) const {
 }
 
 bool IconResolver::dirHasIcon(std::size_t searchDir, const std::string& name, std::string_view extension) const {
-  const IconSearchDir& dir = m_searchDirs[searchDir];
+  const IconSearchDir& dir = m_plan->searchDirs[searchDir];
   if (name.contains('/')) {
     return pathExists(std::format("{}{}{}", dir.path, name, extension));
   }
@@ -1116,11 +1131,12 @@ std::string IconResolver::findIcon(const std::string& name, int targetSize) cons
     return pathExists(name) ? name : std::string{};
   }
 
+  const std::vector<IconSearchDir>& searchDirs = m_plan->searchDirs;
   if (targetSize <= 0) {
     // Legacy behavior: search dirs are pre-sorted scalable-first then largest;
     // return the first match. Callers with no size budget keep this exactly.
-    for (std::size_t i = 0; i < m_searchDirs.size(); ++i) {
-      const IconSearchDir& dir = m_searchDirs[i];
+    for (std::size_t i = 0; i < searchDirs.size(); ++i) {
+      const IconSearchDir& dir = searchDirs[i];
       for (const std::string_view ext : {kSvgExtension, kPngExtension}) {
         if (dirHasIcon(i, name, ext)) {
           return std::format("{}{}{}", dir.path, name, ext);
@@ -1136,8 +1152,8 @@ std::string IconResolver::findIcon(const std::string& name, int targetSize) cons
     std::string_view theme;
     int bestSize = 0;
     bool bestIsUpscale = true;
-    for (std::size_t i = 0; i < m_searchDirs.size(); ++i) {
-      const IconSearchDir& dir = m_searchDirs[i];
+    for (std::size_t i = 0; i < searchDirs.size(); ++i) {
+      const IconSearchDir& dir = searchDirs[i];
       if (dir.theme != theme) {
         if (!best.empty()) {
           return best;
@@ -1175,7 +1191,7 @@ std::string IconResolver::findIcon(const std::string& name, int targetSize) cons
   }
 
   // Fallback: pixmaps
-  for (const auto& dir : m_pixmapDirs) {
+  for (const auto& dir : m_plan->pixmapDirs) {
     for (const char* ext : {".svg", ".png"}) {
       std::string path = std::format("{}/{}{}", dir, name, ext);
       if (pathExists(path)) {
