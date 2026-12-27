@@ -120,7 +120,7 @@ void DskSurfaceClient::handleDocumentPlacement(void* data, dsk_surface_v1*, uint
 }
 
 void DskSurfaceClient::watchFrame(bool contentCard, std::function<void(int)> changed) {
-  if (!changed || dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_WATCH_FRAME_SINCE_VERSION) {
+  if ((!changed && !contentCard) || dsk_surface_v1_get_version(m_surface) < DSK_SURFACE_V1_WATCH_FRAME_SINCE_VERSION) {
     return;
   }
   m_frameChanged = std::move(changed);
