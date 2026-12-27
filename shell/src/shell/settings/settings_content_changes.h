@@ -39,6 +39,9 @@ namespace settings {
     std::span<const SettingEntry> defaults;
     std::time_t now = 0;
     std::function<void(std::vector<std::size_t> indices)> undo; // newest first
+    std::function<void(std::string page)> openPage;
+    // Asks first, then undoes all `count` changes.
+    std::function<void(std::size_t count)> undoAll;
   };
 
   void addSettingsChanges(Flex& content, const SettingsChangesContext& ctx);
