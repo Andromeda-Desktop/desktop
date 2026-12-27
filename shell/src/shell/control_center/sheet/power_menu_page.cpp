@@ -11,7 +11,7 @@
 #include "shell/panel/panel_manager.h"
 #include "shell/profile/avatar_path.h"
 #include "shell/session/people_tile.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "shell/session/session_guard.h"
 #include "system/distro_info.h"
 #include "time/time_format.h"

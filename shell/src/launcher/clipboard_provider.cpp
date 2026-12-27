@@ -4,7 +4,6 @@
 #include "i18n/i18n.h"
 #include "launcher/snippet_provider.h"
 #include "net/url_open.h"
-#include "shell/panel/panel_manager.h"
 #include "time/time_format.h"
 #include "util/string_utils.h"
 
@@ -249,7 +248,7 @@ void ClipboardProvider::openImage(const LauncherResult& result) {
         if (alive.expired() || !path.has_value()) {
           return;
         }
-        PanelManager::instance().requestActivationToken("launcher", [this, id, file = std::move(*path), alive](const std::string& token) {
+        m_activationToken([this, id, file = std::move(*path), alive](const std::string& token) {
           if (!alive.expired() && net::openFile(file, token) && m_onActivationDone) {
             m_onActivationDone(id, false);
           }
@@ -322,7 +321,7 @@ void ClipboardProvider::copyPaths(const LauncherResult& result) {
 
 void ClipboardProvider::reveal(const LauncherResult& result) {
   withFilePaths(result, [this](const std::vector<std::filesystem::path>& paths) {
-    PanelManager::instance().requestActivationToken("launcher", [this, path = paths.front(), alive = std::weak_ptr<int>(m_alive)](const std::string& token) {
+    m_activationToken([this, path = paths.front(), alive = std::weak_ptr<int>(m_alive)](const std::string& token) {
       if (!alive.expired()) {
         m_fileManager.showItem(path, token);
       }

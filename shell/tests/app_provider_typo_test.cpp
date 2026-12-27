@@ -46,7 +46,7 @@ int main() {
   setenv("XDG_DATA_HOME", (root / "data").c_str(), 1);
   setenv("XDG_DATA_DIRS", (root / "empty").c_str(), 1);
 
-  AppProvider provider(nullptr, nullptr);
+  AppProvider provider(nullptr, nullptr, {});
   provider.initialize();
 
   // The real apps of the machine also answer, so only the probes' places are checked.

@@ -10,7 +10,6 @@
 #include "dbus/preview/quick_look_client.h"
 #include "net/uri.h"
 #include "net/url_open.h"
-#include "shell/panel/panel_manager.h"
 #include "system/default_apps.h"
 #include "system/launch_context.h"
 #include "system/open_terminal_here.h"
@@ -169,8 +168,8 @@ namespace {
 
 } // namespace
 
-FilesProvider::FilesProvider(ClipboardService* clipboard, SessionBus* bus)
-    : m_clipboard(clipboard), m_bus(bus), m_fileManager(bus) {}
+FilesProvider::FilesProvider(ClipboardService* clipboard, SessionBus* bus, ActivationTokenRequest activationToken)
+    : m_clipboard(clipboard), m_bus(bus), m_activationToken(std::move(activationToken)), m_fileManager(bus) {}
 
 FilesProvider::~FilesProvider() { disconnect(); }
 
@@ -571,7 +570,7 @@ void FilesProvider::onAnswer(const Request& request, const std::vector<std::stri
 }
 
 bool FilesProvider::activate(const LauncherResult& result) {
-  PanelManager::instance().requestActivationToken("launcher", [id = result.id, repo = result.presentation == kRepoPresentation](const std::string& token) {
+  m_activationToken([id = result.id, repo = result.presentation == kRepoPresentation](const std::string& token) {
     // Without a terminal a repo opens as the folder it is.
     if (repo && openTerminalIn(id, token)) {
       return;
@@ -584,7 +583,7 @@ bool FilesProvider::activate(const LauncherResult& result) {
 }
 
 void FilesProvider::reveal(const LauncherResult& result) const {
-  PanelManager::instance().requestActivationToken("launcher", [this, id = result.id, alive = std::weak_ptr<char>(m_alive)](const std::string& token) {
+  m_activationToken([this, id = result.id, alive = std::weak_ptr<char>(m_alive)](const std::string& token) {
     if (!alive.expired()) {
       m_fileManager.showItem(id, token);
     }
@@ -673,21 +672,17 @@ LauncherActionOutcome FilesProvider::runAction(const LauncherResult& result, std
   if (actionId == "terminal") {
     // A folder opens itself, a file the folder it is in.
     const std::filesystem::path path(result.id);
-    PanelManager::instance().requestActivationToken(
-        "launcher", [dir = isFolder(result) ? path : path.parent_path()](const std::string& token) {
-          if (!openTerminalIn(dir, token)) {
-            kLog.warn("no terminal opened in {}", dir.string());
-          }
-        }
-    );
+    m_activationToken([dir = isFolder(result) ? path : path.parent_path()](const std::string& token) {
+      if (!openTerminalIn(dir, token)) {
+        kLog.warn("no terminal opened in {}", dir.string());
+      }
+    });
     return LauncherActionOutcome::Close;
   }
   if (constexpr std::string_view kWith = "open-with:"; actionId.starts_with(kWith)) {
-    PanelManager::instance().requestActivationToken(
-        "launcher", [app = std::string(actionId.substr(kWith.size())), path = result.id](const std::string& token) {
-          openWith(app, path, token);
-        }
-    );
+    m_activationToken([app = std::string(actionId.substr(kWith.size())), path = result.id](const std::string& token) {
+      openWith(app, path, token);
+    });
     return LauncherActionOutcome::Close;
   }
   if (constexpr std::string_view kSend = "send:"; actionId.starts_with(kSend) && m_hooks.send) {

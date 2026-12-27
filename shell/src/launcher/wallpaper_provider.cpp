@@ -4,8 +4,6 @@
 #include "core/files/directory_scanner.h"
 #include "core/shared_worker.h"
 #include "i18n/i18n.h"
-#include "shell/wallpaper/wallpaper_paths.h"
-#include "theme/theme_service.h"
 #include "util/file_utils.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
@@ -60,9 +58,9 @@ namespace {
 } // namespace
 
 WallpaperProvider::WallpaperProvider(
-    ConfigService* config, WaylandConnection* wayland, noctalia::theme::ThemeService* themeService
+    ConfigService* config, WaylandConnection* wayland, std::function<std::string()> directory
 )
-    : m_config(config), m_wayland(wayland), m_themeService(themeService) {}
+    : m_config(config), m_wayland(wayland), m_directory(std::move(directory)) {}
 
 std::string WallpaperProvider::displayName() const { return i18n::tr("launcher.providers.wallpaper.title"); }
 
@@ -72,11 +70,7 @@ std::vector<LauncherResult> WallpaperProvider::query(std::string_view text) cons
   }
 
   const std::string query = StringUtils::toLower(StringUtils::trim(text));
-  const ThemeMode configured = shellThemeMode(m_config->config().theme);
-  const bool isLight = m_themeService != nullptr ? m_themeService->isLightMode() : configured == ThemeMode::Light;
-  const std::string directory = wallpaper::resolveGlobalWallpaperDirectory(
-      m_config->config().wallpaper, wallpaper::effectiveThemeMode(configured, isLight)
-  );
+  const std::string directory = m_directory();
   if (directory != m_scannedDirectory) {
     m_scannedDirectory = directory;
     m_candidates.reset();

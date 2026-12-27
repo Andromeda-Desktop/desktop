@@ -68,14 +68,7 @@
 #include "i18n/i18n.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
-#include "launcher/app_provider.h"
-#include "launcher/dmenu_provider.h"
-#include "launcher/emoji_provider.h"
-#include "launcher/math_provider.h"
-#include "launcher/plugin_launcher_provider.h"
-#include "launcher/session_provider.h"
-#include "launcher/wallpaper_provider.h"
-#include "launcher/window_provider.h"
+#include "launcher/launcher_provider.h"
 #include "notification/notifications.h"
 #include "pipewire/pipewire_poll_source.h"
 #include "pipewire/pipewire_service.h"
@@ -181,11 +174,12 @@ void Application::initIpc() {
         .clearProvidersWithIdPrefix = [this](std::string_view prefix) {
           m_launcherPanel->clearProvidersWithIdPrefix(prefix);
         },
+        .isOpen = [this] { return m_panelManager.isOpenPanel("launcher"); },
+        .open = [this] { m_panelManager.openPanel("launcher", PanelOpenRequest{}); },
     });
   } else {
     m_dmenuIpc.setLauncher({});
   }
-  m_dmenuIpc.setPanelManager(&m_panelManager);
   m_dmenuIpc.start();
 
   m_ipcService.bind(noctalia::cli::msg::desktopLayoutSet, [this](const std::string& args) -> std::string {

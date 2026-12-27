@@ -71,6 +71,7 @@
 #include "dbus/desktop_file_ops.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
+#include "app/launcher_hooks.h"
 #include "launcher/app_provider.h"
 #include "launcher/dmenu_provider.h"
 #include "launcher/clipboard_provider.h"
@@ -140,6 +141,8 @@
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
+#include "shell/bar/widgets/app_menu_source.h"
+#include "shell/auth/person_avatar.h"
 #include "shell/bar/widgets/tray_drawer_panel.h"
 #include "shell/bar/widgets/tray_settings.h"
 #include "shell/wallpaper/panel/wallpaper_panel.h"
@@ -1136,14 +1139,28 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.registerPanel("control-center", std::move(controlCenterPanel));
   {
     auto launcherPanel = createLauncher(&m_configService, m_accountsService.get(), &m_asyncTextureCache);
-    auto apps = std::make_unique<AppProvider>(&m_configService, &m_compositorPlatform);
+    const ActivationTokenRequest launcherActivation = launcherActivationOf(m_panelManager);
+    auto apps = std::make_unique<AppProvider>(
+        &m_configService, &m_compositorPlatform, launcherSurfaceOf(m_panelManager)
+    );
     AppProvider* const appProvider = apps.get();
     launcherPanel->addProvider(std::move(apps));
-    launcherPanel->addProvider(std::make_unique<WallpaperProvider>(&m_configService, &m_wayland, &m_themeService));
+    launcherPanel->addProvider(std::make_unique<WallpaperProvider>(&m_configService, &m_wayland, [this] {
+      const ThemeMode mode = wallpaper::effectiveThemeMode(
+          shellThemeMode(m_configService.config().theme), m_themeService.isLightMode()
+      );
+      return wallpaper::resolveGlobalWallpaperDirectory(m_configService.config().wallpaper, mode);
+    }));
     launcherPanel->addProvider(std::make_unique<WindowProvider>(&m_compositorPlatform));
-    launcherPanel->addProvider(
-        std::make_unique<MenuProvider>(&m_compositorPlatform, m_bus.get(), m_appMenuRegistrar.get())
-    );
+    launcherPanel->addProvider(std::make_unique<MenuProvider>(
+        [this](std::function<void()> onChanged) -> std::shared_ptr<AppMenuSource> {
+          const auto address = focusedAppMenuAddress(m_compositorPlatform, m_appMenuRegistrar.get());
+          if (appMenuKey(address, m_bus != nullptr).empty()) {
+            return nullptr;
+          }
+          return openAppMenu(*address, m_compositorPlatform, m_bus.get(), std::move(onChanged));
+        }
+    ));
     launcherPanel->addProvider(
         std::make_unique<PanelProvider>(
             &m_panelManager, controlCenterPanelPtr, &m_configService, controlCenterServices.shortcutServices()
@@ -1217,18 +1234,34 @@ void Application::initPanelManagerAndPanels() {
     });
     m_settingsProvider = settingsProvider.get();
     launcherPanel->addProvider(std::move(settingsProvider));
-    launcherPanel->addProvider(std::make_unique<SessionProvider>(&m_configService, &m_sessionActionRunner));
-    if (m_peopleService != nullptr) {
-      launcherPanel->addProvider(
-          std::make_unique<PeopleProvider>(*m_peopleService, [this](const std::string& login, const std::string& name) {
-            switchUser(login, name);
-          })
-      );
-    }
-    launcherPanel->addProvider(std::make_unique<WebSearchProvider>(&m_compositorPlatform, &m_clipboardService));
     launcherPanel->addProvider(
-        std::make_unique<QuicklinkProvider>(&m_configService, &m_compositorPlatform, &m_clipboardService)
+        std::make_unique<SessionProvider>(&m_configService, sessionHooksOf(m_sessionActionRunner))
     );
+    if (m_peopleService != nullptr) {
+      launcherPanel->addProvider(std::make_unique<PeopleProvider>(
+          [this] {
+            std::vector<PeopleProvider::Person> people;
+            for (const AuthPerson& person : authPeople(m_peopleService.get())) {
+              people.push_back({
+                  .login = person.login,
+                  .name = person.name,
+                  .picture = person.picture,
+                  .initial = personInitial(person.name),
+                  .color = personColorHex(person.login),
+                  .loggedIn = person.loggedIn,
+              });
+            }
+            return people;
+          },
+          [this](const std::string& login, const std::string& name) { switchUser(login, name); }
+      ));
+    }
+    launcherPanel->addProvider(
+        std::make_unique<WebSearchProvider>(launcherActivation, &m_compositorPlatform, &m_clipboardService)
+    );
+    launcherPanel->addProvider(std::make_unique<QuicklinkProvider>(
+        &m_configService, launcherActivation, &m_compositorPlatform, &m_clipboardService
+    ));
     const auto openPath = [this](const std::filesystem::path& path) {
       m_panelManager.requestActivationToken("launcher", [path = path.string()](const std::string& token) {
         (void)net::openFile(path, token);
@@ -1310,7 +1343,7 @@ void Application::initPanelManagerAndPanels() {
     launcherPanel->addProvider(std::make_unique<TimerProvider>(m_countdownService, m_configService));
     launcherPanel->addProvider(std::make_unique<MathProvider>(&m_clipboardService, m_calculator));
     launcherPanel->addProvider(std::make_unique<EmojiProvider>(&m_clipboardService, &m_configService));
-    auto clipboard = std::make_unique<ClipboardProvider>(&m_clipboardService, m_bus.get());
+    auto clipboard = std::make_unique<ClipboardProvider>(&m_clipboardService, m_bus.get(), launcherActivation);
     m_clipboardProvider = clipboard.get();
     m_clipboardProvider->warmThumbnails();
     launcherPanel->addProvider(std::move(clipboard));
@@ -1375,7 +1408,7 @@ void Application::initPanelManagerAndPanels() {
       m_storeProvider = store.get();
       launcherPanel->addProvider(std::move(store));
     }
-    auto files = std::make_unique<FilesProvider>(&m_clipboardService, m_bus.get());
+    auto files = std::make_unique<FilesProvider>(&m_clipboardService, m_bus.get(), launcherActivation);
     m_filesProvider = files.get();
     files->setHooks({
         .trash = trashPath,

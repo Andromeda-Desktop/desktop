@@ -7,7 +7,6 @@
 #include "launcher/launcher_settings.h"
 #include "launcher/web_links.h"
 #include "net/url_open.h"
-#include "shell/panel/panel_manager.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -209,7 +208,7 @@ bool QuicklinkProvider::activate(const LauncherResult& result) {
   if (m_platform == nullptr || !m_platform->hasXdgActivation()) {
     return net::openInBrowser(to);
   }
-  PanelManager::instance().requestActivationToken("launcher", [to = std::move(to)](const std::string& token) {
+  m_activationToken([to = std::move(to)](const std::string& token) {
     (void)net::openInBrowser(to, token);
   });
   return true;

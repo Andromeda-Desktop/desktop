@@ -43,8 +43,9 @@ int main() {
         .addProvider = [&launcher](auto provider) { launcher.addProvider(std::move(provider)); },
         .setScopedProvider = [&launcher](auto id, auto placeholder) { launcher.setScopedProvider(id, placeholder); },
         .clearProvidersWithIdPrefix = [&launcher](auto prefix) { launcher.clearProvidersWithIdPrefix(prefix); },
+        .isOpen = [&manager] { return manager.isOpenPanel("launcher"); },
+        .open = [&manager] { manager.openPanel("launcher", PanelOpenRequest{}); },
     });
-    service.setPanelManager(&manager);
     TEST_CHECK(service.start());
 
     const auto path = andromeda::launcher::resolveDmenuSocketPath().path;

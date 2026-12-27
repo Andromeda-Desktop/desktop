@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shell/bar/widgets/dbus_menu_client.h"
+#include "dbus/appmenu/dbus_menu_client.h"
 #include "ui/controls/context_menu.h"
 
 #include <cstdint>

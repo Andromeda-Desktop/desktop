@@ -64,7 +64,7 @@ int main() {
   TEST_CHECK(list("~/sh") == Names{"shell*"});
 
   // The provider reads the folder off the main loop, then answers for that text.
-  FilesProvider files(nullptr, nullptr);
+  FilesProvider files(nullptr, nullptr, [](auto done) { done({}); });
   int changes = 0;
   std::string asked;
   files.setResultsChangedCallback([&] { ++changes; });

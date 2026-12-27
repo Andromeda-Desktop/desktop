@@ -16,6 +16,9 @@ namespace launcher {
                                                    std::string_view("windows")};
 } // namespace launcher
 
+// Calls `done` once with a token that lets the window it opens take focus; empty when none can be had.
+using ActivationTokenRequest = std::function<void(std::function<void(const std::string& token)> done)>;
+
 struct LauncherCategory {
   std::string label;
   std::string glyphName;

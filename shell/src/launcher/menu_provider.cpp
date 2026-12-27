@@ -1,9 +1,8 @@
 #include "launcher/menu_provider.h"
 
 #include "core/log.h"
+#include "dbus/appmenu/dbus_menu_client.h"
 #include "i18n/i18n.h"
-#include "shell/bar/widgets/app_menu_source.h"
-#include "shell/bar/widgets/dbus_menu_client.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
 
@@ -42,27 +41,21 @@ std::vector<AppMenuCommand> flattenAppMenu(const DbusMenuNode& root) {
   return commands;
 }
 
-MenuProvider::MenuProvider(CompositorPlatform* platform, SessionBus* bus, const AppMenuRegistrar* registrar)
-    : m_platform(platform), m_bus(bus), m_registrar(registrar) {}
+MenuProvider::MenuProvider(OpenFocusedMenu openFocusedMenu) : m_openFocusedMenu(std::move(openFocusedMenu)) {}
 
 MenuProvider::~MenuProvider() = default;
 
 std::string MenuProvider::displayName() const { return i18n::tr("launcher.providers.menu.title"); }
 
 void MenuProvider::onLauncherOpened() {
-  if (m_platform == nullptr) {
-    return;
-  }
   // The launcher has not taken focus yet: this is the window the user came from.
-  const std::optional<WindowAppMenu> address = focusedAppMenuAddress(*m_platform, m_registrar);
-  if (appMenuKey(address, m_bus != nullptr).empty()) {
-    return;
+  if (auto menu = m_openFocusedMenu([this] {
+        if (m_resultsChanged) {
+          m_resultsChanged();
+        }
+      })) {
+    m_menu = std::move(menu);
   }
-  m_menu = openAppMenu(*address, *m_platform, m_bus, [this] {
-    if (m_resultsChanged) {
-      m_resultsChanged();
-    }
-  });
 }
 
 std::vector<LauncherResult> MenuProvider::query(std::string_view text) const {

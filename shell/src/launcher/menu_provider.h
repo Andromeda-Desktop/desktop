@@ -8,10 +8,7 @@
 #include <string>
 #include <vector>
 
-class AppMenuRegistrar;
 class AppMenuSource;
-class CompositorPlatform;
-class SessionBus;
 struct DbusMenuNode;
 
 // One menu command the launcher can run: a leaf that is visible and enabled.
@@ -29,7 +26,10 @@ struct AppMenuCommand {
 // opens loads on each open and is dropped on close; queries match its cached commands, so typing makes no D-Bus call.
 class MenuProvider : public LauncherProvider {
 public:
-  MenuProvider(CompositorPlatform* platform, SessionBus* bus, const AppMenuRegistrar* registrar);
+  // The menu of the window focused now, or null when it has none; `onChanged` runs after each load.
+  using OpenFocusedMenu = std::function<std::shared_ptr<AppMenuSource>(std::function<void()> onChanged)>;
+
+  explicit MenuProvider(OpenFocusedMenu openFocusedMenu);
   ~MenuProvider() override;
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "menu"; }
@@ -45,9 +45,7 @@ public:
   bool activate(const LauncherResult& result) override;
 
 private:
-  CompositorPlatform* m_platform = nullptr;
-  SessionBus* m_bus = nullptr;
-  const AppMenuRegistrar* m_registrar = nullptr;
+  OpenFocusedMenu m_openFocusedMenu;
   std::shared_ptr<AppMenuSource> m_menu;
   std::function<void()> m_resultsChanged;
 };

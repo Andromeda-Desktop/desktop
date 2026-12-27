@@ -2,7 +2,7 @@
 
 #include "shell/bar/widgets/app_menu_rows.h"
 #include "shell/bar/widgets/app_menu_source.h"
-#include "shell/bar/widgets/dbus_menu_client.h"
+#include "dbus/appmenu/dbus_menu_client.h"
 
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_platform.h"

@@ -3,7 +3,7 @@
 #include "shell/control_center/battery_reading.h"
 #include "shell/control_center/device_card.h"
 #include "ui/controls/context_menu.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "shell/control_center/sheet/power_menu_page.h"
 
 #include "compositors/rotation_lock.h"

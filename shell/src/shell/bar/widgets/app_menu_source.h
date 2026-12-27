@@ -1,7 +1,7 @@
 #pragma once
 
 #include "compositors/workspace_backend.h"
-#include "shell/bar/widgets/dbus_menu_client.h"
+#include "dbus/appmenu/dbus_menu_client.h"
 
 #include <functional>
 #include <memory>

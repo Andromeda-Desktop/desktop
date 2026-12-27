@@ -1,9 +1,6 @@
 # shell-layers allowlist: from to count. Counts only fall; tools/shell-layers.py --update.
-launcher shell/bar 2
 launcher shell/control_center 3
-launcher shell/session 2
 launcher shell/settings 6
-launcher shell/wallpaper 1
 shell/activity shell/settings 3
 shell/bar capture 4
 shell/bar shell/dock 6
@@ -16,7 +13,7 @@ shell/control_center capture 1
 shell/control_center shell/network 3
 shell/control_center shell/notification_center 2
 shell/control_center shell/phone 2
-shell/control_center shell/session 4
+shell/control_center shell/session 2
 shell/desktop shell/lockscreen 4
 shell/desktop shell/settings 4
 shell/desktop shell/wallpaper 2
@@ -25,7 +22,6 @@ shell/display_mode shell/settings 1
 shell/dock shell/bar 1
 shell/dock shell/shelf 2
 shell/greeter shell/lockscreen 1
-shell/greeter shell/session 1
 shell/launcher launcher 12
 shell/live_activity shell/notification_center 3
 shell/live_activity shell/osd 2
@@ -36,7 +32,7 @@ shell/lockscreen shell/dock 1
 shell/lockscreen shell/notification_center 1
 shell/lockscreen shell/osd 1
 shell/lockscreen shell/phone 2
-shell/lockscreen shell/session 5
+shell/lockscreen shell/session 3
 shell/lockscreen shell/wallpaper 3
 shell/settings shell/setup 7
 shell/setup shell/settings 7

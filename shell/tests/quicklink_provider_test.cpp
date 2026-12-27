@@ -22,7 +22,7 @@ int main() {
   setenv("XDG_CACHE_HOME", (dir / "cache").c_str(), 1);
   {
     ConfigService config;
-    QuicklinkProvider links(&config);
+    QuicklinkProvider links(&config, {});
     TEST_CHECK(config.setOverride({"shell", "launcher", "quicklinks", "docs"}, std::string("https://docs.example.com/team")));
     TEST_CHECK(config.setOverride({"shell", "launcher", "quicklinks", "bad"}, std::string("file:///etc/passwd")));
     TEST_CHECK(config.setOverride({"shell", "launcher", "quicklinks", "mdn"},
