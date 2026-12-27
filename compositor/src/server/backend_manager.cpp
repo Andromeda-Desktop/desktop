@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "core/process.h"
 #include "core/scanout_keeper.h"
+#include "output/output_settings.h"
 #include "protocols/async_file_writer.h"
 #include "server/dmabuf_modifiers.h"
 #include "server/drm_policy.h"
@@ -257,7 +258,7 @@ namespace andromeda {
 
   class BackendManager::Impl {
   public:
-    Impl(wl_display* display, Config::Drm config) : m_display(display), m_config(std::move(config)) {}
+    Impl(wl_display* display, DrmSettings config) : m_display(display), m_config(std::move(config)) {}
 
     ~Impl() {
 #if ANDROMEDA_HAS_NATIVE_DRM_POLICY
@@ -516,7 +517,7 @@ namespace andromeda {
 
   private:
     wl_display* m_display = nullptr;
-    Config::Drm m_config;
+    DrmSettings m_config;
     bool m_policyActive = false;
     wlr_backend* m_backend = nullptr;
     wlr_session* m_session = nullptr;
@@ -1137,7 +1138,7 @@ namespace andromeda {
 #endif
   };
 
-  std::unique_ptr<BackendManager> BackendManager::create(wl_display* display, const Config::Drm& config) {
+  std::unique_ptr<BackendManager> BackendManager::create(wl_display* display, const DrmSettings& config) {
     if (display == nullptr) {
       return nullptr;
     }

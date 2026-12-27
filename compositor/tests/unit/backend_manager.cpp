@@ -1,6 +1,7 @@
 #include "server/backend_manager.h"
 
 #include "check.h"
+#include "output/output_settings.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -167,7 +168,7 @@ namespace {
       }
     }
 
-    void start(const andromeda::Config::Drm& config) {
+    void start(const andromeda::DrmSettings& config) {
       manager = andromeda::BackendManager::create(display, config);
       CHECK(manager != nullptr);
       if (manager) {
@@ -456,8 +457,8 @@ ANDROMEDA_TEST(descriptorAuditRejectsExcludedGpuWhenUdevMetadataDisappears) {
     auto& ignored = fixture.inventory.addGpu(1, "0000:01:00.0");
     auto& render = fixture.inventory.addRenderNode(ignored, 129);
     fixture.start(
-        usePciSelector ? andromeda::Config::Drm{.ignoredDevices = {}, .ignoredPciAddresses = {"0000:01:00.0"}}
-                       : andromeda::Config::Drm{.ignoredDevices = {ignored.node}, .ignoredPciAddresses = {}}
+        usePciSelector ? andromeda::DrmSettings{.ignoredDevices = {}, .ignoredPciAddresses = {"0000:01:00.0"}}
+                       : andromeda::DrmSettings{.ignoredDevices = {ignored.node}, .ignoredPciAddresses = {}}
     );
 
     CHECK(fixture.verifyOpenDevice(allowed.device));

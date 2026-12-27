@@ -357,6 +357,8 @@ namespace andromeda {
 
   const HotCornersSettings& hotCornersSettings() { return config().hotCorners; }
 
+  const ScreenCornersSettings& screenCornersSettings() { return config().screenCorners; }
+
   const std::vector<ConfigDiagnostic>& configDiagnostics() { return configStore().diagnostics(); }
 
   const std::filesystem::path& configRootPath() { return configStore().rootPath(); }

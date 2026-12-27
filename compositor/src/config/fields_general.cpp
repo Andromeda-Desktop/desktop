@@ -347,8 +347,8 @@ namespace andromeda {
       return fields;
     }
 
-    const registry::Fields<Config::ScreenCorners>& screenCornerFields() {
-      using C = Config::ScreenCorners;
+    const registry::Fields<ScreenCornersSettings>& screenCornerFields() {
+      using C = ScreenCornersSettings;
       static const registry::Fields<C> fields{
           registry::boolean("enabled", &C::enabled),
           registry::integer("size", 1, 100, &C::size),
