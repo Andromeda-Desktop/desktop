@@ -78,7 +78,8 @@ action() {
 
 start read "$FILES/Trail guide.pdf"
 wait_for "page 1 was not rendered" logged read "shown pdf page 1"
-run wtype $(printf -- '-k Page_Down -s 100 %.0s' 1 2 3 4 5 6)
+# The keyboard is new to the window: its first key waits until the window has it.
+run wtype -s 300 $(printf -- '-k Page_Down -s 100 %.0s' 1 2 3 4 5 6)
 remembered() { jq -e --arg path "$FILES/Trail guide.pdf" '.viewer.documents[] | select(.path == $path) | .page == 6 and .pages == 12' "$STATE" > /dev/null; }
 run "$ANDROMEDA" settle > /dev/null
 action window.close
