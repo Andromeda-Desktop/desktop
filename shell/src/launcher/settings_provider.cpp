@@ -207,7 +207,7 @@ void SettingsProvider::reset() {
   m_levelCommit.stop();
   m_level.reset();
   m_shown.clear();
-  m_registry.clear();
+  m_registry = std::vector<settings::SettingEntry>(); // clear() would keep the buffer
   if (last.has_value()) {
     send(*std::move(last), key, key);
   }

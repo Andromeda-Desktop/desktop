@@ -17,6 +17,7 @@
 #include "ui/controls/input.h"
 #include "ui/controls/label.h"
 #include "ui/palette.h"
+#include "util/file_utils.h"
 
 #include <array>
 #include <cstdlib>
@@ -30,6 +31,7 @@
 namespace {
 
   std::vector<std::string> g_ran;
+  bool g_emojiLoading = false;
 
   // Canned rows under a real provider id; files list the real Files actions.
   class CannedProvider final : public LauncherProvider {
@@ -48,7 +50,12 @@ namespace {
     [[nodiscard]] std::string_view id() const override { return m_id; }
     [[nodiscard]] std::string displayName() const override { return m_id; }
     [[nodiscard]] std::string_view defaultGlyphName() const override { return "file"; }
+    [[nodiscard]] bool trackUsage() const override { return m_id == "Emoji"; }
+    [[nodiscard]] bool isLoading() const override { return m_id == "Emoji" && g_emojiLoading; }
     [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override {
+      if (isLoading()) {
+        return {};
+      }
       // A sum has its answer and the web row.
       if (text.contains('*') ? m_id != "Calculator" && m_id != "Web" : m_id == "Calculator") {
         return {};
@@ -158,6 +165,9 @@ int main() {
   i18n::Service::instance().init("en");
   const auto dir = std::filesystem::temp_directory_path() / std::format("launcher-sheet-{}", getpid());
   std::filesystem::create_directories(dir);
+  setenv("XDG_STATE_HOME", dir.c_str(), 1);
+  std::filesystem::create_directories(FileUtils::stateDir());
+  std::ofstream(FileUtils::stateDir() + "/recently_used.json") << R"({"Emoji": ["emoji-0"]})";
   const std::string report = (dir / "Quarterly report.pdf").string();
   std::ofstream(report) << std::string(1'258'291, 'x');
 
@@ -236,7 +246,7 @@ int main() {
       }
   ));
   std::vector<LauncherResult> faces;
-  for (int i = 0; i < 60; ++i) {
+  for (int i = 0; i < 120; ++i) {
     faces.push_back({.id = std::format("emoji-{}", i), .title = "face", .badge = "☺", .category = "Smileys"});
   }
   panel.addProvider(std::make_unique<CannedProvider>("Emoji", std::move(faces)));
@@ -392,7 +402,17 @@ int main() {
   TEST_CHECK(key(XKB_KEY_k, KeyMod::Ctrl));
   draw("8-clipboard-actions");
   TEST_CHECK(key(XKB_KEY_Escape));
+  // The sheet has its size before the emoji are read, so it does not jump when they come.
+  const auto measured = [&] {
+    panel.layout(renderer, panel.preferredWidth(), panel.preferredHeight());
+    return panel.measureContentHeight(renderer, panel.preferredWidth());
+  };
+  g_emojiLoading = true;
   Access::mode(panel, "Emoji");
+  const float loading = measured();
+  g_emojiLoading = false;
+  Access::mode(panel, "Emoji");
+  TEST_CHECK(loading == measured());
   draw("9-emoji");
   TEST_CHECK(!Access::preview(panel));
 
