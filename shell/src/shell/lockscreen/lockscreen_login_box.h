@@ -2,6 +2,7 @@
 
 #include "config/config_types.h"
 #include "ui/palette.h"
+#include "widgets/login_box_type.h"
 
 #include <cstdint>
 #include <span>
@@ -18,7 +19,6 @@ namespace desktop_settings {
 
 namespace lockscreen_login_box {
 
-  constexpr std::string_view kWidgetType = "login_box";
   constexpr std::string_view kWidgetIdPrefix = "lockscreen-login-box@";
 
   constexpr std::string_view kLayoutKey = "layout";

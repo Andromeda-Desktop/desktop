@@ -15,7 +15,7 @@
 #include "launcher/launcher_settings_schema.h"
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/shortcut_registry.h"

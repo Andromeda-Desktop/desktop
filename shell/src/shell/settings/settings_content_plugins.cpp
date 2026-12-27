@@ -13,7 +13,6 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/dialogs/glyph_picker_dialog.h"
@@ -21,6 +20,7 @@
 #include "ui/style.h"
 #include "util/plugin_id.h"
 #include "util/string_utils.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include <algorithm>
 #include <cmath>

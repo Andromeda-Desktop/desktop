@@ -10,7 +10,6 @@
 #include "shell/settings/color_spec_picker.h"
 #include "shell/settings/path_browse.h"
 #include "shell/settings/settings_content_common.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "ui/builders.h"
 #include "ui/controls/input.h"
 #include "ui/controls/list_editor.h"

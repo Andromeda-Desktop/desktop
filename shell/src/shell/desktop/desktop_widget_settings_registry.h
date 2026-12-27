@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "shell/settings/widget_settings_registry.h"
+#include "widgets/setting_spec.h"
 
 #include <string_view>
 #include <unordered_map>

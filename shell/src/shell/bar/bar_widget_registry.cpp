@@ -1,10 +1,11 @@
-#include "shell/settings/widget_settings_registry.h"
+#include "shell/bar/bar_widget_registry.h"
 
 #include "bar/island_lanes.h"
+#include "bar/widget_action.h"
+#include "bar/widget_gesture.h"
 #include "config/schema/ranges.h"
 #include "i18n/i18n.h"
 #include "scripting/plugin_i18n.h"
-#include "scripting/plugin_panel_shell.h"
 #include "scripting/plugin_registry.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/active_window_widget_definition.h"
@@ -36,6 +37,7 @@
 #include "shell/bar/widgets/volume_widget_definition.h"
 #include "shell/bar/widgets/weather_widget_definition.h"
 #include "shell/bar/widgets/workspaces_widget_definition.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include <algorithm>
 #include <array>
@@ -52,34 +54,6 @@
 
 namespace settings {
   namespace schema = andromeda::config::schema;
-
-  // File/Folder/Glyph carry a String value; Select an Enum; ColorSpec a Color; the rest map 1:1.
-  schema::WidgetSettingType schemaTypeForControl(WidgetControlKind control) {
-    switch (control) {
-    case WidgetControlKind::Bool:
-      return schema::WidgetSettingType::Bool;
-    case WidgetControlKind::Int:
-      return schema::WidgetSettingType::Int;
-    case WidgetControlKind::Double:
-      return schema::WidgetSettingType::Double;
-    case WidgetControlKind::OptionalDouble:
-      return schema::WidgetSettingType::OptionalDouble;
-    case WidgetControlKind::String:
-    case WidgetControlKind::File:
-    case WidgetControlKind::Folder:
-    case WidgetControlKind::Glyph:
-      return schema::WidgetSettingType::String;
-    case WidgetControlKind::StringList:
-      return schema::WidgetSettingType::StringList;
-    case WidgetControlKind::StringMap:
-      return schema::WidgetSettingType::StringMap;
-    case WidgetControlKind::Select:
-      return schema::WidgetSettingType::Enum;
-    case WidgetControlKind::ColorSpec:
-      return schema::WidgetSettingType::Color;
-    }
-    return schema::WidgetSettingType::String;
-  }
 
   namespace {
 
@@ -764,6 +738,22 @@ namespace settings {
     return entries;
   }
 
+  namespace {
+
+    // Gesture bindings have a closed key set and a grammar. Verb existence is checked at bind-resolution time
+    // instead: there is no live IpcService here.
+    std::optional<std::string> refusedGestureBinding(std::string_view key, std::string_view value) {
+      if (!noctalia::bar::parseGestureKey(key).has_value()) {
+        return "unknown gesture";
+      }
+      if (const auto action = noctalia::bar::parseWidgetAction(value); !action.has_value()) {
+        return action.error();
+      }
+      return std::nullopt;
+    }
+
+  } // namespace
+
   std::vector<WidgetSettingSpec> commonWidgetSettingSpecs() {
     auto enabled = boolSpec("enabled", true);
     auto interactive = boolSpec("interactive", true);
@@ -782,6 +772,7 @@ namespace settings {
     // definition and plugin widgets, because this list is merged into all of them.
     // Non-interactive widgets ignore pointer input, so gesture bindings are irrelevant.
     auto actions = stringMapSpec("actions");
+    actions.schema.refusesEntry = refusedGestureBinding;
     actions.visibleWhen = WidgetSettingVisibility{"interactive", {"true"}};
 
     return {
@@ -867,216 +858,6 @@ namespace settings {
     }
 
   } // namespace
-
-  std::vector<WidgetSettingSpec> manifestSettingSpecs(
-      const std::vector<scripting::ManifestField>& fields, const scripting::PluginTranslationCatalog* translations
-  ) {
-    // Host-injected panel shell fields carry no label key; their labels come from
-    // pluginPanelShellSettingSpecs() and callers drop the specs produced here.
-    const auto translate = [&](const std::string& key) {
-      if (key.empty() || translations == nullptr) {
-        return key;
-      }
-      return translations->translate(key);
-    };
-
-    std::vector<WidgetSettingSpec> specs;
-    specs.reserve(fields.size());
-    for (const auto& field : fields) {
-      WidgetSettingSpec spec;
-      spec.schema.key = field.key;
-      spec.literalLabel = translate(field.labelKey);
-      spec.literalDescription = translate(field.descriptionKey);
-      spec.advanced = field.advanced;
-      spec.schema.minValue = field.minValue;
-      spec.schema.maxValue = field.maxValue;
-      spec.schema.step = field.step;
-
-      switch (field.type) {
-      case scripting::ManifestFieldType::Bool:
-        spec.control = WidgetControlKind::Bool;
-        spec.schema.defaultValue = field.boolDefault;
-        break;
-      case scripting::ManifestFieldType::Int:
-        spec.control = WidgetControlKind::Int;
-        spec.schema.defaultValue = static_cast<std::int64_t>(field.numberDefault);
-        break;
-      case scripting::ManifestFieldType::Double:
-        spec.control = WidgetControlKind::Double;
-        spec.schema.defaultValue = field.numberDefault;
-        break;
-      case scripting::ManifestFieldType::StringList:
-        spec.control = WidgetControlKind::StringList;
-        spec.schema.defaultValue = field.stringListDefault;
-        break;
-      case scripting::ManifestFieldType::StringMap:
-        spec.control = WidgetControlKind::StringMap;
-        spec.schema.defaultValue = field.stringMapDefault;
-        break;
-      case scripting::ManifestFieldType::File:
-        spec.control = WidgetControlKind::File;
-        spec.schema.defaultValue = field.stringDefault;
-        spec.extensions = field.extensions;
-        break;
-      case scripting::ManifestFieldType::Folder:
-        spec.control = WidgetControlKind::Folder;
-        spec.schema.defaultValue = field.stringDefault;
-        break;
-      case scripting::ManifestFieldType::Select:
-        spec.control = WidgetControlKind::Select;
-        spec.schema.defaultValue = field.stringDefault;
-        spec.literalLabels = true;
-        for (const auto& opt : field.options) {
-          spec.schema.enumValues.push_back(opt.value);
-          spec.options.push_back(WidgetSettingSelectOption{.value = opt.value, .labelKey = translate(opt.labelKey)});
-        }
-        break;
-      case scripting::ManifestFieldType::Color:
-        spec.control = WidgetControlKind::ColorSpec;
-        spec.schema.defaultValue = field.stringDefault;
-        break;
-      case scripting::ManifestFieldType::Glyph:
-        spec.control = WidgetControlKind::Glyph;
-        spec.schema.defaultValue = field.stringDefault;
-        break;
-      case scripting::ManifestFieldType::String:
-      default:
-        spec.control = WidgetControlKind::String;
-        spec.schema.defaultValue = field.stringDefault;
-        break;
-      }
-      spec.schema.type = schemaTypeForControl(spec.control);
-
-      if (field.visibleWhen.has_value()) {
-        spec.visibleWhen = WidgetSettingVisibility{field.visibleWhen->key, field.visibleWhen->values};
-      }
-      specs.push_back(std::move(spec));
-    }
-    return specs;
-  }
-
-  std::vector<WidgetSettingSpec> pluginPanelShellSettingSpecs(const scripting::PluginEntry& entry) {
-    if (entry.kind != scripting::PluginEntryKind::Panel) {
-      return {};
-    }
-    const std::string placementKey = scripting::panelShellSettingKey(entry.id, "placement");
-    const std::string positionKey = scripting::panelShellSettingKey(entry.id, "position");
-    const std::string openNearClickKey = scripting::panelShellSettingKey(entry.id, "open_near_click");
-    const std::string layerKey = scripting::panelShellSettingKey(entry.id, "layer");
-    const std::string entryTitle = entry.id;
-    const auto entryPrefix = [&](std::string_view suffix) {
-      std::string label = entryTitle;
-      label.append(" · ");
-      label.append(suffix);
-      return label;
-    };
-
-    auto placementSpec = [&](const scripting::ManifestField* field) {
-      WidgetSettingSpec spec;
-      spec.schema.key = placementKey;
-      spec.literalLabel = entryPrefix(tr("settings.plugins.panels.placement.label"));
-      spec.literalDescription = tr("settings.plugins.panels.placement.description");
-      spec.control = WidgetControlKind::Select;
-      spec.segmented = true;
-      spec.literalLabels = true;
-      spec.schema.defaultValue = field != nullptr ? field->defaultValue() : entry.panelPlacementDefault;
-      spec.options = {
-          {"attached", tr("settings.options.shell.panel-placement.attached")},
-          {"floating", tr("settings.options.shell.panel-placement.floating")},
-      };
-      for (const auto& option : spec.options) {
-        spec.schema.enumValues.push_back(option.value);
-      }
-      spec.schema.type = schemaTypeForControl(spec.control);
-      return spec;
-    };
-
-    auto positionSpec = [&](const scripting::ManifestField* field) {
-      WidgetSettingSpec spec;
-      spec.schema.key = positionKey;
-      spec.literalLabel = entryPrefix(tr("settings.plugins.panels.position.label"));
-      spec.literalDescription = tr("settings.plugins.panels.position.description");
-      spec.control = WidgetControlKind::Select;
-      spec.literalLabels = true;
-      spec.schema.defaultValue = field != nullptr ? field->defaultValue() : entry.panelPositionDefault;
-      spec.options = {
-          {"auto", tr("settings.options.panel-position.auto")},
-          {"center", tr("settings.options.screen-position.center")},
-          {"top_left", tr("settings.options.screen-position.top-left")},
-          {"top_center", tr("settings.options.screen-position.top-center")},
-          {"top_right", tr("settings.options.screen-position.top-right")},
-          {"center_left", tr("settings.options.screen-position.center-left")},
-          {"center_right", tr("settings.options.screen-position.center-right")},
-          {"bottom_left", tr("settings.options.screen-position.bottom-left")},
-          {"bottom_center", tr("settings.options.screen-position.bottom-center")},
-          {"bottom_right", tr("settings.options.screen-position.bottom-right")},
-      };
-      for (const auto& option : spec.options) {
-        spec.schema.enumValues.push_back(option.value);
-      }
-      spec.schema.type = schemaTypeForControl(spec.control);
-      return spec;
-    };
-
-    auto layerSpec = [&](const scripting::ManifestField* field) {
-      WidgetSettingSpec spec;
-      spec.schema.key = layerKey;
-      spec.literalLabel = entryPrefix(tr("settings.plugins.panels.layer.label"));
-      spec.literalDescription = tr("settings.plugins.panels.layer.description");
-      spec.control = WidgetControlKind::Select;
-      spec.segmented = true;
-      spec.literalLabels = true;
-      spec.schema.defaultValue = field != nullptr ? field->defaultValue() : entry.panelLayerDefault;
-      spec.options = {
-          {"top", tr("settings.options.layer.top")},
-          {"overlay", tr("settings.options.layer.overlay")},
-      };
-      for (const auto& option : spec.options) {
-        spec.schema.enumValues.push_back(option.value);
-      }
-      spec.schema.type = schemaTypeForControl(spec.control);
-      spec.visibleWhen = WidgetSettingVisibility{placementKey, {"floating"}};
-      return spec;
-    };
-
-    auto openNearClickSpec = [&](const scripting::ManifestField* field) {
-      WidgetSettingSpec spec;
-      spec.schema.key = openNearClickKey;
-      spec.literalLabel = entryPrefix(tr("settings.plugins.panels.open-near-click.label"));
-      spec.literalDescription = tr("settings.plugins.panels.open-near-click.description");
-      spec.control = WidgetControlKind::Bool;
-      spec.schema.defaultValue = field != nullptr ? field->defaultValue() : entry.panelOpenNearClickDefault;
-      spec.schema.type = schema::WidgetSettingType::Bool;
-      spec.visibleWhen = WidgetSettingVisibility{
-          {placementKey, {"attached"}},
-          {positionKey, {"auto"}},
-      };
-      return spec;
-    };
-
-    const scripting::ManifestField* placementField = nullptr;
-    const scripting::ManifestField* positionField = nullptr;
-    const scripting::ManifestField* openNearClickField = nullptr;
-    const scripting::ManifestField* layerField = nullptr;
-    for (const auto& field : entry.settings) {
-      if (field.key == placementKey) {
-        placementField = &field;
-      } else if (field.key == positionKey) {
-        positionField = &field;
-      } else if (field.key == openNearClickKey) {
-        openNearClickField = &field;
-      } else if (field.key == layerKey) {
-        layerField = &field;
-      }
-    }
-
-    return {
-        placementSpec(placementField),
-        positionSpec(positionField),
-        layerSpec(layerField),
-        openNearClickSpec(openNearClickField),
-    };
-  }
 
   bool widgetSettingIsVisible(
       const Config& config, std::string_view widgetName, const WidgetSettingSpec& spec,
@@ -1175,39 +956,6 @@ namespace settings {
     return typeWidgetSettingSpecs(type, config);
   }
 
-  namespace {
-
-    bool widgetSettingValuesEqual(const WidgetSettingValue& a, const WidgetSettingValue& b) {
-      const auto numericValue = [](const WidgetSettingValue& value) -> std::optional<double> {
-        if (const auto* i = std::get_if<std::int64_t>(&value)) {
-          return static_cast<double>(*i);
-        }
-        if (const auto* d = std::get_if<double>(&value)) {
-          return *d;
-        }
-        return std::nullopt;
-      };
-
-      const auto aNum = numericValue(a);
-      const auto bNum = numericValue(b);
-      if (aNum.has_value() || bNum.has_value()) {
-        return aNum.has_value() && bNum.has_value() && std::abs(*aNum - *bNum) <= 1.0e-5;
-      }
-      if (a.index() != b.index()) {
-        return false;
-      }
-      return std::visit(
-          [&](const auto& lhs) {
-            using T = std::decay_t<decltype(lhs)>;
-            const auto* rhs = std::get_if<T>(&b);
-            return rhs != nullptr && lhs == *rhs;
-          },
-          a
-      );
-    }
-
-  } // namespace
-
   std::optional<WidgetSettingSpec> findWidgetSettingSpec(std::string_view widgetType, std::string_view settingKey) {
     return findWidgetSettingSpec(widgetType, settingKey, nullptr);
   }
@@ -1253,9 +1001,9 @@ namespace settings {
   }
 
   andromeda::config::schema::WidgetSettingSchema
-  widgetSettingSchema(std::string_view type, const WidgetConfig* config, scripting::PluginRegistry* pluginRegistry) {
+  widgetSettingSchema(std::string_view type, scripting::PluginRegistry& pluginRegistry) {
     andromeda::config::schema::WidgetSettingSchema out;
-    if (auto pluginEntry = resolvePluginWidget(type, pluginRegistry)) {
+    if (auto pluginEntry = resolvePluginWidget(type, &pluginRegistry)) {
       for (const auto& spec : manifestSettingSpecs(pluginEntry->entry->settings)) {
         out.push_back(spec.schema);
       }
@@ -1272,12 +1020,18 @@ namespace settings {
       for (const auto& spec : commonWidgetSettingSpecs()) {
         out.push_back(spec.schema);
       }
+      // A manifest's own `actions` setting is read as gesture bindings too.
+      for (auto& field : out) {
+        if (field.key == "actions") {
+          field.refusesEntry = refusedGestureBinding;
+        }
+      }
       return out;
     }
     if (auto fields = typedWidgetSettingSchema(type)) {
       return std::move(*fields);
     }
-    for (const auto& spec : widgetSettingSpecs(type, config)) {
+    for (const auto& spec : sharedSettingSpecs(type, nullptr)) {
       out.push_back(spec.schema);
     }
     return out;
@@ -1293,66 +1047,6 @@ namespace settings {
       return spec->schema;
     }
     return std::nullopt;
-  }
-
-  bool configOverrideValueMatchesWidgetSetting(
-      const ConfigOverrideValue& overrideValue, const WidgetSettingValue& settingValue
-  ) {
-    const auto matchesBool = [&](bool value) {
-      if (const auto* settingBool = std::get_if<bool>(&settingValue)) {
-        return value == *settingBool;
-      }
-      return false;
-    };
-    const auto matchesInt = [&](std::int64_t value) {
-      if (const auto* settingInt = std::get_if<std::int64_t>(&settingValue)) {
-        return value == *settingInt;
-      }
-      if (const auto* settingDouble = std::get_if<double>(&settingValue)) {
-        return std::abs(static_cast<double>(value) - *settingDouble) <= 1.0e-5;
-      }
-      return false;
-    };
-    const auto matchesDouble = [&](double value) {
-      if (const auto* settingDouble = std::get_if<double>(&settingValue)) {
-        return std::abs(value - *settingDouble) <= 1.0e-5;
-      }
-      if (const auto* settingInt = std::get_if<std::int64_t>(&settingValue)) {
-        return std::abs(value - static_cast<double>(*settingInt)) <= 1.0e-5;
-      }
-      return false;
-    };
-    const auto matchesString = [&](const std::string& value) {
-      if (const auto* settingString = std::get_if<std::string>(&settingValue)) {
-        return value == *settingString;
-      }
-      return false;
-    };
-    const auto matchesStringList = [&](const std::vector<std::string>& value) {
-      if (const auto* settingList = std::get_if<std::vector<std::string>>(&settingValue)) {
-        return value == *settingList;
-      }
-      return false;
-    };
-
-    return std::visit(
-        [&](const auto& value) -> bool {
-          using T = std::decay_t<decltype(value)>;
-          if constexpr (std::is_same_v<T, bool>) {
-            return matchesBool(value);
-          } else if constexpr (std::is_same_v<T, std::int64_t>) {
-            return matchesInt(value);
-          } else if constexpr (std::is_same_v<T, double>) {
-            return matchesDouble(value);
-          } else if constexpr (std::is_same_v<T, std::string>) {
-            return matchesString(value);
-          } else if constexpr (std::is_same_v<T, std::vector<std::string>>) {
-            return matchesStringList(value);
-          }
-          return false;
-        },
-        overrideValue
-    );
   }
 
   bool widgetOverrideValueMatchesRegistryDefault(
@@ -1450,78 +1144,6 @@ namespace settings {
     };
 
     return !widgetSettingValuesEqual(resolvedValue(withOverride), resolvedValue(withoutOverride));
-  }
-
-  namespace {
-
-    // The manifest-declared default for a plugin-level setting key, mirroring the
-    // plugin settings editor's spec assembly: plugin [[setting]] fields first, then
-    // each [[panel]] entry's shell placement specs and panel-declared fields.
-    std::optional<WidgetSettingValue> pluginSettingDefault(std::string_view pluginId, std::string_view settingKey) {
-      const auto* manifest = scripting::PluginRegistry::instance().findManifest(pluginId);
-      if (manifest == nullptr) {
-        return std::nullopt;
-      }
-      const auto fieldDefault =
-          [&](const std::vector<scripting::ManifestField>& fields) -> std::optional<WidgetSettingValue> {
-        const auto it = std::ranges::find_if(fields, [&](const scripting::ManifestField& field) {
-          return field.key == settingKey;
-        });
-        if (it == fields.end()) {
-          return std::nullopt;
-        }
-        return it->defaultValue();
-      };
-      if (auto value = fieldDefault(manifest->settings)) {
-        return value;
-      }
-      for (const auto& entry : manifest->entries) {
-        if (entry.kind != scripting::PluginEntryKind::Panel) {
-          continue;
-        }
-        for (const auto& spec : pluginPanelShellSettingSpecs(entry)) {
-          if (spec.schema.key == settingKey) {
-            return spec.schema.defaultValue;
-          }
-        }
-        if (auto value = fieldDefault(entry.settings)) {
-          return value;
-        }
-      }
-      return std::nullopt;
-    }
-
-  } // namespace
-
-  bool pluginSettingOverrideIsEffective(
-      std::string_view pluginId, std::string_view settingKey, const Config& withOverride, const Config& withoutOverride
-  ) {
-    const auto valueInConfig = [&](const Config& cfg) -> std::optional<WidgetSettingValue> {
-      const auto pluginIt = cfg.plugins.pluginSettings.find(std::string(pluginId));
-      if (pluginIt == cfg.plugins.pluginSettings.end()) {
-        return std::nullopt;
-      }
-      const auto keyIt = pluginIt->second.find(std::string(settingKey));
-      if (keyIt == pluginIt->second.end()) {
-        return std::nullopt;
-      }
-      return keyIt->second;
-    };
-    const auto withValue = valueInConfig(withOverride);
-    const auto withoutValue = valueInConfig(withoutOverride);
-    if (!withValue.has_value() && !withoutValue.has_value()) {
-      return false;
-    }
-
-    const auto defaultValue = pluginSettingDefault(pluginId, settingKey);
-    if (!defaultValue.has_value()) {
-      // Unknown key (plugin not loaded or stale override): presence alone decides.
-      if (!withValue.has_value() || !withoutValue.has_value()) {
-        return true;
-      }
-      return !widgetSettingValuesEqual(*withValue, *withoutValue);
-    }
-    return !widgetSettingValuesEqual(withValue.value_or(*defaultValue), withoutValue.value_or(*defaultValue));
   }
 
 } // namespace settings

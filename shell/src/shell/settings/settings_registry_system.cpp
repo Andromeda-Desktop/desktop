@@ -17,7 +17,7 @@
 #include "notification/notification_settings_schema.h"
 #include "pipewire/sound_player.h"
 #include "session/session_settings.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/shortcut_registry.h"

@@ -403,7 +403,7 @@ build = "shell"
 name = "bar widgets"
 keywords = ["widget", "bar widget", "clock", "battery widget", "widgets"]
 module = "shell"
-entry = ["shell/src/shell/bar/widget_action.cpp", "shell/src/shell/settings/bar_widget_editor.cpp"]
+entry = ["shell/src/bar/widget_action.cpp", "shell/src/shell/settings/bar_widget_editor.cpp"]
 test = "tests/e2e/island_bars_workspace.sh"
 build = "shell"
 

@@ -9,7 +9,7 @@
 #include "core/input/key_chord.h"
 #include "core/input/keybind_matcher.h"
 #include "render/core/wallpaper_types.h"
-#include "shell/chrome_hiding.h"
+#include "util/chrome_hiding.h"
 #include "ui/shadow_style.h"
 #include "ui/style.h"
 

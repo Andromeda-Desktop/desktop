@@ -6,7 +6,7 @@
 #include "protocols/toml.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
-#include "shell/settings/widget_settings_registry.h"
+#include "shell/bar/bar_widget_registry.h"
 
 #include <map>
 #include <print>

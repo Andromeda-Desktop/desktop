@@ -2,7 +2,7 @@
 #include "shell/bar/bar.h"
 #include "shell/bar/bar_instance.h"
 #include "shell/bar/bar_internal.h"
-#include "shell/chrome_hiding.h"
+#include "util/chrome_hiding.h"
 #include "shell/chrome_windows.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/style.h"

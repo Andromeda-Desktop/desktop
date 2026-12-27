@@ -11,7 +11,6 @@
 #include "design_tokens.h"
 #include "i18n/i18n.h"
 #include "render/core/color.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "theme_files/theme_store.h"
 #include "util/file_utils.h"
 #include "util/plugin_id.h"
@@ -187,15 +186,6 @@ namespace {
       const auto it = b.find(key);
       return it != b.end() && widgetConfigEqual(value, it->second);
     });
-  }
-
-  bool isWidgetSettingOverridePath(const std::vector<std::string>& path) {
-    return path.size() == 3 && path[0] == "widget";
-  }
-
-  bool isPluginSettingOverridePath(const std::vector<std::string>& path) {
-    // {"plugin_settings", pluginId, key}; pluginId is "author/plugin".
-    return path.size() == 3 && path[0] == "plugin_settings";
   }
 
   // Override-effectiveness equality. Every config section uses its compiler-generated operator== (exact
@@ -1200,12 +1190,19 @@ bool ConfigService::overridePathEffectiveInTable(
     return true;
   }
 
-  if (isWidgetSettingOverridePath(path)) {
-    return settings::widgetSettingOverrideIsEffective(path[1], path[2], *parsedWith, *withoutOverride);
+  for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
+    if (feature->overrides.overrideInEffect != nullptr) {
+      if (const auto answer = feature->overrides.overrideInEffect(path, *parsedWith, *withoutOverride)) {
+        return *answer;
+      }
+    }
   }
-
-  if (isPluginSettingOverridePath(path)) {
-    return settings::pluginSettingOverrideIsEffective(path[1], path[2], *parsedWith, *withoutOverride);
+  for (const andromeda::config::HeldFeature* feature : andromeda::config::heldFeatures()) {
+    if (feature->overrideInEffect != nullptr) {
+      if (const auto answer = feature->overrideInEffect(path, *parsedWith, *withoutOverride)) {
+        return *answer;
+      }
+    }
   }
 
   return !configEqual(*parsedWith, *withoutOverride);

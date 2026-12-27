@@ -3,7 +3,7 @@
 #include "bar/bar_settings.h"
 #include "bar/island_lanes.h"
 #include "shell/settings/bar_shown_lanes.h"
-#include "shell/settings/widget_settings_registry.h"
+#include "shell/bar/bar_widget_registry.h"
 #include "tests/test_check.h"
 
 #include <algorithm>

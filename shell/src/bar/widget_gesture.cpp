@@ -1,4 +1,4 @@
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_gesture.h"
 #include "core/input/pointer_axis.h"
 
 #include <algorithm>

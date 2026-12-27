@@ -2,7 +2,7 @@
 
 #include "config/config_types.h"
 #include "config/schema/widget_schema.h"
-#include "shell/settings/widget_settings_registry.h"
+#include "widgets/setting_spec.h"
 
 #include <algorithm>
 #include <cmath>

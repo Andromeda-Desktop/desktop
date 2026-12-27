@@ -3,6 +3,8 @@
 #include "util/thread_name.h"
 
 #include "config/config_service.h"
+#include "config/schema/config_schema.h"
+#include "config/schema/engine.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
@@ -338,6 +340,24 @@ namespace scripting {
     registry.setSources(std::move(roots));
     registry.setEnabledFilter(std::move(enabled));
     registry.scan();
+  }
+
+  PluginRegistry candidatePluginRegistry(const toml::table& root) {
+    namespace schema = andromeda::config::schema;
+    PluginsConfig plugins;
+    schema::Diagnostics sink; // schema issues are already reported by the check of each section
+    if (const auto* pluginsTbl = root["plugins"].as_table()) {
+      const bool sourcesConfigured = (*pluginsTbl)["source"].as_array() != nullptr;
+      schema::readInto(*pluginsTbl, plugins, schema::pluginsSchema(), "plugins", sink);
+      if (!sourcesConfigured && plugins.sources.empty()) {
+        plugins.sources = defaultPluginSources();
+      }
+    } else {
+      plugins.sources = defaultPluginSources();
+    }
+    PluginRegistry registry;
+    applyPluginSourcesToRegistry(registry, plugins);
+    return registry;
   }
 
   std::optional<PluginSourceConfig> PluginManager::findSource(std::string_view name) const {

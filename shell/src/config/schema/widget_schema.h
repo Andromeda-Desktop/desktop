@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Schema (validity authority) for widget settings. Unlike a section Schema<T>,
@@ -44,6 +45,8 @@ namespace andromeda::config::schema {
     // An unset value inherits the owning bar's same-named key (its monitor override first), so presence is
     // meaningful: an explicit value equal to `defaultValue` is still an override. Bool settings only.
     bool inheritsFromBar = false;
+    // StringMap only: why the entry `key = value` is refused, nullopt when it is not. Null: any string goes.
+    std::optional<std::string> (*refusesEntry)(std::string_view key, std::string_view value) = nullptr;
   };
 
   using WidgetSettingSchema = std::vector<WidgetSettingField>;

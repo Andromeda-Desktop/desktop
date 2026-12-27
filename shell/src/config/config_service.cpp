@@ -20,15 +20,12 @@
 #include "ipc/ipc_service.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/setup_layer.h"
-#include "shell/desktop/desktop_widget_settings_registry.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
 #include <charconv>
 #include <chrono>
-#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -149,19 +146,6 @@ namespace {
         .count();
   }
 
-  std::optional<double> finiteDouble(const toml::node_view<const toml::node>& node) {
-    if (auto v = node.value<double>()) {
-      if (!std::isfinite(*v)) {
-        return std::nullopt;
-      }
-      return v;
-    }
-    if (auto v = node.value<int64_t>()) {
-      return static_cast<double>(*v);
-    }
-    return std::nullopt;
-  }
-
   std::vector<std::string> readStringArray(const toml::node& node) {
     std::vector<std::string> result;
     if (const auto* arr = node.as_array()) {
@@ -174,221 +158,20 @@ namespace {
     return result;
   }
 
-  // Returns true if `key` is a color-typed setting for `widget`, per the widget
-  // setting schema (the single source — not a hand-maintained key list).
-  [[nodiscard]] const schema::WidgetSettingField*
-  findColorField(const schema::WidgetSettingSchema& fields, std::string_view key) {
-    const auto it = std::ranges::find(fields, key, &schema::WidgetSettingField::key);
-    if (it == fields.end() || it->type != schema::WidgetSettingType::Color) {
-      return nullptr;
-    }
-    return &*it;
-  }
-
-  void validateWidgetColorSettingValue(const WidgetSettingValue& value, const std::string& context) {
-    const auto* raw = std::get_if<std::string>(&value);
-    if (raw == nullptr) {
-      throw std::runtime_error(context + ": expected string ColorSpec");
-    }
-    if (StringUtils::trim(*raw).empty()) {
-      throw std::runtime_error(context + ": empty color value is not valid here");
-    }
-    (void)colorSpecFromConfigString(*raw, context);
-  }
-
-  void validateWidgetColorSettings(std::string_view widgetName, const WidgetConfig& widget) {
-    const auto fields = settings::widgetSettingSchema(widget.type);
-    for (const auto& [key, value] : widget.settings) {
-      if (findColorField(fields, key) == nullptr) {
-        continue;
-      }
-      validateWidgetColorSettingValue(value, "widget." + std::string(widgetName) + "." + key);
-    }
-  }
-
-  void validateWidgetScaleSetting(std::string_view widgetName, const WidgetConfig& widget) {
-    if (!widget.hasSetting("scale")) {
-      return;
-    }
-    (void)resolveWidgetContentScale(1.0F, &widget, "widget." + std::string(widgetName) + ".scale");
-  }
-
-  void validateWidgetSettings(std::string_view widgetName, const WidgetConfig& widget) {
-    validateWidgetColorSettings(widgetName, widget);
-    validateWidgetScaleSetting(widgetName, widget);
-    if (auto error = settings::validateWidgetSemantics(widget.type, &widget); error.has_value()) {
-      throw std::runtime_error("widget." + std::string(widgetName) + ": " + *error);
-    }
-  }
-
-  std::optional<std::string> componentOwnerId(std::string_view ownerPath, std::string_view prefix) {
-    if (!ownerPath.starts_with(prefix) || ownerPath.size() <= prefix.size()) {
-      return std::nullopt;
-    }
-    return std::string(ownerPath.substr(prefix.size()));
-  }
-
   void restoreInvalidComponents(
       Config& candidate, const Config& active, const andromeda::config::schema::Diagnostics& diagnostics
   ) {
-    const auto restorePlacementWidget = [](std::vector<DesktopWidgetState>& candidateWidgets,
-                                           const std::vector<DesktopWidgetState>& activeWidgets,
-                                           const std::string& id) {
-      const auto candidateWidget = std::ranges::find(candidateWidgets, id, &DesktopWidgetState::id);
-      const auto activeWidget = std::ranges::find(activeWidgets, id, &DesktopWidgetState::id);
-      if (activeWidget != activeWidgets.end()) {
-        if (candidateWidget != candidateWidgets.end()) {
-          *candidateWidget = *activeWidget;
-        } else {
-          candidateWidgets.push_back(*activeWidget);
-        }
-      } else if (candidateWidget != candidateWidgets.end()) {
-        candidateWidgets.erase(candidateWidget);
-      }
-    };
-
     for (const auto& entry : diagnostics.entries) {
       if (entry.severity != andromeda::config::schema::Diagnostics::Severity::Error
           || entry.recoveryScope != andromeda::config::schema::Diagnostics::RecoveryScope::Component) {
         continue;
       }
-      if (const auto barId = componentOwnerId(entry.ownerPath, "widget.")) {
-        candidate.widgets.erase(*barId);
-        if (const auto activeWidget = active.widgets.find(*barId); activeWidget != active.widgets.end()) {
-          candidate.widgets.emplace(*barId, activeWidget->second);
-        }
-      } else if (const auto desktopId = componentOwnerId(entry.ownerPath, "desktop_widgets.widget.")) {
-        restorePlacementWidget(candidate.desktopWidgets.widgets, active.desktopWidgets.widgets, *desktopId);
-      } else if (const auto lockscreenId = componentOwnerId(entry.ownerPath, "lockscreen_widgets.widget.")) {
-        restorePlacementWidget(candidate.lockscreenWidgets.widgets, active.lockscreenWidgets.widgets, *lockscreenId);
-      }
-    }
-  }
-
-  void validateDesktopWidgetColorSettings(const DesktopWidgetState& widget, std::string_view section) {
-    const auto fields = desktop_settings::desktopWidgetSettingSchema(widget.type);
-    for (const auto& [key, value] : widget.settings) {
-      if (findColorField(fields, key) == nullptr) {
-        continue;
-      }
-      validateWidgetColorSettingValue(value, std::string(section) + ".widget." + widget.id + ".settings." + key);
-    }
-  }
-
-  DesktopWidgetState
-  readDesktopWidgetState(std::string_view id, const toml::table& widgetTable, std::string_view colorSection) {
-    DesktopWidgetState widget;
-    widget.id = std::string(id);
-    if (auto explicitId = widgetTable["id"].value<std::string>()) {
-      widget.id = *explicitId;
-    }
-    if (auto type = widgetTable["type"].value<std::string>()) {
-      widget.type = *type;
-    }
-    if (auto output = widgetTable["output"].value<std::string>()) {
-      widget.outputName = *output;
-    }
-    if (auto cx = finiteDouble(widgetTable["cx"])) {
-      widget.cx = static_cast<float>(*cx);
-    }
-    if (auto cy = finiteDouble(widgetTable["cy"])) {
-      widget.cy = static_cast<float>(*cy);
-    }
-    if (auto placementWidth = finiteDouble(widgetTable["placement_width"])) {
-      widget.placementWidth = std::max(0.0F, static_cast<float>(*placementWidth));
-    }
-    if (auto placementHeight = finiteDouble(widgetTable["placement_height"])) {
-      widget.placementHeight = std::max(0.0F, static_cast<float>(*placementHeight));
-    }
-    if (auto boxWidth = finiteDouble(widgetTable["box_width"])) {
-      widget.boxWidth = std::max(0.0F, static_cast<float>(*boxWidth));
-    }
-    if (auto boxHeight = finiteDouble(widgetTable["box_height"])) {
-      widget.boxHeight = std::max(0.0F, static_cast<float>(*boxHeight));
-    }
-    if (auto rotation = finiteDouble(widgetTable["rotation"])) {
-      widget.rotationRad = static_cast<float>(*rotation);
-    }
-    if (auto flipX = widgetTable["flip_x"].value<bool>()) {
-      widget.flipX = *flipX;
-    }
-    if (auto flipY = widgetTable["flip_y"].value<bool>()) {
-      widget.flipY = *flipY;
-    }
-    if (auto enabled = widgetTable["enabled"].value<bool>()) {
-      widget.enabled = *enabled;
-    }
-    if (const auto* settingsTable = widgetTable["settings"].as_table()) {
-      for (const auto& [key, value] : *settingsTable) {
-        if (auto parsed = andromeda::config::readWidgetSettingValue(value); parsed.has_value()) {
-          widget.settings.emplace(std::string(key.str()), std::move(*parsed));
-        }
-      }
-    }
-    validateDesktopWidgetColorSettings(widget, colorSection);
-    return widget;
-  }
-
-  void parseWidgetsPlacementSection(
-      const toml::table& sectionTbl, DesktopWidgetsGridState& grid, std::vector<DesktopWidgetState>& widgets,
-      std::string_view colorSection
-  ) {
-    if (const auto* gridTable = sectionTbl["grid"].as_table()) {
-      if (auto visible = (*gridTable)["visible"].value<bool>()) {
-        grid.visible = *visible;
-      }
-      if (auto cellSize = (*gridTable)["cell_size"].value<int64_t>()) {
-        grid.cellSize = std::clamp(static_cast<std::int32_t>(*cellSize), 8, 256);
-      }
-      if (auto majorInterval = (*gridTable)["major_interval"].value<int64_t>()) {
-        grid.majorInterval = std::clamp(static_cast<std::int32_t>(*majorInterval), 1, 16);
-      }
-    }
-    if (const auto* widgetsTable = sectionTbl["widget"].as_table()) {
-      std::vector<DesktopWidgetState> parsedWidgets;
-      parsedWidgets.reserve(widgetsTable->size());
-      for (const auto& [idNode, widgetNode] : *widgetsTable) {
-        const auto* widgetTable = widgetNode.as_table();
-        if (widgetTable == nullptr) {
-          continue;
-        }
-        DesktopWidgetState widget;
-        try {
-          widget = readDesktopWidgetState(idNode.str(), *widgetTable, colorSection);
-        } catch (const std::exception& e) {
-          kLog.warn("{}.widget.{}: {}", colorSection, idNode.str(), e.what());
-          continue;
-        }
-        if (!widget.id.empty() && !widget.type.empty()) {
-          parsedWidgets.push_back(std::move(widget));
-        }
-      }
-
-      std::vector<std::string> order;
-      bool orderSpecified = false;
-      if (const auto* orderNode = sectionTbl.get("widget_order")) {
-        order = readStringArray(*orderNode);
-        orderSpecified = true;
-      }
-
-      widgets.clear();
-      std::vector<bool> used(parsedWidgets.size(), false);
-      for (const auto& orderedId : order) {
-        for (std::size_t i = 0; i < parsedWidgets.size(); ++i) {
-          if (!used[i] && parsedWidgets[i].id == orderedId) {
-            used[i] = true;
-            widgets.push_back(std::move(parsedWidgets[i]));
-            break;
-          }
-        }
-      }
-      if (!orderSpecified) {
-        for (std::size_t i = 0; i < parsedWidgets.size(); ++i) {
-          if (!used[i]) {
-            widgets.push_back(std::move(parsedWidgets[i]));
-          }
-        }
-      }
+      const auto restores = [&](const auto* feature) {
+        return feature->restore != nullptr && feature->restore(candidate, active, entry.ownerPath);
+      };
+      // The first feature that knows the path puts it back.
+      (void)(std::ranges::any_of(andromeda::config::featureSettings(), restores)
+             || std::ranges::any_of(andromeda::config::heldFeatures(), restores));
     }
   }
 
@@ -1584,24 +1367,10 @@ void ConfigService::parseConfigTable(
   };
   readSections(schema::leadingSections());
 
-  // Parse [widget.*] — named widget instances with per-widget settings
-  if (const auto* widgetTbl = tbl["widget"].as_table()) {
-    for (const auto& [name, node] : *widgetTbl) {
-      const auto* entryTbl = node.as_table();
-      if (entryTbl == nullptr) {
-        continue;
-      }
-
-      const std::string widgetName(name.str());
-      WidgetConfig wc = andromeda::config::readBarWidgetConfig(widgetName, *entryTbl, config);
-
-      try {
-        validateWidgetSettings(widgetName, wc);
-        config.widgets[widgetName] = std::move(wc);
-      } catch (const std::exception& e) {
-        config.widgets.erase(widgetName);
-        kLog.warn("widget.{}: {}", widgetName, e.what());
-      }
+  // The tables of the features whose values Config holds; bar widgets are read after the bar.
+  for (const andromeda::config::HeldFeature* feature : andromeda::config::heldFeatures()) {
+    if (feature->read != nullptr) {
+      feature->read(tbl, config);
     }
   }
 
@@ -1621,32 +1390,6 @@ void ConfigService::parseConfigTable(
 
   // Features drop what only the rest of the file shows to be wrong, once the sections are read.
   andromeda::config::resolveFeatures(config, tbl, schemaDiag);
-
-  // Parse [desktop_widgets]
-  if (const auto* desktopWidgetsTbl = tbl["desktop_widgets"].as_table()) {
-    auto& desktopWidgets = config.desktopWidgets;
-    if (auto v = (*desktopWidgetsTbl)["enabled"].value<bool>()) {
-      desktopWidgets.enabled = *v;
-    }
-    if (auto schemaVersion = (*desktopWidgetsTbl)["schema_version"].value<int64_t>()) {
-      desktopWidgets.schemaVersion = static_cast<std::int32_t>(*schemaVersion);
-    }
-    parseWidgetsPlacementSection(*desktopWidgetsTbl, desktopWidgets.grid, desktopWidgets.widgets, "desktop_widgets");
-  }
-
-  // Parse [lockscreen_widgets]
-  if (const auto* lockscreenWidgetsTbl = tbl["lockscreen_widgets"].as_table()) {
-    auto& lockscreenWidgets = config.lockscreenWidgets;
-    if (auto v = (*lockscreenWidgetsTbl)["enabled"].value<bool>()) {
-      lockscreenWidgets.enabled = *v;
-    }
-    if (auto schemaVersion = (*lockscreenWidgetsTbl)["schema_version"].value<int64_t>()) {
-      lockscreenWidgets.schemaVersion = static_cast<std::int32_t>(*schemaVersion);
-    }
-    parseWidgetsPlacementSection(
-        *lockscreenWidgetsTbl, lockscreenWidgets.grid, lockscreenWidgets.widgets, "lockscreen_widgets"
-    );
-  }
 
   // Parse [plugin_settings."author/plugin"] — open-ended per-plugin setting maps,
   // validated against the manifest schema (not the static pluginsSchema). Keys may
