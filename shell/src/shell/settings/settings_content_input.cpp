@@ -11,6 +11,8 @@
 #include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
+#include "ui/controls/input.h"
+#include "ui/controls/reorder_controller.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/select.h"
 #include "ui/palette.h"
@@ -424,66 +426,125 @@ namespace settings {
       addCard(content, text("tablet"), std::move(card), ctx.scale);
     }
 
-    // The layouts in their order, then the row that adds one.
-    void addLayouts(
-        Flex& card, const SettingsInputContext& ctx, const Keys& keys, const std::vector<std::string>& sources
-    ) {
+    // The layouts in their order, dragged to move (the first is the default), then the row that adds one.
+    void addLayouts(Flex& card, const SettingsInputContext& ctx, const std::vector<std::string>& sources) {
       const float scale = ctx.scale;
+      const auto write = [set = ctx.set](const std::vector<std::string>& next, bool newFirst) {
+        set("input.keyboard.layout", joinOptions(next));
+        // The variant belongs to the first layout.
+        if (newFirst) {
+          set("input.keyboard.variant", "");
+        }
+      };
+      auto list = std::make_unique<ReorderList>(scale, [write, sources](ReorderDrag::Move move) {
+        std::vector<std::string> next = sources;
+        if (applyReorder(next, move)) {
+          write(next, next.front() != sources.front());
+        }
+      });
+      list->setAlign(FlexAlign::Stretch);
+      std::vector<Node*> rows;
       for (std::size_t i = 0; i < sources.size(); ++i) {
         const xkb::Layout* known = xkb::findLayout(*ctx.catalog, sources[i]);
+        const std::string name = known != nullptr ? known->description : sources[i];
         auto end = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
         if (sources.size() > 1) {
           if (i == 0) {
             end->addChild(page_rows::valueText(text("keyboard.default-source"), scale));
           }
           end->addChild(
-              page_rows::iconButton("close", text("keyboard.remove-source"), scale, [set = ctx.set, sources, i] {
+              page_rows::iconButton("close", text("keyboard.remove-source"), scale, [write, sources, i] {
                 std::vector<std::string> rest = sources;
                 rest.erase(rest.begin() + static_cast<std::ptrdiff_t>(i));
-                set("input.keyboard.layout", joinOptions(rest));
-                if (i == 0) {
-                  set("input.keyboard.variant", "");
-                }
+                write(rest, i == 0);
               })
           );
         }
-        auto line = group::row(known != nullptr ? known->description : sources[i], std::move(end), scale);
-        lead(*line, "keyboard", scale);
-        card.addChild(std::move(line));
+        auto line = group::row(name, std::move(end), scale);
+        if (sources.size() > 1) {
+          auto handle = list->reorder().makeHandle(i, text("keyboard.move-source"));
+          line->setGap(Tokens::spaceP12 * scale);
+          line->insertChildAt(0, std::move(handle));
+        } else {
+          lead(*line, "keyboard", scale);
+        }
+        rows.push_back(list->addChild(std::move(line)));
       }
-
-      std::vector<const xkb::Layout*> addable;
-      for (const xkb::Layout& layout : ctx.catalog->layouts) {
-        if (!std::ranges::contains(sources, layout.name)) {
-          addable.push_back(&layout);
+      group::rule(*list, scale);
+      std::vector<Node*> lines;
+      for (const auto& child : list->children()) {
+        if (!std::ranges::contains(rows, child.get())) {
+          lines.push_back(child.get());
         }
       }
-      std::ranges::sort(addable, {}, &xkb::Layout::description);
-      std::vector<std::string> labels;
-      std::vector<std::string> names;
-      for (const xkb::Layout* layout : addable) {
-        names.push_back(layout->name);
-        labels.push_back(layout->description);
-      }
-      Select* picker = nullptr;
-      auto add = ui::select({
-          .out = &picker,
-          .options = std::move(labels),
-          .fontSize = Style::fontSizeBody * scale,
-          .controlHeight = Style::controlHeight * scale,
-          .glyphSize = Style::fontSizeBody * scale,
-          .width = metrics::kSelectWidth * 0.8F * scale,
-          .onSelectionChanged = [set = ctx.set, sources,
-                                 names = std::move(names)](std::size_t index, std::string_view) {
+      list->reorder().attach(*list, std::move(rows), std::move(lines));
+      card.addChild(std::move(list));
+
+      SearchPickerOpenRequest request{
+          .title = text("keyboard.add-source"),
+          .options = {},
+          .selectedValue = {},
+          .placeholder = text("keyboard.find-source"),
+          .emptyText = text("keyboard.no-source"),
+          .settingPath = {},
+          .onSelect = [write, sources](const std::string& layout) {
             std::vector<std::string> next = sources;
-            next.push_back(names[index]);
-            set("input.keyboard.layout", joinOptions(next));
+            next.push_back(layout);
+            write(next, false);
           },
-      });
-      // An add picker has no current value: with an item preselected, picking that item would add nothing.
-      picker->clearSelection();
-      picker->setPlaceholder(text("keyboard.choose"));
-      keys.line(card, text("keyboard.add-source"), std::move(add));
+      };
+      for (const xkb::Layout& layout : ctx.catalog->layouts) {
+        if (!std::ranges::contains(sources, layout.name)) {
+          request.options.push_back({.value = layout.name, .label = layout.description, .description = {}});
+        }
+      }
+      std::ranges::sort(request.options, {}, &SelectOption::label);
+      card.addChild(group::row(
+          text("keyboard.add-source"),
+          page_rows::chevronButton(
+              text("keyboard.add-source"), scale,
+              [open = ctx.factory->context().openSearchPickerPopup, request = std::move(request)] {
+                if (open) {
+                  open(request);
+                }
+              },
+              "plus"
+          ),
+          scale
+      ));
+    }
+
+    // The keys that switch layouts today: a compositor shortcut, else an XKB "grp:" option; no row without either.
+    void addSwitchWith(Flex& card, const SettingsInputContext& ctx, const Keys& keys) {
+      const float scale = ctx.scale;
+      std::string chord;
+      for (const CompositorKeybind& bind : ctx.input->keybinds()) {
+        if (bind.action.starts_with("keyboard-layout-next")) {
+          chord = bind.chord;
+          break;
+        }
+      }
+      if (!chord.empty()) {
+        for (std::size_t mod = chord.find("Mod+"); mod != std::string::npos; mod = chord.find("Mod+")) {
+          chord.replace(mod, 3, "Super");
+        }
+        auto row = group::link(text("keyboard.switch-with"), chord, scale, [open = ctx.openPage] {
+          if (open) {
+            open("shortcuts");
+          }
+        });
+        card.addChild(std::move(row));
+        return;
+      }
+      const std::string option = groupOptionValue(keys.value("input.keyboard.options"), "grp");
+      const xkb::OptionGroup* group = option.empty() ? nullptr : xkb::findOptionGroup(*ctx.catalog, "grp");
+      if (group == nullptr) {
+        return;
+      }
+      const auto known = std::ranges::find(group->options, option, &xkb::OptionEntry::name);
+      if (known != group->options.end()) {
+        card.addChild(group::row(text("keyboard.switch-with"), page_rows::valueText(known->description, scale), scale));
+      }
     }
 
     // What the Caps Lock and Compose keys do, from the two matching XKB option groups.
@@ -520,8 +581,9 @@ namespace settings {
       const std::vector<std::string> sources = splitOptions(keys.value("input.keyboard.layout"));
 
       auto layouts = group::card(scale);
-      addLayouts(*layouts, ctx, keys, sources);
+      addLayouts(*layouts, ctx, sources);
       if (sources.size() > 1) {
+        addSwitchWith(*layouts, ctx, keys);
         keys.line(
             *layouts, text("keyboard.track-layout"),
             keys.choice(
@@ -567,15 +629,23 @@ namespace settings {
           *held, "input.keyboard.repeat_rate", text("keyboard.repeat-rate"),
           {.value = 25.0, .min = 2.0, .max = 60.0, .step = 1.0}, "slow", "fast"
       );
-      keys.line(
-          *held, text("keyboard.try"),
-          ui::input({
-              .placeholder = text("keyboard.try-here"),
-              .fontSize = Style::fontSizeBody * scale,
-              .controlHeight = Tokens::sizeControlM * scale,
-              .width = metrics::kSelectWidth * scale,
-          })
-      );
+      Input* tryBox = nullptr;
+      auto box = ui::input({
+          .out = &tryBox,
+          .value = ctx.tryText != nullptr ? *ctx.tryText : std::string{},
+          .placeholder = text("keyboard.try-here"),
+          .fontSize = Style::fontSizeBody * scale,
+          .controlHeight = Tokens::sizeControlM * scale,
+          .width = metrics::kSelectWidth * scale,
+          .onChange = [kept = ctx.tryText](const std::string& value) {
+            if (kept != nullptr) {
+              *kept = value;
+            }
+          },
+      });
+      // A rebuild gives the focus and the caret back to the box with this key.
+      tryBox->inputArea()->setTabFocusKey("settings.keyboard.try");
+      keys.line(*held, text("keyboard.try"), std::move(box));
       addCard(content, text("keyboard.held"), std::move(held), scale);
 
       auto special = group::card(scale);
