@@ -3452,7 +3452,10 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   }
   // The pill material shows at rest; every other face sits on the live tint. In the lane the pill stays beside its card.
   inst.restMix = lerp(inst.restMixFrom, inst.morph.shown() == Face::Rest ? 1.0F : 0.0F, t);
-  inst.presence.travel(static_cast<std::size_t>(inst.morph.shown()), t);
+  inst.presence.travel(
+      static_cast<std::size_t>(inst.morph.shown()), t,
+      inst.morph.shown() == Face::Rest ? Tokens::motionReturnFaceGate : Tokens::motionFaceGate
+  );
   const float restMix = inst.restMix;
   const float pillMix = lane ? 1.0F : restMix;
   inst.material->setOpacity(pillMix);

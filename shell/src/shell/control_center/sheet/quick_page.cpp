@@ -1753,7 +1753,7 @@ void QuickPage::startStagger() {
   // The dots are no glass piece: nothing else brings them in.
   m_dotsRow->setOpacity(0.0F);
   manager->animateGated(
-      0.0F, 1.0F, springOf(Tokens::springOpen), [](float) {}, Tokens::motionContentGate,
+      0.0F, 1.0F, springOf(Tokens::springOpen), [](float) {}, Tokens::motionPanelContentGate,
       [this, manager, count] {
         fadeIn(*m_dotsRow);
         for (std::size_t i = 0; i < std::min(count, m_extras.size()); ++i) {

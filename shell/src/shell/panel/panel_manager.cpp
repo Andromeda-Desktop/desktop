@@ -3679,7 +3679,7 @@ std::vector<Node*> PanelManager::visiblePieces() const {
   return pieces;
 }
 
-// Gated content waits until the grow has covered content_gate of its travel; ungated content fades with the glass.
+// Gated content waits until the grow has covered panel_content_gate of its travel; ungated content fades with the glass.
 void PanelManager::fadePiecesIn(bool gated) {
   for (Node* piece : visiblePieces()) {
     piece->setOpacity(0.0F);
@@ -3700,7 +3700,7 @@ void PanelManager::fadePiecesIn(bool gated) {
   }
   // It passes during a close too: a reopen needs the pieces' content there, under the content fade.
   m_animations->animateGated(
-      0.0F, 1.0F, Style::spring(openSpringToken()), [](float) {}, Tokens::motionContentGate, onSheet(fadeIn), {},
+      0.0F, 1.0F, Style::spring(openSpringToken()), [](float) {}, Tokens::motionPanelContentGate, onSheet(fadeIn), {},
       m_sceneRoot.get()
   );
 }
@@ -3809,7 +3809,7 @@ void PanelManager::pourPieces(bool open) {
       // The piece's own scale (a stack's back card) multiplies the pour's.
       const float s = std::lerp(fromScale, 1.0F, v);
       piece->setScale(scaleX * s, scaleY * s);
-      if (v >= Tokens::motionContentGate) {
+      if (v >= Tokens::motionPanelContentGate) {
         fadePieceContent(*piece);
       }
       if (m_surface != nullptr) {
@@ -4189,7 +4189,7 @@ void PanelManager::driveContentMorph(float target, bool open) {
       onSheet([this, open](float v) {
         m_morphProgress = v;
         applyContentMorph();
-        if (open && v >= Tokens::motionContentGate) {
+        if (open && v >= Tokens::motionPanelContentGate) {
           passContentGate();
         }
       }),

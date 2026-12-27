@@ -372,7 +372,8 @@ damping = 1.00
 disabled_opacity = 0.38
 
 [motion]  # rulebook 7.4 / 7.7
-content_gate = 0.35      # content fades in after this fraction of the shape's travel
+content_gate = 0.35      # content of a list row or a view fades in after this fraction of the shape's travel
+panel_content_gate = 0.0 # content of a panel starts together with its glass
 face_gate = 0.5          # Morph: the incoming face fades in after this fraction
 return_face_gate = 0.7   # Return: the source face fades back in after this fraction of the close travel
 overview_piece_scale = 0.86  # overview Zoom: workspace pieces grow from this scale as they fade in
