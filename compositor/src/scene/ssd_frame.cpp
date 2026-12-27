@@ -1,6 +1,7 @@
 #include "scene/ssd_frame.h"
 
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "core/color.h"
 #include "design_tokens.h"
 #include "scene/text_buffer.h"
@@ -32,11 +33,11 @@ namespace andromeda {
 
   TitleBarMotion::TitleBarMotion(Server& server) : m_server(server) {
     g_titleBarMotion = this;
-    m_server.registerAnimatable(this);
+    m_server.animationLoop().add(*this);
   }
 
   TitleBarMotion::~TitleBarMotion() {
-    m_server.unregisterAnimatable(this);
+    m_server.animationLoop().remove(*this);
     g_titleBarMotion = nullptr;
   }
 

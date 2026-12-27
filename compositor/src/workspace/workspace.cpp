@@ -3,6 +3,7 @@
 #include "config/config.h"
 #include "config/resolve.h"
 #include "config/store.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/seat.h"
@@ -14,6 +15,7 @@
 #include "scene/effect_registry.h"
 #include "server/ipc.h"
 #include "server/server.h"
+#include "view/close_snapshots.h"
 #include "view/floating.h"
 #include "view/registry.h"
 #include "view/size_hints.h"
@@ -866,7 +868,7 @@ namespace andromeda {
       return;
     }
     for (const CloseSnapshotId id : std::exchange(m_heldCloseSnapshots, {})) {
-      m_group->server()->releaseCloseSnapshot(id);
+      m_group->server()->closeSnapshots().release(id);
     }
   }
 
@@ -1717,14 +1719,14 @@ namespace andromeda {
     if (m_group == nullptr) {
       return;
     }
-    Server* server = m_group->server();
-    std::erase_if(m_trackedCloseSnapshots, [server](const TrackedCloseSnapshot& snapshot) {
-      return !server->closeSnapshotAlive(snapshot.id);
+    CloseSnapshots& snapshots = m_group->server()->closeSnapshots();
+    std::erase_if(m_trackedCloseSnapshots, [&snapshots](const TrackedCloseSnapshot& snapshot) {
+      return !snapshots.alive(snapshot.id);
     });
 
     const bool visible = m_active || m_inSwitchTransition;
     for (const TrackedCloseSnapshot& snapshot : m_trackedCloseSnapshots) {
-      server->presentCloseSnapshot(
+      snapshots.present(
           snapshot.id, snapshot.canvas.x + m_slideOffsetX, snapshot.canvas.y + m_slideOffsetY, visible
       );
     }
@@ -1732,11 +1734,11 @@ namespace andromeda {
 
   void Workspace::discardCloseSnapshots() {
     if (m_group != nullptr) {
-      Server* server = m_group->server();
+      CloseSnapshots& snapshots = m_group->server()->closeSnapshots();
       for (const TrackedCloseSnapshot& snapshot : m_trackedCloseSnapshots) {
-        // Keep the server-owned animation object alive until the normal post-tick reap. Destroying it while a
-        // WorkspaceGroup animation tick is iterating the server's owner snapshot would invalidate that iteration.
-        server->presentCloseSnapshot(snapshot.id, snapshot.canvas.x, snapshot.canvas.y, false);
+        // Keep the snapshot alive until the normal post-tick reap. Destroying it while a WorkspaceGroup animation tick
+        // runs would leave the pass a freed owner.
+        snapshots.present(snapshot.id, snapshot.canvas.x, snapshot.canvas.y, false);
       }
     }
     m_trackedCloseSnapshots.clear();
@@ -2935,7 +2937,7 @@ namespace andromeda {
   }
 
   WorkspaceGroup::WorkspaceGroup(Server& server, Output& output) : m_server(&server), m_output(&output) {
-    m_server->registerAnimatable(this);
+    m_server->animationLoop().add(*this);
     wlr_ext_workspace_manager_v1* manager = m_server->workspaceManager();
     m_handle = wlr_ext_workspace_group_handle_v1_create(manager, kGroupCaps);
     m_handle->data = this;
@@ -2965,12 +2967,12 @@ namespace andromeda {
   }
 
   WorkspaceGroup::~WorkspaceGroup() {
-    m_server->unregisterAnimatable(this);
+    m_server->animationLoop().remove(*this);
     slideFinish();
     // No tick follows the unregister: a slide that ends here sends its idle line now.
     if (Ipc* ipc = m_server->ipc();
         ipc != nullptr && m_output->wlr() != nullptr && std::exchange(m_slideEventPending, false)) {
-      ipc->notifyWorkspaceSlide(*this, static_cast<double>(m_server->animationClockMsec()));
+      ipc->notifyWorkspaceSlide(*this, static_cast<double>(m_server->animationLoop().clockMsec()));
     }
     m_active = nullptr;
     m_previous = nullptr;

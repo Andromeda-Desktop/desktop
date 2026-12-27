@@ -1,5 +1,6 @@
 #include "overview/overview_internal.h"
 #include "server/dsk_surface.h"
+#include "view/close_snapshots.h"
 
 namespace andromeda {
 
@@ -418,9 +419,9 @@ namespace andromeda {
     // but do not carry the live card's windows_move effect into the close snapshot.
     wlr_scene_node_set_animation(&snapshot->node, static_cast<unsigned>(AnimationEvent::WindowsMove), nullptr, nullptr);
     const CloseSnapshotId id =
-        m_server->animateCloseSnapshot(card.owner->output, snapshot, snapshot, std::move(borders), {});
+        m_server->closeSnapshots().animate(card.owner->output, snapshot, snapshot, std::move(borders), {});
     if (slot != nullptr && id != kInvalidCloseSnapshot) {
-      std::erase_if(slot->closing, [this](CloseSnapshotId each) { return !m_server->closeSnapshotAlive(each); });
+      std::erase_if(slot->closing, [this](CloseSnapshotId each) { return !m_server->closeSnapshots().alive(each); });
       slot->closing.push_back(id);
     }
     card.owner->output->requestFrame();

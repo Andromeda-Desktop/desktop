@@ -1,6 +1,7 @@
 #include "output/zoom.h"
 
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "core/color.h"
 #include "core/log.h"
 #include "design_tokens.h"
@@ -32,14 +33,14 @@ namespace andromeda {
 
   OutputZoom::OutputZoom(Server& server, Output& output) : m_server(server), m_output(output) {
     m_view.setMetrics({.margin = Tokens::componentZoomMargin, .lens = Tokens::componentZoomLens});
-    m_server.registerAnimatable(this);
+    m_server.animationLoop().add(*this);
   }
 
   OutputZoom::~OutputZoom() {
     if (m_swapchain != nullptr) {
       wlr_swapchain_destroy(m_swapchain);
     }
-    m_server.unregisterAnimatable(this);
+    m_server.animationLoop().remove(*this);
   }
 
   double OutputZoom::shown() const { return m_log.animating() ? std::max(1.0, std::exp(m_log.current())) : m_target; }

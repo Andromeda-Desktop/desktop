@@ -224,7 +224,7 @@ namespace andromeda {
       m_dropWorkspaceGroup = group;
       m_dropWorkspaceIndex = group->workspaceCount();
       if (m_dropHint == nullptr) {
-        m_dropHint = std::make_unique<HintRect>(*m_server, m_tree);
+        m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
       }
       m_dropHint->show(
           state->output, workspaceHint, ov::plusRadius(config().appearance.uiScale), HintLook::Ring
@@ -252,7 +252,7 @@ namespace andromeda {
       } else {
         m_dropThumb = thumb;
         if (m_dropHint == nullptr) {
-          m_dropHint = std::make_unique<HintRect>(*m_server, m_tree);
+          m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
         }
         m_dropHint->show(thumb->group()->output(), workspaceHint, thumbRadius, HintLook::Ring);
         wlr_scene_node_raise_to_top(&card->tree->node);
@@ -265,7 +265,7 @@ namespace andromeda {
       m_drop = {.workspace = other->workspace()};
       const Card* target = cardAt(lx, ly, card);
       if (m_dropHint == nullptr) {
-        m_dropHint = std::make_unique<HintRect>(*m_server, m_tree);
+        m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
       }
       m_dropHint->show(
           target->owner->output, target->box,
@@ -604,7 +604,7 @@ namespace andromeda {
       return;
     }
     if (m_dropHint == nullptr) {
-      m_dropHint = std::make_unique<HintRect>(*m_server, m_tree);
+      m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
     }
     m_dropHint->show(target->group()->output(), box, radius, HintLook::Ring);
     scheduleFrames();
@@ -675,7 +675,7 @@ namespace andromeda {
       return;
     }
     if (m_dropHint == nullptr) {
-      m_dropHint = std::make_unique<HintRect>(*m_server, m_tree);
+      m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
     }
     m_dropHint->show(
         output, visibleBox, static_cast<int>(std::lround(radius * z)), HintLook::Ring
@@ -691,7 +691,7 @@ namespace andromeda {
       return;
     }
     if (m_dropHint == nullptr) {
-      m_dropHint = std::make_unique<HintRect>(*m_server, m_tree);
+      m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
     }
     m_dropHint->show(output, box, std::min(box.width, box.height) / 2, HintLook::Glow);
     if (dragCard() != nullptr && dragCard()->tree != nullptr) {
@@ -816,7 +816,7 @@ namespace andromeda {
         scheduleFrames();
       }
       if (m_edgeHint == nullptr) {
-        m_edgeHint = std::make_unique<HintRect>(*m_server, m_tree);
+        m_edgeHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
       }
       m_edgeHint->show(output, edge, 0, HintLook::Edge, strong);
       if (dragCard() != nullptr) {

@@ -19,8 +19,8 @@ namespace andromeda::ov {
 
 namespace andromeda {
 
+  class AnimationLoop;
   class Output;
-  class Server;
 
   // Launch feedback (rulebook P15): the app's icon lifts off the dock or launcher, moves toward the middle of the
   // output and breathes there until the app's first window maps; then it grows and fades into it. With reduced motion it
@@ -30,7 +30,7 @@ namespace andromeda {
     // `icons` outlives the feedback. `from` and `area` are layout boxes: the launching icon and the output's usable
     // area. The icon shows once `icons` has drawn it at the largest size it reaches on this output.
     LaunchFeedback(
-        Server& server, Output* output, wlr_scene_tree* parent, ov::AppIcons& icons, std::string appId,
+        AnimationLoop& loop, Output* output, wlr_scene_tree* parent, ov::AppIcons& icons, std::string appId,
         const wlr_box& from, const wlr_box& area
     );
     ~LaunchFeedback() override;
@@ -57,7 +57,7 @@ namespace andromeda {
     // grow by whole pixels together.
     [[nodiscard]] wlr_fbox exactBox() const;
 
-    Server* m_server = nullptr;
+    AnimationLoop& m_loop;
     Ref<Output> m_output;
     wlr_scene_tree* m_tree = nullptr;
     wlr_scene_buffer* m_node = nullptr;

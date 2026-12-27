@@ -1,3 +1,4 @@
+#include "core/animation_loop.h"
 #include "overview/overview_internal.h"
 #include "server/dsk_surface.h"
 #include <cstdlib>
@@ -21,7 +22,7 @@ namespace andromeda {
 
 
   Overview::Overview(Server& server) : m_server(&server) {
-    m_server->registerAnimatable(this);
+    m_server->animationLoop().add(*this);
     // An icon that finished loading joins the capsules on the next chrome layout.
     m_iconListener = server.appIcons().subscribe([this] {
       if (!m_active) {
@@ -37,7 +38,7 @@ namespace andromeda {
 
   Overview::~Overview() {
     m_server->appIcons().unsubscribe(m_iconListener);
-    m_server->unregisterAnimatable(this);
+    m_server->animationLoop().remove(*this);
     m_zoomAnim.snap(0.0);
     teardown();
     if (m_edgeTimer != nullptr) {
@@ -1070,7 +1071,7 @@ namespace andromeda {
   }
 
   bool Overview::tickedRecently() const {
-    return m_lastTickMsec > 0.0 && static_cast<double>(m_server->animationClockMsec()) - m_lastTickMsec < 34.0;
+    return m_lastTickMsec > 0.0 && static_cast<double>(m_server->animationLoop().clockMsec()) - m_lastTickMsec < 34.0;
   }
 
   void Overview::drive(AnimatedValue& value, double to, const Tokens::Spring& spring) {

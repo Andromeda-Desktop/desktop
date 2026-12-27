@@ -1,5 +1,6 @@
 #include "input/keyboard_lift.h"
 
+#include "core/animation_loop.h"
 #include "input/cursor.h"
 #include "input/event_time.h"
 #include "input/seat.h"
@@ -17,7 +18,7 @@ namespace andromeda {
 
   KeyboardLift::~KeyboardLift() {
     if (m_watching) {
-      m_server.unregisterAnimatable(this);
+      m_server.animationLoop().remove(*this);
     }
     if (m_timer != nullptr) {
       wl_event_source_remove(m_timer);
@@ -167,9 +168,9 @@ namespace andromeda {
     }
     m_watching = wanted;
     if (wanted) {
-      m_server.registerAnimatable(this);
+      m_server.animationLoop().add(*this);
     } else {
-      m_server.unregisterAnimatable(this);
+      m_server.animationLoop().remove(*this);
     }
   }
 

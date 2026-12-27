@@ -1,10 +1,10 @@
 #include "scene/launch_feedback.h"
 
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "output/output.h"
 #include "overview/app_icons.h"
 #include "scene/text_buffer.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -22,10 +22,10 @@ namespace andromeda {
   } // namespace
 
   LaunchFeedback::LaunchFeedback(
-      Server& server, Output* output, wlr_scene_tree* parent, ov::AppIcons& icons, std::string appId,
+      AnimationLoop& loop, Output* output, wlr_scene_tree* parent, ov::AppIcons& icons, std::string appId,
       const wlr_box& from, const wlr_box& area
   )
-      : m_server(&server), m_output(output), m_icons(&icons), m_appId(std::move(appId)), m_from(from),
+      : m_loop(loop), m_output(output), m_icons(&icons), m_appId(std::move(appId)), m_from(from),
         m_targetX(area.x + area.width / 2.0), m_targetY(area.y + area.height / 2.0),
         m_moves(mayMove()) {
     m_iconPx = rasterPixels(
@@ -52,7 +52,7 @@ namespace andromeda {
     });
     loadIcon();
     apply(0.0);
-    m_server->registerAnimatable(this);
+    m_loop.add(*this);
     if (m_output != nullptr) {
       m_output->scheduleFullFrame();
     }
@@ -60,7 +60,7 @@ namespace andromeda {
 
   LaunchFeedback::~LaunchFeedback() {
     m_icons->unsubscribe(m_iconListener);
-    m_server->unregisterAnimatable(this);
+    m_loop.remove(*this);
     wlr_scene_node_destroy(&m_tree->node);
   }
 

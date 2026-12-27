@@ -15,6 +15,7 @@ extern "C" {
 
 #include "config/resolve.h"
 #include "design_tokens.h"
+#include "core/animation_loop.h"
 #include "core/dirty.h"
 #include "core/log.h"
 #include "input/seat.h"
@@ -24,6 +25,7 @@ extern "C" {
 #include "scene/buffer_copy.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
+#include "view/close_snapshots.h"
 #include "view/popup.h"
 #include "workspace/workspace.h"
 #include "wlr.h"
@@ -396,12 +398,12 @@ namespace andromeda {
     m_newPopup.notify = onNewPopup;
     wl_signal_add(&m_layerSurface->events.new_popup, &m_newPopup);
 
-    m_server->registerAnimatable(this);
+    m_server->animationLoop().add(*this);
     notifyOutputScale();
   }
 
   LayerSurface::~LayerSurface() {
-    m_server->unregisterAnimatable(this);
+    m_server->animationLoop().remove(*this);
     if (m_sceneDestroy.link.next != nullptr) {
       wl_list_remove(&m_sceneUpdate.link);
       wl_list_remove(&m_sceneDestroy.link);
@@ -728,9 +730,9 @@ namespace andromeda {
     }
 
     wlr_scene_node_copy_animations_for_snapshot(&snap->node, &tree->node);
-    (void)m_server->animateCloseSnapshot(
+    (void)m_server->closeSnapshots().animate(
         out, snap, snap, {}, {},
-        Server::CloseSnapshotOverrides{
+        CloseStyle{
             .durationMs = layers.durationMs, .curve = layers.hideCurve, .style = "fade", .event = AnimationEvent::Layers
         }
     );

@@ -1,6 +1,7 @@
 #include "input/large_pointer.h"
 
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "util/main_loop_worker.h"
 #include "input/event_time.h"
 #include "output/output.h"
@@ -105,7 +106,7 @@ namespace andromeda {
   };
 
   LargePointer::LargePointer(Server& server, std::function<void()> gone) : m_server(server), m_gone(std::move(gone)) {
-    m_server.registerAnimatable(this);
+    m_server.animationLoop().add(*this);
   }
 
   LargePointer::~LargePointer() {
@@ -113,7 +114,7 @@ namespace andromeda {
     if (m_holdTimer != nullptr) {
       wl_event_source_remove(m_holdTimer);
     }
-    m_server.unregisterAnimatable(this);
+    m_server.animationLoop().remove(*this);
   }
 
   void LargePointer::prepare(const std::string& theme, int size) {

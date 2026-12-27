@@ -1,11 +1,11 @@
 #include "scene/hint_rect.h"
 
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "core/color.h"
 #include "output/output.h"
 #include "scene/border_rect.h"
 #include "scene/glass_panel.h"
-#include "server/server.h"
 
 // clang-format off
 #include <algorithm>
@@ -31,13 +31,13 @@ namespace andromeda {
     }
   } // namespace
 
-  HintRect::HintRect(Server& server, wlr_scene_tree* parent, HintOrder order)
-      : m_server(&server), m_parent(parent), m_order(order) {
-    m_server->registerAnimatable(this);
+  HintRect::HintRect(AnimationLoop& loop, wlr_scene_tree* parent, HintOrder order)
+      : m_loop(loop), m_parent(parent), m_order(order) {
+    m_loop.add(*this);
   }
 
   HintRect::~HintRect() {
-    m_server->unregisterAnimatable(this);
+    m_loop.remove(*this);
     hideImmediate();
     if (m_tree != nullptr) {
       wlr_scene_node_destroy(&m_tree->node);

@@ -2,6 +2,7 @@
 
 #include "config/change.h"
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
 #include "output/output.h"
 #include "server/server.h"
@@ -312,7 +313,7 @@ vec4 animation(vec2 uv) {
     for (const auto& output : m_server->outputs()) {
       wlr_scene_output* sceneOutput = output->sceneOutput();
       const bool motionBefore = wlr_scene_output_cursor_motion_active(sceneOutput);
-      wlr_scene_output_set_effect_time(sceneOutput, m_server->animationClockMsec());
+      wlr_scene_output_set_effect_time(sceneOutput, m_server->animationLoop().clockMsec());
       wlr_scene_output_set_effect_pointer(sceneOutput, lx, ly, visible);
       motionStarted = motionStarted || (!motionBefore && wlr_scene_output_cursor_motion_active(sceneOutput));
     }
@@ -421,10 +422,8 @@ vec4 animation(vec2 uv) {
   }
 
   float EffectRegistry::clockSeconds() const {
-    const uint64_t now = m_server->animationClockMsec();
+    const uint64_t now = m_server->animationLoop().clockMsec();
     if (!m_clockEpochSet) {
-      // The server isn't constructed far enough for animationClockMsec() to be safe from this
-      // registry's own constructor, so the epoch is taken lazily on first use instead.
       m_clockEpochMsec = now;
       m_clockEpochSet = true;
     }

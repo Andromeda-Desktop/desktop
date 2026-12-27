@@ -3,6 +3,7 @@
 
 #include "config/config.h"
 #include "config/resolve.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/seat.h"
@@ -142,18 +143,20 @@ namespace andromeda {
   using view_detail::windowRuleWorkspaceGroup;
 
   View::View(Server& server, wlr_xdg_toplevel* toplevel)
-      : SceneNode(SceneNodeKind::View), m_server(&server), m_toplevel(toplevel) {
+      : SceneNode(SceneNodeKind::View), m_server(&server), m_closeSnapshots(server.closeSnapshots()),
+        m_toplevel(toplevel) {
     initCommon();
   }
 
   View::View(Server& server, wlr_xwayland_surface* xsurface)
-      : SceneNode(SceneNodeKind::View), m_server(&server), m_xsurface(xsurface) {
+      : SceneNode(SceneNodeKind::View), m_server(&server), m_closeSnapshots(server.closeSnapshots()),
+        m_xsurface(xsurface) {
     initCommon();
   }
 
   void View::initCommon() {
     wlr_surface* surface = rootSurface();
-    m_server->registerAnimatable(this);
+    m_server->animationLoop().add(*this);
     // Register map/unmap listeners BEFORE creating the scene tree so our handlers fire before wlroots' internal unmap
     // handler disables the surface subtree (needed for close-animation buffer snapshot).
     m_map.notify = onMap;
@@ -311,7 +314,7 @@ namespace andromeda {
       wl_event_source_remove(m_acceptClientMaximizeIdle);
       m_acceptClientMaximizeIdle = nullptr;
     }
-    m_server->unregisterAnimatable(this);
+    m_server->animationLoop().remove(*this);
     m_effects.detach();
     clearViewSurfaceWatches();
     releaseDialog();

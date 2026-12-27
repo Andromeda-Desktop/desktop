@@ -2,6 +2,7 @@
 #include "server/focus_grab.h"
 #include "input/cursor.h"
 
+#include "core/animation_loop.h"
 #include "input/assist_keyboard.h"
 #include "input/event_time.h"
 #include "input/cursor_internal.h"
@@ -326,9 +327,9 @@ namespace andromeda {
     m_glassGlint.update();
   }
 
-  Cursor::GlassGlint::GlassGlint(Cursor& cursor) : m_cursor(cursor) { m_cursor.m_server->registerAnimatable(this); }
+  Cursor::GlassGlint::GlassGlint(Cursor& cursor) : m_cursor(cursor) { m_cursor.m_server->animationLoop().add(*this); }
 
-  Cursor::GlassGlint::~GlassGlint() { m_cursor.m_server->unregisterAnimatable(this); }
+  Cursor::GlassGlint::~GlassGlint() { m_cursor.m_server->animationLoop().remove(*this); }
 
   void Cursor::GlassGlint::update() {
     const double target = m_cursor.m_cursorHidden ? 0.0 : 1.0;
@@ -2394,7 +2395,7 @@ namespace andromeda {
     }
     // Content still moving keeps the request Waiting: the frame that settles it queues this again. A workspace slide
     // ends a frame after its animation; until slideFinish the shown windows are not in the hit-test scene.
-    if (m_server->animationsActiveFor(output)
+    if (m_server->animationLoop().activeFor(output)
         || (m_server->gestures() != nullptr && m_server->gestures()->movingContent())) {
       return;
     }
@@ -3131,7 +3132,7 @@ namespace andromeda {
     // Content still in motion would flicker hover state on every frame. The next press resolves it regardless.
     if (!m_server->sessionLocked()
         && ((m_server->overview() != nullptr && m_server->overview()->active())
-            || m_server->animationsActiveFor(output)
+            || m_server->animationLoop().activeFor(output)
             || (m_server->gestures() != nullptr && m_server->gestures()->movingContent()))) {
       return false;
     }

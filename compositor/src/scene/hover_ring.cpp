@@ -1,6 +1,7 @@
 #include "scene/hover_ring.h"
 
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "core/color.h"
 #include "design_tokens.h"
 #include "input/event_time.h"
@@ -30,11 +31,11 @@ namespace andromeda {
     }
   } // namespace
 
-  HoverRing::HoverRing(Server& server) : m_server(server) { m_server.registerAnimatable(this); }
+  HoverRing::HoverRing(Server& server) : m_server(server) { m_server.animationLoop().add(*this); }
 
   HoverRing::~HoverRing() {
     hide();
-    m_server.unregisterAnimatable(this);
+    m_server.animationLoop().remove(*this);
   }
 
   void HoverRing::show(double x, double y, uint64_t since, uint64_t delay, bool steps) {

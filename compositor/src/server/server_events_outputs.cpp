@@ -42,6 +42,7 @@
 #include "server/server.h"
 #include "server/still_capture.h"
 #include "server/server_events_internal.h"
+#include "view/close_snapshots.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -260,14 +261,7 @@ namespace andromeda {
       m_insertHint->hideImmediate();
     }
     std::erase_if(m_popupReturns, [output](const auto& picture) { return picture->animatesOn(output); });
-    // Dropping the snapshot unregisters it and destroys its scene tree.
-    std::erase_if(m_closeSnapshots, [this, output](const std::unique_ptr<CloseSnapshot>& snap) {
-      if (!snap->animatesOn(output)) {
-        return false;
-      }
-      unregisterAnimatable(snap.get());
-      return true;
-    });
+    m_closeSnapshots->removeFor(*output);
     // wlroots 0.20 does not track output lifetime for layer surfaces, so their wlr_output pointer would dangle once the
     // output is freed. Destroy them now while the wlr_output is still valid.
     closeLayerSurfaces(output->wlr());

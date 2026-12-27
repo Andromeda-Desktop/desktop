@@ -1,5 +1,6 @@
 #include "input/cursor.h"
 
+#include "core/animation_loop.h"
 #include "input/seat.h"
 #include "layout/scrolling.h"
 #include "output/output.h"
@@ -116,9 +117,9 @@ namespace andromeda {
     return 0;
   }
 
-  Cursor::EdgeScroll::EdgeScroll(Cursor& cursor) : m_cursor(cursor) { m_cursor.m_server->registerAnimatable(this); }
+  Cursor::EdgeScroll::EdgeScroll(Cursor& cursor) : m_cursor(cursor) { m_cursor.m_server->animationLoop().add(*this); }
 
-  Cursor::EdgeScroll::~EdgeScroll() { m_cursor.m_server->unregisterAnimatable(this); }
+  Cursor::EdgeScroll::~EdgeScroll() { m_cursor.m_server->animationLoop().remove(*this); }
 
   bool Cursor::EdgeScroll::hasActiveAnimations() const {
     return m_cursor.m_dataDragEdgeScrollWorkspace != nullptr && !m_cursor.m_dataDragEdgeScrollPending;

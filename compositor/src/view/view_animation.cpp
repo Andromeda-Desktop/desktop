@@ -1,4 +1,5 @@
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/seat.h"
@@ -14,6 +15,7 @@
 #include "server/color_manager.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
+#include "view/close_snapshots.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
@@ -683,7 +685,7 @@ namespace andromeda {
     if (m_dragPhysics.active()) {
       if (!wasActive) {
         // Integration starts at the motion that wakes the sheet.
-        m_dragPhysicsMsec = static_cast<double>(m_server->animationClockMsec());
+        m_dragPhysicsMsec = static_cast<double>(m_server->animationLoop().clockMsec());
       }
       scheduleFrame();
     }
@@ -1220,7 +1222,7 @@ namespace andromeda {
           .scale = scale,
           .seconds = m_effects.configured() && output != nullptr ? output->effectSeconds() : 0.0F,
 #ifdef ANDROMEDA_TEST_IPC
-          .clockAdvancing = !m_server->animationClockFrozen(),
+          .clockAdvancing = !m_server->animationLoop().frozen(),
 #endif
           .output = output,
           .outputBox = output != nullptr ? output->layoutBox() : wlr_box{},
@@ -1623,9 +1625,9 @@ namespace andromeda {
     if (shadow.tree != nullptr) {
       wlr_scene_node_set_capture_excluded(&shadow.tree->node, excluded);
     }
-    const CloseSnapshotId id = m_server->animateCloseSnapshot(
+    const CloseSnapshotId id = m_closeSnapshots.animate(
         output, snap, content, std::move(snapBorders), m_presentedBox,
-        held ? std::optional{Server::CloseSnapshotOverrides{.held = true}} : std::nullopt, shadow, titleBarHeight()
+        held ? std::optional{CloseStyle{.held = true}} : std::nullopt, shadow, titleBarHeight()
     );
     output->requestFrame();
     return id;

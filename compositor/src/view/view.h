@@ -56,6 +56,7 @@ struct wlr_xwayland_surface_configure_event;
 
 namespace andromeda {
 
+  class CloseSnapshots;
   class Server;
   struct FadeFacts;
   class SsdFrame;
@@ -859,7 +860,7 @@ namespace andromeda {
     void watchViewSurface(wlr_surface* surface, wlr_subsurface* attachment);
     void clearViewSurfaceWatches();
     [[nodiscard]] CloseSnapshotId beginCloseAnimation();
-    // A frozen copy of what this view shows now, held over it until Server::releaseCloseSnapshot.
+    // A frozen copy of what this view shows now, held over it until CloseSnapshots::release.
     [[nodiscard]] CloseSnapshotId captureHeldSnapshot();
     // The windows_in fade (and popin or zoom scale) from transparent, as at map.
     // `from`: the launch icon's layout box a popin or zoom open grows from (rulebook P15).
@@ -1182,6 +1183,7 @@ namespace andromeda {
     std::optional<ColumnDisplay> m_ruleColumnDisplay;
 
     Server* m_server = nullptr;
+    CloseSnapshots& m_closeSnapshots;
     wlr_xdg_toplevel* m_toplevel = nullptr;
     wlr_xwayland_surface* m_xsurface = nullptr;
     // The state last sent to an X11 window, which has no configure acknowledgement to read it back from.

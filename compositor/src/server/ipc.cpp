@@ -1,6 +1,7 @@
 #include "server/ipc.h"
 
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "core/color.h"
 #include "core/json_text.h"
 #include "core/log.h"
@@ -519,8 +520,8 @@ namespace andromeda {
 #ifdef ANDROMEDA_TEST_IPC
       // A frozen animation never ends, so the wait would only time out.
       if (connection->frameWait == FrameWait::Settled
-          && m_server->animationClockFrozen()
-          && m_server->animationsActive()) {
+          && m_server->animationLoop().frozen()
+          && m_server->animationLoop().active()) {
         stuck.push_back(connection.get());
         continue;
       }

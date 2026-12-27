@@ -1,6 +1,7 @@
 #include "view/snap_flyout.h"
 
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
@@ -34,7 +35,7 @@ namespace andromeda {
 
   SnapFlyout::SnapFlyout(Server& server, wlr_scene_tree* parent)
       : m_server(server), m_tree(wlr_scene_tree_create(parent)) {
-    m_server.registerAnimatable(this);
+    m_server.animationLoop().add(*this);
     if (m_tree == nullptr) {
       return;
     }
@@ -49,7 +50,7 @@ namespace andromeda {
   }
 
   // The scene owns the tree and frees it with the rest of the chrome at teardown.
-  SnapFlyout::~SnapFlyout() { m_server.unregisterAnimatable(this); }
+  SnapFlyout::~SnapFlyout() { m_server.animationLoop().remove(*this); }
 
   void SnapFlyout::open(View& view, int x, int y, const wlr_box& bounds, bool keyboard) {
     if (m_tree == nullptr) {

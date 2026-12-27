@@ -2,6 +2,7 @@
 
 #include "server/background_effect.h"
 
+#include "core/animation_loop.h"
 #include "core/log.h"
 #include "input/seat.h"
 #include "output/output.h"
@@ -57,7 +58,7 @@ namespace andromeda {
     m_commit.notify = onCommit;
     wl_signal_add(&m_lockSurface->surface->events.commit, &m_commit);
 
-    m_server->registerAnimatable(this);
+    m_server->animationLoop().add(*this);
     configure();
   }
 
@@ -72,7 +73,7 @@ namespace andromeda {
   bool LockSurface::animatesOn(const Output* out) const { return out != nullptr && output() == out->wlr(); }
 
   LockSurface::~LockSurface() {
-    m_server->unregisterAnimatable(this);
+    m_server->animationLoop().remove(*this);
     if (m_map.link.next != nullptr) {
       wl_list_remove(&m_map.link);
       wl_list_remove(&m_unmap.link);

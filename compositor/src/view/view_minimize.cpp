@@ -1,7 +1,7 @@
 #include "config/config.h"
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
-#include "server/server.h"
+#include "view/close_snapshots.h"
 #include "view/view.h"
 #include "view/window_motion.h"
 #include "workspace/workspace.h"
@@ -42,7 +42,7 @@ namespace andromeda {
     const std::array<double, 4> speed = shownSpeed();
     m_minimizeSnapshot = beginCloseAnimation();
     if (m_minimizeSnapshot != kInvalidCloseSnapshot && m_dockIconBox && mayMove()) {
-      m_server->setCloseSnapshotTarget(m_minimizeSnapshot, *m_dockIconBox, speed);
+      m_closeSnapshots.setTarget(m_minimizeSnapshot, *m_dockIconBox, speed);
     }
     // The snapshot goes on from here; the hidden window rests where the next restore brings it.
     if (m_posX.animating() || m_posY.animating()) {
@@ -56,7 +56,7 @@ namespace andromeda {
 
   void View::restoreFromDock() {
     std::optional<WindowMotion> from =
-        m_server->takeCloseSnapshot(std::exchange(m_minimizeSnapshot, kInvalidCloseSnapshot));
+        m_closeSnapshots.take(std::exchange(m_minimizeSnapshot, kInvalidCloseSnapshot));
     if (!shown()) {
       return;
     }

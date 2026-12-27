@@ -1063,6 +1063,7 @@ andromeda_pure_dep = declare_dependency(
 # and the executable is just an entry point.
 core_sources = files(
   'src/core/animation.cpp',
+  'src/core/animation_loop.cpp',
   'src/motion/desk_motion.cpp',
   'src/core/application_scope.cpp',
   'src/core/cpu_boost.cpp',
@@ -1173,6 +1174,7 @@ core_sources = files(
   'src/input/gestures.cpp',
   'src/input/cursor_constraint.cpp',
   'src/view/view.cpp',
+  'src/view/close_snapshots.cpp',
   'src/view/decoration.cpp',
   'src/view/effects.cpp',
   'src/view/presentation.cpp',

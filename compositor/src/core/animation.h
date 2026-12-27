@@ -62,7 +62,7 @@ namespace andromeda {
     Overlays,
   };
 
-  // Anything the central frame tick advances. Registering with the Server is the only thing an owner has to do; the
+  // Anything the frame tick advances. Joining the AnimationLoop is the only thing an owner has to do; the
   // three traversals (advance, is-anything-running, is-anything-running-for-this-output) all derive from this.
   class Animatable {
   public:
@@ -80,11 +80,11 @@ namespace andromeda {
     [[nodiscard]] virtual bool animatesOn(const Output* output) const = 0;
   };
 
-  // Identifies a Server::CloseSnapshot for as long as it fades; 0 is never assigned.
+  // Identifies one of the CloseSnapshots for as long as it fades; 0 is never assigned.
   using CloseSnapshotId = uint64_t;
   constexpr CloseSnapshotId kInvalidCloseSnapshot = 0;
 
-  // A single animatable scalar owned by the animated object. The owner ticks it from the central Server tick and reads
+  // A single animatable scalar owned by the animated object. The owner ticks it from its own tickAnimations and reads
   // current() to drive its scene state. Retargeting mid-flight restarts the curve from the current value, so there is
   // no cancel bookkeeping and no snapping when a target changes.
   class AnimatedValue {

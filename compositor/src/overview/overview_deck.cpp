@@ -1,6 +1,7 @@
 #include "overview/overview_internal.h"
 #include "scene/surface_shadow.h"
 #include "server/dsk_surface.h"
+#include "view/close_snapshots.h"
 
 #include <cairo.h>
 #include <wayland-server-core.h>
@@ -225,7 +226,7 @@ namespace andromeda {
       }
     }
     for (const CloseSnapshotId id : slot.closing) {
-      m_server->dropCloseSnapshot(id);
+      m_server->closeSnapshots().drop(id);
     }
     slot.closing.clear();
   }

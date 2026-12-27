@@ -5,7 +5,7 @@
 #include "protocols/async_file_writer.h"
 #include "server/desktop_shell.h"
 #include "config/resolve.h"
-#include "core/animation.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
 #include "core/scanout_keeper.h"
 #include "core/tracy.h"
@@ -366,9 +366,9 @@ namespace andromeda {
     const EffectPreset* cursorPreset = cursor != nullptr ? registry.presetConfig(cursorName) : nullptr;
     bool advancing = true;
 #ifdef ANDROMEDA_TEST_IPC
-    advancing = !m_server->animationClockFrozen();
+    advancing = !m_server->animationLoop().frozen();
 #endif
-    wlr_scene_output_set_effect_time(m_sceneOutput, m_server->animationClockMsec());
+    wlr_scene_output_set_effect_time(m_sceneOutput, m_server->animationLoop().clockMsec());
     m_outputEffectsTimed = false;
     // Register demand after the cursor program and motion history have been updated.
     const auto bind = [&](const void* owner, fx_effect_shader* shader, bool visible) {
@@ -399,7 +399,7 @@ namespace andromeda {
       registry.fillTimeUniforms(parameters, m_effectSeconds, *cursorPreset, cursor);
       wlr_scene_output_set_cursor_effect(m_sceneOutput, cursor, &parameters, cursorPreset->radius);
       // A newly set cursor program draws nothing until the pointer is pushed after it.
-      wlr_scene_output_set_effect_time(m_sceneOutput, m_server->animationClockMsec());
+      wlr_scene_output_set_effect_time(m_sceneOutput, m_server->animationLoop().clockMsec());
       wlr_scene_output_set_effect_pointer(m_sceneOutput, lx, ly, pointer->visible());
       bind(&m_cursorEffectOwner, cursor, m_output->enabled && here && pointer->visible());
     } else {
@@ -2438,7 +2438,7 @@ namespace andromeda {
     m_lateLatch.observe(surface, view->clientFrames(surface), nowNs, m_refreshNs);
     const bool busy = m_frameState != FrameState::Idle || m_server->sessionLocked() || m_vrrPending || m_gammaDirty
         || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
-        || m_server->animationsActiveFor(this) || externalRenderLocks() > 0 || tearingRequested()
+        || m_server->animationLoop().activeFor(this) || externalRenderLocks() > 0 || tearingRequested()
         || !outputFrameAllowed(m_server->stopping(), m_server->session());
     armLateLatch(m_lateLatch.holdUntil(nowNs, busy ? 0 : m_lastPresentNs));
     return m_lateLatchTimer.at() != 0;
@@ -3331,7 +3331,7 @@ namespace andromeda {
     bool stampEffectTime =
         effectFrame || (effectEligible() == 0 && (effects.persistentReferenced() || effects.active()));
 #ifdef ANDROMEDA_TEST_IPC
-    stampEffectTime = stampEffectTime || m_server->animationClockFrozen();
+    stampEffectTime = stampEffectTime || m_server->animationLoop().frozen();
 #endif
     if (stampEffectTime) {
       m_effectSeconds = effects.clockSeconds();
@@ -3348,12 +3348,12 @@ namespace andromeda {
     const uint64_t sampleNs = vblankNs != 0 ? vblankNs : nowNs;
     bool clockFrozen = false;
 #ifdef ANDROMEDA_TEST_IPC
-    clockFrozen = m_server->animationClockFrozen();
+    clockFrozen = m_server->animationLoop().frozen();
 #endif
     AnimatedValue::setStallClamp(!clockFrozen);
     // The frozen test clock steps whole.
     AnimatedValue::setFirstStep(clockFrozen ? 0.0 : firstFrameStepMs(m_refreshNs, m_output->refresh));
-    const double sampleMsec = m_server->animationFrameClockMsec(static_cast<double>(sampleNs) / 1e6);
+    const double sampleMsec = m_server->animationLoop().frameClockMsec(static_cast<double>(sampleNs) / 1e6);
     stepHeldFrame(sampleMsec);
     m_freeze->stepTheme(sampleMsec);
     m_server->tickAnimations(sampleMsec);
@@ -3377,7 +3377,7 @@ namespace andromeda {
     // A direct-scanned fullscreen client may stop submitting as soon as it loses focus. On VRR outputs that can leave
     // the first workspace-switch frame waiting on the old client, so the compositor never gets a vblank to advance the
     // slide. Keep animated outputs on the render path until their final composed frame has settled.
-    const bool animationsActive = m_server->animationsActiveFor(this);
+    const bool animationsActive = m_server->animationLoop().activeFor(this);
     // Persistent effects reading time keep an output drawing on their own timer, never through the animation
     // registry: settle, tearing, and the render lock keep their meanings.
     const bool effectsEligible = !m_server->sessionLocked() && effectEligible() > 0;

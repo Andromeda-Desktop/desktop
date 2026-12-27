@@ -21,9 +21,9 @@ struct wlr_scene_tree;
 
 namespace andromeda {
 
+  class AnimationLoop;
   class GlassPanel;
   class Output;
-  class Server;
 
   // How the hint draws. In insertHintColor(): Fill is the plain tint; Ring is a solid ring over a faint fill (the
   // overview's "drops here" slot); Glow is a solid bar with a soft halo (the overview's gap between workspaces); Edge
@@ -39,7 +39,7 @@ namespace andromeda {
   // from tickAnimations (plus snap points), never ad hoc.
   class HintRect : public Animatable {
   public:
-    HintRect(Server& server, wlr_scene_tree* parent, HintOrder order = HintOrder::Top);
+    HintRect(AnimationLoop& loop,wlr_scene_tree* parent, HintOrder order = HintOrder::Top);
     ~HintRect();
     HintRect(const HintRect&) = delete;
     HintRect& operator=(const HintRect&) = delete;
@@ -66,7 +66,7 @@ namespace andromeda {
     void retargetGeometry(const wlr_box& box, const Tokens::Spring& token);
     void applyState();
 
-    Server* m_server = nullptr;
+    AnimationLoop& m_loop;
     wlr_scene_tree* m_parent = nullptr;
     HintOrder m_order = HintOrder::Top;
     wlr_scene_tree* m_tree = nullptr;

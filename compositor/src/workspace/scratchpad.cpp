@@ -1,6 +1,7 @@
 #include "workspace/scratchpad.h"
 
 #include "config/config.h"
+#include "core/animation_loop.h"
 #include "input/cursor.h"
 #include "input/seat.h"
 #include "output/output.h"
@@ -60,7 +61,7 @@ namespace andromeda {
 
   ScratchpadManager::ScratchpadManager(Server& server, wlr_scene_tree* root, wlr_scene_tree* raisedRoot)
       : m_server(&server), m_root(root), m_raisedRoot(raisedRoot) {
-    m_server->registerAnimatable(this);
+    m_server->animationLoop().add(*this);
     if (config().scratchpads.empty()) {
       m_scratchpads.try_emplace(std::string(kImplicitScratchpad));
     } else {
@@ -71,7 +72,7 @@ namespace andromeda {
   }
 
   ScratchpadManager::~ScratchpadManager() {
-    m_server->unregisterAnimatable(this);
+    m_server->animationLoop().remove(*this);
     for (auto& [output, rect] : m_dimRects) {
       wlr_scene_node_destroy(&rect->node);
     }
