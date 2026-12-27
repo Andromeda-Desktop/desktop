@@ -244,7 +244,7 @@ namespace andromeda {
         add(*corner.action);
       }
     }
-    for (const Config::Gesture* gesture :
+    for (const GestureSettings* gesture :
          {&config.gestures.threeHorizontal, &config.gestures.threeVertical, &config.gestures.fourHorizontal,
           &config.gestures.fourVertical, &config.gestures.fourPinch}) {
       if (gesture->use != GestureUse::Actions) {
@@ -303,7 +303,7 @@ namespace andromeda {
         : viewChrome                                                                         ? Overview::Look
                                                                                              : Overview::None;
     // The magnifier's keys write its settings while held, so they must not reconfigure the keyboard.
-    Config::Input inputButZoom = after.input;
+    InputSettings inputButZoom = after.input;
     inputButZoom.accessibility.zoom = before.input.accessibility.zoom;
     return {
         .outputState = outputState,

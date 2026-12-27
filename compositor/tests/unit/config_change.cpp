@@ -8,6 +8,7 @@ using andromeda::FollowsMouse;
 using andromeda::ConfigChange;
 using andromeda::ConfigEffects;
 using andromeda::ContentType;
+using andromeda::InputSettings;
 using andromeda::Keybind;
 using andromeda::LayerRule;
 using andromeda::AutoRotate;
@@ -93,7 +94,7 @@ ANDROMEDA_TEST(eachSectionIsReportedOnItsOwn) {
   }
   {
     Config withRule;
-    Config::Input::Device rule;
+    InputSettings::Device rule;
     rule.name = "Acme Precision Touchpad";
     withRule.input.devices.push_back(rule);
     Config after = withRule;
@@ -116,7 +117,7 @@ ANDROMEDA_TEST(eachSectionIsReportedOnItsOwn) {
   }
   {
     Config after;
-    after.input.touchpad.scrollFactor = Config::Input::Touchpad::ScrollFactor{.horizontal = 1.5, .vertical = 1.5};
+    after.input.touchpad.scrollFactor = InputSettings::Touchpad::ScrollFactor{.horizontal = 1.5, .vertical = 1.5};
     CHECK(ConfigChange::between(before, after).input);
     CHECK(ConfigEffects::between(before, after).input);
   }

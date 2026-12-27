@@ -1,5 +1,6 @@
 #pragma once
 
+#include "layout/layout_mode.h"
 #include "layout/tab_state.h"
 #include "protocols/dwindle_tree.h"
 
@@ -19,13 +20,6 @@ namespace andromeda {
   class View;
   class Layout;
   struct ResolvedLayoutConfig;
-
-  enum class LayoutMode {
-    Scrolling,
-    Dwindle,
-    Master,
-    Floating,
-  };
 
   enum class ScrollingDirection {
     Horizontal,

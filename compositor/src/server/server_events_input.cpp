@@ -399,8 +399,8 @@ namespace andromeda {
         return;
       }
 
-      const Config::Input& input = config().input;
-      const Config::Input::Device* override = input.findDevice(device->name != nullptr ? device->name : "");
+      const InputSettings& input = config().input;
+      const InputSettings::Device* override = input.findDevice(device->name != nullptr ? device->name : "");
 
       const bool isTouchpad = libinput_device_config_tap_get_finger_count(libinputDevice) > 0;
       const bool enabled =
@@ -1218,7 +1218,7 @@ namespace andromeda {
     if (libinputDevice == nullptr) {
       return;
     }
-    const Config::Input::Tablet& cfg = config().input.tablet;
+    const InputSettings::Tablet& cfg = config().input.tablet;
     if ((libinput_device_config_send_events_get_modes(libinputDevice) & LIBINPUT_CONFIG_SEND_EVENTS_DISABLED) != 0) {
       libinput_device_config_send_events_set_mode(
           libinputDevice, cfg.enabled ? LIBINPUT_CONFIG_SEND_EVENTS_ENABLED : LIBINPUT_CONFIG_SEND_EVENTS_DISABLED
@@ -1363,7 +1363,7 @@ namespace andromeda {
   }
 
   void Server::remapTablets() {
-    const Config::Input::Tablet& cfg = config().input.tablet;
+    const InputSettings::Tablet& cfg = config().input.tablet;
     for (const auto& tablet : m_tabletDevices) {
       wlr_box region{};
       wlr_output* output = nullptr;
@@ -1399,7 +1399,7 @@ namespace andromeda {
   }
 
   void Server::remapTouches() {
-    const Config::Input::Touch& cfg = config().input.touch;
+    const InputSettings::Touch& cfg = config().input.touch;
     for (const auto& touch : m_touchDevices) {
       // wlroots leaves output_name unset for libinput devices; fall back to libinput's WL_OUTPUT udev property.
       const char* reported = wlr_touch_from_input_device(touch->device)->output_name;

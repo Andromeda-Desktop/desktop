@@ -255,9 +255,9 @@ namespace andromeda {
       return bind;
     }
 
-    const registry::Fields<Config::HotCorners>& hotCornerFields() {
-      using Corners = Config::HotCorners;
-      using Corner = Config::HotCorner;
+    const registry::Fields<HotCornersSettings>& hotCornerFields() {
+      using Corners = HotCornersSettings;
+      using Corner = HotCornerSettings;
       static const registry::Fields<Corner> corner{
           registry::boolean("enabled", &Corner::enabled),
           registry::integer("delay_ms", 0, 10000, &Corner::delayMs),
@@ -286,7 +286,7 @@ namespace andromeda {
       return fields;
     }
 
-    using Gesture = Config::Gesture;
+    using Gesture = GestureSettings;
 
     template <std::size_t Index> registry::Field<Gesture> gestureAction(std::string_view key) {
       return registry::custom<Gesture>(
@@ -310,8 +310,8 @@ namespace andromeda {
       };
     }
 
-    const registry::Fields<Config::Gestures>& gesturesFields() {
-      using G = Config::Gestures;
+    const registry::Fields<GesturesSettings>& gesturesFields() {
+      using G = GesturesSettings;
       // The overview rises and falls with the fingers, so a sideways swipe can only open it as an action.
       static const registry::Fields<Gesture> horizontal = gestureFields(
           {{"auto", GestureUse::Auto},

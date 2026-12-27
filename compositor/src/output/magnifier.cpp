@@ -1,6 +1,6 @@
 #include "output/magnifier.h"
 
-#include "config/config.h"
+#include "input/input_settings.h"
 #include "input/cursor.h"
 #include "input/cursor_internal.h"
 #include "input/seat.h"
@@ -44,7 +44,7 @@ namespace andromeda {
   }
 
   void Magnifier::configure() {
-    m_settings = config().input.accessibility.zoom;
+    m_settings = inputSettings().accessibility.zoom;
     apply();
   }
 

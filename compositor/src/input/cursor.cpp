@@ -59,7 +59,7 @@ namespace andromeda {
     // `[input.touchpad] scroll_factor` (overridden per direction by `horizontal`/`vertical`) scales a touchpad's smooth
     // scroll delta, never the discrete value120 notches. Read per event so a reload applies on the next axis.
     double configuredScrollFactor(bool vertical) {
-      const std::optional<Config::Input::Touchpad::ScrollFactor>& factor = config().input.touchpad.scrollFactor;
+      const std::optional<InputSettings::Touchpad::ScrollFactor>& factor = config().input.touchpad.scrollFactor;
       return factor ? (vertical ? factor->vertical : factor->horizontal).value_or(1.0) : 1.0;
     }
 
@@ -69,7 +69,7 @@ namespace andromeda {
     m_cursor = wlr_cursor_create();
     m_fingerScroll = std::make_unique<FingerScroll>(wl_display_get_event_loop(m_server->display()));
     wlr_cursor_attach_output_layout(m_cursor, m_server->outputLayout());
-    const Config::Input::Cursor& configured = config().input.cursor;
+    const InputSettings::Cursor& configured = config().input.cursor;
     m_xcursorTheme = configured.theme;
     m_xcursorSize = configured.size;
     m_xcursorManager =
@@ -151,7 +151,7 @@ namespace andromeda {
   void Cursor::handleDataDragEnded() { cancelDataDragEdgeScroll(); }
 
   void Cursor::applyConfig() {
-    const Config::Input::Cursor& configured = config().input.cursor;
+    const InputSettings::Cursor& configured = config().input.cursor;
     updateHideTimer();
     cancelHotCorner();
     updateHotCorner();

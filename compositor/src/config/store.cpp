@@ -351,6 +351,12 @@ namespace andromeda {
 
   const Config& config() { return configStore().config(); }
 
+  const InputSettings& inputSettings() { return config().input; }
+
+  const GesturesSettings& gesturesSettings() { return config().gestures; }
+
+  const HotCornersSettings& hotCornersSettings() { return config().hotCorners; }
+
   const std::vector<ConfigDiagnostic>& configDiagnostics() { return configStore().diagnostics(); }
 
   const std::filesystem::path& configRootPath() { return configStore().rootPath(); }

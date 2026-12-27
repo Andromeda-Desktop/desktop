@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config.h"
+#include "input/input_settings.h"
 
 #include <optional>
 #include <string>
@@ -32,8 +32,8 @@ namespace andromeda {
 
   // A device rule's XKB keys over [input.keyboard]. When that leaves all four empty, the system keymap applies.
   [[nodiscard]] XkbNames
-  resolveXkbNames(const Config::Input::Keyboard& keyboard, const Config::Input::Device* device, const XkbNames& system);
+  resolveXkbNames(const InputSettings::Keyboard& keyboard, const InputSettings::Device* device, const XkbNames& system);
   // Whether any keyboard, with or without a device rule, resolves to the system keymap.
-  [[nodiscard]] bool usesSystemXkbNames(const Config::Input& input);
+  [[nodiscard]] bool usesSystemXkbNames(const InputSettings& input);
 
 } // namespace andromeda

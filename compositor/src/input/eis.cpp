@@ -1,6 +1,6 @@
 #include "input/eis.h"
 
-#include "config/config.h"
+#include "input/input_settings.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/eis_socket.h"
@@ -388,7 +388,7 @@ namespace andromeda {
         wlr_keyboard_notify_modifiers(&device.keyboard, 0, 0, mods.locked, mods.group);
       } else {
         xkb_keymap* keymap =
-            server.compileKeymap(resolveXkbNames(config().input.keyboard, nullptr, server.systemKeymap()));
+            server.compileKeymap(resolveXkbNames(inputSettings().keyboard, nullptr, server.systemKeymap()));
         if (keymap != nullptr) {
           wlr_keyboard_set_keymap(&device.keyboard, keymap);
           xkb_keymap_unref(keymap);

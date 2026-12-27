@@ -499,7 +499,7 @@ namespace andromeda {
     if (connection == nullptr || connection != m_xsettingsConnection) {
       return;
     }
-    const Config::Input::Cursor& cursor = config().input.cursor;
+    const InputSettings::Cursor& cursor = config().input.cursor;
     XsettingsValues values = xsettingsFor(gamesOnly() ? 1.0 : m_outputs->scale(), cursor.theme, cursor.size);
     if (m_xsettingsVersion != 0 && values == m_xsettings) {
       return;
