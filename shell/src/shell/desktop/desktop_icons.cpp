@@ -2,6 +2,7 @@
 #include "shell/desktop/desktop_icons.h"
 #include "core/input/cursor_shape.h"
 
+#include "a11y/a11y_roots.h"
 #include "config/atomic_file.h"
 #include "config/config_service.h"
 #include "dbus/session_bus.h"
@@ -260,6 +261,7 @@ void DesktopIcons::open() {
       build();
     }
     syncContentRegion();
+    syncPlain();
   });
   if (!m_surface->initialize(m_output)) {
     kLog.warn("desktop icons: no surface on the first output");
@@ -900,6 +902,7 @@ void DesktopIcons::close() {
   m_sceneRoot.reset();
   m_dsk = nullptr;
   m_surface.reset();
+  m_plain = false;
   m_band = nullptr;
   m_cells.clear();
   m_output = nullptr;
@@ -1597,6 +1600,28 @@ void DesktopIcons::updateBand(float x, float y) {
     }
   }
   syncBand();
+}
+
+void DesktopIcons::syncPlain() {
+  const bool band = m_banding && (m_bandX0 != m_bandX1 || m_bandY0 != m_bandY1);
+  const bool empty = m_cells.empty() && !band && !m_dragging && !m_systemDrag;
+  if (!empty) {
+    if (std::exchange(m_plain, false)) {
+      m_surface->holdRender(false);
+    }
+    return;
+  }
+  const std::pair size{m_surface->width(), m_surface->height()};
+  if (m_plain && m_plainSize == size) {
+    return;
+  }
+  if (m_surface->showPlain(rgba(0.0F, 0.0F, 0.0F, 0.0F))) {
+    m_plain = true;
+    m_plainSize = size;
+    m_surface->holdRender(true);
+    // The held surface never renders, and a render is what tells assistive technology of the emptied tree.
+    a11y::markDirty();
+  }
 }
 
 void DesktopIcons::syncContentRegion() {
