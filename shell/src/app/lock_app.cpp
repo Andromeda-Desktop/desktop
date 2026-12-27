@@ -20,6 +20,7 @@
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
 #include "config/config_service.h"
+#include "config/legacy_home_move.h"
 #include "core/deferred_call.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
@@ -62,6 +63,7 @@
 #include "theme/live_appearance_sync.h"
 #include "theme/theme_service.h"
 #include "shell/auth/auth_status_source.h"
+#include "shell/lockscreen/lock_recovery.h"
 #include "shell/auth/auth_column.h"
 #include "ui/controls/input.h"
 #include "ui/style.h"
@@ -87,6 +89,7 @@ namespace {
 
   class LockApp {
   public:
+    explicit LockApp(lock_recovery::Look look) : m_look(look) {}
     // The bridge holds a proxy on the session bus and reads the lock surfaces.
     ~LockApp() { AtspiBridge::instance().stop(); }
 
@@ -94,7 +97,16 @@ namespace {
       std::signal(SIGTERM, onSignal);
       std::signal(SIGINT, onSignal);
       initLogLevelFromEnvironment();
-      kLog.info("lock process starting");
+      if (plain()) {
+        kLog.warn(
+            "lock process starting plain{}: it crashed {} times or more in the last minutes",
+            m_look == lock_recovery::Look::Bare ? ", without the graphics driver" : "",
+            m_look == lock_recovery::Look::Bare ? lock_recovery::kCrashesToBare : lock_recovery::kCrashesToPlain
+        );
+      } else {
+        kLog.info("lock process starting");
+      }
+      m_lock.setPlain(plain());
 
       m_config.setTokenSource([this](const Config& config, const std::optional<std::string>& overridesText) {
         return m_desktopTheme.sync(config.theme.desktopTheme, config.theme.accentSource == AccentSource::Custom, overridesText);
@@ -123,8 +135,9 @@ namespace {
       });
 
       if (!m_wayland.connect()) {
+        // The compositor is away, not a crash of the lock screen: the unit starts it again.
         kLog.error("cannot connect to the Wayland display");
-        return 1;
+        return Application::kDisplayLostExitCode;
       }
       m_platform.initialize();
       const bool sharedGl = m_config.config().shell.sharedGlContext;
@@ -145,7 +158,11 @@ namespace {
 
       initBuses();
       m_lock.initialize(m_wayland, &m_renderContext, &m_config, &m_textures, m_systemBus.get(), &m_platform);
-      m_lock.setLoginBoxServices(&m_sessionActions, m_mpris.get(), &m_weather, &m_http);
+      if (plain()) {
+        m_lock.setLoginBoxServices(&m_sessionActions, nullptr, nullptr, nullptr);
+      } else {
+        m_lock.setLoginBoxServices(&m_sessionActions, m_mpris.get(), &m_weather, &m_http);
+      }
       m_lock.setPhoneServices(m_link.get());
       m_lock.setPeople(m_people.get());
       if (m_notices != nullptr) {
@@ -166,6 +183,9 @@ namespace {
     }
 
   private:
+    // After crashes: the password alone, without what comes from the user's files or from other programs.
+    [[nodiscard]] bool plain() const noexcept { return m_look != lock_recovery::Look::Full; }
+
     void applyStyle() {
       const auto& shell = m_config.config().shell;
       Style::setCornerRadiusScale(shell.cornerRadiusScale);
@@ -221,12 +241,14 @@ namespace {
         m_awayWatch = std::make_unique<AwayWatch>(
             *m_systemBus, [this](bool away) { m_lock.setAway(away); }, std::chrono::milliseconds::zero()
         );
-        m_upower = std::make_unique<UPowerService>(*m_systemBus);
-        m_upower->setChangeCallback([this](const auto& /*change*/) { refreshStatus(); });
+        if (!plain()) {
+          m_upower = std::make_unique<UPowerService>(*m_systemBus);
+          m_upower->setChangeCallback([this](const auto& /*change*/) { refreshStatus(); });
+        }
       } catch (const std::exception& e) {
         kLog.warn("system bus: {}", e.what());
       }
-      if (m_systemBus != nullptr) {
+      if (m_systemBus != nullptr && !plain()) {
         try {
           m_powerProfiles = std::make_unique<PowerProfilesService>(*m_systemBus);
           m_powerProfiles->setChangeCallback([this](const auto& /*state*/, auto /*origin*/) { syncStreamPause(); });
@@ -246,11 +268,13 @@ namespace {
         m_sessionBusPoll = std::make_unique<SessionBusPollSource>(*m_sessionBus);
         // Costs nothing until a screen reader runs; then it reads the lock screen as it reads the desktop.
         AtspiBridge::instance().start(m_sessionBus->connection(), "andromeda-lock");
-        m_mpris = std::make_unique<MprisService>(*m_sessionBus, false);
+        if (!plain()) {
+          m_mpris = std::make_unique<MprisService>(*m_sessionBus, false);
+        }
       } catch (const std::exception& e) {
         kLog.warn("session bus: {}", e.what());
       }
-      if (m_sessionBus != nullptr) {
+      if (m_sessionBus != nullptr && !plain()) {
         try {
           m_link = std::make_unique<LinkLockClient>(*m_sessionBus);
           m_link->setChangeCallback([this] {
@@ -271,6 +295,8 @@ namespace {
         } catch (const std::exception& e) {
           kLog.warn("lock notices: {}", e.what());
         }
+      }
+      if (m_sessionBus != nullptr) {
         try {
           m_sessionActivity = std::make_unique<SessionActivityWatch>(*m_sessionBus);
           m_sessionActivity->addSleepListener([this](bool sleeping) { onSessionSleep(sleeping); });
@@ -305,6 +331,9 @@ namespace {
     // locked (never on the surfaces of a pending lock), and with widgets off the host still plays a video or shader
     // wallpaper. Only show() resets the helper restart cap, so a visible host is rebuilt, never shown again.
     void syncWidgets() {
+      if (plain()) {
+        return;
+      }
       if (!m_sessionLocked) {
         m_widgetsTick.stop();
         m_widgetsHost.hide();
@@ -357,6 +386,10 @@ namespace {
           },
           [this] {
             m_sessionLocked = false;
+            // The lock screen worked up to the unlock. A plain one keeps its count: the next start would crash again.
+            if (!plain()) {
+              lock_recovery::forgetCrashes();
+            }
             syncWidgets();
             m_lockBeforeSleep.onLockEnded();
             if (m_logind != nullptr) {
@@ -539,6 +572,8 @@ namespace {
                 .cancelOutputPowerOff = [this] { m_lock.cancelOutputPowerOff(); },
                 .outputsWoke = [this] { m_lock.markOutputsWoke(); },
                 .skipLockOnNextSleep = [this](bool skip) { m_lockBeforeSleep.setSkipNextLock(skip); },
+                .plain = [this] { return plain(); },
+                .leavePlain = [this] { return leavePlain(); },
                 .active = [this] { return m_lock.isActive(); },
                 .locked = [this] { return m_lock.isSessionLocked(); },
             }
@@ -546,6 +581,17 @@ namespace {
       } catch (const std::exception& e) {
         kLog.error("cannot serve org.andromeda.Lock1: {}", e.what());
       }
+    }
+
+    // The unit starts the process again after this clean end, and forgets the crashes (session/andromeda-lock.service).
+    bool leavePlain() {
+      if (!plain() || m_lock.isLockHeldOrQueued() || m_lock.isTearingDown()) {
+        return false;
+      }
+      kLog.info("leaving the plain lock screen");
+      lock_recovery::forgetCrashes();
+      Application::s_shutdownRequested = true;
+      return true;
     }
 
     void emitState(const std::string& state) {
@@ -575,6 +621,7 @@ namespace {
       return sources;
     }
 
+    lock_recovery::Look m_look;
     ShellWaylandConnection m_wayland;
     CompositorPlatform m_platform{m_wayland, CompositorPlatform::Role::Lock};
     DirectoryWatcher m_dirWatcher;
@@ -644,16 +691,24 @@ namespace {
 
 int runLockMode(int /*argc*/, char* /*argv*/[]) {
   heap::unmapLargeBlocks();
+  const lock_recovery::Look look = lock_recovery::currentLook();
   // Its own file beside the shell's: with only the journal, a journal that rotated early (incident 2026-12-17) lost
   // every line of the process that held the lock.
   const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("shell/lock.log");
   initLogFile("shell/lock.log");
   andromeda::crash::install("andromeda-shell-lock", noctalia::build_info::displayVersion());
+  // Before the first thread. The log and the crash reports stay in the user's directories.
+  if (look == lock_recovery::Look::Full) {
+    noctalia::config::moveLegacyHomes();
+  } else {
+    lock_recovery::enterOwnSettings(look);
+  }
   andromeda::run_record::RunRecord runRecord("andromeda-shell-lock", noctalia::build_info::displayVersion(), lastLog);
+  MainLoop::watchStart();
   try {
     int code = 1;
     {
-      LockApp app;
+      LockApp app(look);
       code = app.run();
     }
     if (code == 0 || code == Application::kDisplayLostExitCode) {

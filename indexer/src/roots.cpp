@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
 #include <iterator>
 #include <map>
 #include <string>
@@ -133,6 +134,31 @@ namespace andromeda::index {
       return std::ranges::none_of(roots.kept, [&](const auto& root) { return inside(folder, root) || inside(root, folder); });
     });
     return roots;
+  }
+
+  std::vector<std::string> ownFolders(const std::filesystem::path& home, const std::filesystem::path& config) {
+    std::vector<std::string> out;
+    for (const char* name : {"Desktop", "Downloads", "Documents", "Music", "Pictures", "Videos"}) {
+      out.push_back((home / name).string());
+    }
+    // XDG_DOWNLOAD_DIR="$HOME/Hentede filer"
+    std::ifstream in(config / "user-dirs.dirs");
+    for (std::string line; std::getline(in, line);) {
+      const std::size_t from = line.find("=\"");
+      const std::size_t to = line.rfind('"');
+      if (!line.starts_with("XDG_") || from == std::string::npos || to < from + 2) {
+        continue;
+      }
+      std::string folder = line.substr(from + 2, to - from - 2);
+      if (constexpr std::string_view kHome = "$HOME"; folder.starts_with(kHome)) {
+        folder.replace(0, kHome.size(), home.string());
+      }
+      while (folder.size() > 1 && folder.ends_with('/')) {
+        folder.pop_back();
+      }
+      out.push_back(std::move(folder));
+    }
+    return out;
   }
 
 } // namespace andromeda::index

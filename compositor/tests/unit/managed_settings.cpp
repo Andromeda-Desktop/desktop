@@ -202,7 +202,11 @@ ANDROMEDA_TEST(writingASliderKeepsWhatTheOldGlassKeysSaid) {
     CHECK(!documentSetsKey(written, key));
   }
   CHECK(written.contains("glass_tint = 0.25"));
-  CHECK(written.contains("window_glass_blur = 0.6"));
+  // Read back, not compared as text: toml++ built without the short float format writes 0.59999999999999998 (Ubuntu's).
+  std::ofstream(path) << written;
+  store.load(path.c_str());
+  std::filesystem::remove(path);
+  CHECK_EQ(managedSettingValue(store.config(), "appearance.window_glass_blur"), std::string("0.6"));
   // A reset gives the default, not the old value.
   const std::string reset = editManagedSetting(old, "appearance.glass_tint", ManagedSettingValue{}, running);
   CHECK(!documentSetsKey(reset, "appearance.glass_tint"));

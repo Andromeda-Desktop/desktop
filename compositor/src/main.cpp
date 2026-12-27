@@ -5,7 +5,9 @@
 #include "config/config_diag.h"
 #include "config/keybind_parse.h"
 #include "config/overrides.h"
+#include "config/plain_start.h"
 #include "config/schema.h"
+#include "core/application_scope.h"
 #include "core/build_info.h"
 #include "core/fdlimit.h"
 #include "core/log.h"
@@ -25,6 +27,7 @@
 #include "server/greeter_mode.h"
 #include "server/server.h"
 #include "protocols/crash_capture.h"
+#include "protocols/crash_times.h"
 #include "protocols/run_record.h"
 
 #include <algorithm>
@@ -636,6 +639,17 @@ int main(int argc, char** argv) {
     sigaddset(&terminate, SIGINT);
     sigaddset(&terminate, SIGTERM);
     pthread_sigmask(SIG_BLOCK, &terminate, nullptr);
+    // Only the unit of the user's session counts crashes.
+    if (!andromeda::greeterMode()
+        && !andromeda::agentSession()
+        && andromeda::isDirectSystemdService(getpid(), std::getenv("SYSTEMD_EXEC_PID"))
+        && andromeda::plainStartDue(
+            andromeda::crash_times::read(xdg::runtimeDir() + "/andromeda-compositor-crashes"),
+            andromeda::crash_times::now()
+        )) {
+      kLog.warn("plain start after repeated crashes: effects, window rules and the user's start commands are off");
+      andromeda::configStore().setPlain(true);
+    }
     andromeda::loadConfig(configPath);
     if (andromeda::agentSession()) {
       // Every reload keeps these: the agent's screen draws no glass or motion and starts no autostart apps.

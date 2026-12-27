@@ -2,7 +2,10 @@
 
 #include "check.h"
 
+#include <string>
+
 using andromeda::qos::Decision;
+using andromeda::qos::EndedApps;
 using andromeda::qos::Holds;
 using andromeda::qos::Tier;
 
@@ -43,6 +46,20 @@ ANDROMEDA_TEST(onlyTheOwnerReleasesAndLeavingTheBusEndsItsHolds) {
   CHECK(holds.apply("app-b.scope", {.tier = Tier::Visible}, false).tier == Tier::Hidden);
   holds.forget("app-b.scope");
   CHECK(holds.empty());
+}
+
+ANDROMEDA_TEST(anEndedAppIsRememberedForAWhile) {
+  EndedApps ended;
+  ended.add("app-firefox@1.service", "firefox");
+  ended.add("app-org.chromium.Chromium-7.scope", "");
+  ended.add("app-org.chromium.Chromium-7.scope", "chromium");
+  CHECK(ended.find("app-firefox@1.service") == "firefox");
+  CHECK(ended.find("app-org.chromium.Chromium-7.scope") == "chromium");
+  CHECK(!ended.find("app-other.scope").has_value());
+  for (int i = 0; i < 64; ++i) {
+    ended.add("app-" + std::to_string(i) + ".scope", "x");
+  }
+  CHECK(!ended.find("app-firefox@1.service").has_value());
 }
 
 int main() { return RUN_TESTS(); }

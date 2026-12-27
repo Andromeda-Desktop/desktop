@@ -16,9 +16,9 @@ build = "compositor"
 
 [[feature]]
 name = "input: pointer and cursor"
-keywords = ["pointer", "cursor", "mouse", "hotspot", "shake", "find"]
+keywords = ["pointer", "cursor", "mouse", "hotspot", "shake", "find", "scroll speed", "touchpad scroll"]
 module = "compositor"
-entry = ["compositor/src/input/cursor.cpp", "compositor/src/input/cursor_grab.cpp", "compositor/src/input/cursor_constraint.cpp", "compositor/src/input/pointer_shake.cpp", "compositor/src/input/large_pointer.cpp"]
+entry = ["compositor/src/input/cursor.cpp", "compositor/src/input/finger_scroll.cpp", "compositor/src/input/cursor_grab.cpp", "compositor/src/input/cursor_constraint.cpp", "compositor/src/input/pointer_shake.cpp", "compositor/src/input/large_pointer.cpp"]
 test = "compositor/tests/harness"
 build = "compositor"
 
@@ -726,6 +726,14 @@ test = "tests/e2e/lock_helper_crash.sh"
 build = "shell"
 
 [[feature]]
+name = "lock screen after crashes"
+keywords = ["plain lock", "simple lock screen", "lock keeps crashing", "lock recovery"]
+module = "shell"
+entry = ["shell/src/shell/lockscreen/lock_recovery.cpp", "session/andromeda-lock.service"]
+test = "tests/e2e/lock_plain.sh"
+build = "shell"
+
+[[feature]]
 name = "lock screen notices and phone row"
 keywords = ["lock notice", "lock notices", "lock phone", "lock call", "lock timer"]
 module = "shell"
@@ -1342,6 +1350,15 @@ build = "compositor"
 notes = "Every release carries andromeda-symbols-TAG[-ubuntu|-debian]-x86_64.tar and fails without it. tools/trace-report.py REPORT names functions and lines."
 
 [[feature]]
+name = "plain start of the compositor after repeated crashes"
+keywords = ["plain start", "compositor crash", "crash loop", "start limit", "session ends", "without effects"]
+module = "compositor"
+entry = ["compositor/src/config/plain_start.cpp", "compositor/data/andromeda.service.in", "protocol/crash_times.h", "shell/src/app/application_ipc.cpp"]
+test = "tests/e2e/plain_start.sh"
+build = "compositor"
+notes = "Unit test: plain-start; harness check: session/restart_plain. The config-reload action ends it. Notes in compositor/docs/design/configuration-reload.md."
+
+[[feature]]
 name = "one report file"
 keywords = ["report", "save a report", "report-save", "problems", "debug report", "bug report"]
 module = "shell"
@@ -1349,6 +1366,15 @@ entry = ["shell/src/system/crash_report.cpp", "shell/src/shell/settings/settings
 test = "tests/e2e/report_save.sh"
 build = "shell"
 notes = "Super+Alt+B, Settings > Problems and andromeda debug report write the same file. Unit tests: crash_records_test, cli-debug."
+
+[[feature]]
+name = "safe mode (the desktop after repeated crashes)"
+keywords = ["safe mode", "keeps crashing", "crash loop", "plain desktop", "without plugins", "try normal again", "desktop isn't running"]
+module = "shell"
+entry = ["shell/src/app/safe_mode.cpp", "shell/src/app/application_safe_mode.cpp", "shell/src/shell/safe_mode/safe_mode_panel.cpp", "shell/src/shell/bar/widgets/safe_mode_widget.cpp", "session/andromeda-shell.service", "compositor/src/scene/shell_notice.cpp"]
+test = "tests/e2e/safe_mode.sh"
+build = "shell"
+notes = "The unit counts the crashes; config/safe_layer.h is what ConfigService asks. Unit test: safe_mode_test."
 
 [[feature]]
 name = "crash watcher"
@@ -1368,6 +1394,15 @@ build = "compositor"
 notes = "Reports go to ~/.local/state/andromeda/crashes and /var/lib/andromeda-system/crashes, for andromeda debug crashes. Unit tests: run-record, stall-watch; system/tests/boot_report_bus.sh."
 
 [[feature]]
+name = "a frozen shell or lock screen starts again"
+keywords = ["frozen", "freeze", "hang", "hung", "not responding", "shell restart", "watchdog"]
+module = "shell"
+entry = ["shell/src/app/frozen_end.cpp", "protocol/loop_state.h", "protocol/stall_watch.h", "shell/src/app/main_loop.cpp"]
+test = "tests/e2e/frozen_restart.sh"
+build = "shell"
+notes = "loop_state.h tells a hang from a wait for the kernel, memory or a debugger, for the compositor's hang_watch.cpp too. Unit tests: frozen_end_test, stall-watch, hang-watch."
+
+[[feature]]
 name = "sleep and wake"
 keywords = ["sleep", "suspend", "resume", "wake", "stuck wake", "sleep report", "secondary card"]
 module = "system"
@@ -1383,6 +1418,15 @@ module = "system"
 entry = ["system/crates/andromeda-system/src/memory.rs", "system/crates/andromeda-system/src/procs.rs"]
 test = "system/tests"
 build = "system"
+
+[[feature]]
+name = "small computers: compressed swap"
+keywords = ["swap", "zram", "zswap", "low memory", "4 GB", "oom", "freeze", "old laptop"]
+module = "system"
+entry = ["system/data/andromeda-memory", "system/data/andromeda-memory.service", "protocol/oom_score.h", "session/memory"]
+test = "system/tests/memory_service.sh"
+build = "system"
+notes = "The head of andromeda-memory says which computer gets what, and how to have none of it."
 
 [[feature]]
 name = "storage and drives (system)"
@@ -1743,12 +1787,30 @@ test = "tests/e2e/files_search.sh"
 build = "shell"
 
 [[feature]]
-name = "apps: Photos, photo edits"
-keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "highlights", "shadows", "black and white", "warmth", "original photo", "back to original", "draw on photo", "arrow", "text on photo", "marker", "blur a face", "hide", "redact"]
+name = "apps: every song, video or photo on this computer"
+keywords = ["all songs", "all videos", "all photos", "whole computer", "find media", "without adding folders", "own files", "ringtones", "game sounds"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/files/photo_editor.cpp", "libdesk-ui/src/ui/files/photo_dial.cpp", "libdesk-ui/src/ui/files/photo_edit.cpp", "libdesk-ui/src/ui/files/photo_shader.cpp", "libdesk-ui/src/ui/files/photo_ink.cpp", "libdesk-ui/src/ui/files/photo_marks.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
+entry = ["libdesk-system/src/system/index_files.h", "indexer/src/query_server.h", "indexer/src/skip_rules.cpp"]
+test = "libdesk-system/tests/index_files_test.cpp"
+build = "shell"
+notes = "An app starts an IndexFiles with a kind and gets the files, then again whenever they change. What belongs to a program, a game or a project is left out in the index (programFile, programFolder)."
+
+[[feature]]
+name = "apps: Photos, photo edits"
+keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "highlights", "shadows", "black and white", "warmth", "original photo", "back to original", "draw on photo", "arrow", "text on photo", "marker", "blur a face", "hide", "redact", "part of a photo", "select sky", "select person", "mask"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/photo_editor.cpp", "libdesk-ui/src/ui/files/photo_dial.cpp", "libdesk-ui/src/ui/files/photo_edit.cpp", "libdesk-ui/src/ui/files/photo_shader.cpp", "libdesk-ui/src/ui/files/photo_ink.cpp", "libdesk-ui/src/ui/files/photo_marks.cpp", "libdesk-ui/src/ui/files/photo_parts.cpp", "libdesk-ui/src/ui/files/photo_editor_parts.cpp", "libdesk-ui/src/ui/files/photo_parts_bar.cpp", "system/crates/andromeda-photo-parts/src/lib.rs", "apps/files/src/photo_finder.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
 test = "tests/e2e/files_photo_edit.sh"
 build = "shell"
+
+[[feature]]
+name = "apps: Photos, photo library"
+keywords = ["all photos", "photos by day", "timeline", "photo places", "starred photos", "videos", "search photos", "photo grid", "years", "pick photos", "live photo", "date taken", "find photos", "photos in downloads", "what is a photo"]
+module = "shell"
+entry = ["apps/files/src/photos_page.cpp", "apps/files/src/photo_library.cpp", "apps/files/src/photo_rule.cpp", "apps/files/src/media_facts.cpp", "libdesk-ui/src/ui/files/photo_grid.cpp", "libdesk-ui/src/ui/files/photo_rows.cpp"]
+test = "tests/e2e/photos_library.sh"
+build = "shell"
+notes = "Photos outside Pictures come from the file index (libdesk-system/src/system/index_files.h) and count when photo_rule.cpp says so: tests/e2e/photos_finds.sh."
 
 [[feature]]
 name = "apps: Files tabs and Open In"
@@ -1784,20 +1846,20 @@ build = "shell"
 
 [[feature]]
 name = "apps: Files FileManager1 and pickers"
-keywords = ["filemanager1", "file manager dbus", "file picker", "open file dialog", "picker", "email portal", "compose email"]
+keywords = ["filemanager1", "file manager dbus", "file picker", "open file dialog", "picker", "email portal", "compose email", "save dialog", "open now", "open folders"]
 module = "shell"
-entry = ["apps/files/src/file_manager1.cpp", "apps/files/src/picker_portal.cpp", "apps/files/src/email_portal.cpp"]
+entry = ["apps/files/src/file_manager1.cpp", "apps/files/src/picker_portal.cpp", "apps/files/src/open_folders.cpp", "apps/files/src/email_portal.cpp"]
 test = "tests/e2e/files_filemanager1.sh"
 build = "shell"
 
 [[feature]]
 name = "apps: Player"
-keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist"]
+keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist", "playing bar", "queue", "play next", "play last", "shuffle", "repeat", "lyrics", "lrc", "karaoke", "keep watching", "watch history", "videos page", "home page", "cut a video", "trim", "split a video", "join clips", "mini player", "small window", "subtitle timing", "subtitle delay"]
 module = "shell"
 entry = ["apps/player/src", "apps/player/meson.build"]
 test = "tests/e2e/player_library.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh."
+notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh. Up next and the playing bar: tests/e2e/player_queue.sh. Lyrics: tests/e2e/player_lyrics.sh. The window of a video (its shape, Back and the buttons on it): tests/e2e/player_video_window.sh. Home, Videos and Keep watching: src/player_home.cpp, tests/e2e/player_home.sh. Songs and videos from the whole computer: src/found_media.cpp, tests/e2e/player_finds.sh. Cutting and joining videos: src/video_cut.cpp writes, src/player_cut.cpp and src/cut_panel.cpp show, tests/e2e/player_cut.sh, tests/video_cut.sh. The small window for music: src/player_mini.cpp and src/mini_player.cpp, tests/e2e/player_small_window.sh. When the subtitles show: src/subtitle_timing.cpp, tests/e2e/player_subtitles.sh. Play on the cover of an album: tests/e2e/player_cover_play.sh."
 
 [[feature]]
 name = "apps: Viewer"

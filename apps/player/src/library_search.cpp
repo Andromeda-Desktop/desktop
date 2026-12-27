@@ -195,6 +195,30 @@ void LibrarySearch::setPlaylists(const std::vector<MusicPlaylist>& playlists) {
   }
 }
 
+NameSearch::NameSearch(const std::vector<Name>& names) {
+  m_folded.reserve(names.size());
+  for (const Name& one : names) {
+    m_folded.emplace_back(foldForSearch(one.name), foldForSearch(one.rest));
+  }
+}
+
+std::vector<std::size_t> NameSearch::find(std::string_view query) const {
+  const std::vector<std::string> words = wordsOf(query);
+  std::vector<std::pair<int, std::size_t>> found;
+  for (std::size_t i = 0; !words.empty() && i < m_folded.size(); ++i) {
+    if (const auto r = rank(m_folded[i].first, m_folded[i].second, words)) {
+      found.emplace_back(*r, i);
+    }
+  }
+  std::ranges::sort(found);
+  std::vector<std::size_t> out;
+  out.reserve(found.size());
+  for (const auto& [r, i] : found) {
+    out.push_back(i);
+  }
+  return out;
+}
+
 LibraryHits LibrarySearch::find(std::string_view query) const {
   const std::vector<std::string> words = wordsOf(query);
   if (words.empty()) {

@@ -1,6 +1,7 @@
 #pragma once
 #include "config/keybind_parse.h"
 #include "core/animation.h"
+#include "input/finger_scroll.h"
 #include "input/large_pointer.h"
 #include "input/pointer_shake.h"
 #include "layout/drop_target.h"
@@ -206,6 +207,8 @@ namespace andromeda {
     // Applies pointer motion a tiled resize on this workspace deferred while its last step waited for clients.
     void resumeTiledResize(const Workspace* workspace);
 
+    // The app's process opened a window: its scrolling is measured before a finger reaches it.
+    void windowOpened(View& view);
     void attachInputDevice(wlr_input_device* device);
     // wlr_cursor detaches a destroyed device itself; no release comes for the buttons it held.
     void inputDeviceGone(const wlr_input_device* device);
@@ -650,6 +653,10 @@ namespace andromeda {
     // Last layout output under the pointer; crossing heads updates seat focus like workspace switch.
     wlr_output* m_pointerOutput = nullptr;
     double m_wheelAccum[2]{};
+    std::unique_ptr<FingerScroll> m_fingerScroll;
+    std::array<FingerScrollRemainder, 2> m_fingerRemainder; // vertical, horizontal
+    // Sends an axis event to the app under the pointer, a finger's at the speed of every app.
+    void sendAxis(const wlr_pointer_axis_event& event, bool isVertical);
     // Presses consumed by config binds or ignored during an interactive move;
     // their release is swallowed too, even if the grab ended first.
     std::vector<uint32_t> m_swallowedButtons;

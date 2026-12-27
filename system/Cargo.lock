@@ -232,6 +232,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "andromeda-photo-parts"
+version = "0.1.0"
+dependencies = [
+ "andromeda-models",
+ "andromeda-sandbox",
+ "anyhow",
+ "env_logger",
+ "log",
+ "rten",
+ "rten-tensor",
+ "serde",
+]
+
+[[package]]
 name = "andromeda-picture-text"
 version = "0.1.0"
 dependencies = [
@@ -252,6 +266,18 @@ dependencies = [
  "tempfile",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "andromeda-raw"
+version = "0.1.0"
+dependencies = [
+ "andromeda-sandbox",
+ "anyhow",
+ "env_logger",
+ "libc",
+ "log",
+ "png",
 ]
 
 [[package]]
