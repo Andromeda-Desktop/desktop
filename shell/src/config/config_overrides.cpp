@@ -1365,6 +1365,9 @@ bool ConfigService::overridePathEffectiveInTable(
 
   toml::table withoutTable = overrides;
   eraseOverridePath(withoutTable, path, overridePreserveDepthForPath(path));
+  if (const auto order = rowOrderPath(path)) {
+    eraseOverridePath(withoutTable, *order, overridePreserveDepthForPath(path));
+  }
   auto withoutOverride = configForOverrides(withoutTable);
   if (!withoutOverride.has_value()) {
     return true;
