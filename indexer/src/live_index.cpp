@@ -113,8 +113,11 @@ namespace andromeda::index {
     if (m_fd < 0) {
       return -1;
     }
+    // Both lists live until the watches are made: the watches, kept for good, then lie together in the heap and not
+    // scattered over the pages of the lists, which would stay with them.
+    std::vector<Folder> folders = m_db.folders();
     std::vector<Folder> recent;
-    for (Folder& folder : m_db.folders()) {
+    for (Folder& folder : folders) {
       const bool top = std::ranges::any_of(m_roots, [&](const Root& root) {
         return folder.path == root.path || folder.path == join(root.path, "Desktop")
             || folder.path == join(root.path, "Documents") || folder.path == join(root.path, "Downloads");
@@ -251,7 +254,7 @@ namespace andromeda::index {
         markDirty(folder.id, folder.path);
       }
     }
-    m_sweepFolders = {};
+    std::vector<Folder>().swap(m_sweepFolders); // `= {}` keeps the capacity
     m_sweep = SweepState::Idle;
     return true;
   }

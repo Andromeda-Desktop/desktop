@@ -39,8 +39,8 @@ namespace andromeda::index {
 
     // Appends the fds to poll: the listening socket, then the clients.
     void addPollFds(std::vector<pollfd>& fds) const;
-    // Handles the entries addPollFds() appended, after poll() returned.
-    void handle(std::span<const pollfd> fds);
+    // Handles the entries addPollFds() appended, after poll() returned; true when it answered a request.
+    bool handle(std::span<const pollfd> fds);
 
     // The socket systemd passed (socket activation), else a new one bound at path; -1 on error.
     static int listenSocket(const std::filesystem::path& path);
@@ -64,6 +64,7 @@ namespace andromeda::index {
 
     const IndexDb& m_db;
     int m_listen = -1;
+    bool m_answered = false; // since handle() started
     ipc::ClientSlots m_slots{32};
     std::unordered_map<int, Client> m_clients; // by conn fd
     LatestRequest m_tickets; // one series for all clients: a new client can get the fd of one that hung up

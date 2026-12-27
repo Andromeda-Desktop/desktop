@@ -625,6 +625,11 @@ namespace andromeda::index {
   std::string foldName(std::string_view text) {
     std::string out;
     out.reserve(text.size());
+    appendFolded(out, text);
+    return out;
+  }
+
+  void appendFolded(std::string& out, std::string_view text) {
     for (std::size_t i = 0; i < text.size();) {
       const auto b = static_cast<unsigned char>(text[i]);
       if (b < 0x80) {
@@ -642,7 +647,6 @@ namespace andromeda::index {
       }
       i += length;
     }
-    return out;
   }
 
 } // namespace andromeda::index

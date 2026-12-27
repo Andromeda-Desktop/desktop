@@ -65,6 +65,7 @@ namespace andromeda::index {
     constexpr int kSchemaVersion = 5;
     // Opening an index of this version completes it: it only lacks what kSchema adds.
     constexpr int kUpgradedVersion = 4;
+    constexpr const char* kNewestId = "SELECT max(id) FROM files";
 
     std::uint32_t seconds(std::int64_t nanos) {
       return static_cast<std::uint32_t>(std::clamp<std::int64_t>(nanos / 1'000'000'000, 0, UINT32_MAX));
@@ -143,10 +144,24 @@ namespace andromeda::index {
     }
 
     // One bit per a-z and 0-9; every other byte shares one of 28 bits by its value.
-    std::uint64_t letterBit(char ch) {
-      const auto c = static_cast<unsigned char>(ch);
-      return std::uint64_t{1} << (c >= 'a' && c <= 'z' ? c - 'a' : c >= '0' && c <= '9' ? 26 + c - '0' : 36 + c % 28);
-    }
+    constexpr auto kLetterBits = [] {
+      std::array<std::uint64_t, 256> bits{};
+      for (unsigned c = 0; c < bits.size(); ++c) {
+        bits[c] = std::uint64_t{1} << (c >= 'a' && c <= 'z' ? c - 'a' : c >= '0' && c <= '9' ? 26 + c - '0' : 36 + c % 28);
+      }
+      return bits;
+    }();
+
+    std::uint64_t letterBit(char ch) { return kLetterBits[static_cast<unsigned char>(ch)]; }
+
+    // The bytes a word goes on after: letters, digits and all of UTF-8.
+    constexpr auto kInWord = [] {
+      std::array<bool, 256> in{};
+      for (unsigned c = 0; c < in.size(); ++c) {
+        in[c] = c >= 0x80 || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+      }
+      return in;
+    }();
 
     std::uint64_t letterMask(std::string_view text) {
       std::uint64_t mask = 0;
@@ -159,11 +174,10 @@ namespace andromeda::index {
     // letterMask of the bytes that start a word (see wordStart).
     std::uint64_t startMask(std::string_view text) {
       std::uint64_t mask = 0;
-      for (std::size_t i = 0; i < text.size(); ++i) {
-        const auto before = i == 0 ? 0 : static_cast<unsigned char>(text[i - 1]);
-        if (before < 0x80 && std::isalnum(before) == 0) {
-          mask |= letterBit(text[i]);
-        }
+      bool inWord = false;
+      for (const char ch : text) {
+        mask |= inWord ? 0 : letterBit(ch);
+        inWord = kInWord[static_cast<unsigned char>(ch)];
       }
       return mask;
     }
@@ -301,7 +315,10 @@ namespace andromeda::index {
     const char* pragmas = bulk ? "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;"
                                : "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;";
     // The timeout comes first: the schema writes below race the other connections (content worker lanes).
-    const bool opened = sqlite3_open(file.c_str(), &m_db) == SQLITE_OK && sqlite3_busy_timeout(m_db, 5000) == SQLITE_OK
+    // No mutex: one thread uses a connection.
+    constexpr int kFlags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX;
+    const bool opened = sqlite3_open_v2(file.c_str(), &m_db, kFlags, nullptr) == SQLITE_OK
+        && sqlite3_busy_timeout(m_db, 5000) == SQLITE_OK
         && sqlite3_create_function(m_db, "extractable", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS, nullptr,
                                    extractableFunction, nullptr, nullptr) == SQLITE_OK;
     const int version = opened ? schemaVersion(m_db) : 0;
@@ -433,14 +450,8 @@ namespace andromeda::index {
   }
 
   std::int64_t IndexDb::add(std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size, EntryType type) {
-    sqlite3_stmt* stmt = nullptr;
-    sqlite3_prepare_v2(m_db, "SELECT coalesce(max(id), 0) + 1 FROM files", -1, &stmt, nullptr);
-    std::int64_t id = sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 1;
-    sqlite3_finalize(stmt);
-    // A removed newest entry still sits in memory; its id must not be given out again.
-    if (m_loaded && !m_entries.empty()) {
-      id = std::max<std::int64_t>(id, m_entries.back().id + 1);
-    }
+    m_lastId = std::max(m_lastId, number(kNewestId));
+    const std::int64_t id = ++m_lastId;
     insert(id, parent, name, mtime, size, type);
     if (m_loaded) {
       appendName(id, parent, name, mtime, type);
@@ -590,6 +601,7 @@ namespace andromeda::index {
   }
 
   void IndexDb::removeTree(std::int64_t id) {
+    m_lastId = std::max(m_lastId, number(kNewestId));
     // External-content FTS5 needs the old value to delete a row from the index.
     sqlite3_exec(m_db, "CREATE TEMP TABLE IF NOT EXISTS doomed(id INTEGER PRIMARY KEY); DELETE FROM doomed;", nullptr, nullptr, nullptr);
     sqlite3_stmt* stmt = nullptr;
@@ -634,16 +646,14 @@ namespace andromeda::index {
     m_masks.clear();
     m_removed = 0;
     sqlite3_stmt* stmt = nullptr;
-    // Exact sizes up front: growth by doubling would leave up to twice the memory in the heap.
-    sqlite3_prepare_v2(m_db, "SELECT count(*), coalesce(sum(length(CAST(name AS BLOB))), 0) FROM files", -1, &stmt, nullptr);
-    if (sqlite3_step(stmt) == SQLITE_ROW) {
-      const auto names = static_cast<std::size_t>(sqlite3_column_int64(stmt, 0)) + 64;
-      m_entries.reserve(names);
-      m_offsets.reserve(names);
-      m_masks.reserve(names);
-      m_folded.reserve(static_cast<std::size_t>(sqlite3_column_int64(stmt, 0) + sqlite3_column_int64(stmt, 1)) + 4096);
-    }
-    sqlite3_finalize(stmt);
+    // Sizes up front: growth by doubling would leave up to twice the memory in the heap. Adding up the length of every
+    // name takes a sixth of the load, so room is made for long ones: the part no name fills takes no memory.
+    constexpr std::size_t kRoomPerName = 48;
+    const auto names = static_cast<std::size_t>(count()) + 64;
+    m_entries.reserve(names);
+    m_offsets.reserve(names);
+    m_masks.reserve(names);
+    m_folded.reserve(names * kRoomPerName);
     sqlite3_prepare_v2(m_db, "SELECT id, name, mtime, is_dir, parent FROM files ORDER BY id", -1, &stmt, nullptr);
     while (sqlite3_step(stmt) == SQLITE_ROW) {
       const auto* name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
@@ -662,7 +672,9 @@ namespace andromeda::index {
 
   void IndexDb::appendName(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime,
                            EntryType type) const {
-    const std::string folded = foldName(name);
+    const std::size_t offset = m_folded.size();
+    appendFolded(m_folded, name);
+    const std::string_view folded = std::string_view(m_folded).substr(offset);
     const std::size_t position = m_entries.size();
     std::size_t above = position;
     if (parent != 0 && !m_entries.empty()) {
@@ -679,9 +691,8 @@ namespace andromeda::index {
                          .parent = static_cast<std::uint32_t>(above), .kind = fileKind(name, type), .removed = false,
                          .project = false, .elsewhere = above == position ? position != 0 : m_entries[above].elsewhere});
     m_entries.back().project = belowRepo(position);
-    m_offsets.push_back(static_cast<std::uint32_t>(m_folded.size()));
+    m_offsets.push_back(static_cast<std::uint32_t>(offset));
     m_masks.push_back({.letters = letterMask(folded), .starts = startMask(folded)});
-    m_folded += folded;
     m_folded += '\0';
   }
 
@@ -959,7 +970,16 @@ namespace andromeda::index {
     commit();
   }
 
-  void IndexDb::releaseMemory() { sqlite3_db_release_memory(m_db); }
+  void IndexDb::releaseMemory() {
+    // Swapped with empty ones: `= {}` keeps the capacity of a vector or a string.
+    std::string().swap(m_folded);
+    std::vector<NameEntry>().swap(m_entries);
+    std::vector<std::uint32_t>().swap(m_offsets);
+    std::vector<NameMasks>().swap(m_masks);
+    m_removed = 0;
+    m_loaded = false;
+    sqlite3_db_release_memory(m_db);
+  }
 
   void IndexDb::failInterrupted() {
     sqlite3_exec(m_db, "UPDATE extracted SET state = 2 WHERE state = 0", nullptr, nullptr, nullptr);

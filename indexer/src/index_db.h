@@ -117,7 +117,7 @@ namespace andromeda::index {
     void storeContent(std::int64_t id, std::int64_t mtime, const std::optional<std::string>& text);
     // Files left marked by a crashed extraction are recorded as unreadable.
     void failInterrupted();
-    // Gives back the page cache of this connection.
+    // Gives back the names and the page cache of this connection; the next search loads the names again.
     void releaseMemory();
     // Files whose text holds every word of text, best match first, files inside repositories after all others; skips
     // the paths in excludePaths. With `under` (an indexed folder) only files below it.
@@ -129,7 +129,7 @@ namespace andromeda::index {
     static constexpr std::int64_t kMaxContentFile = 50LL * 1024 * 1024;
 
   private:
-    // Entries sorted by id (add() never reuses an id held here, removed or not), so offsets grow too. Ids fit 32
+    // Entries sorted by id (add() gives no id twice), so offsets grow too. Ids fit 32
     // bits, as each id is one more than the largest so far.
     struct NameEntry {
       std::uint32_t id;
@@ -157,6 +157,8 @@ namespace andromeda::index {
     sqlite3_stmt* m_row = nullptr;
     sqlite3_stmt* m_parentOf = nullptr;
     sqlite3_stmt* m_child = nullptr;
+    // The largest id seen or given out: LiveIndex and the content lanes may still hold the id of a removed entry.
+    std::int64_t m_lastId = 0;
     // Folded names (foldName), each followed by a NUL (names never hold one), so a match never spans two names.
     mutable std::string m_folded;
     // m_entries, m_offsets and m_masks run in parallel: a query scans only the dense array it needs.

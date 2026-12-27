@@ -197,9 +197,9 @@ namespace andromeda::index {
         }
       }
       extractor.reset();
+      db.releaseMemory();
+      heap::releaseFree();
       if (done > 0) {
-        db.releaseMemory();
-        heap::releaseFree();
         std::fprintf(stderr, "content: %s: %zu files read in %lld ms\n", live ? "live" : "bulk", done,
                      static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                                 std::chrono::steady_clock::now() - start)

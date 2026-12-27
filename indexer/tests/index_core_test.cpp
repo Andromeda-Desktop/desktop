@@ -291,7 +291,7 @@ int main() {
     const auto rows = db.queryNames("report", 10);
     check(!rows.empty() && rows.front().name == "Report", "exact name ranks first");
 
-    // A deleted newest entry frees its id for the next add(); the old name must not come back with it.
+    // The name of a deleted newest entry must not come back with the next add().
     const auto docs = db.idOf((root / "Documents").string());
     check(docs.has_value(), "folder id is found");
     const std::int64_t swap = db.add(*docs, "zz-swap-file.tmp", 1, 0, EntryType::File);
@@ -300,6 +300,12 @@ int main() {
     db.update(fresh, 3, 0);
     check(db.queryNames("zz-swap", 10).empty(), "a removed name does not come back on id reuse");
     check(found(db, "zz-fresh", "zz-fresh-notes.txt"), "an entry added after a removal is found");
+    // The live index and the content lanes may still hold the id of a removed entry, also while no names are loaded.
+    db.releaseMemory();
+    db.removeTree(fresh);
+    check(db.add(*docs, "zz-other-notes.txt", 2, 0, EntryType::File) != fresh, "no id is given twice");
+    check(!found(db, "zz-", "zz-fresh-notes.txt") && found(db, "zz-", "zz-other-notes.txt"),
+          "a search after the memory was given back knows the changes made since");
     fs::remove(root / "Documents/report-draft.txt");
     db.removeTree((root / "Documents/report-draft.txt").string());
     check(!found(db, "draft", "report-draft.txt"), "removed file is gone");

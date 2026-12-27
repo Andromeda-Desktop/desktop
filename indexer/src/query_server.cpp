@@ -74,7 +74,8 @@ namespace andromeda::index {
     }
   }
 
-  void QueryServer::handle(std::span<const pollfd> fds) {
+  bool QueryServer::handle(std::span<const pollfd> fds) {
+    m_answered = false;
     for (const pollfd& p : fds) {
       if (p.revents == 0) {
         continue;
@@ -89,6 +90,7 @@ namespace andromeda::index {
         m_clients.erase(p.fd);
       }
     }
+    return m_answered;
   }
 
   void QueryServer::accept() {
@@ -120,6 +122,7 @@ namespace andromeda::index {
         if (!line) {
           break;
         }
+        m_answered = true;
         if (!askPassage(fd, *line)) {
           out += answer(*line);
         }

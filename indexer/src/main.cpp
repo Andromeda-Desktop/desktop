@@ -96,6 +96,9 @@ int main(int argc, char** argv) {
     // An opened drive cannot be ejected in the moment one of its folders is read, so a slice on it is followed by a rest
     // of this many times its length.
     constexpr int kDriveRest = 5;
+    // The names and database pages a search loads stay until none came for this long: more than a pause in typing. The
+    // next one loads them again (0.1 s of CPU for 220k files), so searches just further apart than this cost 0.3 % of a core.
+    constexpr int kKeepMs = 30 * 1000;
     const bool serve = command == "serve";
     // A write to an extract helper that died must fail with EPIPE, not end the daemon.
     std::signal(SIGPIPE, SIG_IGN);
@@ -122,7 +125,6 @@ int main(int argc, char** argv) {
     std::optional<QueryServer> server;
     std::optional<ContentWorker> content;
     if (serve) {
-      db.loadNames();
       server.emplace(db, listenFd);
       content.emplace(dbPath());
     }
@@ -142,10 +144,14 @@ int main(int argc, char** argv) {
     auto quietAt = Clock::now();
     auto restedAt = Clock::now();
     std::optional<Clock::time_point> burstStart; // first event not yet flushed
+    std::optional<Clock::time_point> releaseAt;  // set while the loop holds memory it can load again; only a search moves it
     while (true) {
       // Events only mark folders dirty; rescans wait for kQuietMs after the last event, so a burst costs one
       // pass, but no longer than kBurstMs after the first. Queries do not move that deadline.
-      const auto wakeAt = live.sweeping() ? Clock::now() : live.dirty() ? std::max(quietAt, restedAt) : nextSweep;
+      auto wakeAt = live.sweeping() ? Clock::now() : live.dirty() ? std::max(quietAt, restedAt) : nextSweep;
+      if (releaseAt) {
+        wakeAt = std::min(wakeAt, *releaseAt);
+      }
       const auto timeout = std::chrono::duration_cast<std::chrono::milliseconds>(wakeAt - Clock::now()).count();
       std::vector<pollfd> fds{{.fd = fd, .events = POLLIN, .revents = 0},
                               {.fd = mounts, .events = POLLPRI, .revents = 0}};
@@ -164,9 +170,10 @@ int main(int argc, char** argv) {
         }
         if (fds[1].revents != 0) {
           live.setRoots(searchRoots(xdg::home()));
+          releaseAt = releaseAt.value_or(Clock::now() + std::chrono::milliseconds(kKeepMs));
         }
-        if (server) {
-          server->handle(std::span(fds).subspan(2));
+        if (server && server->handle(std::span(fds).subspan(2))) {
+          releaseAt = Clock::now() + std::chrono::milliseconds(kKeepMs);
         }
       }
       const auto now = Clock::now();
@@ -179,14 +186,14 @@ int main(int argc, char** argv) {
           if (content) {
             content->wake();
           }
-          // A sweep's folder list is freed at once; give the pages back instead of keeping them in the heap.
-          heap::releaseFree();
+          releaseAt = releaseAt.value_or(Clock::now());
           nextSweep = Clock::now() + std::chrono::milliseconds(kSweepMs);
         }
       } else if (live.dirty() && now >= std::max(quietAt, restedAt)) {
         // Files on opened drives have no text to read.
         const bool textChanged = !live.readsOpenedDrive();
         live.flush(std::chrono::milliseconds(kSliceMs));
+        releaseAt = releaseAt.value_or(now + std::chrono::milliseconds(kKeepMs));
         if (textChanged && content && (!live.dirty() || live.readsOpenedDrive())) {
           content->wakeLive();
         }
@@ -201,6 +208,11 @@ int main(int argc, char** argv) {
       }
       if (!live.dirty()) {
         burstStart.reset();
+      }
+      if (!live.sweeping() && releaseAt && Clock::now() >= *releaseAt) {
+        db.releaseMemory();
+        heap::releaseFree();
+        releaseAt.reset();
       }
     }
   }
