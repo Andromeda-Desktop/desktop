@@ -31,6 +31,7 @@
 #include "render/scene/text_node.h"
 #include "render/scene/texture_shader_node.h"
 #include "render/scene/wallpaper_node.h"
+#include "util/bounded_cache.h"
 
 #include <algorithm>
 #include <chrono>
@@ -839,6 +840,7 @@ void RenderContext::releaseUnusedCaches() {
     const auto now = std::chrono::steady_clock::now();
     m_textRenderer.evictUnusedBefore(now);
     m_glyphRenderer.evictUnusedBefore(now);
+    BoundedCacheList::releaseUnderPressure();
   }
   m_textRenderer.releaseLayouts();
   m_unusedCacheRelease.emit();

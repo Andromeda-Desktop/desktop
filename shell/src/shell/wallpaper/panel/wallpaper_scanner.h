@@ -1,11 +1,12 @@
 #pragma once
 
+#include "util/bounded_cache.h"
+
 #include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -67,8 +68,12 @@ private:
   };
 
   void apply(WallpaperScanResult result);
+  [[nodiscard]] static std::size_t resultBytes(const WallpaperScanResult& result);
 
-  std::unordered_map<CacheKey, WallpaperScanResult, CacheKeyHash> m_cache;
+  // Eight folders and 32 MiB, about 100 000 pictures. Kept while the panel is closed, so it opens with its grid.
+  BoundedCache<CacheKey, WallpaperScanResult, CacheKeyHash> m_cache{
+      "wallpaper.scans", {.entries = 8, .bytes = 32 * 1024 * 1024}, &WallpaperScanner::resultBytes
+  };
   std::unordered_set<CacheKey, CacheKeyHash> m_pending;
   CompletionCallback m_onComplete;
   // Scans finish on the main loop only while the scanner lives.

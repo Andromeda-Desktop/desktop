@@ -355,6 +355,7 @@ private:
   };
   // Decoded thumbnails; null when the phone sent no image or it did not decode.
   BoundedCache<PhotoKey, std::shared_ptr<const NotificationImageData>, PhotoKeyHash> m_thumbnails{
+      "phone.photos",
       {.entries = 256, .bytes = 32 * 1024 * 1024},
       [](const std::shared_ptr<const NotificationImageData>& image) { return image != nullptr ? image->data.size() : 0; }
   };

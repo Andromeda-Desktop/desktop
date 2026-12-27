@@ -722,7 +722,7 @@ std::size_t CairoTextRenderer::FontMetricsKeyHash::operator()(const FontMetricsK
 
 CairoTextRenderer::CairoTextRenderer()
     : m_cache(
-          {.entries = 512, .bytes = 32 * 1024 * 1024}, [](const CacheEntry& e) { return e.bytes; },
+          "text.tiles", {.entries = 512, .bytes = 32 * 1024 * 1024}, [](const CacheEntry& e) { return e.bytes; },
           [this](CacheKey& key, CacheEntry& entry) { releaseEntry(key, entry, true); }
       ) {}
 

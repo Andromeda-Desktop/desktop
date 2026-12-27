@@ -1263,6 +1263,10 @@ void WallpaperPanel::onScanComplete() {
   }
   const auto dir = activeDirectoryForSelection();
   m_scanPending = !dir.empty() && m_scanner != nullptr && m_scanner->scanning(dir, m_flatten);
+  // Another folder's late result can push the shown one out of the scanner's cache.
+  if (!m_scanPending && m_scanner != nullptr && m_scanner->cached(dir, m_flatten) == nullptr) {
+    refreshScan();
+  }
 
   applyFilter();
   rebindGrid();
