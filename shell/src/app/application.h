@@ -11,6 +11,8 @@
 #include "app/modules/pipewire_module.h"
 #include "app/modules/power_modules.h"
 #include "app/modules/ui_modules.h"
+#include "alerts/background_activity_monitor.h"
+#include "alerts/battery_warning_monitor.h"
 #include "app/service_host.h"
 #include "calendar/calendar_reminder_monitor.h"
 #include "calendar/calendar_service.h"
@@ -104,10 +106,8 @@
 #include "system/ambient_brightness.h"
 #include "system/dimmed_levels.h"
 #include "system/activity_monitor.h"
-#include "system/background_activity_monitor.h"
 #include "system/window_rules_service.h"
 #include "system/background_warning_state.h"
-#include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
 #include "system/gamma_service.h"
 #include "system/idle_dim.h"
@@ -594,7 +594,13 @@ private:
   DependencyService m_dependencyService;
   GammaService m_gammaService;
   ScreenshotService m_screenshotService{
-      m_wayland, m_compositorPlatform, m_configService, m_notificationManager, &m_clipboardService
+      m_wayland,
+      m_compositorPlatform,
+      m_configService,
+      m_notificationManager,
+      [] { return PanelManager::instance().renderContext(); },
+      [](const std::string& key) { PanelManager::instance().openSettingsWindow("entry:" + key, true); },
+      &m_clipboardService
   };
   // Declared before m_services: PipeWireService points to it and must be destroyed first.
   std::unique_ptr<WirePlumberMixer> m_wirePlumberMixer;

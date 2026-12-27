@@ -28,7 +28,6 @@
 #include "render/core/image_encoder.h"
 #include "render/core/image_file_loader.h"
 #include "render/render_context.h"
-#include "shell/panel/panel_manager.h"
 #include "time/time_format.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
@@ -443,9 +442,11 @@ std::expected<ScreenshotIpcRequest, std::string> parseScreenshotIpcRequest(
 
 ScreenshotService::ScreenshotService(
     ShellWaylandConnection& wayland, CompositorPlatform& platform, ConfigService& configService,
-    NotificationManager& notifications, ClipboardService* clipboard
+    NotificationManager& notifications, RenderContextSource renderContext, OpenSettingsEntry openSettingsEntry,
+    ClipboardService* clipboard
 )
     : m_wayland(wayland), m_platform(platform), m_notifications(notifications), m_configService(configService),
+      m_renderContextSource(std::move(renderContext)), m_openSettingsEntry(std::move(openSettingsEntry)),
       m_clipboard(clipboard), m_fileManager(std::make_unique<FileManager1>(nullptr)),
       m_preview(
           wayland, platform, configService,
@@ -455,17 +456,17 @@ ScreenshotService::ScreenshotService(
               .notifyError = [this](std::string message) { notifyError(message); },
           }
       ),
-      m_stillPort(wayland, [] { return PanelManager::instance().renderContext(); }), m_capture(
-                                                                                         capture::CapturePorts{
-                                                                                             .still = m_stillPort,
-                                                                                             .page = *this,
-                                                                                             .overlay = *this,
-                                                                                             .clipboard = *this,
-                                                                                             .encoder = *this,
-                                                                                             .files = *this,
-                                                                                             .shell = *this,
-                                                                                         }
-                                                                                     ) {
+      m_stillPort(wayland, m_renderContextSource), m_capture(
+                                                       capture::CapturePorts{
+                                                           .still = m_stillPort,
+                                                           .page = *this,
+                                                           .overlay = *this,
+                                                           .clipboard = *this,
+                                                           .encoder = *this,
+                                                           .files = *this,
+                                                           .shell = *this,
+                                                       }
+                                                   ) {
   m_notifications.addInternalActionCallback(
       [this](uint32_t id, const std::string& action, const std::string& token, const std::string& /*sender*/) {
         if (auto node = m_unfinished.extract(id)) {
@@ -691,7 +692,7 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
     if (!available()) {
       return "error: screen capture is not available on this compositor\n";
     }
-    auto* renderContext = PanelManager::instance().renderContext();
+    auto* renderContext = m_renderContextSource();
     if (renderContext == nullptr) {
       return "error: render context unavailable\n";
     }
@@ -709,7 +710,7 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
     if (!available()) {
       return "error: screen capture is not available on this compositor\n";
     }
-    auto* renderContext = PanelManager::instance().renderContext();
+    auto* renderContext = m_renderContextSource();
     if (renderContext == nullptr) {
       return "error: render context unavailable\n";
     }
@@ -730,7 +731,7 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
     if (m_text == nullptr) {
       return "error: text cannot be read without a session bus\n";
     }
-    auto* renderContext = PanelManager::instance().renderContext();
+    auto* renderContext = m_renderContextSource();
     if (renderContext == nullptr) {
       return "error: render context unavailable\n";
     }
@@ -765,7 +766,7 @@ void ScreenshotService::registerIpc(IpcService& ipc, const ConfigService& config
             captureFullscreen(options, outputs.empty() ? nullptr : outputs.front());
             return "ok\n";
           }
-          auto* renderContext = PanelManager::instance().renderContext();
+          auto* renderContext = m_renderContextSource();
           if (renderContext == nullptr) {
             return "error: render context unavailable\n";
           }
@@ -1162,7 +1163,7 @@ void ScreenshotService::prepare(capture_session::SessionId session, capture_sess
           .otherFolder =
               [this, session] {
                 m_capture.cancelled(session);
-                PanelManager::instance().openSettingsWindow("entry:shell.screenshot.directory", true);
+                m_openSettingsEntry("shell.screenshot.directory");
               },
           .copyText =
               [this](const capture::TextTarget& target) {
@@ -1461,7 +1462,7 @@ void ScreenshotService::previewReady(
     capture_session::SessionId session, const capture::CaptureJob& job, std::shared_ptr<const ScreencopyImage> image,
     double scale, bool copyPending, const std::optional<std::string>& copyError
 ) {
-  if (auto* renderContext = PanelManager::instance().renderContext(); renderContext != nullptr) {
+  if (auto* renderContext = m_renderContextSource(); renderContext != nullptr) {
     setRenderContext(renderContext);
   }
   const OutputOptions options = optionsOf(job);

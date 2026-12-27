@@ -1,6 +1,7 @@
 #pragma once
 
 #include "compositors/compositor_platform.h"
+#include "compositors/window_state.h"
 #include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
@@ -9,7 +10,6 @@
 #include "shell/clock_icon.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
-#include "system/window_state.h"
 #include "ui/controls/context_menu.h"
 #include "ui/palette.h"
 #include "ui/popup_parent.h"

@@ -1,7 +1,7 @@
 #include "notification/notification_link.h"
 
-#include "calendar/event_link.h"
 #include "notification/notification.h"
+#include "util/event_link.h"
 
 #include <algorithm>
 #include <cctype>
@@ -54,7 +54,7 @@ std::string linkInMarkup(std::string_view markup) {
     for (std::size_t amp = url.find("&amp;"); amp != std::string::npos; amp = url.find("&amp;", amp + 1)) {
       url.replace(amp, 5, "&");
     }
-    if (std::string link = calendar::resolveEventLink(url, {}, {}); !link.empty()) {
+    if (std::string link = event_link::resolveEventLink(url, {}, {}); !link.empty()) {
       return link;
     }
   }
@@ -65,7 +65,7 @@ std::optional<NotificationLink> notificationLink(const Notification& notificatio
   if (notification.hideContent) {
     return std::nullopt;
   }
-  std::string url = calendar::resolveEventLink(notification.link, notification.body, {});
+  std::string url = event_link::resolveEventLink(notification.link, notification.body, {});
   if (url.empty()) {
     return std::nullopt;
   }

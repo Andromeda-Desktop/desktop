@@ -3,14 +3,14 @@
 // with and without the name, an alarm that rings on the same card, and the trips over D-Bus.
 // LOCK_TIMER_CARD_SHOTS=dir also writes each state there as raw RGBA (name-WxH.rgba).
 #include "i18n/i18n_service.h"
+#include "lock_notice/lock_alarm_wire.h"
+#include "lock_notice/lock_timer_wire.h"
 #include "render/core/renderer.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
 #include "render/scene/rect_node.h"
-#include "shell/lockscreen/lock_alarm_wire.h"
 #include "shell/lockscreen/lock_timer_card.h"
-#include "shell/lockscreen/lock_timer_wire.h"
 #include "tests/test_check.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"

@@ -218,10 +218,14 @@ namespace capture {
       // False on a compositor that holds no stills.
       [[nodiscard]] bool ask() {
         m_askedShared = m_sharedMemory || !canImport();
-        m_request = m_wayland.captureStill(
-            0, m_pointer, m_askedShared,
-            [this](capture_session::SessionId /*session*/, StillRequest::Result result) { onResult(std::move(result)); }
-        );
+        dsk_still_v1* still = m_wayland.captureStill(m_pointer, m_askedShared);
+        m_request = still == nullptr
+            ? nullptr
+            : std::make_unique<StillRequest>(
+                  still, 0, [this](capture_session::SessionId /*session*/, StillRequest::Result result) {
+                    onResult(std::move(result));
+                  }
+              );
         return m_request != nullptr;
       }
 

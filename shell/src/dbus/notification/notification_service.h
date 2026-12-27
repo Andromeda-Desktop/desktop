@@ -3,11 +3,13 @@
 #include "dbus/notification/notification_dbus_host.h"
 #include "notification/notification.h"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <sdbus-c++/sdbus-c++.h>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -33,18 +35,23 @@ namespace notification_dbus {
   [[nodiscard]] std::optional<std::string>
   notifyDesktopEntryFromHints(const std::map<std::string, sdbus::Variant>& hints);
 
+  // Whether Settings has the page that an x-andromeda-settings-page hint names.
+  using SettingsPageExists = std::function<bool(std::string_view page)>;
+
   uint32_t ingestNotify(
-      NotificationManager& manager, const std::string& app_name, uint32_t replaces_id, const std::string& app_icon,
-      const std::string& summary, const std::string& body, const std::vector<std::string>& actions,
-      const std::map<std::string, sdbus::Variant>& hints, int32_t expire_timeout, NotificationOwner owner,
-      const std::string& sender = ""
+      NotificationManager& manager, const SettingsPageExists& settingsPageExists, const std::string& app_name,
+      uint32_t replaces_id, const std::string& app_icon, const std::string& summary, const std::string& body,
+      const std::vector<std::string>& actions, const std::map<std::string, sdbus::Variant>& hints,
+      int32_t expire_timeout, NotificationOwner owner, const std::string& sender = ""
   );
 
 } // namespace notification_dbus
 
 class NotificationService final : public NotificationDBusHost {
 public:
-  NotificationService(SessionBus& bus, NotificationManager& manager);
+  NotificationService(
+      SessionBus& bus, NotificationManager& manager, notification_dbus::SettingsPageExists settingsPageExists
+  );
   ~NotificationService() override;
 
   void processExpired() override;
@@ -56,6 +63,7 @@ private:
 
   SessionBus& m_bus;
   NotificationManager& m_manager;
+  notification_dbus::SettingsPageExists m_settingsPageExists;
   std::unique_ptr<sdbus::IObject> m_object;
   bool m_nameAcquired = false;
 

@@ -1,6 +1,6 @@
 #include "shell/bar/widgets/battery_widget_definition.h"
 
-#include "system/battery_warning_monitor.h"
+#include "alerts/battery_warning_monitor.h"
 
 const noctalia::bar::WidgetDefinition<BatteryWidget::Options, BatteryWidgetDefinitionContext>&
 batteryWidgetDefinition() {

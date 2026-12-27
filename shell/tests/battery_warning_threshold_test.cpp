@@ -1,6 +1,6 @@
+#include "alerts/battery_warning_monitor.h"
 #include "config/config_types.h"
 #include "dbus/upower/upower_service.h"
-#include "system/battery_warning_monitor.h"
 #include "tests/test_check.h"
 
 namespace {

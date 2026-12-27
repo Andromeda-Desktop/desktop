@@ -6,11 +6,11 @@
 #include "dbus/caller.h"
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
+#include "lock_notice/lock_alarm_wire.h"
+#include "lock_notice/lock_notice_wire.h"
+#include "lock_notice/lock_timer_wire.h"
 #include "notification/notification_manager.h"
 #include "protocols/bus_names.h"
-#include "shell/lockscreen/lock_alarm_wire.h"
-#include "shell/lockscreen/lock_notice_wire.h"
-#include "shell/lockscreen/lock_timer_wire.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

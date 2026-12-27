@@ -3,7 +3,7 @@
 #include <string>
 #include <string_view>
 
-namespace calendar {
+namespace event_link {
 
   // Resolve the clickable link from event fields. LOCATION conventionally carries a meeting link;
   // callers put another meeting-specific field such as DESCRIPTION or hangoutLink second, followed
@@ -13,4 +13,4 @@ namespace calendar {
   [[nodiscard]] std::string
   resolveEventLink(std::string_view location, std::string_view preferredLink, std::string_view urlProperty);
 
-} // namespace calendar
+} // namespace event_link

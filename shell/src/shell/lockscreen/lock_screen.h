@@ -6,12 +6,12 @@
 #include "capture/screencopy_capture.h"
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
+#include "lock_notice/lock_timers.h"
 #include "security/secure_buffer.h"
 #include "shell/auth/auth_column.h"
 #include "shell/lockscreen/lock_cards.h"
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_lifecycle.h"
-#include "shell/lockscreen/lock_timers.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
 

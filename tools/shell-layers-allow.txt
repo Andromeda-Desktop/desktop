@@ -1,30 +1,19 @@
 # shell-layers allowlist: from to count. Counts only fall; tools/shell-layers.py --update.
-calendar compositors 1
-calendar config 7
-calendar notification 3
-calendar security 4
-calendar system 2
-capture shell/switcher 1
 clipboard config 3
 clipboard security 2
-compositors capture 1
 compositors clipboard 1
-compositors system 5
+compositors system 3
 config scripting 3
 config shell 1
 config shell/bar 2
 config shell/desktop 2
 config shell/lockscreen 1
 config shell/settings 3
-dbus shell/live_activity 1
-dbus shell/lockscreen 9
-dbus shell/settings 1
 launcher shell/bar 2
 launcher shell/control_center 3
 launcher shell/session 2
 launcher shell/settings 6
 launcher shell/wallpaper 1
-notification calendar 1
 notification config 3
 notification security 2
 notification system 3
@@ -37,7 +26,6 @@ security config 3
 shell shell/bar 1
 shell shell/dock 1
 shell shell/osd 1
-shell shell/switcher 1
 shell/activity shell/settings 3
 shell/auth shell/wallpaper 2
 shell/bar capture 4
@@ -94,5 +82,4 @@ shell/switcher capture 2
 shell/tray shell/bar 2
 shell/wallpaper shell/settings 1
 system compositors 11
-system config 15
-system notification 2
+system config 14

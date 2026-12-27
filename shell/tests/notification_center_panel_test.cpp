@@ -288,9 +288,10 @@ int main() {
       .body = "Saved to Pictures", .timeout = 0, .icon = "/tmp/shot.png", .imageData = picture(480, 270)});
   (void)notifications.addOrReplace(NotificationRequest{.appName = "Chat", .summary = "Ramesh", .body = "On my way",
       .timeout = 0, .imageData = picture(96, 96)});
-  const auto step = [&notifications](std::uint32_t id, std::int32_t percent) {
-    return notification_dbus::ingestNotify(notifications, "Files", id, "", "Copying 12 items", "to Backup", {},
-                                           {{"value", sdbus::Variant(percent)}}, 0, {});
+  const notification_dbus::SettingsPageExists noSettingsPage = [](std::string_view) { return false; };
+  const auto step = [&notifications, &noSettingsPage](std::uint32_t id, std::int32_t percent) {
+    return notification_dbus::ingestNotify(notifications, noSettingsPage, "Files", id, "", "Copying 12 items",
+                                           "to Backup", {}, {{"value", sdbus::Variant(percent)}}, 0, {});
   };
   const std::uint32_t copy = step(0, 42);
   TEST_CHECK(notifications.findHistoryEntry(copy)->notification.progress == 0.42F);
@@ -320,7 +321,7 @@ int main() {
   notifications.clearHistory();
   (void)notifications.addOrReplace(NotificationRequest{.appName = "Calendar", .summary = "Design review in 10 minutes",
       .body = "Join at https://meet.example.com/abc-def.", .timeout = 0, .actions = {"snooze", "Snooze"}});
-  (void)notification_dbus::ingestNotify(notifications, "Reader", 0, "", "New on the blog",
+  (void)notification_dbus::ingestNotify(notifications, noSettingsPage, "Reader", 0, "", "New on the blog",
                                         "<a href=\"https://www.blog.example/new?a=1&amp;b=2\">Glass, explained</a>", {}, {}, 0, {});
   for (const bool light : {false, true}) {
     setPalette(tokenPalette(light));

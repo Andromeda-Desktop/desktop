@@ -4,6 +4,7 @@
 #include "tests/sandboxed_peer.h"
 #include "tests/test_check.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -40,7 +41,7 @@ namespace {
 int main() {
   SessionBus bus;
   NotificationManager manager;
-  NotificationService service(bus, manager);
+  NotificationService service(bus, manager, [](std::string_view page) { return page == "known-page"; });
   TEST_CHECK(service.isHealthy());
 
   auto client1 = sdbus::createSessionBusConnection();
@@ -450,6 +451,30 @@ int main() {
   TEST_CHECK(summaryOf(owned) == "Replaced");
   TEST_CHECK(!call(*proxy2, "CloseNotification", owned).has_value());
   TEST_CHECK(!manager.isOwnedBy(owned, host));
+
+  // 8. A Settings page hint is kept only for a page that Settings has.
+  const auto settingsPageOf = [&](const std::string& page) {
+    std::atomic<bool> done{false};
+    uint32_t id{0};
+    proxy1->callMethodAsync("Notify")
+        .onInterface(kNotificationsInterface)
+        .withArguments(
+            std::string{"page-client"}, uint32_t{0}, std::string{""}, std::string{"Page " + page}, std::string{""},
+            std::vector<std::string>{},
+            std::map<std::string, sdbus::Variant>{{"x-andromeda-settings-page", sdbus::Variant{page}}}, int32_t{0}
+        )
+        .uponReplyInvoke([&](std::optional<sdbus::Error> error, uint32_t reply) {
+          TEST_CHECK(!error.has_value());
+          id = reply;
+          done = true;
+        });
+    TEST_CHECK(drainUntil(bus, [&] { return done.load(); }));
+    const auto it = std::ranges::find(manager.all(), id, &Notification::id);
+    TEST_CHECK(it != manager.all().end());
+    return it->settingsPage;
+  };
+  TEST_CHECK(settingsPageOf("known-page") == std::optional<std::string>{"known-page"});
+  TEST_CHECK(!settingsPageOf("unknown-page").has_value());
 
   client1->leaveEventLoop();
   client2->leaveEventLoop();

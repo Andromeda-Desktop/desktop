@@ -1,6 +1,6 @@
+#include "lock_notice/lock_notice_groups.h"
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
-#include "shell/lockscreen/lock_notice_groups.h"
 #include "tests/test_check.h"
 
 #include <chrono>
