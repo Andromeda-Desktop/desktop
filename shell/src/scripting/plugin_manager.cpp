@@ -10,13 +10,13 @@
 #include "scripting/plugin_api.h"
 #include "scripting/plugin_catalog.h"
 #include "scripting/plugin_git.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_source_locks.h"
 #include "scripting/plugin_source_paths.h"
 #include "scripting/script_runtime.h"
 #include "util/file_utils.h"
+#include "util/plugin_id.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

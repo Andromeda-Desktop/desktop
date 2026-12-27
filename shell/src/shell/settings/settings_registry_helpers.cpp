@@ -17,7 +17,7 @@
 #include "shell/settings/color_spec_picker.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
-#include "theme/theme_store.h"
+#include "theme_files/theme_store.h"
 #include "ui/app_icon_colorization.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"

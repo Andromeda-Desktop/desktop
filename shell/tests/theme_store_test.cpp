@@ -1,4 +1,4 @@
-#include "theme/theme_store.h"
+#include "theme_files/theme_store.h"
 
 #include <algorithm>
 #include <cstdlib>

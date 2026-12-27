@@ -1,4 +1,4 @@
-#include "theme/theme_package.h"
+#include "theme_files/theme_package.h"
 
 #include "protocols/toml.h" // IWYU pragma: keep
 

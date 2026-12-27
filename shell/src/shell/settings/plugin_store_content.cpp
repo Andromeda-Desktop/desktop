@@ -8,7 +8,6 @@
 #include "i18n/i18n.h"
 #include "scripting/plugin_api.h"
 #include "scripting/plugin_file_cache.h"
-#include "scripting/plugin_id.h"
 #include "shell/settings/plugin_store_tile.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -22,6 +21,7 @@
 #include "ui/controls/virtual_grid_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/plugin_id.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

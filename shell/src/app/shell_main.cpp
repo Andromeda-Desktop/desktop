@@ -11,7 +11,7 @@
 #include "cli/help.h"
 #include "cli/schema_root.h"
 #include "compositors/compositor_detect.h"
-#include "config/cli.h"
+#include "app/config_cli.h"
 #include "config/legacy_home_move.h"
 #include "core/build_info.h"
 #include "core/log.h"

@@ -17,7 +17,7 @@
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/settings/widget_settings_registry.h"
-#include "system/day_night_schedule.h"
+#include "time/clock_text.h"
 #include "time/time_format.h"
 
 #include <algorithm>
@@ -93,7 +93,7 @@ namespace andromeda::config {
         const std::string path = "location." + std::string(key);
         const auto value = (*location)[key].value<std::string>();
         const bool set = value.has_value() && !value->empty();
-        if (set && !day_night_schedule::normalizedClock(*value).has_value()) {
+        if (set && !clock_text::normalizedClock(*value).has_value()) {
           const std::string message = "\"" + *value + "\" is not a time of day in HH:MM form";
           if (customSchedule) {
             diag.error(path, message, "location.clock.invalid");

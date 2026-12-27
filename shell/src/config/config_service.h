@@ -2,6 +2,7 @@
 
 #include "config/change_journal.h"
 #include "config/config_migrations.h"
+#include "config/config_notices.h"
 #include "config/config_types.h"
 #include "config/override_draft.h"
 #include "config/schema/diagnostics.h"
@@ -28,7 +29,6 @@
 #include <vector>
 
 class IpcService;
-class NotificationManager;
 
 // Diagnostics a caller already computed for an override mutation, so validation does not merge
 // and validate the same tables again. Null members are computed on demand.
@@ -80,7 +80,8 @@ public:
   [[nodiscard]] const ConfigChangeSet& lastChange() const noexcept { return m_lastChange; }
   [[nodiscard]] const std::string& lastMutationError() const noexcept { return m_lastMutationError; }
   [[nodiscard]] bool matchesKeybind(KeybindAction action, std::uint32_t sym, std::uint32_t modifiers) const;
-  [[nodiscard]] std::string buildSupportReport() const;
+  // `system` becomes the report's [system] table.
+  [[nodiscard]] std::string buildSupportReport(toml::table system) const;
   [[nodiscard]] std::string buildMergedUserConfig() const;
   [[nodiscard]] std::string buildEffectiveConfig() const;
   [[nodiscard]] static std::string buildMergedUserConfigFromSources(
@@ -105,7 +106,7 @@ public:
   // The optional label is used only for opt-in reload profiling (ANDROMEDA_PROFILE);
   // unlabeled subscribers are reported by registration index.
   void addReloadCallback(ReloadCallback callback, std::string_view label = {});
-  void setNotificationManager(NotificationManager* manager);
+  void setNotices(ConfigNotices notices);
   // A user-facing save that failed on disk: one critical notification names the file, and each live subscriber (an
   // open Settings window) shows the error. The change stays applied in memory until the next start.
   void notifySaveFailed(const std::filesystem::path& path);
@@ -429,7 +430,7 @@ private:
   CompositorThemeKeyMove m_compositorThemeKeyMove = CompositorThemeKeyMove::Pending;
 
   ConfigProblem m_overridesParseError;
-  ConfigProblem m_pendingError;             // parse error from initial load, notified once the manager is wired up
+  ConfigProblem m_pendingError;             // parse error from initial load, notified once the notices are set
   uint32_t m_configErrorNotificationId = 0; // ID of the active config-error notification, 0 if none
   uint32_t m_saveFailedNotificationId = 0;
   std::vector<std::pair<std::weak_ptr<const void>, std::function<void()>>> m_saveFailedCallbacks;
@@ -438,7 +439,7 @@ private:
   std::string m_loggedLegacyIssueFingerprint;
   bool m_legacyReminderPending = false;
   Timer m_legacyReminderTimer;
-  NotificationManager* m_notificationManager = nullptr;
+  ConfigNotices m_notices;
 
   DirectoryWatcher* m_dirs = nullptr;
   // Watch events are coalesced into one reload after a short quiet period.

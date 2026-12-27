@@ -15,7 +15,6 @@
 #include "render/core/color.h"
 #include "render/text/font_registry.h"
 #include "scripting/plugin_bindings.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_state_store.h"
 #include "scripting/script_api_context.h"
 #include "scripting/script_io_pool.h"
@@ -31,6 +30,7 @@
 #include "ui/palette.h"
 #include "util/file_utils.h"
 #include "util/fuzzy_match.h"
+#include "util/plugin_id.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

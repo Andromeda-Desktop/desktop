@@ -1,6 +1,6 @@
 #pragma once
 
-#include "theme/theme_package.h"
+#include "theme_files/theme_package.h"
 
 #include <cstddef>
 #include <cstdint>

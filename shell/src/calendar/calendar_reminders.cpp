@@ -1,6 +1,6 @@
 #include "calendar/calendar_reminders.h"
 
-#include "system/day_night_schedule.h"
+#include "time/clock_text.h"
 
 #include <algorithm>
 #include <charconv>
@@ -37,7 +37,7 @@ namespace calendar {
 
     // `hhmm` ("HH:MM") local time on `day`, or nullopt when `hhmm` is malformed.
     std::optional<system_clock::time_point> digestInstantOn(local_days day, std::string_view hhmm) {
-      const auto normalized = day_night_schedule::normalizedClock(hhmm);
+      const auto normalized = clock_text::normalizedClock(hhmm);
       if (!normalized.has_value()) {
         return std::nullopt;
       }

@@ -5,7 +5,6 @@
 #include "net/url_open.h"
 #include "scripting/plugin_api.h"
 #include "scripting/plugin_i18n.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_panel_shell.h"
 #include "scripting/plugin_registry.h"
 #include "shell/settings/plugin_store_tile.h"
@@ -20,6 +19,7 @@
 #include "ui/dialogs/glyph_picker_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/plugin_id.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

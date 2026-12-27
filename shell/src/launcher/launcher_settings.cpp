@@ -3,7 +3,7 @@
 #include "config/config_types.h"
 #include "launcher/launcher_provider.h"
 #include "launcher/launcher_settings_schema.h"
-#include "scripting/plugin_id.h"
+#include "util/plugin_id.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

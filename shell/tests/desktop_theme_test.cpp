@@ -17,7 +17,7 @@
 #include "tests/test_check.h"
 #include "theme/desktop_theme.h"
 #include "theme/theme_service.h"
-#include "theme/theme_store.h"
+#include "theme_files/theme_store.h"
 #include "ui/palette.h"
 
 #include <algorithm>
