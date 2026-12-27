@@ -93,6 +93,7 @@ namespace {
     check(language("यह पुस्तकालय सुबह दस बजे खुलता है और शाम को बंद होता है।") == "hi", "Hindi");
     check(language("पुस्तकालय") == "ne", "a word that both have");
     check(language("المكتبة مفتوحة") == "ar" && language("図書館は開いています") == "ja" && language("图书馆") == "zh", "others");
+    check(language("ગુજરાતી") == "gu" && language("తెలుగు") == "te" && language("한국어") == "ko", "more letters");
     check(language("Asha राईले पुस्तक ल्याइन्") == "ne", "most of it");
   }
 

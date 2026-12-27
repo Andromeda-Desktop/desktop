@@ -196,11 +196,13 @@ namespace viewer {
           passed = true;
           continue;
         }
-        if (voice != nullptr && piece->voice.empty()) {
-          piece->voice = voice->name;
+        // One that speaks many is told which.
+        const std::string name = voice == nullptr ? std::string{} : voice->languages.size() > 1 ? voice->name + ":" + language : voice->name;
+        if (piece->voice.empty()) {
+          piece->voice = name;
         }
         const bool begins = text.after == spoken::After::Break && at.at == 0;
-        if ((voice != nullptr && piece->voice != voice->name) || (begins && piece->said.text.size() >= enough)
+        if ((voice != nullptr && piece->voice != name) || (begins && piece->said.text.size() >= enough)
             || (!piece->said.text.empty() && piece->said.text.size() + text.text.size() > 2 * spoken::kLongest)) {
           full = true;
           break;

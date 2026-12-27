@@ -34,7 +34,7 @@ namespace viewer {
     std::string rateText(double rate) { return std::format("{:g}×", rate); }
 
     std::string languageName(const std::string& tag) {
-      static constexpr std::array kNames{"en", "ne", "hi", "ar", "bn", "el", "he", "ja", "ko", "ru", "ta", "th", "zh"};
+      static constexpr std::array kNames{"en", "ne", "hi", "ar", "bn", "el", "gu", "he", "ja", "kn", "ko", "ml", "my", "or", "pa", "ru", "si", "ta", "te", "th", "zh"};
       return i18n::tr(std::ranges::contains(kNames, tag) ? "viewer.aloud.language." + tag : std::string("viewer.aloud.language.other"));
     }
 

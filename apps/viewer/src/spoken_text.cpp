@@ -122,9 +122,10 @@ namespace viewer::spoken {
       char32_t last;
       std::size_t count = 0;
     };
-    std::array<Script, 12> scripts{{{"en", 'A', 0x24F}, {"el", 0x370, 0x3FF}, {"ru", 0x400, 0x52F}, {"he", 0x590, 0x5FF}, {"ar", 0x600, 0x6FF},
-                                    {"ne", 0x900, 0x97F}, {"bn", 0x980, 0x9FF}, {"ta", 0xB80, 0xBFF}, {"th", 0xE00, 0xE7F},
-                                    {"ja", 0x3040, 0x30FF}, {"zh", 0x4E00, 0x9FFF}, {"ko", 0xAC00, 0xD7AF}}};
+    std::array<Script, 20> scripts{{{"ja", 0x3040, 0x30FF}, {"en", 'A', 0x24F}, {"el", 0x370, 0x3FF}, {"ru", 0x400, 0x52F}, {"he", 0x590, 0x5FF},
+                                    {"ar", 0x600, 0x6FF}, {"ne", 0x900, 0x97F}, {"bn", 0x980, 0x9FF}, {"pa", 0xA00, 0xA7F}, {"gu", 0xA80, 0xAFF},
+                                    {"or", 0xB00, 0xB7F}, {"ta", 0xB80, 0xBFF}, {"te", 0xC00, 0xC7F}, {"kn", 0xC80, 0xCFF}, {"ml", 0xD00, 0xD7F},
+                                    {"si", 0xD80, 0xDFF}, {"th", 0xE00, 0xE7F}, {"my", 0x1000, 0x109F}, {"zh", 0x4E00, 0x9FFF}, {"ko", 0xAC00, 0xD7AF}}};
     for (std::size_t at = 0; at < text.size();) {
       const char32_t c = next(text, at);
       if (!letter(c)) {
@@ -139,7 +140,7 @@ namespace viewer::spoken {
       return {};
     }
     const std::string_view tag = most->tag;
-    if (tag == "zh" && scripts[9].count > 0) {
+    if (tag == "zh" && scripts[0].count > 0) {
       return "ja"; // it writes with both
     }
     if (tag != "ne") {

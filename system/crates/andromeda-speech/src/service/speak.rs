@@ -5,7 +5,7 @@ use super::audio::{self, Player};
 use super::engine::Engine;
 use super::timeline::{Mark, Timeline, skip_target};
 use super::{Control, Reason, Shared};
-use crate::models::{Kind, Model};
+use crate::models::Model;
 use crate::proto::{Reply, Request};
 use crate::text;
 use anyhow::{Context, Result, bail};
@@ -22,6 +22,8 @@ pub struct Job {
     pub text: String,
     pub rate: f32,
     pub voice: Model,
+    /// The language a voice that knows more than one reads it in.
+    pub language: String,
 }
 
 /// What is read and by whom.
@@ -211,7 +213,7 @@ async fn reading(shared: &Shared, job: Job, control: &mut mpsc::UnboundedReceive
     if sentences.is_empty() {
         return Ok(Some(Reason::Done));
     }
-    let engine = shared.engine(Kind::Voice, &job.voice).await?;
+    let engine = shared.voice(&job.voice, &job.language).await?;
     let line = Timeline::new(audio::play_lag(engine.rate));
     Reading {
         job,

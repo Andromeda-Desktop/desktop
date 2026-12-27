@@ -9,6 +9,7 @@ mod timeline;
 mod transcript;
 
 use crate::models::{About, FOLDER, Kind, Model};
+use crate::text;
 use andromeda_models as models;
 use andromeda_rt::Shutdown;
 use andromeda_service::caller;
@@ -216,7 +217,7 @@ pub struct Shared {
     store: Arc<Store<About, Changes>>,
     registry: Mutex<Registry>,
     /// The loaded voice stays for the next text; a listening model goes with its last listener.
-    voice: tokio::sync::Mutex<Option<(String, Engine)>>,
+    speaker: tokio::sync::Mutex<Option<(String, Engine)>>,
     listeners: tokio::sync::Mutex<HashMap<String, WeakEngine>>,
 }
 
@@ -225,33 +226,36 @@ impl Shared {
         self.registry.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The running child of `model`, started when there is none.
-    async fn engine(&self, kind: Kind, model: &Model) -> Result<Engine> {
-        let folder = self.store.root().join(&model.name);
-        match kind {
-            Kind::Voice => {
-                let mut voice = self.voice.lock().await;
-                if let Some((name, engine)) = voice.as_ref()
-                    && *name == model.name
-                    && engine.alive()
-                {
-                    return Ok(engine.clone());
-                }
-                *voice = None;
-                let engine = Engine::start(&self.config.program, kind, &folder).await?;
-                *voice = Some((model.name.clone(), engine.clone()));
-                Ok(engine)
-            }
-            Kind::Listen => {
-                let mut listeners = self.listeners.lock().await;
-                if let Some(engine) = listeners.get(&model.name).and_then(WeakEngine::upgrade) {
-                    return Ok(engine);
-                }
-                let engine = Engine::start(&self.config.program, kind, &folder).await?;
-                listeners.insert(model.name.clone(), engine.downgrade());
-                Ok(engine)
-            }
+    /// The running child of the voice `model`, started when there is none. One without files speaks `language`.
+    async fn voice(&self, model: &Model, language: &str) -> Result<Engine> {
+        let name = if model.included() { format!("{}:{language}", model.name) } else { model.name.clone() };
+        let mut voice = self.speaker.lock().await;
+        if let Some((running, engine)) = voice.as_ref()
+            && *running == name
+            && engine.alive()
+        {
+            return Ok(engine.clone());
         }
+        *voice = None;
+        let engine = if model.included() {
+            Engine::plain(&self.config.program, language).await?
+        } else {
+            Engine::start(&self.config.program, Kind::Voice, &self.store.root().join(&model.name)).await?
+        };
+        *voice = Some((name, engine.clone()));
+        Ok(engine)
+    }
+
+    /// The running child of the listening `model`, started when there is none.
+    async fn listener(&self, model: &Model) -> Result<Engine> {
+        let mut listeners = self.listeners.lock().await;
+        if let Some(engine) = listeners.get(&model.name).and_then(WeakEngine::upgrade) {
+            return Ok(engine);
+        }
+        let folder = self.store.root().join(&model.name);
+        let engine = Engine::start(&self.config.program, Kind::Listen, &folder).await?;
+        listeners.insert(model.name.clone(), engine.downgrade());
+        Ok(engine)
     }
 
     fn speak_ended(&self, id: u32) {
@@ -283,18 +287,19 @@ impl Shared {
     }
 
     /// The model to use: the one asked for by `name`, else a ready one of `kind`, of `language` if there is one. A
-    /// voice of another language still reads; a listening model must know the language. Its checksum is checked.
+    /// voice that was downloaded still reads another language; one that belongs to the package reads only what it
+    /// knows, and a listening model must know the language. Its checksum is checked.
     async fn pick(&self, kind: Kind, name: &str, language: &str) -> Result<Model, Error> {
         let models = self.store.models();
-        let ready = |m: &&Model| m.about.kind == kind && self.store.state(m).0 == "ready";
+        let ready = |m: &&Model| m.about.kind == kind && (m.included() || self.store.state(m).0 == "ready");
         let found = if name.is_empty() {
             let spoken = models.iter().filter(ready).find(|m| m.about.speaks(language));
-            spoken.or_else(|| models.iter().filter(ready).find(|_| kind == Kind::Voice))
+            spoken.or_else(|| models.iter().filter(ready).find(|m| kind == Kind::Voice && !m.included()))
         } else {
             models.iter().filter(ready).find(|m| m.name == name)
         };
         let model = found.cloned().ok_or_else(|| Error::NoModel(format!("no {} model is ready", kind.name())))?;
-        if !self.store.verify(&model).await.map_err(failed)? {
+        if !model.included() && !self.store.verify(&model).await.map_err(failed)? {
             return Err(Error::NoModel(format!("the checksum of {} is wrong", model.name)));
         }
         Ok(model)
@@ -373,7 +378,12 @@ impl Speech {
             return Err(Error::TooLong(format!("over {LONGEST_TEXT} characters")));
         }
         let rate = rate_of(rate)?;
-        let voice = self.0.pick(Kind::Voice, &voice, &user_language()).await?;
+        let (name, tag) = voice.split_once(':').unwrap_or((&voice, ""));
+        let language = if tag.is_empty() { text::language(&text, &user_language()) } else { primary(tag) };
+        let voice = self.0.pick(Kind::Voice, name, &language).await?;
+        if voice.included() && !voice.about.speaks(&language) {
+            return Err(Error::NoModel(format!("{} does not speak {language}", voice.name)));
+        }
         let (control, receiver) = mpsc::unbounded_channel();
         let id = {
             let mut registry = self.0.registry();
@@ -385,7 +395,7 @@ impl Speech {
         };
         let client = Client { conn: self.0.conn.clone(), name: owner.clone() };
         let (notifier, listener) = ResponseDispatchNotifier::new(id);
-        let job = speak::Job { id, client, text, rate, voice };
+        let job = speak::Job { id, client, text, rate, voice, language };
         after_reply(listener, speak::run(self.0.clone(), job, receiver));
         self.check_still_there(&owner).await;
         Ok(notifier)
@@ -474,7 +484,7 @@ impl Speech {
             .models()
             .iter()
             .map(|model| {
-                let (state, loaded) = self.0.store.state(model);
+                let (state, loaded) = if model.included() { ("included", 0) } else { self.0.store.state(model) };
                 (
                     model.name.clone(),
                     model.about.kind.name().into(),
@@ -492,15 +502,21 @@ impl Speech {
 
     async fn download(&self, name: String, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
         self.caller(&header).await?;
-        self.0.store.download(self.0.model(&name)?).await;
+        let model = self.0.model(&name)?;
+        if !model.included() {
+            self.0.store.download(model).await;
+        }
         Ok(())
     }
 
     async fn remove(&self, name: String, #[zbus(header)] header: Header<'_>) -> Result<(), Error> {
         self.caller(&header).await?;
         let model = self.0.model(&name)?.clone();
+        if model.included() {
+            return Err(invalid(format!("{name:?} belongs to the package")));
+        }
         self.0.store.cancel(&name);
-        let mut voice = self.0.voice.lock().await;
+        let mut voice = self.0.speaker.lock().await;
         if voice.as_ref().is_some_and(|(loaded, _)| *loaded == name) {
             *voice = None;
         }
@@ -543,7 +559,7 @@ pub async fn serve(config: Config, shutdown: Shutdown) -> Result<()> {
         config,
         store: Store::new(models, root, Changes(conn.clone())),
         registry: Mutex::new(Registry::new()),
-        voice: tokio::sync::Mutex::new(None),
+        speaker: tokio::sync::Mutex::new(None),
         listeners: tokio::sync::Mutex::new(HashMap::new()),
     });
     // Watching starts before the name is taken, so no caller can leave unseen.
