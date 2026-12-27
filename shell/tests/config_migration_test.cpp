@@ -1,5 +1,6 @@
 #include "config/config_migrations.h"
 #include "config/config_service.h"
+#include "config/island_lanes.h"
 #include "protocols/toml.h"
 #include "wayland/wayland_connection.h"
 
@@ -710,9 +711,8 @@ namespace {
       "control_center_button"
   };
   const std::vector<std::string> kDefaultIslandEnd = {
-      "tray",           "shelf",          "clipboard",          "screenshot",      "island_break",       "typing_language",
-      "island_network", "island_bluetooth", "island_volume",    "island_battery",  "notifications",      "on_screen_keyboard",
-      "control_center_button"
+      "tray", "shelf", "clipboard", "screenshot", "on_screen_keyboard", "island_break", "typing_language", "island_network",
+      "island_bluetooth", "island_volume", "island_battery", "notifications", "control_center_button"
   };
 
   BarConfig resolveBar(const BarConfig& base) {
@@ -763,7 +763,15 @@ namespace {
     BarConfig flat;
     flat.islands = false;
     flat.endWidgets = kPreviousDefaultEnd;
-    expect(resolveBar(flat).endWidgets == kPreviousDefaultEnd, "a non-islands bar end lane was upgraded");
+    expect(
+        resolveBar(flat).endWidgets == island_lanes::kWholeEnd,
+        "an untouched bar in one piece does not show the pills' widgets"
+    );
+    flat.endWidgets = {"clock", "tray"};
+    expect(
+        resolveBar(flat).endWidgets == std::vector<std::string>({"clock", "tray"}),
+        "a custom one-piece lane was rewritten"
+    );
   }
 
   void checkRetiredLookKeysMigration() {
