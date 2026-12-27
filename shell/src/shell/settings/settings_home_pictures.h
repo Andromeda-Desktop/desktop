@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
 
 #include <cstddef>
 #include <functional>

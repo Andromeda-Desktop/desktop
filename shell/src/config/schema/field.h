@@ -481,6 +481,78 @@ namespace andromeda::config::schema {
     );
   }
 
+  template <typename Struct>
+  Field<Struct>
+  optionalStringVectorField(std::optional<std::vector<std::string>> Struct::* member, std::string_view key) {
+    return custom<Struct>(
+        key,
+        [member, key](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
+          if (const auto* arr = tbl[key].as_array()) {
+            out.*member = readStringArray(*arr, joinPath(parentPath, key), diag);
+          } else {
+            warnWrongType(tbl, key, parentPath, diag, "an array of strings");
+          }
+        },
+        [member, key](toml::table& tbl, const Struct& in) {
+          if ((in.*member).has_value()) {
+            toml::array arr;
+            for (const auto& v : *(in.*member)) {
+              arr.push_back(v);
+            }
+            tbl.insert_or_assign(key, std::move(arr));
+          }
+        }
+    );
+  }
+
+  template <typename Struct>
+  Field<Struct> optionalIntField(
+      std::optional<std::int32_t> Struct::* member, std::string_view key,
+      std::optional<Range<std::int64_t>> range = std::nullopt
+  ) {
+    return custom<Struct>(
+        key,
+        [member, key, range](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
+          if (auto v = tbl[key].value<std::int64_t>()) {
+            const std::int64_t value = range ? applyRange(*v, *range) : *v;
+            out.*member = static_cast<std::int32_t>(value);
+          } else {
+            warnWrongType(tbl, key, parentPath, diag, "an integer");
+          }
+        },
+        [member, key](toml::table& tbl, const Struct& in) {
+          if ((in.*member).has_value()) {
+            tbl.insert_or_assign(key, static_cast<std::int64_t>(*(in.*member)));
+          }
+        }
+    );
+  }
+
+  template <typename Struct>
+  Field<Struct> optionalFloatField(
+      std::optional<float> Struct::* member, std::string_view key, std::optional<Range<float>> range = std::nullopt
+  ) {
+    return custom<Struct>(
+        key,
+        [member, key, range](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
+          if (auto v = finiteDouble(tbl[key])) {
+            auto value = static_cast<float>(*v);
+            if (range) {
+              value = applyRange(value, *range);
+            }
+            out.*member = value;
+          } else {
+            warnUnusableNumber(tbl, key, parentPath, diag);
+          }
+        },
+        [member, key](toml::table& tbl, const Struct& in) {
+          if ((in.*member).has_value()) {
+            tbl.insert_or_assign(key, static_cast<double>(*(in.*member)));
+          }
+        }
+    );
+  }
+
   // A key removed from the schema: read and dropped, never written, so old files load without an unknown-key warning.
   template <typename Struct> Field<Struct> retiredField(std::string_view key) {
     auto result = custom<Struct>(

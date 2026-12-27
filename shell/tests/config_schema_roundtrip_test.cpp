@@ -18,6 +18,7 @@
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
 #include "core/input/key_chord.h"
+#include "dock/dock_settings.h"
 #include "idle/idle_action.h"
 #include "idle/idle_settings.h"
 #include "launcher/launcher_settings_schema.h"
@@ -362,11 +363,12 @@ not_a_setting = true
     c.desktopIcons.iconSize = 80;
     c.desktopIcons.stacks = true;
     c.desktopIcons.snapToGrid = false;
-    c.dock.enabled = true;
-    c.dock.position = DockEdge::Left;
-    c.dock.launcherPosition = DockLauncherPosition::None;
-    c.dock.pinned = {"firefox.desktop"};
-    c.dock.monitorOverrides = {DockMonitorOverride{
+    DockSettings& dock = c.features.get<DockSettings>();
+    dock.enabled = true;
+    dock.position = DockEdge::Left;
+    dock.launcherPosition = DockLauncherPosition::None;
+    dock.pinned = {"firefox.desktop"};
+    dock.monitorOverrides = {DockMonitorOverride{
         .tableName = "laptop",
         .match = "eDP-1",
         .enabled = false,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "dock/dock_settings.h"
 #include "ipc/ipc_invocation_context.h"
 #include "shell/bar/bar_instance.h"
 #include "shell/bar/bar_services.h"
@@ -310,7 +311,7 @@ private:
   // Snapshot of the config fields the bar depends on. Used to skip reloads
   // triggered by unrelated config changes (theme, weather, idle, etc.).
   std::vector<BarConfig> m_lastBars;
-  DockConfig m_lastDock;
+  DockSettings m_lastDock;
   std::unordered_map<std::string, WidgetConfig> m_lastWidgets;
   ShellConfig::ShadowConfig m_lastShadow;
   std::pair<std::string, std::string> m_lastClockFormats; // shell time and date format: clocks without their own

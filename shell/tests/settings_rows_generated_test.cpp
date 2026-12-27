@@ -5,6 +5,7 @@
 // (page, path or title key, reason); a new hand-written row or a stale list entry fails the test.
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
 #include "shell/settings/settings_registry.h"
 
 #include <fontconfig/fontconfig.h>
@@ -153,7 +154,7 @@ namespace {
     dockOverride.tableName = "laptop";
     dockOverride.match = "eDP-1";
     dockOverride.iconSize = 40;
-    cfg.dock.monitorOverrides.push_back(dockOverride);
+    cfg.features.get<DockSettings>().monitorOverrides.push_back(dockOverride);
     RegistryEnvironment env;
     env.availableOutputs = {SelectOption{.value = "DP-1", .label = "DP-1"}};
     env.andromedaCompositor = true;

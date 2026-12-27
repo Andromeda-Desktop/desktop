@@ -9,6 +9,7 @@
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
 #include "design_tokens.h"
+#include "dock/dock_settings.h"
 #include "render/core/color.h"
 #include "net/http_client.h"
 #include "protocols/async_file_writer.h"
@@ -90,13 +91,13 @@ int main() {
   TEST_CHECK(Tokens::componentWindowRadius == 9.0F); // overrides apply over the built-in tokens, before a theme
 
   ConfigService config;
-  TEST_CHECK(config.config().dock.iconSize == static_cast<int>(builtInIcon));
+  TEST_CHECK(dockSettings(config.config()).iconSize == static_cast<int>(builtInIcon));
   config.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
     return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
   });
 
   TEST_CHECK(Tokens::componentDockIcon == 64.0F);
-  TEST_CHECK(config.config().dock.iconSize == 64); // config defaults read the theme's tokens
+  TEST_CHECK(dockSettings(config.config()).iconSize == 64); // config defaults read the theme's tokens
   TEST_CHECK(Tokens::componentWindowRadius == 9.0F); // overrides stay above the theme
   TEST_CHECK(Tokens::componentDockLensRadius == 30.0F - Tokens::componentDockLensInset); // derived token follows
   const ::Color accent = tokenPalette(false).accent;
@@ -115,7 +116,7 @@ int main() {
   write(shellConfig, "[theme]\nmode = \"light\"\n");
   config.forceReload();
   TEST_CHECK(Tokens::componentDockIcon == builtInIcon);
-  TEST_CHECK(config.config().dock.iconSize == static_cast<int>(builtInIcon));
+  TEST_CHECK(dockSettings(config.config()).iconSize == static_cast<int>(builtInIcon));
   TEST_CHECK(Tokens::componentDockLensRadius == builtInLens);
   TEST_CHECK(Tokens::componentWindowRadius == 9.0F);
   theme.onConfigReload();
@@ -177,9 +178,9 @@ int main() {
     TEST_CHECK(migrating.hasOverride(fontPath));
     TEST_CHECK(!migrating.hasOverride({"shell", "font_family"}));
     TEST_CHECK(Tokens::componentDockIcon == 80.0F);
-    TEST_CHECK(migrating.config().dock.iconSize == 80);
+    TEST_CHECK(dockSettings(migrating.config()).iconSize == 80);
     TEST_CHECK(Tokens::componentDockRadius == 10.0F);
-    TEST_CHECK(migrating.config().dock.radius == 10); // the dock radius follows dock.corner
+    TEST_CHECK(dockSettings(migrating.config()).radius == 10); // the dock radius follows dock.corner
     TEST_CHECK(!migrating.hasOverride({"dock", "icon_size"}) && !migrating.hasOverride({"dock", "radius"}));
   }
   TEST_CHECK(landed(shellOverrides) && landed(overrides));

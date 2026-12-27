@@ -1,4 +1,6 @@
+#include "config/feature_settings.h"
 #include "config/widget_config.h"
+#include "dock/dock_settings.h"
 #include "protocols/toml.h"
 
 #include <print>
@@ -201,17 +203,17 @@ int main() {
     Config config;
     andromeda::config::seedBuiltinWidgets(config);
     if (!dock.empty()) {
-      config.dock.pinned = std::move(dock);
+      config.features.get<DockSettings>().pinned = std::move(dock);
     }
     if (own != nullptr) {
       const auto table = toml::parse(own);
       config.widgets["windows_taskbar"] = andromeda::config::readBarWidgetConfig("windows_taskbar", table, config);
     }
-    andromeda::config::seedTaskbarPins(config);
+    andromeda::config::amendForFeatures(config);
     return config.widgets["windows_taskbar"].getStringList("pinned", {"no list"});
   };
   using Apps = std::vector<std::string>;
-  ok = expect(taskbarPins(nullptr, {}) == Config{}.dock.pinned, "the first Windows taskbar has the dock's apps") && ok;
+  ok = expect(taskbarPins(nullptr, {}) == DockSettings{}.pinned, "the first Windows taskbar has the dock's apps") && ok;
   ok = expect(taskbarPins("icon_scale = 1.0", {"org.example.Mail"}) == Apps{"org.example.Mail"}, "it follows the dock") && ok;
   ok = expect(taskbarPins("pinned = [\"a\"]", {}) == Apps{"a"}, "a list of its own stays") && ok;
   ok = expect(taskbarPins("pinned = []", {}).empty(), "a taskbar the user emptied stays empty") && ok;

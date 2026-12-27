@@ -69,7 +69,7 @@ namespace {
   Rect shifted(const Rect& r, float dx, float dy) { return {r.x0 + dx, r.y0 + dy, r.x1 + dx, r.y1 + dy}; }
 
   void checkDock(DockEdge edge, std::int32_t iconSize) {
-    DockConfig cfg;
+    DockSettings cfg;
     cfg.position = edge;
     cfg.iconSize = iconSize;
     const std::int32_t marginEdge = shell::dock::dockMarginEdge(cfg);

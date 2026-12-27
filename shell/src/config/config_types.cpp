@@ -486,50 +486,6 @@ bool outputMatchesSelector(const std::string& match, const WaylandOutput& output
   );
 }
 
-DockConfig resolveDockMonitorOverride(const DockConfig& base, const DockMonitorOverride& override) {
-  DockConfig resolved = base;
-  resolved.monitorOverrides.clear();
-
-  if (override.enabled)
-    resolved.enabled = *override.enabled;
-  if (override.place)
-    resolved.place = *override.place;
-  if (override.position)
-    resolved.position = *override.position;
-  if (override.activeMonitorOnly)
-    resolved.activeMonitorOnly = *override.activeMonitorOnly;
-  if (override.iconSize)
-    resolved.iconSize = *override.iconSize;
-  if (override.compositorBlur)
-    resolved.compositorBlur = *override.compositorBlur;
-  if (override.radius)
-    resolved.radius = *override.radius;
-  if (override.showRunning)
-    resolved.showRunning = *override.showRunning;
-  if (override.hide)
-    resolved.hide = *override.hide;
-  if (override.magnification)
-    resolved.magnification = *override.magnification;
-  if (override.magnificationScale)
-    resolved.magnificationScale = *override.magnificationScale;
-  if (override.showDots)
-    resolved.showDots = *override.showDots;
-  if (override.runningBar)
-    resolved.runningBar = *override.runningBar;
-  if (override.showTrash)
-    resolved.showTrash = *override.showTrash;
-  if (override.showStacks)
-    resolved.showStacks = *override.showStacks;
-  if (override.launcherPosition)
-    resolved.launcherPosition = *override.launcherPosition;
-  if (override.launcherIcon)
-    resolved.launcherIcon = *override.launcherIcon;
-  if (override.pinned)
-    resolved.pinned = *override.pinned;
-
-  return resolved;
-}
-
 BarConfig resolveBarMonitorOverride(const BarConfig& base, const BarMonitorOverride& ovr) {
   BarConfig resolved = base;
   resolved.monitorOverrides.clear();

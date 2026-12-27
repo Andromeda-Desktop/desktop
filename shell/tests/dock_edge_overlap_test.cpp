@@ -17,13 +17,13 @@ namespace {
 
   constexpr std::size_t kItemCount = 4;
 
-  DockConfig dockAt(DockEdge edge) {
-    DockConfig cfg;
+  DockSettings dockAt(DockEdge edge) {
+    DockSettings cfg;
     cfg.position = edge;
     return cfg;
   }
 
-  shell::dock::DockSurfaceGeometry geometryFor(const DockConfig& cfg, bool fractionalScale) {
+  shell::dock::DockSurfaceGeometry geometryFor(const DockSettings& cfg, bool fractionalScale) {
     const ShellConfig::ShadowConfig shadow;
     return shell::dock::computeSurfaceGeometry(cfg, shadow, kItemCount, fractionalScale, 1920, 1080);
   }
@@ -42,7 +42,7 @@ namespace {
     return 0;
   }
 
-  float panelGap(const DockConfig& cfg, DockEdge edge) {
+  float panelGap(const DockSettings& cfg, DockEdge edge) {
     const auto surface = geometryFor(cfg, /*fractionalScale=*/false);
     const ShellConfig::ShadowConfig shadow;
     const auto panel = shell::dock::computePanelGeometry(
@@ -112,13 +112,13 @@ int main() {
   constexpr DockEdge kEdges[] = {DockEdge::Bottom, DockEdge::Top, DockEdge::Left, DockEdge::Right};
 
   for (const DockEdge edge : kEdges) {
-    const DockConfig cfg = dockAt(edge);
+    const DockSettings cfg = dockAt(edge);
     TEST_CHECK(edgeMargin(geometryFor(cfg, /*fractionalScale=*/true), edge) >= 0);
   }
 
   // Magnification reserves surface space away from the screen edge, so the panel stays where it rests.
   for (const DockEdge edge : kEdges) {
-    DockConfig cfg = dockAt(edge);
+    DockSettings cfg = dockAt(edge);
     cfg.magnification = false;
     const float rest = panelGap(cfg, edge);
     cfg.magnification = true;
@@ -127,9 +127,9 @@ int main() {
   }
 
   {
-    DockConfig top = dockAt(DockEdge::Top);
+    DockSettings top = dockAt(DockEdge::Top);
     top.magnification = true;
-    DockConfig bottom = top;
+    DockSettings bottom = top;
     bottom.position = DockEdge::Bottom;
     ShellConfig::ShadowConfig shadow;
     shadow.direction = ShadowDirection::Center;
@@ -141,7 +141,7 @@ int main() {
 
   // Overflowing docks stop at the output ends so their item viewport can scroll.
   for (const DockEdge edge : kEdges) {
-    const DockConfig cfg = dockAt(edge);
+    const DockSettings cfg = dockAt(edge);
     const ShellConfig::ShadowConfig shadow;
     const auto geometry = shell::dock::computeSurfaceGeometry(
         cfg, shadow, 100, false, /*outputLogicalWidth=*/800, /*outputLogicalHeight=*/600

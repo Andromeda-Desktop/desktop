@@ -428,104 +428,12 @@ constexpr EnumOption<BarAccordionDirection> kBarAccordionDirections[] = {
     {BarAccordionDirection::Start, "start", "settings.options.accordion-direction.start"},
 };
 
-enum class DockEdge : std::uint8_t {
-  Top = 0,
-  Bottom = 1,
-  Left = 2,
-  Right = 3,
-};
-
-constexpr EnumOption<DockEdge> kDockEdges[] = {
-    {DockEdge::Top, "top", "settings.options.edge.top"},
-    {DockEdge::Bottom, "bottom", "settings.options.edge.bottom"},
-    {DockEdge::Left, "left", "settings.options.edge.left"},
-    {DockEdge::Right, "right", "settings.options.edge.right"},
-};
-
-// Where the dock lives: a pill in the panel, or a dock of its own at `position`. Auto takes the panel when that stands
-// at the bottom, where a second row would only cost room (dock_panel.h).
-enum class DockPlace : std::uint8_t {
-  Auto = 0,
-  Panel = 1,
-  Edge = 2,
-};
-
-constexpr EnumOption<DockPlace> kDockPlaces[] = {
-    {DockPlace::Auto, "auto", "settings.options.dock-place.auto"},
-    {DockPlace::Panel, "panel", "settings.options.dock-place.panel"},
-    {DockPlace::Edge, "edge", "settings.options.dock-place.edge"},
-};
-
-enum class DockLauncherPosition : std::uint8_t {
-  None = 0,
-  Start = 1,
-  End = 2,
-};
-
 constexpr EnumOption<shell::ChromeHiding> kChromeHidings[] = {
     {shell::ChromeHiding::Never, "never", "settings.options.chrome-hide.never"},
     {shell::ChromeHiding::WhenCovered, "covered", "settings.options.chrome-hide.covered"},
     {shell::ChromeHiding::Always, "always", "settings.options.chrome-hide.always"},
 };
 
-constexpr EnumOption<DockLauncherPosition> kDockLauncherPositions[] = {
-    {DockLauncherPosition::None, "none", "settings.options.dock-launcher-position.none"},
-    {DockLauncherPosition::Start, "start", "settings.options.dock-launcher-position.start"},
-    {DockLauncherPosition::End, "end", "settings.options.dock-launcher-position.end"},
-};
-
-struct DockMonitorOverride {
-  // tableName is the TOML subtable key; match may be overridden explicitly.
-  std::string tableName;
-  std::string match;
-  std::optional<bool> enabled;
-  std::optional<DockPlace> place;
-  std::optional<DockEdge> position;
-  std::optional<bool> activeMonitorOnly;
-  std::optional<std::int32_t> iconSize;
-  std::optional<bool> compositorBlur;
-  std::optional<std::int32_t> radius;
-  std::optional<bool> showRunning;
-  std::optional<shell::ChromeHiding> hide;
-  std::optional<bool> magnification;
-  std::optional<float> magnificationScale;
-  std::optional<bool> showDots;
-  std::optional<bool> runningBar;
-  std::optional<bool> showTrash;
-  std::optional<bool> showStacks;
-  std::optional<DockLauncherPosition> launcherPosition;
-  std::optional<std::string> launcherIcon;
-  std::optional<std::vector<std::string>> pinned;
-
-  bool operator==(const DockMonitorOverride&) const = default;
-};
-
-struct DockConfig {
-  bool enabled = true;
-  DockPlace place = DockPlace::Auto;
-  DockEdge position = DockEdge::Bottom;
-  bool activeMonitorOnly = false;    // render only on preferred active output
-  std::int32_t iconSize = static_cast<std::int32_t>(Tokens::componentDockIcon);      // icon size in pixels (before ui_scale)
-  bool compositorBlur = true;
-  std::int32_t radius = static_cast<std::int32_t>(Tokens::componentDockRadius);          // dock background corner radius
-  bool showRunning = true;             // also show running apps not in pinned list
-  shell::ChromeHiding hide = shell::ChromeHiding::Never;
-  bool magnification = true;        // magnify icons near the pointer (macOS-style)
-  float magnificationScale = 1.45F; // max icon scale multiplier at the pointer center
-  bool showDots = false;            // show optional running window dots below app icons
-  bool runningBar = true;           // short bar under running apps; hidden while show_dots is on
-  bool showTrash = true;            // Trash cell after the last item
-  bool showStacks = true;           // Shelf after the apps
-  DockLauncherPosition launcherPosition = DockLauncherPosition::Start;
-  std::string launcherIcon = "grain";         // Tabler glyph name
-  // The desktop's own apps: Settings ships with the shell; Files and Terminal with the andromeda package.
-  std::vector<std::string> pinned = {"dev.andromeda.Files", "dev.andromeda.Terminal", "dev.andromeda.Settings"};
-  std::vector<DockMonitorOverride> monitorOverrides;
-  float scale = 1.0F; // resolved accessibility.ui_scale for fixed-size marks; not a config key
-  bool operator==(const DockConfig&) const = default;
-};
-
-[[nodiscard]] DockConfig resolveDockMonitorOverride(const DockConfig& base, const DockMonitorOverride& override);
 [[nodiscard]] BarConfig resolveBarMonitorOverride(const BarConfig& base, const BarMonitorOverride& ovr);
 
 struct DesktopWidgetsGridState {
@@ -1250,7 +1158,6 @@ struct Config {
   WallpaperConfig wallpaper;
   LockscreenConfig lockscreen;
   LockscreenWidgetsConfig lockscreenWidgets;
-  DockConfig dock;
   DesktopWidgetsConfig desktopWidgets;
   DesktopIconsConfig desktopIcons;
   HotCornersConfig hotCorners;
@@ -1285,7 +1192,6 @@ struct ConfigChangeSet {
   bool lockscreenWidgets = true;
   bool wallpaper = true;
   bool lockscreen = true;
-  bool dock = true;
   bool shell = true;
   bool osd = true;
   bool weather = true;
@@ -1310,36 +1216,6 @@ struct ConfigChangeSet {
 
   // Throws std::logic_error when no feature declares `Settings`.
   template <typename Settings> [[nodiscard]] bool changed() const { return features.changed<Settings>(); }
-
-  [[nodiscard]] bool any() const noexcept {
-    return bars
-        || widgets
-        || desktopWidgets
-        || lockscreenWidgets
-        || wallpaper
-        || lockscreen
-        || dock
-        || shell
-        || osd
-        || weather
-        || calendar
-        || system
-        || audio
-        || brightness
-        || battery
-        || bluetooth
-        || nightlight
-        || location
-        || features.any()
-        || hooks
-        || theme
-        || controlCenter
-        || plugins
-        || hotCorners
-        || onScreenKeyboard
-        || storage
-        || accessibility;
-  }
 };
 
 // Per-section diff using the same comparison semantics as configEqual()

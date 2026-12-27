@@ -2,6 +2,7 @@
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
 #include "shell/profile/avatar_path.h"
 #include "shell/settings/bar_shown_lanes.h"
@@ -515,7 +516,7 @@ void SettingsWindow::createDockMonitorOverride(std::string match) {
     if (m_config == nullptr) {
       return;
     }
-    if (m_config->createDockMonitorOverride(match)) {
+    if (::createDockMonitorOverride(*m_config, match)) {
       navigateTo("desktop-dock", {}, {}, match);
       m_renamingDockMonitorOverride.clear();
       m_contentScrollState.offset = 0.0F;
@@ -531,7 +532,7 @@ void SettingsWindow::renameDockMonitorOverride(std::string oldTableName, std::st
     if (m_config == nullptr) {
       return;
     }
-    if (m_config->renameDockMonitorOverride(oldTableName, newMatch)) {
+    if (::renameDockMonitorOverride(*m_config, oldTableName, newMatch)) {
       if (m_selectedSection == "desktop-dock" && m_selectedMonitorOverride == oldTableName) {
         m_selectedMonitorOverride = newMatch;
       }
@@ -549,7 +550,7 @@ void SettingsWindow::deleteDockMonitorOverride(std::string tableName) {
     if (m_config == nullptr) {
       return;
     }
-    if (m_config->deleteDockMonitorOverride(tableName)) {
+    if (::deleteDockMonitorOverride(*m_config, tableName)) {
       if (m_selectedSection == "desktop-dock" && m_selectedMonitorOverride == tableName) {
         m_selectedMonitorOverride.clear();
         m_contentScrollState.offset = 0.0F;

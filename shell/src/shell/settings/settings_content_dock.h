@@ -22,13 +22,13 @@ namespace settings {
     std::string table; // of the display's own dock; empty for the one they share
   };
   // Empty with one display and no dock of its own on any: the dock is the same everywhere.
-  [[nodiscard]] std::vector<DockScreen> dockScreens(const DockConfig& dock, std::size_t displays);
+  [[nodiscard]] std::vector<DockScreen> dockScreens(const DockSettings& dock, std::size_t displays);
 
   struct SettingsDockContext {
     float scale = 1.0F;
     // The dock's rows for the display that is being edited.
     std::vector<const SettingEntry*> rows;
-    DockConfig dock;
+    DockSettings dock;
     // Whether the dock is a pill of the panel now, and where the panel that could hold it stands.
     bool inPanel = false;
     bool panelAtTop = false;

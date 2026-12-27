@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -29,10 +30,10 @@ namespace shell::dock {
     std::int32_t exclusiveZone = 0;
   };
 
-  [[nodiscard]] std::int32_t dockPadding(const DockConfig& cfg) noexcept;
-  [[nodiscard]] std::int32_t dockItemSpacing(const DockConfig& cfg) noexcept;
-  [[nodiscard]] std::int32_t dockMarginEdge(const DockConfig& cfg) noexcept;
-  [[nodiscard]] float dockCornerRadius(const DockConfig& cfg);
+  [[nodiscard]] std::int32_t dockPadding(const DockSettings& cfg) noexcept;
+  [[nodiscard]] std::int32_t dockItemSpacing(const DockSettings& cfg) noexcept;
+  [[nodiscard]] std::int32_t dockMarginEdge(const DockSettings& cfg) noexcept;
+  [[nodiscard]] float dockCornerRadius(const DockSettings& cfg);
 
   [[nodiscard]] std::uint32_t positionToAnchor(DockEdge edge);
   [[nodiscard]] bool isVerticalEdge(DockEdge edge);
@@ -41,39 +42,39 @@ namespace shell::dock {
   // the user's dock.icon writes the live token, so ratios divide by this, never by the live token.
   [[nodiscard]] float designIconSize();
   // Main-axis cell of a launcher or trash glyph: the glyph's own size, so its gaps equal the gaps between app icons.
-  [[nodiscard]] std::int32_t dockGlyphCellSize(const DockConfig& cfg);
+  [[nodiscard]] std::int32_t dockGlyphCellSize(const DockSettings& cfg);
   // itemCount counts every cell; glyphCells of them are dockGlyphCellSize long instead of an icon cell.
   [[nodiscard]] std::int32_t dockContentSize(
-      const DockConfig& cfg, std::size_t itemCount, std::size_t separators = 0, std::size_t glyphCells = 0
+      const DockSettings& cfg, std::size_t itemCount, std::size_t separators = 0, std::size_t glyphCells = 0
   );
-  [[nodiscard]] std::int32_t dockThickness(const DockConfig& cfg);
+  [[nodiscard]] std::int32_t dockThickness(const DockSettings& cfg);
   // Extra cross-axis surface padding so magnified icons (and badges) are not clipped.
-  [[nodiscard]] std::int32_t dockHoverZoomCrossPad(const DockConfig& cfg);
+  [[nodiscard]] std::int32_t dockHoverZoomCrossPad(const DockSettings& cfg);
   // Extra main-axis end padding for magnified icon/badge overhang past the pill ends.
-  [[nodiscard]] std::int32_t dockHoverZoomMainPad(const DockConfig& cfg);
+  [[nodiscard]] std::int32_t dockHoverZoomMainPad(const DockSettings& cfg);
   // The largest icon size from restIconSize down to component.dock.icon_min whose row and zoom room fit outputLength
   // inside marginEdge per end; past that floor the row scrolls.
   [[nodiscard]] std::int32_t dockFitIconSize(
-      const DockConfig& cfg, std::int32_t restIconSize, std::size_t itemCount, std::size_t separators,
+      const DockSettings& cfg, std::int32_t restIconSize, std::size_t itemCount, std::size_t separators,
       std::size_t glyphCells, std::int32_t outputLength
   );
   // True when `next` differs from `current` in no field that needs a new surface or scene. The compositor blur, the
   // border and the pinned apps apply to a live dock, so a change in only those is not a surface change.
   // current.iconSize is the configured size, not the fitted one.
-  [[nodiscard]] bool dockSurfaceFieldsEqual(const DockConfig& current, const DockConfig& next);
+  [[nodiscard]] bool dockSurfaceFieldsEqual(const DockSettings& current, const DockSettings& next);
   // Main-axis offsets of icons drawn at `scales` (1 = rest) so no two grown icons overlap: each moves by the growth of
   // the icons before it plus half its own; the largest stays put and the rest spread out on both sides. sizes[i] is
   // icon i's rest main-axis size.
   [[nodiscard]] std::vector<float> hoverSpreadOffsets(const std::vector<float>& scales, const std::vector<float>& sizes);
   [[nodiscard]] std::size_t dockLauncherButtonCount(DockLauncherPosition position);
-  [[nodiscard]] std::size_t dockLauncherButtonCount(const DockConfig& cfg);
+  [[nodiscard]] std::size_t dockLauncherButtonCount(const DockSettings& cfg);
   // Cells drawn as a glyph (launcher without a custom image, trash), which use dockGlyphCellSize.
-  [[nodiscard]] std::size_t dockGlyphCells(const DockConfig& cfg, std::size_t trashCells);
+  [[nodiscard]] std::size_t dockGlyphCells(const DockSettings& cfg, std::size_t trashCells);
   // `fractionalScale` marks an output whose scale is not an integer: a flush dock overlaps the
   // screen edge by a logical pixel there, because the compositor can otherwise round the edge a
   // device pixel short and leave a gap.
   [[nodiscard]] DockSurfaceGeometry computeSurfaceGeometry(
-      const DockConfig& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
+      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators = 0,
       std::size_t glyphCells = 0
   );
@@ -96,18 +97,20 @@ namespace shell::dock {
   }
 
   [[nodiscard]] LayerSurfaceConfig makeLayerSurfaceConfig(
-      const DockConfig& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
+      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight,
       std::size_t separators = 0, std::size_t glyphCells = 0
   );
   [[nodiscard]] DockPanelGeometry
-  computePanelGeometry(const DockConfig& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH);
+  computePanelGeometry(
+      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH
+  );
   [[nodiscard]] std::pair<float, float> computeHiddenSlideDelta(
-      const DockConfig& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH,
+      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH,
       const DockPanelGeometry& panel
   );
   [[nodiscard]] std::vector<InputRect> computeInputRegion(
-      const DockConfig& cfg, const DockPanelGeometry& panel, int surfaceW, int surfaceH, bool hidden,
+      const DockSettings& cfg, const DockPanelGeometry& panel, int surfaceW, int surfaceH, bool hidden,
       bool fractionalScale
   );
 

@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -167,8 +168,6 @@ public:
   // Answers each adoptThemeMode(), before the mode is saved.
   void setThemeModeDecidedCallback(std::function<void(bool adopted)> callback) { m_themeModeDecided = std::move(callback); }
   // Persist `[theme].source` and the palette field for that source, then reload.
-  // Persist dock enabled override to overrides.toml and trigger the reload pipeline.
-  void setDockEnabled(bool enabled);
   // Persist desktop widget layout/editor state to overrides.toml and trigger the reload pipeline.
   bool setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWidgets);
   bool setLockscreenWidgetsState(const LockscreenWidgetsConfig& lockscreenWidgets);
@@ -194,7 +193,10 @@ public:
   [[nodiscard]] bool canMoveBarOverride(std::string_view name, int direction) const;
   [[nodiscard]] bool canDeleteBarOverride(std::string_view name) const;
   [[nodiscard]] bool isOverrideOnlyMonitorOverride(std::string_view barName, std::string_view match) const;
-  [[nodiscard]] bool isOverrideOnlyDockMonitorOverride(std::string_view tableName) const;
+  // A table under a FeatureSettings::namedTables that the overrides hold and no file of the user does.
+  [[nodiscard]] bool isOverrideOnlyTable(const std::vector<std::string>& path) const;
+  // An empty table at `path` in the overrides; false when they hold something there.
+  bool createOverrideTable(const std::vector<std::string>& path);
   bool createBarOverride(std::string_view name);
   bool moveBarOverride(std::string_view name, int direction);
   bool renameBarOverride(std::string_view oldName, std::string_view newName);
@@ -202,9 +204,6 @@ public:
   bool createMonitorOverride(std::string_view barName, std::string_view match);
   bool renameMonitorOverride(std::string_view barName, std::string_view oldMatch, std::string_view newMatch);
   bool deleteMonitorOverride(std::string_view barName, std::string_view match);
-  bool createDockMonitorOverride(std::string_view match);
-  bool renameDockMonitorOverride(std::string_view oldTableName, std::string_view newMatch);
-  bool deleteDockMonitorOverride(std::string_view tableName);
   bool deleteCalendarAccountOverride(std::string_view id);
   // A path that starts with kThemeOverridesRoot addresses [values] of theme-overrides.toml: {root, "font.ui"},
   // {root, "dark", "accent"}. setOverride(s), validateOverride, mutateOverrides, clearOverride(s) and hasOverride
@@ -226,6 +225,13 @@ public:
       const std::vector<std::vector<std::string>>& clearPaths, bool* changed,
       std::span<const OverrideStash> stashes = {}
   );
+  // Writes `value` also when the files say the same, where setOverride drops it. `inEffect`: config() has it already,
+  // and nothing is written when the overrides hold it too.
+  void setStandingOverride(const std::vector<std::string>& path, ConfigOverrideValue value, bool inEffect);
+  // Every public overrides.toml mutation calls it first, as does a mutation outside the store before its own checks of
+  // config(). While the file is unsettled it queues `mutation`, which then runs after the watch reload, on top of the
+  // settled file (theme-engine STORES.md I2), and returns true.
+  bool deferWhileOverridesUnsettled(std::function<void()> mutation);
   // Outside values saved under `stash.owner` at `stash.outside` paths (string nodes only), for Restore stashes.
   [[nodiscard]] std::vector<std::pair<std::vector<std::string>, std::string>>
   stashedOutside(const OverrideStash& stash) const;
@@ -289,9 +295,8 @@ public:
   [[nodiscard]] std::optional<CompositorWrites> redoChange();
   bool renameOverrideTable(const std::vector<std::string>& oldPath, const std::vector<std::string>& newPath);
 
-  // uiScale (accessibility.ui_scale) grows the resolved bar thickness and content scale, and every dock size.
+  // uiScale (accessibility.ui_scale) grows the resolved bar thickness and content scale.
   [[nodiscard]] static BarConfig resolveForOutput(const BarConfig& base, const WaylandOutput& output, float uiScale);
-  [[nodiscard]] static DockConfig resolveForOutput(const DockConfig& base, const WaylandOutput& output, float uiScale);
 
   // Recursively overlays `overlay` onto `base` (tables merge, everything else
   // replaces). Public so `config validate` can reproduce loadAll's merge order.
@@ -405,7 +410,7 @@ private:
   toml::table m_persistedOverridesTable;
   std::unordered_set<std::string> m_configFileBarNames;
   std::unordered_map<std::string, std::unordered_set<std::string>> m_configFileMonitorOverrideNames;
-  std::unordered_set<std::string> m_configFileDockMonitorOverrideNames;
+  std::set<std::vector<std::string>> m_configFileTables; // those under a FeatureSettings::namedTables, by path
   std::unordered_set<std::string> m_configFileCalendarAccountNames;
   std::string m_defaultWallpaperPath;
   std::string m_lastWallpaperPath;
@@ -460,9 +465,6 @@ private:
   void onWatchedChange(WatchReload reload);
   // overrides.toml holds a hand edit (or a save in progress) that the debounced watch reload has not applied.
   [[nodiscard]] bool overridesUnsettled() const;
-  // Every public overrides.toml mutation calls it first. While the file is unsettled it queues `mutation`, which
-  // then runs after the watch reload, on top of the settled file (theme-engine STORES.md I2), and returns true.
-  bool deferWhileOverridesUnsettled(std::function<void()> mutation);
   std::vector<std::function<void()>> m_deferredMutations;
   void decideThemeMode(ThemeMode mode, ThemeMode before);
   std::function<void(bool adopted)> m_themeModeDecided;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
 #include "idle/idle_settings.h"
 #include "notification/notification_settings.h"
 #include "session/session_settings.h"
@@ -394,7 +395,8 @@ namespace settings {
 
   [[nodiscard]] const BarConfig* findBar(const Config& cfg, std::string_view name);
   [[nodiscard]] const BarMonitorOverride* findMonitorOverride(const BarConfig& bar, std::string_view match);
-  [[nodiscard]] const DockMonitorOverride* findDockMonitorOverride(const DockConfig& dock, std::string_view tableName);
+  [[nodiscard]] const DockMonitorOverride*
+  findDockMonitorOverride(const DockSettings& dock, std::string_view tableName);
   [[nodiscard]] std::vector<std::string> barNames(const Config& cfg);
   [[nodiscard]] std::vector<SettingEntry> buildSettingsRegistry(
       const Config& cfg, const BarConfig* selectedBar, const BarMonitorOverride* selectedMonitorOverride = nullptr,

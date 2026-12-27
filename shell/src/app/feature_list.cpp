@@ -1,5 +1,6 @@
 #include "capture/screenshot_settings_schema.h"
 #include "config/feature_settings.h"
+#include "dock/dock_settings_schema.h"
 #include "idle/idle_settings_schema.h"
 #include "launcher/launcher_settings_schema.h"
 #include "notification/notification_settings_schema.h"
@@ -18,6 +19,7 @@ namespace andromeda::config {
         &sessionFeatureSettings(),
         &idleFeatureSettings(),
         &notificationFeatureSettings(),
+        &dockFeatureSettings(),
     };
     return features;
   }

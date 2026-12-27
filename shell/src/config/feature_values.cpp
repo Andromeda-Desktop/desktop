@@ -70,8 +70,6 @@ namespace andromeda::config {
     return it->changed;
   }
 
-  bool FeatureChanges::any() const noexcept { return std::ranges::any_of(m_entries, &Entry::changed); }
-
   std::vector<std::string_view> FeatureChanges::changedKeys() const {
     std::vector<std::string_view> keys;
     for (const Entry& entry : m_entries) {

@@ -24,7 +24,7 @@ namespace shell::dock {
     // Badge hangs past its icon corner by this fraction of its diameter.
     TOKENS_LIVE(kBadgeCornerOverhang, Tokens::componentBadgeOverhang / Tokens::componentBadgeHeight);
 
-    [[nodiscard]] int dockAutoHideEdgeGutter(const DockConfig& cfg) noexcept {
+    [[nodiscard]] int dockAutoHideEdgeGutter(const DockSettings& cfg) noexcept {
       const std::int32_t mEdge = dockMarginEdge(cfg);
       if (shell::chromeReservesEdge(cfg.hide) || mEdge <= 0) {
         return 0;
@@ -32,13 +32,13 @@ namespace shell::dock {
       return mEdge;
     }
 
-    [[nodiscard]] std::int32_t dockScreenEdgeOverlap(const DockConfig& cfg, bool fractionalScale) noexcept {
+    [[nodiscard]] std::int32_t dockScreenEdgeOverlap(const DockSettings& cfg, bool fractionalScale) noexcept {
       const bool flush = dockMarginEdge(cfg) <= 0 && dockAutoHideEdgeGutter(cfg) == 0;
       return flush && fractionalScale ? kScreenEdgeOverlapPx : 0;
     }
 
     void constrainMainAxisToOutput(
-        DockSurfaceGeometry& geometry, const DockConfig& cfg, std::int32_t outputLogicalWidth,
+        DockSurfaceGeometry& geometry, const DockSettings& cfg, std::int32_t outputLogicalWidth,
         std::int32_t outputLogicalHeight
     ) {
       const bool vertical = isVerticalEdge(cfg.position);
@@ -54,14 +54,14 @@ namespace shell::dock {
       }
     }
 
-    [[nodiscard]] float dockHoverZoomPeakScale(const DockConfig& cfg) noexcept {
+    [[nodiscard]] float dockHoverZoomPeakScale(const DockSettings& cfg) noexcept {
       if (!cfg.magnification || cfg.magnificationScale <= 1.0F) {
         return 1.0F;
       }
       return std::max(1.0F, cfg.magnificationScale);
     }
 
-    [[nodiscard]] float dockHoverZoomBadgeOverhang(const DockConfig& cfg) noexcept {
+    [[nodiscard]] float dockHoverZoomBadgeOverhang(const DockSettings& cfg) noexcept {
       const float peak = dockHoverZoomPeakScale(cfg);
       if (peak <= 1.0F) {
         return 0.0F;
@@ -72,19 +72,19 @@ namespace shell::dock {
 
   } // namespace
 
-  std::int32_t dockPadding(const DockConfig& cfg) noexcept {
+  std::int32_t dockPadding(const DockSettings& cfg) noexcept {
     return static_cast<std::int32_t>(std::lround(Tokens::componentDockPadding * cfg.scale));
   }
 
-  std::int32_t dockItemSpacing(const DockConfig& cfg) noexcept {
+  std::int32_t dockItemSpacing(const DockSettings& cfg) noexcept {
     return static_cast<std::int32_t>(std::lround(Tokens::componentDockGap * cfg.scale));
   }
 
-  std::int32_t dockMarginEdge(const DockConfig& cfg) noexcept {
+  std::int32_t dockMarginEdge(const DockSettings& cfg) noexcept {
     return static_cast<std::int32_t>(std::lround(Tokens::spaceChromeGap * cfg.scale));
   }
 
-  float dockCornerRadius(const DockConfig& cfg) { return Style::scaledRadius(static_cast<float>(cfg.radius)); }
+  float dockCornerRadius(const DockSettings& cfg) { return Style::scaledRadius(static_cast<float>(cfg.radius)); }
 
   std::uint32_t positionToAnchor(DockEdge edge) {
     if (edge == DockEdge::Top) {
@@ -125,14 +125,14 @@ namespace shell::dock {
     return size;
   }
 
-  std::int32_t dockGlyphCellSize(const DockConfig& cfg) {
+  std::int32_t dockGlyphCellSize(const DockSettings& cfg) {
     return static_cast<std::int32_t>(
         std::lround(static_cast<float>(cfg.iconSize) * Tokens::componentDockGlyph / designIconSize())
     );
   }
 
   std::int32_t dockContentSize(
-      const DockConfig& cfg, std::size_t itemCount, std::size_t separators, std::size_t glyphCells
+      const DockSettings& cfg, std::size_t itemCount, std::size_t separators, std::size_t glyphCells
   ) {
     const auto n = static_cast<std::int32_t>(itemCount);
     const std::int32_t cellSize = cfg.iconSize + kCellPad * 2;
@@ -146,9 +146,9 @@ namespace shell::dock {
     return n * cellSize - glyphShrink + std::max(0, n - 1) * spacing + sepSize + mainPad * 2;
   }
 
-  std::int32_t dockThickness(const DockConfig& cfg) { return cfg.iconSize + kCellPad * 2 + dockPadding(cfg) * 2; }
+  std::int32_t dockThickness(const DockSettings& cfg) { return cfg.iconSize + kCellPad * 2 + dockPadding(cfg) * 2; }
 
-  std::int32_t dockHoverZoomCrossPad(const DockConfig& cfg) {
+  std::int32_t dockHoverZoomCrossPad(const DockSettings& cfg) {
     const float peak = dockHoverZoomPeakScale(cfg);
     if (peak <= 1.0F) {
       return 0;
@@ -181,7 +181,7 @@ namespace shell::dock {
     return offsets;
   }
 
-  std::int32_t dockHoverZoomMainPad(const DockConfig& cfg) {
+  std::int32_t dockHoverZoomMainPad(const DockSettings& cfg) {
     const float peak = dockHoverZoomPeakScale(cfg);
     if (peak <= 1.0F) {
       return 0;
@@ -192,13 +192,13 @@ namespace shell::dock {
   }
 
   std::int32_t dockFitIconSize(
-      const DockConfig& cfg, std::int32_t restIconSize, std::size_t itemCount, std::size_t separators,
+      const DockSettings& cfg, std::int32_t restIconSize, std::size_t itemCount, std::size_t separators,
       std::size_t glyphCells, std::int32_t outputLength
   ) {
     const auto floor =
         std::min(restIconSize, static_cast<std::int32_t>(std::lround(Tokens::componentDockIconMin * cfg.scale)));
     const std::int32_t available = outputLength - dockMarginEdge(cfg) * 2;
-    DockConfig probe = cfg;
+    DockSettings probe = cfg;
     for (std::int32_t size = restIconSize; size > floor; --size) {
       probe.iconSize = size;
       if (dockContentSize(probe, itemCount, separators, glyphCells) + dockHoverZoomMainPad(probe) * 2 <= available) {
@@ -212,14 +212,14 @@ namespace shell::dock {
     return position == DockLauncherPosition::Start || position == DockLauncherPosition::End ? 1U : 0U;
   }
 
-  std::size_t dockLauncherButtonCount(const DockConfig& cfg) { return dockLauncherButtonCount(cfg.launcherPosition); }
+  std::size_t dockLauncherButtonCount(const DockSettings& cfg) { return dockLauncherButtonCount(cfg.launcherPosition); }
 
-  std::size_t dockGlyphCells(const DockConfig& cfg, std::size_t trashCells) {
+  std::size_t dockGlyphCells(const DockSettings& cfg, std::size_t trashCells) {
     return dockLauncherButtonCount(cfg) + trashCells;
   }
 
   DockSurfaceGeometry computeSurfaceGeometry(
-      const DockConfig& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
+      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators, std::size_t glyphCells
   ) {
     const DockEdge edge = cfg.position;
@@ -282,7 +282,7 @@ namespace shell::dock {
   }
 
   LayerSurfaceConfig makeLayerSurfaceConfig(
-      const DockConfig& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
+      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, std::size_t itemCount, bool fractionalScale,
       std::int32_t outputLogicalWidth, std::int32_t outputLogicalHeight, std::size_t separators, std::size_t glyphCells
   ) {
     const auto geometry = computeSurfaceGeometry(
@@ -305,7 +305,9 @@ namespace shell::dock {
   }
 
   DockPanelGeometry
-  computePanelGeometry(const DockConfig& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH) {
+  computePanelGeometry(
+      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH
+  ) {
     const DockEdge edge = cfg.position;
     const bool vertical = isVerticalEdge(edge);
     const auto sb = ui::surface_shadow::bleed(true, shadow);
@@ -353,7 +355,7 @@ namespace shell::dock {
   }
 
   std::pair<float, float> computeHiddenSlideDelta(
-      const DockConfig& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH,
+      const DockSettings& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceW, float surfaceH,
       const DockPanelGeometry& panel
   ) {
     float contentLeft = panel.panelX;
@@ -384,7 +386,7 @@ namespace shell::dock {
   }
 
   std::vector<InputRect> computeInputRegion(
-      const DockConfig& cfg, const DockPanelGeometry& panel, int surfaceW, int surfaceH, bool hidden,
+      const DockSettings& cfg, const DockPanelGeometry& panel, int surfaceW, int surfaceH, bool hidden,
       bool fractionalScale
   ) {
     if (hidden) {
@@ -428,8 +430,8 @@ namespace shell::dock {
     return {InputRect{x, y, w, h}};
   }
 
-  bool dockSurfaceFieldsEqual(const DockConfig& current, const DockConfig& next) {
-    DockConfig comparable = next;
+  bool dockSurfaceFieldsEqual(const DockSettings& current, const DockSettings& next) {
+    DockSettings comparable = next;
     comparable.compositorBlur = current.compositorBlur;
     comparable.pinned = current.pinned;
     return comparable == current;

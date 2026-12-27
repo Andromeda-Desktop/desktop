@@ -288,7 +288,7 @@ namespace desktop_layout {
           && (cfg.bars.empty() || cfg.bars.front().position == p.barPosition);
       // Desktop icons are a choice of their own (Settings › Desktop and Dock): a layout sets them, but turning them
       // on or off later keeps the layout.
-      if (!bars || cfg.dock.enabled != p.dock) {
+      if (!bars || dockSettings(cfg).enabled != p.dock) {
         return false;
       }
       return std::ranges::all_of(compositorParts(p), [&](const auto& part) {
@@ -314,7 +314,8 @@ namespace desktop_layout {
       desktop.islands = cfg.bars.front().islands;
       desktop.barPosition = cfg.bars.front().position;
     }
-    desktop.dock = cfg.dock.enabled ? std::optional(cfg.dock.position) : std::nullopt;
+    const DockSettings& dock = dockSettings(cfg);
+    desktop.dock = dock.enabled ? std::optional(dock.position) : std::nullopt;
     return desktop;
   }
 

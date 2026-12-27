@@ -143,7 +143,7 @@ namespace settings {
 
     // The dock itself: the pinned apps, this window as the open one, and what else stands in it.
     std::unique_ptr<Flex> dockStrip(const SettingsDockContext& ctx, float scale) {
-      const DockConfig& dock = ctx.dock;
+      const DockSettings& dock = ctx.dock;
       const float icon = std::min(static_cast<float>(dock.iconSize) * kStripShrink, 60.0F) * scale;
       const float padding = Tokens::spaceP8 * scale;
       const float mark = Tokens::spaceP4 * scale;
@@ -338,7 +338,7 @@ namespace settings {
 
   } // namespace
 
-  std::vector<DockScreen> dockScreens(const DockConfig& dock, std::size_t displays) {
+  std::vector<DockScreen> dockScreens(const DockSettings& dock, std::size_t displays) {
     if (displays < 2 && dock.monitorOverrides.empty()) {
       return {};
     }

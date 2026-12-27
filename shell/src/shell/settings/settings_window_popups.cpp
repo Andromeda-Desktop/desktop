@@ -8,6 +8,7 @@
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/shared_worker.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
 #include "notification/notification_filter.h"
 #include "notification/notification_settings.h"
@@ -517,8 +518,9 @@ void SettingsWindow::openMonitorOverrideCreateDialog(std::optional<std::string> 
       existingMatches.push_back(monitorOverride.match);
     }
   } else {
-    existingMatches.reserve(cfg.dock.monitorOverrides.size());
-    for (const auto& monitorOverride : cfg.dock.monitorOverrides) {
+    const DockSettings& dock = dockSettings(cfg);
+    existingMatches.reserve(dock.monitorOverrides.size());
+    for (const auto& monitorOverride : dock.monitorOverrides) {
       existingMatches.push_back(monitorOverride.match);
     }
   }

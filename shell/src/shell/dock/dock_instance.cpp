@@ -32,7 +32,7 @@ namespace shell::dock {
 
     constexpr float kDockBackgroundOpacity = 0.70F;
 
-    void applyDockScrollOffset(DockInstance& instance, const DockConfig& cfg) {
+    void applyDockScrollOffset(DockInstance& instance, const DockSettings& cfg) {
       if (instance.row == nullptr) {
         return;
       }
@@ -86,7 +86,7 @@ namespace shell::dock {
     }
   }
 
-  void syncDockSlideLayerTransform(DockInstance& instance, const DockConfig& /*cfg*/) {
+  void syncDockSlideLayerTransform(DockInstance& instance, const DockSettings& /*cfg*/) {
     if (instance.slideRoot == nullptr) {
       return;
     }
@@ -100,7 +100,7 @@ namespace shell::dock {
 
   // Never hit-test the slide-translated panel — it goes off-surface when hiding reverses before hideOpacity recovers.
   void
-  syncDockAutoHideInputRegion(DockInstance& instance, const DockConfig& cfg, DockPanelGeometry panelGeometry) {
+  syncDockAutoHideInputRegion(DockInstance& instance, const DockSettings& cfg, DockPanelGeometry panelGeometry) {
     if (instance.surface == nullptr) {
       return;
     }
@@ -141,7 +141,7 @@ namespace shell::dock {
   }
 
   // The hide spring calls this every frame; send only a changed clip. An empty clip hides the shape.
-  void setDockShapeClip(DockInstance& instance, const DockConfig& cfg, const DskSurfaceClient::Value& clip) {
+  void setDockShapeClip(DockInstance& instance, const DockSettings& cfg, const DskSurfaceClient::Value& clip) {
     if (instance.shapeClip == clip) {
       return;
     }
@@ -151,7 +151,7 @@ namespace shell::dock {
     instance.shape->set(DskSurfaceClient::Property::Radius, {std::min({radius, clip[2] * 0.5, clip[3] * 0.5}), 0.0, 0.0, 0.0});
   }
 
-  void applyDockZoomGrow(DockInstance& instance, const DockConfig& cfg, float start, float end) {
+  void applyDockZoomGrow(DockInstance& instance, const DockSettings& cfg, float start, float end) {
     if (instance.panel == nullptr || instance.viewport == nullptr
         || (start == instance.zoomGrow[0] && end == instance.zoomGrow[1])) {
       return;
@@ -189,12 +189,12 @@ namespace shell::dock {
   }
 
   namespace {
-    bool dockGlassVisible(const DockInstance& instance, const DockConfig& cfg) {
+    bool dockGlassVisible(const DockInstance& instance, const DockSettings& cfg) {
       return cfg.compositorBlur && instance.hideOpacity >= 0.02F;
     }
   }
 
-  void applyDockCompositorBlur(DockInstance& instance, const DockConfig& cfg) {
+  void applyDockCompositorBlur(DockInstance& instance, const DockSettings& cfg) {
     if (instance.surface == nullptr) {
       return;
     }
@@ -466,7 +466,7 @@ namespace shell::dock {
     }
   }
 
-  void applyPanelPalette(DockInstance& instance, const DockConfig& cfg) {
+  void applyPanelPalette(DockInstance& instance, const DockSettings& cfg) {
     if (instance.panel == nullptr)
       return;
     if (instance.shape != nullptr && instance.dsk->hasGlassRoles() && cfg.compositorBlur) {
@@ -497,7 +497,7 @@ namespace shell::dock {
     instance.panel->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.0F);
   }
 
-  void resizeSurface(DockInstance& instance, const DockConfig& cfg, const ShellConfig::ShadowConfig& shadowConfig) {
+  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShellConfig::ShadowConfig& shadowConfig) {
     if (instance.surface == nullptr) {
       return;
     }
@@ -613,7 +613,7 @@ namespace shell::dock {
   }
 
   ChromeRect dockRestPanelRect(const DockInstance& instance, const ShellConfig::ShadowConfig& shadowConfig) {
-    const DockConfig& cfg = instance.config;
+    const DockSettings& cfg = instance.config;
     const std::size_t appCount = instance.surface == nullptr ? cfg.pinned.size() : instance.items.size();
     auto geometry = shell::dock::computeSurfaceGeometry(
         cfg, shadowConfig, appCount + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(),

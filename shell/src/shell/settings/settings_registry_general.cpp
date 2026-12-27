@@ -1,6 +1,5 @@
 #include "shell/settings/settings_registry_internal.h"
 #include "shell/desktop_layout/desktop_layout.h"
-#include "config/dock_panel.h"
 #include "config/app_icon_settings.h"
 #include "config/config_service.h"
 
@@ -10,6 +9,8 @@
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "dock/dock_panel.h"
+#include "dock/dock_settings_schema.h"
 #include "i18n/i18n.h"
 #include "launcher/launcher_settings_schema.h"
 #include "launcher/panel_catalog.h"
@@ -460,7 +461,7 @@ namespace settings {
 
     // Dock and per-monitor dock pages share the same controls. Override pages display effective values while
     // writing to their own table, so untouched fields continue to inherit from the global dock.
-    const auto addDockSettings = [&](const DockConfig& dock, std::vector<std::string> root,
+    const auto addDockSettings = [&](const DockSettings& dock, std::vector<std::string> root,
                                      const std::optional<std::string>& monitorTable) {
       const auto path = [&root](std::string key) {
         auto result = root;
@@ -468,12 +469,13 @@ namespace settings {
         return result;
       };
       const auto currentDock = [monitorTable](const Config& current) {
+        const DockSettings& shared = dockSettings(current);
         if (monitorTable) {
-          if (const auto* override = findDockMonitorOverride(current.dock, *monitorTable)) {
-            return resolveDockMonitorOverride(current.dock, *override);
+          if (const auto* override = findDockMonitorOverride(shared, *monitorTable)) {
+            return resolveDockMonitorOverride(shared, *override);
           }
         }
-        return current.dock;
+        return shared;
       };
 
       // In the panel the dock has the panel's size, hiding and marks: what sets those on its own row steps aside.
@@ -485,7 +487,7 @@ namespace settings {
         };
       };
 
-      auto dockRows = generateSchemaEntries(andromeda::config::schema::dockSchema(), dock, root);
+      auto dockRows = generateSchemaEntries(dockSettingsSchema(), dock, root);
       for (auto& row : dockRows) {
         if (row.path.back() == "show_stacks") {
           row.visibleWhen = [currentDock](const Config& current) {
@@ -577,10 +579,11 @@ namespace settings {
       onOwnRow();
     };
 
-    addDockSettings(cfg.dock, {"dock"}, std::nullopt);
-    for (const auto& override : cfg.dock.monitorOverrides) {
+    const DockSettings& shared = dockSettings(cfg);
+    addDockSettings(shared, {"dock"}, std::nullopt);
+    for (const auto& override : shared.monitorOverrides) {
       addDockSettings(
-          resolveDockMonitorOverride(cfg.dock, override), {"dock", "monitor", override.tableName}, override.tableName
+          resolveDockMonitorOverride(shared, override), {"dock", "monitor", override.tableName}, override.tableName
       );
     }
   }

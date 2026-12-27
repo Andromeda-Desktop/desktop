@@ -149,7 +149,7 @@ namespace settings {
     return nullptr;
   }
 
-  const DockMonitorOverride* findDockMonitorOverride(const DockConfig& dock, std::string_view tableName) {
+  const DockMonitorOverride* findDockMonitorOverride(const DockSettings& dock, std::string_view tableName) {
     const auto it = std::ranges::find(dock.monitorOverrides, tableName, &DockMonitorOverride::tableName);
     return it != dock.monitorOverrides.end() ? &*it : nullptr;
   }

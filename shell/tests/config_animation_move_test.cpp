@@ -3,6 +3,7 @@
 // config file that still has the section loads.
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
 #include "protocols/async_file_writer.h"
 #include "tests/async_file_wait.h"
 
@@ -108,8 +109,8 @@ int main() {
   const Writes moved{{"animation.enabled", "false"}, {"animation.speed", "2"}};
   {
     ConfigService config;
-    expect(!config.config().dock.enabled, "a config file with [shell.animation] did not load");
-    expect(!config.config().dock.showRunning, "an overrides file with [shell.animation] did not load");
+    expect(!dockSettings(config.config()).enabled, "a config file with [shell.animation] did not load");
+    expect(!dockSettings(config.config()).showRunning, "an overrides file with [shell.animation] did not load");
     expect(
         std::ranges::contains(config.legacyConfigIssues(), "shell.animation", &andromeda::config::LegacyConfigIssue::path),
         "the config file's [shell.animation] raised no reminder"
@@ -128,7 +129,7 @@ int main() {
     accepting.accept();
     expect(accepting.batch(restarted).empty(), "a confirmed move sent again");
     expect(!readFile(overridesFile).contains("animation"), "a confirmed move kept [shell.animation]");
-    expect(!restarted.config().dock.showRunning, "moving the section dropped other overrides");
+    expect(!dockSettings(restarted.config()).showRunning, "moving the section dropped other overrides");
     expect(accepting.batch(restarted).empty(), "a finished move sent again");
   }
   {
@@ -162,7 +163,7 @@ int main() {
     compositor.accept();
     expect(compositor.batch(config).empty(), "a confirmed screen corner move sent again");
     expect(!readFile(overridesFile).contains("screen_corners"), "a confirmed move kept [shell.screen_corners]");
-    expect(!config.config().dock.showRunning, "moving the screen corners dropped other overrides");
+    expect(!dockSettings(config.config()).showRunning, "moving the screen corners dropped other overrides");
   }
 
   writeFile(overridesFile, "[shell.screen_corners]\nenabled = false\nsize = 32\n");

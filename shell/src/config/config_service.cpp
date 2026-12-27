@@ -780,7 +780,6 @@ void ConfigService::fireReloadCallbacks() {
     add(m_lastChange.lockscreenWidgets, "lockscreenWidgets");
     add(m_lastChange.wallpaper, "wallpaper");
     add(m_lastChange.lockscreen, "lockscreen");
-    add(m_lastChange.dock, "dock");
     add(m_lastChange.shell, "shell");
     add(m_lastChange.osd, "osd");
     add(m_lastChange.weather, "weather");
@@ -1007,7 +1006,7 @@ Config ConfigService::makeDefaultConfig() {
   andromeda::config::resolveFeatures(config, toml::table{}, diag);
   config.bars.push_back(BarConfig{});
   config.plugins.sources = defaultPluginSources();
-  andromeda::config::seedTaskbarPins(config);
+  andromeda::config::amendForFeatures(config);
   return config;
 }
 
@@ -1168,30 +1167,6 @@ BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOu
   const float scale = std::max(0.1F, uiScale);
   resolved.thickness = static_cast<std::int32_t>(std::lround(static_cast<float>(resolved.thickness) * scale));
   resolved.scale *= scale;
-  return resolved;
-}
-
-DockConfig ConfigService::resolveForOutput(const DockConfig& base, const WaylandOutput& output, float uiScale) {
-  DockConfig resolved = base;
-  for (const auto& ovr : base.monitorOverrides) {
-    if (!outputMatchesSelector(ovr.match, output)) {
-      continue;
-    }
-
-    kLog.debug(
-        "dock monitor override \"{}\" matched output {} ({})", ovr.match, output.connectorName, output.description
-    );
-
-    resolved = resolveDockMonitorOverride(base, ovr);
-    break;
-  }
-  resolved.monitorOverrides.clear();
-
-  const float scale = std::max(0.1F, uiScale);
-  const auto px = [scale](std::int32_t v) { return static_cast<std::int32_t>(std::lround(static_cast<float>(v) * scale)); };
-  resolved.iconSize = px(resolved.iconSize);
-  resolved.radius = px(resolved.radius);
-  resolved.scale = scale;
   return resolved;
 }
 
@@ -1532,7 +1507,7 @@ void ConfigService::loadConfigFiles() {
 
   decltype(m_configFileBarNames) configFileBarNames;
   decltype(m_configFileMonitorOverrideNames) configFileMonitorOverrideNames;
-  decltype(m_configFileDockMonitorOverrideNames) configFileDockMonitorOverrideNames;
+  decltype(m_configFileTables) configFileTables;
   decltype(m_configFileCalendarAccountNames) configFileCalendarAccountNames;
   if (auto* barTblMap = merged["bar"].as_table()) {
     for (const auto& [barName, barNode] : *barTblMap) {
@@ -1558,12 +1533,23 @@ void ConfigService::loadConfigFiles() {
       }
     }
   }
-  if (auto* dockTbl = merged["dock"].as_table()) {
-    if (auto* monTblMap = (*dockTbl)["monitor"].as_table()) {
-      for (const auto& [monName, monNode] : *monTblMap) {
-        if (monNode.is_table()) {
-          configFileDockMonitorOverrideNames.insert(std::string(monName.str()));
-        }
+  for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
+    if (feature->namedTables.empty()) {
+      continue;
+    }
+    std::vector<std::string> path = andromeda::config::tablePath(*feature, feature->namedTables);
+    const toml::table* tables = &merged;
+    for (const std::string& key : path) {
+      tables = tables != nullptr ? tables->get_as<toml::table>(key) : nullptr;
+    }
+    if (tables == nullptr) {
+      continue;
+    }
+    for (const auto& [name, node] : *tables) {
+      if (node.is_table()) {
+        path.emplace_back(name.str());
+        configFileTables.insert(path);
+        path.pop_back();
       }
     }
   }
@@ -1646,7 +1632,7 @@ void ConfigService::loadConfigFiles() {
     m_config = makeDefaultConfig();
     m_configFileBarNames.clear();
     m_configFileMonitorOverrideNames.clear();
-    m_configFileDockMonitorOverrideNames.clear();
+    m_configFileTables.clear();
     m_configFileCalendarAccountNames.clear();
     m_defaultWallpaperPath.clear();
     m_lastWallpaperPath.clear();
@@ -1706,7 +1692,7 @@ void ConfigService::loadConfigFiles() {
     m_config = std::move(nextConfig);
     m_configFileBarNames = std::move(configFileBarNames);
     m_configFileMonitorOverrideNames = std::move(configFileMonitorOverrideNames);
-    m_configFileDockMonitorOverrideNames = std::move(configFileDockMonitorOverrideNames);
+    m_configFileTables = std::move(configFileTables);
     m_configFileCalendarAccountNames = std::move(configFileCalendarAccountNames);
     extractWallpaperFromTable(merged);
     updateLegacyConfigIssues(std::move(legacyIssues));
@@ -1725,7 +1711,7 @@ void ConfigService::loadConfigFiles() {
     m_config = makeDefaultConfig();
     m_configFileBarNames.clear();
     m_configFileMonitorOverrideNames.clear();
-    m_configFileDockMonitorOverrideNames.clear();
+    m_configFileTables.clear();
     m_configFileCalendarAccountNames.clear();
     m_defaultWallpaperPath.clear();
     m_lastWallpaperPath.clear();
@@ -1859,7 +1845,7 @@ void ConfigService::parseConfigTable(
   if (!hasExplicitArray("plugins", "source") && config.plugins.sources.empty()) {
     config.plugins.sources = defaultPluginSources();
   }
-  andromeda::config::seedTaskbarPins(config);
+  andromeda::config::amendForFeatures(config);
 
   // Features drop what only the rest of the file shows to be wrong, once the sections are read.
   andromeda::config::resolveFeatures(config, tbl, schemaDiag);

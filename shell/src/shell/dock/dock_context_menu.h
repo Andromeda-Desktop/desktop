@@ -15,7 +15,7 @@ class ConfigService;
 class RenderContext;
 struct DesktopAction;
 struct DesktopEntry;
-struct DockConfig;
+struct DockSettings;
 struct PointerEvent;
 struct ToplevelInfo;
 struct wl_output;
@@ -63,7 +63,7 @@ namespace shell::dock {
 
   [[nodiscard]] std::unique_ptr<DockPopup> createItemMenu(
       CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext,
-      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockConfig& dockConfig,
+      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockSettings& dockConfig,
       const DesktopEntry& entry, const std::vector<ToplevelInfo>& windows, const DockMenuCallbacks& callbacks
   );
 

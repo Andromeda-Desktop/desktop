@@ -5,7 +5,6 @@
 #include "compositors/compositor_platform.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
-#include "config/dock_panel.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
 #include "core/deferred_call.h"
@@ -19,6 +18,8 @@
 #include "dbus/network/inetwork_service.h"
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/upower/upower_service.h"
+#include "dock/dock_panel.h"
+#include "dock/dock_settings_schema.h"
 #include "i18n/i18n.h"
 #include "idle/idle_settings_schema.h"
 #include "ipc/ipc_service.h"
@@ -395,7 +396,7 @@ namespace {
       return schema::writeTable(cfg.controlCenter, schema::controlCenterSchema());
     }
     if (section == "dock") {
-      return schema::writeTable(cfg.dock, schema::dockSchema());
+      return schema::writeTable(dockSettings(cfg), dockSettingsSchema());
     }
     if (section == "desktop_widgets") {
       return schema::writeTable(cfg.desktopWidgets, schema::desktopWidgetsSchema());
@@ -814,7 +815,7 @@ void SettingsWindow::syncSelectedBarState(const Config& cfg, const std::vector<s
     return;
   }
   if (m_selectedSection == "desktop-dock") {
-    if (settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride) == nullptr) {
+    if (settings::findDockMonitorOverride(dockSettings(cfg), m_selectedMonitorOverride) == nullptr) {
       m_selectedMonitorOverride.clear();
     }
     return;
@@ -1150,16 +1151,17 @@ void SettingsWindow::addDockContent(
     return;
   }
   const Config& cfg = m_config->config();
-  settings::SettingsDockContext ctx{.scale = scale, .rows = {}, .dock = cfg.dock};
+  const DockSettings& dock = dockSettings(cfg);
+  settings::SettingsDockContext ctx{.scale = scale, .rows = {}, .dock = dock};
   for (const auto& entry : m_settingsRegistry) {
     if (settings::settingEntryOnPart(entry, m_buildPart, {}, m_selectedMonitorOverride)
         && (!entry.visibleWhen || entry.visibleWhen(cfg))) {
       ctx.rows.push_back(&entry);
     }
   }
-  if (const auto* override = settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride);
+  if (const auto* override = settings::findDockMonitorOverride(dock, m_selectedMonitorOverride);
       override != nullptr) {
-    ctx.dock = resolveDockMonitorOverride(cfg.dock, *override);
+    ctx.dock = resolveDockMonitorOverride(dock, *override);
   }
   const BarConfig* panel = dock_panel::barShowing(ctx.dock, cfg.bars);
   ctx.inPanel = panel != nullptr;
@@ -1173,7 +1175,7 @@ void SettingsWindow::addDockContent(
   ctx.renderer = &m_surface->renderTarget().renderer();
   ctx.wallpaper = pictureWallpaper();
   ctx.appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); };
-  ctx.screens = settings::dockScreens(cfg.dock, availableOutputs().size());
+  ctx.screens = settings::dockScreens(dock, availableOutputs().size());
   ctx.screen = m_selectedMonitorOverride;
   ctx.selectScreen = [this](std::string table) {
     m_selectedMonitorOverride = std::move(table);
@@ -1394,7 +1396,7 @@ void SettingsWindow::rebuildSettingsContent() {
   }
   const DockMonitorOverride* selectedDockMonitorOverride = nullptr;
   if (m_selectedSection == "desktop-dock" && !m_selectedMonitorOverride.empty()) {
-    selectedDockMonitorOverride = settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride);
+    selectedDockMonitorOverride = settings::findDockMonitorOverride(dockSettings(cfg), m_selectedMonitorOverride);
   }
 
   m_contentContainer->beginPage(m_searchQuery.empty() ? m_selectedSection + '\t' + m_detail : std::string{});

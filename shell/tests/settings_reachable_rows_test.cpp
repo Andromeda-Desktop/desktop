@@ -94,7 +94,7 @@ namespace {
   }
 
   void testDockScreens() {
-    DockConfig dock;
+    DockSettings dock;
     expect(settings::dockScreens(dock, 1).empty(), "one display needs no choice of dock");
     expect(settings::dockScreens(dock, 2).size() == 1, "several displays can get their own dock");
     dock.monitorOverrides.push_back({.tableName = "laptop", .match = "eDP-1"});
