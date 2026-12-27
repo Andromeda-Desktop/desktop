@@ -27,14 +27,45 @@ namespace settings {
     inline constexpr const float& kHomeRowPaddingH = Tokens::spaceP8;
     inline constexpr const float& kHomeTitleGapAbove = Tokens::spaceP20;
     inline constexpr const float& kHomeTitleGapBelow = Tokens::spaceP8;
-    // Every page's name beside the page box, while the window has room for both.
-    inline constexpr float kSidebarWidth = 240.0F;
-    inline constexpr const float& kSidebarGroupGap = Tokens::spaceP12;
-    inline constexpr float kSidebarBreak = 800.0F;
+    // Every page's name beside the page, while the page keeps at least 540 of the window.
+    inline constexpr float kSidebarWidth = 320.0F;
+    inline constexpr const float& kSidebarPadding = Tokens::spaceP16;
+    inline constexpr const float& kSidebarGroupGap = Tokens::spaceP8;
+    inline constexpr float kSidebarBreak = 912.0F;
+    inline constexpr float kSidebarSearchHeight = 40.0F;
+    inline constexpr float kSidebarProfileHeight = 56.0F;
+    inline constexpr const float& kSidebarProfileGapAbove = Tokens::spaceP8;
+    inline constexpr float kSidebarProfileGapBelow = 6.0F;
+    inline constexpr float kSidebarAvatar = 44.0F;
+    inline constexpr float kSidebarRowHeight = 34.0F;
+    inline constexpr float kSidebarRowPaddingH = 14.0F;
+    inline constexpr float kSidebarRowGap = 14.0F;
+    inline constexpr float kSidebarRowRadius = 10.0F;
+    inline constexpr float kSidebarProfilePaddingH = 10.0F;
+    // A group of rows on a page, and the sidebar's user.
+    inline constexpr float kGroupRadius = 14.0F;
+    inline constexpr const float& kGroupPaddingH = Tokens::spaceP16;
+    inline constexpr float kGroupRowHeight = 52.0F;
+    inline constexpr float kGroupNameGap = 6.0F;
+    inline constexpr const float& kPageGroupGap = Tokens::spaceP24;
+    inline constexpr float kSidebarRuleWidth = 0.5F;
+    // The battery card: the level large, a tile for each power mode and the figures under the meter.
+    inline constexpr float kBatteryLevelSize = 48.0F;
+    inline constexpr float kModeTileWidth = 96.0F;
+    inline constexpr float kModeTileHeight = 56.0F;
+    inline constexpr float kModeRingWidth = 2.0F;
+    inline constexpr float kFigureRuleHeight = 40.0F;
+    // Narrower than this the modes stand under the level and the figures wrap.
+    inline constexpr float kBatteryNarrow = 640.0F;
+    // What stands over and under the list of names.
+    [[nodiscard]] inline float sidebarChromeHeight() {
+      return 2.0F * kSidebarPadding + kSidebarSearchHeight + kSidebarProfileGapAbove + kSidebarProfileHeight
+          + kSidebarProfileGapBelow;
+    }
     // Below this window width a page's search field is only its symbol.
     inline constexpr float kPageFieldBreak = 560.0F;
-    inline constexpr float kPageTitleBarHeight = 44.0F;
-    // A row of the sidebar, and of a list of places beside its content (the keys on Keyboard).
+    inline constexpr float kPageTitleBarHeight = 60.0F;
+    // A row of a list of places beside its content (the keys on Keyboard).
     inline constexpr const float& kNavRowHeight = Tokens::sizeRowCompact;
     // The least height of a sidebar row, in a window too short for all names at their full height.
     inline constexpr const float& kNavRowTight = Tokens::spaceP24;
@@ -50,11 +81,8 @@ namespace settings {
     inline constexpr float kCardBorderWidth = 0.5F;
     inline constexpr float kCardFillOpacity = 0.4F;
     inline constexpr float kRowSeparatorThickness = 1.0F;
-    // A page column follows the window up to kContentMaxWidth, so a row's control stays near its label. A window with
-    // room for two columns shows two; below that the one column grows on to kContentWideMaxWidth.
-    inline constexpr const float& kContentMaxWidth = Tokens::componentPageColumnSettings;
-    inline constexpr const float& kContentWideMaxWidth = Tokens::componentPageColumnWide;
-    inline constexpr const float& kPageColumnGap = Tokens::spaceP24;
+    // A page is one column that follows the window up to kContentMaxWidth, so a row's control stays near its label.
+    inline constexpr float kContentMaxWidth = 840.0F;
     [[nodiscard]] inline HomeLayout homeLayoutFor(float windowWidth) {
       return windowWidth >= kHomeColumnsBreak ? HomeLayout::Columns
           : windowWidth >= kHomeListBreak     ? HomeLayout::NarrowColumns
@@ -83,39 +111,18 @@ namespace settings {
       const float row = std::min(std::floor(spare / count), 20.0F);
       return {.row = row, .gap = std::min(std::floor((spare - row * count) / 3.0F), Tokens::spaceP16)};
     }
-    // The room for a page's cards in its box, in logical px of window width.
-    [[nodiscard]] inline float pageRoomFor(float windowWidth, bool sidebar) {
-      const float beside = sidebar ? kSidebarWidth : Tokens::componentWindowCardGap;
-      return std::max(0.0F, windowWidth - beside - Tokens::componentWindowCardGap - 2.0F * kPagePadding);
+    // The width of a page's column in a window this wide, in logical px.
+    [[nodiscard]] inline float pageColumnFor(float windowWidth, bool sidebar) {
+      const float room = windowWidth - (sidebar ? kSidebarWidth : 0.0F) - 2.0F * kPagePadding;
+      return std::clamp(room, 0.0F, kContentMaxWidth);
     }
-    // How a page divides that room.
-    struct PageLayout {
-      bool twoColumns = false;
-      float page = 0.0F;
-      float column = 0.0F;
-      bool operator==(const PageLayout&) const = default;
-    };
-    [[nodiscard]] inline PageLayout pageLayoutFor(float room) {
-      const auto onGrid = [](float width) { return std::floor(width / 8.0F) * 8.0F; };
-      PageLayout out;
-      out.twoColumns = room >= 2.0F * Tokens::componentPageColumnPairMin + kPageColumnGap;
-      if (out.twoColumns) {
-        out.column = onGrid(std::min((room - kPageColumnGap) * 0.5F, kContentMaxWidth));
-        out.page = 2.0F * out.column + kPageColumnGap;
-      } else {
-        out.column = std::min(room, kContentWideMaxWidth);
-        out.page = out.column;
-      }
-      return out;
+    // The column the current pages were built for; set by the Settings window before a build.
+    inline float& livePageColumn() {
+      static float column = kContentMaxWidth;
+      return column;
     }
-    // The layout the current pages were built for; set by the Settings window before a build.
-    inline PageLayout& livePageLayout() {
-      static PageLayout layout{.page = kContentMaxWidth, .column = kContentMaxWidth};
-      return layout;
-    }
-    // The width of a card in a page column, and of a card across the whole page.
-    [[nodiscard]] inline float liveContentWidth() { return livePageLayout().column; }
-    [[nodiscard]] inline float livePageWidth() { return livePageLayout().page; }
+    [[nodiscard]] inline float liveContentWidth() { return livePageColumn(); }
+    [[nodiscard]] inline float livePageWidth() { return livePageColumn(); }
     inline constexpr float kRowHeight = 40.0F;
     inline constexpr float kRowHeightTwoLine = 56.0F;
     inline constexpr float kSelectWidth = 192.0F;
@@ -132,6 +139,7 @@ namespace settings {
   // The one place that decides how a selected item looks in Settings: the open bar row and
   // a search-result highlight. Switching the selection language is a change to this function only.
   struct SelectionStyle {
+    ColorSpec navFill;
     ColorSpec rowFill;
     ColorSpec rowLabel;
     ColorSpec tileFill;
@@ -142,6 +150,7 @@ namespace settings {
 
   [[nodiscard]] inline SelectionStyle selectionStyle() {
     return SelectionStyle{
+        .navFill = colorSpecFromRole(ColorRole::Fill3),
         .rowFill = colorSpecFromRole(ColorRole::Accent, isResolvedLightTheme() ? 0.32F : 0.24F),
         .rowLabel = colorSpecFromRole(ColorRole::Label1),
         .tileFill = clearColorSpec(),

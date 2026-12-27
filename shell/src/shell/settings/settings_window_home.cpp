@@ -361,6 +361,11 @@ void SettingsWindow::forgetHome() {
   m_homeValues.clear();
 }
 
+std::string SettingsWindow::sidebarPageId() const {
+  const auto* page = settings::settingsPageFromId(m_selectedSection);
+  return page != nullptr && !page->parent.empty() ? std::string(page->parent) : m_selectedSection;
+}
+
 std::string SettingsWindow::pageTitle() const {
   const auto* page = settings::settingsPageFromId(m_selectedSection);
   const std::string label = page != nullptr ? i18n::tr(settings::settingsPageLabelKey(*page)) : std::string{};
@@ -436,7 +441,7 @@ void SettingsWindow::openNeighbourPage(int delta) {
   if (m_pages.empty()) {
     return;
   }
-  const auto* open = settings::settingsPageFromId(m_selectedSection);
+  const auto* open = settings::settingsPageFromId(sidebarPageId());
   const std::string_view id = open == nullptr ? std::string_view{} : open->id;
   const auto at = std::ranges::find(m_pages, id, &settings::SettingsPage::id);
   const auto count = std::ssize(m_pages);

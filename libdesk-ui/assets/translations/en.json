@@ -8169,6 +8169,7 @@
       "native-title": "Settings",
       "no-results": "No settings found",
       "no-results-hint": "Try a different setting name or config key.",
+      "profile-caption": "Account and password",
       "offline-mode-notice": {
         "calendar": "Calendar account sync will not work.",
         "calendar-account": "Calendar discovery and sync will not work.",

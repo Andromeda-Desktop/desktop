@@ -11,7 +11,6 @@
 #include "shell/settings/path_browse.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
-#include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"

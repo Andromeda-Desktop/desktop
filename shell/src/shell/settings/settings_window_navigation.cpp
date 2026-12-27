@@ -114,13 +114,16 @@ void SettingsWindow::keepNavScroll() {
 }
 
 bool SettingsWindow::navigateUp() {
-  if (m_detail.empty()) {
+  // A detail leads up to its page, a subpage to the page that holds it.
+  if (m_detail.empty() && sidebarPageId() == m_selectedSection) {
     return false;
   }
-  const NavEntry up{
-      .page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride,
-      .detail = settings::android_page::parentOf(m_detail)
-  };
+  const NavEntry up = m_detail.empty()
+      ? NavEntry{.page = sidebarPageId()}
+      : NavEntry{
+            .page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride,
+            .detail = settings::android_page::parentOf(m_detail)
+        };
   if (m_navIndex > 0 && m_navIndex < m_navHistory.size() && m_navHistory[m_navIndex - 1].entry == up) {
     navigateHistory(-1);
   } else if (!up.detail.empty()) {

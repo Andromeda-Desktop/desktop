@@ -47,20 +47,16 @@ int main() {
     );
     listed += page.listed ? 1 : 0;
   }
-  // The sidebar shows every name without scrolling at the window's first size (800 high, 8 around the page box), and
-  // with closed up rows on a laptop of 768, where the bar and the dock leave the window 604.
+  // The sidebar shows every name without scrolling at the window's first size (864 high, 142 of it over and under the
+  // list). Users and password is not among them: the user's picture opens it.
   std::set<PageGroup> groups;
   for (const auto& page : settingsPages()) {
     groups.insert(page.group);
   }
-  const auto needs = [&](float height) {
-    const SidebarRows rows = sidebarRows(listed, groups.size(), height);
-    return static_cast<float>(listed) * rows.row + static_cast<float>(groups.size() - 1) * rows.gap;
-  };
-  check(listed <= 23, "the sidebar has room for 23 pages");
-  check(sidebarRows(listed, groups.size(), 784.0F).row == 32.0F, "the first size closes the sidebar's rows up");
-  check(needs(588.0F) <= 588.0F, "a small laptop does not show every name");
-  check(sidebarRows(listed, groups.size(), 300.0F).row == 24.0F, "a sidebar row is too low to hit");
+  const std::size_t names = listed - 1;
+  check(sidebarRows(names, groups.size(), 722.0F).row == 34.0F, "the first size closes the sidebar's rows up");
+  check(sidebarRows(names, groups.size(), 600.0F).row < 34.0F, "a short window does not make the rows lower");
+  check(sidebarRows(names, groups.size(), 300.0F).row == 24.0F, "a sidebar row is too low to hit");
   for (const auto& part : settingsParts()) {
     const auto* page = settingsPageFromId(part.id);
     check(page != nullptr && page->id == part.page, std::string(part.id) + " is on no page");

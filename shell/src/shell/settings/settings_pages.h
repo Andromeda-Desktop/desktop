@@ -23,6 +23,8 @@ namespace settings {
     std::string_view glyph;
     // False for pages reached from another page or a button.
     bool listed = true;
+    // The listed page that leads here: the sidebar keeps it selected and Back returns to it.
+    std::string_view parent = {};
   };
 
   // A page is made of one or more parts, drawn one under the other: "Keyboard" and "Mouse and Touchpad" make "Keyboard

@@ -59,6 +59,7 @@
 #include "system/dependency_service.h"
 #include "system/distro_info.h"
 #include "ui/builders.h"
+#include "ui/controls/box.h"
 #include "ui/controls/control_motion.h"
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/controls/window_buttons.h"
@@ -1139,7 +1140,6 @@ void SettingsWindow::addPageTitle(float scale) {
     }
   }
   m_contentContainer->addChild(std::move(row));
-  m_contentContainer->spanLast();
 }
 
 void SettingsWindow::addDockContent(
@@ -1331,7 +1331,6 @@ void SettingsWindow::addPartHeading(const settings::SettingsPart& part, float sc
       colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold
   ));
   Node* heading = m_contentContainer->addChild(std::move(row));
-  m_contentContainer->spanLast();
   if (m_scrollSection == part.id) {
     m_pendingContentScrollTarget = heading;
     m_scrollToPendingContentTarget = true;
@@ -1396,7 +1395,6 @@ void SettingsWindow::rebuildSettingsContent() {
     selectedDockMonitorOverride = settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride);
   }
 
-  m_contentContainer->beginPage(m_searchQuery.empty() ? m_selectedSection + '\t' + m_detail : std::string{});
   logSettingsProfile("rebuildContent setup", phaseProfileWatch);
   phaseProfileWatch.reset();
 
@@ -1625,14 +1623,14 @@ void SettingsWindow::scrollNodeToView(const Node& node) {
   }
 }
 
-std::unique_ptr<Flex> SettingsWindow::buildSearchField(float scale) {
+std::unique_ptr<Flex> SettingsWindow::buildSearchField(float scale, float height) {
   Input* searchInputPtr = nullptr;
   auto input = ui::input({
       .out = &searchInputPtr,
       .value = m_searchQuery,
       .placeholder = i18n::tr("settings.window.search-placeholder"),
       .fontSize = Style::fontSizeBody * scale,
-      .controlHeight = settings::metrics::kSearchFieldHeight * scale,
+      .controlHeight = height * scale,
       .horizontalPadding = 0.0F,
       .clearButtonEnabled = true,
       .frameVisible = false,
@@ -1665,10 +1663,10 @@ std::unique_ptr<Flex> SettingsWindow::buildSearchField(float scale) {
   auto field = ui::row(
       {.align = FlexAlign::Center,
        .gap = Style::spaceSm * scale,
-       .paddingH = Tokens::spaceP8 * scale,
+       .paddingH = (m_sidebarBuilt ? Tokens::spaceP12 : Tokens::spaceP8) * scale,
        .fill = pageInBox() ? colorSpecFromRole(ColorRole::Fill1) : colorSpecFromRole(ColorRole::SolidRegular, 0.6F),
-       .radius = settings::metrics::kSearchFieldHeight * 0.5F * scale,
-       .minHeight = settings::metrics::kSearchFieldHeight * scale,
+       .radius = height * 0.5F * scale,
+       .minHeight = height * scale,
        .flexGrow = 1.0F},
       ui::glyph({
           .glyph = "search",
@@ -1697,8 +1695,9 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   const bool home = !pageInBox();
   const float windowWidth = static_cast<float>(m_surface->width()) / scale;
   const bool narrow = windowWidth < (home ? settings::metrics::kHomeListBreak : settings::metrics::kPageFieldBreak);
-  const bool field = home || searching || m_searchOpen || !narrow;
-  m_settingsSearchInput = nullptr;
+  // Beside the sidebar the field stands there.
+  const bool searchHere = !m_sidebarBuilt;
+  const bool field = searchHere && (home || searching || m_searchOpen || !narrow);
 
   auto row = std::make_unique<HeaderRow>();
   row->setDirection(FlexDirection::Horizontal);
@@ -1706,7 +1705,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   row->setGap(Style::spaceSm * scale);
   row->setMinHeight((home ? settings::metrics::kTitleBarHeight : settings::metrics::kPageTitleBarHeight) * scale);
   row->setFillWidth(true);
-  row->setPadding(0.0F, (home ? Tokens::spaceP24 : Tokens::spaceP12) * scale);
+  row->setPadding(0.0F, (home ? Tokens::spaceP24 : Tokens::spaceP16) * scale);
   const auto windowButtons = [&] {
     row->addChild(
         std::make_unique<WindowButtons>(WindowButtons::Spec{
@@ -1742,7 +1741,10 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   if (!home) {
     // The one way out of a page's box: from search to the page, from a detail to its page, from a page to every page.
     const auto* page = settings::settingsPageFromId(m_selectedSection);
+    const auto* parent =
+        page != nullptr && !page->parent.empty() ? settings::settingsPageFromId(page->parent) : nullptr;
     const std::string target = searching      ? i18n::tr("settings.window.back")
+        : m_detail.empty() && parent != nullptr ? i18n::tr(settings::settingsPageLabelKey(*parent))
         : m_detail.empty() || page == nullptr ? i18n::tr("settings.window.all-settings")
         : !settings::android_page::parentOf(m_detail).empty() ? i18n::tr("settings.android.title")
                                               : i18n::tr(settings::settingsPageLabelKey(*page));
@@ -1797,7 +1799,9 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
         - WindowButtons::width(Style::WindowButtonStyle::Andromeda, buttons, 1.0F);
     const float beside = (narrow ? 252.0F : 460.0F) + wider;
     const float width = std::min(settings::metrics::kSearchFieldWidth, windowWidth - beside);
-    row->setMiddle(row->addChild(ui::row({.width = std::max(width, 160.0F) * scale}, buildSearchField(scale))));
+    row->setMiddle(row->addChild(ui::row(
+        {.width = std::max(width, 160.0F) * scale}, buildSearchField(scale, settings::metrics::kSearchFieldHeight)
+    )));
     row->addChild(ui::spacer());
   }
 
@@ -1842,8 +1846,11 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
     row->addChild(iconButton("history", "settings.changes.tooltip", openChanges));
   }
   if (!home && field) {
-    row->addChild(ui::row({.width = settings::metrics::kPageSearchFieldWidth * scale}, buildSearchField(scale)));
-  } else if (!home) {
+    row->addChild(ui::row(
+        {.width = settings::metrics::kPageSearchFieldWidth * scale},
+        buildSearchField(scale, settings::metrics::kSearchFieldHeight)
+    ));
+  } else if (!home && searchHere) {
     row->addChild(iconButton("search", "settings.window.search", [this] { openSearch({}); }));
   }
   if (home) {
@@ -1911,18 +1918,13 @@ void SettingsWindow::onGlassChanged() {
 }
 
 void SettingsWindow::applyPageLayout(float scale) {
-  const auto& layout = settings::metrics::livePageLayout();
   const bool home = !pageInBox() && m_searchQuery.empty();
   if (m_contentScrollView != nullptr) {
     // The first screen's rows reach past its columns by their padding.
     const float homeWidth = settings::metrics::homeWidthFor(static_cast<float>(m_surface->width()) / scale)
         + 2.0F * settings::metrics::kHomeRowPaddingH;
-    m_contentScrollView->setMaxContentWidth((home ? homeWidth : layout.page) * scale, ScrollView::ContentAlign::Centre);
-  }
-  if (m_contentContainer != nullptr) {
-    m_contentContainer->setColumns(
-        layout.twoColumns && !home, settings::metrics::kPageColumnGap * scale,
-        settings::metrics::kContentWideMaxWidth * scale
+    m_contentScrollView->setMaxContentWidth(
+        (home ? homeWidth : settings::metrics::livePageColumn()) * scale, ScrollView::ContentAlign::Centre
     );
   }
 }
@@ -1939,7 +1941,9 @@ bool SettingsWindow::sidebarShown() const {
 void SettingsWindow::fitSidebar(float windowHeight) {
   if (m_sidebarScroll != nullptr) {
     const float scale = uiScale();
-    settings::fitSettingsSidebar(*m_sidebarScroll, windowHeight - 2.0F * Tokens::componentWindowCardGap * scale, scale);
+    settings::fitSettingsSidebar(
+        *m_sidebarScroll, windowHeight - settings::metrics::sidebarChromeHeight() * scale, scale
+    );
   }
 }
 
@@ -1948,38 +1952,39 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(float scale) {
   m_sidebarBuilt = sidebarShown();
   auto outer = ui::row({.align = FlexAlign::Stretch});
   auto main = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
-  if (box) {
-    const float gap = Tokens::componentWindowCardGap * scale;
-    outer->setPadding(gap, gap, gap, m_sidebarBuilt ? 0.0F : gap);
-    if (m_sidebarBuilt) {
-      const Node* selected = nullptr;
-      ScrollView* list = nullptr;
-      outer->addChild(
-          settings::buildSettingsSidebar({
-              .scale = scale,
-              .pages = m_pages,
-              .selected = m_searchQuery.empty() ? m_selectedSection : std::string{},
-              .badge = [this](const settings::SettingsPage& page) { return pageBadge(page); },
-              .scrollState = m_sidebarScrollState,
-              .open = [this](std::string page) { navigateTo(std::move(page)); },
-              .scrollIntoView = [this](const Node* node) { scrollSidebarTo(node); },
-              .outScroll = &list,
-              .outSelected = &selected,
-          })
-      );
-      m_sidebarScroll = list;
-      m_sidebarSelected = selected;
-    }
-    const float radius = Style::scaledRadius(Tokens::componentWindowCardRadius, scale);
-    main->setFill(colorSpecFromRole(ColorRole::SolidRegular));
-    main->setRadii(Radii{radius, radius, radius, radius});
-    main->setClipRadii(Radii{radius, radius, radius, radius});
-    main->setClipChildren(true);
-    main->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * scale);
+  if (m_sidebarBuilt) {
+    const Config fallbackCfg{};
+    const Config& cfg = m_config != nullptr ? m_config->config() : fallbackCfg;
+    const Node* selected = nullptr;
+    ScrollView* list = nullptr;
+    outer->addChild(
+        settings::buildSettingsSidebar({
+            .scale = scale,
+            .pages = m_pages,
+            .selected = m_searchQuery.empty() ? sidebarPageId() : std::string{},
+            .badge = [this](const settings::SettingsPage& page) { return pageBadge(page); },
+            .search = buildSearchField(scale, settings::metrics::kSidebarSearchHeight),
+            .renderer = &m_surface->renderTarget().renderer(),
+            .userName = sessionDisplayName(),
+            .userCaption = i18n::tr("settings.window.profile-caption"),
+            .avatar = shell::avatarDisplayPath(m_accounts, cfg),
+            .scrollState = m_sidebarScrollState,
+            .open = [this](std::string page) { navigateTo(std::move(page)); },
+            .scrollIntoView = [this](const Node* node) { scrollSidebarTo(node); },
+            .outScroll = &list,
+            .outSelected = &selected,
+        })
+    );
+    m_sidebarScroll = list;
+    m_sidebarSelected = selected;
+    outer->addChild(ui::box({
+        .width = settings::metrics::kSidebarRuleWidth * scale,
+        .configure = [](Box& rule) { rule.setFill(colorSpecFromRole(ColorRole::Stroke)); },
+    }));
   }
   m_headerRow = main->addChild(buildHeaderRow(scale));
 
-  // On glass and in its box the content takes no fill of its own.
+  // On glass and on a page the content takes no fill of its own.
   auto contentColumn = ui::column(
       {.align = FlexAlign::Stretch,
        .fill = m_glassWindow || box ? clearColorSpec() : colorSpecFromRole(ColorRole::Fill1),
@@ -2029,12 +2034,9 @@ std::unique_ptr<Flex> SettingsWindow::buildBody(float scale) {
   if (box) {
     content->setPadding(Tokens::spaceP4 * scale, 0.0F, settings::metrics::kPagePadding * scale, 0.0F);
   }
-  auto columns = std::make_unique<settings::PageColumns>(m_pageColumns);
-  m_contentContainer = columns.get();
-  columns->setDirection(FlexDirection::Vertical);
-  columns->setAlign(FlexAlign::Stretch);
-  columns->setGap((box ? Tokens::spaceP16 : Tokens::spaceP24) * scale);
-  content->addChild(std::move(columns));
+  auto column = ui::column({.align = FlexAlign::Stretch, .gap = (box ? Tokens::spaceP16 : Tokens::spaceP24) * scale});
+  m_contentContainer = column.get();
+  content->addChild(std::move(column));
   applyPageLayout(scale);
   auto footer = ui::column({.out = &m_pageFooter, .align = FlexAlign::Stretch, .visible = false, .participatesInLayout = false});
   rebuildSettingsContent();

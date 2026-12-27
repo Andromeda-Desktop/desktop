@@ -124,7 +124,6 @@ void SettingsWindow::addGesturesContent(settings::SettingsControlFactory& factor
   });
   if (section != nullptr) {
     m_contentContainer->addChild(std::move(section));
-    m_contentContainer->spanLast();
   }
 }
 
