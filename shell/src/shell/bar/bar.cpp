@@ -46,6 +46,7 @@
 #include <ranges>
 #include <tuple>
 #include <unordered_set>
+#include <utility>
 #include <wayland-client-core.h>
 #include <wayland-client-protocol.h>
 
@@ -539,6 +540,14 @@ void Bar::setCenterCovered(wl_output* output, bool covered) {
   }
 }
 
+void Bar::setClockWidth(wl_output* output, float width) {
+  for (auto& inst : m_instances) {
+    if (inst->output == output && std::exchange(inst->clockWidth, width) != width && inst->surface != nullptr) {
+      inst->surface->requestLayout();
+    }
+  }
+}
+
 void Bar::setCenterIslandHidden(wl_output* output, bool hidden) {
   if (hidden ? !m_centerIslandHiddenOutputs.insert(output).second : m_centerIslandHiddenOutputs.erase(output) == 0) {
     return;
@@ -656,6 +665,8 @@ std::string Bar::describeLivePlaces() const {
 
 std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const {
   constexpr float kGap = 12.0F;
+  // On each side: the longest app pill with its margin and gap, then the stats with theirs.
+  constexpr float kBesideClock = 356.0F + 8.0F + 164.0F + 8.0F;
   for (const auto& instance : m_instances) {
     const BarConfig& cfg = instance->barConfig;
     const bool horizontal = cfg.position == "top" || cfg.position == "bottom";
@@ -690,7 +701,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     if (instance->bg == nullptr || instance->surface == nullptr || instance->bg->height() <= 0.0F) {
       return instance->centerSpace;
     }
-    const float centerX = static_cast<float>(instance->surface->width()) * 0.5F;
+    const float centerX = static_cast<float>(instance->surface->width()) * 0.5F + static_cast<float>(instance->clockOffset);
     float halfFree = centerX;
     const auto limit = [&](const Box* island, bool isStart) {
       if (island == nullptr || !island->visible()) {
@@ -716,6 +727,9 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .restless = restless,
         .livePlaces = !restless && hasLivePills(*instance),
         .besidePills = !restless && hasPillsBesideClock(*instance),
+        .clockRoom = std::max(Tokens::componentIslandCenterRestWidth * cfg.scale,
+                              static_cast<float>(instance->surface->width()) - 2.0F * kBesideClock * cfg.scale),
+        .clockOffset = restless ? 0 : instance->clockOffset,
         .scale = cfg.scale,
         .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,
         .border = colorSpecFromRole(ColorRole::Stroke),
@@ -766,11 +780,12 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
 
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
-  std::array<float, 8> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 9> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   if (space.has_value()) {
     key = {space->width,       space->height,      static_cast<float>(space->edgeMargin),
            space->opacity,     space->borderWidth, space->restless ? 1.0F : 0.0F,
-           space->livePlaces ? 1.0F : 0.0F, space->besidePills ? 1.0F : 0.0F};
+           space->livePlaces ? 1.0F : 0.0F, space->besidePills ? 1.0F : 0.0F,
+           static_cast<float>(space->clockOffset)};
   }
   if (key == instance.lastCenterSpaceKey) {
     return;
