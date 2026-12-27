@@ -115,7 +115,9 @@
 #include "shell/osk/osk_overlay.h"
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/calendar_panel/timer_panel.h"
+#include "shell/control_center/battery_reading.h"
 #include "shell/stats/game_tools.h"
+#include "shell/stats/stats_card.h"
 #include "shell/stats/stats_panel.h"
 #include "system/battery_impact.h"
 #include "shell/panel/plugin_panel.h"
@@ -1508,22 +1510,26 @@ void Application::initPanelManagerAndPanels() {
                   on ? monitor->retain() : monitor->release();
                 }
               },
-          .busiest = [this]() -> std::optional<StatsPanel::Busiest> {
-            // An app of the user, not a service, and only while it is really busy.
-            constexpr double kBusy = 3.0;
-            const ActivityRow* most = nullptr;
-            if (m_activityMonitor != nullptr) {
-              for (const ActivityRow& row : m_activityMonitor->activity().rows()) {
-                if ((row.hasWindow || !row.appId.empty()) && row.cpuPercent >= kBusy
-                    && (most == nullptr || row.cpuPercent > most->cpuPercent)) {
-                  most = &row;
+          .busiest =
+              [this]() {
+                std::vector<StatsPanel::App> apps;
+                if (m_activityMonitor != nullptr) {
+                  for (const ActivityRow* row : stats_card::mostMemory(m_activityMonitor->activity().rows(), 3)) {
+                    const RowIdentity identity = identityFor(*row);
+                    apps.push_back(
+                        {.name = identity.name, .icon = identity.icon, .cpuPercent = row->cpuPercent, .memoryBytes = row->memoryBytes}
+                    );
+                  }
                 }
-              }
-            }
-            if (most == nullptr) {
+                return apps;
+              },
+          .profiles = [this] { return powerProfiles(); },
+          .batteryDraw = [this]() -> std::optional<double> {
+            const UPowerService* service = upower();
+            if (service == nullptr || !service->state().onBattery) {
               return std::nullopt;
             }
-            return StatsPanel::Busiest{.name = identityFor(*most).name, .cpuPercent = most->cpuPercent};
+            return control_center::batteryReading(service->state(), false).watts;
           },
           .openActivity = [this] { openActivityWindow({}, true); },
       },

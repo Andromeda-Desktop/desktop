@@ -9217,7 +9217,7 @@
     "layout-body": "Pick a desktop layout. You can change each part later in Settings."
   },
   "stats": {
-    "busiest": "Busiest app",
+    "cool": "Cool",
     "game": {
       "back": "Back to Game",
       "close": "Close Game",
@@ -9241,13 +9241,15 @@
       "volume": "Game"
     },
     "graphics": "Graphics",
-    "in-use": "{percent}% in use",
+    "history": "How busy it was in the last minute",
+    "hot": "Hot",
     "memory": "Memory",
     "menu": {
       "full": "Three show. Switch one off first",
       "pick": "Show in the system bar",
       "pick-game": "Show while a game is open"
     },
+    "most": "Using the most",
     "names": {
       "cpu": "Processor",
       "cpu-temperature": "Processor Temperature",
@@ -9257,10 +9259,13 @@
       "memory": "Memory",
       "network": "Network"
     },
-    "of": "of {total}",
     "open-activity": "Open Activity",
+    "power": "Power",
     "processor": "Processor",
-    "title": "Computer Stats"
+    "saver-why": "{mode} is cooler and lasts longer",
+    "this-computer": "This computer",
+    "title": "Computer Stats",
+    "warm": "Warm"
   },
   "system": {
     "hardware": {

@@ -31,7 +31,7 @@ HELPERS='
   card() { # X Y: the press that opens the card
     at "$1" "$2" pause 200 click 272
     poll_for 5 panel_is stats || fail "the press does not open the card: $(msg panel-state)"
-    rows() { msg stats-card | grep -qE "^Processor\|[0-9]+" && msg stats-card | grep -qE "^Memory\|[0-9.]+ GB\|of [0-9]+ GB"; }
+    rows() { msg stats-card | grep -qE "^Processor\|[0-9]+" && msg stats-card | grep -qE "^Memory\|[0-9]+ GB"; }
     poll_for 10 rows || fail "the card lacks a row"
   }
   gone() { panel_is none; }

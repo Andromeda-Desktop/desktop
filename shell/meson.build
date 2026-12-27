@@ -1693,6 +1693,7 @@ if build_tests
     'finished_downloads',
     'live_rest_faces',
     'live_rest_plan',
+    'stats_card',
     'stats_pick',
     'game_tools',
     'pam_authenticator',
