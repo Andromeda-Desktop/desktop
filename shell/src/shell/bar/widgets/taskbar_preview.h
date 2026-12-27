@@ -14,7 +14,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -131,12 +130,6 @@ private:
   InputDispatcher m_input;
   Request m_request;
   std::vector<Card> m_cards;
-  // The last snapshot of each window by toplevel identifier, so a revisited button shows its windows at once.
-  struct CachedSnapshot {
-    ext_foreign_toplevel_handle_v1* handle = nullptr;
-    std::shared_ptr<const ScreencopyImage> image;
-  };
-  std::unordered_map<std::string, CachedSnapshot> m_snapshots;
   bool m_swapPending = false;
   Timer m_swapTimer;
   std::size_t m_nextCapture = 0;

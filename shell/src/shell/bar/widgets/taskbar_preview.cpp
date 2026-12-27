@@ -21,6 +21,7 @@
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/image.h"
 #include "ui/style.h"
+#include "util/bounded_cache.h"
 #include "wayland/glass_surface.h"
 #include "wayland/popup_surface.h"
 #include "xdg-shell-client-protocol.h"
@@ -57,6 +58,39 @@ namespace {
   constexpr auto kSwapWait = std::chrono::milliseconds(120);
   // How long the pointer rests on a card before its windows peek, so a sweep across the cards shows none of them.
   constexpr auto kPeekDelay = std::chrono::milliseconds(300);
+
+  struct SnapshotKey {
+    std::string window; // toplevel identifier
+    int width = 0;      // buffer pixels
+    int height = 0;
+    bool operator==(const SnapshotKey&) const = default;
+  };
+  struct SnapshotKeyHash {
+    std::size_t operator()(const SnapshotKey& key) const noexcept {
+      return std::hash<std::string>{}(key.window) * 31U ^ static_cast<std::size_t>(key.width) * 31U
+          ^ static_cast<std::size_t>(key.height);
+    }
+  };
+  struct CachedSnapshot {
+    ext_foreign_toplevel_handle_v1* handle = nullptr;
+    std::shared_ptr<const ScreencopyImage> image;
+  };
+
+  SnapshotKey snapshotKey(const std::string& window, bool small, float scale) {
+    return {
+        .window = window,
+        .width = static_cast<int>(std::lround((small ? kSmallThumbW : kThumbW) * scale)),
+        .height = static_cast<int>(std::lround((small ? kSmallThumbH : kThumbH) * scale)),
+    };
+  }
+
+  // The last snapshot of each window, one for all previews, so a revisited button shows its windows at once.
+  BoundedCache<SnapshotKey, CachedSnapshot, SnapshotKeyHash>& snapshotCache() {
+    static BoundedCache<SnapshotKey, CachedSnapshot, SnapshotKeyHash> cache{
+        {.bytes = 16U * 1024U * 1024U}, [](const CachedSnapshot& snapshot) { return snapshot.image->rgba.size(); }
+    };
+    return cache;
+  }
 } // namespace
 
 TaskbarPreview::TaskbarPreview(CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext)
@@ -115,21 +149,31 @@ void TaskbarPreview::open(Request request) {
     }
     m_cards.push_back({.window = window});
   }
-  std::erase_if(m_snapshots, [this](const auto& entry) { return !handleLive(entry.second.handle); });
+  m_hasHover = false;
+  m_lens.hide();
+  const PopupSurfaceConfig config = surfaceConfig();
+  snapshotCache().eraseIf([this](const SnapshotKey&, const CachedSnapshot& cached) {
+    return !handleLive(cached.handle);
+  });
+  const bool small = m_thumbW == kSmallThumbW;
   for (Card& card : m_cards) {
     const auto kept = std::ranges::find_if(previous, [&](const Card& old) {
       return old.window.extHandle != nullptr && old.window.extHandle == card.window.extHandle;
     });
     if (kept != previous.end()) {
       card.snapshot = kept->snapshot;
-    } else if (const auto cached = m_snapshots.find(card.window.identifier);
-               cached != m_snapshots.end() && cached->second.handle == card.window.extHandle) {
-      card.snapshot = cached->second.image;
+      continue;
+    }
+    // The other card size at this scale serves too: the window had it the last time.
+    for (const bool smallCard : {small, !small}) {
+      const CachedSnapshot* cached =
+          snapshotCache().find(snapshotKey(card.window.identifier, smallCard, m_request.contentScale));
+      if (cached != nullptr && cached->handle == card.window.extHandle) {
+        card.snapshot = cached->image;
+        break;
+      }
     }
   }
-  m_hasHover = false;
-  m_lens.hide();
-  const PopupSurfaceConfig config = surfaceConfig();
   if (reuse) {
     m_swapPending = true;
     m_swapTimer.start(kSwapWait, [this] { finishSwap(); });
@@ -408,14 +452,20 @@ void TaskbarPreview::captureNext() {
     if (!capturable(window)) {
       continue;
     }
-    const auto s = m_request.contentScale;
+    const bool small = m_thumbW == kSmallThumbW;
+    const float s = m_request.contentScale;
+    const SnapshotKey key = snapshotKey(window.identifier, small, s);
     m_capture->capture(
-        window.extHandle, static_cast<int>(std::lround(m_thumbW * s)), static_cast<int>(std::lround(m_thumbH * s)),
-        [this, index](std::optional<ScreencopyImage> image, const std::string& error) {
+        window.extHandle, key.width, key.height,
+        [this, index, key, other = snapshotKey(window.identifier, !small, s)](
+            std::optional<ScreencopyImage> image, const std::string& error
+        ) {
           if (isOpen() && error.empty() && image.has_value() && index < m_cards.size()) {
             Card& card = m_cards[index];
             card.snapshot = std::make_shared<ScreencopyImage>(std::move(*image));
-            m_snapshots[card.window.identifier] = {.handle = card.window.extHandle, .image = card.snapshot};
+            // One picture per window and scale: the older one of the other size goes.
+            snapshotCache().erase(other);
+            snapshotCache().put(key, {.handle = card.window.extHandle, .image = card.snapshot});
             requestRebuild();
             finishSwapWhenReady();
           }

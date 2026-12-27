@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "render/core/image_decoder.h"
 #include "render/core/texture_handle.h"
@@ -36,8 +37,10 @@ private:
   void doRebindRenderer(Renderer& renderer) override { m_renderer = &renderer; }
   void decodeAnimation();
   void showAnimation(Renderer& renderer);
+  // While shown, waits for the next frame; while hidden, for the time to unload the others.
   void scheduleNextFrame();
   void onFrameTimer();
+  void unloadHiddenFrames();
   void unloadFrames();
 
   std::string m_imagePath;
@@ -48,8 +51,11 @@ private:
 
   // Waits for the next layout, which uploads it.
   std::optional<DecodedRasterAnimation> m_decoded;
+  LatestRequest m_decodeRequest;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+  // The whole animation, or only the shown frame once the others are unloaded.
   std::vector<AnimatedFrame> m_frames;
+  // Counts in the whole animation.
   std::size_t m_currentFrame = 0;
   Timer m_frameTimer;
   Renderer* m_renderer = nullptr;

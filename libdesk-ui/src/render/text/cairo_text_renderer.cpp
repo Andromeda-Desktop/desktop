@@ -812,20 +812,24 @@ void CairoTextRenderer::cleanup() {
 void CairoTextRenderer::clearCaches() {
   releaseTransient();
   m_cache.clear();
-  wipeAndClear(m_metricsCache);
+  releaseLayouts();
   m_fontMetricsCache.clear();
   m_spaceAdvanceCache.clear();
   m_typeExtents.clear();
-  dropShaped(m_shaped);
-  dropShaped(m_shapedOld);
-  m_shapedLayouts = 0;
-  m_paragraphs.clear();
-  m_paragraphsOld.clear();
   if (m_backend != nullptr) {
     m_backend->flushBatches();
   }
   m_atlas.clear(m_textureManager);
   m_colorAtlas.clear(m_textureManager);
+}
+
+void CairoTextRenderer::releaseLayouts() {
+  wipeAndClear(m_metricsCache);
+  dropShaped(m_shaped);
+  dropShaped(m_shapedOld);
+  m_shapedLayouts = 0;
+  m_paragraphs.clear();
+  m_paragraphsOld.clear();
 }
 
 void CairoTextRenderer::invalidateGlyphTextures() {

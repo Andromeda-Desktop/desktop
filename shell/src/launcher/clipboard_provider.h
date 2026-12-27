@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clipboard/clipboard_service.h"
 #include "core/timer_manager.h"
 #include "dbus/file_manager1.h"
 #include "launcher/launcher_provider.h"
@@ -13,7 +14,6 @@
 #include <unordered_map>
 #include <vector>
 
-class ClipboardService;
 class SessionBus;
 
 // Clipboard history as a launcher mode (DESIGN.md "Launcher media modes"): newest first, pinned on top.
@@ -28,6 +28,8 @@ public:
   [[nodiscard]] bool supportsAutoPaste() const override { return true; }
 
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
+  void onLauncherOpened() override;
+  void reset() override;
   void setResultsChangedCallback(std::function<void()> callback) override { m_onResultsChanged = std::move(callback); }
 
   // An unloaded payload decrypts first: activate returns false and the done callback closes the launcher.
@@ -63,11 +65,13 @@ private:
   void withFilePaths(const LauncherResult& result, std::function<bool(const std::vector<std::filesystem::path>&)> use);
 
   ClipboardService* m_clipboard = nullptr;
+  // Engaged while the launcher is open.
+  ClipboardService::PayloadHold m_payloadHold;
   FileManager1 m_fileManager;
   std::function<void()> m_onResultsChanged;
   std::function<void(std::string, bool)> m_onActivationDone;
-  // Row thumbnails as data URIs (the texture cache decodes them off the main thread), by storage id. They load one
-  // per timer tick when the history changes: a payload read decrypts it from disk.
+  // Row thumbnails as data URIs (the texture cache decodes them off the main thread), by storage id; empty while one
+  // loads. They load one per timer tick when the history changes: a payload read decrypts it from disk.
   mutable std::unordered_map<std::string, std::string> m_thumbs;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   mutable std::vector<std::string> m_pendingThumbs;
