@@ -128,6 +128,10 @@ GetInfoSheet::GetInfoSheet(std::vector<fs::path> items, FileOpsClient* ops, std:
 
 GetInfoSheet::~GetInfoSheet() {
   *m_alive = false;
+  stopReading();
+}
+
+void GetInfoSheet::stopReading() {
   m_count->stop = true;
   if (m_ops != nullptr) {
     for (const Sum* sum : {&m_sha, &m_md5}) {
@@ -387,15 +391,45 @@ std::unique_ptr<Node> GetInfoSheet::buildVersions(float s) {
 
 void GetInfoSheet::changeFinished(std::size_t group, std::string error, bool denied, bool changed) {
   if (m_permissionFeedback.finish(group, std::move(error), denied, changed)) {
-    load();
-    later(m_rebuild);
+    settle();
   }
+}
+
+void GetInfoSheet::settle() {
+  load();
+  later([this] { advance(); });
+  later(m_rebuild);
+}
+
+void GetInfoSheet::advance() {
+  if (const auto choice = m_permissionFeedback.next()) {
+    run(*choice, true);
+    return;
+  }
+  if (m_permissionFeedback.busy()) {
+    return;
+  }
+  if (m_dismissed && m_report) {
+    for (const auto& group : m_permissionFeedback.groups()) {
+      if (!group.error.empty()) {
+        m_report(group.error);
+        break;
+      }
+    }
+  }
+  const auto last = std::move(m_self); // may destroy the sheet
+}
+
+void GetInfoSheet::dismissed() {
+  m_dismissed = true;
+  stopReading();
 }
 
 void GetInfoSheet::changeAsAdmin(std::size_t group) {
   if (!m_permissionFeedback.beginRetry(group)) {
     return;
   }
+  m_self = shared_from_this();
   const AdminChange& change = m_changes[group];
   const char* override = std::getenv("ANDROMEDA_FILEOPS_ADMIN"); // tests point this at a stand-in
   const std::string helper = override != nullptr && *override != '\0' ? override : "/usr/lib/andromeda/andromeda-fileops-admin";
@@ -421,7 +455,7 @@ void GetInfoSheet::changeAsAdmin(std::size_t group) {
   if (proc == nullptr) {
     m_permissionFeedback.finishRetry(false, i18n::tr("files.getinfo.ask-failed", "error", error->message));
     g_error_free(error);
-    later(m_rebuild);
+    settle();
     return;
   }
   later(m_rebuild);
@@ -447,8 +481,7 @@ void GetInfoSheet::changeAsAdmin(std::size_t group) {
                                           : err != nullptr && *err != '\0' ? std::string(err)
                                                                            : i18n::tr("files.admin.change-failed");
           self->m_permissionFeedback.finishRetry(ok, message);
-          self->load();
-          self->later(self->m_rebuild);
+          self->settle();
         }
         g_free(out);
         g_free(err);
@@ -526,13 +559,14 @@ std::unique_ptr<Node> GetInfoSheet::buildGeneral(float s) {
 
 std::unique_ptr<Node> GetInfoSheet::buildPermissions(float s) {
   auto box = section(i18n::tr("files.getinfo.permissions"), s);
+  const std::vector<Item> items = wantedItems();
   std::vector<std::uint32_t> modes;
-  for (const Item& item : m_items) {
+  for (const Item& item : items) {
     modes.push_back(item.mode);
   }
-  const Item& first = m_items.front();
-  const bool oneOwner = std::ranges::all_of(m_items, [&](const Item& i) { return i.uid == first.uid; });
-  const bool oneGroup = std::ranges::all_of(m_items, [&](const Item& i) { return i.gid == first.gid; });
+  const Item& first = items.front();
+  const bool oneOwner = std::ranges::all_of(items, [&](const Item& i) { return i.uid == first.uid; });
+  const bool oneGroup = std::ranges::all_of(items, [&](const Item& i) { return i.gid == first.gid; });
   const auto picker = [&](const std::string& label, const std::vector<std::pair<std::uint32_t, std::string>>& ids,
                           std::optional<std::uint32_t> now, std::function<void(std::uint32_t)> pick) {
     std::vector<std::string> options;
@@ -546,7 +580,7 @@ std::unique_ptr<Node> GetInfoSheet::buildPermissions(float s) {
     auto row = field(label, s);
     row->addChild(ui::select({.options = std::move(options), .selectedIndex = selected,
                               .placeholder = i18n::tr("files.getinfo.mixed"), .fontSize = Style::fontSizeBody * s,
-                              .controlHeight = Style::controlHeight * s, .enabled = !m_permissionFeedback.busy(),
+                              .controlHeight = Style::controlHeight * s,
                               .onSelectionChanged = [ids, pick = std::move(pick)](std::size_t i, std::string_view) {
                                 if (i < ids.size()) {
                                   pick(ids[i].first);
@@ -556,10 +590,10 @@ std::unique_ptr<Node> GetInfoSheet::buildPermissions(float s) {
   };
   picker(i18n::tr("files.getinfo.owner"), ownerChoices(oneOwner ? std::optional(first.uid) : std::nullopt),
          oneOwner ? std::optional(first.uid) : std::nullopt,
-         [this](std::uint32_t uid) { setOwner({.uid = uid, .gid = std::nullopt}); });
+         [this](std::uint32_t uid) { choose(PermissionControl::Owner, uid, m_permissionFeedback.recursive()); });
   picker(i18n::tr("files.getinfo.group"), groupChoices(oneGroup ? std::optional(first.gid) : std::nullopt),
          oneGroup ? std::optional(first.gid) : std::nullopt,
-         [this](std::uint32_t gid) { setOwner({.uid = std::nullopt, .gid = gid}); });
+         [this](std::uint32_t gid) { choose(PermissionControl::Group, gid, m_permissionFeedback.recursive()); });
   const std::array<std::string, 3> names{oneOwner ? userName(first.uid) : i18n::tr("files.getinfo.owner"),
                                          oneGroup ? groupName(first.gid) : i18n::tr("files.getinfo.group"), i18n::tr("files.getinfo.everyone")};
   for (int cls = 0; cls < 3; ++cls) {
@@ -572,24 +606,27 @@ std::unique_ptr<Node> GetInfoSheet::buildPermissions(float s) {
     }
     auto row = field(names[static_cast<std::size_t>(cls)], s);
     row->addChild(ui::segmented({.options = std::move(options), .selectedIndex = selected, .scale = s, .compact = true,
-                                 .enabled = !m_permissionFeedback.busy(), .onChange = [this, cls](std::size_t index) {
+                                 .onChange = [this, cls](std::size_t index) {
                                    if (index < 3) {
-                                     setAccess(cls, static_cast<int>(index));
+                                     constexpr std::array kControls{PermissionControl::OwnerAccess,
+                                                                    PermissionControl::GroupAccess,
+                                                                    PermissionControl::OthersAccess};
+                                     choose(kControls[static_cast<std::size_t>(cls)], static_cast<std::uint32_t>(index),
+                                            m_permissionFeedback.recursive());
                                    }
                                  }}));
     box->addChild(std::move(row));
   }
   const auto check = [&](const std::string& label, bool checked, std::function<void(bool)> set) {
     auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-    row->addChild(ui::checkbox({.checked = checked, .enabled = !m_permissionFeedback.busy(), .scale = s,
-                                .onChange = std::move(set)}));
+    row->addChild(ui::checkbox({.checked = checked, .scale = s, .onChange = std::move(set)}));
     row->addChild(ui::label({.text = std::string(label), .fontSize = Style::fontSizeBody * s,
                              .color = colorSpecFromRole(ColorRole::Label1)}));
     box->addChild(std::move(row));
   };
-  if (std::ranges::none_of(m_items, [](const Item& i) { return i.isDir; })) {
-    const bool runs = std::ranges::all_of(m_items, [](const Item& i) { return (i.mode & 0111) != 0; });
-    check(i18n::tr("files.getinfo.allow-run"), runs, [this](bool on) { setRun(on); });
+  if (std::ranges::none_of(items, [](const Item& i) { return i.isDir; })) {
+    const bool runs = std::ranges::all_of(items, [](const Item& i) { return (i.mode & 0111) != 0; });
+    check(i18n::tr("files.getinfo.allow-run"), runs, [this](bool on) { choose(PermissionControl::Run, on, false); });
   } else {
     check(i18n::tr("files.getinfo.apply-enclosed"), m_permissionFeedback.recursive(), [this](bool on) {
       m_permissionFeedback.setRecursive(on);
@@ -603,13 +640,101 @@ std::unique_ptr<Node> GetInfoSheet::buildPermissions(float s) {
   return box;
 }
 
-void GetInfoSheet::apply(std::vector<AdminChange> changes) {
-  if (changes.empty() || m_permissionFeedback.busy() || (m_ops == nullptr && !m_adminSink)) {
+std::vector<GetInfoSheet::AdminChange>
+GetInfoSheet::changesFor(const PermissionChoice& choice, const std::vector<Item>& items) const {
+  std::vector<fs::path> paths;
+  for (const Item& item : items) {
+    paths.push_back(item.path);
+  }
+  const auto one = [&](std::variant<ModeChange, OwnerChange> what) {
+    return std::vector<AdminChange>{{.paths = std::move(paths), .what = what, .recursive = choice.recursive}};
+  };
+  const auto access = [&](PermClass cls) {
+    const auto [mode, mask] = accessBits(cls, static_cast<Access>(choice.value));
+    return one(ModeChange{.mode = mode, .mask = mask});
+  };
+  switch (choice.control) {
+  case PermissionControl::Owner:
+    return one(OwnerChange{.uid = choice.value, .gid = std::nullopt});
+  case PermissionControl::Group:
+    return one(OwnerChange{.uid = std::nullopt, .gid = choice.value});
+  case PermissionControl::OwnerAccess:
+    return access(PermClass::Owner);
+  case PermissionControl::GroupAccess:
+    return access(PermClass::Group);
+  case PermissionControl::OthersAccess:
+    return access(PermClass::Everyone);
+  case PermissionControl::Run: {
+    // Each file gets x where it reads: one job per distinct mode keeps the rule exact.
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<fs::path>> jobs;
+    for (const Item& item : items) {
+      jobs[runBits(item.mode, choice.value != 0)].push_back(item.path);
+    }
+    std::vector<AdminChange> changes;
+    for (auto& [bits, files] : jobs) {
+      changes.push_back({.paths = std::move(files), .what = ModeChange{.mode = bits.first, .mask = bits.second}});
+    }
+    return changes;
+  }
+  }
+  return {};
+}
+
+std::vector<GetInfoSheet::Item> GetInfoSheet::wantedItems() const {
+  std::vector<Item> items = m_items;
+  const auto apply = [&items](const AdminChange& change) {
+    for (Item& item : items) {
+      if (!std::ranges::contains(change.paths, item.path)) {
+        continue;
+      }
+      if (const auto* mode = std::get_if<ModeChange>(&change.what)) {
+        item.mode = (item.mode & ~mode->mask) | (mode->mode & mode->mask);
+      } else {
+        const auto& owner = std::get<OwnerChange>(change.what);
+        item.uid = owner.uid.value_or(item.uid);
+        item.gid = owner.gid.value_or(item.gid);
+      }
+    }
+  };
+  for (std::size_t group = 0; group < m_changes.size(); ++group) {
+    if (m_permissionFeedback.pending(group)) {
+      apply(m_changes[group]);
+    }
+  }
+  for (const PermissionChoice& choice : m_permissionFeedback.waiting()) {
+    std::ranges::for_each(changesFor(choice, items), apply);
+  }
+  return items;
+}
+
+void GetInfoSheet::choose(PermissionControl control, std::uint32_t value, bool recursive) {
+  if (m_ops == nullptr && !m_adminSink) {
     return;
   }
-  m_changes = std::move(changes);
-  m_permissionFeedback.begin(m_changes.size());
-  for (std::size_t group = 0; group < m_changes.size(); ++group) {
+  const PermissionChoice choice{.control = control, .value = value, .recursive = recursive};
+  if (m_permissionFeedback.busy() || !m_permissionFeedback.waiting().empty()) {
+    m_permissionFeedback.wait(choice);
+    later(m_rebuild);
+    return;
+  }
+  run(choice, false);
+}
+
+void GetInfoSheet::run(const PermissionChoice& choice, bool following) {
+  std::vector<AdminChange> changes = changesFor(choice, m_items);
+  std::vector<AdminChange> all;
+  if (following) {
+    for (const std::size_t kept : m_permissionFeedback.follow(choice.control, changes.size())) {
+      all.push_back(std::move(m_changes[kept]));
+    }
+  } else {
+    m_permissionFeedback.begin(choice.control, changes.size());
+  }
+  const std::size_t first = all.size();
+  std::ranges::move(changes, std::back_inserter(all));
+  m_changes = std::move(all);
+  m_self = shared_from_this();
+  for (std::size_t group = first; group < m_changes.size(); ++group) {
     const AdminChange& change = m_changes[group];
     auto finish = [this, alive = std::weak_ptr<bool>(m_alive), group](std::string error, bool denied, bool changed) {
       if (!alive.expired()) {
@@ -642,37 +767,6 @@ void GetInfoSheet::apply(std::vector<AdminChange> changes) {
     }
   }
   later(m_rebuild);
-}
-
-void GetInfoSheet::setOwner(OwnerChange change) {
-  std::vector<fs::path> paths;
-  for (const Item& item : m_items) {
-    paths.push_back(item.path);
-  }
-  apply({{.paths = std::move(paths), .what = change, .recursive = m_permissionFeedback.recursive()}});
-}
-
-void GetInfoSheet::setAccess(int cls, int access) {
-  const auto [mode, mask] = accessBits(static_cast<PermClass>(cls), static_cast<Access>(access));
-  std::vector<fs::path> paths;
-  for (const Item& item : m_items) {
-    paths.push_back(item.path);
-  }
-  apply({{.paths = std::move(paths), .what = ModeChange{.mode = mode, .mask = mask}, .recursive = m_permissionFeedback.recursive()}});
-}
-
-void GetInfoSheet::setRun(bool allow) {
-  // Each file gets x where it reads: one job per distinct mode keeps the rule exact.
-  std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<fs::path>> jobs;
-  for (const Item& item : m_items) {
-    const auto [mode, mask] = runBits(item.mode, allow);
-    jobs[{mode, mask}].push_back(item.path);
-  }
-  std::vector<AdminChange> changes;
-  for (auto& [bits, paths] : jobs) {
-    changes.push_back({.paths = std::move(paths), .what = ModeChange{.mode = bits.first, .mask = bits.second}});
-  }
-  apply(std::move(changes));
 }
 
 std::unique_ptr<Node> GetInfoSheet::buildChecksums(float s) {
