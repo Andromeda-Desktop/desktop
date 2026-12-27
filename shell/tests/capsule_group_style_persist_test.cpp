@@ -3,6 +3,7 @@
 // back as its default the next time the config loads.
 
 #include "async_file_wait.h"
+#include "bar/bar_settings.h"
 #include "config/color_spec.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
@@ -78,7 +79,7 @@ start = [ "clock", "weather" ]
 
   {
     ConfigService config;
-    const auto& bars = config.config().bars;
+    const auto& bars = ::bars(config.config());
     expect(bars.size() == 1, "one bar after reload");
     if (bars.size() == 1) {
       const auto& groups = bars[0].widgetCapsuleGroups;

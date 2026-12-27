@@ -115,7 +115,7 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
   }
   if (page == "bar") {
     std::size_t widgets = 0;
-    for (const auto& bar : cfg.bars) {
+    for (const auto& bar : bars(cfg)) {
       widgets += settings::shownWidgetCount(bar);
     }
     return i18n::trp("settings.home.widgets", static_cast<std::int64_t>(widgets));

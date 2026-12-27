@@ -236,7 +236,7 @@ namespace {
   }
 
   [[nodiscard]] float barCapsuleThicknessFor(const ConfigService& config, std::string_view barName) {
-    for (const auto& bar : config.config().bars) {
+    for (const auto& bar : bars(config.config())) {
       if (bar.name == barName) {
         return bar.capsuleThickness;
       }

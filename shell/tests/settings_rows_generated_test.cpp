@@ -4,6 +4,7 @@
 // A row still written by hand must be on tests/settings_rows_generated/hand_written_allowed.tsv
 // (page, path or title key, reason); a new hand-written row or a stale list entry fails the test.
 #include "shell/wallpaper/wallpaper_paths.h"
+#include "bar/bar_settings.h"
 #include "config/config_types.h"
 #include "dock/dock_settings.h"
 #include "shell/settings/settings_registry.h"
@@ -144,12 +145,12 @@ namespace {
   // its rows show both explicit and inherited values.
   std::vector<SettingEntry> registryUnderTest() {
     Config cfg;
-    cfg.bars.push_back(BarConfig{});
-    cfg.bars.back().name = "default";
+    BarConfig& bar = cfg.features.get<BarSettings>().bars.emplace_back();
+    bar.name = "default";
     BarMonitorOverride barOverride;
     barOverride.match = "DP-1";
     barOverride.thickness = 48;
-    cfg.bars.back().monitorOverrides.push_back(barOverride);
+    bar.monitorOverrides.push_back(barOverride);
     DockMonitorOverride dockOverride;
     dockOverride.tableName = "laptop";
     dockOverride.match = "eDP-1";
@@ -170,7 +171,7 @@ namespace {
     env.greeterSyncAvailable = true;
     env.batteryAvailable = true;
     env.systemBatteryAvailable = true;
-    return buildSettingsRegistry(cfg, &cfg.bars.front(), nullptr, env);
+    return buildSettingsRegistry(cfg, &bars(cfg).front(), nullptr, env);
   }
 
   // One line per row, grouped by section and card: position in its section,

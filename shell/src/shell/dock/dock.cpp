@@ -1,6 +1,7 @@
 #include "shell/chrome_windows.h"
 #include "shell/dock/dock.h"
 
+#include "bar/bar_settings.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
@@ -224,9 +225,9 @@ namespace {
 
   std::vector<std::string> barLayerStackSignature(const Config& config) {
     std::vector<std::string> signature;
-    signature.reserve(config.bars.size());
+    signature.reserve(bars(config).size());
 
-    for (const auto& bar : config.bars) {
+    for (const auto& bar : bars(config)) {
       std::string item = std::format(
           "{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}\x1F{}", bar.name, bar.position, bar.enabled,
           shell::chromeReservesEdge(bar.hide), bar.thickness, bar.marginEnds, bar.marginEdge, bar.shadow

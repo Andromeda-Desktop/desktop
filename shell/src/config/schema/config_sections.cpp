@@ -49,9 +49,15 @@ namespace andromeda::config::schema {
         t.push_back(makeSection("plugins", &Config::plugins, pluginsSchema()));
         t.push_back(makeSection("hooks", &Config::hooks, hooksSchema()));
 
-        // A root feature's row stands after the section it names: rows are loaded, warned about and exported in order.
+        // A root feature's row stands after the section it names, or leads the list when it names none: rows are loaded,
+        // warned about and exported in order.
+        std::ptrdiff_t leading = 0;
         for (const FeatureSettings* feature : featureSettings()) {
           if (!feature->rootRow) {
+            continue;
+          }
+          if (feature->after.empty()) {
+            t.insert(t.begin() + leading++, *feature->rootRow);
             continue;
           }
           const auto previous = std::ranges::find(t, feature->after, &SectionSpec::name);
@@ -72,6 +78,13 @@ namespace andromeda::config::schema {
 
   std::span<const SectionSpec> sections() { return sectionTable(); }
 
+  std::span<const SectionSpec> leadingSections() {
+    static const auto count = std::ranges::count_if(featureSettings(), [](const FeatureSettings* feature) {
+      return feature->rootRow && feature->after.empty();
+    });
+    return sections().first(static_cast<std::size_t>(count));
+  }
+
   const SectionSpec* findSection(std::string_view name) {
     const std::vector<SectionSpec>& table = sectionTable();
     const auto it = std::ranges::find(table, name, &SectionSpec::name);
@@ -79,8 +92,7 @@ namespace andromeda::config::schema {
   }
 
   std::span<const std::string_view> customRootKeys() {
-    static constexpr std::array<std::string_view, 10> kKeys = {
-        "bar",
+    static constexpr std::array<std::string_view, 9> kKeys = {
         "widget",
         "desktop_widgets",
         "lockscreen_widgets",

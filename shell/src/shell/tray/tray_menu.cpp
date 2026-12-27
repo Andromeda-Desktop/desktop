@@ -1,5 +1,6 @@
 #include "shell/tray/tray_menu.h"
 
+#include "bar/bar_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -86,9 +87,9 @@ namespace {
     const WaylandOutput* wlOutput = output != nullptr ? wayland.findOutputByWl(output) : nullptr;
 
     std::optional<BarConfig> fallback;
-    for (const auto& base : config->config().bars) {
+    for (const auto& base : bars(config->config())) {
       BarConfig resolved = wlOutput != nullptr
-          ? ConfigService::resolveForOutput(base, *wlOutput, config->config().accessibility.uiScale)
+          ? barForOutput(base, *wlOutput, config->config().accessibility.uiScale)
           : base;
       if (!resolved.enabled) {
         continue;

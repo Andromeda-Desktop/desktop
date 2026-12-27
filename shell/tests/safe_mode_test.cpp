@@ -1,4 +1,5 @@
 #include "app/safe_mode.h"
+#include "bar/bar_settings.h"
 #include "capture/screenshot_settings.h"
 #include "config/config_service.h"
 #include "config/safe_layer.h"
@@ -157,10 +158,10 @@ enabled = true
         TEST_CHECK(commands.empty());
       }
       // The layout stays, its lanes are the built-in ones.
-      TEST_CHECK(config.bars.size() == 1);
-      TEST_CHECK(!config.bars.front().islands);
-      TEST_CHECK(config.bars.front().position == "bottom");
-      TEST_CHECK(config.bars.front().endWidgets.back() == "show_desktop");
+      TEST_CHECK(bars(config).size() == 1);
+      TEST_CHECK(!bars(config).front().islands);
+      TEST_CHECK(bars(config).front().position == "bottom");
+      TEST_CHECK(bars(config).front().endWidgets.back() == "show_desktop");
 
       // A setting that is out of effect cannot be written over; one in effect can.
       TEST_CHECK(!service.setOverride({"bar", "default", "position"}, std::string("top")));
@@ -181,13 +182,13 @@ enabled = true
       TEST_CHECK(!service.config().lockscreen.lockBeforeSuspend);
       TEST_CHECK(!screenshotSettings(service.config()).annotate);
       TEST_CHECK(service.config().plugins.enabled.empty());
-      TEST_CHECK(service.config().bars.front().position == "bottom");
+      TEST_CHECK(bars(service.config()).front().position == "bottom");
     }
     // Back: everything is there, with the one switch.
     safe_layer::set({});
     const ConfigService service;
     TEST_CHECK(service.config().plugins.enabled == std::vector<std::string>{"me/weather-map"});
-    TEST_CHECK(service.config().bars.front().name == "mine");
+    TEST_CHECK(bars(service.config()).front().name == "mine");
     TEST_CHECK(screenshotSettings(service.config()).annotate);
     TEST_CHECK(service.config().shell.avatarPath == "/nowhere/me.png");
     TEST_CHECK(service.config().desktopWidgets.enabled);

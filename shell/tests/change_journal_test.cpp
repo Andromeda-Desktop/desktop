@@ -1,6 +1,7 @@
 // The change journal: what one action changed, taking it back, and what ConfigService records and restores.
 
 #include "bar/bar_overrides.h"
+#include "bar/bar_settings.h"
 #include "config/change_journal.h"
 #include "config/config_service.h"
 #include "dock/dock_settings.h"
@@ -181,7 +182,7 @@ namespace {
       }
     }
     expect(createBarOverride(config, "second"), "bar added");
-    const auto hasBar = [&config] { return std::ranges::contains(config.config().bars, "second", &BarConfig::name); };
+    const auto hasBar = [&config] { return std::ranges::contains(bars(config.config()), "second", &BarConfig::name); };
     expect(hasBar(), "the new bar is there");
     expect(
         !config.changeJournal().records().empty() && config.undoChange(config.changeJournal().records().size() - 1),

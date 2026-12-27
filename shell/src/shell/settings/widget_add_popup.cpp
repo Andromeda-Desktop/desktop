@@ -49,7 +49,7 @@ namespace settings {
       }
 
       std::unordered_set<std::string> seen;
-      for (const auto& bar : cfg.bars) {
+      for (const auto& bar : bars(cfg)) {
         collectWidgetReferenceNames(bar.startWidgets, seen);
         collectWidgetReferenceNames(bar.centerWidgets, seen);
         collectWidgetReferenceNames(bar.endWidgets, seen);

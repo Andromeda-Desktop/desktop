@@ -48,21 +48,25 @@ namespace andromeda::config {
     ListedTable (*listedTable)(const Config& config, const std::vector<std::string>& path) = nullptr;
     // The deepest listed table on a path that only the overrides hold stays when it runs empty.
     bool keepsEmptyTables = false;
+    // An override at `path` says something also when it equals what stands below it.
+    bool (*presenceIsSemantic)(const std::vector<std::string>& path) = nullptr;
     // After an edit that removed a value: repairs what the removal left broken.
     void (*tidyOverrides)(OverrideDraft& draft) = nullptr;
   };
 
   struct FeatureSettings {
     std::string_view section; // the table that holds the feature's own: "shell" for [shell.launcher], "" for the root
-    std::string_view after;   // what its table follows, the place of its warnings: a key of `section`, or a root section
-    schema::Field<FeatureValues> table;
+    // What its table follows, the place of its warnings: a key of `section`, or a root section; "" leads the root.
+    std::string_view after;
+    schema::Field<FeatureValues> table; // empty for a feature that hands over its row
     std::optional<schema::SectionSpec> rootRow; // its row of sections(), for a feature at the root
     std::function<std::any()> defaults;
     std::function<bool(const std::any&, const std::any&)> equal;
     // After a load, also of no file at all: drops what only the rest of the file (`root`) shows to be wrong, and fills
     // what an absent key leaves empty. Empty: nothing to do.
     std::function<void(std::any& settings, const toml::table& root, schema::Diagnostics& diag)> resolve;
-    // What `config validate` and the config-error notice say beyond the schema. Empty: nothing.
+    // What `config validate` and the config-error notice say beyond the schema. A feature inside a section speaks right
+    // after the sections, one at the root after the store's own cross-section checks. Empty: nothing.
     std::function<void(const toml::table& root, schema::Diagnostics& diag)> validate;
     // Merges `overlay` onto `base` for this table before the plain table merge handles the rest. Empty: plain merge.
     void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr;
@@ -72,13 +76,18 @@ namespace andromeda::config {
     std::function<void(Config& config)> amendConfig;
   };
 
+  // The name of the feature's table.
+  [[nodiscard]] inline std::string_view tableKey(const FeatureSettings& feature) {
+    return feature.rootRow ? feature.rootRow->name : feature.table.key;
+  }
+
   // The path of the table `key` in the feature's table.
   [[nodiscard]] inline std::vector<std::string> tablePath(const FeatureSettings& feature, std::string_view key) {
     std::vector<std::string> path;
     if (!feature.section.empty()) {
       path.emplace_back(feature.section);
     }
-    path.emplace_back(feature.table.key);
+    path.emplace_back(tableKey(feature));
     path.emplace_back(key);
     return path;
   }
@@ -122,12 +131,36 @@ namespace andromeda::config {
     return feature;
   }
 
+  // The second way in, for a feature at the root whose table no Schema describes: it hands over its own row of
+  // sections() and its own equality, which also becomes the row's sectionEqual.
+  template <typename Settings>
+  FeatureSettings declareRootSection(
+      std::string_view after, schema::SectionSpec row,
+      bool (*equal)(const std::type_identity_t<Settings>&, const std::type_identity_t<Settings>&)
+  ) {
+    row.sectionEqual = [equal](const Config& a, const Config& b) {
+      return equal(a.features.template get<Settings>(), b.features.template get<Settings>());
+    };
+    return FeatureSettings{
+        .section = "",
+        .after = after,
+        .table = {},
+        .rootRow = std::move(row),
+        .defaults = [] { return std::any(Settings{}); },
+        .equal = [equal](const std::any& a,
+                         const std::any& b) { return equal(*std::any_cast<Settings>(&a), *std::any_cast<Settings>(&b)); },
+        .resolve = nullptr,
+        .validate = nullptr,
+        .merge = nullptr,
+        .namedRows = {},
+        .overrides = {},
+        .amendConfig = nullptr,
+    };
+  }
+
   // Every feature that owns its settings, in the order their tables are read. Defined in app/feature_list.cpp: without
   // the list a program does not link, so no store can take a feature's keys for unknown ones.
   [[nodiscard]] std::span<const FeatureSettings* const> featureSettings();
-
-  // The hooks of every feature that has some, also of one with no FeatureSettings. Defined in app/feature_list.cpp.
-  [[nodiscard]] std::span<const OverrideHooks* const> overrideHooks();
 
   // Each feature's amendConfig.
   inline void amendForFeatures(Config& config) {

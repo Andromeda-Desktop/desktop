@@ -44,6 +44,9 @@ namespace andromeda::config::schema {
     // Keys under this section that are app-managed state rather than user settings,
     // so an "unknown setting" warning would be wrong (wallpaper's default/last/...).
     std::unordered_set<std::string> allowUnknownPaths;
+
+    // Whether `path`, which starts with `name`, is a path in this section. Empty: collectUnknown answers that.
+    std::function<bool(const std::vector<std::string>& path)> knowsPath;
   };
 
   // The row of the section whose settings `at` reaches in a Config: a member pointer, or a callable for a feature's
@@ -70,14 +73,18 @@ namespace andromeda::config::schema {
         .sectionEqual =
             [at](const Config& a, const Config& b) { return std::invoke(at, a) == std::invoke(at, b); },
         .allowUnknownPaths = {},
+        .knowsPath = {},
     };
   }
 
   [[nodiscard]] std::span<const SectionSpec> sections();
 
+  // The first rows of sections(), of the root features that follow nothing: [widget.*] is read after them.
+  [[nodiscard]] std::span<const SectionSpec> leadingSections();
+
   [[nodiscard]] const SectionSpec* findSection(std::string_view name);
 
-  // Root keys whose shape is not a plain section schema: named tables (bar, widget),
+  // Root keys whose shape is not a plain section schema: named tables (widget),
   // placement structures (desktop_widgets, lockscreen_widgets), the open per-plugin
   // map (plugin_settings), and config meta keys. Their read/write/validate stay
   // hand-written in the owning file; the names live here so the known-root-key set

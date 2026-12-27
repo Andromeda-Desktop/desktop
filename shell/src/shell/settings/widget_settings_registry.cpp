@@ -1,6 +1,6 @@
 #include "shell/settings/widget_settings_registry.h"
 
-#include "config/island_lanes.h"
+#include "bar/island_lanes.h"
 #include "config/schema/ranges.h"
 #include "i18n/i18n.h"
 #include "scripting/plugin_i18n.h"
@@ -326,7 +326,7 @@ namespace settings {
         {.type = "workspaces", .labelKey = "settings.widgets.types.workspaces", .glyph = "layout-grid"},
     };
 
-    // What an islands bar is made of (config/island_lanes.h). `twin`: the widget of a bar in one piece that does the
+    // What an islands bar is made of (bar/island_lanes.h). `twin`: the widget of a bar in one piece that does the
     // same.
     struct IslandWidget {
       std::string_view name;
@@ -671,8 +671,8 @@ namespace settings {
 
     // An islands bar has its own of some widgets: the picker names each thing once, unless there are bars of both
     // kinds.
-    const bool islands = std::ranges::any_of(cfg.bars, &BarConfig::islands);
-    const bool onePiece = std::ranges::any_of(cfg.bars, [](const BarConfig& bar) { return !bar.islands; });
+    const bool islands = std::ranges::any_of(bars(cfg), &BarConfig::islands);
+    const bool onePiece = std::ranges::any_of(bars(cfg), [](const BarConfig& bar) { return !bar.islands; });
     if (islands) {
       for (const auto& island : kIslandWidgets) {
         addPickerEntry(
@@ -737,7 +737,7 @@ namespace settings {
       );
     }
 
-    for (const auto& bar : cfg.bars) {
+    for (const auto& bar : bars(cfg)) {
       collectLaneUnknowns(bar.startWidgets, entries, seen, cfg);
       collectLaneUnknowns(bar.centerWidgets, entries, seen, cfg);
       collectLaneUnknowns(bar.endWidgets, entries, seen, cfg);

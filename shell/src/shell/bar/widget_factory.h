@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/island_lanes.h"
+#include "bar/island_lanes.h"
 #include "shell/bar/bar_services.h"
 #include "shell/bar/widget.h"
 

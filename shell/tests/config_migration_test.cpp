@@ -1,6 +1,7 @@
+#include "bar/bar_settings.h"
+#include "bar/island_lanes.h"
 #include "config/config_migrations.h"
 #include "config/config_service.h"
-#include "config/island_lanes.h"
 #include "protocols/toml.h"
 #include "wayland/wayland_connection.h"
 
@@ -718,7 +719,7 @@ namespace {
 
   BarConfig resolveBar(const BarConfig& base) {
     const WaylandOutput output;
-    return ConfigService::resolveForOutput(base, output, 1.0F);
+    return barForOutput(base, output, 1.0F);
   }
 
   void checkDefaultIslandEndLane() {

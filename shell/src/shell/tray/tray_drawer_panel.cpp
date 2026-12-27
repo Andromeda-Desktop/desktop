@@ -1,5 +1,6 @@
 #include "shell/tray/tray_drawer_panel.h"
 
+#include "bar/bar_settings.h"
 #include "config/config_service.h"
 #include "dbus/tray/tray_service.h"
 #include "shell/bar/widgets/tray_widget.h"
@@ -49,8 +50,8 @@ void TrayDrawerPanel::create() {
 
   const float widgetSpacing = resolvedItemGap();
   std::string barPosition = "top";
-  if (!m_config->config().bars.empty()) {
-    barPosition = m_config->config().bars.front().position;
+  if (!bars(m_config->config()).empty()) {
+    barPosition = bars(m_config->config()).front().position;
   }
 
   auto resolved = tray::resolvedTrayOptions(
@@ -67,8 +68,8 @@ void TrayDrawerPanel::create() {
   options.customItemSize = resolved.drawerItemSize;
   m_drawerWidget = std::make_unique<TrayWidget>(*m_config, m_tray, std::move(options));
   m_drawerWidget->setContentScale(contentScale());
-  if (!m_config->config().bars.empty()) {
-    const auto& barConfig = m_config->config().bars.front();
+  if (!bars(m_config->config()).empty()) {
+    const auto& barConfig = bars(m_config->config()).front();
     m_drawerWidget->setBarCapsuleSpec(tray::resolvedTrayCapsuleSpec(*m_config, barConfig));
   }
   m_drawerWidget->setAnimationManager(m_animations);

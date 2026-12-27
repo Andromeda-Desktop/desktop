@@ -17,7 +17,7 @@ namespace {
     if (!defaults) {
       return {};
     }
-    const BarConfig* bar = defaults->bars.empty() ? nullptr : &defaults->bars.front();
+    const BarConfig* bar = bars(*defaults).empty() ? nullptr : &bars(*defaults).front();
     return settings::buildSettingsRegistry(*defaults, bar, nullptr, environment);
   }
 

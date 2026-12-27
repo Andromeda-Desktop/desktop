@@ -3,7 +3,8 @@
 #include "bar/bar_overrides.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
-#include "config/island_lanes.h"
+#include "bar/bar_settings_schema.h"
+#include "bar/island_lanes.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
@@ -265,7 +266,7 @@ namespace settings {
       }
 
       std::unordered_set<std::string> seen;
-      for (const auto& bar : cfg.bars) {
+      for (const auto& bar : bars(cfg)) {
         collectWidgetReferenceNames(bar.startWidgets, seen);
         collectWidgetReferenceNames(bar.centerWidgets, seen);
         collectWidgetReferenceNames(bar.endWidgets, seen);
@@ -303,7 +304,7 @@ namespace settings {
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>
     widgetReferenceRemovalOverrides(const Config& cfg, std::string_view widgetName) {
       std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides;
-      for (const auto& bar : cfg.bars) {
+      for (const auto& bar : bars(cfg)) {
         appendReferenceRemoval(overrides, {"bar", bar.name, "start"}, bar.startWidgets, widgetName);
         appendReferenceRemoval(overrides, {"bar", bar.name, "center"}, bar.centerWidgets, widgetName);
         appendReferenceRemoval(overrides, {"bar", bar.name, "end"}, bar.endWidgets, widgetName);
@@ -333,7 +334,7 @@ namespace settings {
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>
     widgetReferenceRenameOverrides(const Config& cfg, std::string_view oldName, std::string_view newName) {
       std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> overrides;
-      for (const auto& bar : cfg.bars) {
+      for (const auto& bar : bars(cfg)) {
         auto appendRename = [&](std::vector<std::string> path, std::vector<std::string> items) {
           bool changed = false;
           for (auto& item : items) {
@@ -404,7 +405,7 @@ namespace settings {
         });
       };
 
-      for (const auto& bar : cfg.bars) {
+      for (const auto& bar : bars(cfg)) {
         const std::vector<std::string>& baseStart = editedItems({"bar", bar.name, "start"}, bar.startWidgets);
         const std::vector<std::string>& baseCenter = editedItems({"bar", bar.name, "center"}, bar.centerWidgets);
         const std::vector<std::string>& baseEnd = editedItems({"bar", bar.name, "end"}, bar.endWidgets);

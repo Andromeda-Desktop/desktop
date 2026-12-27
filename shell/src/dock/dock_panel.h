@@ -1,7 +1,7 @@
 #pragma once
 
-#include "config/config_types.h"
-#include "config/island_lanes.h"
+#include "bar/bar_settings.h"
+#include "bar/island_lanes.h"
 #include "dock/dock_settings.h"
 
 #include <algorithm>
@@ -35,7 +35,7 @@ namespace dock_panel {
   [[nodiscard]] inline const BarConfig* barShowing(const DockSettings& dock, const std::vector<BarConfig>& bars) {
     const auto it = std::ranges::find_if(bars, [&](BarConfig bar) {
       if (bar.islands) {
-        island_lanes::apply(bar); // as ConfigService::resolveForOutput
+        island_lanes::apply(bar); // as barForOutput
       }
       return shown(dock, bar);
     });

@@ -1,7 +1,7 @@
 #include "bar/bar_overrides.h"
 
+#include "bar/bar_settings.h"
 #include "config/config_service.h"
-#include "config/config_types.h"
 #include "config/feature_settings.h"
 #include "util/string_utils.h"
 
@@ -22,8 +22,8 @@ namespace {
   }
 
   const BarConfig* findBarConfig(const Config& cfg, std::string_view name) {
-    const auto it = std::ranges::find(cfg.bars, name, &BarConfig::name);
-    return it != cfg.bars.end() ? &*it : nullptr;
+    const auto it = std::ranges::find(bars(cfg), name, &BarConfig::name);
+    return it != bars(cfg).end() ? &*it : nullptr;
   }
 
   const BarMonitorOverride* findBarMonitorOverride(const BarConfig& bar, std::string_view match) {
@@ -258,6 +258,10 @@ const andromeda::config::OverrideHooks& barOverrideHooks() {
       .tablesInFiles = barTablesInFiles,
       .listedTable = listedBarTable,
       .keepsEmptyTables = true,
+      // A monitor's lane stays when it equals its bar's: the monitor then no longer follows the bar.
+      .presenceIsSemantic = [](const std::vector<std::string>& path) {
+        return path.size() == 5 && isBarLanePath(path);
+      },
       .tidyOverrides = reconcileCapsuleGroupOverrides,
   };
   return hooks;
@@ -272,7 +276,7 @@ bool canMoveBarOverride(const ConfigService& config, std::string_view name, int 
     return false;
   }
 
-  const std::vector<BarConfig>& bars = config.config().bars;
+  const std::vector<BarConfig>& bars = ::bars(config.config());
   const auto barIt = std::ranges::find(bars, name, &BarConfig::name);
   if (barIt == bars.end()) {
     return false;
@@ -286,7 +290,7 @@ bool canMoveBarOverride(const ConfigService& config, std::string_view name, int 
 }
 
 bool canDeleteBarOverride(const ConfigService& config, std::string_view name) {
-  return config.config().bars.size() > 1 && isOverrideOnlyBar(config, name);
+  return bars(config.config()).size() > 1 && isOverrideOnlyBar(config, name);
 }
 
 bool createBarOverride(ConfigService& config, std::string_view name) {
@@ -296,7 +300,7 @@ bool createBarOverride(ConfigService& config, std::string_view name) {
           return false;
         }
 
-        const std::vector<BarConfig>& bars = config.config().bars;
+        const std::vector<BarConfig>& bars = ::bars(config.config());
         const toml::node* held = draft.find({"bar"});
         const toml::table* heldBars = held != nullptr ? held->as_table() : nullptr;
         // The built-in bar is there only while nobody defines one, so the first bar added writes it down too.
@@ -324,7 +328,7 @@ bool moveBarOverride(ConfigService& config, std::string_view name, int direction
           return false;
         }
 
-        auto order = barOrderNames(config.config().bars);
+        auto order = barOrderNames(bars(config.config()));
         const auto currentIt = std::ranges::find(order, name);
         if (currentIt == order.end()) {
           return false;
@@ -352,7 +356,7 @@ bool renameBarOverride(ConfigService& config, std::string_view oldName, std::str
           return false;
         }
 
-        auto order = barOrderNames(config.config().bars);
+        auto order = barOrderNames(bars(config.config()));
         if (const auto it = std::ranges::find(order, oldName); it != order.end()) {
           *it = newName;
         }
@@ -374,7 +378,7 @@ bool deleteBarOverride(ConfigService& config, std::string_view name) {
           return false;
         }
 
-        auto order = barOrderNames(config.config().bars);
+        auto order = barOrderNames(bars(config.config()));
         std::erase(order, name);
         draft.set({"bar", "order"}, std::move(order));
         draft.erase(barPath(name));

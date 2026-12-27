@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "bar/bar_settings.h"
 #include "render/core/render_styles.h"
 
 #include <algorithm>

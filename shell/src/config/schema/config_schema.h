@@ -39,20 +39,6 @@ namespace andromeda::config::schema {
   const Schema<ShellConfig>& shellSchema();
   const Schema<AccessibilityConfig>& accessibilitySchema();
 
-  // Bar is handled at the config root (named [bar.<name>] tables + an `order`
-  // array live on Config::bars directly, not in a section struct), so its
-  // schemas are consumed by hand-written loops in config_service/config_export
-  // rather than a single section writeTable.
-  //
-  //  - barFieldsSchema: every concrete BarConfig field EXCEPT position/name.
-  //    Used for the base bar (read + write) and the resolve-and-flatten write of
-  //    each monitor override.
-  //  - barMonitorOverrideSchema: the parallel optional fields of a monitor
-  //    override, used for READ only (overrides serialize via barFieldsSchema on
-  //    the resolved bar).
-  const Schema<BarConfig>& barFieldsSchema();
-  const Schema<BarMonitorOverride>& barMonitorOverrideSchema();
-
   // True if `path` (a `{section, key, ...}` override path, e.g. {"shell","ui_scale"}
   // or {"bar","default","monitor","DP-1","thickness"}) resolves to a real key in the
   // schema. Lets the settings UI verify its hand-written override paths against the

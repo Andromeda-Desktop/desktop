@@ -172,32 +172,6 @@ namespace {
         && vectorEqual(a.widgets, b.widgets, desktopWidgetEqual);
   }
 
-  // Compares two bars ignoring their monitor-override lists (those are resolved + compared separately by
-  // barConfigEqual). BarConfig's defaulted operator== covers every field, so new bar fields participate
-  // automatically; no list to keep in sync here.
-  bool barBaseConfigEqual(const BarConfig& a, const BarConfig& b) {
-    BarConfig aa = a;
-    BarConfig bb = b;
-    aa.monitorOverrides.clear();
-    bb.monitorOverrides.clear();
-    return aa == bb;
-  }
-
-  bool barMonitorOverrideEqual(const BarConfig& base, const BarMonitorOverride& a, const BarMonitorOverride& b) {
-    return a.match == b.match
-        && barBaseConfigEqual(resolveBarMonitorOverride(base, a), resolveBarMonitorOverride(base, b));
-  }
-
-  bool barConfigEqual(const BarConfig& a, const BarConfig& b) {
-    return barBaseConfigEqual(a, b)
-        && vectorEqual(
-               a.monitorOverrides, b.monitorOverrides,
-               [&a](const BarMonitorOverride& lhs, const BarMonitorOverride& rhs) {
-                 return barMonitorOverrideEqual(a, lhs, rhs);
-               }
-        );
-  }
-
   bool widgetConfigEqual(const WidgetConfig& a, const WidgetConfig& b) {
     return a.type == b.type && widgetSettingsEqual(a.settings, b.settings) && a.tables == b.tables;
   }
@@ -227,11 +201,10 @@ namespace {
   // Override-effectiveness equality. Every config section uses its compiler-generated operator== (exact
   // member-wise compare) so that adding a field cannot silently break override persistence. The only
   // exceptions are the sections whose comparison carries semantics operator== can't express:
-  //   - bars: monitor overrides are resolved + clamped before comparing (barConfigEqual)
   //   - widgets / desktop widgets: settings compared with int/double coercion (widgetMapEqual / desktopWidgetEqual)
+  //   - features: each by its own equality (FeatureSettings::equal)
   bool configEqual(const Config& a, const Config& b) {
-    return vectorEqual(a.bars, b.bars, barConfigEqual)
-        && widgetMapEqual(a.widgets, b.widgets)
+    return widgetMapEqual(a.widgets, b.widgets)
         && desktopWidgetsConfigEqual(a.desktopWidgets, b.desktopWidgets)
         && a.hotCorners == b.hotCorners
         && a.onScreenKeyboard == b.onScreenKeyboard
@@ -484,18 +457,17 @@ namespace {
     if (path.size() == 3 && path[0] == "widget" && path[2] == "type") {
       return true;
     }
-    if (path.size() != 5 || path[0] != "bar" || path[2] != "monitor") {
-      return false;
-    }
-    const auto& key = path[4];
-    return key == "start" || key == "center" || key == "end";
+    return std::ranges::any_of(
+        andromeda::config::featureSettings(), [&path](const andromeda::config::FeatureSettings* feature) {
+          return feature->overrides.presenceIsSemantic != nullptr && feature->overrides.presenceIsSemantic(path);
+        }
+    );
   }
 
 } // namespace
 
 ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
   return ConfigChangeSet{
-      .bars = !vectorEqual(prev.bars, next.bars, barConfigEqual),
       .widgets = !widgetMapEqual(prev.widgets, next.widgets),
       .desktopWidgets = !desktopWidgetsConfigEqual(prev.desktopWidgets, next.desktopWidgets),
       .lockscreenWidgets = !lockscreenWidgetsConfigEqual(prev.lockscreenWidgets, next.lockscreenWidgets),
@@ -1049,9 +1021,9 @@ std::size_t ConfigService::overridePreserveDepthForPath(const std::vector<std::s
   for (std::size_t depth = path.size(); depth-- > 1;) {
     const std::vector<std::string> table(path.begin(), path.begin() + static_cast<std::ptrdiff_t>(depth));
     const bool kept =
-        std::ranges::any_of(andromeda::config::overrideHooks(), [this, &table](const auto* hooks) {
-          return hooks->keepsEmptyTables
-              && hooks->listedTable(m_config, table) != andromeda::config::ListedTable::No;
+        std::ranges::any_of(andromeda::config::featureSettings(), [this, &table](const auto* feature) {
+          return feature->overrides.keepsEmptyTables
+              && feature->overrides.listedTable(m_config, table) != andromeda::config::ListedTable::No;
         });
     const bool named = std::ranges::none_of(table, [](const std::string& key) { return key.empty(); });
     if (kept && named && isOverrideOnlyTable(table)) {
@@ -1094,7 +1066,6 @@ std::optional<Config> ConfigService::configForOverrides(const toml::table& overr
   if (mergeResult.loadedFiles.empty() && overrides.empty()) {
     andromeda::config::schema::Diagnostics diag;
     andromeda::config::resolveFeatures(parsed, toml::table{}, diag);
-    parsed.bars.push_back(BarConfig{});
     return parsed;
   }
 
@@ -1523,9 +1494,9 @@ bool ConfigService::mutateOverrides(
 
   if (anyCleared) {
     OverrideDraft tidied(*this, std::move(next));
-    for (const andromeda::config::OverrideHooks* hooks : andromeda::config::overrideHooks()) {
-      if (hooks->tidyOverrides != nullptr) {
-        hooks->tidyOverrides(tidied);
+    for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
+      if (feature->overrides.tidyOverrides != nullptr) {
+        feature->overrides.tidyOverrides(tidied);
       }
     }
     next = std::move(tidied.m_table);
@@ -1715,9 +1686,9 @@ std::vector<SettingChange> ConfigService::overrideChanges() const {
   // key back at the default would leave an empty one behind.
   return changedValues(m_persistedOverridesTable, m_overridesTable, {}, [this](const std::vector<std::string>& path) {
     using andromeda::config::ListedTable;
-    for (const andromeda::config::OverrideHooks* hooks : andromeda::config::overrideHooks()) {
-      const ListedTable listed =
-          hooks->listedTable != nullptr ? hooks->listedTable(m_config, path) : ListedTable::No;
+    for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
+      const andromeda::config::OverrideHooks& hooks = feature->overrides;
+      const ListedTable listed = hooks.listedTable != nullptr ? hooks.listedTable(m_config, path) : ListedTable::No;
       if (listed == ListedTable::No) {
         continue;
       }

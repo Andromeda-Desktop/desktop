@@ -202,7 +202,7 @@ bool Bar::initialize(const BarServices& services) {
   m_services.emplace(services);
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
-  m_lastBars = m_config->config().bars;
+  m_lastBars = bars(m_config->config());
   m_lastWidgets = m_config->config().widgets;
   m_lastShadow = m_config->config().shell.shadow;
   m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
@@ -212,7 +212,7 @@ bool Bar::initialize(const BarServices& services) {
   m_config->addReloadCallback(
       [this] {
         const auto& cfg = m_config->config();
-        if (cfg.bars == m_lastBars
+        if (bars(cfg) == m_lastBars
             && cfg.widgets == m_lastWidgets
             && cfg.shell.shadow == m_lastShadow
             && std::tie(cfg.shell.timeFormat, cfg.shell.dateFormat) == std::tie(m_lastClockFormats.first, m_lastClockFormats.second)
@@ -248,7 +248,7 @@ void Bar::onSecondTick() {
 
 BarConfig Bar::resolveBar(const BarConfig& base, const WaylandOutput& output) const {
   const Config& config = m_config->config();
-  BarConfig resolved = ConfigService::resolveForOutput(base, output, config.accessibility.uiScale);
+  BarConfig resolved = barForOutput(base, output, config.accessibility.uiScale);
   if (shell::dock::panelHolding(config, output, m_focusBars) == base.name) {
     dock_panel::apply(resolved, dockForOutput(dockSettings(config), output, config.accessibility.uiScale));
   }
@@ -271,8 +271,8 @@ void Bar::reload() {
   kLog.info("reloading config");
   const auto previousBars = m_lastBars;
   const auto previousShadow = m_lastShadow;
-  const bool recreateForOrder = barSurfaceOrderRequiresRecreate(previousBars, m_config->config().bars);
-  m_lastBars = m_config->config().bars;
+  const bool recreateForOrder = barSurfaceOrderRequiresRecreate(previousBars, bars(m_config->config()));
+  m_lastBars = bars(m_config->config());
   m_lastWidgets = m_config->config().widgets;
   m_lastShadow = m_config->config().shell.shadow;
   m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};

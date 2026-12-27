@@ -1,5 +1,4 @@
 #include "config/config_service.h"
-#include "config/island_lanes.h"
 #include "config/safe_layer.h"
 
 #include "compositors/compositor_detect.h"
@@ -29,7 +28,6 @@
 #include "system/hardware_info.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
-#include "wayland/wayland_connection.h"
 
 #include <algorithm>
 #include <charconv>
@@ -122,21 +120,6 @@ namespace {
       return std::nullopt;
     }
     return ConfigSetArgs{.path = args.substr(0, end), .value = value};
-  }
-
-  template <typename T>
-  void readConfigSection(
-      const toml::table& table, T& target, const andromeda::config::schema::Schema<T>& sectionSchema,
-      std::string_view path, andromeda::config::schema::Diagnostics& diagnostics
-  ) {
-    T candidate = target;
-    try {
-      andromeda::config::schema::readInto(table, candidate, sectionSchema, path, diagnostics);
-      target = std::move(candidate);
-    } catch (const std::exception& e) {
-      diagnostics.error(std::string(path), e.what());
-      kLog.warn("{}: {}", path, e.what());
-    }
   }
 
   constexpr std::string_view kMigrationReminderOwner = "config_migration_reminders";
@@ -772,7 +755,6 @@ void ConfigService::fireReloadCallbacks() {
         changed += name;
       }
     };
-    add(m_lastChange.bars, "bars");
     add(m_lastChange.widgets, "widgets");
     add(m_lastChange.desktopWidgets, "desktopWidgets");
     add(m_lastChange.hotCorners, "hotCorners");
@@ -1004,7 +986,6 @@ Config ConfigService::makeDefaultConfig() {
   andromeda::config::seedBuiltinWidgets(config);
   schema::Diagnostics diag;
   andromeda::config::resolveFeatures(config, toml::table{}, diag);
-  config.bars.push_back(BarConfig{});
   config.plugins.sources = defaultPluginSources();
   andromeda::config::amendForFeatures(config);
   return config;
@@ -1098,76 +1079,6 @@ void ConfigService::applyPendingWatchReload() {
   for (const auto& mutation : std::exchange(m_deferredMutations, {})) {
     mutation();
   }
-}
-
-BarConfig ConfigService::resolveForOutput(const BarConfig& base, const WaylandOutput& output, float uiScale) {
-  BarConfig resolved = base;
-
-  for (const auto& ovr : base.monitorOverrides) {
-    if (!outputMatchesSelector(ovr.match, output)) {
-      continue;
-    }
-
-    kLog.debug("monitor override \"{}\" matched output {} ({})", ovr.match, output.connectorName, output.description);
-
-    if (ovr.position)
-      resolved.position = *ovr.position;
-    if (ovr.enabled)
-      resolved.enabled = *ovr.enabled;
-    if (ovr.hide)
-      resolved.hide = *ovr.hide;
-    if (ovr.thickness)
-      resolved.thickness = *ovr.thickness;
-    if (ovr.compositorBlur)
-      resolved.compositorBlur = *ovr.compositorBlur;
-    if (ovr.borderWidth)
-      resolved.borderWidth = *ovr.borderWidth;
-    if (ovr.radiusTopLeft)
-      resolved.radiusTopLeft = *ovr.radiusTopLeft;
-    if (ovr.radiusTopRight)
-      resolved.radiusTopRight = *ovr.radiusTopRight;
-    if (ovr.radiusBottomLeft)
-      resolved.radiusBottomLeft = *ovr.radiusBottomLeft;
-    if (ovr.radiusBottomRight)
-      resolved.radiusBottomRight = *ovr.radiusBottomRight;
-    if (ovr.marginEnds)
-      resolved.marginEnds = *ovr.marginEnds;
-    if (ovr.marginEdge)
-      resolved.marginEdge = *ovr.marginEdge;
-    if (ovr.padding)
-      resolved.padding = *ovr.padding;
-    if (ovr.widgetSpacing)
-      resolved.widgetSpacing = *ovr.widgetSpacing;
-    if (ovr.shadow)
-      resolved.shadow = *ovr.shadow;
-    if (ovr.capsuleThickness)
-      resolved.capsuleThickness = *ovr.capsuleThickness;
-    if (ovr.startWidgets)
-      resolved.startWidgets = *ovr.startWidgets;
-    if (ovr.centerWidgets)
-      resolved.centerWidgets = *ovr.centerWidgets;
-    if (ovr.endWidgets)
-      resolved.endWidgets = *ovr.endWidgets;
-    if (ovr.scale)
-      resolved.scale = *ovr.scale;
-    if (ovr.widgetCapsuleGroups) {
-      resolved.widgetCapsuleGroups = *ovr.widgetCapsuleGroups;
-    }
-    if (ovr.widgetCapsuleRadius.has_value()) {
-      resolved.widgetCapsuleRadius = std::clamp(*ovr.widgetCapsuleRadius, 0.0, 80.0);
-    }
-    if (ovr.showTooltip) {
-      resolved.showTooltip = *ovr.showTooltip;
-    }
-    break; // first match wins
-  }
-
-  island_lanes::resolve(resolved);
-  // ui_scale grows the bar: its thickness and its content scale.
-  const float scale = std::max(0.1F, uiScale);
-  resolved.thickness = static_cast<std::int32_t>(std::lround(static_cast<float>(resolved.thickness) * scale));
-  resolved.scale *= scale;
-  return resolved;
 }
 
 // ── Private helpers ──────────────────────────────────────────────────────────
@@ -1437,7 +1348,7 @@ namespace {
                 [section, depth, key = k.str()](const andromeda::config::FeatureSettings* feature) {
                   return depth == (feature->section.empty() ? 0 : 1)
                       && feature->section == section
-                      && feature->table.key == key
+                      && andromeda::config::tableKey(*feature) == key
                       && feature->merge != nullptr;
                 }
             );
@@ -1507,9 +1418,9 @@ void ConfigService::loadConfigFiles() {
 
   decltype(m_configFileTables) configFileTables;
   decltype(m_configFileCalendarAccountNames) configFileCalendarAccountNames;
-  for (const andromeda::config::OverrideHooks* hooks : andromeda::config::overrideHooks()) {
-    if (hooks->tablesInFiles != nullptr) {
-      hooks->tablesInFiles(merged, configFileTables);
+  for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
+    if (feature->overrides.tablesInFiles != nullptr) {
+      feature->overrides.tablesInFiles(merged, configFileTables);
     }
   }
   if (auto* calendarTbl = merged["calendar"].as_table()) {
@@ -1589,6 +1500,7 @@ void ConfigService::loadConfigFiles() {
     kLog.info("no config files found, using defaults");
     m_lastChange = ConfigChangeSet{};
     m_config = makeDefaultConfig();
+    m_loaded = true;
     m_configFileTables.clear();
     m_configFileCalendarAccountNames.clear();
     m_defaultWallpaperPath.clear();
@@ -1647,6 +1559,7 @@ void ConfigService::loadConfigFiles() {
   if (semanticError.empty()) {
     m_lastChange = computeConfigChangeSet(m_config, nextConfig);
     m_config = std::move(nextConfig);
+    m_loaded = true;
     m_configFileTables = std::move(configFileTables);
     m_configFileCalendarAccountNames = std::move(configFileCalendarAccountNames);
     extractWallpaperFromTable(merged);
@@ -1661,9 +1574,10 @@ void ConfigService::loadConfigFiles() {
         m_overridesTable = std::move(previousOverrides);
       }
     }
-  } else if (m_config.bars.empty()) {
+  } else if (!m_loaded) {
     m_lastChange = ConfigChangeSet{};
     m_config = makeDefaultConfig();
+    m_loaded = true;
     m_configFileTables.clear();
     m_configFileCalendarAccountNames.clear();
     m_defaultWallpaperPath.clear();
@@ -1691,66 +1605,23 @@ void ConfigService::parseConfigTable(
   // Flushed to the log below, preserving the legacy warn-and-continue behavior.
   schema::Diagnostics schemaDiag;
 
-  // Parse [bar.*] named subtables
-  if (const auto* barTblMap = tbl["bar"].as_table()) {
-    std::vector<BarConfig> parsedBars;
-    for (const auto& [barName, barNode] : *barTblMap) {
-      const auto* barTbl = barNode.as_table();
-      if (barTbl == nullptr) {
+  // Every schema-backed section is read through the section registry, so the loader
+  // cannot recognize a section that the validator and exporter do not.
+  const auto readSections = [&](std::span<const schema::SectionSpec> rows) {
+    for (const schema::SectionSpec& spec : rows) {
+      const auto* sectionTbl = tbl[spec.name].as_table();
+      if (sectionTbl == nullptr) {
         continue;
       }
-
-      BarConfig bar;
-      bar.name = std::string(barName.str());
-      // position is read explicitly (the base bar always emits it; monitor
-      // overrides emit it conditionally), the rest via the shared schema.
-      if (auto v = (*barTbl)["position"].value<std::string>()) {
-        bar.position = *v;
-      }
-      readConfigSection(*barTbl, bar, schema::barFieldsSchema(), "bar." + bar.name, schemaDiag);
-
-      // Parse [bar.<name>.monitor.*] overrides — insertion order preserved by toml++.
-      if (const auto* monTblMap = (*barTbl)["monitor"].as_table()) {
-        for (const auto& [monName, monNode] : *monTblMap) {
-          const auto* monTbl = monNode.as_table();
-          if (monTbl == nullptr) {
-            continue;
-          }
-          BarMonitorOverride ovr;
-          ovr.match = std::string(monName.str()); // key is the match unless an explicit `match` overrides it
-          readConfigSection(
-              *monTbl, ovr, schema::barMonitorOverrideSchema(),
-              "bar." + bar.name + ".monitor." + std::string(monName.str()), schemaDiag
-          );
-          bar.monitorOverrides.push_back(std::move(ovr));
-        }
-      }
-
-      parsedBars.push_back(std::move(bar));
-    }
-
-    std::vector<std::string> order;
-    if (const auto* orderNode = (*barTblMap)["order"].as_array()) {
-      order = readStringArray(*orderNode);
-    }
-
-    std::vector<bool> used(parsedBars.size(), false);
-    for (const auto& orderedName : order) {
-      for (std::size_t i = 0; i < parsedBars.size(); ++i) {
-        if (!used[i] && parsedBars[i].name == orderedName) {
-          used[i] = true;
-          config.bars.push_back(std::move(parsedBars[i]));
-          break;
-        }
+      try {
+        spec.read(*sectionTbl, config, schemaDiag);
+      } catch (const std::exception& e) {
+        schemaDiag.error(std::string(spec.name), e.what());
+        kLog.warn("{}: {}", spec.name, e.what());
       }
     }
-
-    for (std::size_t i = 0; i < parsedBars.size(); ++i) {
-      if (!used[i]) {
-        config.bars.push_back(std::move(parsedBars[i]));
-      }
-    }
-  }
+  };
+  readSections(schema::leadingSections());
 
   // Parse [widget.*] — named widget instances with per-widget settings
   if (const auto* widgetTbl = tbl["widget"].as_table()) {
@@ -1773,20 +1644,7 @@ void ConfigService::parseConfigTable(
     }
   }
 
-  // Every schema-backed section is read through the section registry, so the loader
-  // cannot recognize a section that the validator and exporter do not.
-  for (const schema::SectionSpec& spec : schema::sections()) {
-    const auto* sectionTbl = tbl[spec.name].as_table();
-    if (sectionTbl == nullptr) {
-      continue;
-    }
-    try {
-      spec.read(*sectionTbl, config, schemaDiag);
-    } catch (const std::exception& e) {
-      schemaDiag.error(std::string(spec.name), e.what());
-      kLog.warn("{}: {}", spec.name, e.what());
-    }
-  }
+  readSections(schema::sections().subspan(schema::leadingSections().size()));
 
   // Default seeding must apply even when the section is absent, so it runs after the
   // registry pass. A schema read can't tell an explicitly empty list from a missing
@@ -1847,23 +1705,7 @@ void ConfigService::parseConfigTable(
     }
   }
 
-  if (config.bars.empty()) {
-    if (logSummary) {
-      kLog.info("no [bar.*] defined, using defaults");
-    }
-    config.bars.push_back(BarConfig{});
-  }
-
   if (logSummary) {
-    std::string barOrder;
-    for (const auto& bar : config.bars) {
-      if (!barOrder.empty()) {
-        barOrder += ", ";
-      }
-      barOrder += bar.name;
-    }
-    kLog.info("{} bar(s) defined", config.bars.size());
-    kLog.info("bar order: {}", barOrder);
     std::size_t hookKindsUsed = 0;
     for (const auto& cmds : config.hooks.commands) {
       if (!cmds.empty()) {

@@ -227,7 +227,7 @@ namespace {
 
 void Bar::syncInstances() {
   const auto& outputs = m_platform->outputs();
-  const auto& bars = m_config->config().bars;
+  const auto& bars = ::bars(m_config->config());
 
   const auto geometryChanged = [](const BarInstance& instance, const WaylandOutput& output) {
     return instance.outputLogicalX != output.logicalX
