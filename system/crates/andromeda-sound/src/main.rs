@@ -143,7 +143,10 @@ fn apply(mut args: impl Iterator<Item = String>) -> Result<()> {
     pactl(&["set-sink-volume", &target, &vol])?;
     fs::write(&path, conf)?;
     let _ = fs::remove_file(path.with_extension("conf.off"));
-    systemctl(&["enable", "filter-chain.service"])?;
+    // `enable` reloads the whole user manager, up to a second or more, even when it changes nothing.
+    if systemctl(&["is-enabled", "--quiet", "filter-chain.service"]).is_err() {
+        systemctl(&["enable", "filter-chain.service"])?;
+    }
     systemctl(&["restart", "filter-chain.service"])?;
     wait_sink(chain::SINK_NAME)?;
     pactl(&["set-sink-volume", chain::SINK_NAME, &vol])?;
