@@ -129,7 +129,7 @@ namespace {
 } // namespace
 
 ScreenRecorder::ScreenRecorder(SessionBus& bus, NotificationManager& notifications, const CompositorPlatform& platform)
-    : m_bus(bus), m_notifications(notifications), m_platform(platform), m_saved(notifications, &bus) {}
+    : m_bus(bus), m_notifications(notifications), m_platform(platform) {}
 
 ScreenRecorder::~ScreenRecorder() {
   m_changed = nullptr;
@@ -458,7 +458,9 @@ void ScreenRecorder::run(const recording::OfferTrim& effect) {
 
 void ScreenRecorder::tellSaved() {
   if (auto untold = std::exchange(m_untold, std::nullopt); untold.has_value()) {
-    m_saved.tell(i18n::tr("recording.saved"), std::move(untold->text), std::move(untold->file));
+    (void)m_notifications.addInternal(
+        savedFileNotice(i18n::tr("recording.saved"), std::move(untold->text), untold->file)
+    );
   }
 }
 
@@ -494,15 +496,22 @@ void ScreenRecorder::run(const recording::TellExport& effect) {
     m_exportUntold.erase(effect.id);
     m_exports.erase(effect.id);
     kLog.info("part of a recording saved to {}", effect.file);
-    m_saved.tell(i18n::tr("recording.saved"), effect.file, effect.file);
+    (void)m_notifications.addInternal(savedFileNotice(i18n::tr("recording.saved"), effect.file, effect.file));
     return;
   }
   auto fullSaved = m_exportUntold.extract(effect.id);
   run(recording::StopExport{effect.id});
   kLog.warn("saving a part of a recording failed: {}", effect.reason);
-  m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.export-failed"), effect.reason);
+  (void)m_notifications.addInternal(
+      {.appName = kShellNotificationAppName,
+       .summary = i18n::tr("recording.export-failed"),
+       .body = effect.reason,
+       .target = NoticeTarget::Nothing{}}
+  );
   if (!fullSaved.empty()) {
-    m_saved.tell(i18n::tr("recording.saved"), std::move(fullSaved.mapped().text), std::move(fullSaved.mapped().file));
+    (void)m_notifications.addInternal(savedFileNotice(
+        i18n::tr("recording.saved"), std::move(fullSaved.mapped().text), fullSaved.mapped().file
+    ));
   }
 }
 
@@ -540,7 +549,12 @@ void ScreenRecorder::run(const recording::TellUser& effect) {
     const std::string text = sourceGone                ? i18n::tr("recording.source-gone")
         : failed.ending == recording::Ending::DiskFull ? i18n::tr("recording.disk-full")
                                                        : failed.reason;
-    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.failed"), text);
+    (void)m_notifications.addInternal(
+        {.appName = kShellNotificationAppName,
+         .summary = i18n::tr("recording.failed"),
+         .body = text,
+         .target = NoticeTarget::Nothing{}}
+    );
   }
 }
 

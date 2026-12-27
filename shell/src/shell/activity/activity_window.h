@@ -8,6 +8,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
+#include "system/activity_actions.h"
 #include "system/activity_details.h"
 #include "system/activity_monitor.h"
 #include "system/activity_sample.h"
@@ -29,7 +30,6 @@
 #include <string>
 #include <vector>
 
-class ActivityActions;
 class Button;
 class ClipboardService;
 class ConfigService;
@@ -188,29 +188,31 @@ private:
   [[nodiscard]] const ActivityRow* findRow(const std::string& key) const;
   // True when the row's first unit cgroup reports "frozen 1" in cgroup.events (Pause).
   [[nodiscard]] bool isFrozen(const ActivityRow& row) const;
-  // Limit picker indexes (0 = Off) read from the first unit cgroup's cpu.max and memory.high.
+  // Limit picker indexes (0 = Off).
   struct Limits {
     std::size_t cpu = 0;
     std::size_t memory = 0;
   };
-  [[nodiscard]] Limits limitsOf(const ActivityRow& row) const;
   // cgroup files of the selected row, the limited rows and the engine services, read on the SharedWorker.
   struct CgroupControls {
     bool frozen = false;
-    double cpuShare = 0.0;   // cpu.max quota / period; 0 = max
-    double memoryHigh = 0.0; // bytes; 0 = max
+    ActivityActions::Limits limits; // cpu.max and memory.high
     std::uint64_t memoryCurrent = 0;
     bool operator==(const CgroupControls&) const = default;
   };
+  // The row's first unit with a cgroup; its controls stand for the row.
+  [[nodiscard]] const SystemdUnit* cgroupUnit(const ActivityRow& row) const;
   [[nodiscard]] const CgroupControls* controlsOf(const ActivityRow& row) const;
   void readControlsAsync();
-  // One Limit picker change; the other field keeps its pending pick, or its exact cgroup value.
+  // An open request's limits, else the cgroup's.
+  [[nodiscard]] ActivityActions::Limits limitValues(const ActivityRow& row) const;
+  // One Limit picker change; the other field keeps its exact value.
   void setSelectedLimit(bool cpuField, std::size_t index);
   [[nodiscard]] Limits shownLimits(const ActivityRow& row) const;
   void indexRows();
   void setSelectedFrozen(bool frozen);
-  // On when every unit of the row is On; Requesting or Releasing while any call runs; else Off.
-  [[nodiscard]] ActivityMonitor::Efficiency rowEfficiency(const ActivityRow& row) const;
+  // Every unit of the row is wanted in Efficiency Mode.
+  [[nodiscard]] bool rowEfficient(const ActivityRow& row) const;
   void setSelectedEfficiency(bool on);
   void updateLive();
   void forceQuitSelected();
@@ -262,13 +264,6 @@ private:
   bool m_rowStatesReading = false;
   bool m_rowStatesAgain = false;
   std::unordered_map<std::string, std::size_t> m_rowIndex; // row key -> index in rows(), rebuilt per sample
-  struct PendingLimits {
-    std::string key;
-    Limits picks;
-    std::uint64_t cpuUsec = 0;     // CPUQuotaPerSecUSec to send
-    std::uint64_t memoryBytes = 0; // MemoryHigh to send
-  };
-  std::optional<PendingLimits> m_pendingLimits; // picks sent from this window, until the selection changes
 
   std::unique_ptr<ToplevelSurface> m_surface;
   TableAdapter m_tableAdapter{*this}; // outlives m_sceneRoot, which holds the list

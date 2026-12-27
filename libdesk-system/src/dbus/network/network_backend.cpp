@@ -94,7 +94,8 @@ void NetworkBackend::setWirelessEnabled(bool enabled, WirelessEnabledCompletion 
       m_wireless.end(ticket);
       if (standalone) {
         service_notice::actionFailed(i18n::tr("notifications.internal.network"),
-                                     i18n::tr("notifications.internal.network-wireless-failed"));
+                                     i18n::tr("notifications.internal.network-wireless-failed"),
+                                     NoticeTarget::SettingsPage{"wifi"});
       }
       emitCurrent();
     }

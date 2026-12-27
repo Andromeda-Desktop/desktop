@@ -47,5 +47,4 @@ private:
   std::unique_ptr<note_reminders::Reminders> m_engine;
   // Ends with the engine, so that a late answer of the worker is dropped.
   std::shared_ptr<int> m_engineAlive;
-  std::vector<std::uint32_t> m_summaries;
 };

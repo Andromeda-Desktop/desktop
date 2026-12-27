@@ -547,16 +547,24 @@ RowIdentity ActivityWindow::identity(const ActivityRow& row) const {
   return id;
 }
 
-const ActivityWindow::CgroupControls* ActivityWindow::controlsOf(const ActivityRow& row) const {
+const SystemdUnit* ActivityWindow::cgroupUnit(const ActivityRow& row) const {
   const auto& units = m_monitor->userUnits().units();
   for (const auto& name : row.units) {
     if (const auto it = std::ranges::find(units, name, &SystemdUnit::name);
         it != units.end() && !it->controlGroup.empty()) {
-      const auto found = m_controls.find(it->controlGroup);
-      return found != m_controls.end() ? &found->second : nullptr;
+      return &*it;
     }
   }
   return nullptr;
+}
+
+const ActivityWindow::CgroupControls* ActivityWindow::controlsOf(const ActivityRow& row) const {
+  const SystemdUnit* unit = cgroupUnit(row);
+  if (unit == nullptr) {
+    return nullptr;
+  }
+  const auto found = m_controls.find(unit->controlGroup);
+  return found != m_controls.end() ? &found->second : nullptr;
 }
 
 bool ActivityWindow::isFrozen(const ActivityRow& row) const {
@@ -564,17 +572,23 @@ bool ActivityWindow::isFrozen(const ActivityRow& row) const {
   return controls != nullptr && controls->frozen;
 }
 
-ActivityWindow::Limits ActivityWindow::limitsOf(const ActivityRow& row) const {
+ActivityActions::Limits ActivityWindow::limitValues(const ActivityRow& row) const {
   const CgroupControls* controls = controlsOf(row);
-  if (controls == nullptr) {
-    return {};
-  }
+  const ActivityActions::Limits actual = controls != nullptr ? controls->limits : ActivityActions::Limits{};
+  const SystemdUnit* unit = cgroupUnit(row);
+  return unit != nullptr && m_actions != nullptr ? m_actions->limits(unit->name, actual) : actual;
+}
+
+ActivityWindow::Limits ActivityWindow::shownLimits(const ActivityRow& row) const {
+  const ActivityActions::Limits values = limitValues(row);
   Limits limits;
-  if (controls->cpuShare > 0.0) {
-    limits.cpu = nearestIndex(kCpuLimitPercent, controls->cpuShare / m_monitor->activity().cpuCount() * 100.0);
+  if (values.cpuQuotaPerSecUsec != ActivityActions::kNoLimit) {
+    // µs per second of one core, as a percent of all cores.
+    const double percent = static_cast<double>(values.cpuQuotaPerSecUsec) / 10'000.0 / m_monitor->activity().cpuCount();
+    limits.cpu = nearestIndex(kCpuLimitPercent, percent);
   }
-  if (controls->memoryHigh > 0.0) {
-    limits.memory = nearestIndex(kMemoryLimitBytes, controls->memoryHigh);
+  if (values.memoryHighBytes != ActivityActions::kNoLimit) {
+    limits.memory = nearestIndex(kMemoryLimitBytes, static_cast<double>(values.memoryHighBytes));
   }
   return limits;
 }
@@ -631,10 +645,10 @@ void ActivityWindow::readControlsAsync() {
           std::string quota;
           double period = 0.0;
           if (std::ifstream cpu(dir + "/cpu.max"); cpu >> quota >> period && quota != "max" && period > 0.0) {
-            controls.cpuShare = std::stod(quota) / period;
+            controls.limits.cpuQuotaPerSecUsec = static_cast<std::uint64_t>(std::llround(std::stod(quota) / period * 1e6));
           }
           if (std::string high; std::ifstream(dir + "/memory.high") >> high && high != "max") {
-            controls.memoryHigh = std::stod(high);
+            controls.limits.memoryHighBytes = std::stoull(high);
           }
           std::ifstream(dir + "/memory.current") >> controls.memoryCurrent;
           out.emplace(group, controls);
@@ -643,6 +657,13 @@ void ActivityWindow::readControlsAsync() {
       },
       [this](Controls controls) {
         m_controlsReading = false;
+        if (m_actions != nullptr) {
+          for (const auto& unit : m_monitor->userUnits().units()) {
+            if (const auto it = controls.find(unit.controlGroup); it != controls.end()) {
+              m_actions->observeLimits(unit.name, it->second.limits);
+            }
+          }
+        }
         const bool changed = controls != m_controls;
         m_controls = std::move(controls);
         if (std::exchange(m_controlsAgain, false)) {
@@ -655,51 +676,26 @@ void ActivityWindow::readControlsAsync() {
   );
 }
 
-ActivityWindow::Limits ActivityWindow::shownLimits(const ActivityRow& row) const {
-  return m_pendingLimits.has_value() && m_pendingLimits->key == row.key ? m_pendingLimits->picks : limitsOf(row);
-}
-
 void ActivityWindow::setSelectedLimit(bool cpuField, std::size_t index) {
   const ActivityRow* row = selectedRow();
   if (row == nullptr || m_actions == nullptr) {
     return;
   }
-  if (!m_pendingLimits.has_value() || m_pendingLimits->key != row->key) {
-    // The field the user does not touch keeps its exact cgroup value, even one that is not a preset.
-    const CgroupControls* controls = controlsOf(*row);
-    m_pendingLimits = PendingLimits{
-        .key = row->key,
-        .picks = limitsOf(*row),
-        .cpuUsec = controls != nullptr && controls->cpuShare > 0.0
-            ? static_cast<std::uint64_t>(std::llround(controls->cpuShare * 1e6))
-            : ActivityActions::kNoLimit,
-        .memoryBytes = controls != nullptr && controls->memoryHigh > 0.0
-            ? static_cast<std::uint64_t>(controls->memoryHigh)
-            : ActivityActions::kNoLimit,
-    };
-  }
-  PendingLimits& pending = *m_pendingLimits;
+  ActivityActions::Limits wanted = limitValues(*row);
   if (cpuField) {
-    pending.picks.cpu = index;
-    pending.cpuUsec = index == 0 ? ActivityActions::kNoLimit
-                                 : static_cast<std::uint64_t>(kCpuLimitPercent[index]) * 10'000ULL
-                                       * static_cast<std::uint64_t>(m_monitor->activity().cpuCount());
+    wanted.cpuQuotaPerSecUsec = index == 0 ? ActivityActions::kNoLimit
+                                           : static_cast<std::uint64_t>(kCpuLimitPercent[index]) * 10'000ULL
+                                                 * static_cast<std::uint64_t>(m_monitor->activity().cpuCount());
   } else {
-    pending.picks.memory = index;
-    pending.memoryBytes = index == 0 ? ActivityActions::kNoLimit : kMemoryLimitBytes[index];
+    wanted.memoryHighBytes = index == 0 ? ActivityActions::kNoLimit : kMemoryLimitBytes[index];
   }
-  const std::uint64_t cpu = pending.cpuUsec;
-  const std::uint64_t memory = pending.memoryBytes;
-  if (pending.picks.cpu != 0 || pending.picks.memory != 0) {
-    m_limitedKeys.insert(row->key);
-  } else {
-    m_limitedKeys.erase(row->key);
-  }
+  // Kept after Off too: a refused Off leaves the row limited.
+  m_limitedKeys.insert(row->key);
   const auto& known = m_monitor->userUnits().units();
   const auto ticket = beginAction();
   for (const auto& name : row->units) {
     if (const auto it = std::ranges::find(known, name, &SystemdUnit::name); it != known.end()) {
-      m_actions->setLimits(*it, cpu, memory, [this, ticket](const ActivityActionResult& result) {
+      m_actions->setLimits(*it, wanted, [this, ticket](const ActivityActionResult& result) {
         reportActionError(ticket, actionError(result));
       });
     }
@@ -722,17 +718,10 @@ void ActivityWindow::setSelectedFrozen(bool frozen) {
   }
 }
 
-ActivityMonitor::Efficiency ActivityWindow::rowEfficiency(const ActivityRow& row) const {
-  using Efficiency = ActivityMonitor::Efficiency;
-  bool allOn = !row.units.empty();
-  for (const auto& unit : row.units) {
-    const Efficiency state = m_monitor->efficiency(unit);
-    if (state == Efficiency::Requesting || state == Efficiency::Releasing) {
-      return state;
-    }
-    allOn = allOn && state == Efficiency::On;
-  }
-  return allOn ? Efficiency::On : Efficiency::Off;
+bool ActivityWindow::rowEfficient(const ActivityRow& row) const {
+  return !row.units.empty() && std::ranges::all_of(row.units, [this](const std::string& unit) {
+    return m_monitor->efficiencyWanted(unit);
+  });
 }
 
 void ActivityWindow::setSelectedEfficiency(bool on) {
@@ -784,7 +773,7 @@ std::string ActivityWindow::structureKey() const {
     key += history != nullptr && !history->longMemoryMb.empty() ? "|long" : "";
     key += isFrozen(*row) ? "|frozen" : "";
     key += row->swapBytes > 0 ? "|swap" : "";
-    const Limits limits = limitsOf(*row);
+    const Limits limits = shownLimits(*row);
     key += std::format("|l{}{}", limits.cpu, limits.memory);
     if (const auto* state = rowState(row->key); state != nullptr) {
       key += std::format(
@@ -884,7 +873,6 @@ void ActivityWindow::select(const std::string& key) {
     m_inspectorScroll = {};
     m_confirm = Confirm::None;
     m_inspectTab = InspectTab::Overview;
-    m_pendingLimits.reset();
   }
   setSelectedKey(key);
   m_inspectorHidden = false;

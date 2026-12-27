@@ -5,7 +5,6 @@
 #include "capture/recording_pipeline.h"
 #include "capture/recording_state.h"
 #include "core/poll_source.h"
-#include "notification/saved_file_notices.h"
 
 #include <chrono>
 #include <functional>
@@ -122,7 +121,6 @@ private:
   };
   std::optional<Untold> m_untold;
   std::map<recording::Id, Untold> m_exportUntold;
-  SavedFileNotices m_saved;
   std::map<recording::Id, Work> m_work;
   std::vector<std::future<void>> m_tearingDown;
   std::map<recording::Id, std::unique_ptr<RecordingExport>> m_exports;

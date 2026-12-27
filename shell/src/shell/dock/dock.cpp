@@ -1908,7 +1908,10 @@ void Dock::tryFulfillPendingLaunchFocus() {
     joined->first->stage = Stage::Unconfirmed;
   }
   for (const auto& [app, result] : notices) {
-    notify::info("Andromeda", app, i18n::tr(result == Result::Unfocused ? "dock.launch-unfocused" : "dock.launch-unconfirmed"));
+    notify::info(
+        "Andromeda", app, i18n::tr(result == Result::Unfocused ? "dock.launch-unfocused" : "dock.launch-unconfirmed"),
+        NoticeTarget::Nothing{}
+    );
   }
 }
 
@@ -1937,7 +1940,9 @@ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell
     m_launches.push_back(launch);
     if (!m_launchTimer.active()) scheduleLaunchDeadline();
   };
-  const auto unconfirmed = [&] { notify::info("Andromeda", launch.app, i18n::tr("dock.launch-unconfirmed")); };
+  const auto unconfirmed = [&] {
+    notify::info("Andromeda", launch.app, i18n::tr("dock.launch-unconfirmed"), NoticeTarget::Nothing{});
+  };
   const auto candidates = [&] {
     return shell::dock::windowsForDockItem(*m_platform, launch.idLower, launch.wmClassLower,
         shell::dock::dockFilterOutput(instance.config, instance.output));

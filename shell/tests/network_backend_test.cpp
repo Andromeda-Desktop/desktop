@@ -83,7 +83,7 @@ int main() {
       TEST_CHECK(state.ssid == backend.state().ssid);
       ++changes;
     });
-    service_notice::setSink([&](service_notice::Level level, std::string, std::string, std::string) {
+    service_notice::setSink([&](service_notice::Level level, std::string, std::string, std::string, NoticeTarget) {
       TEST_CHECK(level == service_notice::Level::Error);
       ++notices;
     });

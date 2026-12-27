@@ -105,7 +105,7 @@ namespace phone {
       const bool pending = command != nullptr && command->phase == LinkCommandState::Phase::Pending &&
                            command->command == keys[i].command;
       keys[i].on = pending ? command->value == 1 : states[i] == 1;
-      keys[i].enabled = states[i] >= 0 && !pending;
+      keys[i].enabled = states[i] >= 0;
       keys[i].glyph = keys[i].on ? glyphs[i].first : glyphs[i].second;
       if (keys[i].on && carries[i]) {
         keys[i].tooltip = carriesTip[i];

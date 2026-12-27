@@ -141,12 +141,18 @@ void PluginLauncherProvider::reloadScript() {
   auto name = m_sourcePath.filename().string();
   if (code.empty()) {
     kLog.warn("launcher provider '{}': failed to reload '{}'", m_entryId, m_sourcePath.string());
-    notify::error(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name);
+    notify::error(
+        kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name,
+        NoticeTarget::SettingsPage{"plugins"}
+    );
     return;
   }
   if (m_runtime == nullptr) {
     kLog.warn("launcher provider '{}': runtime unavailable for reload", m_entryId);
-    notify::error(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name);
+    notify::error(
+        kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name,
+        NoticeTarget::SettingsPage{"plugins"}
+    );
     return;
   }
 
@@ -157,7 +163,7 @@ void PluginLauncherProvider::reloadScript() {
     m_onResultsChanged();
   }
   kLog.info("hot reload: reloaded launcher provider '{}'", m_entryId);
-  notify::info(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reloaded"), name);
+  notify::info(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reloaded"), name, NoticeTarget::Nothing{});
 }
 
 std::string PluginLauncherProvider::buildProviderInput(std::string_view sub) const {
@@ -201,7 +207,8 @@ bool PluginLauncherProvider::callScript(std::string handler, const std::string& 
     // Not an error notice: that one stays on screen, and the runtime sent it when it disabled the plugin.
     notify::info(
         kShellNotificationAppName, i18n::tr("plugins.auto-disabled.title"),
-        i18n::tr("plugins.auto-disabled.body-timeouts", "plugin", displayName())
+        i18n::tr("plugins.auto-disabled.body-timeouts", "plugin", displayName()),
+        NoticeTarget::SettingsPage{"plugins"}
     );
   }
   return false;

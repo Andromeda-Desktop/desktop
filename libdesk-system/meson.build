@@ -117,6 +117,7 @@ _sources = files(
   'src/system/launch_context.cpp',
   'src/system/open_terminal_here.cpp',
   'src/system/rfkill_helper.cpp',
+  'src/dbus/notice_target.cpp',
   'src/dbus/service_notice.cpp',
   'src/core/process/process.cpp',
   'src/core/process/app_zygote.cpp',

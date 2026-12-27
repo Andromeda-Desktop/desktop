@@ -330,7 +330,10 @@ Application::Application()
       apps = i18n::tr("notifications.internal.focus-summary-more", "apps", apps, "count", held.size() - 3);
     }
     (void)m_notificationManager.addInternal(
-        kShellNotificationAppName, i18n::trp("notifications.internal.focus-summary", total, "focus", ended.name), apps
+        {.appName = kShellNotificationAppName,
+         .summary = i18n::trp("notifications.internal.focus-summary", total, "focus", ended.name),
+         .body = apps,
+         .target = NoticeTarget::Nothing{}}
     );
   });
   m_notificationManager.setStateCallback([this] {

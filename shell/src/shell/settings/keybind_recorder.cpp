@@ -194,7 +194,7 @@ void KeybindRecorder::handleKeyDown(std::uint32_t sym, std::uint32_t modifiers) 
   if ((modifiers & KeyMod::Super) != 0 || KeySymbol::isSuperModifier(sym)) {
     notify::error(
         i18n::tr("notifications.internal.keybind-app"), i18n::tr("notifications.internal.keybind-invalid-title"),
-        i18n::tr("notifications.internal.keybind-invalid-super")
+        i18n::tr("notifications.internal.keybind-invalid-super"), NoticeTarget::Nothing{}
     );
     exitRecording(false);
     return;
@@ -203,7 +203,7 @@ void KeybindRecorder::handleKeyDown(std::uint32_t sym, std::uint32_t modifiers) 
   if (m_modifierPolicy == ModifierPolicy::Forbidden && KeySymbol::isModifier(sym)) {
     notify::error(
         i18n::tr("notifications.internal.keybind-app"), i18n::tr("notifications.internal.keybind-invalid-title"),
-        i18n::tr("notifications.internal.keybind-invalid-modifier")
+        i18n::tr("notifications.internal.keybind-invalid-modifier"), NoticeTarget::Nothing{}
     );
     exitRecording(false);
     return;
@@ -218,7 +218,7 @@ void KeybindRecorder::handleKeyDown(std::uint32_t sym, std::uint32_t modifiers) 
   if (m_modifierPolicy == ModifierPolicy::Required && modifiers == 0 && isPrintableKey(sym)) {
     notify::error(
         i18n::tr("notifications.internal.keybind-app"), i18n::tr("notifications.internal.keybind-invalid-title"),
-        i18n::tr("notifications.internal.keybind-invalid-printable")
+        i18n::tr("notifications.internal.keybind-invalid-printable"), NoticeTarget::Nothing{}
     );
     exitRecording(false);
     return;
@@ -227,7 +227,7 @@ void KeybindRecorder::handleKeyDown(std::uint32_t sym, std::uint32_t modifiers) 
   if (m_modifierPolicy == ModifierPolicy::Forbidden && modifiers != 0) {
     notify::error(
         i18n::tr("notifications.internal.keybind-app"), i18n::tr("notifications.internal.keybind-invalid-title"),
-        i18n::tr("notifications.internal.keybind-invalid-modifier")
+        i18n::tr("notifications.internal.keybind-invalid-modifier"), NoticeTarget::Nothing{}
     );
     exitRecording(false);
     return;
@@ -238,7 +238,7 @@ void KeybindRecorder::handleKeyDown(std::uint32_t sym, std::uint32_t modifiers) 
   if (modifiers == KeyMod::Shift && isPrintableKey(sym)) {
     notify::error(
         i18n::tr("notifications.internal.keybind-app"), i18n::tr("notifications.internal.keybind-invalid-title"),
-        i18n::tr("notifications.internal.keybind-invalid-printable")
+        i18n::tr("notifications.internal.keybind-invalid-printable"), NoticeTarget::Nothing{}
     );
     exitRecording(false);
     return;

@@ -1,5 +1,4 @@
 #include "app/main_loop.h"
-#include "net/uri.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/bus_names.h"
 #include "protocols/shell_socket.h"
@@ -311,7 +310,7 @@ void Application::syncScheduledShutdown() {
                      i18n::tr(reboot ? "control-center.power-menu.scheduled-reboot-soon"
                                      : "control-center.power-menu.scheduled-shutdown-soon",
                               "minutes", std::to_string(mark.count())),
-                     i18n::tr("control-center.power-menu.scheduled-body"));
+                     i18n::tr("control-center.power-menu.scheduled-body"), NoticeTarget::Nothing{});
         syncScheduledShutdown();
       });
       return;
@@ -664,7 +663,11 @@ void Application::syncNotificationDaemon() {
     m_poll.notification.setDbusService(nullptr);
     m_notificationDaemonMode = NotificationDaemonMode::Failed;
     m_notificationManager.addInternal(
-        kShellNotificationAppName, i18n::tr("notifications.internal.dbus-disabled"), ownerError.what(), Urgency::Low
+        {.appName = kShellNotificationAppName,
+         .summary = i18n::tr("notifications.internal.dbus-disabled"),
+         .body = ownerError.what(),
+         .target = NoticeTarget::Nothing{},
+         .urgency = Urgency::Low}
     );
   }
 }
@@ -815,7 +818,7 @@ void Application::syncPolkitAgent() {
         if (polkit_session::isNoSessionForPidError(error)) {
           notify::error(
               kShellNotificationAppName, i18n::tr("notifications.internal.polkit-agent"),
-              i18n::tr("notifications.internal.polkit-no-session")
+              i18n::tr("notifications.internal.polkit-no-session"), NoticeTarget::Nothing{}
           );
         }
         dropPolkitAgent();
@@ -957,8 +960,11 @@ void Application::initServices() {
   // can now be reported with a translated message.
   if (m_earlySessionBusError.has_value()) {
     m_notificationManager.addInternal(
-        kShellNotificationAppName, i18n::tr("notifications.internal.session-bus-unavailable"), *m_earlySessionBusError,
-        Urgency::Low
+        {.appName = kShellNotificationAppName,
+         .summary = i18n::tr("notifications.internal.session-bus-unavailable"),
+         .body = *m_earlySessionBusError,
+         .target = NoticeTarget::Nothing{},
+         .urgency = Urgency::Low}
     );
     m_earlySessionBusError.reset();
   }
@@ -1905,19 +1911,6 @@ void Application::initSystemBusServices() {
       m_peopleService->setRangCallback([this](std::uint32_t uid, const std::string& name, bool alarm) {
         onOthersRing(uid, name, alarm);
       });
-      m_notificationManager.addInternalActionCallback(
-          [this](std::uint32_t id, const std::string& key, const std::string&, const std::string&) {
-            const auto ring = std::ranges::find_if(m_othersRings, [id](const auto& r) { return r.second.notification == id; });
-            if (ring == m_othersRings.end() || key != "switch" || m_peopleService == nullptr) {
-              return;
-            }
-            const auto& others = m_peopleService->others();
-            if (const auto person = std::ranges::find(others, ring->first, &PeopleService::Person::uid);
-                person != others.end()) {
-              switchUser(person->login, person->name);
-            }
-          }
-      );
       m_powerOverlay.setPeople(m_peopleService.get());
     } catch (const std::exception& e) {
       kLog.warn("switch user is not followed: {}", e.what());
@@ -1949,37 +1942,20 @@ void Application::initSystemBusServices() {
             "automount"
         );
         m_udisksService->setMountedCallback([this](const UDisksService::Mounted& drive) {
-          NotificationRequest request;
-          request.appName = i18n::tr("notifications.internal.drive");
-          request.summary = i18n::tr("notifications.internal.drive-mounted", "label", drive.label);
-          request.body = drive.mountPoint;
-          request.origin = NotificationOrigin::Internal;
-          request.actions = {
-              "default",
-              i18n::tr("notifications.internal.drive-open"),
-              "eject",
-              i18n::tr("notifications.internal.drive-eject"),
-          };
-          const std::uint32_t id = m_notificationManager.addOrReplace(std::move(request));
-          if (id != 0) {
-            m_driveNotifications[id] = {drive.blockPath, drive.mountPoint};
-          }
-        });
-        m_notificationManager.addInternalActionCallback([this](
-                                                            std::uint32_t id, const std::string& actionKey,
-                                                            const std::string& activationToken, const std::string&
-                                                        ) {
-          const auto it = m_driveNotifications.find(id);
-          if (it == m_driveNotifications.end()) {
-            return;
-          }
-          const auto [blockPath, mountPoint] = it->second;
-          m_driveNotifications.erase(it);
-          if (actionKey == "default") {
-            (void)net::openInBrowser(uri::fileUri(mountPoint), activationToken);
-          } else if (actionKey == "eject" && m_udisksService != nullptr) {
-            m_udisksService->eject(blockPath);
-          }
+          m_notificationManager.addInternal(
+              {.appName = i18n::tr("notifications.internal.drive"),
+               .summary = i18n::tr("notifications.internal.drive-mounted", "label", drive.label),
+               .body = drive.mountPoint,
+               .target = NoticeTarget::File{drive.mountPoint},
+               .buttons = {
+                   {"eject", i18n::tr("notifications.internal.drive-eject"),
+                    [this, blockPath = drive.blockPath](std::uint32_t, const std::string&) {
+                      if (m_udisksService != nullptr) {
+                        m_udisksService->eject(blockPath);
+                      }
+                    }},
+               }}
+          );
         });
       } catch (const std::exception& e) {
         kLog.warn("drive automount disabled: {}", e.what());
@@ -2748,13 +2724,27 @@ void Application::onOthersRing(std::uint32_t uid, const std::string& name, bool 
   if (again) {
     return;
   }
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.others-app");
-  request.summary = i18n::tr(alarm ? "notifications.internal.others-alarm" : "notifications.internal.others-timer", "name", name);
-  request.body = i18n::tr("notifications.internal.others-body", "name", name);
-  request.origin = NotificationOrigin::Internal;
-  request.actions = {"switch", i18n::tr("launcher.providers.people.switch-to", "name", name)};
-  ring.notification = m_notificationManager.addOrReplace(std::move(request));
+  ring.notification = m_notificationManager.addInternal(
+      {.appName = i18n::tr("notifications.internal.others-app"),
+       .summary = i18n::tr(
+           alarm ? "notifications.internal.others-alarm" : "notifications.internal.others-timer", "name", name
+       ),
+       .body = i18n::tr("notifications.internal.others-body", "name", name),
+       .target = NoticeTarget::Nothing{},
+       .buttons = {
+           {"switch", i18n::tr("launcher.providers.people.switch-to", "name", name),
+            [this, uid](std::uint32_t, const std::string&) {
+              if (m_peopleService == nullptr) {
+                return;
+              }
+              const auto& others = m_peopleService->others();
+              if (const auto person = std::ranges::find(others, uid, &PeopleService::Person::uid);
+                  person != others.end()) {
+                switchUser(person->login, person->name);
+              }
+            }},
+       }}
+  );
   if (m_soundPlayer != nullptr) {
     m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
   }
@@ -2803,8 +2793,10 @@ void Application::notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedA
     times += std::format("{}{:%H:%M}", times.empty() ? "" : ", ", std::chrono::floor<std::chrono::minutes>(local));
   }
   m_notificationManager.addInternal(
-      kShellNotificationAppName, i18n::tr("lockscreen.failed-unlocks.summary", "count", rejectedAtMs.size()),
-      i18n::tr("lockscreen.failed-unlocks.body", "times", times), Urgency::Normal
+      {.appName = kShellNotificationAppName,
+       .summary = i18n::tr("lockscreen.failed-unlocks.summary", "count", rejectedAtMs.size()),
+       .body = i18n::tr("lockscreen.failed-unlocks.body", "times", times),
+       .target = NoticeTarget::Nothing{}}
   );
 }
 
@@ -3220,7 +3212,11 @@ void Application::initSessionBusServices() {
       kLog.warn("mpris disabled: {}", error);
       m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, nullptr, &m_weatherService, &m_httpClient);
       m_notificationManager.addInternal(
-          kShellNotificationAppName, i18n::tr("notifications.internal.mpris-disabled"), error, Urgency::Low
+          {.appName = kShellNotificationAppName,
+           .summary = i18n::tr("notifications.internal.mpris-disabled"),
+           .body = error,
+           .target = NoticeTarget::Nothing{},
+           .urgency = Urgency::Low}
       );
     }
 

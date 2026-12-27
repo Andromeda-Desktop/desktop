@@ -92,53 +92,89 @@ namespace term {
 
   } // namespace
 
-  void TerminalApp::exportControl() {
-    if (bus() == nullptr) {
+  void TerminalApp::exportControl(SessionBus* bus) {
+    if (bus == nullptr) {
       return;
     }
-    // Runs a control call; a control::Error becomes the D-Bus error of the same name.
-    const auto run = [this](const char* method, nlohmann::json args) {
-      try {
-        return controlCall(method, args);
-      } catch (const control::Error& e) {
-        throw sdbus::Error(sdbus::Error::Name{e.name}, e.what());
-      }
+    // Answers once the app is up; a control::Error becomes the D-Bus error of the same name.
+    const auto answer = [this]<typename... Out>(sdbus::Result<Out...>&& result, auto call) {
+      auto reply = std::make_shared<sdbus::Result<Out...>>(std::move(result));
+      whenStarted([reply, call = std::move(call)] {
+        // Whoever asked can be gone, and so can the bus.
+        try {
+          try {
+            if constexpr (sizeof...(Out) == 0) {
+              call();
+              reply->returnResults();
+            } else {
+              reply->returnResults(call());
+            }
+          } catch (const control::Error& e) {
+            reply->returnError(sdbus::Error(sdbus::Error::Name{e.name}, e.what()));
+          }
+        } catch (const sdbus::Error& e) {
+          kLog.warn("a control call could not be answered: {}", e.what());
+        }
+      });
     };
-    auto object = sdbus::createObject(bus()->connection(), sdbus::ObjectPath{control::kPath});
+    using Entries = sdbus::Result<std::vector<Entry>>;
+    auto object = sdbus::createObject(bus->connection(), sdbus::ObjectPath{control::kPath});
     object
         ->addVTable(
-            sdbus::registerMethod("ListSessions").withOutputParamNames("sessions").implementedAs([run] {
-              return toEntries(run("ListSessions", nlohmann::json::array()));
-            }),
-            sdbus::registerMethod("ListWorkspaces").withOutputParamNames("workspaces").implementedAs([run] {
-              return toEntries(run("ListWorkspaces", nlohmann::json::array()));
-            }),
+            sdbus::registerMethod("ListSessions")
+                .withOutputParamNames("sessions")
+                .implementedAs([this, answer](Entries&& result) {
+                  answer(std::move(result), [this] {
+                    return toEntries(controlCall("ListSessions", nlohmann::json::array()));
+                  });
+                }),
+            sdbus::registerMethod("ListWorkspaces")
+                .withOutputParamNames("workspaces")
+                .implementedAs([this, answer](Entries&& result) {
+                  answer(std::move(result), [this] {
+                    return toEntries(controlCall("ListWorkspaces", nlohmann::json::array()));
+                  });
+                }),
             sdbus::registerMethod("Open")
                 .withInputParamNames("options")
                 .withOutputParamNames("id")
-                .implementedAs([run](const Entry& options) {
-                  return run("Open", nlohmann::json::array({toJson(options)})).get<std::uint64_t>();
+                .implementedAs([this, answer](sdbus::Result<std::uint64_t>&& result, const Entry& options) {
+                  answer(std::move(result), [this, options] {
+                    return controlCall("Open", nlohmann::json::array({toJson(options)})).get<std::uint64_t>();
+                  });
                 }),
             sdbus::registerMethod("SendText")
                 .withInputParamNames("id", "text", "paste")
-                .implementedAs([run](std::uint64_t id, const std::string& text, bool paste) {
-                  run("SendText", {id, text, paste});
+                .implementedAs([this, answer](
+                                   sdbus::Result<>&& result, std::uint64_t id, const std::string& text, bool paste
+                               ) {
+                  answer(std::move(result), [this, id, text, paste] { controlCall("SendText", {id, text, paste}); });
                 }),
             sdbus::registerMethod("GetText")
                 .withInputParamNames("id", "extent")
                 .withOutputParamNames("text")
-                .implementedAs([run](std::uint64_t id, const std::string& extent) {
-                  return run("GetText", {id, extent}).get<std::string>();
+                .implementedAs([this, answer](
+                                   sdbus::Result<std::string>&& result, std::uint64_t id, const std::string& extent
+                               ) {
+                  answer(std::move(result), [this, id, extent] {
+                    return controlCall("GetText", {id, extent}).get<std::string>();
+                  });
                 }),
-            sdbus::registerMethod("Focus").withInputParamNames("id").implementedAs([run](std::uint64_t id) {
-              run("Focus", {id});
-            }),
-            sdbus::registerMethod("Close").withInputParamNames("id").implementedAs([run](std::uint64_t id) {
-              run("Close", {id});
-            }),
+            sdbus::registerMethod("Focus").withInputParamNames("id").implementedAs(
+                [this, answer](sdbus::Result<>&& result, std::uint64_t id) {
+                  answer(std::move(result), [this, id] { controlCall("Focus", {id}); });
+                }
+            ),
+            sdbus::registerMethod("Close").withInputParamNames("id").implementedAs(
+                [this, answer](sdbus::Result<>&& result, std::uint64_t id) {
+                  answer(std::move(result), [this, id] { controlCall("Close", {id}); });
+                }
+            ),
             sdbus::registerMethod("Rename")
                 .withInputParamNames("id", "name")
-                .implementedAs([run](std::uint64_t id, const std::string& name) { run("Rename", {id, name}); }),
+                .implementedAs([this, answer](sdbus::Result<>&& result, std::uint64_t id, const std::string& name) {
+                  answer(std::move(result), [this, id, name] { controlCall("Rename", {id, name}); });
+                }),
             sdbus::registerSignal("SessionsChanged"), sdbus::registerSignal("WorkspacesChanged"))
         .forInterface(control::kInterface);
     m_control = std::make_unique<DbusServer>(std::move(object));

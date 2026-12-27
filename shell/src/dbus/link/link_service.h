@@ -289,7 +289,7 @@ private:
   void detach();
   void notify();
   void onReceived(const std::string& deviceId, const std::string& kind, const std::string& text);
-  void onAction(std::uint32_t id, const std::string& action, const std::string& activationToken);
+  void answerHotspot(std::uint32_t notification, const std::string& deviceId, bool allow, bool always);
   void onOffered(
       const std::string& transferId, const std::string& deviceId,
       const std::vector<std::pair<std::string, std::uint64_t>>& files
@@ -311,11 +311,6 @@ private:
   void stopRinging();
   [[nodiscard]] std::string deviceName(const std::string& deviceId) const override;
 
-  struct ReceivedShare {
-    bool link = false;
-    std::string text;
-  };
-
   struct Transfer {
     std::string deviceId;
     bool incoming = false;
@@ -329,23 +324,14 @@ private:
     std::uint64_t progressSerial = 0;
   };
 
-  // What a transfer notification's actions act on: the transfer, or the files it delivered.
-  struct TransferAction {
-    std::string transferId;
-    std::vector<std::string> paths;
-  };
-
   NameOwnerWatch m_linkOwner;
   std::unique_ptr<sdbus::IProxy> m_link;
   NotificationManager& m_notifications;
   ClipboardService& m_clipboard;
-  // Received shares by the id of the notification that offers them, until it closes.
-  std::unordered_map<std::uint32_t, ReceivedShare> m_received;
   std::unordered_map<std::string, Transfer> m_transfers;
   std::uint64_t m_progressVersion = 0;
   ChangeCallback m_activityCallback;
   SharingCallback m_sharingCallback;
-  std::unordered_map<std::uint32_t, TransferAction> m_transferActions;
   std::vector<std::string> m_autoAccept;
   std::set<std::string> m_paused;
   std::map<std::string, Requested<bool>> m_connectionWishes; // by device id
@@ -389,7 +375,6 @@ private:
   std::uint32_t m_hotspotNotice = 0;
   /// The question whether to join a phone's hotspot, and the phone it is for.
   std::uint32_t m_hotspotAsk = 0;
-  std::string m_hotspotAskDevice;
   // The phone this desktop rings for, the notification that offers Stop, and the ring's timers.
   std::optional<std::string> m_ringingFor;
   std::uint32_t m_ringNotification = 0;

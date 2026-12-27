@@ -13,15 +13,7 @@ namespace {
 } // namespace
 
 BluetoothPairingNotice::BluetoothPairingNotice(NotificationManager& notifications, Hooks hooks)
-    : m_notifications(notifications), m_hooks(std::move(hooks)) {
-  m_notifications.addInternalActionCallback(
-      [this](std::uint32_t id, const std::string& action, const std::string& /*token*/, const std::string& /*sender*/) {
-        if (id != 0 && id == m_notification && (action == "default" || action == "show")) {
-          m_hooks.openPage();
-        }
-      }
-  );
-}
+    : m_notifications(notifications), m_hooks(std::move(hooks)) {}
 
 void BluetoothPairingNotice::show(const BluetoothPairingRequest& request, const std::string& device, bool startedHere) {
   // A shown passkey is reported again at every digit; a page taking or leaving the question asks anew.
@@ -40,13 +32,14 @@ void BluetoothPairingNotice::show(const BluetoothPairingRequest& request, const 
     m_hooks.openPage();
     return;
   }
-  NotificationRequest notification;
-  notification.appName = i18n::tr("notifications.internal.bluetooth");
-  notification.summary = i18n::tr("control-center.bluetooth.pair-title", "device", device);
-  notification.origin = NotificationOrigin::Internal;
-  notification.icon = std::string("andromeda-glyph:bluetooth");
-  notification.timeout = kTimeoutMs;
   const std::string label = i18n::tr("notifications.internal.activity-show");
-  notification.actions = {"default", label, "show", label};
-  m_notification = m_notifications.addOrReplace(std::move(notification));
+  const NoticeCode open = [this](std::uint32_t, const std::string&) { m_hooks.openPage(); };
+  m_notification = m_notifications.addInternal(
+      {.appName = i18n::tr("notifications.internal.bluetooth"),
+       .summary = i18n::tr("control-center.bluetooth.pair-title", "device", device),
+       .target = NoticeTarget::SettingsPage{"bluetooth"},
+       .buttons = {{"default", label, open}, {"show", label, open}},
+       .timeout = kTimeoutMs,
+       .icon = "andromeda-glyph:bluetooth"}
+  );
 }

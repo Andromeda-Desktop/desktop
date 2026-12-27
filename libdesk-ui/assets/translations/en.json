@@ -2387,7 +2387,6 @@
   "notifications": {
     "actions": {
       "fallback": "Action",
-      "open": "Open",
       "show-in-folder": "Show in folder"
     },
     "copy-code": {
@@ -2448,7 +2447,6 @@
       "activity-stop-dont-start": "Stop and Don't Start at Login",
       "drive": "Drives",
       "drive-mounted": "{label} is ready",
-      "drive-open": "Open",
       "others-app": "Switch user",
       "others-timer": "{name}'s timer is done",
       "others-alarm": "{name}'s alarm is ringing",
@@ -2461,10 +2459,7 @@
       "drive-busy": "Close files on the drive and try again.",
       "setup-folder-changed": "The setup folder was changed",
       "setup-folder-changed-body": "Review the change or keep your own settings.",
-      "setup-folder-review": "Review",
       "setup-folder-failed": "Your folder is not up to date",
-      "setup-folder-show": "Show",
-      "setup-steps-open": "Show",
       "action-not-authorized": "Authorization was not granted.",
       "action-no-reply": "The service did not respond. Check the current state before trying again.",
       "action-no-service": "The service for this is not running. Try again.",
@@ -2538,7 +2533,6 @@
       "calendar-reminder-catchup-title": "More upcoming events",
       "calendar-reminder-in": "Starts in {minutes} min · {time}",
       "calendar-reminder-now": "Starts now · {time}",
-      "calendar-reminder-open": "Open",
       "calendar-reminder-untitled": "Untitled event",
       "calendar-reminder-with-location": "{when}\n{location}",
       "notes": "Notes",
@@ -2623,7 +2617,9 @@
       "desktop": "Desktop",
       "config": "Configuration",
       "config-errors-title": "Configuration errors",
-      "config-warnings-title": "Configuration warnings"
+      "config-warnings-title": "Configuration warnings",
+      "target-gone": "That file is no longer there",
+      "target-app-gone": "That app is not installed"
     }
   },
   "osd": {

@@ -49,11 +49,9 @@ private:
   struct Pending {
     std::string sender;
   };
-  struct Result {
-    std::vector<std::string> files;
-    std::string text;
-    bool link = false;
-  };
+
+  // A message that only informs.
+  void tell(std::string summary, std::string body);
 
   void refresh();
   void apply(const std::map<std::string, sdbus::Variant>& properties);
@@ -65,7 +63,6 @@ private:
       std::uint64_t id, const std::string& status, const std::vector<std::string>& files,
       const std::vector<std::pair<std::string, std::string>>& texts, const std::string& error
   );
-  void onAction(std::uint32_t notification, const std::string& action, const std::string& activationToken);
   void call(const std::string& method);
   void call(const std::string& method, std::uint64_t id);
   void notify();
@@ -74,12 +71,10 @@ private:
   ClipboardService& m_clipboard;
   NameOwnerWatch m_linkOwner;
   std::unique_ptr<sdbus::IProxy> m_proxy;
-  std::unique_ptr<sdbus::IProxy> m_fileManager;
   ChangeCallback m_changeCallback;
   // Keyed by the offer id, then by the notification that shows it.
   std::map<std::uint64_t, Pending> m_offers;
   std::map<std::uint32_t, std::uint64_t> m_offerNotifications;
-  std::map<std::uint32_t, Result> m_results;
   std::map<std::uint64_t, std::string> m_sends;
   std::vector<std::pair<std::string, std::string>> m_nearby;
   std::string m_name;

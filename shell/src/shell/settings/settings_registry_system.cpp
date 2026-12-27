@@ -246,7 +246,8 @@ namespace settings {
                     auto finish = [done = std::move(done)](sd_bus_message* result, std::string, std::string_view name) {
                       if (result == nullptr) {
                         service_notice::actionFailed(i18n::tr("settings.datetime.title"),
-                                                     i18n::tr("settings.datetime.local-rtc-failed"), name);
+                                                     i18n::tr("settings.datetime.local-rtc-failed"),
+                                                     NoticeTarget::SettingsPage{"date-time"}, name);
                       }
                       done();
                     };

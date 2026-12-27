@@ -78,7 +78,9 @@ namespace {
 
     open = {there[0], there[1], dir / "gone"};
     files = std::make_unique<SessionBus>(sdbus::ServiceName{kName});
-    service = std::make_unique<open_folders::Service>(*files, [&] { return open; });
+    service = std::make_unique<open_folders::Service>(
+        *files, [&] { return open; }, [](const std::function<void()>& request) { request(); }
+    );
     check(until([&] { return client.folders() == Paths{there[0], there[1]}; }), "the folders of Files, without one that is gone");
 
     open = {there[2]};

@@ -22,7 +22,6 @@
 #include "ipc/ipc_service.h"
 #include "notification/notification.h"
 #include "notification/notification_manager.h"
-#include "notification/saved_file_notices.h"
 #include "pipewire/sound_player.h"
 #include "protocols/async_file_writer.h"
 #include "render/core/image_encoder.h"
@@ -445,7 +444,7 @@ ScreenshotService::ScreenshotService(
     NotificationManager& notifications, ClipboardService* clipboard
 )
     : m_wayland(wayland), m_platform(platform), m_notifications(notifications), m_configService(configService),
-      m_clipboard(clipboard), m_saved(std::make_unique<SavedFileNotices>(notifications, nullptr)),
+      m_clipboard(clipboard),
       m_preview(
           wayland, platform, configService,
           capture::CapturePreviewUi::Actions{
@@ -464,21 +463,9 @@ ScreenshotService::ScreenshotService(
                                                                                              .files = *this,
                                                                                              .shell = *this,
                                                                                          }
-                                                                                     ) {
-  m_notifications.addInternalActionCallback(
-      [this](uint32_t id, const std::string& /*action*/, const std::string& /*token*/, const std::string& /*sender*/) {
-        if (auto node = m_unfinished.extract(id)) {
-          node.mapped()();
-        }
-      }
-  );
-  m_notifications.addCloseObserver([this](uint32_t id, CloseReason /*reason*/, const std::string& /*sender*/) {
-    m_unfinished.erase(id);
-  });
-}
+                                                                                     ) {}
 
 void ScreenshotService::setSessionBus(SessionBus* bus) {
-  m_saved = std::make_unique<SavedFileNotices>(m_notifications, bus);
   m_markup = bus == nullptr ? nullptr : std::make_unique<capture::MarkupClient>(*bus);
 }
 
@@ -1573,9 +1560,12 @@ void ScreenshotService::unmarked(
 ) {
   // A picture from disk is still there; a screenshot is delivered as it was taken.
   const bool lost = options.annotate;
-  m_notifications.addInternal(
-      kShellNotificationAppName, i18n::tr("bar.screenshot.markup-failed"),
-      lost ? i18n::tr("bar.screenshot.markup-failed-body") : std::string{}, Urgency::Critical
+  (void)m_notifications.addInternal(
+      {.appName = kShellNotificationAppName,
+       .summary = i18n::tr("bar.screenshot.markup-failed"),
+       .body = lost ? i18n::tr("bar.screenshot.markup-failed-body") : std::string{},
+       .target = NoticeTarget::Nothing{},
+       .urgency = Urgency::Critical}
   );
   if (lost) {
     deliver(std::move(image), options, std::move(destPath), std::move(done));
@@ -1590,22 +1580,23 @@ void ScreenshotService::marksLost(
     ScreencopyImage image, std::string title, const OutputOptions& options,
     std::optional<std::filesystem::path> destPath
 ) {
-  const uint32_t id = m_notifications.addOrReplace(
-      NotificationRequest{
-          .appName = kShellNotificationAppName,
-          .summary = i18n::tr("bar.screenshot.markup-stopped"),
-          .body = i18n::tr("bar.screenshot.markup-stopped-body"),
-          .urgency = Urgency::Critical,
-          .timeout = 0,
-          .origin = NotificationOrigin::Internal,
-          .persistInHistory = true,
-          .actions = {"reopen", i18n::tr("bar.screenshot.markup-reopen")},
-      }
-  );
   auto held = std::make_shared<ScreencopyImage>(std::move(image));
-  m_unfinished.insert_or_assign(id, [this, held, title = std::move(title), options, destPath = std::move(destPath)] {
-    markUp(std::move(*held), title, options, destPath);
-  });
+  const NoticeCode reopen = [this, held, title = std::move(title), options,
+                             destPath = std::move(destPath)](std::uint32_t, const std::string&) {
+    if (!held->rgba.empty()) {
+      markUp(std::move(*held), title, options, destPath);
+    }
+  };
+  (void)m_notifications.addInternal(
+      {.appName = kShellNotificationAppName,
+       .summary = i18n::tr("bar.screenshot.markup-stopped"),
+       .body = i18n::tr("bar.screenshot.markup-stopped-body"),
+       .target = NoticeTarget::Nothing{},
+       .buttons = {{"reopen", i18n::tr("bar.screenshot.markup-reopen"), reopen}},
+       .urgency = Urgency::Critical,
+       .timeout = 0,
+       .persistInHistory = true}
+  );
 }
 
 std::expected<void, std::string> ScreenshotService::markUpScreen(OutputOptions options) {
@@ -1670,11 +1661,17 @@ ScreenshotService::makeScreenshotPath(const OutputOptions& options, const std::s
 }
 
 void ScreenshotService::notifySaved(const std::filesystem::path& path) {
-  m_saved->tell("Screenshot saved", path.string(), path);
+  (void)m_notifications.addInternal(savedFileNotice("Screenshot saved", path.string(), path.string()));
 }
 
 void ScreenshotService::notifyError(const std::string& message) {
-  m_notifications.addInternal(kShellNotificationAppName, "Screenshot failed", message, Urgency::Critical);
+  (void)m_notifications.addInternal(
+      {.appName = kShellNotificationAppName,
+       .summary = "Screenshot failed",
+       .body = message,
+       .target = NoticeTarget::Nothing{},
+       .urgency = Urgency::Critical}
+  );
 }
 
 void ScreenshotService::copyFromPreview(capture::CapturePreviewUi::PictureSource source) {
