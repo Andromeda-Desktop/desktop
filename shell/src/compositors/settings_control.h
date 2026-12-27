@@ -50,6 +50,7 @@ public:
   [[nodiscard]] bool has(InputDeviceKind kind) const;
   // The compositor keeps a touchscreen on while no mouse or touchpad is connected.
   [[nodiscard]] bool canTurnTouchOff() const;
+  // As value() and customized(): the value sent here while the compositor has not answered for it, else its own.
   [[nodiscard]] const std::unordered_map<std::string, CompositorSetting>& settings() const noexcept {
     return m_settings;
   }
@@ -89,10 +90,16 @@ private:
   enum class Batch : std::uint8_t { None, Open, OpenWithRequests };
   // After a request: commits it alone, or marks the open batch as holding one.
   void requestSent();
+  // The compositor's own value of `key` takes its place again. True when that changed what was shown.
+  bool showEchoed(const std::string& key);
+  // Ends the values of commits up to `generation`. True when what is shown changed.
+  bool answer(std::uint32_t generation);
 
   dsk_settings_manager_v1* m_manager = nullptr;
   std::vector<InputDevice> m_devices;
-  std::unordered_map<std::string, CompositorSetting> m_settings;
+  std::unordered_map<std::string, CompositorSetting> m_settings; // as shown
+  std::unordered_map<std::string, CompositorSetting> m_echoed;   // as the compositor last said
+  std::unordered_map<std::string, std::uint32_t> m_sent;         // key -> the commit its shown value waits for
   std::vector<CompositorKeybind> m_keybinds;
   std::vector<CompositorAction> m_actions;
   std::function<void(std::string)> m_onCaptured;
