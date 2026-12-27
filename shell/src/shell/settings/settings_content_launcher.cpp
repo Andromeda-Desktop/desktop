@@ -156,7 +156,7 @@ namespace settings {
       }
       page.words(*card, page.row("shell.launcher.layout"), text("opens-with"), {"simple", "start", "full"},
                  [](const SelectOption& option) { return text("layout-" + option.value); });
-      if (!card->children().empty()) {
+      if (group::hasRows(*card)) {
         group::rule(*card, scale);
         content.addChild(std::move(card));
       }
@@ -295,7 +295,7 @@ namespace settings {
     auto card = group::card(page.scale());
     addClipboard(*card, ctx, page);
     addNames(*card, ctx, page);
-    if (!card->children().empty()) {
+    if (group::hasRows(*card)) {
       group::rule(*card, page.scale());
       content.addChild(std::move(card));
     }

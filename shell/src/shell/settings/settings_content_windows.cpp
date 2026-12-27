@@ -233,7 +233,7 @@ namespace settings {
           card.addChild(pieces::note(text("corners-note"), scale));
         }
     );
-    if (!parts->children().empty()) {
+    if (group::hasRows(*parts)) {
       group::rule(*parts, scale);
       content.addChild(std::move(parts));
     }

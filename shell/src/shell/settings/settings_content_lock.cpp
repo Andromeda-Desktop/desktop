@@ -337,7 +337,7 @@ namespace settings {
     if (ctx.edit != nullptr) {
       page.add(*look, group::row(text("edit"), page.factory().makeEntryControl(*ctx.edit), scale), {ctx.edit});
     }
-    if (!look->children().empty()) {
+    if (group::hasRows(*look)) {
       group::rule(*look, scale);
       content.addChild(std::move(look));
     }

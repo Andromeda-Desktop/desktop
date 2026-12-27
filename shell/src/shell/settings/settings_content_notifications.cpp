@@ -254,7 +254,7 @@ namespace settings {
           }
       ));
       page.add(content, pieces::heading(text("apps"), scale, std::move(acts)), {&row});
-      if (card->children().empty()) {
+      if (!group::hasRows(*card)) {
         card->addChild(group::row(text("apps-none"), nullptr, scale));
       }
       group::rule(*card, scale);
@@ -348,7 +348,7 @@ namespace settings {
       page.words(*through, row("focus", "calls"), text("calls"));
       page.control(*through, row("focus", "repeated_calls"), text("calls-twice"));
       page.control(*through, row("focus", "time_sensitive"), text("alarms"));
-      if (!through->children().empty()) {
+      if (group::hasRows(*through)) {
         group::rule(*through, scale);
         content.addChild(std::move(through));
       }
@@ -417,7 +417,7 @@ namespace settings {
         link("sound", "sound-where", "sound", "music");
         link("locked", "locked-where", "lock-screen", "lock");
       }
-      if (!card->children().empty()) {
+      if (group::hasRows(*card)) {
         group::rule(*card, scale);
         content.addChild(std::move(card));
       }

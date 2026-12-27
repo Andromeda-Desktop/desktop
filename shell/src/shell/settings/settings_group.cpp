@@ -11,6 +11,7 @@
 #include "ui/style.h"
 
 #include <optional>
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -104,11 +105,18 @@ namespace settings::group {
     return out;
   }
 
+  namespace {
+
+    bool isRow(const std::unique_ptr<Node>& child) { return child->visible() && child->participatesInLayout(); }
+
+  } // namespace
+
+  bool hasRows(const Flex& card) { return std::ranges::any_of(card.children(), isRow); }
+
   void rule(Flex& card, float scale) {
-    // The card's own background is a child too.
     std::vector<std::size_t> rows;
     for (std::size_t i = 0; i < card.children().size(); ++i) {
-      if (card.children()[i]->visible() && card.children()[i]->participatesInLayout()) {
+      if (isRow(card.children()[i])) {
         rows.push_back(i);
       }
     }
