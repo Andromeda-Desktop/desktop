@@ -32,7 +32,7 @@ namespace {
   }
 
   std::string uniqueFilterName(
-      std::string base, const std::vector<NotificationFilterConfig>& filters, std::optional<std::size_t> ignoreIndex
+      std::string base, const std::vector<NotificationFilter>& filters, std::optional<std::size_t> ignoreIndex
   ) {
     base = sanitizedFilterName(base);
     if (base.empty()) {
@@ -113,7 +113,7 @@ bool notificationMatchesTokens(const std::vector<std::string>& tokens, const Not
   return std::ranges::any_of(tokens, [&](const auto& token) { return notificationMatchesToken(token, fields); });
 }
 
-std::vector<NotificationFilterConfig> normalizeNotificationFilters(std::vector<NotificationFilterConfig> filters) {
+std::vector<NotificationFilter> normalizeNotificationFilters(std::vector<NotificationFilter> filters) {
   for (auto& filter : filters) {
     filter.match = normalizeNotificationMatchToken(filter.match);
     filter.allowedUrgencies = normalizeFilterAllowedUrgencyStrings(filter.allowedUrgencies);
@@ -123,7 +123,7 @@ std::vector<NotificationFilterConfig> normalizeNotificationFilters(std::vector<N
 }
 
 ResolvedNotificationFilter resolveNotificationFilter(
-    const std::vector<NotificationFilterConfig>& filters, const NotificationFilterFields& fields
+    const std::vector<NotificationFilter>& filters, const NotificationFilterFields& fields
 ) {
   for (const auto& filter : filters) {
     if (!filter.enabled || (filter.match.empty() && filter.matchContent.empty())) {
@@ -159,8 +159,8 @@ ResolvedNotificationFilter resolveNotificationFilter(
   return {};
 }
 
-void normalizeNotificationFilterNames(std::vector<NotificationFilterConfig>& filters) {
-  std::vector<NotificationFilterConfig> normalized;
+void normalizeNotificationFilterNames(std::vector<NotificationFilter>& filters) {
+  std::vector<NotificationFilter> normalized;
   normalized.reserve(filters.size());
   for (auto& filter : filters) {
     if (filter.name.empty() && !filter.match.empty()) {

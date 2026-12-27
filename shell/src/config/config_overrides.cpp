@@ -251,7 +251,6 @@ namespace {
         && a.storage == b.storage
         && a.shell == b.shell
         && a.osd == b.osd
-        && a.notification == b.notification
         && a.weather == b.weather
         && a.calendar == b.calendar
         && a.notes == b.notes
@@ -642,7 +641,6 @@ ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
       .dock = !(prev.dock == next.dock),
       .shell = !(prev.shell == next.shell),
       .osd = !(prev.osd == next.osd),
-      .notification = !(prev.notification == next.notification),
       .weather = !(prev.weather == next.weather),
       .calendar = !(prev.calendar == next.calendar),
       .notes = !(prev.notes == next.notes),
@@ -653,7 +651,8 @@ ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
       .bluetooth = !(prev.bluetooth == next.bluetooth),
       .nightlight = !(prev.nightlight == next.nightlight),
       .location = !(prev.location == next.location),
-      .features = !(prev.features == next.features),
+      .features =
+          andromeda::config::FeatureChanges(prev.features, next.features, prev.shell.features, next.shell.features),
       .hooks = !(prev.hooks == next.hooks),
       .theme = !(prev.theme == next.theme),
       .controlCenter = !(prev.controlCenter == next.controlCenter),

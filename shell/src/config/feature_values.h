@@ -33,6 +33,7 @@ namespace andromeda::config {
     }
 
     [[nodiscard]] std::span<Value> values() noexcept { return m_values; }
+    [[nodiscard]] std::span<const Value> values() const noexcept { return m_values; }
 
     bool operator==(const FeatureValues& other) const;
 
@@ -40,6 +41,36 @@ namespace andromeda::config {
     [[nodiscard]] std::size_t indexOf(const std::type_info& type) const;
 
     std::vector<Value> m_values;
+  };
+
+  // Which features' settings differ between two loads: those of the root and of [shell].
+  class FeatureChanges {
+  public:
+    // Each feature counts as changed: before the first load there is nothing to compare with.
+    FeatureChanges();
+    FeatureChanges(
+        const FeatureValues& rootBefore, const FeatureValues& rootAfter, const FeatureValues& shellBefore,
+        const FeatureValues& shellAfter
+    );
+
+    // Throws std::logic_error when no feature of either section declares `Settings`.
+    template <typename Settings> [[nodiscard]] bool changed() const { return changed(typeid(Settings)); }
+    [[nodiscard]] bool any() const noexcept;
+    // The table keys of the changed features.
+    [[nodiscard]] std::vector<std::string_view> changedKeys() const;
+
+  private:
+    struct Entry {
+      const FeatureSettings* feature;
+      const std::type_info* settings;
+      bool changed;
+    };
+
+    // `before` holds the same section as `after`; null: every feature of `after` counts as changed.
+    void compare(const FeatureValues* before, const FeatureValues& after);
+    [[nodiscard]] bool changed(const std::type_info& type) const;
+
+    std::vector<Entry> m_entries;
   };
 
 } // namespace andromeda::config

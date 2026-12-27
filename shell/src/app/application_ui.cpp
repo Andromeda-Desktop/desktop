@@ -93,6 +93,7 @@
 #include "launcher/timer_provider.h"
 #include "launcher/window_provider.h"
 #include "net/url_open.h"
+#include "notification/notification_settings.h"
 #include "notification/notifications.h"
 #include "pipewire/pipewire_poll_source.h"
 #include "pipewire/pipewire_service.h"
@@ -1737,19 +1738,25 @@ void Application::offerWindowsSpeakerTuning() {
 
 void Application::initNotificationAndOsd() {
   auto applyNotificationFilterConfig = [this] {
-    m_notificationManager.setFilters(m_configService.config().notification.filters);
+    m_notificationManager.setFilters(notificationSettings(m_configService.config()).filters);
   };
   auto applyHistoryRetention = [this] {
-    m_notificationManager.setHistoryRetentionHours(m_configService.config().notification.historyRetentionHours);
+    m_notificationManager.setHistoryRetentionHours(
+        notificationSettings(m_configService.config()).historyRetentionHours
+    );
   };
   auto applyDismissedHistory = [this] {
-    m_notificationManager.setKeepDismissedInHistory(m_configService.config().notification.keepDismissedInHistory);
+    m_notificationManager.setKeepDismissedInHistory(
+        notificationSettings(m_configService.config()).keepDismissedInHistory
+    );
   };
   applyDismissedHistory();
   m_configService.addReloadCallback(applyDismissedHistory);
   auto applyFocusTriggerConfig = [this] {
-    m_notificationManager.configureFocuses(focus::focusesFromConfig(m_configService.config().notification.focusFilters));
-    m_focusTriggers = focus::triggersFromConfig(m_configService.config().notification.focusTriggers);
+    m_notificationManager.configureFocuses(
+        focus::focusesFromConfig(notificationSettings(m_configService.config()).focusFilters)
+    );
+    m_focusTriggers = focus::triggersFromConfig(notificationSettings(m_configService.config()).focusTriggers);
     scheduleFocusUpdate();
   };
   applyFocusTriggerConfig();
@@ -1955,7 +1962,7 @@ void Application::initNotificationAndOsd() {
   }
   m_configService.addReloadCallback(
       [this] {
-        if (m_configService.lastChange().features) {
+        if (m_configService.lastChange().changed<IdleSettings>()) {
           m_idleManager.reload(idleSettings(m_configService.config()));
           m_idleInhibitor.setLidKeepAwake(idleSettings(m_configService.config()).keepAwakeOnLid);
           syncPresenceSettings();

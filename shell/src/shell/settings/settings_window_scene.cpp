@@ -23,6 +23,7 @@
 #include "idle/idle_settings_schema.h"
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
+#include "notification/notification_settings_schema.h"
 #include "pipewire/pipewire_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
@@ -316,7 +317,7 @@ namespace {
       if (!std::holds_alternative<OverrideRows>(value)) {
         return false;
       }
-      filters->items = cfg.notification.filters;
+      filters->items = notificationSettings(cfg).filters;
       return true;
     }
     if (auto* multi = std::get_if<settings::MultiSelectSetting>(&entry.control)) {
@@ -424,7 +425,7 @@ namespace {
       return schema::writeTable(cfg.nightlight, schema::nightlightSchema());
     }
     if (section == "notification") {
-      return schema::writeTable(cfg.notification, schema::notificationSchema());
+      return schema::writeTable(notificationSettings(cfg), notificationSettingsSchema());
     }
     if (section == "osd") {
       return schema::writeTable(cfg.osd, schema::osdSchema());

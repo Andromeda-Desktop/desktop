@@ -1,11 +1,11 @@
 #pragma once
 
-#include "config/config_types.h"
 #include "core/timer_manager.h"
 #include "notification/app_mutes.h"
 #include "notification/one_alert.h"
 #include "notification.h"
 #include "notification/focus.h"
+#include "notification/notification_settings.h"
 #include "security/storage_key_provider.h"
 
 #include <cstddef>
@@ -205,8 +205,8 @@ public:
   // close nor the next step of a task (a notification with progress) puts it back.
   void removeHistoryEntry(uint32_t id, std::optional<CloseReason> dbusCloseReason = std::nullopt);
   void clearHistory();
-  void setFilters(std::vector<NotificationFilterConfig> filters);
-  [[nodiscard]] const std::vector<NotificationFilterConfig>& filters() const noexcept;
+  void setFilters(std::vector<NotificationFilter> filters);
+  [[nodiscard]] const std::vector<NotificationFilter>& filters() const noexcept;
   void setKeepDismissedInHistory(bool keep);
   void setHistoryRetentionHours(int hours);
   // Do Not Disturb is the built-in Focus "dnd": on = a Focus is on; true starts "dnd" when none is on, false ends the
@@ -342,7 +342,7 @@ private:
   std::unordered_map<uint32_t, NotificationOwner> m_suppressedIds;
   // Active notifications a popup claimed (claimPopup): their expiry is off.
   std::unordered_set<uint32_t> m_popupClaims;
-  std::vector<NotificationFilterConfig> m_filters;
+  std::vector<NotificationFilter> m_filters;
   AppMutes m_mutes;
   OneAlert m_oneAlert;
   std::function<void()> m_mutesChangedCallback;

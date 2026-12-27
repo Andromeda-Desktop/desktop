@@ -80,35 +80,6 @@ bool isValidPluginSourceName(std::string_view name) {
   return name != "." && name != "..";
 }
 
-OverrideRows overrideRows(const std::vector<NotificationFilterConfig>& filters) {
-  OverrideRows out{.rows = {}, .orderKey = "filter_order"};
-  for (const auto& item : filters) {
-    if (item.name.empty()) {
-      continue;
-    }
-    OverrideRow row{.name = item.name, .values = {{"enabled", item.enabled}}};
-    if (!item.match.empty()) {
-      row.values.emplace_back("match", item.match);
-    }
-    if (!item.matchContent.empty()) {
-      row.values.emplace_back("match_content", item.matchContent);
-    }
-    row.values.emplace_back("show_toast", item.showToast);
-    row.values.emplace_back("save_history", item.saveHistory);
-    row.values.emplace_back("play_sound", item.playSound);
-    row.values.emplace_back("bypass_dnd", item.bypassDnd);
-    row.values.emplace_back("allow_permanent", item.allowPermanent);
-    if (item.overrideDuration.has_value()) {
-      row.values.emplace_back("override_duration", static_cast<std::int64_t>(*item.overrideDuration));
-    }
-    if (!item.allowedUrgencies.empty()) {
-      row.values.emplace_back("allowed_urgencies", item.allowedUrgencies);
-    }
-    out.rows.push_back(std::move(row));
-  }
-  return out;
-}
-
 OverrideRows overrideRows(const std::vector<BarCapsuleGroupStyle>& groups) {
   OverrideRows out;
   for (const auto& item : groups) {

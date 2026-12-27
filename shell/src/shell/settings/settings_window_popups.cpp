@@ -10,6 +10,7 @@
 #include "core/shared_worker.h"
 #include "i18n/i18n.h"
 #include "notification/notification_filter.h"
+#include "notification/notification_settings.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "scripting/plugin_catalog.h"
@@ -797,7 +798,7 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
   }
 
   const Config& cfg = m_config->config();
-  if (index >= cfg.notification.filters.size()) {
+  if (index >= notificationSettings(cfg).filters.size()) {
     return;
   }
 
@@ -818,15 +819,15 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
     selectedMonitorOverride = settings::findMonitorOverride(*selectedBar, m_selectedMonitorOverride);
   }
 
-  auto rowState = std::make_shared<NotificationFilterConfig>(cfg.notification.filters[index]);
+  auto rowState = std::make_shared<NotificationFilter>(notificationSettings(cfg).filters[index]);
   auto rowKey = std::make_shared<std::string>(rowState->name);
 
   const auto persist = [this, rowState, rowKey, index] {
     if (m_config == nullptr) {
       return;
     }
-    auto next = m_config->config().notification.filters;
-    auto target = std::ranges::find(next, *rowKey, &NotificationFilterConfig::name);
+    auto next = notificationSettings(m_config->config()).filters;
+    auto target = std::ranges::find(next, *rowKey, &NotificationFilter::name);
     if (target == next.end() && index < next.size()) {
       target = next.begin() + static_cast<std::ptrdiff_t>(index);
     }
@@ -849,7 +850,7 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
     if (m_config == nullptr) {
       return;
     }
-    auto next = m_config->config().notification.filters;
+    auto next = notificationSettings(m_config->config()).filters;
     if (index >= next.size()) {
       return;
     }

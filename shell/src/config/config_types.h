@@ -153,57 +153,6 @@ struct ShellGreeterSyncConfig {
   bool operator==(const ShellGreeterSyncConfig&) const = default;
 };
 
-struct NotificationFilterConfig {
-  std::string name;
-  bool enabled = true;
-  /// Case-insensitive token matched against app name (exact/substring), desktop entry, or category.
-  std::string match;
-  /// Optional regular expression matched against the notification summary or body.
-  std::string matchContent;
-  bool showToast = true;
-  bool saveHistory = true;
-  bool playSound = true;
-  bool bypassDnd = false;
-  bool allowPermanent = true;
-  std::optional<std::int32_t> overrideDuration;
-  /// Empty = allow low, normal, and critical. Otherwise only listed urgencies pass this filter.
-  std::vector<std::string> allowedUrgencies;
-
-  bool operator==(const NotificationFilterConfig&) const = default;
-};
-
-[[nodiscard]] OverrideRows overrideRows(const std::vector<NotificationFilterConfig>& filters);
-
-// [notification.focus_trigger.<name>] (docs/focus.md §1): what turns a Focus on without the user. Without `focus` a
-// table named after a Focus turns on that one.
-struct FocusTriggerConfig {
-  std::string name;
-  std::string focus;
-  std::string kind = "schedule"; // schedule | fullscreen | screencast | output | wifi
-  std::vector<std::string> days; // "sun".."sat"; empty: every day
-  std::string start;             // "HH:MM", local time
-  std::string end;               // "HH:MM"; at or before start: ends the next day
-  std::string match;             // fullscreen app id (empty: any), output connector, or Wi-Fi SSID
-
-  bool operator==(const FocusTriggerConfig&) const = default;
-};
-
-// [notification.focus.<id>] (docs/focus.md §1 Focus filters): who and what may break through a Focus, and how it
-// changes the desktop while it is on. The changes sit on top of the user's settings and never rewrite them.
-struct FocusFilterConfig {
-  std::string name;              // the Focus id
-  std::string wallpaper;         // image path; empty: the user's wallpaper
-  std::string scheme;            // "light" | "dark"; empty: the user's scheme
-  std::vector<std::string> bars; // names of the bars that show; empty: the user's bars
-  bool hideBadges = false;       // no dock unread badge for apps the Focus holds
-  std::vector<std::string> apps; // desktop ids that break through
-  std::string calls;             // phone calls: "everyone" | "contacts" | "nobody"; empty: everyone
-  bool repeatedCalls = true;     // the same caller twice in 3 minutes breaks through
-  bool timeSensitive = true;     // critical notifications and alarms break through
-
-  bool operator==(const FocusFilterConfig&) const = default;
-};
-
 [[nodiscard]] std::vector<KeyChord> defaultKeybindSet(KeybindAction action);
 
 // Keeps the user's own override values at `paths` and outside values at `outside` across grouped commits (a Desktop
@@ -657,19 +606,6 @@ struct NotesConfig {
   bool reminders = true; // a line with a day and a time notifies then
 
   bool operator==(const NotesConfig&) const = default;
-};
-
-struct NotificationConfig {
-  bool enableDaemon = true;
-  bool showAppName = true;
-  bool keepDismissedInHistory = true;
-  int historyRetentionHours = 0;
-
-  std::vector<NotificationFilterConfig> filters;
-  std::vector<FocusTriggerConfig> focusTriggers;
-  std::vector<FocusFilterConfig> focusFilters;
-
-  bool operator==(const NotificationConfig&) const = default;
 };
 
 enum class ClipboardAutoPasteMode : std::uint8_t {
@@ -1322,7 +1258,6 @@ struct Config {
   StorageConfig storage;
   ShellConfig shell;
   OsdConfig osd;
-  NotificationConfig notification;
   WeatherConfig weather;
   CalendarConfig calendar;
   NotesConfig notes;
@@ -1353,7 +1288,6 @@ struct ConfigChangeSet {
   bool dock = true;
   bool shell = true;
   bool osd = true;
-  bool notification = true;
   bool weather = true;
   bool calendar = true;
   bool notes = true;
@@ -1364,7 +1298,7 @@ struct ConfigChangeSet {
   bool bluetooth = true;
   bool nightlight = true;
   bool location = true;
-  bool features = true; // Config::features
+  andromeda::config::FeatureChanges features; // the features that own their settings, at the root or in [shell]
   bool hooks = true;
   bool theme = true;
   bool controlCenter = true;
@@ -1373,6 +1307,9 @@ struct ConfigChangeSet {
   bool onScreenKeyboard = true;
   bool storage = true;
   bool accessibility = true;
+
+  // Throws std::logic_error when no feature declares `Settings`.
+  template <typename Settings> [[nodiscard]] bool changed() const { return features.changed<Settings>(); }
 
   [[nodiscard]] bool any() const noexcept {
     return bars
@@ -1384,7 +1321,6 @@ struct ConfigChangeSet {
         || dock
         || shell
         || osd
-        || notification
         || weather
         || calendar
         || system
@@ -1394,7 +1330,7 @@ struct ConfigChangeSet {
         || bluetooth
         || nightlight
         || location
-        || features
+        || features.any()
         || hooks
         || theme
         || controlCenter

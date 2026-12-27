@@ -9,6 +9,7 @@
 #include "i18n/i18n.h"
 #include "notification/notification_display_name.h"
 #include "notification/notification_manager.h"
+#include "notification/notification_settings.h"
 #include "net/url_open.h"
 #include "notification/notification_link.h"
 #include "notification/verification_code.h"
@@ -498,7 +499,7 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   entry.expanded = m_expanded.contains(n.id);
   entry.marks = std::make_shared<CardMarks>();
   const float small = Tokens::typeFootnote.size * scale;
-  const bool showAppName = m_config == nullptr || m_config->config().notification.showAppName;
+  const bool showAppName = m_config == nullptr || notificationSettings(m_config->config()).showAppName;
   // A quiet app says so on its cards, so its missing banners are no riddle.
   std::string source = showAppName ? notificationDisplayAppName(n) : std::string{};
   if (const AppMute* mute = m_notifications != nullptr ? m_notifications->appMute(muteOf(n).app) : nullptr; mute != nullptr) {

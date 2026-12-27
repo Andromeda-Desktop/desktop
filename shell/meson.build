@@ -509,6 +509,7 @@ _noctalia_source_paths = [
   'src/net/url_open.cpp',
   'src/notification/notification_manager.cpp',
   'src/notification/notification_filter.cpp',
+  'src/notification/notification_settings.cpp',
   'src/notification/focus.cpp',
   'src/notification/focus_triggers.cpp',
   'src/notification/notification_display_name.cpp',

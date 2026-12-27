@@ -2,6 +2,7 @@
 
 #include "config/config_types.h"
 #include "idle/idle_settings.h"
+#include "notification/notification_settings.h"
 #include "session/session_settings.h"
 #include "ui/controls/button.h"
 #include "ui/controls/color_swatch_preview.h"
@@ -260,7 +261,7 @@ namespace settings {
   };
 
   struct NotificationFiltersSetting {
-    std::vector<NotificationFilterConfig> items;
+    std::vector<NotificationFilter> items;
   };
 
   struct MultiSelectSetting {
