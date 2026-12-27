@@ -396,6 +396,7 @@ if build_tests
     'blur-strength-partial',
     'blur-probe-grade',
     'frame-buffers-restore',
+    'blur-strength-trim',
     'blur-source-copy-failure',
     'blur-backdrop-damage',
     'blur-covered-node',

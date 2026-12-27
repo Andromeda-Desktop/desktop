@@ -179,8 +179,8 @@ bool fx_renderer_trim_client_imports(struct fx_renderer* renderer, int64_t now_m
 // needs no shadow copy. Call before fx_renderer_trim_client_imports.
 void fx_renderer_share_backdrops(struct fx_renderer* renderer);
 // Frees the screen buffers and effect buffers no frame used for `idle_ms`: the scratch buffers of live blurs and
-// lenses, and each free swapchain buffer beyond the one the next frame draws into. Returns true while a recently used
-// one stays.
+// lenses, the stored strength blurs, the redaction buffers, and each free swapchain buffer beyond the one the next
+// frame draws into. Returns true while a recently used one stays.
 bool fx_renderer_trim_frame_buffers(struct fx_renderer* renderer, int64_t now_ms, int64_t idle_ms);
 #define FX_FRAME_BUFFER_IDLE_MS 10000
 // Makes one of the buffers the trim dropped again (up to 5 ms on an HD 520: the kernel clears its memory); false when

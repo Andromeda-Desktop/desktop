@@ -42,8 +42,9 @@ struct fx_offscreen_buffers {
   struct wl_list link; // fx_renderer.offscreen_buffers
   struct wlr_addon addon;
   struct wlr_output* screen; // the output the addon belongs to
-  // What the idle trim dropped, for fx_renderer_restore_frame_buffer: 4 buffers per target set and the saved pixels.
-  struct fx_trimmed_buffer trimmed[9];
+  // What the idle trim dropped, for fx_renderer_restore_frame_buffer: 4 buffers per target set, the saved pixels and
+  // the strength blurs.
+  struct fx_trimmed_buffer trimmed[15];
   size_t trimmed_len;
   bool trimmed_screen_buffer;
   struct fx_renderer* renderer;
@@ -63,6 +64,10 @@ struct fx_offscreen_buffers {
   // SDR view shared by capture of an HDR output, encoded with the pass sdr_tf
   struct fx_framebuffer* sdr_capture_buffer;
   uint64_t sdr_capture_generation;
+  // Copies of frames with parts painted over, which captures read instead (fx_renderer_acquire_redact_buffer). The
+  // whole set goes when the idle trim finds none was asked for.
+  struct wlr_swapchain* redact_swapchain;
+  int64_t redact_used_ms;
 
   // The sharp backdrop that optimized blurs read
   struct fx_framebuffer* optimized_no_blur_buffer;

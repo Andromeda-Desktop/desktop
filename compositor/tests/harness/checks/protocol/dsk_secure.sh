@@ -74,6 +74,17 @@ if ((hidden_blue != 0 || hidden_black < 7000)); then
   exit 1
 fi
 
+# The redaction buffers go once no capture asked for one in a while; the next capture makes new ones and is as black.
+if ! await_until 300 0.1 grep -q 'redaction buffers freed' "$ANDROMEDA_LOG"; then
+  echo "the redaction buffers stay after the capture ended"
+  exit 1
+fi
+read -r freed_blue freed_black < <(probe)
+if ((freed_blue != 0 || freed_black < 7000)); then
+  echo "a secure bar shows once the redaction buffers are remade: $freed_blue blue, $freed_black black of 8000 pixels"
+  exit 1
+fi
+
 layer "dsk-secure show 0"
 read -r shown_blue shown_black < <(probe)
 if ((shown_blue < 7000)); then

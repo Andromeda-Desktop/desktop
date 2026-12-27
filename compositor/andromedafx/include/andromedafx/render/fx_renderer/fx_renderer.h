@@ -68,6 +68,9 @@ struct fx_renderer* fx_get_renderer(struct wlr_renderer* wlr_renderer);
 bool fx_renderer_check_ext(struct wlr_renderer* renderer, const char* ext);
 GLuint fx_renderer_get_buffer_fbo(struct wlr_renderer* renderer, struct wlr_buffer* buffer);
 void fx_renderer_clear_output_effect_buffers(struct wlr_output* output);
+// A locked buffer of the output's format for a redacted copy of a frame, which the caller paints whole; NULL on
+// failure. Buffers no one asked for in a while are freed; a locked one lives until its last wlr_buffer_unlock.
+struct wlr_buffer* fx_renderer_acquire_redact_buffer(struct wlr_output* output, int width, int height);
 
 /**
  * Begins a pass for an output swapchain buffer. HDR passes use output-local
