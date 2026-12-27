@@ -16,5 +16,9 @@ RestartSteps=4
 RestartMaxDelaySec=2s
 # 75: the compositor closed the display; the restart brings the lock back after a compositor restart.
 SuccessExitStatus=75
+# One line per crash, with the time after boot: the lock screen leaves out what may have crashed it after a few of them
+# (shell/src/shell/lockscreen/lock_recovery.h). A process killed for memory or by a compositor restart (75) is no crash,
+# and a clean end starts the count again.
+ExecStopPost=/bin/sh -c 'f=$XDG_RUNTIME_DIR/andromeda-lock-crashes; case $SERVICE_RESULT in success) [ "$EXIT_STATUS" = 75 ] || rm -f "$f" ;; signal | core-dump | exit-code | watchdog) read -r up idle < /proc/uptime && echo "$up" >> "$f" ;; esac'
 # Locked: ~36 MB private, ~90 MB Pss (lock_process_memory.sh); a lock under memory pressure must not wait on swap.
 MemoryMin=96M

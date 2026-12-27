@@ -20,6 +20,10 @@ LockDBusService::LockDBusService(SessionBus& bus, Handlers handlers) : m_handler
       ->addVTable(
           sdbus::registerProperty("Active").withGetter([this] { return m_handlers.active(); }),
           sdbus::registerProperty("Locked").withGetter([this] { return m_handlers.locked(); }),
+          sdbus::registerProperty("Plain").withGetter([this] { return m_handlers.plain(); }),
+          sdbus::registerMethod("LeavePlain").withOutputParamNames("leaving").implementedAs([this] {
+            return m_handlers.leavePlain();
+          }),
           sdbus::registerMethod("Lock").withInputParamNames("reason").withOutputParamNames("locking").implementedAs(
               [this](const std::string& reason) { return m_handlers.lock(reason); }
           ),

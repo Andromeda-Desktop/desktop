@@ -60,6 +60,7 @@ listed in `deviations.md`). Values are at scale 1 on a 1280 x 800 output; fracti
 | hint | footnote (12 / 16) label_2, one line, ellipsis; error hints danger_text |
 | owner message | footnote label_2, two lines max, max width 320 |
 | reason card | lock from phone: thick glass, w 360, r 24, p 16; symbol 24, g 12, title-3 "Locked from <device>" + footnote label_2 "<time> · Face unlock off until you type your password"; 32 above the account column |
+| after crashes | the second crash within 10 minutes opens the plain lock screen until an unlock and "Use mine again": Centered, the compositor's blur of the desktop behind it (`#1e1e22` without one), the clock, the password and the session button; it loads no pictures, widgets, cards, face or finger; the reason card with a lock symbol, "Simple lock screen" and "Yours kept closing. Same password." |
 
 **Auth states** (the capsule and hint change; the column never moves)
 

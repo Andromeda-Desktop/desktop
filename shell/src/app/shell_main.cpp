@@ -4,6 +4,7 @@
 #include "auth/pam_authenticator.h"
 #include "app/lock_app.h"
 #include "shell/lockscreen/lock_helper.h"
+#include "shell/lockscreen/lock_recovery.h"
 #include "cli/completions.h"
 #include "cli/help.h"
 #include "cli/schema_root.h"
@@ -310,8 +311,9 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
     }
   }
 
-  // The shell, the lock process and the config CLI read the config roots; `msg` and the helpers do not.
-  if (argc < 2 || std::strcmp(argv[1], "lock") == 0 || std::strcmp(argv[1], "config") == 0) {
+  // The shell and the config CLI read the config roots; `msg` and the helpers do not. The lock process moves them
+  // itself, unless it has to leave the user's files alone.
+  if (argc < 2 || std::strcmp(argv[1], "config") == 0) {
     noctalia::config::moveLegacyHomes();
   }
 
@@ -321,8 +323,10 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
     if (std::strcmp(argv[1], "msg") == 0)
       return noctalia::ipc::runCli(argc, argv);
     // Internal mode for PAM authentication after re-exec.
-    if (std::strcmp(argv[1], "pam-helper") == 0)
+    if (std::strcmp(argv[1], "pam-helper") == 0) {
+      lock_recovery::restoreUserEnvironment();
       return PamAuthenticator::runHelperMode(argc, argv);
+    }
     if (std::strcmp(argv[1], "lock-helper") == 0)
       return runLockHelper(argc, argv);
     if (std::strcmp(argv[1], "lock") == 0) {

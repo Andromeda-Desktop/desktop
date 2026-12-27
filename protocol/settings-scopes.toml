@@ -1594,6 +1594,7 @@ message = [
   ".claude.json",
   ".rgba.enc",
   ".webp.enc",
+  "50_mesa.json",
   "50-andromeda.json",
   "60-andromeda.conf",
   "Andromeda-Player-macos-arm64.json",

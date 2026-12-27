@@ -10,6 +10,7 @@
 #include "shell/shelf/shelf_panel.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/lockscreen/lock_client.h"
+#include "shell/lockscreen/lock_recovery.h"
 #include "application_internal.h"
 #include "compositors/andromeda/andromeda_games.h"
 #include "compositors/andromeda/andromeda_runtime.h"
@@ -178,6 +179,9 @@
 #include <sdbus-c++/sdbus-c++.h>
 
 namespace {
+
+  // The unit starts it again after two seconds at most (session/andromeda-lock.service), and it takes one to start.
+  constexpr std::chrono::seconds kLockProcessReturn{6};
 
   // App ids of the windows open before the last compositor crash (written by the compositor, docs/resilience.md §5).
   std::vector<std::string> crashSessionAppIds() {
@@ -699,9 +703,25 @@ void Application::initInputDispatch() {
   // Waits for the lock process query: a shell that restarts while the lock process holds the lock must not race it.
   m_wayland.setRelockCallback([this] {
     auto relock = [this] {
-      if (!m_lockScreen.isLockHeldOrQueued()) {
-        m_lockScreen.lock(true);
+      if (m_lockScreen.isLockHeldOrQueued()) {
+        return;
       }
+      // systemd starts a crashed lock process again within two seconds, simple if it must be (lock_recovery.h). Its
+      // lock screen here instead would run into the same crash and take the desktop along.
+      const bool comesBack = m_lockClient != nullptr
+          && !m_lockClient->owned()
+          && (m_lockClient->delegating() || lock_recovery::crashedLately());
+      if (!comesBack) {
+        m_lockScreen.lock(true);
+        return;
+      }
+      m_relockTimer.start(kLockProcessReturn, [this] {
+        if (!m_lockClient->owned() && !m_lockScreen.isLockHeldOrQueued()) {
+          kLog.warn("the lock process does not come back; the shell shows the lock screen");
+          m_lockScreen.setPlain(true);
+          m_lockScreen.lock(true);
+        }
+      });
     };
     if (m_lockClient != nullptr) {
       m_lockClient->whenResolved(std::move(relock));
@@ -754,6 +774,46 @@ void Application::initInputDispatch() {
     request.actions.push_back(i18n::tr("notifications.internal.desktop-report"));
     *restoreId = m_notificationManager.addOrReplace(std::move(request));
   });
+  if (m_lockClient != nullptr) {
+    auto plainId = std::make_shared<std::uint32_t>(0);
+    m_notificationManager.addInternalActionCallback(
+        [this, plainId](std::uint32_t id, const std::string& action, const std::string&, const std::string&) {
+          if (id != *plainId) {
+            return;
+          }
+          if (action == "again") {
+            m_lockClient->leavePlain();
+          } else if (action == "report") {
+            crash_report::save(0);
+          }
+        }
+    );
+    m_lockClient->setPlainCallback([this, plainId] {
+      kLog.info("the lock screen runs plain after crashes");
+      NotificationRequest request;
+      request.appName = i18n::tr("notifications.internal.desktop");
+      request.summary = i18n::tr("notifications.internal.lock-plain");
+      request.body = i18n::tr("notifications.internal.lock-plain-body");
+      request.origin = NotificationOrigin::Internal;
+      request.timeout = 0; // stays until dismissed: it may come up while nobody looks
+      request.persistInHistory = true;
+      request.actions = {
+          "again", i18n::tr("notifications.internal.lock-plain-again"), "report",
+          i18n::tr("notifications.internal.desktop-report")
+      };
+      *plainId = m_notificationManager.addOrReplace(std::move(request));
+    });
+    // A changed lock screen may be the way out of the crash: the next lock shows it.
+    m_configService.addReloadCallback(
+        [this] {
+          const ConfigChangeSet& change = m_configService.lastChange();
+          if (change.lockscreen || change.lockscreenWidgets) {
+            m_lockClient->leavePlain();
+          }
+        },
+        "lock-plain"
+    );
+  }
   m_wayland.setLockKeysChangeCallback([this] {
     if (m_lockScreen.isActive()) {
       m_lockScreen.onLockKeysChanged();
