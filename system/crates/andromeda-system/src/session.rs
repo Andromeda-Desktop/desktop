@@ -45,6 +45,7 @@ const PROCS_EVERY_TICKS: u32 = 5;
 const UNITS_EVERY: Duration = Duration::from_secs(2 * 60);
 /// How often crash counts are read again, so a crash leaves `crash.count` 24 h after it.
 const CRASHES_EVERY: Duration = Duration::from_secs(10 * 60);
+const CRASHES_READ_WAIT: Duration = Duration::from_secs(10);
 /// The memory job guard reads /proc/meminfo each second once RAM or swap passes `guard::WATCH_LINE` (zram fills
 /// swap in seconds), each 5 s while RAM is more than 60 % used, else each 15 s.
 const GUARD_NEAR_EVERY: Duration = Duration::from_secs(1);
@@ -880,7 +881,7 @@ pub async fn run(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     tokio::spawn(follow_procs(shared.clone()));
     let guard = tokio::spawn(follow_guard(session.clone(), shared.clone(), shutdown.clone(), guard_undos));
     tokio::spawn(follow_units(system.clone(), session.clone(), shared.clone()));
-    tokio::spawn(follow_crashes(shared.clone()));
+    tokio::spawn(follow_crashes(system.clone(), shared.clone()));
     tokio::spawn(follow_startup(
         system.clone(),
         session.clone(),
@@ -1766,48 +1767,126 @@ async fn follow_units(system: Connection, session: Connection, shared: Shared) {
     }
 }
 
-/// Feeds `per = "crash"` rules from `journalctl -f`; a crash counts for 24 h.
-async fn follow_crashes(shared: Shared) {
-    use tokio::io::AsyncBufReadExt;
-    let child = tokio::process::Command::new("journalctl")
-        .args(["-f", "-n", "0", "-o", "json", "--output-fields=MESSAGE_ID,COREDUMP_EXE,COREDUMP_COMM"])
-        .arg(format!("MESSAGE_ID={}", crashes::COREDUMP_ID))
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .spawn();
-    let mut child = match child {
-        Ok(child) => child,
-        Err(e) => {
+fn coredump_removed(msg: &zbus::Message) -> bool {
+    if msg.header().path().is_none_or(|p| p.as_str() != units::MANAGER_PATH) {
+        return false;
+    }
+    msg.body().deserialize::<(String, zbus::OwnedObjectPath)>().is_ok_and(|(unit, _)| crashes::is_coredump_unit(&unit))
+}
+
+async fn read_crashes(cursor: Option<&str>, started_at: u64) -> Option<String> {
+    let mut cmd = tokio::process::Command::new("journalctl");
+    cmd.args(["--no-pager", "-q", "-o", "json", "--output-fields=MESSAGE_ID,COREDUMP_EXE,COREDUMP_COMM,COREDUMP_CODE"]);
+    if let Some(c) = cursor {
+        cmd.arg(format!("--after-cursor={c}"));
+    } else {
+        cmd.arg(format!("--since=@{started_at}"));
+    }
+    cmd.arg(format!("MESSAGE_ID={}", crashes::COREDUMP_ID)).kill_on_drop(true);
+    match tokio::time::timeout(CRASHES_READ_WAIT, cmd.output()).await {
+        Ok(Ok(out)) if out.status.success() => Some(String::from_utf8_lossy(&out.stdout).into_owned()),
+        Ok(Ok(out)) => {
+            log::warn!("session: crash read failed ({}): {}", out.status, String::from_utf8_lossy(&out.stderr).trim());
+            None
+        }
+        Ok(Err(e)) => {
             log::warn!("session: no crash source: {e}");
+            None
+        }
+        Err(_) => {
+            log::warn!("session: crash read timed out after {CRASHES_READ_WAIT:?}");
+            None
+        }
+    }
+}
+
+async fn publish_crashes(shared: &Shared, recent: &mut crashes::Recent) {
+    #[allow(clippy::cast_precision_loss)] // a crash count
+    let rows = recent
+        .counts(Instant::now())
+        .into_iter()
+        .map(|(exe, n, with_desktop)| {
+            (exe, vec![("crash.count", Value::Num(n as f64)), ("crash.with_desktop", Value::Bool(with_desktop))])
+        })
+        .collect();
+    set_rows(shared, "crash", rows).await;
+}
+
+/// Feeds `per = "crash"` rules via systemd `UnitRemoved` and short `journalctl` reads; a crash counts for 24 h.
+async fn follow_crashes(system: Connection, shared: Shared) {
+    let started_at = andromeda_rt::crash::now_secs();
+    let stream = match signals(&system, Some(units::SYSTEMD), units::MANAGER, "UnitRemoved").await {
+        Ok(stream) => stream,
+        Err(e) => {
+            log::warn!("session: no crash source: {e:#}");
             return;
         }
     };
-    let Some(stdout) = child.stdout.take() else { return };
-    let mut lines = tokio::io::BufReader::new(stdout).lines();
+    // Drain so zbus never stalls on this stream while `journalctl` runs.
+    let mut removed = bus::drain(stream);
+    if let Err(e) = units::subscribe(&system).await {
+        log::warn!("session: no crash source: {e}");
+        return;
+    }
+    let mut cursor: Option<String> = None;
     let mut recent = crashes::Recent::default();
     let mut tick = tokio::time::interval(CRASHES_EVERY);
+    let mut pending = true;
     loop {
-        tokio::select! {
-            line = lines.next_line() => {
-                let Ok(Some(line)) = line else {
-                    log::warn!("session: journalctl ended; crashes are not followed");
-                    return;
-                };
-                let Some(exe) = crashes::exe_of(&line) else { continue };
-                recent.add(exe, Instant::now());
+        if pending {
+            pending = false;
+            if let Some(output) = read_crashes(cursor.as_deref(), started_at).await {
+                let (exes, last_cursor) = crashes::parse_output(&output);
+                if let Some(c) = last_cursor {
+                    cursor = Some(c);
+                }
+                if !exes.is_empty() {
+                    let now = Instant::now();
+                    for exe in exes {
+                        recent.add(exe, now);
+                    }
+                    publish_crashes(&shared, &mut recent).await;
+                }
             }
-            _ = tick.tick() => {}
+            loop {
+                match removed.try_recv() {
+                    Ok(Ok(msg)) => {
+                        if coredump_removed(&msg) {
+                            pending = true;
+                        }
+                    }
+                    Ok(Err(e)) => {
+                        log::warn!("session: UnitRemoved stream: {e}; crashes are not followed");
+                        return;
+                    }
+                    Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
+                    Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
+                        log::warn!("session: UnitRemoved stream ended; crashes are not followed");
+                        return;
+                    }
+                }
+            }
+            continue;
         }
-        #[allow(clippy::cast_precision_loss)] // a crash count
-        let rows = recent
-            .counts(Instant::now())
-            .into_iter()
-            .map(|(exe, n, with_desktop)| {
-                (exe, vec![("crash.count", Value::Num(n as f64)), ("crash.with_desktop", Value::Bool(with_desktop))])
-            })
-            .collect();
-        set_rows(&shared, "crash", rows).await;
+        tokio::select! {
+            msg = removed.recv() => {
+                let msg = match msg {
+                    Some(Ok(msg)) => msg,
+                    Some(Err(e)) => {
+                        log::warn!("session: UnitRemoved stream: {e}; crashes are not followed");
+                        return;
+                    }
+                    None => {
+                        log::warn!("session: UnitRemoved stream ended; crashes are not followed");
+                        return;
+                    }
+                };
+                if coredump_removed(&msg) {
+                    pending = true;
+                }
+            }
+            _ = tick.tick() => publish_crashes(&shared, &mut recent).await,
+        }
     }
 }
 
