@@ -717,6 +717,8 @@ namespace andromeda {
       return;
     }
     const bool wasTiled = tiled();
+    const int shownX = layoutX();
+    const int shownY = layoutY();
     const bool keepMaximized = scheduledMaximized() && !scheduledFullscreen() && !currentFullscreen();
     const bool keepMaximizedToEdges = keepMaximized && maximizedToEdges();
     const wlr_box* restoreBox =
@@ -773,6 +775,12 @@ namespace andromeda {
         setMaximizedToEdges(true);
       } else {
         setMaximized(true);
+      }
+      if (wasTiled) {
+        // The restore size and place above are never seen: the move to the maximized box starts where the tile showed.
+        const FloatingPoint target{.x = layoutTargetX(), .y = layoutTargetY()};
+        setPosition(shownX, shownY);
+        animateTo(target.x, target.y);
       }
     }
   }
