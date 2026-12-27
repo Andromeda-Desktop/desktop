@@ -139,7 +139,7 @@ namespace {
     const auto reveal = [inst](const std::vector<std::string>&) {
       if (!shell::chromeReservesEdge(inst->config.hide) && !inst->visibility.aside() && inst->sceneRoot != nullptr
           && inst->surface != nullptr) {
-        shell::dock::animateDockHide(*inst, 1.0F);
+        shell::dock::animateDockHide(*inst, true);
         // The full surface takes the drag, as on a pointer enter: the strip alone would lose it on the way up.
         inst->surface->setInputRegion(
             {InputRect{0, 0, static_cast<int>(inst->surface->width()), static_cast<int>(inst->surface->height())}});
@@ -879,7 +879,7 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
         && !m_hoveredInstance->visibility.aside()
         && m_hoveredInstance->sceneRoot != nullptr) {
       m_hoveredInstance->shown = true;
-      shell::dock::animateDockHide(*m_hoveredInstance, 1.0F);
+      shell::dock::animateDockHide(*m_hoveredInstance, true);
       // Restore full input region (full surface so shadow-margin edges don't
       // cause an immediate Leave when triggered from the edge of the strip).
       if (m_hoveredInstance->surface != nullptr) {
@@ -1140,7 +1140,7 @@ void Dock::reevaluateSmartAutoHide() {
     // Stepping back in animates only a fixed dock; an auto-hide dock the pointer had shown returns to that.
     if (releasedRest.has_value() && !overviewAside && !shell::chromeReservesEdge(instance->config.hide)
         && *releasedRest > 0.0F) {
-      shell::dock::animateDockHide(*instance, *releasedRest);
+      shell::dock::animateDockHide(*instance, *releasedRest > 0.5F);
     }
     if (instance->visibility.aside()) {
       continue;
