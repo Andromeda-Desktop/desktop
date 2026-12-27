@@ -219,6 +219,9 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
   }
   if (page == "updates-about") {
     const SoftwareUpdateService* updates = m_softwareUpdateProvider ? m_softwareUpdateProvider() : nullptr;
+    if (updates != nullptr && updates->restartNeeded()) {
+      return homeText("restart-needed");
+    }
     if (updates == nullptr || !updates->available()) {
       return {};
     }

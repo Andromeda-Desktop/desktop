@@ -270,7 +270,6 @@
     "system-news": "{packages}. There is news to read first.",
     "system-failed": "The last update didn't finish.",
     "system-asks": "It has a question before it goes on.",
-    "system-restart": "Restart the computer to finish the update.",
     "tonight": "Tonight at 02:00",
     "not-tonight": "Not tonight",
     "settings": "Open Settings",
