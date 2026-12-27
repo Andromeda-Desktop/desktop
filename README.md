@@ -68,16 +68,8 @@ To update, run `sudo pacman -Syu` on Arch or `sudo apt update && sudo apt upgrad
 
 ### Apps
 
-Files, Player, Viewer, Calculator, Text Editor, Time, App Store, Notes and Terminal are separate packages in the same
-repository. Install the ones you want:
-
-```sh
-# Arch
-sudo pacman -S andromeda-files-git andromeda-player-git andromeda-viewer-git andromeda-calculator-git andromeda-editor-git andromeda-time-git andromeda-store-git andromeda-notes-git andromeda-terminal-git
-
-# Ubuntu, Debian, Kali
-sudo apt install andromeda-files andromeda-player andromeda-viewer andromeda-calculator andromeda-editor andromeda-time andromeda-store andromeda-notes andromeda-terminal
-```
+The command above also installs the apps: Files, Player, Viewer, Calculator, Text Editor, Time, App Store, Notes, Markup
+and Terminal.
 
 ### Phone app
 
