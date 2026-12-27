@@ -52,6 +52,7 @@
 #include <ctime>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <system_error>
 #include <unistd.h>
 #include <utility>
 
@@ -2748,7 +2749,7 @@ namespace viewer {
         return true;
       }
       if (m_pendingNote) {
-        endNote();
+        endNote(false);
         return true;
       }
       if (!m_searchText.empty()) {
@@ -3278,7 +3279,7 @@ namespace viewer {
   }
 
   // The note field floats beside its pin on the page, so the caption tools never move.
-  std::unique_ptr<Node> ViewerWindow::buildNoteField(std::size_t page, annot::Point at, float pageWidth) {
+  std::unique_ptr<Node> ViewerWindow::buildNoteField(annot::Point at, float pageWidth) {
     const float s = m_window.uiScale();
     const float pad = Tokens::spaceP8 * s;
     const float w = std::min(240.0F * s, pageWidth);
@@ -3288,16 +3289,14 @@ namespace viewer {
     card->setBorder(colorSpecFromRole(ColorRole::Stroke), 0.5F * s);
     auto note = m_pendingNote->editor ? std::move(m_pendingNote->editor) : ui::input({
         .placeholder = i18n::tr("viewer.tools.note"),
-        .onSubmit =
-            [this, page](const std::string& text) {
-              if (!text.empty() && m_pendingNote) {
-                // The place of the note's icon, by its top left corner in the file.
-                const annot::Point at = m_pendingNote->at;
-                const RectF icon = toFile(page, {at.x, at.y, at.x + kNoteIcon, at.y + kNoteIcon});
-                addMark(page, preview::kAnnotNote, kNoteRgb, annot::noteBody({icon.x0, icon.y0}, m_notes->author(), text));
+        .onChange =
+            [this](const std::string& text) {
+              if (m_pendingNote) {
+                m_pendingNote->text = text;
+                updateTitle();
               }
-              endNote();
             },
+        .onSubmit = [this](const std::string&) { endNote(); },
     });
     note->setSize(w - 2.0F * pad, note->height());
     m_pendingNote->field = static_cast<Input*>(note.get());
@@ -3320,17 +3319,23 @@ namespace viewer {
     fillMarks(page);
     if (page < m_markLayers.size() && m_markLayers[page] != nullptr) {
       Node* sheet = m_markLayers[page]->parent();
-      sheet->addChild(buildNoteField(page, m_pendingNote->at, sheet->width()));
+      sheet->addChild(buildNoteField(m_pendingNote->at, sheet->width()));
     }
     m_window.invalidate();
   }
 
-  void ViewerWindow::endNote() {
+  void ViewerWindow::endNote(bool keep) {
     if (!m_pendingNote) {
       return;
     }
     const std::size_t page = m_pendingNote->page;
-    m_pendingNote.reset();
+    const annot::Point at = m_pendingNote->at;
+    const std::string text = std::exchange(m_pendingNote, std::nullopt)->text;
+    if (keep && !text.empty()) {
+      // The place of the note's icon, by its top left corner in the file.
+      const RectF icon = toFile(page, {at.x, at.y, at.x + kNoteIcon, at.y + kNoteIcon});
+      addMark(page, preview::kAnnotNote, kNoteRgb, annot::noteBody({icon.x0, icon.y0}, m_notes->author(), text));
+    }
     if (m_noteCard != nullptr) {
       std::shared_ptr<Node> removed = m_noteCard->parent()->removeChild(std::exchange(m_noteCard, nullptr));
       m_window.input().forgetDetached();
@@ -3407,7 +3412,7 @@ namespace viewer {
       edge->setParticipatesInLayout(false);
       sheet->addChild(std::move(edge));
       if (m_pendingNote && m_pendingNote->page == i) {
-        sheet->addChild(buildNoteField(i, m_pendingNote->at, w));
+        sheet->addChild(buildNoteField(m_pendingNote->at, w));
       }
       if (m_comment && m_comment->page == i) {
         if (auto card = buildComment(renderer, w, h)) {
@@ -4196,6 +4201,7 @@ namespace viewer {
   } // namespace
 
   void ViewerWindow::saveTo(const SaveTo& to, std::function<void()> then) {
+    endNote();
     finishTyping();
     if (m_edit) {
       m_edit->finish();
@@ -4343,6 +4349,7 @@ namespace viewer {
   }
 
   void ViewerWindow::openCopy(std::function<void(std::shared_ptr<preview::SharedFd>)> ready) {
+    endNote();
     finishTyping();
     if (m_edit) {
       m_edit->finish();

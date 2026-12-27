@@ -95,6 +95,7 @@ namespace viewer {
   void ViewerWindow::repair() {
     if (m_mode == Mode::Pdf) {
       // What is being written goes along, and the pages come back where they were.
+      endNote();
       finishTyping();
       if (m_edit) {
         m_edit->finish();
