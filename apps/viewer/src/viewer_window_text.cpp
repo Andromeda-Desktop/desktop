@@ -174,6 +174,9 @@ namespace viewer {
         clearSelection();
       }
       fillMarks(key.page);
+      if (m_scanSpoken.done && key.page == m_scanSpoken.page) {
+        DeferredCall::callLaterIfAlive(m_alive, [this] { scanRead(false); });
+      }
     } else {
       return;
     }

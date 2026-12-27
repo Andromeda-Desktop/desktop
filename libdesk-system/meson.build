@@ -72,6 +72,7 @@ _sources = files(
   'src/dbus/picture_text/dbus_picture_text_client.cpp',
   'src/dbus/picture_text/picture_text.cpp',
   'src/dbus/picture_text/picture_text_settings.cpp',
+  'src/dbus/speech/dbus_speech_client.cpp',
   'src/dbus/shell1/shell_text_client.cpp',
   'src/dbus/link/link_lock_client.cpp',
   'src/dbus/link/link_phone_state.cpp',

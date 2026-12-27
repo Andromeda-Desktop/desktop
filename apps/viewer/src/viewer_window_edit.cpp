@@ -92,6 +92,9 @@ namespace viewer {
       if (m_notes) {
         m_notes->changed();
       }
+      if (m_aloud && was.empty()) {
+        m_aloud->forgetPages();
+      }
       if (m_chapters && history && was.empty()) {
         m_chapters->ask();
       }

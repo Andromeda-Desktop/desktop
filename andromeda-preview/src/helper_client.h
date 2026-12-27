@@ -148,6 +148,8 @@ namespace preview {
     inline constexpr std::uint32_t PagesCrop = 43;
     // fd = 2 f32, the sides of a sheet in points, then the pages; a = 1: smaller ones grow -> EditReply.
     inline constexpr std::uint32_t PagesSize = 79;
+    // a = page: what it says, in the order it is read -> FlowReply.
+    inline constexpr std::uint32_t Flow = 93;
     // b = bytes: where to cut the document so that no file of PagesOut is larger -> PagesPartsReply.
     inline constexpr std::uint32_t PagesParts = 90;
     // fd = page numbers or a watermark as StampsReply has them, then the pages; a = 1: none -> EditReply.
@@ -232,6 +234,8 @@ namespace preview {
     inline constexpr std::uint32_t LinksReply = 0x8d;
     // a = pictures; data (a > 0) = 2 u32 each: its page, and 1 for a JPEG or 0 for a PNG.
     inline constexpr std::uint32_t CopyInsideReply = 0xa9;
+    // a = page, b = texts; data (b > 0) = what readFlow() in apps/viewer/src/spoken_text.h reads.
+    inline constexpr std::uint32_t FlowReply = 0xaa;
     // a = files; data = 3 u32 each: its first page, how many, and its bytes.
     inline constexpr std::uint32_t PagesPartsReply = 0xa8;
     // b = entries; data (b > 0) = what chapters::read() in apps/viewer/src/chapters.h reads.

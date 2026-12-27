@@ -1,6 +1,6 @@
 #pragma once
 
-#include "dbus/andromeda/speech_client.h"
+#include "dbus/speech/speech_client.h"
 #include "dbus/name_owner_watch.h"
 
 #include <map>

@@ -136,6 +136,12 @@ pub const OP_COPY_INSIDE: u32 = 91;
 pub const OP_COPY_INSIDE_REPLY: u32 = 0xa9;
 /// Writes a picture of the last `OP_COPY_INSIDE`. a = which, fd = the file -> `OP_SAVED`.
 pub const OP_COPY_LIFT: u32 = 92;
+/// What a page says, in the order it is read. a = page -> `OP_FLOW_REPLY`.
+pub const OP_FLOW: u32 = 93;
+/// a = the page, b = its texts; fd (b > 0) = for each: u32 what is between it and the one before it (0 a new paragraph,
+/// 1 the next cell of a row, 2 its sentence goes on), u32 bytes, u32 words, then the UTF-8 text, then per word 2 u32 (its
+/// first byte and the one after its last) and 4 f32, its place in points from the top left of the page as in the file.
+pub const OP_FLOW_REPLY: u32 = 0xaa;
 /// b = bytes: where the document is cut so that no file of `OP_PAGES_OUT` is larger -> `OP_PAGES_PARTS_REPLY`.
 pub const OP_PAGES_PARTS: u32 = 90;
 /// a = files; fd = 3 u32 each: its first page, how many, and the bytes it gets (more than asked for when that is one page).

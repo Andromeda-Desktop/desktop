@@ -292,6 +292,7 @@ namespace viewer {
       kLog.info("unsaved edits dropped: {}", m_path.string());
     }
     m_edit.reset(); // its textures go with the others
+    m_aloud.reset();
     m_reader.reset();
     m_decoder.cancel();
     dropHelper();
@@ -352,6 +353,8 @@ namespace viewer {
       m_notes->forgetList();
       m_notes.reset();
     }
+    endAloud();
+    m_aloud.reset();
     if (m_chapters) {
       m_chapters->forgetList();
       m_chapters.reset();
@@ -1709,6 +1712,7 @@ namespace viewer {
     addFieldMarks(*layer, i);
     drawComparison(*layer, i);
     drawPlaces(*layer, i);
+    drawAloud(*layer, i);
     for (const PendingInk& ink : m_pendingInk) {
       if (ink.page == i && ink.words) {
         ink.words(*layer, zoom);
@@ -2072,7 +2076,7 @@ namespace viewer {
     } else if (selectionMenu(page, x, y)) {
       return;
     }
-    enum : std::int32_t { kSelectAll = 1, kCopy, kLink, kBack, kHighlight, kUnderline, kStrike, kFind, kPrint, kTurnLeft, kTurnRight, kColors = 100 };
+    enum : std::int32_t { kSelectAll = 1, kCopy, kLink, kBack, kHighlight, kUnderline, kStrike, kFind, kPrint, kTurnLeft, kTurnRight, kAloud, kColors = 100 };
     std::vector<ContextMenuControlEntry> entries;
     const auto add = [&](std::int32_t id, const char* command, std::string label = {}) {
       if (const auto* c = m_window.commands().find(command)) {
@@ -2109,10 +2113,16 @@ namespace viewer {
         add(kLink, "links.add");
       }
       add(kFind, "edit.find", i18n::tr("viewer.commands.search-for", "text", label));
+      if (canReadAloud()) {
+        entries.push_back({.id = kAloud, .label = i18n::tr("viewer.aloud.from-here")});
+      }
     } else {
       if (!m_cameFrom.empty()) {
         entries.push_back({.id = kBack, .label = i18n::tr("viewer.links.back", "page", m_cameFrom.back().first + 1),
                            .shortcut = keyChordDisplayLabel(KeyChord{XKB_KEY_Left, KeyMod::Alt})});
+      }
+      if (canReadAloud()) {
+        entries.push_back({.id = kAloud, .label = i18n::tr("viewer.aloud.from-here")});
       }
       add(kSelectAll, "edit.select-all");
       if (desk::PrintDialog::supported()) {
@@ -2122,7 +2132,7 @@ namespace viewer {
       add(kTurnLeft, "view.turn-left");
       add(kTurnRight, "view.turn-right");
     }
-    m_window.openContextMenu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive), query, page, mark, link,
+    m_window.openContextMenu(std::move(entries), x, y, [this, alive = std::weak_ptr<bool>(m_alive), query, page, mark, link, at,
                                                 generation = m_generation](std::int32_t id) {
       if (alive.expired() || generation != m_generation || (mark && pickMarkEntry(id, page, *mark))
           || (link && pickLinkEntry(id, page, *link))) {
@@ -2138,6 +2148,7 @@ namespace viewer {
       case kCopy: m_window.commands().run("edit.copy"); break;
       case kLink: addLink(); break;
       case kBack: back(); break;
+      case kAloud: readAloudFrom(page, at); break;
       case kPrint: m_window.commands().run("file.print"); break;
       case kHighlight: markSelection(preview::kAnnotHighlight); break;
       case kUnderline: markSelection(preview::kAnnotUnderline); break;
@@ -2560,6 +2571,9 @@ namespace viewer {
     if (m_tool != Tool::Form && fieldKey(event)) {
       return true;
     }
+    if (aloudKey(event)) {
+      return true;
+    }
     if (event.sym == XKB_KEY_Left && (event.modifiers & KeyMod::Alt) != 0 && !m_cameFrom.empty()) {
       back();
       return true;
@@ -2621,6 +2635,10 @@ namespace viewer {
       }
       if (m_selection) {
         clearSelection();
+        return true;
+      }
+      if (aloudShown() && wordOf(m_tool) == Word::Read) {
+        endAloud();
         return true;
       }
       endPlaces();

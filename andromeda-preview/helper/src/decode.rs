@@ -189,6 +189,8 @@ pub struct Pdf {
     reader: RefCell<Option<Option<andromeda_pdf::Doc>>>,
     /// What the pages before this one hold of headings.
     pub(crate) headings: Option<(u32, andromeda_pdf::outline::Headings)>,
+    /// The pages as they are read aloud, until something changes.
+    pub(crate) flow: andromeda_pdf::flow::Flow,
 }
 
 impl Drop for Pdf {
@@ -470,7 +472,7 @@ impl Pdf {
             };
             (code, safe)
         })?;
-        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), seals: Vec::new(), scans: crate::scans::Scans::default(), look: None, open: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default(), reader: RefCell::default(), headings: None })
+        Ok(Self { doc, file: kept, password: bytes.to_vec(), engine: None, known: Vec::new(), picked: Vec::new(), seals: Vec::new(), scans: crate::scans::Scans::default(), look: None, open: None, paper: Paper::White, photos: HashMap::new(), letters: RefCell::default(), old: RefCell::default(), reader: RefCell::default(), headings: None, flow: andromeda_pdf::flow::Flow::default() })
     }
 
     #[must_use]

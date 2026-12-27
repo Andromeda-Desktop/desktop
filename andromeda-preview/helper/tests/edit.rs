@@ -950,3 +950,21 @@ fn the_pictures_inside_come_out_as_they_are() {
     let (told, _) = helper.ask_with(Msg::new(proto::OP_COPY_INSIDE, 0, 1, 1, 0), &[], None);
     assert_eq!((told.a, lift(1).op), (1, proto::OP_ERROR));
 }
+
+#[test]
+fn a_page_says_its_words_and_where_they_stand() {
+    let file = pages_pdf(&["Dear Asha Rai", ""]);
+    let helper = Helper::start(file.path());
+    let (reply, fd) = helper.ask_with(Msg::new(proto::OP_FLOW, 0, 0, 0, 0), &[], None);
+    assert_eq!((reply.op, reply.a, reply.b), (proto::OP_FLOW_REPLY, 0, 1));
+    let bytes = data(fd);
+    assert_eq!((word(&bytes, 0), word(&bytes, 4), word(&bytes, 8)), (0, 13, 3));
+    assert_eq!(&bytes[12..25], b"Dear Asha Rai");
+    let second = &bytes[25 + 24..25 + 48];
+    assert_eq!((word(second, 4 * 0), word(second, 4 * 1)), (5, 9));
+    let x = f32::from_bits(word(second, 4 * 2));
+    let y = f32::from_bits(word(second, 4 * 3));
+    assert!((60.0..80.0).contains(&x) && (30.0..45.0).contains(&y), "{x} {y}");
+    assert_eq!(helper.ask(Msg::new(proto::OP_FLOW, 1, 0, 0, 0), None).b, 0);
+    assert_eq!(helper.ask(Msg::new(proto::OP_FLOW, 2, 0, 0, 0), None).a, ERR_RANGE);
+}

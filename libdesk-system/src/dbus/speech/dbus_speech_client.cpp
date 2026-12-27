@@ -1,4 +1,4 @@
-#include "dbus/andromeda/dbus_speech_client.h"
+#include "dbus/speech/dbus_speech_client.h"
 
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -74,6 +74,15 @@ bool DbusSpeechClient::connect() {
           route(id, false, [start, end](Session& session) {
             if (session.sentence) {
               session.sentence(start, end);
+            }
+          });
+        }
+    );
+    proxy->uponSignal("Word").onInterface(kInterface).call(
+        [this](std::uint32_t id, std::uint32_t start, std::uint32_t end) {
+          route(id, false, [start, end](Session& session) {
+            if (session.word) {
+              session.word(start, end);
             }
           });
         }

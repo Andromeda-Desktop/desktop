@@ -15,6 +15,7 @@
 #include "dbus/picture_text/dbus_picture_text_client.h"
 #include "dbus/session_bus.h"
 #include "dbus/shell1/shell_text_client.h"
+#include "dbus/speech/dbus_speech_client.h"
 #include "share/link_share.h"
 #include "wayland/wayland_connection.h"
 
@@ -51,6 +52,8 @@ namespace viewer {
       m_text.client = m_textClient.get();
       m_shell = std::make_unique<shell_text::Client>(bus()->connection());
       m_text.shell = m_shell.get();
+      m_speech = std::make_unique<DbusSpeechClient>(bus()->connection());
+      m_text.speech = m_speech.get();
       // A script that arrived: the pictures that missed it are read again.
       m_textClient->setModelListener(
           [this](const std::string& name, ModelState state, std::uint64_t /*loaded*/, std::optional<ModelFailure>) {
@@ -171,6 +174,14 @@ namespace viewer {
     add("view.page-view", i18n::tr("viewer.commands.page-view"), "View", 0, 0, &ViewerWindow::openPageView);
     add("view.two-pages", i18n::tr("viewer.commands.two-pages"), "View", XKB_KEY_3, KeyMod::Ctrl, &ViewerWindow::toggleSpreads);
     add("view.dark-paper", i18n::tr("viewer.commands.dark-paper"), "View", XKB_KEY_d, KeyMod::Ctrl, &ViewerWindow::toggleDarkPaper);
+    commands().add({.id = "view.read-aloud", .label = i18n::tr("viewer.aloud.title"), .group = "View",
+                    .shortcut = KeyChord{XKB_KEY_u, KeyMod::Ctrl | KeyMod::Shift},
+                    .enabled = [this] { return active() != nullptr && active()->canReadAloud(); },
+                    .run = [this] {
+                      if (ViewerWindow* w = active(); w != nullptr) {
+                        w->readAloud();
+                      }
+                    }});
     add("view.turn-left", i18n::tr("viewer.commands.turn-left"), "View", XKB_KEY_l, KeyMod::Ctrl, &ViewerWindow::turnPageLeft);
     add("view.turn-right", i18n::tr("viewer.commands.turn-right"), "View", XKB_KEY_r, KeyMod::Ctrl, &ViewerWindow::turnPageRight);
     add("view.turn-all-left", i18n::tr("viewer.commands.turn-all-left"), "View", XKB_KEY_l, KeyMod::Ctrl | KeyMod::Shift, &ViewerWindow::turnAllLeft);

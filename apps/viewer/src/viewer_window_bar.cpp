@@ -161,8 +161,13 @@ namespace viewer {
         width += bar->width() + (bars.empty() ? 0.0F : gap);
         bars.push_back(std::move(bar));
       };
+      m_rateButton = nullptr;
       if (wordOf(m_tool) != Word::Read) {
         add(buildToolBar(fit == 0));
+      } else if (aloudShown()) {
+        auto tools = capsule(s);
+        addAloudTools(*tools, fit < 2, s);
+        add(std::move(tools));
       } else if (m_unsure) {
         auto tools = capsule(s);
         addPlaceTools(*tools, fit == 0, s);
@@ -396,6 +401,12 @@ namespace viewer {
     m_zoomIn->setVisible(wide);
     if (wide) {
       bar->addChild(divider(s));
+      if (canReadAloud() && (!aloudShown() || wordOf(m_tool) != Word::Read)) {
+        bar->addChild(ui::button({.glyph = std::string(aloudShown() ? "player-stop" : "volume"), .glyphSize = Tokens::sizeSymbol * s,
+                                  .variant = ButtonVariant::Ghost, .tooltip = i18n::tr(aloudShown() ? "viewer.aloud.stop" : "viewer.aloud.title"),
+                                  .radius = Tokens::sizeControlM * s / 2.0F, .width = Tokens::sizeControlM * s, .height = Tokens::sizeControlM * s,
+                                  .onClick = [this] { m_window.commands().run("view.read-aloud"); }}));
+      }
       bar->addChild(ui::button({.out = &m_viewButton, .glyph = std::string("eye"), .glyphSize = Tokens::sizeSymbol * s,
                                 .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("viewer.commands.page-view"),
                                 .radius = Tokens::sizeControlM * s / 2.0F, .width = Tokens::sizeControlM * s,

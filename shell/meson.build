@@ -449,7 +449,6 @@ _noctalia_source_paths = [
   'src/dbus/link/link_service.cpp',
   'src/dbus/link/link_device_state.cpp',
   'src/dbus/link/quickshare_service.cpp',
-  'src/dbus/andromeda/dbus_speech_client.cpp',
   'src/dbus/andromeda/lock_notice_client.cpp',
   'src/dbus/andromeda/lock_service.cpp',
   'src/dbus/andromeda/alarm_bus_service.cpp',

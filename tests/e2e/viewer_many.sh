@@ -77,7 +77,7 @@ panel() {
 }
 # The button that saves has the focus: a choice is some steps before it.
 choose() {
-  for _ in $(seq "$1"); do run wtype -s 60 -M shift -k Tab -m shift; done
+  for _ in $(seq "$1"); do run wtype -s 200 -M shift -k Tab -m shift; done
   run wtype -s 200 -k Return
   sleep 0.5
 }
@@ -88,12 +88,12 @@ wait_for "the first file does not show" logged "shown pdf page 1"
 sleep 0.7
 
 panel
-forward() { for _ in $(seq "$1"); do run wtype -s 60 -k Tab; done; }
+forward() { for _ in $(seq "$1"); do run wtype -s 200 -k Tab; done; }
 choose 6 # smaller
 choose 5 # page numbers
 choose 5 # from file to file, which keeps the focus
-run wtype -s 60 -M shift -k Tab -m shift # to the first number
-run wtype -s 60 -M ctrl -k a -m ctrl "AB-0009"
+run wtype -s 200 -M shift -k Tab -m shift # to the first number
+run wtype -s 200 -M ctrl -k a -m ctrl "AB-0009"
 sleep 0.3
 run grim "$OUT/0-numbers.png"
 forward 6

@@ -4,6 +4,7 @@
 #include "annotations.h"
 #include "core/timer_manager.h"
 #include "compare_list.h"
+#include "aloud.h"
 #include "chapters.h"
 #include "document_model.h"
 #include "links.h"
@@ -137,6 +138,8 @@ namespace viewer {
       return tool == Tool::Select ? Word::Read : tool == Tool::Edit ? Word::Edit : tool <= Tool::Link ? Word::Mark : tool <= Tool::Form ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
     }
     // A link on the words that are selected; with none, the tool for it.
+    void readAloud(); // from what is chosen or the top of the view; ends it when it reads
+    [[nodiscard]] bool canReadAloud() const;
     void addLink();
     // To where a link in the document was followed from.
     void back();
@@ -569,6 +572,30 @@ namespace viewer {
       bool open = false;     // the way through them; before, the bar only says that there are some
     };
     std::optional<Unsure> m_unsure;
+    // Reading aloud (viewer_window_aloud.cpp).
+    std::unique_ptr<Aloud> m_aloud;
+    std::optional<ComparePlace> m_aloudAt;  // the word spoken last
+    std::vector<std::size_t> m_aloudPages; // where words are marked
+    struct ScanSpoken {
+      std::size_t page = 0;
+      std::function<void(std::optional<spoken::Texts>)> done;
+    } m_scanSpoken; // waits for the words of a scan
+    Timer m_scanWait;
+    Button* m_rateButton = nullptr;
+    void readAloudFrom(std::size_t page, const annot::Point& at);
+    void beginAloud(std::size_t page, Aloud::Find find);
+    void endAloud();
+    [[nodiscard]] double aloudRate() const;
+    void askSpoken(std::size_t page, std::function<void(std::optional<spoken::Texts>, bool)> done);
+    void scanSpoken(std::size_t page, std::function<void(std::optional<spoken::Texts>)> done);
+    void scanRead(bool late);
+    void aloudMoved();
+    [[nodiscard]] bool aloudShown() const; // it has the bar
+    [[nodiscard]] bool inView(std::size_t page, const RectF& area, float margin) const;
+    void drawAloud(Node& layer, std::size_t page) const;
+    [[nodiscard]] bool aloudKey(const KeyboardEvent& event);
+    void addAloudTools(Flex& bar, bool wide, float s);
+    void rateMenu();
     void showPlaces(std::vector<OfficePlace> places);
     void stepPlace(int by);
     void endPlaces();

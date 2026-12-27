@@ -1,6 +1,6 @@
 #pragma once
 
-#include "models/model_list.h"
+#include "dbus/model_state.h"
 
 #include <cstdint>
 #include <expected>
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-// What the shell asks of org.andromeda.Speech1 (system/data/org.andromeda.Speech1.xml).
+// What the desktop asks of org.andromeda.Speech1 (system/data/org.andromeda.Speech1.xml).
 class SpeechClient {
 public:
   // Unavailable: the service is not installed, cannot start, or died.
@@ -19,6 +19,7 @@ public:
   // The signals of one Speak or Listen. `ended` is the last one; offsets are bytes of the text that was sent.
   struct Session {
     std::function<void(std::uint32_t start, std::uint32_t end)> sentence;
+    std::function<void(std::uint32_t start, std::uint32_t end)> word;
     std::function<void(const std::string& text, bool final)> heard;
     std::function<void(double level)> level;
     std::function<void(EndReason)> ended;

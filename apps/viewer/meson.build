@@ -37,6 +37,9 @@ test('remarks', executable('remarks_test', 'tests/remarks_test.cpp', link_with: 
 test('chapters', executable('chapters_test', 'tests/chapters_test.cpp', 'src/chapters.cpp',
   include_directories: include_directories('src'), cpp_args: _warnings))
 
+test('spoken_text', executable('spoken_text_test', 'tests/spoken_text_test.cpp', 'src/spoken_text.cpp',
+  include_directories: include_directories('src'), cpp_args: _warnings))
+
 test('links', executable('links_test', 'tests/links_test.cpp', 'src/links.cpp',
   include_directories: include_directories('src'), dependencies: dependency('glib-2.0'), cpp_args: _warnings))
 
@@ -93,6 +96,7 @@ test('seals', executable('seals_test', 'tests/seals_test.cpp', 'src/seal_keys.cp
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 # The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
 _viewer_app = shared_library('andromeda-viewer',
+  'src/aloud.cpp',
   'src/annotations.cpp',
   'src/app_main.cpp',
   'src/chapters.cpp',
@@ -122,7 +126,9 @@ _viewer_app = shared_library('andromeda-viewer',
   'src/seal_view.cpp',
   'src/viewer_app.cpp',
   'src/viewer_tabs.cpp',
+  'src/spoken_text.cpp',
   'src/viewer_window.cpp',
+  'src/viewer_window_aloud.cpp',
   'src/viewer_window_bar.cpp',
   'src/viewer_window_chapters.cpp',
   'src/viewer_window_links.cpp',

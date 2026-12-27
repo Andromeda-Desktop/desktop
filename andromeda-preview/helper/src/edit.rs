@@ -150,6 +150,7 @@ impl Pdf {
     /// Draws from what the engine holds now, and says what an edit did: `pages` changed, and the mark or field `id`.
     pub(crate) fn edited(&mut self, pages: &[u32], id: u32) -> Result<(Msg, Option<OwnedFd>), u32> {
         self.reload()?;
+        self.flow = andromeda_pdf::flow::Flow::default();
         let was = self.moved()?;
         if was.is_empty() {
             for page in pages {

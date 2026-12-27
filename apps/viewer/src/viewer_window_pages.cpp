@@ -283,6 +283,7 @@ namespace viewer {
     kLog.info("the document has {} pages now", was.size());
     // What the user is in the middle of ends; what is kept by page goes with it.
     closeComment();
+    endAloud(); // it goes from page to page by number
     m_selecting = false;
     m_drawing = false;
     m_stroke.clear();
