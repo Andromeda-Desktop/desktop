@@ -93,8 +93,9 @@ public:
   [[nodiscard]] std::uint64_t textMetricsGeneration() const noexcept { return m_textMetricsVersion; }
   [[nodiscard]] float textScale() const noexcept { return m_textScale; }
 
-  // Frees every unused GPU cache entry: text and glyph textures here, then each cache connected to
-  // unusedCacheRelease. The one trim entry for memory pressure, hide and lock (docs/qos.md §5).
+  // Frees every unused GPU cache entry (text and glyph textures here, then each cache connected to
+  // unusedCacheRelease) and the text layouts and metrics. The one trim entry for memory pressure, hide and lock
+  // (docs/qos.md §5).
   void releaseUnusedCaches();
   // Caches outside this context that keep unused GPU entries (AsyncTextureCache) connect here.
   [[nodiscard]] Signal<>& unusedCacheRelease() noexcept { return m_unusedCacheRelease; }

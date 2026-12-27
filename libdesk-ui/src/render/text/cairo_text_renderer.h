@@ -108,6 +108,8 @@ public:
   void invalidateGlyphTextures();
   // Frees entries last drawn before `cutoff`; keeps the most recent one. Requires the render context to be current.
   void evictUnusedBefore(std::chrono::steady_clock::time_point cutoff);
+  // Frees the shaped and paragraph layouts and the text metrics; rasters and glyph atlases stay.
+  void releaseLayouts();
   void abandonGlyphTextures() noexcept;
   // Off while sensitive text (a revealed password) is measured or drawn: no cache keeps it. Its rasters live until
   // releaseTransient(), which the owner calls once the GPU is done with the last frame.

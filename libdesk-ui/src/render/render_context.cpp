@@ -809,6 +809,7 @@ void RenderContext::releaseUnusedCaches() {
     m_textRenderer.evictUnusedBefore(now);
     m_glyphRenderer.evictUnusedBefore(now);
   }
+  m_textRenderer.releaseLayouts();
   m_unusedCacheRelease.emit();
 }
 
