@@ -2234,7 +2234,7 @@ namespace viewer {
     }, AppWindow::ContextMenuOrigin::Button);
   }
 
-  void ViewerWindow::showSaveCopy(desk::FileChooser* chooser, LinkShare* link) {
+  void ViewerWindow::showSaveCopy(desk::FileChooser* chooser, LinkShare* link, bool inside) {
     if (m_mode != Mode::Pdf) {
       return;
     }
@@ -2269,7 +2269,7 @@ namespace viewer {
     if (!m_saveCopy) {
       m_saveCopy = std::make_unique<SaveCopy>(host);
     }
-    m_saveCopy->open(std::move(host));
+    inside ? m_saveCopy->openInside(std::move(host)) : m_saveCopy->open(std::move(host));
   }
 
   void ViewerWindow::searchFor(const std::string& query) {

@@ -899,3 +899,54 @@ fn a_document_is_cut_by_size() {
     assert_eq!(rows(1), [(0, 1), (1, 1), (2, 1)]);
     assert_eq!(ask(0).0.op, proto::OP_ERROR);
 }
+
+#[test]
+fn the_pictures_inside_come_out_as_they_are() {
+    let jpeg = andromeda_pdf::copy::jpeg(48, 32, (0..48 * 32 * 3_u32).map(|i| (i / 40) as u8).collect(), 80).unwrap();
+    let mut photo = cairo::ImageSurface::create(cairo::Format::Rgb24, 48, 32).unwrap();
+    photo.data().unwrap().fill(90);
+    photo.set_mime_data("image/jpeg", jpeg.clone()).unwrap();
+    // A disc with nothing round it.
+    let logo = cairo::ImageSurface::create(cairo::Format::ARgb32, 60, 60).unwrap();
+    let cr = cairo::Context::new(&logo).unwrap();
+    cr.set_source_rgb(0.2, 0.4, 0.6);
+    cr.arc(30.0, 30.0, 25.0, 0.0, 7.0);
+    cr.fill().unwrap();
+    cr.set_source_rgb(1.0, 1.0, 1.0);
+    cr.rectangle(20.0, 20.0, 20.0, 20.0);
+    cr.fill().unwrap();
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(300.0, 200.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    for x in [20.0, 60.0] {
+        cr.set_source_surface(&photo, x, 20.0).unwrap();
+        cr.paint().unwrap();
+        cr.show_page().unwrap();
+    }
+    cr.set_source_surface(&logo, 20.0, 20.0).unwrap();
+    cr.paint().unwrap();
+    drop(cr);
+    surface.finish();
+
+    let helper = Helper::of_kind("copy", std::path::Path::new("-"));
+    helper.ask(Msg::new(OP_COPY_OPEN, 0, 0, 0, 0), Some(OwnedFd::from(std::fs::File::open(file.path()).unwrap())));
+    let out = tempfile::NamedTempFile::new().unwrap();
+    let target = || Some(OwnedFd::from(std::fs::OpenOptions::new().write(true).truncate(true).open(out.path()).unwrap()));
+    let lift = |which: u32| helper.ask(Msg::new(proto::OP_COPY_LIFT, which, 0, 0, 0), target());
+    assert_eq!(lift(0).op, proto::OP_ERROR, "none was looked for");
+    let (told, rows) = helper.ask_with(Msg::new(proto::OP_COPY_INSIDE, 0, 0, 3, 0), &[], None);
+    assert_eq!((told.op, told.a), (proto::OP_COPY_INSIDE_REPLY, 2));
+    assert_eq!(data(rows), u32s(&[0, 1, 2, 0]));
+    assert_eq!(lift(0).op, OP_SAVED);
+    assert_eq!(std::fs::read(out.path()).unwrap(), jpeg);
+    assert_eq!(lift(1).op, OP_SAVED);
+    let mut png = cairo::ImageSurface::create_from_png(&mut std::fs::File::open(out.path()).unwrap()).unwrap();
+    assert_eq!((png.width(), png.height(), png.format()), (60, 60, cairo::Format::ARgb32));
+    let stride = usize::try_from(png.stride()).unwrap();
+    let data = png.data().unwrap();
+    assert_eq!((data[3], &data[30 * stride + 4 * 30..30 * stride + 4 * 31]), (0, &[255; 4][..]));
+    assert_eq!(&data[30 * stride + 4 * 10..30 * stride + 4 * 11], [153, 102, 51, 255]);
+    drop(data);
+    let (told, _) = helper.ask_with(Msg::new(proto::OP_COPY_INSIDE, 0, 1, 1, 0), &[], None);
+    assert_eq!((told.a, lift(1).op), (1, proto::OP_ERROR));
+}

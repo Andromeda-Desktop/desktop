@@ -120,6 +120,10 @@ namespace preview {
     inline constexpr std::uint32_t CopySave = 33;
     // a = page, b = width in px, c = 1 for JPEG, 0 for PNG; fd = a file open for writing -> Saved.
     inline constexpr std::uint32_t CopyPicture = 34;
+    // The pictures inside the document of CopyOpen. b = the first page, c = how many -> CopyInsideReply.
+    inline constexpr std::uint32_t CopyInside = 91;
+    // a = which picture of the last CopyInside, fd = the file it is written to -> Saved.
+    inline constexpr std::uint32_t CopyLift = 92;
     // b = the id of a note or typed words; fd = memfd with what it says from now on -> EditReply.
     // c = 1: after how the words look from now on, as TypeReply has it.
     inline constexpr std::uint32_t AnnotRewrite = 35;
@@ -220,6 +224,8 @@ namespace preview {
     inline constexpr std::uint32_t PeaksReply = 0x8c;
     // a = page, b = links; data (b > 0) = what links::read() in apps/viewer/src/links.h reads.
     inline constexpr std::uint32_t LinksReply = 0x8d;
+    // a = pictures; data (a > 0) = 2 u32 each: its page, and 1 for a JPEG or 0 for a PNG.
+    inline constexpr std::uint32_t CopyInsideReply = 0xa9;
     // a = files; data = 3 u32 each: its first page, how many, and its bytes.
     inline constexpr std::uint32_t PagesPartsReply = 0xa8;
     // b = entries; data (b > 0) = what chapters::read() in apps/viewer/src/chapters.h reads.

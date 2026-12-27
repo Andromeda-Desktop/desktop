@@ -163,7 +163,7 @@ namespace viewer {
     void makeForm(); // draws and changes its boxes
     void sealDocument(); // with a certificate
     // Save a copy (smaller, locked, without its details, as pictures) and where to send it, under the share button.
-    void showSaveCopy(desk::FileChooser* chooser, LinkShare* link);
+    void showSaveCopy(desk::FileChooser* chooser, LinkShare* link, bool inside = false); // `inside`: at the pictures in it
     // TextShared::settings changed.
     void textSettingsChanged();
     // The cache dropped these results.

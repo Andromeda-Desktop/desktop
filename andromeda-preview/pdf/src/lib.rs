@@ -29,6 +29,7 @@ pub mod outline;
 pub mod pages;
 pub mod parts;
 pub mod photo;
+pub mod pictures;
 pub mod placed;
 pub mod qpdf;
 pub mod remarks;

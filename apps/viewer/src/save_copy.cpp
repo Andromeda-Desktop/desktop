@@ -133,6 +133,7 @@ namespace viewer {
     m_crops = {};
     m_info.reset();
     m_made.reset();
+    m_insides = {};
     m_failed = m_making = m_again = false;
     m_host.window->openPopover(m_host.anchor(), kInner + 2.0F * pad(), height(), [this](float s) { return build(s); }, AppPopover::Side::Below,
                               [this, alive = std::weak_ptr<bool>(m_alive)](bool open) {
@@ -147,6 +148,12 @@ namespace viewer {
                                 }
                               });
     load();
+  }
+
+  void SaveCopy::openInside(Host host) {
+    m_as = As::Pictures;
+    m_inside = true;
+    open(std::move(host));
   }
 
   void SaveCopy::load() {
@@ -176,6 +183,7 @@ namespace viewer {
           info.author.assign(reply.data->bytes().begin(), reply.data->bytes().end());
         }
         m_info = std::move(info);
+        askInside();
         remake();
         rebuild();
       });
@@ -271,7 +279,7 @@ namespace viewer {
       h += m_info && m_info->hidden != 0 ? kRow + gap() : 0.0F;
       h += m_host.sealed ? Tokens::typeFootnote.line + gap() : 0.0F;
     } else {
-      h += (Tokens::sizeControlM + gap()) * (m_host.widths.size() > 1 ? 2.0F : 1.0F);
+      h += (Tokens::sizeControlM + gap()) * (m_host.widths.size() > 1 ? 3.0F : 2.0F);
     }
     h += Tokens::sizeControlL + gap();
     const std::size_t ways = 1 + (m_host.link != nullptr ? m_host.link->devices().size() : 0);
@@ -439,7 +447,17 @@ namespace viewer {
         pick({i18n::tr("viewer.copy.all-pages", "count", m_host.widths.size()), i18n::tr("viewer.copy.this-page")}, !m_all,
              [this](std::size_t i) { m_all = i == 0; });
       }
-      pick({"PNG", "JPEG"}, m_photo, [this](std::size_t i) { m_photo = i == 1; });
+      pick({i18n::tr("viewer.copy.of-pages"), i18n::tr("viewer.copy.inside")}, m_inside, [this](std::size_t i) {
+        m_inside = i == 1;
+        askInside();
+        rebuild();
+      });
+      if (m_inside) {
+        panel->addChild(ui::label({.text = insideText(), .fontSize = Tokens::typeBody.size * s, .color = colorSpecFromRole(ColorRole::Label2),
+                                   .height = Tokens::sizeControlM * s, .maxWidth = width, .maxLines = 1, .ellipsize = TextEllipsize::End}));
+      } else {
+        pick({"PNG", "JPEG"}, m_photo, [this](std::size_t i) { m_photo = i == 1; });
+      }
     }
 
     panel->addChild(ui::button({.out = &m_save, .text = i18n::tr("viewer.copy.save"),
@@ -478,8 +496,24 @@ namespace viewer {
       return;
     }
     const std::string stem = m_host.path.stem().string();
+    if (m_as == As::Pictures && m_inside) {
+      const auto& found = m_insides[m_all ? 0 : 1];
+      if (!found || found->empty()) {
+        if (found) {
+          m_host.toast(i18n::tr(m_all ? "viewer.copy.inside-none" : "viewer.copy.inside-none-here"), {}, {});
+        }
+        return;
+      }
+      const bool many = found->size() > 1;
+      choose(many ? stem : stem + (found->front().photo ? ".jpg" : ".png"), many);
+      return;
+    }
     const bool folder = m_as == As::Pictures && m_all && m_host.widths.size() > 1;
     const std::string name = m_as == As::Pdf ? i18n::tr("viewer.copy.name", "name", stem) + ".pdf" : folder ? stem : stem + (m_photo ? ".jpg" : ".png");
+    choose(name, folder);
+  }
+
+  void SaveCopy::choose(const std::string& name, bool folder) {
     // Out of the button's own event: closing takes it away.
     DeferredCall::callLaterIfAlive(m_alive, [this, name, folder] {
       m_host.window->closePopover();
@@ -493,7 +527,7 @@ namespace viewer {
                                      return;
                                    }
                                    if (m_as == As::Pictures) {
-                                     writePictures(*path);
+                                     m_inside ? writeInside(*path) : writePictures(*path);
                                      return;
                                    }
                                    if (g_ascii_strcasecmp(path->extension().c_str(), ".pdf") != 0) {
@@ -575,6 +609,104 @@ namespace viewer {
     });
   }
 
+  std::string SaveCopy::insideText() const {
+    const auto& [all, here] = m_insides;
+    if (m_failed) {
+      return i18n::tr("viewer.copy.failed");
+    }
+    if (!all || !here) {
+      return i18n::tr("viewer.copy.inside-looking");
+    }
+    if (all->empty()) {
+      return i18n::tr("viewer.copy.inside-none");
+    }
+    const std::string count = all->size() == 1 ? i18n::tr("viewer.copy.inside-one") : i18n::tr("viewer.copy.inside-many", "count", all->size());
+    return m_host.widths.size() == 1 ? count : i18n::tr("viewer.copy.inside-here", "all", count, "here", here->size());
+  }
+
+  void SaveCopy::askInside() {
+    if (!m_inside || m_as != As::Pictures || !m_helper || !m_info || m_insides[0]) {
+      return;
+    }
+    const auto pages = static_cast<std::uint32_t>(m_host.widths.size());
+    for (const bool here : {false, true}) {
+      m_helper->request({.op = preview::op::CopyInside, .b = here ? static_cast<std::uint32_t>(m_host.page) : 0U, .c = here ? 1U : pages},
+                        [this, here, generation = m_generation](const preview::HelperReply& reply) {
+                          if (generation != m_generation) {
+                            return;
+                          }
+                          std::vector<Inside> found;
+                          if (reply.msg.op == preview::op::CopyInsideReply && reply.data != nullptr) {
+                            const std::span<const std::uint8_t> bytes = reply.data->bytes();
+                            found.resize(std::min<std::size_t>(reply.msg.a, bytes.size() / 8));
+                            for (std::size_t i = 0; i < found.size(); ++i) {
+                              std::array<std::uint32_t, 2> row{};
+                              std::memcpy(row.data(), bytes.data() + i * 8, 8);
+                              found[i] = {.page = row[0], .photo = row[1] == 1};
+                            }
+                          }
+                          m_insides[here ? 1 : 0] = std::move(found);
+                          if (here) {
+                            kLog.debug("{} pictures inside, {} on this page", m_insides[0]->size(), m_insides[1]->size());
+                            rebuild();
+                          }
+                        });
+    }
+  }
+
+  void SaveCopy::writeInside(const std::filesystem::path& target) {
+    const auto& found = m_insides[m_all ? 0 : 1];
+    if (!found || found->empty() || !m_helper || !m_helper->alive()) {
+      ended(false, target);
+      return;
+    }
+    std::vector<std::pair<std::size_t, std::filesystem::path>> files;
+    const auto extension = [&](std::size_t i) { return (*found)[i].photo ? ".jpg" : ".png"; };
+    std::filesystem::path shown = target;
+    if (found->size() == 1) {
+      if (g_ascii_strcasecmp(shown.extension().c_str(), extension(0)) != 0) {
+        shown += extension(0);
+      }
+      files.emplace_back(0, shown);
+    } else {
+      shown = freeName(target);
+      std::error_code ec;
+      std::filesystem::create_directory(shown, ec);
+      if (ec) {
+        ended(false, shown);
+        return;
+      }
+      const std::size_t digits = std::to_string(m_host.widths.size()).size();
+      std::size_t most = 0; // on one page
+      for (const Inside& one : *found) {
+        most = std::max(most, static_cast<std::size_t>(std::ranges::count(*found, one.page, &Inside::page)));
+        if (most > 9) {
+          break;
+        }
+      }
+      std::size_t number = 0;
+      for (std::size_t i = 0; i < found->size(); ++i) {
+        const std::uint32_t page = (*found)[i].page;
+        number = i > 0 && (*found)[i - 1].page == page ? number + 1 : 1;
+        const std::string name = i18n::tr("viewer.copy.inside-name", "page", std::format("{:0{}}", page + 1, digits), "number", std::format("{:0{}}", number, most > 9 ? 2 : 1));
+        files.emplace_back(i, shown / (name + extension(i)));
+      }
+      std::ranges::reverse(files); // the back of the list is done next
+    }
+    m_writing = m_lifting = true;
+    if (files.size() > 10) {
+      m_host.toast(i18n::tr("viewer.copy.saving-pictures", "count", files.size()), {}, {});
+    }
+    // The helper writes the pictures it looked for last.
+    m_helper->request({.op = preview::op::CopyInside, .b = m_all ? 0U : static_cast<std::uint32_t>(m_host.page),
+                       .c = m_all ? static_cast<std::uint32_t>(m_host.widths.size()) : 1U}, [](const preview::HelperReply&) {});
+    const std::size_t count = files.size();
+    writePicture(std::move(files), count, [this, shown](bool ok) {
+      m_writing = m_lifting = false;
+      ended(ok, shown);
+    });
+  }
+
   void SaveCopy::writePicture(std::vector<std::pair<std::size_t, std::filesystem::path>> left, std::size_t count, Written done) {
     if (left.empty()) {
       done(true);
@@ -587,9 +719,11 @@ namespace viewer {
       done(false);
       return;
     }
+    preview::HelperMsg lift{.op = preview::op::CopyLift, .a = static_cast<std::uint32_t>(page)};
     const float inches = m_host.widths[std::min(page, m_host.widths.size() - 1)] / 72.0F;
-    m_helper->request({.op = preview::op::CopyPicture, .a = static_cast<std::uint32_t>(page),
-                       .b = static_cast<std::uint32_t>(std::clamp(inches * kDots, 64.0F, 8000.0F)), .c = m_photo ? 1U : 0U}, fd,
+    m_helper->request(m_lifting ? lift
+                                : preview::HelperMsg{.op = preview::op::CopyPicture, .a = static_cast<std::uint32_t>(page),
+                                                     .b = static_cast<std::uint32_t>(std::clamp(inches * kDots, 64.0F, 8000.0F)), .c = m_photo ? 1U : 0U}, fd,
                       [this, left = std::move(left), count, done, generation = m_generation](const preview::HelperReply& reply) mutable {
                         if (generation != m_generation || reply.msg.op != preview::op::Saved) {
                           done(false);

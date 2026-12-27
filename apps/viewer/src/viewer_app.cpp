@@ -104,6 +104,13 @@ namespace viewer {
                         w->showSaveCopy(chooser(), m_linkShare.get());
                       }
                     }});
+    commands().add({.id = "file.take-pictures", .label = i18n::tr("viewer.commands.take-pictures"), .group = "File",
+                    .enabled = [this] { return active() != nullptr && active()->isPdf(); },
+                    .run = [this] {
+                      if (ViewerWindow* w = active(); w != nullptr) {
+                        w->showSaveCopy(chooser(), m_linkShare.get(), true);
+                      }
+                    }});
     add("tool.read", i18n::tr("viewer.words.read"), "Tools", XKB_KEY_1, KeyMod::Alt, &ViewerWindow::read);
     add("tool.mark", i18n::tr("viewer.words.mark"), "Tools", XKB_KEY_2, KeyMod::Alt, &ViewerWindow::mark);
     add("tool.sign", i18n::tr("viewer.words.sign"), "Tools", XKB_KEY_3, KeyMod::Alt, &ViewerWindow::sign);

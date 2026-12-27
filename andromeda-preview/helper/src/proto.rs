@@ -130,6 +130,12 @@ pub const OP_PAGES_IN: u32 = 42;
 /// fd = 4 f32, the part of the page to keep as fractions of its sides, then the pages; a = 1: all of the page again.
 /// Reply `OP_EDIT_REPLY`.
 pub const OP_PAGES_CROP: u32 = 43;
+/// The pictures inside the document of `OP_COPY_OPEN`. b = the first page, c = how many -> `OP_COPY_INSIDE_REPLY`.
+pub const OP_COPY_INSIDE: u32 = 91;
+/// a = pictures; fd (a > 0) = 2 u32 each: its page, and 1 for a JPEG or 0 for a PNG.
+pub const OP_COPY_INSIDE_REPLY: u32 = 0xa9;
+/// Writes a picture of the last `OP_COPY_INSIDE`. a = which, fd = the file -> `OP_SAVED`.
+pub const OP_COPY_LIFT: u32 = 92;
 /// b = bytes: where the document is cut so that no file of `OP_PAGES_OUT` is larger -> `OP_PAGES_PARTS_REPLY`.
 pub const OP_PAGES_PARTS: u32 = 90;
 /// a = files; fd = 3 u32 each: its first page, how many, and the bytes it gets (more than asked for when that is one page).

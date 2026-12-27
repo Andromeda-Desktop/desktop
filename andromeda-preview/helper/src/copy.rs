@@ -4,11 +4,12 @@
 use crate::decode::{paint, sealed};
 use crate::edit::read_all;
 use crate::proto::{
-    ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, ERR_TOO_LARGE, Msg, OP_COPY_INFO, OP_COPY_MADE, OP_PAGE, OP_SAVED,
+    ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, ERR_TOO_LARGE, Msg, OP_COPY_INFO, OP_COPY_INSIDE_REPLY, OP_COPY_MADE, OP_PAGE, OP_SAVED,
 };
 use crate::turn::Turn;
 use andromeda_pdf::copy::{self, Shrink};
 use andromeda_pdf::doc::Doc;
+use andromeda_pdf::pictures::{Picture, pictures, sheets};
 use andromeda_pdf::placed::Place;
 use andromeda_pdf::qpdf::{Protect, Write as How};
 use rustix::fd::OwnedFd;
@@ -29,6 +30,15 @@ pub struct Copying {
     /// The picture the two crops show, in points from the top left of its page.
     look: Option<(u32, [f64; 4])>,
     pub(crate) made: Vec<u8>,
+    inside: Option<Inside>,
+}
+
+/// The pictures inside some of the pages.
+struct Inside {
+    doc: Doc,
+    pictures: Vec<Picture>,
+    /// Each of them on a page of its own, once one has to be drawn.
+    sheets: Option<poppler::Document>,
 }
 
 fn halves(v: usize) -> (u32, u32) {
@@ -64,7 +74,7 @@ impl Copying {
         let pages = u32::try_from(now.n_pages()).unwrap_or(0);
         let (low, high) = halves(bytes.len());
         let info = Msg { op: OP_COPY_INFO, a: low, b: high, c: pages, d: u32::from(look.is_some()), e: bits };
-        Ok((Self { bytes, now, then: None, look, made: Vec::new() }, info, fd))
+        Ok((Self { bytes, now, then: None, look, made: Vec::new(), inside: None }, info, fd))
     }
 
     /// Makes the copy: the payload is the slider's place, the flags and the new password in UTF-8.
@@ -153,15 +163,7 @@ impl Copying {
         let height = ((h * scale).round() as u32).clamp(1, crate::decode::MAX_HEIGHT);
         let mut surface = paint(&page, Turn::default(), scale, 0, 0, width, height)?;
         if photo {
-            let stride = usize::try_from(surface.stride()).map_err(|_| ERR_DECODE)?;
-            let data = surface.data().map_err(|_| ERR_DECODE)?;
-            let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
-            for row in data.chunks_exact(stride) {
-                for p in row[..width as usize * 4].as_chunks::<4>().0 {
-                    rgb.extend([p[2], p[1], p[0]]);
-                }
-            }
-            let bytes = copy::jpeg(width as usize, height as usize, rgb, 90).ok_or(ERR_DECODE)?;
+            let bytes = as_photo(&mut surface, 90)?;
             out.write_all(&bytes).map_err(|_| ERR_DECODE)?;
         } else {
             surface.write_to_png(&mut out).map_err(|_| ERR_DECODE)?;
@@ -169,4 +171,81 @@ impl Copying {
         out.flush().map_err(|_| ERR_DECODE)?;
         Ok(Msg::new(OP_SAVED, 0, 0, 0, 0))
     }
+
+    /// Finds the pictures inside `count` pages from `first`.
+    ///
+    /// # Errors
+    /// `ERR_DECODE` for a document that cannot be read.
+    pub fn inside(&mut self, first: u32, count: u32) -> Result<(Msg, Option<OwnedFd>), u32> {
+        let doc = Doc::open(self.bytes.clone(), b"").map_err(|_| ERR_DECODE)?;
+        let most = doc.pages().len();
+        let from = (first as usize).min(most);
+        let pictures = pictures(&doc, from..from.saturating_add(count as usize).min(most));
+        let rows: Vec<u8> = pictures.iter().flat_map(|p| [p.page, u32::from(p.photo)]).flat_map(u32::to_le_bytes).collect();
+        let fd = if rows.is_empty() { None } else { Some(sealed("preview-inside", &rows)?) };
+        let found = u32::try_from(pictures.len()).map_err(|_| ERR_TOO_LARGE)?;
+        self.inside = Some(Inside { doc, pictures, sheets: None });
+        Ok((Msg::new(OP_COPY_INSIDE_REPLY, found, 0, 0, 0), fd))
+    }
+
+    /// Writes picture `index` of those: a JPEG as it is in the document, any other with one pixel for each it has.
+    ///
+    /// # Errors
+    /// `ERR_RANGE` for one that was not found, `ERR_DECODE` when it cannot be drawn or written.
+    pub fn lift(&mut self, index: u32, fd: Option<OwnedFd>) -> Result<Msg, u32> {
+        let mut out = std::io::BufWriter::new(std::fs::File::from(fd.ok_or(ERR_BAD_REQUEST)?));
+        let inside = self.inside.as_mut().ok_or(ERR_RANGE)?;
+        let picture = inside.pictures.get(index as usize).ok_or(ERR_RANGE)?;
+        if let Some(bytes) = picture.jpeg(&inside.doc) {
+            out.write_all(&bytes).map_err(|_| ERR_DECODE)?;
+        } else {
+            if inside.sheets.is_none() {
+                let doc = Doc::open(self.bytes.clone(), b"").map_err(|_| ERR_DECODE)?;
+                inside.sheets = Some(drawn(&sheets(doc, &inside.pictures).ok_or(ERR_DECODE)?, None)?);
+            }
+            let sheet = inside.sheets.as_ref().and_then(|s| s.page(i32::try_from(index).ok()?)).ok_or(ERR_DECODE)?;
+            let mut surface = alone(&sheet)?;
+            if picture.photo {
+                out.write_all(&as_photo(&mut surface, 95)?).map_err(|_| ERR_DECODE)?;
+            } else {
+                surface.write_to_png(&mut out).map_err(|_| ERR_DECODE)?;
+            }
+        }
+        out.flush().map_err(|_| ERR_DECODE)?;
+        Ok(Msg::new(OP_SAVED, 0, 0, 0, 0))
+    }
+}
+
+/// A page with one pixel to the point and nothing under it, without a cover when nothing shows through.
+fn alone(page: &poppler::Page) -> Result<cairo::ImageSurface, u32> {
+    let side = |v: f64| {
+        #[allow(clippy::cast_possible_truncation)]
+        let v = v.round() as i32;
+        v.clamp(1, 32_000)
+    };
+    let (w, h) = (side(page.size().0), side(page.size().1));
+    let mut surface = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).map_err(|_| ERR_DECODE)?;
+    page.render(&cairo::Context::new(&surface).map_err(|_| ERR_DECODE)?);
+    surface.flush();
+    let whole = surface.data().map_err(|_| ERR_DECODE)?.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
+    if !whole {
+        return Ok(surface);
+    }
+    let stride = surface.stride();
+    let data = surface.take_data().map_err(|_| ERR_DECODE)?;
+    cairo::ImageSurface::create_for_data(data, cairo::Format::Rgb24, w, h, stride).map_err(|_| ERR_DECODE)
+}
+
+/// What is drawn as a JPEG.
+fn as_photo(surface: &mut cairo::ImageSurface, quality: u8) -> Result<Vec<u8>, u32> {
+    let side = |v: i32| usize::try_from(v).map_err(|_| ERR_DECODE);
+    let (w, h, stride) = (side(surface.width())?, side(surface.height())?, side(surface.stride())?);
+    let data = surface.data().map_err(|_| ERR_DECODE)?;
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for row in data.chunks_exact(stride) {
+        for p in row[..w * 4].as_chunks::<4>().0 {
+            rgb.extend([p[2], p[1], p[0]]);
+        }
+    }
+    copy::jpeg(w, h, rgb, quality).ok_or(ERR_DECODE)
 }

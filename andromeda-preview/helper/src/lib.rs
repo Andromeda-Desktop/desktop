@@ -129,6 +129,8 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                 (Some(c), proto::OP_COPY_HIDE) => c.hide(req_fd).map(|m| (m, None)),
                 (Some(c), proto::OP_COPY_CROP) => c.crop(req.a == 1, req.b, req.c, req.d).map(|(m, fd)| (m, Some(fd))),
                 (Some(c), proto::OP_COPY_SAVE) => c.save(req_fd).map(|m| (m, None)),
+                (Some(c), proto::OP_COPY_INSIDE) => c.inside(req.b, req.c),
+                (Some(c), proto::OP_COPY_LIFT) => c.lift(req.a, req_fd).map(|m| (m, None)),
                 (Some(c), proto::OP_COPY_PICTURE) => c.picture(req.a, req.b, req.c == 1, req_fd).map(|m| (m, None)),
                 _ => Err(ERR_BAD_REQUEST),
             };

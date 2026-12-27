@@ -4,6 +4,7 @@ use crate::doc::Doc;
 use crate::object::{Dict, Id, Obj, Parser, Token};
 use crate::qpdf::Decode;
 use std::collections::HashMap;
+use std::ops::Range;
 
 pub(crate) type Matrix = [f64; 6];
 
@@ -26,14 +27,24 @@ pub struct Place {
     pub area: [f64; 4],
     /// Its sides in points; a turned picture's are not the box's.
     pub size: (f64, f64),
+    /// From its own square, 1 by 1 with y up, to the page.
+    pub matrix: [f64; 6],
+    /// How many were drawn before it.
+    pub order: u32,
 }
 
 /// Where each picture shows largest, by object. A picture drawn in a way that is not followed (a pattern, a font's
 /// letter) is not in it.
 #[must_use]
 pub fn places(doc: &Doc) -> HashMap<Id, Place> {
-    let mut walk = Walk { doc, page: 0, out: HashMap::new(), forms: HashMap::new(), left: 2_000_000 };
-    for (index, page) in (0u32..).zip(doc.pages().iter()) {
+    places_on(doc, 0..doc.pages().len())
+}
+
+/// The same for some of the pages.
+#[must_use]
+pub fn places_on(doc: &Doc, pages: Range<usize>) -> HashMap<Id, Place> {
+    let mut walk = Walk { doc, page: 0, drawn: 0, out: HashMap::new(), forms: HashMap::new(), left: 2_000_000 };
+    for (index, page) in (0u32..).zip(doc.pages().iter()).skip(pages.start).take(pages.len()) {
         walk.page = index;
         let object = doc.get(page.id);
         let Some(dict) = object.dict() else { continue };
@@ -88,6 +99,7 @@ pub fn contents(doc: &Doc, page: &Dict) -> Vec<u8> {
 struct Walk<'a> {
     doc: &'a Doc,
     page: u32,
+    drawn: u32,
     out: HashMap<Id, Place>,
     forms: HashMap<Id, Vec<u8>>,
     /// Operators still to follow: a hostile file can nest forms without end.
@@ -153,7 +165,8 @@ impl Walk<'_> {
                 side(f64::min, |c| c.0, f64::MAX), side(f64::min, |c| c.1, f64::MAX),
                 side(f64::max, |c| c.0, f64::MIN), side(f64::max, |c| c.1, f64::MIN),
             ];
-            let place = Place { page: self.page, area, size: (w, h) };
+            let place = Place { page: self.page, area, size: (w, h), matrix: now, order: self.drawn };
+            self.drawn += 1;
             let known = self.out.entry(id).or_insert(place);
             if w * h > known.size.0 * known.size.1 {
                 *known = place;

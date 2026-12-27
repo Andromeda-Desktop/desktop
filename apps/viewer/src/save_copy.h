@@ -54,6 +54,8 @@ namespace viewer {
 
     // The document as it is now; the choices of the last time stay.
     void open(Host host);
+    // The same, at the pictures inside it.
+    void openInside(Host host);
     // A copy is being written: closing now would leave it unfinished.
     [[nodiscard]] bool writing() const noexcept { return m_writing; }
 
@@ -84,9 +86,13 @@ namespace viewer {
     void showSize();
     [[nodiscard]] bool plain() const; // the copy is the document as it is
     void save();
+    void choose(const std::string& name, bool folder); // where it goes, then writes it
     // With the password when there is one, into a new file that takes its name once it is whole.
     void writePdf(const std::filesystem::path& target, Written done);
     void writePictures(const std::filesystem::path& target);
+    void askInside(); // which pictures the document has
+    void writeInside(const std::filesystem::path& target);
+    [[nodiscard]] std::string insideText() const;
     void writePicture(std::vector<std::pair<std::size_t, std::filesystem::path>> left, std::size_t count, Written done);
     void ended(bool ok, const std::filesystem::path& shown);
     void send(const std::string& device); // empty: by mail
@@ -109,6 +115,15 @@ namespace viewer {
     bool m_clean = false;
     bool m_all = true;
     bool m_photo = false; // JPEG
+    bool m_inside = false; // the pictures in the document, not of its pages
+
+    struct Inside {
+      std::uint32_t page = 0;
+      bool photo = false; // a JPEG; else a PNG
+    };
+    // Known once the helper looked: in the whole document, and on the page in view.
+    std::array<std::optional<std::vector<Inside>>, 2> m_insides;
+    bool m_lifting = false; // the files being written are of those
 
     // Of the content that shows; null while it is closed.
     Label* m_size = nullptr;
