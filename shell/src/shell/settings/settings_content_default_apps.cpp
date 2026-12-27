@@ -1,6 +1,7 @@
 #include "shell/settings/settings_content_default_apps.h"
 
 #include "i18n/i18n.h"
+#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "system/default_app_candidates.h"
 #include "ui/builders.h"
@@ -61,9 +62,12 @@ namespace settings {
       // The app in use shows its icon beside the picker.
       auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * ctx.scale, .fillWidth = true});
       if (chosen != nullptr && ctx.appIcon) {
-        if (auto icon = ctx.appIcon(*chosen, Tokens::spaceP32 * ctx.scale); icon != nullptr) {
-          line->addChild(std::move(icon));
-        }
+        const float size = Tokens::spaceP32 * ctx.scale;
+        auto icon = ctx.appIcon(*chosen, size);
+        // An app whose icon the theme does not have still gets one, so the tiles stand alike.
+        line->addChild(
+            icon != nullptr ? std::move(icon) : page_rows::symbol("app-window", size, ColorRole::Label2)
+        );
       }
       line->addChild(
           ui::select({

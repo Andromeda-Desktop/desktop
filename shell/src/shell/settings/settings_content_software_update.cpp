@@ -117,7 +117,7 @@ namespace settings {
       auto owned = group::card(scale);
       Flex* card = static_cast<Flex*>(content.addChild(std::move(owned)));
       auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale, .fillWidth = true});
-      top->setPadding(Tokens::spaceP16 * scale, Tokens::spaceP20 * scale);
+      top->setPadding(Tokens::spaceP16 * scale, 0.0F);
       if (hero.glyph == "alert-triangle") {
         top->addChild(rows::symbol(hero.glyph, Tokens::spaceP24 * scale, ColorRole::Label2));
       }

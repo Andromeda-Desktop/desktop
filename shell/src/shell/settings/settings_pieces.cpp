@@ -2,6 +2,7 @@
 
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -183,18 +184,9 @@ namespace settings::pieces {
     row->setFillWidth(true);
     // With the page's gap of 16 on both sides: 28 above, 8 under it.
     row->setPadding(Tokens::spaceP12 * scale, 0.0F, 0.0F, 0.0F);
-    row->addChild(
-        ui::label({
-            .text = std::move(text),
-            .fontSize = Style::fontSizeCaption * scale,
-            .fontWeight = FontWeight::SemiBold,
-            .color = colorSpecFromRole(ColorRole::Label2),
-            .flexGrow = 1.0F,
-        })
-    );
-    if (trailing != nullptr) {
-      row->addChild(std::move(trailing));
-    }
+    auto name = group::name(std::move(text), scale, std::move(trailing));
+    name->setFlexGrow(1.0F);
+    row->addChild(std::move(name));
     return row;
   }
 

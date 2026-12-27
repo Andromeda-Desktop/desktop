@@ -27,8 +27,7 @@ namespace settings::group {
     return out;
   }
 
-  Flex& add(Flex& content, std::string title, float scale, std::unique_ptr<Node> trailing) {
-    auto group = ui::column({.align = FlexAlign::Stretch, .gap = metrics::kGroupNameGap * scale});
+  std::unique_ptr<Flex> name(std::string title, float scale, std::unique_ptr<Node> trailing) {
     auto name = ui::row({.align = FlexAlign::Center,
                          .gap = Tokens::spaceP12 * scale,
                          .minHeight = Tokens::sizeControlM * scale,
@@ -48,7 +47,12 @@ namespace settings::group {
     if (trailing != nullptr) {
       name->addChild(std::move(trailing));
     }
-    group->addChild(std::move(name));
+    return name;
+  }
+
+  Flex& add(Flex& content, std::string title, float scale, std::unique_ptr<Node> trailing) {
+    auto group = ui::column({.align = FlexAlign::Stretch, .gap = metrics::kGroupNameGap * scale});
+    group->addChild(name(std::move(title), scale, std::move(trailing)));
     auto rows = card(scale);
     Flex& out = *rows;
     group->addChild(std::move(rows));

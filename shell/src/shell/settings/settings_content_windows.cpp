@@ -204,7 +204,8 @@ namespace settings {
     });
     page.part(
         *parts, open, "corners", text("corners"),
-        i18n::tr("settings.windows-page.corners-used", "count", std::to_string(used)),
+        used == 0 ? i18n::tr("settings.window.none")
+                  : i18n::tr("settings.windows-page.corners-used", "count", std::to_string(used)),
         {cornerRow(page, kCorners[0]), cornerRow(page, kCorners[1]), cornerRow(page, kCorners[2]),
          cornerRow(page, kCorners[3])},
         [&](Flex& card) {

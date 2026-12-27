@@ -39,7 +39,6 @@ namespace settings {
           .wrap = true,
           .gap = Tokens::spaceP8 * scale,
           .paddingV = Tokens::spaceP12 * scale,
-          .paddingH = Tokens::spaceP16 * scale,
           .fillWidth = true,
       });
       const auto add = [&](const std::string& id, std::string name, std::string glyph) {
@@ -256,11 +255,10 @@ namespace settings {
       ));
       page.add(content, pieces::heading(text("apps"), scale, std::move(acts)), {&row});
       if (card->children().empty()) {
-        content.addChild(pieces::note(text("apps-none"), scale));
-      } else {
-        group::rule(*card, scale);
-        content.addChild(std::move(card));
+        card->addChild(group::row(text("apps-none"), nullptr, scale));
       }
+      group::rule(*card, scale);
+      content.addChild(std::move(card));
     }
 
     // The apps that break through as small buttons that take themselves away, and one that adds another.

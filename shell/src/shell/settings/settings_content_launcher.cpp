@@ -205,7 +205,7 @@ namespace settings {
         auto body = ui::column({
             .align = FlexAlign::Stretch,
             .gap = Tokens::spaceP8 * scale,
-            .padding = Tokens::spaceP16 * scale,
+            .paddingV = Tokens::spaceP12 * scale,
             .fillWidth = true,
         });
         body->addChild(pieces::chips(std::move(chips), scale));
@@ -265,7 +265,8 @@ namespace settings {
         }
       }
       page.part(
-          card, ctx.parts, "names", text("names"), std::to_string(count), {nicknames, links},
+          card, ctx.parts, "names", text("names"), count == 0 ? i18n::tr("settings.window.none") : std::to_string(count),
+          {nicknames, links},
           [&](Flex& into) {
             for (const auto* row : {nicknames, links}) {
               if (row == nullptr) {
@@ -274,7 +275,6 @@ namespace settings {
               auto block = ui::column({
                   .align = FlexAlign::Stretch,
                   .paddingV = Tokens::spaceP8 * page.scale(),
-                  .paddingH = Tokens::spaceP16 * page.scale(),
                   .fillWidth = true,
               });
               page.factory().makeStringMapBlock(*block, *row, std::get<StringMapSetting>(row->control));

@@ -22,6 +22,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <initializer_list>
@@ -426,6 +427,19 @@ namespace settings {
       addCard(content, text("tablet"), std::move(card), ctx.scale);
     }
 
+    // The layout typed with while none is chosen: the one the compositor names, else xkb's own default.
+    const xkb::Layout* unchosenLayout(const SettingsInputContext& ctx) {
+      for (const xkb::Layout& layout : ctx.catalog->layouts) {
+        if (layout.description == ctx.layoutInUse
+            || std::ranges::contains(layout.variants, ctx.layoutInUse, &xkb::LayoutVariant::description)) {
+          return &layout;
+        }
+      }
+      const char* env = std::getenv("XKB_DEFAULT_LAYOUT");
+      const std::string codes = env != nullptr && env[0] != '\0' ? env : "us";
+      return xkb::findLayout(*ctx.catalog, codes.substr(0, codes.find(',')));
+    }
+
     // The layouts in their order, dragged to move (the first is the default), then the row that adds one.
     void addLayouts(Flex& card, const SettingsInputContext& ctx, const std::vector<std::string>& sources) {
       const float scale = ctx.scale;
@@ -478,7 +492,19 @@ namespace settings {
         }
       }
       list->reorder().attach(*list, std::move(rows), std::move(lines));
-      card.addChild(std::move(list));
+      // What a new layout is added after: with none chosen, the one in use stays first.
+      std::vector<std::string> kept = sources;
+      if (!sources.empty()) {
+        card.addChild(std::move(list));
+      } else if (const xkb::Layout* used = unchosenLayout(ctx); used != nullptr) {
+        kept = {used->name};
+        auto line = group::row(
+            ctx.layoutInUse.empty() ? used->description : ctx.layoutInUse,
+            page_rows::valueText(text("keyboard.default-source"), scale), scale
+        );
+        lead(*line, "keyboard", scale);
+        card.addChild(std::move(line));
+      }
 
       SearchPickerOpenRequest request{
           .title = text("keyboard.add-source"),
@@ -487,14 +513,14 @@ namespace settings {
           .placeholder = text("keyboard.find-source"),
           .emptyText = text("keyboard.no-source"),
           .settingPath = {},
-          .onSelect = [write, sources](const std::string& layout) {
-            std::vector<std::string> next = sources;
+          .onSelect = [write, kept](const std::string& layout) {
+            std::vector<std::string> next = kept;
             next.push_back(layout);
             write(next, false);
           },
       };
       for (const xkb::Layout& layout : ctx.catalog->layouts) {
-        if (!std::ranges::contains(sources, layout.name)) {
+        if (!std::ranges::contains(kept, layout.name)) {
           request.options.push_back({.value = layout.name, .label = layout.description, .description = {}});
         }
       }
