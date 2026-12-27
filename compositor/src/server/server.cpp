@@ -2078,7 +2078,7 @@ namespace andromeda {
   }
 
   void Server::applyBlurData() {
-    const Config::Appearance::Blur& blur = config().appearance.blur;
+    const AppearanceSettings::Blur& blur = config().appearance.blur;
     // Glass shows the backdrop's own light: no noise, brightness or contrast change.
     wlr_scene_set_blur_data(
         m_scene, blur.passes, blur.radius, 0.0F, 1.0F, 1.0F, static_cast<float>(blur.saturation)

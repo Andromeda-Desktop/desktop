@@ -1,10 +1,12 @@
 #include "scene/tab_bar_style.h"
 
+#include "config/config.h"
+
 namespace andromeda {
 
   TabBarStyle resolveTabBarStyle(const Config& config) {
-    const Config::Appearance::TabBar& bar = config.appearance.tabBar;
-    const Config::Appearance& look = config.appearance;
+    const AppearanceSettings::TabBar& bar = config.appearance.tabBar;
+    const AppearanceSettings& look = config.appearance;
     return {
         .look = bar.style,
         .position = bar.position,

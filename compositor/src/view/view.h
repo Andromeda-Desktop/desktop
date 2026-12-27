@@ -305,7 +305,7 @@ namespace andromeda {
     [[nodiscard]] const wlr_scene_shadow* shadowNode() const { return m_decoration.shadowNode(); }
     [[nodiscard]] bool shadowPooled() const { return m_decoration.shadowPooled(); }
     // Border colors after this window's rule overrides; overview cards draw with the same ones.
-    [[nodiscard]] const Config::Colors::Border& borderColors() const { return m_decoration.borderColors(); }
+    [[nodiscard]] const ColorSettings::Border& borderColors() const { return m_decoration.borderColors(); }
     // Border widths and corner_radius after this window's rule overrides; overview cards draw with the same ones.
     void setXdgDecorationPreference(std::optional<bool> serverSide);
     void setLegacyDecorationPreference(std::optional<bool> serverSide);

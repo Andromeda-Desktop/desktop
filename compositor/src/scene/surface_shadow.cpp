@@ -1,7 +1,7 @@
 #include "scene/surface_shadow.h"
 
-#include "config/config.h"
 #include "design_tokens.h"
+#include "scene/appearance_settings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -53,7 +53,7 @@ namespace andromeda {
       wlr_scene_tree* parent, int contentWidth, int contentHeight, int borderTotal, int cornerRadius, int topExtension,
       int originX, int originY
   ) {
-    const auto& cfg = config().appearance.shadow;
+    const auto& cfg = appearanceSettings().shadow;
     const ShadowStyle style = m_style.value_or(
         ShadowStyle{.softness = cfg.softness, .offsetX = cfg.offsetX, .offsetY = cfg.offsetY, .opacity = {}, .contactOpacity = {}}
     );
@@ -180,7 +180,7 @@ namespace andromeda {
   }
 
   std::array<float, 4> schemeShadowColor(ShadowOpacity opacity, std::optional<float> backdrop) {
-    const bool light = config().appearance.scheme == ColorScheme::Light;
+    const bool light = appearanceSettings().scheme == ColorScheme::Light;
     const std::uint32_t rgba = light ? Tokens::schemeLight.shadow : Tokens::schemeDark.shadow;
     const auto channel = [rgba](int shift) { return static_cast<float>((rgba >> shift) & 0xFFU) / 255.0F; };
     const float scaled = backdrop ? std::lerp(opacity.dark, opacity.light, *backdrop) : (light ? opacity.light : opacity.dark);
@@ -189,7 +189,7 @@ namespace andromeda {
 
   std::array<float, 4> SurfaceShadow::baseColor(ShadowOpacity opacity) const {
     if (!m_style.has_value()) {
-      return config().colors.shadow;
+      return colorSettings().shadow;
     }
     return schemeShadowColor(opacity, m_backdrop);
   }
@@ -201,7 +201,7 @@ namespace andromeda {
 
   void SurfaceShadow::setAnimationSource(wlr_scene_node* source) {
     if (m_node != nullptr) {
-      wlr_scene_shadow_set_animation_source(m_node, source, config().colors.shadow.data());
+      wlr_scene_shadow_set_animation_source(m_node, source, colorSettings().shadow.data());
     }
   }
 
@@ -274,7 +274,7 @@ namespace andromeda {
     }
     wlr_scene_node_set_position(&node->node, m_node->node.x, m_node->node.y);
     wlr_scene_shadow_set_clipped_region(node, m_node->clipped_region);
-    wlr_scene_shadow_set_animation_source(node, source, config().colors.shadow.data());
+    wlr_scene_shadow_set_animation_source(node, source, colorSettings().shadow.data());
     ShadowSnapshot result{
         .tree = tree,
         .node = node,

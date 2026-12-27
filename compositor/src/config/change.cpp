@@ -201,8 +201,8 @@ namespace andromeda {
 
     // Equal but for the fields a theme sets: scheme, pure black, accent, glass, blur recipe, shadow shape, corners, edges. Every
     // other field (ui scale, language, title and tab bars, blur on or off) changes what an open overview laid out.
-    bool sameAppearanceLayout(const Config::Appearance& before, const Config::Appearance& after) {
-      Config::Appearance look = before;
+    bool sameAppearanceLayout(const AppearanceSettings& before, const AppearanceSettings& after) {
+      AppearanceSettings look = before;
       look.scheme = after.scheme;
       look.accent = after.accent;
       look.glassTint = after.glassTint;
@@ -280,7 +280,7 @@ namespace andromeda {
     const bool sceneBlur =
         before.appearance.blur != after.appearance.blur || before.optimizedBlurNeeded() != after.optimizedBlurNeeded();
     // What role glass looks like (configRoleSettings) and the ink of the roles that follow the scheme.
-    const auto roleGlass = [](const Config::Appearance& a) {
+    const auto roleGlass = [](const AppearanceSettings& a) {
       return std::tie(a.scheme, a.glassTint, a.glassBlur, a.glassLens, a.edgeReflection, a.edgeReflectionStrength, a.reduceTransparency,
                       a.increaseContrast);
     };

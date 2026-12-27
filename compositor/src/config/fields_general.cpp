@@ -23,9 +23,9 @@ namespace andromeda {
         "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE",
     };
 
-    const registry::Fields<Config::Colors>& colorFields() {
+    const registry::Fields<ColorSettings>& colorFields() {
       using registry::color;
-      using C = Config::Colors;
+      using C = ColorSettings;
       static const registry::Fields<C::TitleBar> titleBar{
           color("background", &C::TitleBar::background),
           color("background_unfocused", &C::TitleBar::backgroundUnfocused),
@@ -74,11 +74,11 @@ namespace andromeda {
       return fields;
     }
 
-    const registry::Fields<Config::Appearance>& appearanceFields() {
+    const registry::Fields<AppearanceSettings>& appearanceFields() {
       using registry::boolean;
       using registry::integer;
       using registry::real;
-      using A = Config::Appearance;
+      using A = AppearanceSettings;
       static const registry::Fields<A::TitleBar> titleBar{
           registry::choice(
               "mode", &A::TitleBar::mode,

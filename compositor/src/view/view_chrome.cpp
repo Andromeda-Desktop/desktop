@@ -229,7 +229,7 @@ namespace andromeda {
       setFadeAlpha(m_fadeAlpha);
     }
 
-    const Config::Colors::Border& colors = m_decoration.borderColors();
+    const ColorSettings::Border& colors = m_decoration.borderColors();
     const std::array<float, 4>& targetBase = focused ? colors.focused : colors.unfocused;
 
     // A window without a drawn border has nothing to fade, and an invisible transition would still keep frames coming.

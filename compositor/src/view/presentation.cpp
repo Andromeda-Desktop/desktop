@@ -1,6 +1,6 @@
 #include "view/presentation.h"
 
-#include "config/config.h"
+#include "scene/appearance_settings.h"
 #include "view/presented_crop.h"
 
 // clang-format off
@@ -85,7 +85,7 @@ namespace andromeda {
 
   // Fullscreen
   void ViewPresentation::createBackdrop(wlr_scene_tree* parent) {
-    m_backdrop = wlr_scene_rect_create(parent, 0, 0, config().colors.backdrop.data());
+    m_backdrop = wlr_scene_rect_create(parent, 0, 0, colorSettings().backdrop.data());
     wlr_scene_rect_set_corner_radius(m_backdrop, 0);
     // Under an opaque client that fills the tile the backdrop is hidden; open and close effects capture the whole
     // view, where culling does not reach.
@@ -121,7 +121,7 @@ namespace andromeda {
 
   void ViewPresentation::reloadBackdropColor() {
     if (m_backdrop != nullptr) {
-      wlr_scene_rect_set_color(m_backdrop, config().colors.backdrop.data());
+      wlr_scene_rect_set_color(m_backdrop, colorSettings().backdrop.data());
     }
   }
 
@@ -158,7 +158,7 @@ namespace andromeda {
     if (surfaceNode == nullptr) {
       return;
     }
-    bool overBlack = settled && m_fullscreenSized && m_fullscreenOpaque && config().colors.backdrop == kOpaqueBlack;
+    bool overBlack = settled && m_fullscreenSized && m_fullscreenOpaque && colorSettings().backdrop == kOpaqueBlack;
     wlr_scene_node_for_each_buffer(
         surfaceNode,
         [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {

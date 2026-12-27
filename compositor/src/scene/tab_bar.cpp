@@ -1,5 +1,6 @@
 #include "scene/tab_bar.h"
 
+#include "config/config.h"
 #include "core/color.h"
 #include "scene/tab_label_cache.h"
 #include "wlr.h"
@@ -241,7 +242,7 @@ namespace andromeda {
   }
 
   std::array<float, 4> TabBar::fillColor(size_t index) const {
-    const Config::Colors::TabBar& colors = m_style.colors;
+    const ColorSettings::TabBar& colors = m_style.colors;
     if (index == m_model.active) {
       return mixedColor(colors.activeUnfocused, colors.active, m_focusLevel);
     }
@@ -249,7 +250,7 @@ namespace andromeda {
   }
 
   TabBar::Inks TabBar::textInks(size_t index) const {
-    const Config::Colors::TabBar& colors = m_style.colors;
+    const ColorSettings::TabBar& colors = m_style.colors;
     if (index == m_model.active) {
       return {.unfocused = colors.activeUnfocusedText, .focused = colors.activeText};
     }

@@ -359,6 +359,10 @@ namespace andromeda {
 
   const ScreenCornersSettings& screenCornersSettings() { return config().screenCorners; }
 
+  const ColorSettings& colorSettings() { return config().colors; }
+
+  const AppearanceSettings& appearanceSettings() { return config().appearance; }
+
   const std::vector<ConfigDiagnostic>& configDiagnostics() { return configStore().diagnostics(); }
 
   const std::filesystem::path& configRootPath() { return configStore().rootPath(); }
