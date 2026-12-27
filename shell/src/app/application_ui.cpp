@@ -310,6 +310,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setPictureTextModels([this] { return m_pictureText ? &m_pictureText->models() : nullptr; });
   m_settingsWindow.setMprisProvider([this] { return mpris(); });
   m_settingsWindow.setLinkProvider([this] { return m_linkService.get(); });
+  m_settingsWindow.setOneAlertSwitch([this](bool on) { m_notificationManager.setOneAlert(on); });
   m_settingsWindow.setPowerProfilesProvider([this] { return powerProfiles(); });
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
   m_settingsWindow.setIdleInhibitor(&m_idleInhibitor);

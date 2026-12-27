@@ -1,0 +1,118 @@
+#include "shell/settings/android_info.h"
+#include "tests/test_check.h"
+
+#include <string>
+#include <string_view>
+
+namespace {
+
+  constexpr std::string_view kRunner = R"({
+    "format": 1, "version": "0.4.3", "new_key": [1],
+    "apps": [
+      {"package": "org.fossify.notes", "name": "Notes", "version": "1.6.0", "app_id": "droiduin-org.fossify.notes",
+       "running": true, "app_bytes": 49283072, "data_bytes": 1024, "cache_bytes": 0,
+       "may_use": [{"key": "notifications", "value": "ask", "choices": ["allow", "ask", "no"]}, {"value": "ask"}, 7],
+       "window": "auto", "keep_size": false, "size": 1.15, "keep_running": true, "language": null,
+       "languages": [{"tag": "ne", "name": "नेपाली"}, {"name": "?"}], "look": "dark", "open_links": false,
+       "finger_mouse": true, "keys": true, "keys_bound": 4, "memory": 512, "memory_choices": [256, 512, "x"],
+       "trouble": {"why": "It stopped answering", "started": true, "time": 1767000000, "log": null}},
+      {"package": "../../etc", "name": "Bad"},
+      {"package": "org.example.plain", "internet": false, "name": ""},
+      "nothing"
+    ],
+    "every_app": {"first_answer": "ask", "place": "Kathmandu", "places": ["Kathmandu", "Paris"], "keep_size": true,
+      "keep_running": false, "folders": {"music": true, "videos": false, "odd": 3}, "back_swipe": true,
+      "password_app": null, "password_apps": [{"id": "a.b/a.b.Fill", "name": "Vault"}],
+      "blocked": ["ads.example.com"], "full_logs": false},
+    "parts": [{"key": "web", "added": true, "download_bytes": 1000}, {"key": "google", "added": false, "download_bytes": null}]
+  })";
+
+  void runnerIsRead() {
+    const auto runner = android::parseRunner(kRunner);
+    TEST_CHECK(runner.has_value());
+    TEST_CHECK(runner->apps.size() == 2); // a package name that would leave its folder is no package name
+    const android::App* notes = runner->find("org.fossify.notes");
+    TEST_CHECK(notes != nullptr && notes->running && !notes->keepSize && notes->size == 1.15);
+    TEST_CHECK(notes->mayUse.size() == 1 && notes->mayUse[0].choices.size() == 3);
+    TEST_CHECK(notes->language.empty() && notes->languages.size() == 1 && notes->languages[0].first == "ne");
+    TEST_CHECK(!notes->internet.has_value()); // it never asks for it
+    TEST_CHECK(notes->memoryChoices.size() == 2 && notes->keysBound == 4);
+    TEST_CHECK(notes->trouble.has_value() && notes->trouble->log.empty());
+    const android::App* plain = runner->find("org.example.plain");
+    TEST_CHECK(plain != nullptr && plain->name == "org.example.plain" && plain->internet == false);
+    TEST_CHECK(!plain->trouble.has_value() && !plain->size.has_value());
+    TEST_CHECK(runner->every.place == "Kathmandu" && !runner->every.keepRunning && runner->every.backSwipe);
+    TEST_CHECK(runner->every.folders.size() == 2 && !runner->every.folders.at("videos"));
+    TEST_CHECK(runner->every.passwordApp.empty() && runner->every.passwordApps.size() == 1);
+    TEST_CHECK(runner->hasPart("web") && !runner->hasPart("google") && !runner->hasPart("voices"));
+    TEST_CHECK(!android::parseRunner("droiduin: no").has_value());
+    TEST_CHECK(!android::parseRunner("[]").has_value());
+  }
+
+  void phoneIsRead() {
+    const auto apps = android::parsePhoneApps(R"({"format": 1, "apps": [
+      {"package": "org.b", "name": "beta", "version": "2", "version_code": 9, "bytes": 5,
+       "code": {"arm64-v8a": ["libx.so"], "x86_64": ["libx.so"]}},
+      {"package": "org.a", "name": " Alpha ", "code": {"arm64-v8a": ["libx.so"]}},
+      {"package": "org.c", "name": "Gamma", "code": {"x86_64": []}},
+      {"package": "/org", "name": "Bad"}, {"package": "org/evil.a", "name": "Bad"}]})");
+    TEST_CHECK(apps.has_value() && apps->size() == 3);
+    TEST_CHECK((*apps)[0].name == "Alpha" && (*apps)[1].name == "beta" && (*apps)[2].name == "Gamma");
+    TEST_CHECK(!android::runsHere((*apps)[0], false) && android::runsHere((*apps)[0], true));
+    TEST_CHECK(android::runsHere((*apps)[1], false));
+    TEST_CHECK(android::runsHere((*apps)[2], false)); // no code of its own
+    TEST_CHECK(!android::parsePhoneApps("").has_value());
+  }
+
+  void namesStayInTheirFolder() {
+    TEST_CHECK(android::validApkName("base.apk") && android::validApkName("split_config.x86_64.apk"));
+    TEST_CHECK(!android::validApkName("../base.apk") && !android::validApkName(".apk"));
+    TEST_CHECK(!android::validApkName("a/b.apk") && !android::validApkName("base.sh"));
+    TEST_CHECK(android::validPackage("org.example_one.App"));
+    TEST_CHECK(!android::validPackage("..") && !android::validPackage("org..a") && !android::validPackage("org"));
+    TEST_CHECK(!android::validPackage("org.a b") && !android::validPackage(""));
+  }
+
+  void fileIsInspected() {
+    const auto app = android::parseInspected(
+        "package org.example.chat\nversion-name 2.1\nlabel Chat with spaces\npermission android.permission.CAMERA\n"
+        "installed-version-name 2.0\nsignature unsigned\n"
+    );
+    TEST_CHECK(app.package == "org.example.chat" && app.label == "Chat with spaces" && app.version == "2.1");
+    TEST_CHECK(app.installedVersion == "2.0" && app.unsignedFile && !app.otherSigner && app.refused.empty());
+    TEST_CHECK(
+        android::parseInspected("package a.b\nrefused made only for phones\n").refused == "made only for phones"
+    );
+    TEST_CHECK(android::parseInspected("package a.b\n").label == "a.b");
+  }
+
+  void problemsAreFound() {
+    const auto problems = android::parseDoctor(R"({"checks": [
+      {"title": "Java", "status": "ok", "detail": "fine", "fixable": false},
+      {"title": "PipeWire", "status": "warn", "detail": "no sound", "fixable": false},
+      {"title": "WebView", "status": "info", "detail": "not installed", "fixable": false},
+      {"title": "Old caches", "status": "info", "detail": "1 GB", "fixable": true}]})");
+    TEST_CHECK(problems.has_value() && problems->size() == 2);
+    TEST_CHECK((*problems)[0].title == "PipeWire" && (*problems)[1].fixable);
+    TEST_CHECK(!android::parseDoctor("x").has_value());
+  }
+
+  void sizesAndReasons() {
+    TEST_CHECK(android::megabytes(383'778'816) == "366 MB");
+    TEST_CHECK(android::megabytes(1'288'490'189) == "1.2 GB");
+    TEST_CHECK(android::megabytes(1000).empty());
+    TEST_CHECK(android::reason("Looking…\ndroiduin: no such app\n\n") == "no such app");
+    TEST_CHECK(android::reason("").empty());
+  }
+
+} // namespace
+
+int main() {
+  runnerIsRead();
+  phoneIsRead();
+  namesStayInTheirFolder();
+  fileIsInspected();
+  problemsAreFound();
+  sizesAndReasons();
+  return 0;
+}

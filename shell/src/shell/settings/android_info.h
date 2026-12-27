@@ -1,0 +1,148 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// What the Android runner (`droiduin settings`, docs/settings-page.md there) and a phone's Link (/Apps/.index.json)
+// say about apps, as the Android apps page shows it. Both are read as data from outside: anything odd is left out.
+namespace android {
+
+  // One thing an app may use, as "camera", with the answer as it stands and those on offer.
+  struct MayUse {
+    std::string key;
+    std::string value;
+    std::vector<std::string> choices;
+
+    bool operator==(const MayUse&) const = default;
+  };
+
+  // How an app's last run went wrong.
+  struct Trouble {
+    std::string why;
+    std::int64_t time = 0;
+    std::string log;
+
+    bool operator==(const Trouble&) const = default;
+  };
+
+  struct App {
+    std::string package;
+    std::string name;
+    std::string version;
+    std::string desktopId; // without ".desktop"
+    bool running = false;
+    std::uint64_t appBytes = 0;
+    std::uint64_t dataBytes = 0;
+    std::uint64_t cacheBytes = 0;
+    std::vector<MayUse> mayUse;
+    std::string window; // auto, resizable, ratio:<w>:<h> or size:<w>x<h>
+    bool keepSize = true;
+    std::optional<double> size;   // of text and buttons; unset: like the desktop
+    std::optional<bool> internet; // unset: it never asks for it
+    bool keepRunning = false;
+    std::string language;                                       // empty: like the desktop
+    std::vector<std::pair<std::string, std::string>> languages; // tag, name
+    std::string look;                                           // light, dark, or empty
+    bool openLinks = true;
+    bool fingerMouse = false;
+    bool keys = false;
+    std::uint32_t keysBound = 0;
+    std::uint32_t memory = 0; // MB
+    std::vector<std::uint32_t> memoryChoices;
+    std::optional<Trouble> trouble;
+
+    bool operator==(const App&) const = default;
+  };
+
+  struct EveryApp {
+    std::string firstAnswer; // ask, stand-in or no
+    std::string place;
+    std::vector<std::string> places;
+    bool keepSize = true;
+    bool keepRunning = true;
+    bool backSwipe = false;
+    std::map<std::string, bool> folders;
+    std::string passwordApp;                                       // its id, or empty
+    std::vector<std::pair<std::string, std::string>> passwordApps; // id, name
+    std::vector<std::string> blocked;
+    bool fullLogs = false;
+
+    bool operator==(const EveryApp&) const = default;
+  };
+
+  struct Part {
+    std::string key;
+    bool added = false;
+    std::uint64_t downloadBytes = 0; // 0: not known
+
+    bool operator==(const Part&) const = default;
+  };
+
+  struct Runner {
+    std::vector<App> apps;
+    EveryApp every;
+    std::vector<Part> parts;
+
+    [[nodiscard]] const App* find(std::string_view package) const;
+    [[nodiscard]] bool hasPart(std::string_view key) const;
+    bool operator==(const Runner&) const = default;
+  };
+
+  // Nothing for a text that is no such object.
+  [[nodiscard]] std::optional<Runner> parseRunner(std::string_view json);
+
+  struct PhoneApp {
+    std::string package;
+    std::string name;
+    std::string version;
+    std::uint64_t versionCode = 0;
+    std::uint64_t bytes = 0;
+    std::vector<std::string> chips; // its native code is made for these; empty: it has none
+
+    bool operator==(const PhoneApp&) const = default;
+  };
+
+  // By name. An app with a package name no Android app can have is left out: the name becomes a path here.
+  [[nodiscard]] std::optional<std::vector<PhoneApp>> parsePhoneApps(std::string_view json);
+  [[nodiscard]] bool validPackage(std::string_view name);
+  // A file of an app as Android names them ("base.apk"): safe to write under a folder of ours.
+  [[nodiscard]] bool validApkName(std::string_view name);
+  // Whether the phone's copy runs here: without native code, or with some for this computer's processor. A copy made
+  // only for a phone's needs the part "phone-only".
+  [[nodiscard]] bool runsHere(const PhoneApp& app, bool phoneOnlyPart);
+
+  // What `droiduin inspect` says of an app file.
+  struct Inspected {
+    std::string package;
+    std::string label;
+    std::string version;
+    std::string installedVersion; // empty: it is not here yet
+    std::string refused;          // why it can't be installed; empty: it can
+    bool unsignedFile = false;    // nobody signed it, or it was changed after that
+    bool otherSigner = false;     // the installed one is by someone else
+
+    bool operator==(const Inspected&) const = default;
+  };
+  [[nodiscard]] Inspected parseInspected(std::string_view text);
+
+  // A check of `droiduin doctor --json` that isn't fine.
+  struct Problem {
+    std::string title;
+    std::string detail;
+    bool fixable = false;
+
+    bool operator==(const Problem&) const = default;
+  };
+  [[nodiscard]] std::optional<std::vector<Problem>> parseDoctor(std::string_view json);
+
+  // "366 MB", "1.2 GB"; less than one is "Under 1 MB" from the caller's words, so 0 comes back empty.
+  [[nodiscard]] std::string megabytes(std::uint64_t bytes);
+  // The last line of what the runner said, without its name in front.
+  [[nodiscard]] std::string reason(std::string_view output);
+
+} // namespace android
