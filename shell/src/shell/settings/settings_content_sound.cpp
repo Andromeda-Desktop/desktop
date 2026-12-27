@@ -105,6 +105,7 @@ namespace settings {
       std::function<void(double)> moved;
       Slider** out = nullptr;
       std::unique_ptr<Node> action;
+      bool muteLast = false;
     };
 
     std::unique_ptr<Flex> volumeRow(Volume volume, float scale) {
@@ -112,15 +113,20 @@ namespace settings {
       figure->setMinWidth(kPercentWidth * scale);
       figure->setTextAlign(TextAlign::End);
       Label* shown = figure.get();
+      auto mute = page_rows::iconButton(
+          volume.glyph, text(volume.muted ? "unmute" : "mute"), scale, std::move(volume.mute)
+      );
+      // A device's mute starts its line; an app's ends it, after the figure.
+      if (volume.muteLast) {
+        volume.action = std::move(mute);
+      }
       auto line = pieces::amount(
           {.value = volume.value,
            .min = 0.0,
            .max = 1.0,
            .step = 0.01,
            .name = std::move(volume.name),
-           .low = page_rows::iconButton(
-               volume.glyph, text(volume.muted ? "unmute" : "mute"), scale, std::move(volume.mute)
-           ),
+           .low = std::move(mute),
            .high = std::move(figure),
            .moved =
                [moved = std::move(volume.moved), shown, muted = volume.muted](double value) {
@@ -171,18 +177,15 @@ namespace settings {
       PipeWireService* audio = ctx.audio;
       const std::string label = choice.label();
       const bool chosen = choice.current;
-      const ColorSpec ink = colorSpecFromRole(ColorRole::Label1);
+      const float radius = Style::scaledRadius(Tokens::radiusR12, scale);
       return ui::button({
           .enabled = choice.available(),
           .variant = ButtonVariant::Default,
-          .customPalette = chosen
-              ? std::optional(selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::AccentText)))
-              : std::nullopt,
           .tooltip = label,
           .minHeight = kTileHeight * scale,
           .paddingV = Tokens::spaceP8 * scale,
           .paddingH = Tokens::spaceP12 * scale,
-          .radius = Style::scaledRadius(Tokens::radiusR12, scale),
+          .radius = radius,
           .onClick =
               [audio, chosen, id = choice.pickId, port = choice.portId()] {
                 if (!chosen) {
@@ -195,22 +198,17 @@ namespace settings {
                 button.setAlign(FlexAlign::Center);
                 button.setJustify(FlexJustify::Center);
                 button.setGap(Tokens::spaceP8 * scale);
-                button.setAccessible({.role = AccessibleRole::Button, .name = label, .actionName = "press"});
+                button.setAccessible(
+                    {.role = AccessibleRole::RadioButton, .name = label, .checked = chosen, .actionName = "press"}
+                );
+                button.setCheckBadge(chosen, scale, radius, /*badge=*/true, colorSpecFromRole(ColorRole::Accent));
                 button.addChild(page_rows::symbol(
-                    outputGlyph(choice), Tokens::spaceP24 * scale, chosen ? ColorRole::AccentText : ColorRole::Label2
+                    outputGlyph(choice), Tokens::spaceP24 * scale, chosen ? ColorRole::Label1 : ColorRole::Label2
                 ));
                 auto name = words(label, Tokens::typeFootnote.size * scale, ColorRole::Label1);
-                name->setColor(ink);
                 name->setFontWeight(chosen ? FontWeight::SemiBold : FontWeight::Normal);
                 name->setTextAlign(TextAlign::Center);
-                auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale});
-                if (chosen) {
-                  line->addChild(
-                      page_rows::symbol("check", Tokens::sizeSymbolInline * scale, ColorRole::AccentText)
-                  );
-                }
-                line->addChild(std::move(name));
-                button.addChild(std::move(line));
+                button.addChild(std::move(name));
               },
       });
     }
@@ -325,7 +323,7 @@ namespace settings {
     }
 
     // Listens to the microphone in use while pressed and shows how loud it hears.
-    void addMicrophoneCheck(Flex& card, const SettingsSoundContext& ctx) {
+    void addMicrophoneCheck(Flex& line, const SettingsSoundContext& ctx) {
       const float scale = ctx.scale;
       SoundPageState* page = ctx.page;
       PipeWireService* audio = ctx.audio;
@@ -367,7 +365,8 @@ namespace settings {
       }
       control->addChild(std::move(bars));
       paintMeter(*page);
-      card.addChild(group::row(text("mic-check"), std::move(control), scale));
+      line.addChild(words(text("mic-check"), Style::fontSizeBody * scale, ColorRole::Label2));
+      line.addChild(std::move(control));
     }
 
     void addInput(Flex& content, const SettingsSoundContext& ctx) {
@@ -404,31 +403,39 @@ namespace settings {
         card.addChild(nothing("microphone-off", text("no-input"), text("no-input-body"), scale));
         return;
       }
-      card.addChild(group::row(
-          text("input-device"),
-          ui::select({
-              .options = std::move(names),
-              .selectedIndex = current,
-              .width = 280.0F * scale,
-              .onSelectionChanged =
-                  [audio, picks](std::size_t index, std::string_view) {
-                    if (index >= picks.size()) {
-                      return;
-                    }
-                    const auto& [id, port] = picks[index];
-                    if (id == 0) {
-                      (void)audio->requestDefaultDevice(0, port);
-                    } else {
-                      audio->setDefaultSource(id);
-                    }
-                  },
-          }),
-          scale
-      ));
+      // The microphone in use at the start of the line, the check of it at the end.
+      auto line = ui::row({.align = FlexAlign::Center,
+                           .wrap = true,
+                           .gap = Tokens::spaceP12 * scale,
+                           .minHeight = metrics::kGroupRowHeight * scale,
+                           .fillWidth = true});
+      line->addChild(page_rows::symbol("microphone", Tokens::sizeSymbol * scale, ColorRole::Label2));
+      Select* select = nullptr;
+      line->addChild(ui::select({
+          .out = &select,
+          .options = std::move(names),
+          .selectedIndex = current,
+          .width = 280.0F * scale,
+          .onSelectionChanged =
+              [audio, picks](std::size_t index, std::string_view) {
+                if (index >= picks.size()) {
+                  return;
+                }
+                const auto& [id, port] = picks[index];
+                if (id == 0) {
+                  (void)audio->requestDefaultDevice(0, port);
+                } else {
+                  audio->setDefaultSource(id);
+                }
+              },
+      }));
+      select->accessibleState().name = text("input-device");
+      line->addChild(ui::row({.flexGrow = 1.0F}));
+      addMicrophoneCheck(*line, ctx);
+      card.addChild(std::move(line));
       if (const AudioNode* node = audio->defaultSource(); node != nullptr) {
         card.addChild(volumeRow(deviceVolume(ctx, *node, false), scale));
       }
-      addMicrophoneCheck(card, ctx);
       if (page->moreInput) {
         addEffects(card, ctx, AudioEffectsProfileKind::Input, text("mic-effects"));
       }
@@ -509,7 +516,8 @@ namespace settings {
              .mute = [audio, id, muted = program.muted] { audio->setProgramOutputMuted(id, !muted); },
              .moved = [audio, id](double value) { audio->setProgramOutputVolume(id, static_cast<float>(value)); },
              .out = &slider,
-             .action = nullptr},
+             .action = nullptr,
+             .muteLast = true},
             scale
         );
         volume->setFillWidth(false);
@@ -709,7 +717,8 @@ namespace settings {
             [state, rebuild = ctx.rebuild] {
               state->speakers = !state->speakers;
               rebuild();
-            }
+            },
+            "device-speaker"
         ));
         if (state->speakers) {
           addSpeakers(card, ctx);
@@ -722,7 +731,8 @@ namespace settings {
             [state, rebuild = ctx.rebuild] {
               state->desktop = !state->desktop;
               rebuild();
-            }
+            },
+            "bell"
         ));
         if (state->desktop) {
           addSwitch(card, page, "audio.enable_sounds", text("effects-play"), scale);
