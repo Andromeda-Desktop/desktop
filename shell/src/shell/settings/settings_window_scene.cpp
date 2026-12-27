@@ -1430,7 +1430,9 @@ void SettingsWindow::addAppearanceContent(const std::function<settings::Settings
       .rows = shownRows(),
       .factory = &factory,
       .renderer = &m_surface->renderTarget().renderer(),
-      .wallpaper = pictureWallpaper()
+      .wallpaper = pictureWallpaper(),
+      .parts = openParts(),
+      .openDesktop = [this] { navigateTo("desktop-layout"); },
   };
   settings::addSettingsAppearance(*m_contentContainer, ctx);
 }
