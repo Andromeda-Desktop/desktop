@@ -497,6 +497,27 @@ void Flex::setChildGapExcluded(Node* child, bool excluded) {
   }
 }
 
+std::pair<bool, bool> Flex::gapsBeside(const Node* child) const {
+  const Node* before = nullptr;
+  const Node* after = nullptr;
+  bool seen = false;
+  for (const auto& other : children()) {
+    if (other.get() == child) {
+      seen = true;
+    } else if (other->visible() && other->participatesInLayout()) {
+      if (seen) {
+        after = other.get();
+        break;
+      }
+      before = other.get();
+    }
+  }
+  const auto gap = [this](const Node* neighbour) {
+    return neighbour != nullptr && !m_gapExcludedChildren.contains(neighbour);
+  };
+  return {gap(before), gap(after)};
+}
+
 Node* Flex::addChild(std::unique_ptr<Node> child) {
   Node* raw = Node::addChild(std::move(child));
   m_gapExcludedChildren.erase(raw);
