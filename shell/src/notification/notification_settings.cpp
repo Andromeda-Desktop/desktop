@@ -276,7 +276,8 @@ const Schema<NotificationSettings>& notificationSettingsSchema() {
 
 const andromeda::config::FeatureSettings& notificationFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<NotificationSettings>(
-      "", "notification", "lockscreen", notificationSettingsSchema()
+      "", "notification", "lockscreen", notificationSettingsSchema(), nullptr, nullptr, nullptr,
+      {.key = "filter", .orderKey = "filter_order"}
   );
   return feature;
 }
