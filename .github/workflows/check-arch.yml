@@ -9,6 +9,7 @@ on:
       - "**"
       - "!**.md"
       - "!docs/**"
+      - "docs/map.toml"
       - "!.github/workflows/**"
       - ".github/workflows/check-arch.yml"
   workflow_dispatch:
@@ -59,6 +60,8 @@ jobs:
         run: |
           just shell-layers
           just include-loops
+      - name: Feature map
+        run: just map-check
       - name: Build
         id: build
         run: |

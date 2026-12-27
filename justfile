@@ -157,6 +157,10 @@ include-loops *flags:
 core-check *flags:
     @tools/core-check.py {{flags}}
 
+# Feature map: fails when a path in docs/map.toml is missing, a build value is unknown, or a scenario is invalid.
+map-check:
+    @tools/tests/map_test.sh
+
 # How much of Andromeda each language has; `just translations ne` also lists every text Nepali still needs.
 translations *codes:
     @shell/tools/i18n-check.py --languages {{codes}}
@@ -198,12 +202,12 @@ win-check:
 macos-terminal:
     tools/macos/terminal.sh
 
-# The gate a session runs: shell layers, include loops, module boundaries, core owners, and the unit tests of each module that differs from its green record (refs/green/<module>).
-check: shell-layers include-loops modules core-check
+# The gate a session runs: shell layers, include loops, module boundaries, core owners, the feature map, and the unit tests of each module that differs from its green record (refs/green/<module>).
+check: shell-layers include-loops modules core-check map-check
     @tools/quiet.sh check
 
 # Every suite, with the compositor checks and the E2E scripts. Too long for a session: GitHub runs these.
-check-all: shell-layers include-loops modules core-check test link system
+check-all: shell-layers include-loops modules core-check map-check test link system
     cd compositor && just check
     just e2e
 
