@@ -362,7 +362,7 @@
         "sound-stop": "Stop phone sound",
         "wifi-carries-link": "Link reaches the phone over Wi-Fi",
         "bluetooth-carries-link": "Link reaches the phone over Bluetooth",
-        "try-again": "Try Again"
+        "try-again": "Try again"
       },
       "brightness": {
         "brightness": "Brightness",
@@ -882,7 +882,7 @@
         "title": "System",
         "unavailable": "System monitor unavailable"
       },
-      "try-again": "Try Again",
+      "try-again": "Try again",
       "wifi": {
         "autoconnect": "Join Automatically",
         "band": "Band",
@@ -1738,7 +1738,7 @@
         "title": "Look for new apps on Flathub?",
         "yes": "Look on Flathub"
       },
-      "try-again": "Try Again",
+      "try-again": "Try again",
       "waiting": "Waiting"
     },
     "scripts": {
@@ -3207,7 +3207,7 @@
       "shortcuts-intro": "These apps can react to keys while another window has focus. Click keys to change them; press Backspace to turn one off.",
       "shortcuts-empty": "No global shortcuts",
       "shortcuts-empty-body": "Voice chat, recording and translation apps ask here for keys that work in every window. You approve each request on the screen.",
-      "shortcuts-open-keyboard": "Keyboard Shortcuts…",
+      "shortcuts-open-keyboard": "Keyboard shortcuts…",
       "shortcuts-running": "Running",
       "shortcuts-not-running": "Not running",
       "shortcuts-one": "1 shortcut",
@@ -3224,8 +3224,8 @@
       "shortcuts-reserved": "{keys} is a desktop shortcut",
       "shortcuts-in-use": "{keys} is already used by {app}",
       "shortcuts-another-app": "another app",
-      "shortcuts-set-keys": "Set Keys…",
-      "shortcuts-choose-keys": "Choose Keys…",
+      "shortcuts-set-keys": "Set keys…",
+      "shortcuts-choose-keys": "Choose keys…",
       "shortcuts-save-failed": "Could not save the keys: the settings file cannot be written.",
       "shortcuts-remove-failed": "Could not remove {app}: the approvals file cannot be written. Nothing changed.",
       "shortcuts-remove-all-failed": "Could not remove the apps: the approvals file cannot be written. Nothing changed.",
@@ -3573,13 +3573,13 @@
     },
     "accessibility": {
       "keyboard": "Keyboard",
-      "hover-click": "Hover to Click",
-      "text-size": "Text Size",
-      "pointer-size": "Pointer Size",
+      "hover-click": "Hover to click",
+      "text-size": "Text size",
+      "pointer-size": "Pointer size",
       "percent": "{value} %",
       "pixels": "{value} px",
       "seconds": "{value} s",
-      "delay-of": "{name} Delay",
+      "delay-of": "{name} delay",
       "on": "On",
       "off": "Off",
       "sticky-footnote": "Sticky Keys: press Shift, Ctrl, Alt or Super one at a time for a shortcut.",
@@ -3592,7 +3592,7 @@
       "zoom-footnote": "{toggle} turns Zoom on or off. {in} and {out} change the level.",
       "zoom-toggle-footnote": "{toggle} turns Zoom on or off.",
       "zoom-level-footnote": "{in} and {out} change the level.",
-      "mono-audio": "Mono Audio",
+      "mono-audio": "Mono audio",
       "mono-audio-description": "Both sides play the same sound",
       "read-aloud": "Read aloud",
       "live-captions": "Live captions",
@@ -3601,9 +3601,9 @@
       "voice-default": "Default",
       "speed": "Speed",
       "use-captions": "Use Live Captions",
-      "listen-to": "Listen To",
-      "captions-text-size": "Text Size",
-      "captions-in-screenshots": "Show in Screenshots and Screen Sharing",
+      "listen-to": "Listen to",
+      "captions-text-size": "Text size",
+      "captions-in-screenshots": "Show in screenshots and screen sharing",
       "language": "Language",
       "language-automatic": "Automatic",
       "megabytes": "{value} MB",
@@ -3614,10 +3614,10 @@
       "failed-offline": "No internet connection ({size})",
       "failed-space": "Not enough space on the disk ({size})",
       "download": "Download",
-      "download-again": "Download Again",
+      "download-again": "Download again",
       "cancel-download": "Cancel",
       "remove": "Remove",
-      "try-again": "Try Again",
+      "try-again": "Try again",
       "read-footnote": "Select text in any app and press {key} to hear it. Press it again to stop.",
       "captions-footnote": "{key} turns captions on or off. They are made on this computer and are never saved.",
       "captions-private-footnote": "Captions are made on this computer and are never saved.",
@@ -3926,7 +3926,7 @@
       "windows-error": "Could not read the Windows partition.",
       "apply-error": "Could not change the speaker sound. Try again.",
       "use-tuning": "Use Tuning",
-      "try-again": "Try Again",
+      "try-again": "Try again",
       "speaker-note": "Applies to the built-in speakers. Headphones and HDMI play unchanged."
     },
     "about": {
@@ -4837,18 +4837,18 @@
     },
     "notifications": {
       "filter": {
-        "allow-permanent": "Can Stay Until Dismissed",
-        "allowed-urgencies-label": "Show These Priorities",
-        "bypass-dnd": "Break Through Do Not Disturb",
-        "match-content-label": "Only When the Text Matches",
+        "allow-permanent": "Can stay until dismissed",
+        "allowed-urgencies-label": "Show these priorities",
+        "bypass-dnd": "Break through Do Not Disturb",
+        "match-content-label": "Only when the text matches",
         "match-content-placeholder": "Words to look for…",
         "match-label": "Sender",
         "match-placeholder": "App name…",
         "override-duration": "Time on Screen",
-        "play-sound": "Play a Sound",
-        "save-history": "Keep in History",
-        "show-toast": "Show Pop-Ups",
-        "unnamed": "Unnamed Rule"
+        "play-sound": "Play a sound",
+        "save-history": "Keep in history",
+        "show-toast": "Show pop-ups",
+        "unnamed": "Unnamed rule"
       }
     },
     "options": {
@@ -5959,7 +5959,7 @@
           "label": "Keep History For"
         },
         "history-storage": {
-          "button": "Try Again",
+          "button": "Try again",
           "description-recovery": "Try again, or reset private storage.",
           "description-unavailable": "History is kept only until you sign out.",
           "label": "Notification history is locked",
@@ -6186,8 +6186,8 @@
           "label": "Windows Prefix"
         },
         "launcher-reset-usage": {
-          "button": "Reset",
-          "description": "Clear launcher history used by Recent and usage-based sorting",
+          "button": "Forget",
+          "description": "Clears what “Recent” and “Most used first” go by",
           "label": "Forget what I opened"
         },
         "launcher-search-position": {
@@ -6496,7 +6496,7 @@
           "label": "Keep Clipboard from Closed Apps"
         },
         "clipboard-storage": {
-          "button": "Retry",
+          "button": "Try again",
           "description-cancelled": "The Secret Service prompt was cancelled; clipboard history remains available for this session only",
           "description-error": "Encrypted clipboard history could not be opened or saved",
           "description-locked": "Clipboard key storage is locked or access was denied; fix access and retry",
@@ -6505,7 +6505,7 @@
           "description-opening": "Encrypted clipboard history is being opened",
           "description-recovery": "Clipboard history could not be authenticated or is damaged; retry after restoring the correct key, or reset private storage",
           "description-unavailable": "No Secret Service provider is available; clipboard history remains available for this session only",
-          "label": "Clipboard History Storage"
+          "label": "Clipboard history storage"
         },
         "date-format": {
           "description": "How the date reads",
@@ -7001,7 +7001,7 @@
         },
         "appearance-title-bar-mode": {
           "label": "Show Title Bars",
-          "description": "Title bars on windows that do not draw their own; Automatic shows them on Free desktops only",
+          "description": "Title bars on windows that do not draw their own; “When an app needs them” shows them on Free desktops only",
           "options": {
             "auto": "Automatic",
             "on": "On",
@@ -7317,12 +7317,12 @@
       "variant-label": "Button Style"
     },
     "storage-recovery": {
-      "button": "Reset Private Storage",
-      "button-confirm": "Confirm Storage Reset",
+      "button": "Reset private storage",
+      "button-confirm": "Confirm storage reset",
       "description": "Permanently delete saved clipboard and notification history, notification images, and the calendar event cache, then reopen private storage (a configured key file is never modified)",
       "error-delete": "Some private storage files could not be deleted. The storage key was preserved.",
       "error-key": "Private storage files were deleted, but secure storage could not be reopened. Fix access and retry.",
-      "label": "Recover Private Storage",
+      "label": "Recover private storage",
       "success": "Private storage was reset successfully."
     },
     "vpn": {
@@ -8916,7 +8916,7 @@
       "buttons-look": "Buttons",
       "buttons-side": "Side",
       "title-bars-show": "Show them",
-      "title-bars-note": "For windows that draw none. Automatic shows them on Free desktops.",
+      "title-bars-note": "For windows that draw none. “When an app needs them” shows them on Free desktops.",
       "focus-follows": "Follows the pointer",
       "focus-floating": "Also on Free desktops",
       "dim": "Dim the other windows",
@@ -9427,7 +9427,7 @@
     "tip-search": "Search apps and files",
     "tip-workspaces": "Switch workspaces",
     "tip-workspaces-how": "Three-finger swipe",
-    "try-again": "Try Again",
+    "try-again": "Try again",
     "unlock-body": "Use your face or fingerprint on the lock screen. After a restart you sign in with your password.",
     "unlock-failed": "Setup did not finish. Try again.",
     "unlock-title": "Unlock Faster",
