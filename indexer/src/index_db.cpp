@@ -5,7 +5,9 @@
 #include "skip_rules.h"
 
 #include <emmintrin.h>
+#include <fcntl.h>
 #include <sqlite3.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -68,6 +70,7 @@ namespace andromeda::index {
     constexpr int kSchemaVersion = 5;
     // Opening an index of this version completes it: it only lacks what kSchema adds.
     constexpr int kUpgradedVersion = 4;
+    constexpr const char* kNewestId = "SELECT max(id) FROM files";
 
     std::uint32_t seconds(std::int64_t nanos) {
       return static_cast<std::uint32_t>(std::clamp<std::int64_t>(nanos / 1'000'000'000, 0, UINT32_MAX));
@@ -146,10 +149,24 @@ namespace andromeda::index {
     }
 
     // One bit per a-z and 0-9; every other byte shares one of 28 bits by its value.
-    std::uint64_t letterBit(char ch) {
-      const auto c = static_cast<unsigned char>(ch);
-      return std::uint64_t{1} << (c >= 'a' && c <= 'z' ? c - 'a' : c >= '0' && c <= '9' ? 26 + c - '0' : 36 + c % 28);
-    }
+    constexpr auto kLetterBits = [] {
+      std::array<std::uint64_t, 256> bits{};
+      for (unsigned c = 0; c < bits.size(); ++c) {
+        bits[c] = std::uint64_t{1} << (c >= 'a' && c <= 'z' ? c - 'a' : c >= '0' && c <= '9' ? 26 + c - '0' : 36 + c % 28);
+      }
+      return bits;
+    }();
+
+    std::uint64_t letterBit(char ch) { return kLetterBits[static_cast<unsigned char>(ch)]; }
+
+    // The bytes a word goes on after: letters, digits and all of UTF-8.
+    constexpr auto kInWord = [] {
+      std::array<bool, 256> in{};
+      for (unsigned c = 0; c < in.size(); ++c) {
+        in[c] = c >= 0x80 || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+      }
+      return in;
+    }();
 
     std::uint64_t letterMask(std::string_view text) {
       std::uint64_t mask = 0;
@@ -162,11 +179,10 @@ namespace andromeda::index {
     // letterMask of the bytes that start a word (see wordStart).
     std::uint64_t startMask(std::string_view text) {
       std::uint64_t mask = 0;
-      for (std::size_t i = 0; i < text.size(); ++i) {
-        const auto before = i == 0 ? 0 : static_cast<unsigned char>(text[i - 1]);
-        if (before < 0x80 && std::isalnum(before) == 0) {
-          mask |= letterBit(text[i]);
-        }
+      bool inWord = false;
+      for (const char ch : text) {
+        mask |= inWord ? 0 : letterBit(ch);
+        inWord = kInWord[static_cast<unsigned char>(ch)];
       }
       return mask;
     }
@@ -304,7 +320,10 @@ namespace andromeda::index {
     const char* pragmas = bulk ? "PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;"
                                : "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;";
     // The timeout comes first: the schema writes below race the other connections (content worker lanes).
-    const bool opened = sqlite3_open(file.c_str(), &m_db) == SQLITE_OK && sqlite3_busy_timeout(m_db, 5000) == SQLITE_OK
+    // No mutex: one thread uses a connection.
+    constexpr int kFlags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX;
+    const bool opened = sqlite3_open_v2(file.c_str(), &m_db, kFlags, nullptr) == SQLITE_OK
+        && sqlite3_busy_timeout(m_db, 5000) == SQLITE_OK
         && sqlite3_create_function(m_db, "extractable", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS, nullptr,
                                    extractableFunction, nullptr, nullptr) == SQLITE_OK;
     const int version = opened ? schemaVersion(m_db) : 0;
@@ -330,6 +349,8 @@ namespace andromeda::index {
     sqlite3_prepare_v3(m_db, "SELECT name, mtime, size, is_dir FROM files WHERE id = ?1", -1, SQLITE_PREPARE_PERSISTENT, &m_row, nullptr);
     sqlite3_prepare_v3(m_db, "SELECT parent, name FROM files WHERE id = ?1", -1, SQLITE_PREPARE_PERSISTENT, &m_parentOf, nullptr);
     sqlite3_prepare_v3(m_db, "SELECT id FROM files WHERE parent = ?1 AND name = ?2", -1, SQLITE_PREPARE_PERSISTENT, &m_child, nullptr);
+    sqlite3_prepare_v3(m_db, "SELECT id, name, mtime, size FROM files WHERE parent = ?1 AND name > ?2 AND is_dir = 0 ORDER BY name LIMIT ?3",
+                       -1, SQLITE_PREPARE_PERSISTENT, &m_files, nullptr);
   }
 
   IndexDb::~IndexDb() {
@@ -337,6 +358,7 @@ namespace andromeda::index {
     sqlite3_finalize(m_row);
     sqlite3_finalize(m_parentOf);
     sqlite3_finalize(m_child);
+    sqlite3_finalize(m_files);
     sqlite3_close(m_db);
   }
 
@@ -481,18 +503,14 @@ namespace andromeda::index {
   }
 
   std::int64_t IndexDb::add(std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size, EntryType type) {
-    sqlite3_stmt* stmt = nullptr;
-    sqlite3_prepare_v2(m_db, "SELECT coalesce(max(id), 0) + 1 FROM files", -1, &stmt, nullptr);
-    std::int64_t id = step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 1;
-    sqlite3_finalize(stmt);
-    // A removed newest entry still sits in memory; its id must not be given out again.
-    if (m_loaded && !m_entries.empty()) {
-      id = std::max<std::int64_t>(id, m_entries.back().id + 1);
-    }
+    m_lastId = std::max(m_lastId, number(kNewestId));
+    const std::int64_t id = ++m_lastId;
     insert(id, parent, name, mtime, size, type);
     if (m_loaded) {
       appendName(id, parent, name, mtime, type);
       changed(m_entries.size() - 1);
+    } else if (!m_failed) {
+      changed(fileKind(name, type), foldName(name), parent == 0);
     }
     return id;
   }
@@ -508,6 +526,15 @@ namespace andromeda::index {
     if (NameEntry* entry = entryOf(id)) {
       entry->mtime = seconds(mtime);
       ++m_changes.at(static_cast<std::size_t>(entry->kind));
+    } else if (!m_loaded && !m_failed && sqlite3_changes(m_db) > 0) {
+      sqlite3_bind_int64(m_row, 1, id);
+      if (step(m_row) == SQLITE_ROW) {
+        if (const auto* name = reinterpret_cast<const char*>(sqlite3_column_text(m_row, 0)); name != nullptr) {
+          const std::string_view text{name, static_cast<std::size_t>(sqlite3_column_bytes(m_row, 0))};
+          ++m_changes.at(static_cast<std::size_t>(fileKind(text, entryTypeOf(sqlite3_column_int(m_row, 3)))));
+        }
+      }
+      sqlite3_reset(m_row);
     }
   }
 
@@ -518,15 +545,18 @@ namespace andromeda::index {
     sqlite3_bind_int(stmt, 2, static_cast<int>(type));
     write(stmt);
     sqlite3_finalize(stmt);
-    NameEntry* entry = entryOf(id);
-    const FileKind kind = fileKind({}, type);
-    if (entry == nullptr || entry->kind == kind) {
-      return;
-    }
-    entry->kind = kind;
-    std::ranges::for_each(m_changes, [](std::uint64_t& number) { ++number; }); // what is below it is a project's now
-    for (std::size_t i = static_cast<std::size_t>(entry - m_entries.data()) + 1; i < m_entries.size(); ++i) {
-      m_entries[i].project = belowRepo(i);
+    if (NameEntry* entry = entryOf(id)) {
+      const FileKind kind = fileKind({}, type);
+      if (entry->kind == kind) {
+        return;
+      }
+      entry->kind = kind;
+      std::ranges::for_each(m_changes, [](std::uint64_t& number) { ++number; }); // what is below it is a project's now
+      for (std::size_t i = static_cast<std::size_t>(entry - m_entries.data()) + 1; i < m_entries.size(); ++i) {
+        m_entries[i].project = belowRepo(i);
+      }
+    } else if (!m_loaded && !m_failed && sqlite3_changes(m_db) > 0) {
+      std::ranges::for_each(m_changes, [](std::uint64_t& number) { ++number; });
     }
   }
 
@@ -613,6 +643,38 @@ namespace andromeda::index {
     return out;
   }
 
+  std::vector<Child> IndexDb::files(std::int64_t folder, std::string_view after, int limit) const {
+    sqlite3_bind_int64(m_files, 1, folder);
+    sqlite3_bind_text(m_files, 2, after.data(), static_cast<int>(after.size()), SQLITE_STATIC);
+    sqlite3_bind_int(m_files, 3, limit);
+    std::vector<Child> out;
+    while (step(m_files) == SQLITE_ROW) {
+      out.push_back({
+          .id = sqlite3_column_int64(m_files, 0),
+          .name = reinterpret_cast<const char*>(sqlite3_column_text(m_files, 1)),
+          .mtime = sqlite3_column_int64(m_files, 2),
+          .size = sqlite3_column_int64(m_files, 3),
+          .isDir = false,
+      });
+    }
+    sqlite3_reset(m_files);
+    return out;
+  }
+
+  std::optional<Child> IndexDb::entry(std::int64_t id) const {
+    sqlite3_bind_int64(m_row, 1, id);
+    std::optional<Child> out;
+    if (step(m_row) == SQLITE_ROW) {
+      out = {.id = id,
+             .name = reinterpret_cast<const char*>(sqlite3_column_text(m_row, 0)),
+             .mtime = sqlite3_column_int64(m_row, 1),
+             .size = sqlite3_column_int64(m_row, 2),
+             .isDir = sqlite3_column_int(m_row, 3) != 0};
+    }
+    sqlite3_reset(m_row);
+    return out;
+  }
+
   std::vector<Folder> IndexDb::folders() const {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(
@@ -641,8 +703,15 @@ namespace andromeda::index {
   }
 
   void IndexDb::removeTree(std::int64_t id) {
+    if (m_failed) {
+      return;
+    }
+    m_lastId = std::max(m_lastId, number(kNewestId));
     // External-content FTS5 needs the old value to delete a row from the index.
     write("CREATE TEMP TABLE IF NOT EXISTS doomed(id INTEGER PRIMARY KEY); DELETE FROM doomed;");
+    if (m_failed) {
+      return;
+    }
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(
         m_db,
@@ -653,25 +722,109 @@ namespace andromeda::index {
     sqlite3_bind_int64(stmt, 1, id);
     write(stmt);
     sqlite3_finalize(stmt);
-    if (m_loaded) {
-      sqlite3_prepare_v2(m_db, "SELECT id FROM doomed", -1, &stmt, nullptr);
-      while (step(stmt) == SQLITE_ROW) {
-        if (NameEntry* entry = entryOf(sqlite3_column_int64(stmt, 0)); entry != nullptr && !entry->removed) {
-          changed(static_cast<std::size_t>(entry - m_entries.data()));
-          entry->removed = true;
-          ++m_removed;
+    if (!m_failed) {
+      if (m_loaded) {
+        sqlite3_prepare_v2(m_db, "SELECT id FROM doomed", -1, &stmt, nullptr);
+        while (step(stmt) == SQLITE_ROW) {
+          if (NameEntry* entry = entryOf(sqlite3_column_int64(stmt, 0)); entry != nullptr && !entry->removed) {
+            changed(static_cast<std::size_t>(entry - m_entries.data()));
+            entry->removed = true;
+            ++m_removed;
+          }
         }
+        sqlite3_finalize(stmt);
+      } else {
+        sqlite3_prepare_v2(m_db, "SELECT f.name, f.is_dir, f.parent FROM doomed d JOIN files f ON f.id = d.id", -1, &stmt, nullptr);
+        while (step(stmt) == SQLITE_ROW) {
+          if (const auto* name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)); name != nullptr) {
+            const std::string_view text{name, static_cast<std::size_t>(sqlite3_column_bytes(stmt, 0))};
+            changed(fileKind(text, entryTypeOf(sqlite3_column_int(stmt, 1))), foldName(text), sqlite3_column_int64(stmt, 2) == 0);
+          }
+        }
+        sqlite3_finalize(stmt);
       }
-      sqlite3_finalize(stmt);
     }
     write("DELETE FROM content WHERE rowid IN (SELECT id FROM doomed);"
           "DELETE FROM extracted WHERE id IN (SELECT id FROM doomed);"
           "DELETE FROM files WHERE id IN (SELECT id FROM doomed);");
     // Removed names stay in m_folded as dead space until it is half dead.
-    if (m_removed * 2 > m_entries.size()) {
+    if (!m_failed && m_removed * 2 > m_entries.size()) {
       m_loaded = false;
       loadNames();
     }
+  }
+
+  std::size_t IndexDb::fetchNames() const {
+    // SQLite's own descriptor: closing another one of the file would drop the locks of every connection in this process.
+    const char* file = sqlite3_db_filename(m_db, "main");
+    if (file == nullptr || *file == '\0') {
+      return 0;
+    }
+    int fd = -1;
+    std::error_code ec;
+    for (const auto& open : std::filesystem::directory_iterator("/proc/self/fd", ec)) {
+      if (std::filesystem::read_symlink(open.path(), ec) == file) {
+        fd = std::atoi(open.path().filename().c_str());
+        break;
+      }
+    }
+    const auto pageSize = static_cast<std::size_t>(number("PRAGMA page_size"));
+    const auto pageCount = static_cast<std::size_t>(number("PRAGMA page_count"));
+    if (fd < 0 || pageSize == 0) {
+      return 0;
+    }
+    std::vector<unsigned char> page(pageSize);
+    // The table is a B-tree: a page of kind 5 lists the pages below it, one of kind 13 holds rows (SQLite file format,
+    // section 1.6). A page that changed since only costs a wrong guess.
+    constexpr unsigned char kInner = 5;
+    const auto read = [&](std::uint32_t number) {
+      return number > 0 && pread(fd, page.data(), pageSize, static_cast<off_t>((number - 1) * pageSize)) == static_cast<ssize_t>(pageSize)
+          && page[0] == kInner;
+    };
+    const auto at = [&](std::size_t offset, int bytes) {
+      std::uint32_t value = 0;
+      for (int i = 0; i < bytes; ++i) {
+        value = value << 8 | page[(offset + static_cast<std::size_t>(i)) % pageSize];
+      }
+      return value;
+    };
+    std::vector<std::uint32_t> pages{static_cast<std::uint32_t>(number("SELECT rootpage FROM sqlite_schema WHERE name = 'files'"))};
+    constexpr int kDeepest = 20; // SQLite's own limit; a damaged page may name itself
+    for (int depth = 0; depth < kDeepest && !pages.empty() && read(pages.front()); ++depth) {
+      std::vector<std::uint32_t> below;
+      const auto push = [&](std::uint32_t p) {
+        if (p > 0 && p <= pageCount) {
+          below.push_back(p);
+        }
+      };
+      for (const std::uint32_t inner : pages) {
+        if (below.size() > pageCount) {
+          return 0;
+        }
+        if (!read(inner)) {
+          continue;
+        }
+        const std::uint32_t cells = at(3, 2);
+        for (std::uint32_t cell = 0; cell < cells; ++cell) {
+          push(at(at(12 + 2 * cell, 2), 4));
+        }
+        push(at(8, 4)); // the last one stands in the header
+      }
+      pages = std::move(below);
+    }
+    if (pages.empty() || pages.front() == 0 || pages.front() > pageCount) {
+      return 0;
+    }
+    // Runs with a page of something else between them are one read.
+    std::ranges::sort(pages);
+    for (std::size_t first = 0, i = 1; i <= pages.size(); ++i) {
+      if (i == pages.size() || pages[i] > pages[i - 1] + 2) {
+        posix_fadvise(fd, static_cast<off_t>((pages[first] - 1) * pageSize),
+                      static_cast<off_t>((pages[i - 1] - pages[first] + 1) * pageSize), POSIX_FADV_WILLNEED);
+        first = i;
+      }
+    }
+    return pages.size();
   }
 
   void IndexDb::loadNames() const {
@@ -684,17 +837,18 @@ namespace andromeda::index {
     m_masks.clear();
     m_removed = 0;
     m_programsKnown = false;
+    const std::size_t pages = fetchNames();
     sqlite3_stmt* stmt = nullptr;
-    // Exact sizes up front: growth by doubling would leave up to twice the memory in the heap.
-    sqlite3_prepare_v2(m_db, "SELECT count(*), coalesce(sum(length(CAST(name AS BLOB))), 0) FROM files", -1, &stmt, nullptr);
-    if (step(stmt) == SQLITE_ROW) {
-      const auto names = static_cast<std::size_t>(sqlite3_column_int64(stmt, 0)) + 64;
-      m_entries.reserve(names);
-      m_offsets.reserve(names);
-      m_masks.reserve(names);
-      m_folded.reserve(static_cast<std::size_t>(sqlite3_column_int64(stmt, 0) + sqlite3_column_int64(stmt, 1)) + 4096);
-    }
-    sqlite3_finalize(stmt);
+    // Sizes up front: growth by doubling would leave up to twice the memory in the heap. Counting the names reads as
+    // much of the file as the names themselves, so room is made for many long ones: the part no name fills takes no
+    // memory.
+    constexpr std::size_t kRoomPerName = 48;
+    constexpr std::size_t kMostPerPage = 170; // rows of 24 bytes; with more of them the lists grow
+    const auto names = std::min(static_cast<std::size_t>(number(kNewestId)), pages * kMostPerPage) + 64;
+    m_entries.reserve(names);
+    m_offsets.reserve(names);
+    m_masks.reserve(names);
+    m_folded.reserve(names * kRoomPerName);
     sqlite3_prepare_v2(m_db, "SELECT id, name, mtime, is_dir, parent FROM files ORDER BY id", -1, &stmt, nullptr);
     while (step(stmt) == SQLITE_ROW) {
       const auto* name = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
@@ -713,7 +867,9 @@ namespace andromeda::index {
 
   void IndexDb::appendName(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime,
                            EntryType type) const {
-    const std::string folded = foldName(name);
+    const std::size_t offset = m_folded.size();
+    appendFolded(m_folded, name);
+    const std::string_view folded = std::string_view(m_folded).substr(offset);
     const std::size_t position = m_entries.size();
     std::size_t above = position;
     if (parent != 0 && !m_entries.empty()) {
@@ -730,21 +886,22 @@ namespace andromeda::index {
                          .parent = static_cast<std::uint32_t>(above), .kind = fileKind(name, type), .removed = false,
                          .project = false, .elsewhere = above == position ? position != 0 : m_entries[above].elsewhere});
     m_entries.back().project = belowRepo(position);
-    m_offsets.push_back(static_cast<std::uint32_t>(m_folded.size()));
+    m_offsets.push_back(static_cast<std::uint32_t>(offset));
     m_masks.push_back({.letters = letterMask(folded), .starts = startMask(folded)});
-    m_folded += folded;
     m_folded += '\0';
   }
 
-  void IndexDb::changed(std::size_t position) {
-    const std::string_view name = m_folded.c_str() + m_offsets[position];
-    const FileKind kind = m_entries[position].kind;
+  void IndexDb::changed(FileKind kind, std::string_view folded, bool isRoot) {
     ++m_changes.at(static_cast<std::size_t>(kind));
-    const bool program = kind == FileKind::Folder || kind == FileKind::Repo ? programFolder(name) : programFile(name);
+    const bool program = kind == FileKind::Folder || kind == FileKind::Repo ? programFolder(folded) : programFile(folded);
     m_programsKnown = m_programsKnown && !program;
-    if (program || m_entries[position].parent == position) { // a drive that came or went
+    if (program || isRoot) { // a drive that came or went
       std::ranges::for_each(m_changes, [](std::uint64_t& number) { ++number; });
     }
+  }
+
+  void IndexDb::changed(std::size_t position) {
+    changed(m_entries[position].kind, m_folded.c_str() + m_offsets[position], m_entries[position].parent == position);
   }
 
   void IndexDb::setOwnFolders(std::vector<std::string> folders) {
@@ -1051,6 +1208,30 @@ namespace andromeda::index {
     return needed;
   }
 
+  std::optional<ContentTask> IndexDb::contentTask(std::int64_t id) const {
+    sqlite3_stmt* stmt = nullptr;
+    sqlite3_prepare_v2(m_db, "SELECT mtime FROM pending WHERE id = ?1", -1, &stmt, nullptr);
+    sqlite3_bind_int64(stmt, 1, id);
+    std::optional<ContentTask> task;
+    if (step(stmt) == SQLITE_ROW) {
+      task = {.id = id, .mtime = sqlite3_column_int64(stmt, 0), .path = pathOf(id)};
+    }
+    sqlite3_finalize(stmt);
+    return task;
+  }
+
+  void IndexDb::readAgain(std::int64_t id) {
+    for (const char* sql : {"DELETE FROM extracted WHERE id = ?1 AND state != 3",
+                            "INSERT OR REPLACE INTO pending SELECT id, mtime FROM files WHERE id = ?1 AND is_dir = 0 "
+                            "AND extractable(name, size) AND NOT EXISTS (SELECT 1 FROM extracted WHERE id = ?1)"}) {
+      sqlite3_stmt* stmt = nullptr;
+      sqlite3_prepare_v2(m_db, sql, -1, &stmt, nullptr);
+      sqlite3_bind_int64(stmt, 1, id);
+      write(stmt);
+      sqlite3_finalize(stmt);
+    }
+  }
+
   void IndexDb::keepNameOnly(std::int64_t id) {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db, "INSERT OR REPLACE INTO extracted(id, mtime, state) VALUES (?1, 0, 3)", -1, &stmt, nullptr);
@@ -1107,7 +1288,21 @@ namespace andromeda::index {
     return false;
   }
 
-  void IndexDb::releaseMemory() { sqlite3_db_release_memory(m_db); }
+  void IndexDb::releaseMemory() {
+    if (m_db == nullptr || m_writing || sqlite3_get_autocommit(m_db) == 0) {
+      return;
+    }
+    // Swapped with empty ones: `= {}` keeps the capacity of a vector or a string.
+    std::string().swap(m_folded);
+    std::vector<NameEntry>().swap(m_entries);
+    std::vector<std::uint32_t>().swap(m_offsets);
+    std::vector<NameMasks>().swap(m_masks);
+    std::vector<bool>().swap(m_programs);
+    m_programsKnown = false;
+    m_removed = 0;
+    m_loaded = false;
+    sqlite3_db_release_memory(m_db);
+  }
 
   void IndexDb::failInterrupted() {
     // The time -1 is no file's, so the insert puts the file back on the list.
@@ -1137,6 +1332,7 @@ namespace andromeda::index {
     sqlite3_stmt* stmt = nullptr;
     sqlite3_prepare_v2(m_db,
                        "SELECT f.id, f.name, f.mtime, f.size FROM content c JOIN files f ON f.id = c.rowid "
+                       "JOIN extracted e ON e.id = f.id AND e.mtime = f.mtime AND e.state = 1 "
                        "WHERE content MATCH ?1 ORDER BY rank LIMIT ?2",
                        -1, &stmt, nullptr);
     sqlite3_bind_text(stmt, 1, match.c_str(), -1, SQLITE_TRANSIENT);

@@ -2,6 +2,7 @@
 #include "file_kind.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <iterator>
 #include <utility>
@@ -73,6 +74,32 @@ namespace andromeda::index {
         {"ppt", FileKind::Slides},    {"pptx", FileKind::Slides},  {"odp", FileKind::Slides},  {"key", FileKind::Slides},
     };
 
+    // The extension of a file name as written, or empty.
+    std::string_view extensionIn(std::string_view name) {
+      const std::size_t dot = name.rfind('.');
+      return dot == std::string_view::npos || dot == 0 ? std::string_view() : name.substr(dot + 1);
+    }
+
+    // An extension of up to 8 bytes as one number; 0 for none and for a longer one.
+    constexpr std::uint64_t packed(std::string_view ext) {
+      std::uint64_t number = 0;
+      if (ext.size() <= sizeof(number)) {
+        for (const char c : ext) {
+          number = (number << 8) | static_cast<unsigned char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+        }
+      }
+      return number;
+    }
+
+    // kKindOf by packed(ext), sorted: loading the names of a home asks for the kind of every file.
+    constexpr auto kKindByExt = [] {
+      std::array<std::pair<std::uint64_t, FileKind>, std::size(kKindOf)> sorted{};
+      std::ranges::transform(kKindOf, sorted.begin(), [](const auto& kind) { return std::pair(packed(kind.first), kind.second); });
+      std::ranges::sort(sorted);
+      return sorted;
+    }();
+    static_assert(kKindByExt.front().first != 0, "an extension longer than 8 bytes");
+
     constexpr std::pair<std::string_view, FileKind> kKindWords[] = {
         {"folder", FileKind::Folder}, {"repo", FileKind::Repo},   {"pdf", FileKind::Pdf},   {"image", FileKind::Image},
         {"video", FileKind::Video},   {"audio", FileKind::Audio}, {"doc", FileKind::Doc},
@@ -89,9 +116,9 @@ namespace andromeda::index {
       case EntryType::File:
         break;
     }
-    const std::string ext = extensionOf(name);
-    const auto* it = std::ranges::find(kKindOf, ext, &std::pair<std::string_view, FileKind>::first);
-    return it != std::end(kKindOf) ? it->second : FileKind::Other;
+    const std::uint64_t ext = packed(extensionIn(name));
+    const auto* it = std::ranges::lower_bound(kKindByExt, ext, {}, &std::pair<std::uint64_t, FileKind>::first);
+    return it != kKindByExt.end() && it->first == ext ? it->second : FileKind::Other;
   }
 
   EntryType entryTypeOf(int stored) {
@@ -111,11 +138,7 @@ namespace andromeda::index {
   }
 
   std::string extensionOf(std::string_view name) {
-    const std::size_t dot = name.rfind('.');
-    if (dot == std::string_view::npos || dot == 0 || dot + 1 == name.size()) {
-      return {};
-    }
-    std::string ext(name.substr(dot + 1));
+    std::string ext(extensionIn(name));
     for (char& c : ext) {
       c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }

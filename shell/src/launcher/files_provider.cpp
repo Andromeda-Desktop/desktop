@@ -38,6 +38,8 @@ namespace {
   constexpr Logger kLog("files");
   // docs/search.md debounce for async providers: longer than key repeat (25/s = 40 ms), short enough to feel instant.
   constexpr auto kTypingDebounce = std::chrono::milliseconds(60);
+  // How long the index daemon stays ready after a query (kKeepMs in indexer/src/main.cpp).
+  constexpr auto kIndexReady = std::chrono::seconds(30);
 
   bool isImage(std::string_view path) {
     constexpr std::array<std::string_view, 9> kImages = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".jxl", ".avif"};
@@ -278,6 +280,7 @@ void FilesProvider::reset() {
   m_textMatches.clear();
   m_passages.clear();
   m_passageWanted.reset();
+  m_indexLoaded = false;
 }
 
 std::optional<LauncherResult> FilesProvider::resultById(const std::string& id) const {
@@ -332,6 +335,9 @@ std::vector<LauncherResult> FilesProvider::request(std::string_view text, bool s
     m_results.clear();
     m_loading = false;
     m_debounce.stop();
+    if (!needle.empty()) {
+      prepare();
+    }
     return {};
   }
   if (m_answered == key.first && m_answeredScope == key.second) {
@@ -477,7 +483,20 @@ void FilesProvider::send(const Request& request, int limit, const std::string& k
     }
     return;
   }
-  m_pending.push_back(request);
+  m_queriedAt = std::chrono::steady_clock::now();
+  m_pending.emplace_back(request);
+}
+
+void FilesProvider::prepare() const {
+  if (m_indexLoaded || (m_queriedAt.has_value() && std::chrono::steady_clock::now() - *m_queriedAt < kIndexReady)) {
+    return;
+  }
+  m_indexLoaded = true;
+  if (!m_client.load()) {
+    disconnect();
+    return;
+  }
+  m_pending.emplace_back(std::nullopt);
 }
 
 void FilesProvider::doAddPollFds(std::vector<pollfd>& fds) {
@@ -521,10 +540,10 @@ void FilesProvider::dispatch(const std::vector<pollfd>& fds, std::size_t startId
     if (m_pending.empty()) {
       return;
     }
-    const Request request = std::move(m_pending.front());
+    const std::optional<Request> request = std::move(m_pending.front());
     m_pending.pop_front();
-    if (request == m_requested) {
-      onAnswer(request, rows);
+    if (request.has_value() && request == m_requested) {
+      onAnswer(*request, rows);
     }
   });
   if (!open) {

@@ -128,16 +128,13 @@ int main() {
   live.sweep();
   check(found(db, "late-file", "late-file.txt"), "sweep finds a change in an unwatched folder");
 
-  // A file written in place leaves its folder's time as it was.
+  // A file written in place leaves its folder's time as it was; the sweep's file phase finds it.
   std::ofstream(root / "Archive/2001/old-notes.txt") << "more text";
-  live.sweep();
-  check(sizeOf(db, "old-notes.txt") == 1, "a file written in place in an unwatched folder is not seen by folder times");
-  live.beginSweep(1000); // from wherever the last one stopped to the end
-  live.sweepSlice(std::chrono::milliseconds::max());
-  live.beginSweep(1000);
-  live.sweepSlice(std::chrono::milliseconds::max());
+  live.beginSweep(true);
+  while (!live.sweepSlice(std::chrono::milliseconds::max())) {
+  }
   live.flush();
-  check(sizeOf(db, "old-notes.txt") == 9, "a sweep that reads folders again finds it");
+  check(sizeOf(db, "old-notes.txt") == 9, "a sweep that checks files finds a file written in place");
 
   // A file added while its folder is read: the folder's stored time must not hide it from the next sweep.
   for (int i = 0; i < 3000; ++i) {
@@ -202,7 +199,7 @@ int main() {
     write(root / "Many" / ("d" + std::to_string(i)) / "first.txt");
   }
   settle(live, fd);
-  live.beginSweep();
+  live.beginSweep(false);
   check(!live.sweepSlice(std::chrono::milliseconds(0)), "a zero-budget slice stops part way");
   for (int i = 0; i < kMany; ++i) {
     write(root / "Many" / ("d" + std::to_string(i)) / ("again-" + std::to_string(i) + ".txt"));

@@ -267,11 +267,10 @@ int main() {
   {
     IndexDb db(root / "state/index.db", true);
     check(db.ok(), "database opens");
-    crawl(db, {root});
     const auto folder = (root / "Documents").string();
-    const auto report = db.idOf(folder + "/Quarterly Report.pdf");
-    check(report.has_value(), "indexed report");
-    if (report) db.update(*report, 9000000000000000000LL, 10);
+    fs::last_write_time(folder + "/Quarterly Report.pdf", fs::file_time_type::clock::now() + std::chrono::hours(24));
+    crawl(db, {root});
+    check(db.idOf(folder + "/Quarterly Report.pdf").has_value(), "indexed report");
     const auto newest = db.newestFiles(folder, 1);
     check(newest.size() == 1 && newest.front().name == "Quarterly Report.pdf", "most recent direct file");
     const auto direct = db.newestFiles(folder, 100);
@@ -279,7 +278,8 @@ int main() {
       return row.type == EntryType::File && fs::path(row.path).parent_path() == folder && !row.name.starts_with('.');
     }), "exclude subfolders and hidden entries");
     check(db.newestFiles(folder + "/absent", 100).empty(), "no fallback to other folders");
-    QueryServer shelf(db, -1);
+    const LiveIndex live(db, {root});
+    QueryServer shelf(db, live, -1);
     check(shelf.answer("newest 1 " + folder).starts_with(folder + "/Quarterly Report.pdf\t"), "folder query over IPC");
 
     check(found(db, "report", "Quarterly Report.pdf"), "substring match, case-insensitive");
@@ -331,7 +331,7 @@ int main() {
     check(found(db, "quart", "Quarterly Report.pdf"), "a root that is a git checkout is still indexed");
 
     // The launcher's kind filter: kind:<word> in the query line, alone = newest of that kind.
-    const QueryServer server(db, -1);
+    QueryServer server(db, live, -1);
     const std::string pdfs = server.answer("query 20 kind:pdf");
     check(pdfs.find("Quarterly Report.pdf") != std::string::npos && pdfs.find("Résumé Élan.pdf") != std::string::npos
               && pdfs.find(".txt") == std::string::npos,
@@ -363,7 +363,7 @@ int main() {
     const auto rows = db.queryNames("report", 10);
     check(!rows.empty() && rows.front().name == "Report", "exact name ranks first");
 
-    // A deleted newest entry frees its id for the next add(); the old name must not come back with it.
+    // The name of a deleted newest entry must not come back with the next add().
     const auto docs = db.idOf((root / "Documents").string());
     check(docs.has_value(), "folder id is found");
     const std::int64_t swap = db.add(*docs, "zz-swap-file.tmp", 1, 0, EntryType::File);
@@ -372,6 +372,12 @@ int main() {
     db.update(fresh, 3, 0);
     check(db.queryNames("zz-swap", 10).empty(), "a removed name does not come back on id reuse");
     check(found(db, "zz-fresh", "zz-fresh-notes.txt"), "an entry added after a removal is found");
+    // The live index and the content lanes may still hold the id of a removed entry, also while no names are loaded.
+    db.releaseMemory();
+    db.removeTree(fresh);
+    check(db.add(*docs, "zz-other-notes.txt", 2, 0, EntryType::File) != fresh, "no id is given twice");
+    check(!found(db, "zz-", "zz-fresh-notes.txt") && found(db, "zz-", "zz-other-notes.txt"),
+          "a search after the memory was given back knows the changes made since");
     fs::remove(root / "Documents/report-draft.txt");
     db.removeTree((root / "Documents/report-draft.txt").string());
     check(!found(db, "draft", "report-draft.txt"), "removed file is gone");
