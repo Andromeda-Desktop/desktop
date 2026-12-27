@@ -497,6 +497,8 @@ private:
   void releaseHostedContent(bool viewStays);
   void openSignInPage();
   void addBluetoothContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
+  // Tells the pairing agent whether the Bluetooth page is on screen to answer it.
+  void syncBluetoothPromptHolder();
   void addNetworkContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] settings::VpnPage& vpnPage();
   void attachDropTarget();

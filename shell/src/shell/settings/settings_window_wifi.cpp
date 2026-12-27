@@ -271,6 +271,18 @@ void SettingsWindow::onConnectivityChanged() {
   }
 }
 
+void SettingsWindow::syncBluetoothPromptHolder() {
+  // Later: the agent reports the question again, which rebuilds this page and may open a panel.
+  DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+    if (BluetoothAgent* agent = m_bluetoothAgentProvider ? m_bluetoothAgentProvider() : nullptr; agent != nullptr) {
+      agent->setHeldByPage(
+          isOpen() && m_surface->presence() == SurfacePresence::Shown && m_selectedSection == "bluetooth"
+          && m_searchQuery.empty()
+      );
+    }
+  });
+}
+
 void SettingsWindow::addBluetoothContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {

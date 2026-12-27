@@ -610,6 +610,7 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
 
   m_surface = std::make_unique<ToplevelSurface>(*m_wayland);
   m_surface->setRenderContext(m_renderContext);
+  m_surface->setPresenceChangedCallback([this](SurfacePresence /*presence*/) { syncBluetoothPromptHolder(); });
   m_surface->setAnimationManager(&m_animations);
 
   m_surface->setClosedCallback([this] { destroyWindow(); });
@@ -776,6 +777,7 @@ void SettingsWindow::onModelsChanged() {
 
 void SettingsWindow::destroyWindow() {
   const bool hadWindow = m_surface != nullptr;
+  syncBluetoothPromptHolder();
   leavePrivacy();
   leaveSignIn();
   if (!m_newUser.busy) {

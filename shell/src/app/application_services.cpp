@@ -2119,7 +2119,12 @@ void Application::initSystemBusServices() {
                 [refreshBluetoothUi](const std::vector<BluetoothDeviceInfo>& /*devices*/) { refreshBluetoothUi(); },
             .pairingRequest =
                 [this, shouldRefreshControlCenter](const BluetoothPairingRequest& request) {
-                  const auto show = [this, shouldRefreshControlCenter, request] {
+                  const auto show = [this, shouldRefreshControlCenter, asked = request] {
+                    // Who holds the question may have changed while the phone was asked.
+                    BluetoothPairingRequest request = asked;
+                    if (request.kind != BluetoothPairingKind::None && bluetoothAgent() != nullptr) {
+                      request = bluetoothAgent()->pendingRequest();
+                    }
                     if (shouldRefreshControlCenter()) {
                       m_panelManager.refresh();
                     }
@@ -2141,6 +2146,11 @@ void Application::initSystemBusServices() {
                   // A phone that reported this code over its Link session is confirmed without asking.
                   if (request.kind == BluetoothPairingKind::Confirm && m_linkService != nullptr) {
                     const std::uint64_t id = request.id;
+                    // A change of holder reports the question again: the phone is asked once.
+                    if (std::exchange(m_phoneAskedPairing, id) == id) {
+                      show();
+                      return;
+                    }
                     m_linkService->confirmBluetoothPairing(request.passkey, [this, show, id](bool confirmed) {
                       // The question may have ended, and another one come, while the phone was asked.
                       if (bluetoothAgent() == nullptr || bluetoothAgent()->pendingRequest().id != id) {

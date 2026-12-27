@@ -1444,6 +1444,7 @@ void SettingsWindow::rebuildSettingsContent() {
   if (m_contentContainer == nullptr) {
     return;
   }
+  syncBluetoothPromptHolder();
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
     models->setWatched(m_selectedSection == "accessibility");
   }

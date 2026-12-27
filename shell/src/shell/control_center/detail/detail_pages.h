@@ -304,6 +304,8 @@ namespace control_center {
     }
     [[nodiscard]] bool deferRebuild() const override;
     void addPairingPrompt();
+    // A pairing question is open and no page on screen holds it.
+    [[nodiscard]] bool asks() const;
 
     BluetoothService* m_bluetooth = nullptr;
     BluetoothAgent* m_agent = nullptr;

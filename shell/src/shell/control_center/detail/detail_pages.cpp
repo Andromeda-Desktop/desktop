@@ -1380,7 +1380,10 @@ namespace control_center {
                                   m_showAllPaired, m_error);
     if (m_agent != nullptr && m_agent->hasPendingRequest()) {
       const BluetoothPairingRequest req = m_agent->pendingRequest();
-      key += std::format("|pair:{}:{}:{}:{}:{}", req.id, static_cast<int>(req.kind), req.devicePath, req.passkey, req.pin);
+      key += std::format(
+          "|pair:{}:{}:{}:{}:{}:{}", req.id, static_cast<int>(req.kind), req.devicePath, req.passkey, req.pin,
+          req.heldByPage
+      );
     }
     for (const BluetoothDeviceInfo& d : m_bluetooth->devices()) {
       key += std::format("|{}:{}:{}:{}:{}:{}:{}", d.path, d.alias, d.paired, d.connected, d.connecting, d.hasBattery,
@@ -1389,13 +1392,15 @@ namespace control_center {
     return key;
   }
 
-  bool BluetoothDetailPage::holdsOutput() const {
-    return (m_agent != nullptr && m_agent->hasPendingRequest()) || deferRebuild();
+  bool BluetoothDetailPage::asks() const {
+    return m_agent != nullptr && m_agent->hasPendingRequest() && !m_agent->pendingRequest().heldByPage;
   }
 
+  bool BluetoothDetailPage::holdsOutput() const { return asks() || deferRebuild(); }
+
   bool BluetoothDetailPage::deferRebuild() const {
-    return m_code != nullptr
-        && (!m_code->value().empty() || PanelManager::instance().inputDispatcher().focusedArea() == m_code->inputArea());
+    return m_code != nullptr && asks()
+        &&(!m_code->value().empty() || PanelManager::instance().inputDispatcher().focusedArea() == m_code->inputArea());
   }
 
   // The device's pairing question (.agent/DESIGN.md "Control Center pages", gaps): code to compare, PIN or passkey to
@@ -1473,7 +1478,7 @@ namespace control_center {
                tr("control-center.detail.bluetooth.unavailable-body"));
       return;
     }
-    if (m_agent != nullptr && m_agent->hasPendingRequest()) {
+    if (asks()) {
       addPairingPrompt();
     }
     if (!m_bluetooth->state().powered) {
