@@ -16,6 +16,7 @@
 
 #include "core/screen_activity_recorder.h"
 
+#include "config/change.h"
 #include "config/config.h"
 #include "config/config_diag.h"
 #include "config/config_watcher.h"
@@ -42,8 +43,10 @@
 #include "input/seat.h"
 #include "input/system_keymap.h"
 #include "input/text_input.h"
+#include "layer/layer_shell_permissions.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
+#include "output/display_layouts.h"
 #include "output/magnifier.h"
 #include "output/output.h"
 #include "output/stall_probe.h"
@@ -82,6 +85,7 @@
 #include "server/fifo.h"
 #include "server/xdg_session.h"
 #include "server/ipc.h"
+#include "server/sleep_watch.h"
 #include "server/socket_recovery.h"
 #include "provider/provider.h"
 #include "server/shm_residency_barrier.h"

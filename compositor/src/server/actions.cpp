@@ -1,5 +1,6 @@
 #include "server/actions.h"
 
+#include "config/change.h"
 #include "config/config.h"
 #include "input/cursor.h"
 #include "input/seat.h"

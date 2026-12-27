@@ -1,5 +1,4 @@
 #pragma once
-#include "config/change.h"
 #include "config/value_parse.h"
 #include "core/activation_context.h"
 #include "protocols/action_trail.h"
@@ -9,7 +8,6 @@
 #include "core/dirty.h"
 #include "core/screencast_consent.h"
 #include "core/session_activity.h"
-#include "layer/layer_shell_permissions.h"
 #include "input/keyboard_layout.h"
 #include "input/lid_state.h"
 #include "input/modifier_tap.h"
@@ -23,10 +21,8 @@
 #include "scene/effect_selection.h"
 #include "scene/surface_shadow.h"
 #include "server/focus.h"
-#include "output/display_layouts.h"
 #include "server/hang_watch.h"
 #include "server/output_manager_apply.h"
-#include "server/sleep_watch.h"
 #include "server/xdg_session_state.h"
 #include "util/tracked.h"
 #include "view/first_map_launch_receipt.h"
@@ -134,8 +130,12 @@ namespace andromeda {
   }
   enum class ContentType;
   struct ConfigEffects;
+  struct ConfigReloadResult;
   struct LidHoldOutput;
+  class DisplayLayoutStore;
+  class LayerShellPermissions;
   class OrientationWatch;
+  class SleepWatch;
 
   enum class ScreenCastCommandKind : uint8_t {
     Clear,

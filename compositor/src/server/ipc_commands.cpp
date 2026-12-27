@@ -8,6 +8,7 @@
 #include "input/cursor.h"
 #include "input/input_capture.h"
 #include "overview/overview.h"
+#include "layer/layer_shell_permissions.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
 #include "output/auto_rotate.h"

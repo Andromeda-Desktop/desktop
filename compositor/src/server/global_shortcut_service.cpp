@@ -1,5 +1,6 @@
 #include "server/global_shortcut_service.h"
 
+#include "config/change.h"
 #include "config/config.h"
 #include "config/keybind_parse.h"
 #include "config/managed_settings.h"

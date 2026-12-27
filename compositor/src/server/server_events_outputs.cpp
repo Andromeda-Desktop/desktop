@@ -20,6 +20,7 @@
 #include "layout/scrolling.h"
 #include "lock/session_lock.h"
 #include "output/auto_rotate.h"
+#include "output/display_layouts.h"
 #include "output/display_store.h"
 #include "output/identity.h"
 #include "output/lid_hold.h"
