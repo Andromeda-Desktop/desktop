@@ -69,6 +69,7 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   }
   if (entry.page != "bar") {
     m_barMore = false;
+    m_barRemoval.reset();
   }
   m_openPart.clear();
   if (entry.page != "sound") {

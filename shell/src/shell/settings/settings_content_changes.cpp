@@ -395,6 +395,15 @@ namespace settings {
   }
 
   void addSettingsChanges(Flex& content, const SettingsChangesContext& ctx) {
+    if (ctx.undone != nullptr && ctx.putBack) {
+      auto card = group::card(ctx.scale);
+      card->addChild(group::row(
+          i18n::tr("settings.changes.just-undone", "setting", describeChange(*ctx.undone, ctx.registry, ctx.defaults).title),
+          group::button(i18n::tr("settings.changes.put-back"), ButtonVariant::Default, ctx.scale, ctx.putBack),
+          ctx.scale
+      ));
+      content.addChild(std::move(card));
+    }
     if (ctx.records.empty()) {
       page_rows::addEmptyState(
           content, "history", i18n::tr("settings.changes.empty"), ctx.scale, i18n::tr("settings.changes.empty-hint")

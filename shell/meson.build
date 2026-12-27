@@ -859,6 +859,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_pages.cpp',
   'src/shell/settings/settings_picture.cpp',
   'src/shell/settings/settings_pieces.cpp',
+  'src/shell/settings/settings_bar_picture.cpp',
   'src/shell/settings/settings_row_pieces.cpp',
   'src/shell/settings/settings_places.cpp',
   'src/shell/settings/settings_search.cpp',

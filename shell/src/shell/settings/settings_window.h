@@ -23,6 +23,7 @@
 #include "shell/settings/config_export_dialog_modal.h"
 #include "shell/settings/display_undo.h"
 #include "shell/settings/settings_color_profiles.h"
+#include "shell/settings/settings_bar_picture.h"
 #include "shell/settings/settings_content_about.h"
 #include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_content_problems.h"
@@ -225,6 +226,10 @@ public:
   void setAccentChoices(std::function<AccentChoices(bool light)> provider) { m_accentChoices = std::move(provider); }
   // A frame limit changed on the Games page.
   void setGameLimitsChanged(std::function<void()> callback) { m_gameLimitsChanged = std::move(callback); }
+  // The open game's title and the frame limit it is held to now; nothing without one.
+  void setGameLimitHeld(std::function<std::optional<std::pair<std::string, double>>()> provider) {
+    m_gameLimitHeld = std::move(provider);
+  }
   void setResetLauncherUsage(std::function<void()> callback) { m_resetLauncherUsage = std::move(callback); }
   void setResetScreenTime(std::function<void()> callback) { m_resetScreenTime = std::move(callback); }
   void setOpenScreenTime(std::function<void()> callback) { m_openScreenTime = std::move(callback); }
@@ -755,6 +760,7 @@ private:
   std::vector<settings::SettingEntry> m_settingsRegistry;
   // The rows without any change, while Your Changes shows them.
   std::vector<settings::SettingEntry> m_defaultsRegistry;
+  std::size_t m_undoneHere = 0; // undone since Your changes was opened, so it can offer to put them back
   bool m_rebuildRequested = false;
   // The grouped card fill the content was built with: frameColors() holds a fixed colour of the resolved scheme.
   ColorSpec m_builtCardFill;
@@ -792,6 +798,7 @@ private:
   settings::DisplaysPageState m_displaysPage;
   settings::DockPageState m_dockPage;
   bool m_barMore = false; // the System bar page shows its rare rows
+  std::optional<settings::BarRemoval> m_barRemoval;
   // The part opened from its row; kept while the page stays.
   std::string m_openPagePart;
   // The row of a part that opens from a row, in `card` with its neighbours; true while the part stands open.
@@ -992,6 +999,8 @@ private:
   std::function<std::string()> m_wallpaperAccent;
   std::function<AccentChoices(bool light)> m_accentChoices;
   std::function<void()> m_gameLimitsChanged;
+  std::function<std::optional<std::pair<std::string, double>>()> m_gameLimitHeld;
+  bool m_gameFastAsked = false; // whether a refusal from the displays answers the last press on Games
   std::function<void()> m_resetLauncherUsage;
   std::function<void()> m_resetScreenTime;
   std::function<void()> m_openScreenTime;

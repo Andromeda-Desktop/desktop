@@ -1511,6 +1511,12 @@ void Application::initPanelManagerAndPanels() {
         }
     );
     m_settingsWindow.setGameLimitsChanged([this] { m_games->applyLimits(); });
+    m_settingsWindow.setGameLimitHeld([this]() -> std::optional<std::pair<std::string, double>> {
+      if (auto held = m_games->held()) {
+        return std::pair{std::move(held->title), held->limit};
+      }
+      return std::nullopt;
+    });
     (void)m_games->listen([this] {
       if (m_panelManager.isOpenPanel("stats")) {
         m_panelManager.requestUpdateOnly();

@@ -517,8 +517,25 @@ void SettingsWindow::addGamesContent(
     page.feel = !m_config->stateString("games", "usual_limit").value_or("").empty() ? GameFeel::Cool
         : atOnce                                                                   ? GameFeel::Fast
                                                                                    : GameFeel::Smooth;
+    // The line under the choices says only what the compositor reports.
+    const bool anyAtOnce = std::ranges::any_of(outputs, [this](const std::string& name) {
+      return m_mirrorControl->property(name, "tearing") == "true";
+    });
+    page.onNow = i18n::tr(
+        atOnce      ? "settings.games-page.on-at-once"
+        : anyAtOnce ? "settings.games-page.on-some"
+                    : "settings.games-page.on-whole"
+    );
+    if (const auto held = m_gameLimitHeld ? m_gameLimitHeld() : std::nullopt) {
+      page.onNow += " · " + i18n::tr("settings.games-page.on-limit", "game", held->first, "limit",
+                                     std::to_string(std::lround(held->second)));
+    }
+    if (m_gameFastAsked && !m_mirrorControl->lastFailure().empty()) {
+      page.refused = i18n::tr("settings.games-page.fast-refused", "reason", m_mirrorControl->lastFailure());
+    }
   }
   page.setFeel = [this, outputs](GameFeel feel) {
+    m_gameFastAsked = feel == GameFeel::Fast;
     (void)m_config->setStateString("games", "usual_limit", feel == GameFeel::Cool ? "60" : "");
     for (const std::string& name : outputs) {
       m_mirrorControl->setProperty(name, "tearing", feel == GameFeel::Fast ? "true" : "");
