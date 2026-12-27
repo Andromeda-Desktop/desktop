@@ -446,7 +446,8 @@ namespace settings {
                            .gap = Tokens::spaceP12 * scale,
                            .minHeight = metrics::kGroupRowHeight * scale,
                            .fillWidth = true});
-      line->addChild(page_rows::symbol("microphone", Tokens::sizeSymbol * scale, ColorRole::Label2));
+      line->setPadding(Tokens::spaceP8 * scale, 0.0F); // a row that wraps packs its lines at the top
+      line->addChild(page_rows::symbol("microphone",Tokens::sizeSymbol * scale, ColorRole::Label2));
       Select* select = nullptr;
       line->addChild(ui::select({
           .out = &select,
