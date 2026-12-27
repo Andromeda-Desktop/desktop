@@ -177,7 +177,8 @@ struct PanelSheet {
   std::int32_t m_morphMarginY = 0;
   // Overshoot room above the sheet; only a sheet that grows upward from a bottom bar needs it.
   std::int32_t m_morphMarginUp = 0;
-  bool m_morphFromBottomBar = false;
+  // The side of the sheet that faces the bar it opened from.
+  DskSurfaceClient::CoverEdge m_morphEdge = DskSurfaceClient::CoverEdge::Top;
   std::optional<float> m_islandBackgroundOpacity;
   GlassInk m_sheetInk;
   LayerSurface* m_layerSurface = nullptr;
@@ -266,10 +267,6 @@ struct PanelSheet {
   float m_contentGate = 1.0F;
   AnimationManager::Id m_contentFade = 0;
   bool m_contentWaits = false; // the gate has not been passed yet
-  // Grow / Return (rulebook 7.4): the client mirrors the compositor's clip spring as a 0..1 progress and fits the
-  // content to the current shape (uniform scale, pinned to the shape's top and right edge).
-  float m_morphProgress = 1.0F;
-  AnimationManager::Id m_morphProgressId = 0;
   std::string m_attachedBarPosition; // "top" / "bottom" / "left" / "right" while attached, empty otherwise
   std::string m_sourceBarName;       // name of the bar that opened the current panel
   std::optional<AttachedPanelGeometry> m_attachedPanelGeometry;
@@ -738,9 +735,8 @@ private:
   void prewarmNext();
   Timer m_prewarmTimer;
   std::vector<std::string> m_prewarmQueue;
-  void driveContentMorph(float target, bool open);
-  void applyContentMorph();
   void startContentGate();
+  void gateContentOnTravel();
   void passContentGate();
   // The content half of a Return (`in` false) and of the open that turns it around.
   void fadeContent(bool in);
