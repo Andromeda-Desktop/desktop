@@ -2086,6 +2086,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
       .out = &inst.time,
       .fontSize = restFont,
       .fontWeight = restWeight,
+      .fontFeatures = "tnum", // the pills beside it do not move with every minute
       .color = colorSpecFromRole(ColorRole::Label1),
       .maxLines = 1,
       .visible = !lane,
@@ -2883,11 +2884,12 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   inst.hoverArt->setVisible(inst.hoverArt->hasImage());
   inst.hoverArtPlaceholder->setVisible(!inst.hoverArt->hasImage());
   const bool held = inst.space.besidePills;
+  const float widest = held ? std::min(kRestMaxWidth, inst.space.clockRoom / inst.scale) : kRestMaxWidth;
   if (held && !inst.mediaGroup->visible()) {
-    // The pill never grows here: what does not fit beside the time of day leaves, or in a long call the time of day.
+    // Past the room its neighbours leave, the date gives way, or in a long call the time of day.
     Node* rest = inst.faceNode[static_cast<std::size_t>(Face::Rest)];
     rest->layout(renderer);
-    if (rest->width() > kRestWidth - 2.0F * Tokens::spaceP12) {
+    if (rest->width() + 2.0F * kRestPadding > widest) {
       (drop && timed ? inst.time : inst.date)->setVisible(false);
       inst.between->setVisible(false);
     }
@@ -2910,7 +2912,6 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     const bool media = inst.mediaGroup->visible();
     inst.restLead = media ? std::max(0.0F, (restPillHeight(inst.space, inst.scale) - kArt) * 0.5F) : kRestPadding;
     const float pads = inst.restLead + kRestPadding;
-    const float widest = held ? static_cast<float>(kRestWidth) : kRestMaxWidth;
     const float restCap = inst.space.width > 0.0F ? std::min(widest, inst.space.width / inst.scale) : widest;
     if (media && restNode->width() + pads > restCap) {
       // The title takes what the art, the waveform and the privacy dots leave.
@@ -2919,7 +2920,11 @@ void LiveActivityIsland::applyContent(Instance& inst) {
       restNode->layout(renderer);
     }
     const float minWidth = media ? 0.0F : static_cast<float>(kRestWidth);
-    inst.restWidth = drop ? static_cast<float>(kRestWidth) : std::min({restCap, std::max(minWidth, restNode->width() + pads)});
+    // Even, so the clock stands on whole pixels in the middle.
+    inst.restWidth = std::min(restCap, 2.0F * std::ceil(std::max(minWidth, restNode->width() + pads) * 0.5F));
+    if (m_clockWidth) {
+      m_clockWidth(inst.output, inst.restWidth * inst.scale);
+    }
   }
   if (restChanged) {
     startRestChange(inst, lastRestWidth);

@@ -46,6 +46,7 @@
 #include <ranges>
 #include <tuple>
 #include <unordered_set>
+#include <utility>
 #include <wayland-client-core.h>
 #include <wayland-client-protocol.h>
 
@@ -539,6 +540,14 @@ void Bar::setCenterCovered(wl_output* output, bool covered) {
   }
 }
 
+void Bar::setClockWidth(wl_output* output, float width) {
+  for (auto& inst : m_instances) {
+    if (inst->output == output && std::exchange(inst->clockWidth, width) != width && inst->surface != nullptr) {
+      inst->surface->requestLayout();
+    }
+  }
+}
+
 void Bar::setCenterIslandHidden(wl_output* output, bool hidden) {
   if (hidden ? !m_centerIslandHiddenOutputs.insert(output).second : m_centerIslandHiddenOutputs.erase(output) == 0) {
     return;
@@ -656,6 +665,8 @@ std::string Bar::describeLivePlaces() const {
 
 std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const {
   constexpr float kGap = 12.0F;
+  // On each side: the longest app pill with its margin and gap, then the stats with theirs.
+  constexpr float kBesideClock = 356.0F + 8.0F + 164.0F + 8.0F;
   for (const auto& instance : m_instances) {
     const BarConfig& cfg = instance->barConfig;
     const bool horizontal = cfg.position == "top" || cfg.position == "bottom";
@@ -716,6 +727,8 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .restless = restless,
         .livePlaces = !restless && hasLivePills(*instance),
         .besidePills = !restless && hasPillsBesideClock(*instance),
+        .clockRoom = std::max(Tokens::componentIslandCenterRestWidth * cfg.scale,
+                              static_cast<float>(instance->surface->width()) - 2.0F * kBesideClock * cfg.scale),
         .clockOffset = restless ? 0 : instance->clockOffset,
         .scale = cfg.scale,
         .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,

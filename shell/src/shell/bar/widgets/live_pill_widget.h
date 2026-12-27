@@ -62,5 +62,9 @@ private:
   Timer m_second;        // a timer of the user counts down in it
   bool m_dot = false;
   bool m_alone = false;
+  // As wide as its words, up to the clock's smallest width.
+  [[nodiscard]] float width(Renderer& renderer);
+
   bool m_covered = false;
+  float m_width = 0.0F;
 };
