@@ -20,20 +20,22 @@ namespace settings {
     }
   }
 
-  bool SpeakerTuning::forget() {
-    const auto next = speakerTransition(m_phase, SpeakerEvent::Close);
-    if (next) {
+  void SpeakerTuning::forget() {
+    if (const auto next = speakerTransition(m_phase, SpeakerEvent::Close)) {
       m_phase = *next;
     }
-    return next.has_value();
   }
 
-  void SpeakerTuning::leave() { m_left = !forget(); }
+  void SpeakerTuning::leave() {
+    m_left = true;
+    forget();
+  }
 
-  void SpeakerTuning::reload() {
-    // A running command reads the status itself when it ends.
-    if (forget()) {
-      m_changed.emit();
+  void SpeakerTuning::read(Read read) {
+    m_readers.push_back(std::move(read));
+    // A running command is followed by a status read.
+    if (!speakerBusy(m_phase)) {
+      run({"status"}, SpeakerEvent::Open);
     }
   }
 
@@ -62,7 +64,25 @@ namespace settings {
     }
   }
 
-  void SpeakerTuning::importWindows() { run({"import-windows"}, SpeakerEvent::Import); }
+  void SpeakerTuning::importWindows(Imported imported) {
+    if (imported) {
+      m_importers.push_back(std::move(imported));
+    }
+    if (m_phase == SpeakerPhase::Importing || m_importWaiting) {
+      return;
+    }
+    if (!speakerBusy(m_phase)) {
+      runImport();
+      return;
+    }
+    m_importWaiting = true;
+    m_changed.emit();
+  }
+
+  void SpeakerTuning::runImport() {
+    m_importWaiting = false;
+    run({"import-windows"}, SpeakerEvent::Import);
+  }
 
   void SpeakerTuning::apply() {
     m_unsent = false;
@@ -75,9 +95,10 @@ namespace settings {
     if (!next) {
       return;
     }
-    const auto notice = speakerNotice(std::exchange(m_phase, *next));
+    const auto notice = speakerNotice(phase());
+    m_phase = *next;
     start(std::move(args));
-    if (speakerNotice(m_phase) != notice) {
+    if (speakerNotice(phase()) != notice) {
       m_changed.emit();
     }
   }
@@ -108,7 +129,9 @@ namespace settings {
                            const std::string& err) {
     using E = SpeakerEvent;
     const auto before = shown();
-    const auto notice = speakerNotice(m_phase);
+    const auto notice = speakerNotice(phase());
+    const auto readers = status ? std::exchange(m_readers, {}) : std::vector<Read>();
+    const auto importers = import ? std::exchange(m_importers, {}) : std::vector<Imported>();
     E event = E::CommandDone;
     if (status) {
       event = parsed ? E::StatusOk : E::StatusFailed;
@@ -133,17 +156,28 @@ namespace settings {
       if (!m_unsent) {
         (void)m_wish.end(m_ticket);
       }
+      // A choice goes before a waiting import: applied after it, the old source would undo the imported tuning.
       if (m_wish.open() && speakerTransition(m_phase, E::Apply)) {
         apply();
       } else {
         m_wish.reset();
-        if (m_left) {
-          (void)forget();
+        if (m_importWaiting) {
+          runImport();
+        } else if (!m_readers.empty()) {
+          run({"status"}, E::Open);
+        } else if (m_left) {
+          forget();
         }
       }
     }
-    if (shown() != before || speakerNotice(m_phase) != notice) {
+    if (shown() != before || speakerNotice(phase()) != notice) {
       m_changed.emit();
+    }
+    for (const auto& read : readers) {
+      read(event == E::StatusOk ? m_status : std::nullopt);
+    }
+    for (const auto& imported : importers) {
+      imported(ok, err);
     }
   }
 

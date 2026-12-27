@@ -1732,54 +1732,34 @@ void Application::offerWindowsSpeakerTuning() {
     return;
   }
   const NoticeCode use = [this](std::uint32_t, const std::string&) {
-    (void)process::runAsync(
-        {"andromeda-sound", "import-windows"},
-        process::RunCallbacks{.onExit =
-                                  [this](process::RunResult result) {
-                                    const char* key = result ? "notifications.internal.speaker-tuning-done"
-                                                             : settings::speakerImportErrorKey(result.err);
-                                    DeferredCall::callLaterIfAlive(m_alive, [this, key] {
-                                      m_notificationManager.addInternal(
-                                          {.appName = i18n::tr("settings.sound.speaker-sound"),
-                                           .summary = i18n::tr(key),
-                                           .target = NoticeTarget::SettingsPage{"sound"}}
-                                      );
-                                      m_speakerTuning.reload();
-                                    });
-                                  }},
-        // The udisks mount may wait for the user's password.
-        process::RunOptions{.timeout = std::chrono::seconds(120)}
-    );
+    m_speakerTuning.importWindows([this](bool ok, const std::string& err) {
+      m_notificationManager.addInternal(
+          {.appName = i18n::tr("settings.sound.speaker-sound"),
+           .summary = i18n::tr(ok ? "notifications.internal.speaker-tuning-done" : settings::speakerImportErrorKey(err)),
+           .target = NoticeTarget::SettingsPage{"sound"}}
+      );
+    });
   };
-  (void)process::runAsync(
-      {"andromeda-sound", "status"},
-      process::RunCallbacks{.onExit =
-                                [this, use](process::RunResult result) {
-                                  const auto status =
-                                      result ? settings::parseSpeakerStatus(result.out) : std::nullopt;
-                                  if (!status || !status->speakers || !status->windows || !status->basic()) {
-                                    return;
-                                  }
-                                  DeferredCall::callLaterIfAlive(m_alive, [this, use] {
-                                    (void)m_configService.setStateBool("sound", "windows_tuning_offered", true);
-                                    const std::uint32_t id = m_notificationManager.addInternal(
-                                        {.appName = i18n::tr("settings.sound.speaker-sound"),
-                                         .summary = i18n::tr("notifications.internal.speaker-tuning-title"),
-                                         .body = i18n::tr("notifications.internal.speaker-tuning-body"),
-                                         .target = NoticeTarget::SettingsPage{"sound"},
-                                         .buttons = {
-                                             {"use", i18n::tr("settings.sound.use-tuning"), use},
-                                             {"later", i18n::tr("notifications.internal.speaker-tuning-later"),
-                                              NoticeCode([](std::uint32_t, const std::string&) {})},
-                                         },
-                                         .timeout = 0,
-                                         .persistInHistory = true}
-                                    );
-                                    kLog.info("offered the Windows speaker tuning (notification #{})", id);
-                                  });
-                                }},
-      process::RunOptions{.timeout = std::chrono::seconds(10)}
-  );
+  m_speakerTuning.read([this, use](const std::optional<settings::SpeakerStatus>& status) {
+    if (!status || !status->speakers || !status->windows || !status->basic()) {
+      return;
+    }
+    (void)m_configService.setStateBool("sound", "windows_tuning_offered", true);
+    const std::uint32_t id = m_notificationManager.addInternal(
+        {.appName = i18n::tr("settings.sound.speaker-sound"),
+         .summary = i18n::tr("notifications.internal.speaker-tuning-title"),
+         .body = i18n::tr("notifications.internal.speaker-tuning-body"),
+         .target = NoticeTarget::SettingsPage{"sound"},
+         .buttons = {
+             {"use", i18n::tr("settings.sound.use-tuning"), use},
+             {"later", i18n::tr("notifications.internal.speaker-tuning-later"),
+              NoticeCode([](std::uint32_t, const std::string&) {})},
+         },
+         .timeout = 0,
+         .persistInHistory = true}
+    );
+    kLog.info("offered the Windows speaker tuning (notification #{})", id);
+  });
 }
 
 void Application::initNotificationAndOsd() {
