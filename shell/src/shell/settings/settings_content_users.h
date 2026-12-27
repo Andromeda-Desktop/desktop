@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shell/settings/settings_row_pieces.h"
+
 #include <functional>
 #include <string>
 #include <utility>
@@ -35,6 +37,9 @@ namespace settings {
     std::string detail;
     // Null when AccountsService is missing: no Add User button.
     NewUserDraft* draft = nullptr;
+    // Draws the other people, which stand under the ways to unlock, not the own account above them.
+    bool others = false;
+    OpenPart parts;
     // The user page asks in an alert before it deletes; the text is the error of a failed delete.
     bool deleteBusy = false;
     std::string deleteError;
@@ -54,7 +59,7 @@ namespace settings {
     std::function<void(std::string unit)> switchLoginScreen;
   };
 
-  // The accounts: your own and its picture, then the other login users; or the New User page, or one user's.
+  // The accounts: your own and its picture, or the other login users; or the New User page, or one user's.
   void addSettingsUsers(Flex& content, const SettingsUsersContext& ctx);
 
   // Lowercase ASCII login from a full name ("Ada Lovelace" -> "ada"); empty when none can be made.

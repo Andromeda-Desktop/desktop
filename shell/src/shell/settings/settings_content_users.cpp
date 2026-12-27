@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
@@ -48,7 +49,7 @@ namespace settings {
       groups.resize(static_cast<std::size_t>(std::max(count, 0)));
       // Arch and Fedora use wheel; Debian and Ubuntu use sudo (older Ubuntu: admin).
       return std::ranges::any_of(std::array{"wheel", "sudo", "admin"}, [&](const char* name) {
-        const group* g = getgrnam(name);
+        const ::group* g = getgrnam(name);
         return g != nullptr && std::ranges::contains(groups, g->gr_gid);
       });
     }
@@ -292,49 +293,57 @@ namespace settings {
       return;
     }
     const uid_t me = getuid();
-    const auto self = std::ranges::find(users, me, &UserInfo::uid);
     const RowPieces rows(*ctx.factory, ctx.rows);
-    auto own = pieces::pairs(scale);
-    if (self != users.end()) {
-      auto picture = pictureCircle(ctx, kOwnPicture);
-      own->addChild(person(
-          picture != nullptr ? std::move(picture) : avatar(*self, kOwnPicture, scale), self->name,
-          self->login + " · " + roleText(*self), nullptr, scale
-      ));
+    if (!ctx.others) {
+      if (const auto self = std::ranges::find(users, me, &UserInfo::uid); self != users.end()) {
+        auto picture = pictureCircle(ctx, kOwnPicture);
+        content.addChild(person(
+            picture != nullptr ? std::move(picture) : avatar(*self, kOwnPicture, scale), self->name,
+            self->login + " · " + roleText(*self), nullptr, scale
+        ));
+      }
+      if (const SettingEntry* row = rows.row("shell.avatar_path"); row != nullptr) {
+        auto card = group::card(scale);
+        rows.control(*card, row, row->title);
+        content.addChild(std::move(card));
+      }
+      return;
     }
-    if (const SettingEntry* row = rows.row("shell.avatar_path"); row != nullptr) {
-      rows.add(*own, pieces::titled(row->title, ctx.factory->makeEntryControl(*row), scale), {row});
-    }
-    content.addChild(std::move(own));
 
-    std::unique_ptr<Node> add;
-    if (ctx.draft != nullptr) {
-      add = plainButton(i18n::tr("settings.users.add"), ButtonVariant::Default, scale, [open = ctx.openDetail] {
-        open("users:" + i18n::tr("settings.users.new-user"));
-      });
+    const bool screens = ctx.loginScreens.size() >= 2 && ctx.switchLoginScreen;
+    std::unique_ptr<Node> fewer;
+    if (screens) {
+      fewer = rows.more(ctx.parts, "people-more", i18n::tr("settings.users.login-screen"));
     }
-    content.addChild(pieces::heading(i18n::tr("settings.users.others"), scale, std::move(add)));
-    auto others = pieces::pairs(scale);
+    Flex& others = group::add(content, i18n::tr("settings.users.others"), scale, std::move(fewer));
     for (const auto& user : users) {
       if (user.uid == me) {
         continue;
       }
-      std::unique_ptr<Node> more;
       if (ctx.deleteUser) {
-        more = chevronButton(
-            user.name, scale,
+        others.addChild(group::link(
+            user.name, roleText(user), scale,
             [open = ctx.openDetail, detail = "user:" + user.name + "\t" + std::to_string(user.uid)] { open(detail); }
-        );
+        ));
+      } else {
+        others.addChild(group::row(user.name, nullptr, scale, roleText(user)));
       }
-      others->addChild(person(avatar(user, kPicture, scale), user.name, roleText(user), std::move(more), scale));
     }
-    if (others->children().empty()) {
-      content.addChild(pieces::note(i18n::tr("settings.users.none"), scale));
-    } else {
-      content.addChild(std::move(others));
+    if (others.children().empty()) {
+      others.addChild(group::row(i18n::tr("settings.users.none"), nullptr, scale));
+    }
+    if (ctx.draft != nullptr) {
+      others.addChild(group::row(
+          i18n::tr("settings.users.new-user"),
+          plainButton(
+              i18n::tr("settings.users.add"), ButtonVariant::Default, scale,
+              [open = ctx.openDetail] { open("users:" + i18n::tr("settings.users.new-user")); }
+          ),
+          scale
+      ));
     }
 
-    if (ctx.loginScreens.size() >= 2 && ctx.switchLoginScreen) {
+    if (screens && rows.opened(ctx.parts, "people-more", {})) {
       std::vector<std::string> labels;
       std::vector<std::string> units;
       std::optional<std::size_t> selected;
@@ -345,9 +354,9 @@ namespace settings {
         units.push_back(unit);
         labels.push_back(name);
       }
-      content.addChild(
-          pieces::line(
-              "lock", i18n::tr("settings.users.login-screen"),
+      others.addChild(
+          group::row(
+              i18n::tr("settings.users.login-screen"),
               ui::select({
                   .options = std::move(labels),
                   .selectedIndex = selected,
@@ -373,6 +382,7 @@ namespace settings {
         );
       }
     }
+    group::rule(others, scale);
   }
 
 } // namespace settings

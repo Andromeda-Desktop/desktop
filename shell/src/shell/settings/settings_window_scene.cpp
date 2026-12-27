@@ -1216,14 +1216,14 @@ void SettingsWindow::addLockContent(const std::function<settings::SettingsConten
       .renderer = &m_surface->renderTarget().renderer(),
       .wallpaper = pictureWallpaper(),
       .lock = m_config->config().lockscreen,
+      .parts = openParts(),
   };
   for (const auto* row : ctx.rows) {
     if (row->path.empty() && row->group == "~lock") {
       ctx.edit = row;
-    } else if (row->path.empty() && row->group == "unlock") {
-      ctx.manageFaces = row;
     }
   }
+  ctx.openUnlock = [this] { navigateTo("sign-in"); };
   settings::addSettingsLock(*m_contentContainer, ctx);
 }
 
@@ -1509,7 +1509,8 @@ void SettingsWindow::rebuildSettingsContent() {
       continue;
     }
     m_buildPart = part->id;
-    if (pageRows && parts.size() > 1) {
+    // Users and password names its own groups, and its two parts interleave.
+    if (pageRows && parts.size() > 1 && m_selectedSection != "users-password") {
       addPartHeading(*part, scale);
     }
     if (pageRows) {
@@ -1586,8 +1587,8 @@ void SettingsWindow::rebuildSettingsContent() {
       addNetworkContent(scale, content);
       addPrintersContent(scale);
       addSoundContent(scale, content);
-      addUsersContent(scale, content);
       addPrivacyContent(scale, content);
+      addUsersContent(scale, content);
       addPowerContent(scale, content);
       addWallpaperContent(content);
       addAboutContent(scale);
@@ -2523,31 +2524,6 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
           },
       .searchText = "your setup export import backup settings transfer",
   });
-
-  // Faces and fingerprints are managed on Users and password; the Lock screen page links there.
-  {
-    auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {
-      return e.path == std::vector<std::string>{"lockscreen", "face_on_request"};
-    });
-    if (it != m_settingsRegistry.end()) {
-      settings::SettingEntry link{
-          .section = settings::SettingsSection::Security,
-          .group = "unlock",
-          .title = i18n::tr("settings.privacy.manage-biometrics"),
-          .subtitle = {},
-          .path = {},
-          .control =
-              settings::ButtonSetting{
-                  .label = i18n::tr("settings.privacy.manage-biometrics-button"),
-                  .action = [this] { navigateTo("sign-in"); },
-                  .glyph = {}
-              },
-          .searchText = "face fingerprint enroll add remove manage biometric",
-          .visibleWhen = [](const Config& c) { return c.lockscreen.enabled; },
-      };
-      m_settingsRegistry.insert(it + 1, std::move(link));
-    }
-  }
 
   if (m_openLockscreenWidgetEditor) {
     auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {

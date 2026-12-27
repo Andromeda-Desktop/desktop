@@ -139,7 +139,12 @@ namespace settings {
       std::string_view prefix;
       std::string_view part;
     };
-    constexpr std::array<PartRule, 29> kPartRules{{
+    constexpr std::array<PartRule, 35> kPartRules{{
+        // The ways to unlock stand on Users and password, ahead of the rest of the lock screen's keys.
+        {"lockscreen.face_on_request", "sign-in"},
+        {"lockscreen.face", "sign-in"},
+        {"lockscreen.fingerprint", "sign-in"},
+        {"lockscreen.allow_empty_password", "sign-in"},
         {"on_screen_keyboard.", "accessibility"},
         {"andromeda.appearance.increase_contrast", "accessibility"},
         {"andromeda.appearance.reduce_transparency", "accessibility"},
@@ -571,10 +576,12 @@ namespace settings {
   }
 
   const SettingsPart& settingsPartForEntry(const SettingEntry& entry) {
-    // The lock screen editor button and the faces link have no path; they share the group of the lock rows.
+    if (entry.section == SettingsSection::Security && entry.group == "unlock") {
+      return *settingsPartFromId("sign-in");
+    }
+    // The lock screen editor button has no path; it shares the group of the lock rows.
     if (entry.section == SettingsSection::Security
-        && (entry.group == "lock-screen" || entry.group == "~lock" || entry.group == "unlock"
-            || entry.group == "greeter")) {
+        && (entry.group == "lock-screen" || entry.group == "~lock" || entry.group == "greeter")) {
       return *settingsPartFromId("lock-screen");
     }
     // About shows only the device (.agent/mockups/settings-d6.html §1): clipboard history is a launcher mode, app

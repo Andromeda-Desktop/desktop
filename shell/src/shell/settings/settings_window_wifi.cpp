@@ -491,7 +491,9 @@ void SettingsWindow::onAudioChanged() {
 void SettingsWindow::addUsersContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
-  if (m_buildPart != "users" || (!m_detail.empty() && !m_detail.starts_with("user"))) {
+  // Your own account is the "users" part; the other people stand under the "sign-in" part's ways to unlock.
+  const bool others = m_buildPart == "sign-in" && m_detail.empty();
+  if ((m_buildPart != "users" && !others) || (!m_detail.empty() && !m_detail.starts_with("user"))) {
     return;
   }
   const auto deleteUser = m_accounts == nullptr ? std::function<void(unsigned)>{} : [this](unsigned uid) {
@@ -524,6 +526,8 @@ void SettingsWindow::addUsersContent(
           .avatar = m_config != nullptr ? shell::avatarDisplayPath(m_accounts, m_config->config()) : std::string{},
           .detail = m_detail,
           .draft = m_accounts != nullptr ? &m_newUser : nullptr,
+          .others = others,
+          .parts = openParts(),
           // A create in flight keeps its draft: the reply writes to it, and a second create must wait.
           .deleteBusy = m_userDeleteBusy,
           .deleteError = m_userDeleteError,
