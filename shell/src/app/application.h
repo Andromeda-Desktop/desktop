@@ -802,6 +802,7 @@ private:
   Timer m_panelPrewarmTimer;
   Timer m_handoffTimer;
   Timer m_serviceReadyFallbackTimer;
+  Timer m_serviceStableTimer;
   Timer m_safeModeCardTimer;
   bool m_safeModeCardDue = false;
   bool m_safeModeCardShown = false;

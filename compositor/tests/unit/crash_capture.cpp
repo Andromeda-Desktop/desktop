@@ -1,6 +1,7 @@
 #include "check.h"
 #include "protocols/crash_capture.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <thread>
@@ -117,6 +119,46 @@ ANDROMEDA_TEST(anAbortSaysWhy) {
   });
   CHECK(heap.contains("\nmessage: free(): double free"));
   CHECK(!reportOf([] { std::abort(); }).contains("message:"));
+}
+
+ANDROMEDA_TEST(theCoreLeavesOutOnlyMemoryWithoutContent) {
+  constexpr std::size_t kSize = 64 * 1024 * 1024;
+  constexpr std::size_t kMiddle = kSize / 2;
+  void* const map = mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  CHECK(map != MAP_FAILED);
+  // One huge page would give the untouched memory around each byte content.
+  CHECK_EQ(madvise(map, kSize, MADV_NOHUGEPAGE), 0);
+  auto* const memory = static_cast<char*>(map);
+  const std::size_t written[] = {0, kMiddle, kSize - 1};
+  for (const std::size_t at : written) {
+    memory[at] = 'x';
+  }
+
+  const pid_t pid = fork();
+  if (pid == 0) {
+    andromeda::crash::detail::leaveUnusedMemoryOut();
+    const auto from = reinterpret_cast<std::uintptr_t>(memory);
+    std::size_t kept = 0;
+    std::size_t contentKept = 0;
+    std::uintptr_t start = 0;
+    std::uintptr_t stop = 0;
+    std::ifstream smaps("/proc/self/smaps");
+    for (std::string line; std::getline(smaps, line);) {
+      if (unsigned long a = 0, b = 0; std::sscanf(line.c_str(), "%lx-%lx ", &a, &b) == 2) {
+        start = std::max<std::uintptr_t>(a, from);
+        stop = std::min<std::uintptr_t>(b, from + kSize);
+      } else if (line.starts_with("VmFlags:") && start < stop && !line.contains(" dd")) {
+        kept += stop - start;
+        contentKept += static_cast<std::size_t>(
+            std::ranges::count_if(written, [&](std::size_t at) { return from + at >= start && from + at < stop; }));
+      }
+    }
+    _exit(contentKept == std::size(written) && kept < kSize / 64 ? 0 : 1);
+  }
+  int status = 0;
+  waitpid(pid, &status, 0);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+  munmap(map, kSize);
 }
 
 ANDROMEDA_TEST(twoThreadsCrashingAtOnceWriteOneCleanReport) {
