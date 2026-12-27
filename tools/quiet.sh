@@ -474,6 +474,7 @@ case ${1:-} in
   test) cached test "${@:2}" ;;
   check) cmd_check ;;
   dir) if d=$(meson_dir "${2:-}"); then echo "meson $d"; elif d=$(cargo_dir "${2:-}"); then echo "cargo $d"; fi ;;
+  modules) echo "$modules" ;;
   parse-build) parse_build "$2" "$3" ;;
   parse-meson) parse_meson "$2" ;;
   parse-cargo) parse_cargo "$2" "$3" ;;
