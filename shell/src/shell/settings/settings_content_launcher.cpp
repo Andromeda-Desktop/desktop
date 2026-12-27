@@ -265,7 +265,8 @@ namespace settings {
         }
       }
       page.part(
-          card, ctx.parts, "names", text("names"), std::to_string(count), {nicknames, links},
+          card, ctx.parts, "names", text("names"), count == 0 ? i18n::tr("settings.window.none") : std::to_string(count),
+          {nicknames, links},
           [&](Flex& into) {
             for (const auto* row : {nicknames, links}) {
               if (row == nullptr) {

@@ -151,7 +151,9 @@ namespace settings {
             card,
             group::link(
                 label("settings.desktop-layout.shows"),
-                i18n::trp("settings.desktop-layout.items", static_cast<std::int64_t>(ctx.barItems)), scale,
+                ctx.barItems == 0 ? i18n::tr("settings.window.none")
+                                  : i18n::trp("settings.desktop-layout.items", static_cast<std::int64_t>(ctx.barItems)),
+                scale,
                 open("bar", lanes)
             )
         );
@@ -159,7 +161,11 @@ namespace settings {
     });
 
     addPart(*stack, ctx, "desktop-dock", scale, [&](Flex& card) {
-      page.words(card, page.row("dock.position"), label("settings.dock-page.place"));
+      // The same choices in the same order as on the Dock page.
+      page.words(
+          card, page.row("dock.position"), label("settings.dock-page.place"),
+          {"bottom", "left", "right", "top", "panel"}
+      );
       page.words(card, page.row("dock.hide"), label("settings.dock-page.hide"));
       sliderRow(
           card, page, page.row({"theme-overrides.dock.icon", "dock.icon_size"}), label("settings.dock-page.size")
@@ -169,7 +175,9 @@ namespace settings {
             card,
             group::link(
                 label("settings.desktop-layout.shows"),
-                i18n::trp("settings.desktop-layout.apps", static_cast<std::int64_t>(ctx.dockApps)), scale,
+                ctx.dockApps == 0 ? i18n::tr("settings.window.none")
+                                  : i18n::trp("settings.desktop-layout.apps", static_cast<std::int64_t>(ctx.dockApps)),
+                scale,
                 open("desktop-dock", running)
             )
         );
