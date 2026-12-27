@@ -1,5 +1,6 @@
 #include "shell/lockscreen/lock_surface.h"
 #include "core/input/cursor_shape.h"
+#include "widgets/placed_widgets.h"
 
 #include "core/shared_worker.h"
 #include "capture/screencopy_capture.h"
@@ -1627,7 +1628,7 @@ void LockSurface::layoutScene(std::uint32_t width, std::uint32_t height) {
   float panelY = std::max(Style::spaceLg, sh - panelHeight - 84.0F);
   if (m_config != nullptr) {
     if (const DesktopWidgetState* loginBox = lockscreen_login_box::findForOutput(
-            m_config->config().lockscreenWidgets.widgets, m_connection.outputs(), m_outputKey
+            m_config->config().features.get<LockscreenWidgetsConfig>().widgets, m_connection.outputs(), m_outputKey
         );
         loginBox != nullptr) {
       float cx = loginBox->cx;
@@ -2991,7 +2992,7 @@ lockscreen_login_box::LoginBoxStyle LockSurface::resolveLoginStyle() const {
     return lockscreen_login_box::LoginBoxStyle{};
   }
   if (const DesktopWidgetState* loginBox = lockscreen_login_box::findForOutput(
-          m_config->config().lockscreenWidgets.widgets, m_connection.outputs(), m_outputKey
+          m_config->config().features.get<LockscreenWidgetsConfig>().widgets, m_connection.outputs(), m_outputKey
       );
       loginBox != nullptr) {
     return lockscreen_login_box::resolveStyle(loginBox->settings);
@@ -3004,7 +3005,7 @@ bool LockSurface::isLoginBoxEnabled() const {
     return true;
   }
   if (const DesktopWidgetState* loginBox = lockscreen_login_box::findForOutput(
-          m_config->config().lockscreenWidgets.widgets, m_connection.outputs(), m_outputKey
+          m_config->config().features.get<LockscreenWidgetsConfig>().widgets, m_connection.outputs(), m_outputKey
       );
       loginBox != nullptr) {
     return loginBox->enabled;

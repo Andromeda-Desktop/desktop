@@ -46,7 +46,6 @@ namespace andromeda::config::schema {
         t.push_back(makeSection("hot_corners", &Config::hotCorners, hotCornersSchema()));
         t.push_back(makeSection("on_screen_keyboard", &Config::onScreenKeyboard, onScreenKeyboardSchema()));
         t.push_back(makeSection("control_center", &Config::controlCenter, controlCenterSchema()));
-        t.push_back(makeSection("plugins", &Config::plugins, pluginsSchema()));
         t.push_back(makeSection("hooks", &Config::hooks, hooksSchema()));
 
         // A root feature's row stands after the section it names, or leads the list when it names none: rows are loaded,
@@ -92,11 +91,7 @@ namespace andromeda::config::schema {
   }
 
   std::span<const std::string_view> customRootKeys() {
-    static constexpr std::array<std::string_view, 9> kKeys = {
-        "widget",
-        "desktop_widgets",
-        "lockscreen_widgets",
-        "plugin_settings",
+    static constexpr std::array<std::string_view, 5> kKeys = {
         "include",
         "config_version",
         // Retired [config] (template palette custom_colors), [backdrop] and [keybinds] sections: read and dropped so

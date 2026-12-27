@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "protocols/async_file_writer.h"
 #include "core/timer_manager.h"
+#include "scripting/plugins_config.h"
 #include "tests/async_file_wait.h"
 
 #include <algorithm>
@@ -67,7 +68,7 @@ namespace {
   }
 
   bool enabled(const ConfigService& config, std::string_view id) {
-    return std::ranges::contains(config.config().plugins.enabled, id);
+    return std::ranges::contains(config.config().features.get<PluginsConfig>().enabled, id);
   }
 
   // Reads the queued events without delivering them: the config never sees them.
@@ -143,13 +144,13 @@ int main() {
   };
 
   // External edit in the same batch as the echo of a setter write.
-  config.setPluginEnabled("me/own", true);
+  scripting::setPluginEnabled(config, "me/own", true);
   expect(landed(), "setter wrote overrides.toml");
   writeFileAtomic(overrides, "[plugins]\nenabled = [\"ext/same-batch\"]\n");
   expect(waitFor(dirs, [&] { return enabled(config, "ext/same-batch"); }), "same-batch external edit reloads");
 
   // External edit after a setter write whose echo never reaches the watcher.
-  config.setPluginEnabled("me/second", true);
+  scripting::setPluginEnabled(config, "me/second", true);
   expect(landed(), "second setter wrote overrides.toml");
   drainWatch(dirs);
   writeFileAtomic(overrides, "[plugins]\nenabled = [\"ext/after-lost-echo\"]\n");

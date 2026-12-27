@@ -4,6 +4,7 @@
 // fails schema validation, so the mutation must reach the config exactly once.
 
 #include "bar/bar_overrides.h"
+#include "bar/bar_widget_config.h"
 #include "capture/screenshot_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
@@ -13,6 +14,7 @@
 #include "protocols/async_file_writer.h"
 #include "scripting/plugin_registry.h"
 #include "tests/async_file_wait.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -364,15 +366,30 @@ int main() {
     ConfigService config;
     writeFile(restoreConfig, restoreText("Europe/Nowhere", "sideways"));
     config.forceReload();
-    const auto& widgets = config.config().widgets;
+    const auto& widgets = config.config().features.get<BarWidgets>().byName;
     expect(widgets.at("clock").getString("timezone", "") == "Europe/Berlin", "a bar clock keeps its last good zone");
     const auto& actions = widgets.at("menu").tables.at("actions");
     expect(actions.contains("left") && !actions.contains("sideways"), "an unknown gesture keeps the last good widget");
     expect(widgets.at("other").getDouble("length", 0.0) == 20.0, "a good widget beside them takes its new value");
-    const auto& faces = config.config().desktopWidgets.widgets;
+    const auto& faces = config.config().features.get<DesktopWidgetsConfig>().widgets;
     const auto* zone =
         faces.size() == 1 ? std::get_if<std::string>(&faces.front().settings.at("timezone")) : nullptr;
     expect(zone != nullptr && *zone == "Europe/Berlin", "a placed clock keeps its last good zone");
+  }
+
+  // A lock screen layout write keeps only what the config files and the built-in values do not say.
+  const std::filesystem::path layoutRoot = root / "lock-layout";
+  writeFile(layoutRoot / "config" / "andromeda" / "shell" / "config.toml", "[lockscreen_widgets]\nenabled = true\n");
+  ::setenv("ANDROMEDA_CONFIG_HOME", (layoutRoot / "config").c_str(), 1);
+  ::setenv("XDG_STATE_HOME", (layoutRoot / "state").c_str(), 1);
+  {
+    ConfigService config;
+    LockscreenWidgetsConfig layout = config.config().features.get<LockscreenWidgetsConfig>();
+    layout.grid.cellSize += 4;
+    expect(widgets::setLockscreenWidgetsState(config, layout), "a lock screen layout writes");
+    expect(config.hasOverride({"lockscreen_widgets", "grid"}), "what differs from the files is kept");
+    expect(!config.hasOverride({"lockscreen_widgets", "enabled"}), "what the files say is not repeated");
+    expect(!config.hasOverride({"lockscreen_widgets", "schema_version"}), "nor what is built in");
   }
 
   // The writer runs its work in order: past this operation nothing writes under `root` any more.

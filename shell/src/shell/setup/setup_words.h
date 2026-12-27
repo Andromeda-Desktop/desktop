@@ -5,6 +5,7 @@
 #include "shell/setup/setup_client.h"
 #include "shell/setup/setup_steps_model.h"
 #include "ui/palette.h"
+#include "widgets/placed_widgets.h"
 
 #include <cstddef>
 #include <optional>

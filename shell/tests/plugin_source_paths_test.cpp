@@ -1,5 +1,6 @@
 #include "config/config_types.h"
 #include "scripting/plugin_source_paths.h"
+#include "scripting/plugins_config.h"
 
 #include <cstdio>
 #include <cstdlib>

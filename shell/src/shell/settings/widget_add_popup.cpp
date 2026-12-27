@@ -1,3 +1,4 @@
+#include "bar/bar_widget_config.h"
 #include "shell/settings/widget_add_popup.h"
 
 #include "config/config_service.h"
@@ -44,7 +45,7 @@ namespace settings {
 
     bool widgetReferenceNameExists(const Config& cfg, std::string_view name) {
       const std::string key(name);
-      if (isBuiltInWidgetType(name) || cfg.widgets.contains(key)) {
+      if (isBuiltInWidgetType(name) || cfg.features.get<BarWidgets>().byName.contains(key)) {
         return true;
       }
 

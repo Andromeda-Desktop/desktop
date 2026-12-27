@@ -8,8 +8,10 @@
 #include "scripting/plugin_panel_shell.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_runtime_context.h"
+#include "scripting/plugins_config.h"
 #include "shell/launcher/launcher.h"
 #include "shell/panel/plugin_panel.h"
+#include "widgets/plugin_setting_specs.h"
 
 namespace {
   constexpr Logger kLog("dmenu");
@@ -22,7 +24,7 @@ void Application::reloadPluginLauncherProviders() {
   m_launcherPanel->clearDynamicProviders();
 
   auto& registry = scripting::PluginRegistry::instance();
-  const auto& pluginSettings = m_configService.config().plugins.pluginSettings;
+  const auto& pluginSettings = m_configService.config().features.get<settings::PluginSettings>().byPlugin;
   static const std::unordered_map<std::string, WidgetSettingValue> kNoOverrides;
 
   for (const auto& resolved : registry.entriesOfKind(scripting::PluginEntryKind::LauncherProvider)) {
@@ -93,7 +95,7 @@ void Application::reloadPluginPanels() {
   m_pluginPanelIds.clear();
 
   auto& registry = scripting::PluginRegistry::instance();
-  const auto& pluginSettings = m_configService.config().plugins.pluginSettings;
+  const auto& pluginSettings = m_configService.config().features.get<settings::PluginSettings>().byPlugin;
   static const std::unordered_map<std::string, WidgetSettingValue> kNoOverrides;
 
   for (const auto& resolved : registry.entriesOfKind(scripting::PluginEntryKind::Panel)) {
@@ -142,7 +144,7 @@ void Application::reloadPluginPanels() {
 
 void Application::reloadPluginLayers() {
   auto& registry = scripting::PluginRegistry::instance();
-  const auto& pluginSettings = m_configService.config().plugins.pluginSettings;
+  const auto& pluginSettings = m_configService.config().features.get<settings::PluginSettings>().byPlugin;
   static const std::unordered_map<std::string, WidgetSettingValue> kNoOverrides;
 
   std::vector<PluginLayerHost::Definition> definitions;
@@ -171,5 +173,5 @@ void Application::reloadPluginLayers() {
 void Application::runPluginAutoUpdate() {
   // Each update runs off-thread and serializes per-source via a source lock, so a tick
   // that overlaps a still-running update queues behind it rather than racing (at 6h it never does).
-  m_pluginManager.updateAutoUpdateScope(m_configService.config().plugins.autoUpdate);
+  m_pluginManager.updateAutoUpdateScope(m_configService.config().features.get<PluginsConfig>().autoUpdate);
 }

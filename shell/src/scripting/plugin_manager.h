@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "scripting/plugins_config.h"
 #include "protocols/toml.h"
 #include "scripting/plugin_catalog.h"
 

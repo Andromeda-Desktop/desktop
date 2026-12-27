@@ -1,3 +1,4 @@
+#include "bar/bar_widget_config.h"
 #include "shell/bar/bar_widget_registry.h"
 
 #include "bar/island_lanes.h"
@@ -518,7 +519,9 @@ namespace settings {
         std::unordered_set<std::string>& seen, const Config& cfg
     ) {
       for (const auto& name : widgets) {
-        if (isBuiltInWidgetType(name) || cfg.widgets.contains(name) || findIslandWidget(name) != nullptr) {
+        if (isBuiltInWidgetType(name)
+            || cfg.features.get<BarWidgets>().byName.contains(name)
+            || findIslandWidget(name) != nullptr) {
           continue;
         }
         addPickerEntry(entries, seen, name, name, name, "warning", WidgetReferenceKind::Unknown);
@@ -565,7 +568,8 @@ namespace settings {
     if (const std::string base = islandBaseWidgetName(name); base != name) {
       return widgetTypeForReference(cfg, base);
     }
-    if (const auto it = cfg.widgets.find(std::string(name)); it != cfg.widgets.end() && !it->second.type.empty()) {
+    if (const auto it = cfg.features.get<BarWidgets>().byName.find(std::string(name));
+        it != cfg.features.get<BarWidgets>().byName.end() && !it->second.type.empty()) {
       return it->second.type;
     }
     if (isBuiltInWidgetType(name)) {
@@ -599,8 +603,8 @@ namespace settings {
       };
     }
     if (const auto* spec = findWidgetTypeSpec(name)) {
-      if (const auto it = cfg.widgets.find(std::string(name));
-          it != cfg.widgets.end() && !it->second.type.empty() && it->second.type != name) {
+      if (const auto it = cfg.features.get<BarWidgets>().byName.find(std::string(name));
+          it != cfg.features.get<BarWidgets>().byName.end() && !it->second.type.empty() && it->second.type != name) {
         return WidgetReferenceInfo{
             .title = std::string(name),
             .detail = it->second.type,
@@ -614,7 +618,8 @@ namespace settings {
       };
     }
 
-    if (const auto it = cfg.widgets.find(std::string(name)); it != cfg.widgets.end()) {
+    if (const auto it = cfg.features.get<BarWidgets>().byName.find(std::string(name));
+        it != cfg.features.get<BarWidgets>().byName.end()) {
       std::string title = widgetInstanceDisplayLabel(name);
       std::string detail = it->second.type.empty() ? tr("settings.entities.widget.detail.custom") : it->second.type;
       if (auto pw = resolvePluginWidget(it->second.type)) {
@@ -660,8 +665,9 @@ namespace settings {
           || (islands && !onePiece && std::ranges::contains(kIslandWidgets, spec.type, &IslandWidget::twin))) {
         continue;
       }
-      const auto configIt = cfg.widgets.find(std::string(spec.type));
-      const WidgetConfig* widgetConfig = configIt != cfg.widgets.end() ? &configIt->second : nullptr;
+      const auto configIt = cfg.features.get<BarWidgets>().byName.find(std::string(spec.type));
+      const WidgetConfig* widgetConfig =
+          configIt != cfg.features.get<BarWidgets>().byName.end() ? &configIt->second : nullptr;
       addPickerEntry(
           entries, seen, std::string(spec.type), tr(spec.labelKey), std::string(spec.type),
           widgetGlyph(
@@ -671,7 +677,7 @@ namespace settings {
       );
     }
 
-    for (const auto& [name, widget] : cfg.widgets) {
+    for (const auto& [name, widget] : cfg.features.get<BarWidgets>().byName) {
       if (isBuiltInWidgetType(name)) {
         continue;
       }
@@ -871,8 +877,8 @@ namespace settings {
       return false;
     };
     const auto* widget = [&] -> const WidgetConfig* {
-      const auto it = config.widgets.find(std::string(widgetName));
-      return it != config.widgets.end() ? &it->second : nullptr;
+      const auto it = config.features.get<BarWidgets>().byName.find(std::string(widgetName));
+      return it != config.features.get<BarWidgets>().byName.end() ? &it->second : nullptr;
     }();
     const auto findSpec = [&](std::string_view key) -> const WidgetSettingSpec* {
       const auto it = std::ranges::find(allSpecs, key, [](const WidgetSettingSpec& candidate) {
@@ -1069,8 +1075,8 @@ namespace settings {
       const Config& withoutOverride
   ) {
     const auto widgetInConfig = [](const Config& cfg, std::string_view name) -> const WidgetConfig* {
-      const auto widgetIt = cfg.widgets.find(std::string(name));
-      if (widgetIt == cfg.widgets.end()) {
+      const auto widgetIt = cfg.features.get<BarWidgets>().byName.find(std::string(name));
+      if (widgetIt == cfg.features.get<BarWidgets>().byName.end()) {
         return nullptr;
       }
       return &widgetIt->second;

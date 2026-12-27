@@ -1,4 +1,5 @@
 #include "shell/desktop/desktop_widget_factory.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "config/config_service.h"
 #include "core/log.h"
@@ -465,7 +466,7 @@ std::unique_ptr<DesktopWidget> DesktopWidgetFactory::create(
     static const std::unordered_map<std::string, WidgetSettingValue> kNoPluginOverrides;
     const auto* pluginOverrides = &kNoPluginOverrides;
     const auto* allPluginSettings = m_scriptDeps.configService != nullptr
-        ? &m_scriptDeps.configService->config().plugins.pluginSettings
+        ? &m_scriptDeps.configService->config().features.get<settings::PluginSettings>().byPlugin
         : m_scriptDeps.pluginSettings;
     if (allPluginSettings != nullptr) {
       const auto& pluginSettings = *allPluginSettings;

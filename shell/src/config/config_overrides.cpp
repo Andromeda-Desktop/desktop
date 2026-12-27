@@ -5,7 +5,6 @@
 #include "config/feature_settings.h"
 #include "config/safe_layer.h"
 #include "config/schema/ranges.h"
-#include "config/widget_config.h"
 #include "core/files/resource_paths.h"
 #include "core/log.h"
 #include "design_tokens.h"
@@ -13,7 +12,6 @@
 #include "render/core/color.h"
 #include "theme_files/theme_store.h"
 #include "util/file_utils.h"
-#include "util/plugin_id.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -66,139 +64,12 @@ namespace {
     return std::nullopt;
   }
 
-  template <typename T, typename Equal>
-  bool vectorEqual(const std::vector<T>& a, const std::vector<T>& b, Equal equal) {
-    if (a.size() != b.size()) {
-      return false;
-    }
-    for (std::size_t i = 0; i < a.size(); ++i) {
-      if (!equal(a[i], b[i])) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  std::optional<double> numericWidgetSetting(const WidgetSettingValue& value) {
-    if (const auto* i = std::get_if<std::int64_t>(&value)) {
-      return static_cast<double>(*i);
-    }
-    if (const auto* d = std::get_if<double>(&value)) {
-      return *d;
-    }
-    return std::nullopt;
-  }
-
-  bool widgetSettingEqual(const WidgetSettingValue& a, const WidgetSettingValue& b) {
-    const auto aNum = numericWidgetSetting(a);
-    const auto bNum = numericWidgetSetting(b);
-    if (aNum.has_value() || bNum.has_value()) {
-      return aNum.has_value() && bNum.has_value() && *aNum == *bNum;
-    }
-    if (a.index() != b.index()) {
-      return false;
-    }
-    return std::visit(
-        [&](const auto& av) {
-          using T = std::decay_t<decltype(av)>;
-          const auto* bv = std::get_if<T>(&b);
-          return bv != nullptr && av == *bv;
-        },
-        a
-    );
-  }
-
-  bool widgetSettingsEqual(
-      const std::unordered_map<std::string, WidgetSettingValue>& a,
-      const std::unordered_map<std::string, WidgetSettingValue>& b
-  ) {
-    if (a.size() != b.size()) {
-      return false;
-    }
-    return std::ranges::all_of(a, [&](const auto& entry) {
-      const auto& [key, value] = entry;
-      const auto it = b.find(key);
-      return it != b.end() && widgetSettingEqual(value, it->second);
-    });
-  }
-
-  // PluginsConfig equality that compares the open-ended pluginSettings map with int/double coercion
-  // (widgetSettingsEqual) instead of the defaulted operator==, same reason as widgets.
-  bool pluginsConfigEqual(const PluginsConfig& a, const PluginsConfig& b) {
-    if (a.sources != b.sources
-        || a.enabled != b.enabled
-        || a.autoUpdate != b.autoUpdate
-        || a.pluginSettings.size() != b.pluginSettings.size()) {
-      return false;
-    }
-    return std::ranges::all_of(a.pluginSettings, [&](const auto& entry) {
-      const auto& [id, aMap] = entry;
-      const auto it = b.pluginSettings.find(id);
-      return it != b.pluginSettings.end() && widgetSettingsEqual(aMap, it->second);
-    });
-  }
-
-  // Like DesktopWidgetState's defaulted operator==, but compares the settings map with int/double coercion
-  // (widgetSettingsEqual) instead of exact variant equality.
-  bool desktopWidgetEqual(const DesktopWidgetState& a, const DesktopWidgetState& b) {
-    return a.id == b.id
-        && a.type == b.type
-        && a.outputName == b.outputName
-        && a.cx == b.cx
-        && a.cy == b.cy
-        && a.placementWidth == b.placementWidth
-        && a.placementHeight == b.placementHeight
-        && a.boxWidth == b.boxWidth
-        && a.boxHeight == b.boxHeight
-        && a.rotationRad == b.rotationRad
-        && a.flipX == b.flipX
-        && a.flipY == b.flipY
-        && a.enabled == b.enabled
-        && widgetSettingsEqual(a.settings, b.settings);
-  }
-
-  bool desktopWidgetsConfigEqual(const DesktopWidgetsConfig& a, const DesktopWidgetsConfig& b) {
-    return a.enabled == b.enabled
-        && a.schemaVersion == b.schemaVersion
-        && a.grid == b.grid
-        && vectorEqual(a.widgets, b.widgets, desktopWidgetEqual);
-  }
-
-  bool lockscreenWidgetsConfigEqual(const LockscreenWidgetsConfig& a, const LockscreenWidgetsConfig& b) {
-    return a.enabled == b.enabled
-        && a.schemaVersion == b.schemaVersion
-        && a.grid == b.grid
-        && vectorEqual(a.widgets, b.widgets, desktopWidgetEqual);
-  }
-
-  bool widgetConfigEqual(const WidgetConfig& a, const WidgetConfig& b) {
-    return a.type == b.type && widgetSettingsEqual(a.settings, b.settings) && a.tables == b.tables;
-  }
-
-  bool widgetMapEqual(
-      const std::unordered_map<std::string, WidgetConfig>& a, const std::unordered_map<std::string, WidgetConfig>& b
-  ) {
-    if (a.size() != b.size()) {
-      return false;
-    }
-    return std::ranges::all_of(a, [&](const auto& entry) {
-      const auto& [key, value] = entry;
-      const auto it = b.find(key);
-      return it != b.end() && widgetConfigEqual(value, it->second);
-    });
-  }
-
   // Override-effectiveness equality. Every config section uses its compiler-generated operator== (exact
-  // member-wise compare) so that adding a field cannot silently break override persistence. The only
-  // exceptions are the sections whose comparison carries semantics operator== can't express:
-  //   - widgets / desktop widgets: settings compared with int/double coercion (widgetMapEqual / desktopWidgetEqual)
-  //   - features: each by its own equality (FeatureSettings::equal)
+  // member-wise compare) so that adding a field cannot silently break override persistence. The features each use
+  // their own equality (FeatureSettings::equal).
   bool configEqual(const Config& a, const Config& b) {
-    return widgetMapEqual(a.widgets, b.widgets)
-        && desktopWidgetsConfigEqual(a.desktopWidgets, b.desktopWidgets)
-        && a.hotCorners == b.hotCorners
+    return a.hotCorners == b.hotCorners
         && a.onScreenKeyboard == b.onScreenKeyboard
-        && lockscreenWidgetsConfigEqual(a.lockscreenWidgets, b.lockscreenWidgets)
         && a.wallpaper == b.wallpaper
         && a.lockscreen == b.lockscreen
         && a.desktopIcons == b.desktopIcons
@@ -219,8 +90,7 @@ namespace {
         && a.hooks == b.hooks
         && a.theme == b.theme
         && a.accessibility == b.accessibility
-        && a.controlCenter == b.controlCenter
-        && pluginsConfigEqual(a.plugins, b.plugins);
+        && a.controlCenter == b.controlCenter;
   }
 
   toml::table* ensureTable(toml::table& parent, std::string_view key) {
@@ -229,67 +99,6 @@ namespace {
     }
     auto [it, _] = parent.insert_or_assign(key, toml::table{});
     return it->second.as_table();
-  }
-
-  void insertWidgetSetting(toml::table& table, const std::string& key, const WidgetSettingValue& value) {
-    std::visit(
-        [&](const auto& concrete) {
-          using T = std::decay_t<decltype(concrete)>;
-          if constexpr (std::is_same_v<T, std::vector<std::string>>) {
-            toml::array array;
-            for (const auto& item : concrete) {
-              array.push_back(item);
-            }
-            table.insert_or_assign(key, std::move(array));
-          } else if constexpr (std::is_same_v<T, WidgetSettingStringMap>) {
-            toml::table mapTable;
-            std::vector<std::string> mapKeys;
-            mapKeys.reserve(concrete.size());
-            for (const auto& [mapKey, mapValue] : concrete) {
-              (void)mapValue;
-              mapKeys.push_back(mapKey);
-            }
-            std::ranges::sort(mapKeys);
-            for (const auto& mapKey : mapKeys) {
-              mapTable.insert_or_assign(mapKey, concrete.at(mapKey));
-            }
-            table.insert_or_assign(key, std::move(mapTable));
-          } else {
-            table.insert_or_assign(key, concrete);
-          }
-        },
-        value
-    );
-  }
-
-  toml::table desktopWidgetTable(const DesktopWidgetState& widget) {
-    toml::table widgetTable;
-    widgetTable.insert_or_assign("type", widget.type);
-    widgetTable.insert_or_assign("output", widget.outputName);
-    widgetTable.insert_or_assign("cx", static_cast<double>(widget.cx));
-    widgetTable.insert_or_assign("cy", static_cast<double>(widget.cy));
-    widgetTable.insert_or_assign("placement_width", static_cast<double>(widget.placementWidth));
-    widgetTable.insert_or_assign("placement_height", static_cast<double>(widget.placementHeight));
-    widgetTable.insert_or_assign("box_width", static_cast<double>(widget.boxWidth));
-    widgetTable.insert_or_assign("box_height", static_cast<double>(widget.boxHeight));
-    widgetTable.insert_or_assign("rotation", static_cast<double>(widget.rotationRad));
-    if (widget.flipX) {
-      widgetTable.insert_or_assign("flip_x", true);
-    }
-    if (widget.flipY) {
-      widgetTable.insert_or_assign("flip_y", true);
-    }
-    if (!widget.enabled) {
-      widgetTable.insert_or_assign("enabled", false);
-    }
-    if (!widget.settings.empty()) {
-      toml::table settingsTable;
-      for (const auto& [key, value] : widget.settings) {
-        insertWidgetSetting(settingsTable, key, value);
-      }
-      widgetTable.insert_or_assign("settings", std::move(settingsTable));
-    }
-    return widgetTable;
   }
 
   template <typename T> void insertPlainValue(toml::table& table, std::string_view key, const T& value) {
@@ -444,9 +253,6 @@ namespace {
   }
 
   bool overridePresenceIsSemantic(const std::vector<std::string>& path) {
-    if (path.size() == 3 && path[0] == "widget" && path[2] == "type") {
-      return true;
-    }
     return std::ranges::any_of(
         andromeda::config::featureSettings(), [&path](const andromeda::config::FeatureSettings* feature) {
           return feature->overrides.presenceIsSemantic != nullptr && feature->overrides.presenceIsSemantic(path);
@@ -458,9 +264,6 @@ namespace {
 
 ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
   return ConfigChangeSet{
-      .widgets = !widgetMapEqual(prev.widgets, next.widgets),
-      .desktopWidgets = !desktopWidgetsConfigEqual(prev.desktopWidgets, next.desktopWidgets),
-      .lockscreenWidgets = !lockscreenWidgetsConfigEqual(prev.lockscreenWidgets, next.lockscreenWidgets),
       .wallpaper = !(prev.wallpaper == next.wallpaper),
       .lockscreen = !(prev.lockscreen == next.lockscreen),
       .shell = !(prev.shell == next.shell),
@@ -480,155 +283,11 @@ ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
       .hooks = !(prev.hooks == next.hooks),
       .theme = !(prev.theme == next.theme),
       .controlCenter = !(prev.controlCenter == next.controlCenter),
-      .plugins = !pluginsConfigEqual(prev.plugins, next.plugins),
       .hotCorners = !(prev.hotCorners == next.hotCorners),
       .onScreenKeyboard = !(prev.onScreenKeyboard == next.onScreenKeyboard),
       .storage = !(prev.storage == next.storage),
       .accessibility = !(prev.accessibility == next.accessibility),
   };
-}
-
-void ConfigService::setPluginEnabled(std::string_view pluginId, bool enabled) {
-  if (deferWhileOverridesUnsettled([this, pluginId = std::string(pluginId), enabled] {
-        setPluginEnabled(pluginId, enabled);
-      })) {
-    return;
-  }
-  if (!scripting::isValidPluginId(pluginId)) {
-    return;
-  }
-  if (m_overridesPath.empty()) {
-    return;
-  }
-
-  const std::string id(pluginId);
-  std::vector<std::string> next = safe_layer::active() ? m_savedPlugins : m_config.plugins.enabled;
-  const bool currentlyEnabled = std::ranges::contains(next, id);
-
-  if (enabled) {
-    if (currentlyEnabled) {
-      return; // already enabled
-    }
-    next.push_back(id);
-  } else {
-    if (!currentlyEnabled) {
-      return; // already disabled
-    }
-    std::erase(next, id);
-  }
-
-  toml::array enabledArray;
-  for (const auto& plugin : next) {
-    enabledArray.push_back(plugin);
-  }
-  auto* pluginsTbl = ensureTable(m_overridesTable, "plugins");
-  pluginsTbl->insert_or_assign("enabled", std::move(enabledArray));
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return;
-  }
-  loadAll();
-  fireReloadCallbacks();
-}
-
-void ConfigService::addPluginSource(const PluginSourceConfig& source) {
-  if (deferWhileOverridesUnsettled([this, source] { addPluginSource(source); })) {
-    return;
-  }
-  if (m_overridesPath.empty() || !isValidPluginSourceName(source.name)) {
-    return;
-  }
-
-  const auto sourceTable = [](const PluginSourceConfig& src) {
-    toml::table entry;
-    entry.insert_or_assign("name", src.name);
-    entry.insert_or_assign("kind", std::string(enumToKey(kPluginSourceKinds, src.kind)));
-    entry.insert_or_assign("location", src.location);
-    if (!src.enabled) {
-      entry.insert_or_assign("enabled", false);
-    }
-    return entry;
-  };
-
-  auto* pluginsTbl = ensureTable(m_overridesTable, "plugins");
-  auto* arr = pluginsTbl->get_as<toml::array>("source");
-  bool sourceWritten = false;
-  if (arr == nullptr) {
-    toml::array seededSources;
-    for (const auto& existing : m_config.plugins.sources) {
-      if (!isValidPluginSourceName(existing.name)) {
-        continue;
-      }
-      seededSources.push_back(sourceTable(existing.name == source.name ? source : existing));
-      sourceWritten = sourceWritten || existing.name == source.name;
-    }
-    auto [it, _] = pluginsTbl->insert_or_assign("source", std::move(seededSources));
-    arr = it->second.as_array();
-  }
-
-  if (!sourceWritten) {
-    // A source name is an identity, not a duplicate key. Replace any existing entry
-    // in place: source order is precedence, so toggling enabled must not move the
-    // source to the end. Append only when the name isn't present yet.
-    bool replaced = false;
-    for (auto it = arr->begin(); it != arr->end(); ++it) {
-      const auto* tbl = it->as_table();
-      const auto name = tbl != nullptr ? (*tbl)["name"].value<std::string>() : std::nullopt;
-      if (name && *name == source.name) {
-        arr->replace(it, sourceTable(source));
-        replaced = true;
-        break;
-      }
-    }
-    if (!replaced) {
-      arr->push_back(sourceTable(source));
-    }
-  }
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return;
-  }  loadAll();
-  fireReloadCallbacks();
-}
-
-void ConfigService::removePluginSource(std::string_view name) {
-  if (deferWhileOverridesUnsettled([this, name = std::string(name)] { removePluginSource(name); })) {
-    return;
-  }
-  if (m_overridesPath.empty()) {
-    return;
-  }
-  auto* pluginsTbl = m_overridesTable.get_as<toml::table>("plugins");
-  if (pluginsTbl == nullptr) {
-    return;
-  }
-  auto* arr = pluginsTbl->get_as<toml::array>("source");
-  if (arr == nullptr) {
-    return;
-  }
-
-  bool removed = false;
-  for (auto it = arr->begin(); it != arr->end();) {
-    const auto* tbl = it->as_table();
-    const auto entryName = tbl != nullptr ? (*tbl)["name"].value<std::string>() : std::nullopt;
-    if (entryName && *entryName == name) {
-      it = arr->erase(it);
-      removed = true;
-    } else {
-      ++it;
-    }
-  }
-  if (!removed) {
-    return;
-  }
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return;
-  }  loadAll();
-  fireReloadCallbacks();
 }
 
 void ConfigService::adoptThemeMode(ThemeMode mode) { decideThemeMode(mode, shellThemeMode(m_config.theme)); }
@@ -704,142 +363,6 @@ void ConfigService::setStandingOverride(
   fireReloadCallbacks();
 }
 
-void ConfigService::setPluginsAutoUpdate(PluginAutoUpdateMode mode) {
-  if (deferWhileOverridesUnsettled([this, mode] { setPluginsAutoUpdate(mode); })) {
-    return;
-  }
-  if (m_overridesPath.empty()) {
-    return;
-  }
-
-  auto* pluginsTbl = ensureTable(m_overridesTable, "plugins");
-  const auto existingKey = (*pluginsTbl)["auto_update"].value<std::string>();
-  const auto existingMode = existingKey.has_value() ? enumFromKey(kPluginAutoUpdateModes, *existingKey) : std::nullopt;
-  if (existingMode.has_value() && *existingMode == mode && m_config.plugins.autoUpdate == mode) {
-    return;
-  }
-
-  pluginsTbl->insert_or_assign("auto_update", std::string(enumToKey(kPluginAutoUpdateModes, mode)));
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return;
-  }
-
-  loadAll();
-  fireReloadCallbacks();
-}
-
-namespace {
-
-  void writeWidgetsPlacementToTable(
-      toml::table& sectionTbl, const DesktopWidgetsGridState& grid, const std::vector<DesktopWidgetState>& widgets
-  ) {
-    toml::table gridTable;
-    gridTable.insert_or_assign("visible", grid.visible);
-    gridTable.insert_or_assign("cell_size", static_cast<std::int64_t>(grid.cellSize));
-    gridTable.insert_or_assign("major_interval", static_cast<std::int64_t>(grid.majorInterval));
-    sectionTbl.insert_or_assign("grid", std::move(gridTable));
-
-    toml::table widgetTable;
-    toml::array widgetOrder;
-    for (const auto& widget : widgets) {
-      if (widget.id.empty() || widget.type.empty()) {
-        continue;
-      }
-      widgetTable.insert_or_assign(widget.id, desktopWidgetTable(widget));
-      widgetOrder.push_back(widget.id);
-    }
-    sectionTbl.insert_or_assign("widget", std::move(widgetTable));
-    sectionTbl.insert_or_assign("widget_order", std::move(widgetOrder));
-  }
-
-  // Erases the keys of `section` that say what `base` already says; an empty list says what a missing one does.
-  void dropSameAsBase(toml::table& section, const toml::table* base) {
-    const auto only = [](const toml::table* table, const std::string& key) {
-      toml::table out;
-      const toml::node* node = table != nullptr ? table->get(key) : nullptr;
-      if (node != nullptr) {
-        node->visit([&](const auto& value) {
-          if constexpr (requires { value.empty(); value.begin(); }) {
-            if (value.empty()) {
-              return;
-            }
-          }
-          out.insert(key, value);
-        });
-      }
-      return out;
-    };
-    std::vector<std::string> keys;
-    for (const auto& [key, node] : section) {
-      keys.emplace_back(key.str());
-    }
-    for (const std::string& key : keys) {
-      if (only(&section, key) == only(base, key)) {
-        section.erase(key);
-      }
-    }
-  }
-
-} // namespace
-
-bool ConfigService::setDesktopWidgetsState(const DesktopWidgetsConfig& desktopWidgets) {
-  if (deferWhileOverridesUnsettled([this, desktopWidgets] { setDesktopWidgetsState(desktopWidgets); })) {
-    return true;
-  }
-  // The widget editor has its own undo, and the shell seeds the layout itself.
-  const JournalPause pause(*this);
-  if (m_overridesPath.empty()) {
-    return false;
-  }
-
-  toml::table next = m_overridesTable;
-  auto* desktopWidgetsTbl = ensureTable(next, "desktop_widgets");
-  if (desktopWidgetsTbl == nullptr) {
-    return false;
-  }
-
-  desktopWidgetsTbl->insert_or_assign("schema_version", static_cast<std::int64_t>(desktopWidgets.schemaVersion));
-  writeWidgetsPlacementToTable(*desktopWidgetsTbl, desktopWidgets.grid, desktopWidgets.widgets);
-
-  return commitOverrideTable(std::move(next), nullptr);
-}
-
-bool ConfigService::setLockscreenWidgetsState(const LockscreenWidgetsConfig& lockscreenWidgets) {
-  if (deferWhileOverridesUnsettled([this, lockscreenWidgets] { setLockscreenWidgetsState(lockscreenWidgets); })) {
-    return true;
-  }
-  // The widget editor has its own undo, and the shell seeds the layout itself.
-  const JournalPause pause(*this);
-  if (m_overridesPath.empty()) {
-    return false;
-  }
-
-  toml::table next = m_overridesTable;
-  auto* sectionTbl = ensureTable(next, "lockscreen_widgets");
-  if (sectionTbl == nullptr) {
-    return false;
-  }
-
-  sectionTbl->insert_or_assign("enabled", lockscreenWidgets.enabled);
-  sectionTbl->insert_or_assign("schema_version", static_cast<std::int64_t>(lockscreenWidgets.schemaVersion));
-  writeWidgetsPlacementToTable(*sectionTbl, lockscreenWidgets.grid, lockscreenWidgets.widgets);
-
-  // The state keeps only what the config files and the built-in values do not give without it.
-  std::string error;
-  const std::string without = buildEffectiveConfigFromSources(m_configDir, "", &error);
-  if (error.empty()) {
-    const toml::table base = toml::parse(without);
-    dropSameAsBase(*sectionTbl, base["lockscreen_widgets"].as_table());
-    if (sectionTbl->empty()) {
-      next.erase("lockscreen_widgets");
-    }
-  }
-
-  return commitOverrideTable(std::move(next), nullptr);
-}
-
 void ConfigService::markSetupWizardCompleted() {
   if (m_setupMarkerPath.empty() || setupMarkerPresent()) {
     return;
@@ -912,6 +435,10 @@ bool ConfigService::editOverrides(std::function<bool(OverrideDraft&)> edit, bool
   if (!edit(next)) {
     return false;
   }
+  std::optional<JournalPause> pause;
+  if (next.m_outOfHistory) {
+    pause.emplace(*this);
+  }
   return commitOverrideTable(std::move(next.m_table), changed);
 }
 
@@ -921,6 +448,14 @@ const toml::node* OverrideDraft::find(const std::vector<std::string>& path) cons
 
 void OverrideDraft::set(const std::vector<std::string>& path, ConfigOverrideValue value) {
   ConfigService::insertValue(m_table, path, value);
+}
+
+void OverrideDraft::setTable(const std::vector<std::string>& path, toml::table table) {
+  toml::table* parent = &m_table;
+  for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+    parent = ensureTable(*parent, path[i]);
+  }
+  parent->insert_or_assign(path.back(), std::move(table));
 }
 
 void OverrideDraft::ensure(const std::vector<std::string>& path) {
@@ -1025,7 +560,6 @@ std::size_t ConfigService::overridePreserveDepthForPath(const std::vector<std::s
 
 std::optional<Config> ConfigService::configForOverrides(const toml::table& overrides) const {
   Config parsed;
-  andromeda::config::seedBuiltinWidgets(parsed);
 
   auto mergeResult =
       andromeda::config::mergeConfigWithIncludes(m_configDir, andromeda::config::systemConfigDirs(m_configDir));
@@ -1197,14 +731,6 @@ bool ConfigService::overridePathEffectiveInTable(
       }
     }
   }
-  for (const andromeda::config::HeldFeature* feature : andromeda::config::heldFeatures()) {
-    if (feature->overrideInEffect != nullptr) {
-      if (const auto answer = feature->overrideInEffect(path, *parsedWith, *withoutOverride)) {
-        return *answer;
-      }
-    }
-  }
-
   return !configEqual(*parsedWith, *withoutOverride);
 }
 

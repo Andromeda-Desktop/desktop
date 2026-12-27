@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "dbus/session_bus.h"
+#include "scripting/plugins_config.h"
 #include "shell/safe_mode/safe_mode_panel.h"
 #include "system/crash_report.h"
 
@@ -37,7 +38,7 @@ void Application::initSafeMode() {
                 }
                 return out;
               },
-          .setPlugin = [this](const std::string& id, bool on) { m_configService.setPluginEnabled(id, on); },
+          .setPlugin = [this](const std::string& id, bool on) { scripting::setPluginEnabled(m_configService, id, on); },
           .saveReport = [] { crash_report::save(0); },
           .leave = [this] { leaveSafeMode(); },
       })

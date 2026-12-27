@@ -1,5 +1,6 @@
 #include "time/time_format.h"
 #include "shell/lockscreen/lock_editor.h"
+#include "widgets/placed_widgets.h"
 
 #include "shell/auth/auth_clock.h"
 
@@ -662,7 +663,7 @@ void LockEditor::activateSlots(LockEditorSlots::Hit hit, bool keyboard) {
 void LockEditor::loadFreeItems(float width, float height) {
   m_freeLoaded = true;
   m_freeState.items.clear();
-  for (const DesktopWidgetState& widget : m_config->config().lockscreenWidgets.widgets) {
+  for (const DesktopWidgetState& widget : m_config->config().features.get<LockscreenWidgetsConfig>().widgets) {
     if (widget.type == "login_box" || widget.outputName != m_connector) {
       continue;
     }
@@ -766,7 +767,7 @@ void LockEditor::nudgeFree(int dx, int dy, bool big, bool resize) {
 
 // This output's lock widgets become the Free items; other outputs and the login box keep theirs.
 void LockEditor::saveFree() {
-  LockscreenWidgetsConfig widgets = m_config->config().lockscreenWidgets;
+  LockscreenWidgetsConfig widgets = m_config->config().features.get<LockscreenWidgetsConfig>();
   std::vector<DesktopWidgetState> kept;
   std::vector<DesktopWidgetState> mine;
   for (DesktopWidgetState& widget : widgets.widgets) {
@@ -791,7 +792,7 @@ void LockEditor::saveFree() {
   }
   widgets.widgets = std::move(kept);
   widgets.enabled = std::ranges::any_of(widgets.widgets, [](const DesktopWidgetState& w) { return w.type != "login_box"; });
-  if (!m_config->setLockscreenWidgetsState(widgets)) {
+  if (!widgets::setLockscreenWidgetsState(*m_config, widgets)) {
     kLog.warn("failed to save the lock screen widgets");
   }
 }
@@ -800,9 +801,11 @@ bool LockEditor::hasFreeWidgets() const {
   if (m_freeLoaded) {
     return !m_freeState.items.empty();
   }
-  return std::ranges::any_of(m_config->config().lockscreenWidgets.widgets, [this](const DesktopWidgetState& widget) {
-    return widget.type != "login_box" && widget.outputName == m_connector;
-  });
+  return std::ranges::any_of(
+      m_config->config().features.get<LockscreenWidgetsConfig>().widgets, [this](const DesktopWidgetState& widget) {
+        return widget.type != "login_box" && widget.outputName == m_connector;
+      }
+  );
 }
 
 void LockEditor::pickLayout(int index) {

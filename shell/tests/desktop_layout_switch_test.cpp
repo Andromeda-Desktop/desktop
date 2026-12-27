@@ -5,6 +5,7 @@
 
 #include "async_file_wait.h"
 #include "bar/bar_settings.h"
+#include "bar/bar_widget_config.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "launcher/launcher_settings.h"
@@ -56,8 +57,9 @@ namespace {
   }
 
   std::string widgetSetting(const Config& cfg, const std::string& widget, const std::string& key) {
-    const auto it = cfg.widgets.find(widget);
-    if (it == cfg.widgets.end()) {
+    const auto& widgets = cfg.features.get<BarWidgets>().byName;
+    const auto it = widgets.find(widget);
+    if (it == widgets.end()) {
       return "-";
     }
     const auto value = it->second.settings.find(key);

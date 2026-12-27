@@ -1,3 +1,4 @@
+#include "bar/bar_widget_config.h"
 #include "dock/dock_settings.h"
 
 #include "config/config_service.h"
@@ -46,8 +47,9 @@ namespace {
   // The Windows taskbar takes the dock's place, so it starts with the dock's apps until it has a list of its own, an
   // empty one included.
   void seedTaskbarPins(Config& config) {
-    const auto taskbar = config.widgets.find("windows_taskbar");
-    if (taskbar != config.widgets.end() && !taskbar->second.hasSetting("pinned")) {
+    auto& widgets = config.features.get<BarWidgets>().byName;
+    const auto taskbar = widgets.find("windows_taskbar");
+    if (taskbar != widgets.end() && !taskbar->second.hasSetting("pinned")) {
       taskbar->second.settings["pinned"] = dockSettings(config).pinned;
     }
   }

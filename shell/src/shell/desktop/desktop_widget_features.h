@@ -5,7 +5,7 @@
 // [desktop_widgets] and [lockscreen_widgets]: for the store's list of features. Both hold desktop widgets.
 namespace desktop_settings {
 
-  [[nodiscard]] const andromeda::config::HeldFeature& desktopWidgetsFeature();
-  [[nodiscard]] const andromeda::config::HeldFeature& lockscreenWidgetsFeature();
+  [[nodiscard]] const andromeda::config::FeatureSettings& desktopWidgetsFeature();
+  [[nodiscard]] const andromeda::config::FeatureSettings& lockscreenWidgetsFeature();
 
 } // namespace desktop_settings

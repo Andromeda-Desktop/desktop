@@ -43,43 +43,6 @@ namespace {
 
 } // namespace
 
-std::vector<PluginSourceConfig> defaultPluginSources() { return {}; }
-
-bool isDefaultPluginSourceName(std::string_view name) {
-  const auto sources = defaultPluginSources();
-  return std::ranges::contains(sources, name, &PluginSourceConfig::name);
-}
-
-bool sourceInAutoUpdateScope(const PluginSourceConfig& source, PluginAutoUpdateMode mode) {
-  if (mode == PluginAutoUpdateMode::None || source.kind != PluginSourceKind::Git || !source.enabled) {
-    return false;
-  }
-  if (mode == PluginAutoUpdateMode::All) {
-    return true;
-  }
-  return std::ranges::any_of(defaultPluginSources(), [&source](const PluginSourceConfig& shipped) {
-    return shipped.name == "official" && source.name == shipped.name && source.location == shipped.location;
-  });
-}
-
-bool isValidPluginSourceName(std::string_view name) {
-  if (name.empty()) {
-    return false;
-  }
-  const auto first = static_cast<unsigned char>(name.front());
-  if (std::isalnum(first) == 0) {
-    return false;
-  }
-  for (const char ch : name) {
-    const auto c = static_cast<unsigned char>(ch);
-    if (std::isalnum(c) != 0 || ch == '_' || ch == '-' || ch == '.') {
-      continue;
-    }
-    return false;
-  }
-  return name != "." && name != "..";
-}
-
 std::vector<KeyChord> defaultKeybindSet(KeybindAction action) {
   switch (action) {
   case KeybindAction::Validate:
@@ -118,102 +81,7 @@ std::vector<KeyChord> defaultKeybindSet(KeybindAction action) {
   return {};
 }
 
-const WidgetSettingValue* WidgetConfig::findSetting(const std::string& key) const {
-  const auto it = settings.find(key);
-  return it != settings.end() ? &it->second : nullptr;
-}
-
-std::string WidgetConfig::getString(const std::string& key, const std::string& fallback) const {
-  const auto* value = findSetting(key);
-  const auto decoded = value != nullptr ? andromeda::config::widgetSettingValueAs<std::string>(*value) : std::nullopt;
-  return decoded.value_or(fallback);
-}
-
-std::vector<std::string>
-WidgetConfig::getStringList(const std::string& key, const std::vector<std::string>& fallback) const {
-  const auto* value = findSetting(key);
-  const auto decoded =
-      value != nullptr ? andromeda::config::widgetSettingValueAs<std::vector<std::string>>(*value) : std::nullopt;
-  return decoded.value_or(fallback);
-}
-
-std::int64_t WidgetConfig::getInt(const std::string& key, std::int64_t fallback) const {
-  const auto* value = findSetting(key);
-  const auto decoded = value != nullptr ? andromeda::config::widgetSettingValueAs<std::int64_t>(*value) : std::nullopt;
-  return decoded.value_or(fallback);
-}
-
-double WidgetConfig::getDouble(const std::string& key, double fallback) const {
-  const auto* value = findSetting(key);
-  const auto decoded = value != nullptr ? andromeda::config::widgetSettingValueAs<double>(*value) : std::nullopt;
-  return decoded.value_or(fallback);
-}
-
-bool WidgetConfig::getBool(const std::string& key, bool fallback) const {
-  const auto* value = findSetting(key);
-  const auto decoded = value != nullptr ? andromeda::config::widgetSettingValueAs<bool>(*value) : std::nullopt;
-  return decoded.value_or(fallback);
-}
-
-ColorSpec
-WidgetConfig::getColorSpec(const std::string& key, const ColorSpec& fallback, std::string_view context) const {
-  const auto* value = findSetting(key);
-  const auto decoded = value != nullptr
-      ? andromeda::config::widgetSettingValueAs<ColorSpec>(*value, context.empty() ? std::string_view(key) : context)
-      : std::nullopt;
-  return decoded.value_or(fallback);
-}
-
-std::optional<ColorSpec> WidgetConfig::getOptionalColorSpec(const std::string& key, std::string_view context) const {
-  const auto* value = findSetting(key);
-  if (value == nullptr) {
-    return std::nullopt;
-  }
-  if (const auto* v = std::get_if<std::string>(value)) {
-    if (StringUtils::trim(*v).empty()) {
-      return std::nullopt;
-    }
-  }
-  return andromeda::config::widgetSettingValueAs<ColorSpec>(*value, context.empty() ? std::string_view(key) : context);
-}
-
-std::unordered_map<std::string, std::string>
-WidgetConfig::getStringMap(const std::string& key, const std::unordered_map<std::string, std::string>& fallback) const {
-  const auto it = tables.find(key);
-  if (it == tables.end()) {
-    return fallback;
-  }
-  return it->second;
-}
-
-bool WidgetConfig::hasSetting(const std::string& key) const { return findSetting(key) != nullptr; }
-
 bool widgetTypeReadsCapsuleRadius(std::string_view type) { return type == "taskbar" || type == "workspaces"; }
-
-float resolveWidgetContentScale(float barScale, const WidgetConfig* widget, std::string_view context) {
-  if (widget == nullptr) {
-    return barScale;
-  }
-
-  const auto it = widget->settings.find("scale");
-  if (it == widget->settings.end()) {
-    return barScale;
-  }
-
-  double widgetScale = 1.0;
-  if (const auto* rawDouble = std::get_if<double>(&it->second)) {
-    if (!std::isfinite(*rawDouble)) {
-      throw std::runtime_error(std::string(context) + ": expected finite number");
-    }
-    widgetScale = *rawDouble;
-  } else if (const auto* rawInt = std::get_if<std::int64_t>(&it->second)) {
-    widgetScale = static_cast<double>(*rawInt);
-  } else {
-    throw std::runtime_error(std::string(context) + ": expected finite number");
-  }
-
-  return barScale * std::clamp(static_cast<float>(widgetScale), 0.2F, 2.5F);
-}
 
 ColorSpec colorSpecFromConfigString(const std::string& raw, std::string_view context) {
   return parseColorSpecString(raw, context);

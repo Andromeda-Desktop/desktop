@@ -1,3 +1,4 @@
+#include "bar/bar_widget_config.h"
 #include "shell/bar/bar.h"
 
 #include "shell/bar/bar_internal.h"
@@ -268,7 +269,7 @@ void Bar::populateWidgets(BarInstance& instance) {
     kLog.debug("bar.{}.dead_zone: {}", instance.barConfig.name, summary.empty() ? "no bindings" : summary);
   }
 
-  const auto& widgetConfigs = m_config->config().widgets;
+  const auto& widgetConfigs = m_config->config().features.get<BarWidgets>().byName;
   constexpr auto labelFontWeight = FontWeight::Medium;
   const std::string barFontFamily(system_font::themeFamily());
   // Creates one widget for `name`. When `groupSpec` is set the widget is a member of a capsule group and

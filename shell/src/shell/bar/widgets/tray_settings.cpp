@@ -1,12 +1,13 @@
 #include "shell/bar/widgets/tray_settings.h"
 
+#include "bar/bar_widget_config.h"
 #include "config/config_service.h"
 
 #include <string>
 namespace {
 
   const WidgetConfig* canonicalTrayWidgetConfig(const ConfigService& config) {
-    const auto& widgets = config.config().widgets;
+    const auto& widgets = config.config().features.get<BarWidgets>().byName;
     const auto configEntry = widgets.find(std::string(tray::kCanonicalTrayWidgetName));
     return configEntry != widgets.end() ? &configEntry->second : nullptr;
   }

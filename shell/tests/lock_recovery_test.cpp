@@ -1,6 +1,8 @@
 #include "config/config_service.h"
+#include "scripting/plugins_config.h"
 #include "shell/lockscreen/lock_recovery.h"
 #include "tests/test_check.h"
+#include "widgets/placed_widgets.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -93,9 +95,9 @@ enabled = ["me/plugin"]
     TEST_CHECK(config.lockscreen.widgets.empty());
     TEST_CHECK(config.lockscreen.transitions.empty());
     TEST_CHECK(!config.lockscreen.greeting);
-    TEST_CHECK(!config.lockscreenWidgets.enabled);
+    TEST_CHECK(!config.features.get<LockscreenWidgetsConfig>().enabled);
     TEST_CHECK(!config.wallpaper.enabled);
-    TEST_CHECK(config.plugins.enabled.empty());
+    TEST_CHECK(config.features.get<PluginsConfig>().enabled.empty());
     TEST_CHECK(config.shell.offlineMode);
     const bool kept = look == Look::Plain;
     TEST_CHECK(config.shell.lang == std::string(kept ? "ne" : ""));

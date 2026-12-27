@@ -30,6 +30,7 @@
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "scripting/plugins_config.h"
 #include "session/session_settings.h"
 #include "bar/widget_action.h"
 #include "shell/desktop_layout/desktop_layout.h"
@@ -71,6 +72,7 @@
 #include "util/string_utils.h"
 #include "util/sys_utils.h"
 #include "wayland/toplevel_surface.h"
+#include "widgets/placed_widgets.h"
 
 #include <algorithm>
 #include <chrono>
@@ -399,7 +401,7 @@ namespace {
       return schema::writeTable(dockSettings(cfg), dockSettingsSchema());
     }
     if (section == "desktop_widgets") {
-      return schema::writeTable(cfg.desktopWidgets, schema::desktopWidgetsSchema());
+      return schema::writeTable(cfg.features.get<DesktopWidgetsConfig>(), widgets::desktopWidgetsSchema());
     }
     if (section == "hooks") {
       return schema::writeTable(cfg.hooks, schema::hooksSchema());
@@ -420,7 +422,7 @@ namespace {
       return schema::writeTable(cfg.lockscreen, schema::lockscreenSchema());
     }
     if (section == "lockscreen_widgets") {
-      return schema::writeTable(cfg.lockscreenWidgets, schema::lockscreenWidgetsSchema());
+      return schema::writeTable(cfg.features.get<LockscreenWidgetsConfig>(), widgets::lockscreenWidgetsSchema());
     }
     if (section == "nightlight") {
       return schema::writeTable(cfg.nightlight, schema::nightlightSchema());
@@ -432,7 +434,7 @@ namespace {
       return schema::writeTable(cfg.osd, schema::osdSchema());
     }
     if (section == "plugins") {
-      return schema::writeTable(cfg.plugins, schema::pluginsSchema());
+      return schema::writeTable(cfg.features.get<PluginsConfig>(), scripting::pluginsSchema());
     }
     if (section == "shell") {
       return schema::writeTable(cfg.shell, schema::shellSchema());
@@ -1547,7 +1549,7 @@ void SettingsWindow::rebuildSettingsContent() {
               .scale = scale,
               .part = m_buildPart,
               .plugins = m_pluginList,
-              .sources = cfg.plugins.sources,
+              .sources = cfg.features.get<PluginsConfig>().sources,
               .pluginsLoading = m_pluginListDirty || m_pluginListRefreshInFlight,
               .setEnabled =
                   [this](const std::string& id, bool enable) {
@@ -1570,7 +1572,7 @@ void SettingsWindow::rebuildSettingsContent() {
                   },
               .editSource = [this](PluginSourceConfig source) { openPluginSourceCreateEditor(std::move(source)); },
               .updateSource = [this](const std::string& source) { m_pluginManager->update(source); },
-              .autoUpdateMode = cfg.plugins.autoUpdate,
+              .autoUpdateMode = cfg.features.get<PluginsConfig>().autoUpdate,
               .setAutoUpdate =
                   [this](PluginAutoUpdateMode mode) {
                     m_pluginManager->setAutoUpdateMode(mode);

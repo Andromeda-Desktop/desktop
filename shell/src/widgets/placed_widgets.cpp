@@ -1,6 +1,8 @@
 #include "widgets/placed_widgets.h"
 
+#include "config/config_service.h"
 #include "config/config_validate.h"
+#include "config/override_draft.h"
 #include "config/schema/engine.h"
 #include "config/widget_config.h"
 #include "core/log.h"
@@ -150,9 +152,122 @@ namespace widgets {
       }
     }
 
+    const std::unordered_set<std::string>& placedWidgetKeys() {
+      static const std::unordered_set<std::string> keys = {
+          "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
+          "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
+      };
+      return keys;
+    }
+
+    // Compares numbers by value: 1 and 1.0 are the same setting.
+    bool samePlacedWidget(const DesktopWidgetState& a, const DesktopWidgetState& b) {
+      return a.id == b.id
+          && a.type == b.type
+          && a.outputName == b.outputName
+          && a.cx == b.cx
+          && a.cy == b.cy
+          && a.placementWidth == b.placementWidth
+          && a.placementHeight == b.placementHeight
+          && a.boxWidth == b.boxWidth
+          && a.boxHeight == b.boxHeight
+          && a.rotationRad == b.rotationRad
+          && a.flipX == b.flipX
+          && a.flipY == b.flipY
+          && a.enabled == b.enabled
+          && andromeda::config::storedSettingsEqual(a.settings, b.settings);
+    }
+
+    // `full`: with the keys that a widget at its defaults may leave out.
+    toml::table placedWidgetTable(const DesktopWidgetState& widget, bool full) {
+      toml::table table;
+      table.insert_or_assign("type", widget.type);
+      table.insert_or_assign("output", widget.outputName);
+      table.insert_or_assign("cx", static_cast<double>(widget.cx));
+      table.insert_or_assign("cy", static_cast<double>(widget.cy));
+      table.insert_or_assign("placement_width", static_cast<double>(widget.placementWidth));
+      table.insert_or_assign("placement_height", static_cast<double>(widget.placementHeight));
+      table.insert_or_assign("box_width", static_cast<double>(widget.boxWidth));
+      table.insert_or_assign("box_height", static_cast<double>(widget.boxHeight));
+      table.insert_or_assign("rotation", static_cast<double>(widget.rotationRad));
+      if (widget.flipX) {
+        table.insert_or_assign("flip_x", true);
+      }
+      if (widget.flipY) {
+        table.insert_or_assign("flip_y", true);
+      }
+      if (full || !widget.enabled) {
+        table.insert_or_assign("enabled", widget.enabled);
+      }
+      if (full || !widget.settings.empty()) {
+        toml::table settings;
+        for (const auto& [key, value] : widget.settings) {
+          andromeda::config::insertWidgetSettingValue(settings, key, value);
+        }
+        table.insert_or_assign("settings", std::move(settings));
+      }
+      return table;
+    }
+
+    toml::table gridTable(const DesktopWidgetsGridState& grid) {
+      toml::table table;
+      table.insert_or_assign("visible", grid.visible);
+      table.insert_or_assign("cell_size", static_cast<std::int64_t>(grid.cellSize));
+      table.insert_or_assign("major_interval", static_cast<std::int64_t>(grid.majorInterval));
+      return table;
+    }
+
+    void writePlacement(
+        toml::table& section, const DesktopWidgetsGridState& grid, const std::vector<DesktopWidgetState>& widgets
+    ) {
+      section.insert_or_assign("grid", gridTable(grid));
+      toml::table widgetTable;
+      toml::array order;
+      for (const auto& widget : widgets) {
+        if (widget.id.empty() || widget.type.empty()) {
+          continue;
+        }
+        widgetTable.insert_or_assign(widget.id, placedWidgetTable(widget, false));
+        order.push_back(widget.id);
+      }
+      section.insert_or_assign("widget", std::move(widgetTable));
+      section.insert_or_assign("widget_order", std::move(order));
+    }
+
+    // Erases the keys of `section` that say what `base` already says; an empty list says what a missing one does.
+    void dropSameAsBase(toml::table& section, const toml::table* base) {
+      const auto only = [](const toml::table* table, const std::string& key) {
+        toml::table out;
+        const toml::node* node = table != nullptr ? table->get(key) : nullptr;
+        if (node != nullptr) {
+          node->visit([&](const auto& value) {
+            if constexpr (requires {
+                            value.empty();
+                            value.begin();
+                          }) {
+              if (value.empty()) {
+                return;
+              }
+            }
+            out.insert(key, value);
+          });
+        }
+        return out;
+      };
+      std::vector<std::string> keys;
+      for (const auto& [key, node] : section) {
+        keys.emplace_back(key.str());
+      }
+      for (const std::string& key : keys) {
+        if (only(&section, key) == only(base, key)) {
+          section.erase(key);
+        }
+      }
+    }
+
   } // namespace
 
-  void readPlacedWidgets(
+  void detail::readPlacedWidgets(
       const toml::table& section, const PlacedKind& kind, bool& enabled, std::int32_t& schemaVersion,
       DesktopWidgetsGridState& grid, std::vector<DesktopWidgetState>& widgets
   ) {
@@ -328,6 +443,146 @@ namespace widgets {
       candidate.erase(candidateWidget);
     }
     return true;
+  }
+
+  bool detail::samePlacedWidgets(const std::vector<DesktopWidgetState>& a, const std::vector<DesktopWidgetState>& b) {
+    return std::ranges::equal(a, b, samePlacedWidget);
+  }
+
+  toml::table detail::writePlacedSection(
+      bool enabled, std::int32_t schemaVersion, const DesktopWidgetsGridState& grid,
+      const std::vector<DesktopWidgetState>& widgets
+  ) {
+    toml::table table;
+    table.insert_or_assign("enabled", enabled);
+    table.insert_or_assign("schema_version", static_cast<std::int64_t>(schemaVersion));
+    table.insert_or_assign("grid", gridTable(grid));
+    if (!widgets.empty()) {
+      toml::array order;
+      toml::table widgetTable;
+      for (const auto& widget : widgets) {
+        if (widget.id.empty()) {
+          continue;
+        }
+        order.push_back(widget.id);
+        widgetTable.insert_or_assign(widget.id, placedWidgetTable(widget, true));
+      }
+      table.insert_or_assign("widget_order", std::move(order));
+      table.insert_or_assign("widget", std::move(widgetTable));
+    }
+    return table;
+  }
+
+  bool detail::knowsPlacedPath(const std::vector<std::string>& path, bool knowsWidgetPaths) {
+    if (!knowsWidgetPaths) {
+      return false;
+    }
+    if (path.size() == 2 && path[1] == "widget_order") {
+      return true;
+    }
+    if (path.size() < 2 || path[1] != "widget") {
+      return false;
+    }
+    if (path.size() <= 3) {
+      return true;
+    }
+    if (!placedWidgetKeys().contains(path[3])) {
+      return false;
+    }
+    return path.size() == 4 || path[3] == "settings";
+  }
+
+  void detail::listPlacedPaths(std::string_view section, std::vector<std::string>& paths) {
+    paths.push_back(schema::joinPath(section, "widget_order"));
+    for (const std::string& key : placedWidgetKeys()) {
+      if (key != "settings") {
+        paths.push_back(schema::joinPath(schema::joinPath(section, "widget.<id>"), key));
+      }
+    }
+  }
+
+  namespace {
+    const schema::Schema<DesktopWidgetsGridState>& desktopWidgetsGridSchema() {
+      static const schema::Schema<DesktopWidgetsGridState> s = {
+          schema::field(&DesktopWidgetsGridState::visible, "visible"),
+          schema::field(&DesktopWidgetsGridState::cellSize, "cell_size", schema::Range<std::int64_t>{8, 256}),
+          schema::field(&DesktopWidgetsGridState::majorInterval, "major_interval", schema::Range<std::int64_t>{1, 16}),
+      };
+      return s;
+    }
+  } // namespace
+
+  const schema::Schema<DesktopWidgetsConfig>& desktopWidgetsSchema() {
+    static const schema::Schema<DesktopWidgetsConfig> s = {
+        schema::field(
+            &DesktopWidgetsConfig::enabled, "enabled",
+            schema::RowSpec{.section = "desktop", .group = "widgets", .label = "desktop.widgets", .tags = "desktop"}
+        ),
+        schema::field(&DesktopWidgetsConfig::schemaVersion, "schema_version"),
+        schema::subTable(&DesktopWidgetsConfig::grid, "grid", desktopWidgetsGridSchema()),
+    };
+    return s;
+  }
+
+  const schema::Schema<LockscreenWidgetsConfig>& lockscreenWidgetsSchema() {
+    static const schema::Schema<LockscreenWidgetsConfig> s = {
+        schema::field(
+            &LockscreenWidgetsConfig::enabled, "enabled",
+            schema::RowSpec{
+                .section = "security",
+                .group = "lock-screen",
+                .label = "lockscreen.widgets",
+                .tags = "lock screen widgets layout",
+            }
+        ),
+        schema::field(&LockscreenWidgetsConfig::schemaVersion, "schema_version"),
+        schema::subTable(&LockscreenWidgetsConfig::grid, "grid", desktopWidgetsGridSchema()),
+    };
+    return s;
+  }
+
+  bool setDesktopWidgetsState(ConfigService& config, const DesktopWidgetsConfig& state) {
+    return config.editOverrides(
+        [state](OverrideDraft& draft) {
+          const toml::node* node = draft.find({"desktop_widgets"});
+          const toml::table* held = node != nullptr ? node->as_table() : nullptr;
+          toml::table section = held != nullptr ? *held : toml::table{};
+          section.insert_or_assign("schema_version", static_cast<std::int64_t>(state.schemaVersion));
+          writePlacement(section, state.grid, state.widgets);
+          draft.setTable({"desktop_widgets"}, std::move(section));
+          draft.keepOutOfHistory();
+          return true;
+        },
+        nullptr
+    );
+  }
+
+  bool setLockscreenWidgetsState(ConfigService& config, const LockscreenWidgetsConfig& state) {
+    return config.editOverrides(
+        [&config, state](OverrideDraft& draft) {
+          const toml::node* node = draft.find({"lockscreen_widgets"});
+          const toml::table* held = node != nullptr ? node->as_table() : nullptr;
+          toml::table section = held != nullptr ? *held : toml::table{};
+          section.insert_or_assign("enabled", state.enabled);
+          section.insert_or_assign("schema_version", static_cast<std::int64_t>(state.schemaVersion));
+          writePlacement(section, state.grid, state.widgets);
+
+          std::string error;
+          const std::string without = config.buildFilesConfig(&error);
+          if (error.empty()) {
+            const toml::table base = toml::parse(without);
+            dropSameAsBase(section, base["lockscreen_widgets"].as_table());
+          }
+          if (section.empty()) {
+            draft.erase({"lockscreen_widgets"});
+          } else {
+            draft.setTable({"lockscreen_widgets"}, std::move(section));
+          }
+          draft.keepOutOfHistory();
+          return true;
+        },
+        nullptr
+    );
   }
 
 } // namespace widgets

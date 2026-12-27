@@ -16,6 +16,7 @@
 #include "render/scene/input_area.h"
 #include "scripting/plugin_catalog.h"
 #include "scripting/plugin_registry.h"
+#include "scripting/plugins_config.h"
 #include "session/session_settings.h"
 #include "shell/bar/bar_widget_registry.h"
 #include "shell/settings/bar_shown_lanes.h"
@@ -160,7 +161,7 @@ namespace {
   }
 
   bool pluginSourceNameExists(const Config& cfg, std::string_view name) {
-    return std::ranges::contains(cfg.plugins.sources, name, &PluginSourceConfig::name);
+    return std::ranges::contains(cfg.features.get<PluginsConfig>().sources, name, &PluginSourceConfig::name);
   }
 
   std::size_t pluginSourceKindIndex(PluginSourceKind kind) { return kind == PluginSourceKind::Path ? 1U : 0U; }
@@ -1975,10 +1976,12 @@ void SettingsWindow::openPluginSettingsEditor(std::string pluginId) {
                                                                             : pluginId;
     const std::string source = status != m_pluginList.end() ? status->source : std::string{};
     // Plugins of a folder source (and local ones) live in the user's own folder: Settings does not delete them.
-    const bool removable = !source.empty() && source != "local"
-        && !std::ranges::any_of(m_config->config().plugins.sources, [&](const PluginSourceConfig& s) {
-             return s.name == source && s.kind == PluginSourceKind::Path;
-           });
+    const bool removable = !source.empty()
+        && source != "local"
+        && !std::ranges::any_of(
+            m_config->config().features.get<PluginsConfig>().sources,
+            [&](const PluginSourceConfig& s) { return s.name == source && s.kind == PluginSourceKind::Path; }
+        );
     std::function<void()> removeAction;
     if (removable) {
       removeAction = [this, pluginId, name] {
@@ -2082,7 +2085,7 @@ void SettingsWindow::openPluginStore() {
   // discoverCatalog clones on first browse and lazy-fetches catalog blobs from the
   // blobless clone, both network-bound. Only the sheet build runs on the main thread.
   auto* manager = m_pluginManager;
-  PluginsConfig pluginsSnapshot = m_config->config().plugins;
+  PluginsConfig pluginsSnapshot = m_config->config().features.get<PluginsConfig>();
   struct StoreData {
     std::vector<settings::StoreCatalogEntry> catalog;
     std::unordered_map<std::string, std::string> owners;

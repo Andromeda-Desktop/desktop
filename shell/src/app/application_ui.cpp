@@ -166,6 +166,7 @@
 #include "ui/style.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
+#include "widgets/placed_widgets.h"
 
 #include "desktop-unstable-v1-client-protocol.h"
 
@@ -851,7 +852,7 @@ void Application::initInputDispatch() {
     m_configService.addReloadCallback(
         [this] {
           const ConfigChangeSet& change = m_configService.lastChange();
-          if (change.lockscreen || change.lockscreenWidgets) {
+          if (change.lockscreen || change.features.changed<LockscreenWidgetsConfig>()) {
             m_lockClient->leavePlain();
           }
         },

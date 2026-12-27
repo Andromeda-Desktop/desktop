@@ -17,8 +17,6 @@ namespace andromeda::config::schema {
   const Schema<NightLightConfig>& nightlightSchema();
   const Schema<LocationConfig>& locationSchema();
   const Schema<DesktopIconsConfig>& desktopIconsSchema();
-  const Schema<DesktopWidgetsConfig>& desktopWidgetsSchema();
-  const Schema<LockscreenWidgetsConfig>& lockscreenWidgetsSchema();
   const Schema<BrightnessConfig>& brightnessSchema();
   const Schema<BatteryConfig>& batterySchema();
   const Schema<BluetoothConfig>& bluetoothSchema();
@@ -27,7 +25,6 @@ namespace andromeda::config::schema {
   const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema(); // [control_center.calendar]
   const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema(); // [wallpaper.automation]
   const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema();         // [shell.shadow]
-  const Schema<PluginsConfig>& pluginsSchema();
   const Schema<HotCornersConfig>& hotCornersSchema();
   const Schema<OnScreenKeyboardConfig>& onScreenKeyboardSchema();
   const Schema<CalendarConfig::Reminders>& calendarRemindersSchema();

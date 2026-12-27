@@ -1,4 +1,7 @@
+#include "scripting/plugins_config.h"
 #include "shell/desktop/desktop_widgets_controller.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "config/config_service.h"
 #include "core/log.h"
@@ -106,7 +109,7 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
   (void)m_placementMapper.remapForOutputChange(m_wayland->outputs(), m_snapshot.widgets);
   m_initialized = true;
   if (m_config != nullptr) {
-    m_lastEnabled = m_config->config().desktopWidgets.enabled;
+    m_lastEnabled = m_config->config().features.get<DesktopWidgetsConfig>().enabled;
   }
   applyVisibility();
 
@@ -160,7 +163,7 @@ bool DesktopWidgetsController::runtimeWantsVisible() const noexcept {
   case RuntimeVisibility::ForceHidden:
     return false;
   case RuntimeVisibility::FollowConfig:
-    return m_config != nullptr && m_config->config().desktopWidgets.enabled;
+    return m_config != nullptr && m_config->config().features.get<DesktopWidgetsConfig>().enabled;
   }
   return false;
 }
@@ -332,7 +335,7 @@ void DesktopWidgetsController::enterEdit() {
   if (m_lockscreenWidgets != nullptr && m_lockscreenWidgets->isEditing()) {
     m_lockscreenWidgets->exitEdit();
   }
-  if (m_config != nullptr && !m_config->config().desktopWidgets.enabled) {
+  if (m_config != nullptr && !m_config->config().features.get<DesktopWidgetsConfig>().enabled) {
     return;
   }
   if (m_onEnterEdit) {
@@ -431,7 +434,7 @@ void DesktopWidgetsController::loadSnapshotFromConfig() {
     m_snapshot = DesktopWidgetsSnapshot{};
     return;
   }
-  m_snapshot = m_config->config().desktopWidgets;
+  m_snapshot = m_config->config().features.get<DesktopWidgetsConfig>();
   normalizeSnapshot();
 }
 
@@ -439,7 +442,7 @@ void DesktopWidgetsController::saveSnapshotToConfig() {
   if (m_config == nullptr) {
     return;
   }
-  m_config->setDesktopWidgetsState(m_snapshot);
+  widgets::setDesktopWidgetsState(*m_config, m_snapshot);
 }
 
 void DesktopWidgetsController::applyVisibility() {
@@ -474,7 +477,7 @@ void DesktopWidgetsController::handleConfigReload() {
   // An explicit change to the saved enable toggle cancels any IPC runtime override, so the settings
   // UI takes back control. Gated on an actual transition: unrelated reloads leave the override intact.
   if (m_config != nullptr) {
-    const bool enabled = m_config->config().desktopWidgets.enabled;
+    const bool enabled = m_config->config().features.get<DesktopWidgetsConfig>().enabled;
     if (enabled != m_lastEnabled) {
       m_lastEnabled = enabled;
       m_runtimeVisibility = RuntimeVisibility::FollowConfig;
@@ -492,7 +495,9 @@ void DesktopWidgetsController::handleConfigReload() {
       }
       // Plugin-level settings live in [plugin_settings], outside the widget snapshot, so
       // the host's instance diff cannot see them change.
-      if (m_config != nullptr && m_config->lastChange().plugins) {
+      if (m_config != nullptr
+          && (m_config->lastChange().features.changed<PluginsConfig>()
+              || m_config->lastChange().features.changed<settings::PluginSettings>())) {
         m_host->reloadPluginWidgets();
       }
     }

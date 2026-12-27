@@ -87,20 +87,6 @@ namespace andromeda::config {
     return std::string(ownerPath.substr(prefix.size()));
   }
 
-  // What the store asks of a feature whose values it still holds in Config itself.
-  struct HeldFeature {
-    // Reads the feature's tables of a load into `config`. Empty: the store reads them.
-    void (*read)(const toml::table& root, Config& config) = nullptr;
-    // As FeatureSettings::validate; these speak after the features at the root.
-    void (*validate)(const toml::table& root, schema::Diagnostics& diag, ValidationScope& scope) = nullptr;
-    // As FeatureSettings::restore.
-    bool (*restore)(Config& candidate, const Config& active, std::string_view ownerPath) = nullptr;
-    // As OverrideHooks::overrideInEffect.
-    std::optional<bool> (*overrideInEffect)(
-        const std::vector<std::string>& path, const Config& with, const Config& without
-    ) = nullptr;
-  };
-
   struct FeatureSettings {
     std::string_view section; // the table that holds the feature's own: "shell" for [shell.launcher], "" for the root
     // What its table follows, the place of its warnings: a key of `section`, or a root section; "" leads the root.
@@ -213,8 +199,6 @@ namespace andromeda::config {
   // Every feature that owns its settings, in the order their tables are read. Defined in app/feature_list.cpp: without
   // the list a program does not link, so no store can take a feature's keys for unknown ones.
   [[nodiscard]] std::span<const FeatureSettings* const> featureSettings();
-  // The features whose values the store still holds, in the order they read and validate. Defined beside it.
-  [[nodiscard]] std::span<const HeldFeature* const> heldFeatures();
 
   // Each feature's amendConfig.
   inline void amendForFeatures(Config& config) {

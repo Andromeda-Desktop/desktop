@@ -15,6 +15,7 @@
 #include "render/scene/node.h"
 #include "scripting/plugin_file_cache.h"
 #include "scripting/plugin_manager.h"
+#include "scripting/plugins_config.h"
 #include "shell/network/enterprise_sign_in.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/biometric_enroll_sheet.h"

@@ -1,5 +1,6 @@
 #include "shell/settings/settings_registry_internal.h"
 #include "config/app_icon_settings.h"
+#include "widgets/placed_widgets.h"
 
 #include "capture/screenshot_settings_schema.h"
 #include "config/config_types.h"
@@ -140,7 +141,7 @@ namespace settings {
     lockRow("tint_intensity", lockscreenOn);
     {
       auto widgetRows = generateSchemaEntries(
-          andromeda::config::schema::lockscreenWidgetsSchema(), cfg.lockscreenWidgets, {"lockscreen_widgets"}
+          widgets::lockscreenWidgetsSchema(), cfg.features.get<LockscreenWidgetsConfig>(), {"lockscreen_widgets"}
       );
       appendRow(entries, widgetRows, "enabled");
       entries.back().visibleWhen = lockscreenOn;

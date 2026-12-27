@@ -21,6 +21,41 @@ using WidgetSettingValue =
 
 namespace andromeda::config {
 
+  // Whether two stored values say the same: 1 and 1.0 are one number.
+  [[nodiscard]] inline bool storedSettingEqual(const WidgetSettingValue& a, const WidgetSettingValue& b) {
+    const auto number = [](const WidgetSettingValue& value) -> std::optional<double> {
+      if (const auto* i = std::get_if<std::int64_t>(&value)) {
+        return static_cast<double>(*i);
+      }
+      if (const auto* d = std::get_if<double>(&value)) {
+        return *d;
+      }
+      return std::nullopt;
+    };
+    const auto aNumber = number(a);
+    const auto bNumber = number(b);
+    if (aNumber.has_value() || bNumber.has_value()) {
+      return aNumber.has_value() && bNumber.has_value() && *aNumber == *bNumber;
+    }
+    return a == b;
+  }
+
+  [[nodiscard]] inline bool storedSettingsEqual(
+      const std::unordered_map<std::string, WidgetSettingValue>& a,
+      const std::unordered_map<std::string, WidgetSettingValue>& b
+  ) {
+    if (a.size() != b.size()) {
+      return false;
+    }
+    for (const auto& [key, value] : a) {
+      const auto it = b.find(key);
+      if (it == b.end() || !storedSettingEqual(value, it->second)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   template <typename> inline constexpr bool kUnsupportedWidgetSettingType = false;
 
   // Converts a raw widget setting to a typed value.

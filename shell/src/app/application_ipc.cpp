@@ -1,4 +1,5 @@
 #include "app/main_loop.h"
+#include "scripting/plugins_config.h"
 #include <charconv>
 #include <cstdlib>
 #include <ctime>
@@ -1300,7 +1301,7 @@ void Application::initIpc() {
           const std::string& sub = parts[1];
           if (sub == "list") {
             std::string out;
-            for (const auto& s : m_configService.config().plugins.sources) {
+            for (const auto& s : m_configService.config().features.get<PluginsConfig>().sources) {
               out += std::format("{} {} {}\n", s.name, enumToKey(kPluginSourceKinds, s.kind), s.location);
             }
             return out.empty() ? "(no sources)\n" : out;

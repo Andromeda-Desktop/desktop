@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bar/bar_settings.h"
+#include "bar/bar_widget_config.h"
 #include "config/config_types.h"
 #include "core/ui_phase.h"
 #include "ipc/ipc_invocation_context.h"

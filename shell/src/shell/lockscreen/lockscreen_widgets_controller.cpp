@@ -1,4 +1,7 @@
+#include "scripting/plugins_config.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
+#include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "core/log.h"
 #include "ipc/ipc_service.h"
@@ -232,10 +235,10 @@ void LockscreenWidgetsController::enterEdit() {
     m_lockEditor->open();
     return;
   }
-  if (m_config != nullptr && !m_config->config().lockscreenWidgets.enabled) {
-    LockscreenWidgetsConfig enabled = m_config->config().lockscreenWidgets;
+  if (m_config != nullptr && !m_config->config().features.get<LockscreenWidgetsConfig>().enabled) {
+    LockscreenWidgetsConfig enabled = m_config->config().features.get<LockscreenWidgetsConfig>();
     enabled.enabled = true;
-    if (m_config->setLockscreenWidgetsState(enabled)) {
+    if (widgets::setLockscreenWidgetsState(*m_config, enabled)) {
       m_snapshot = enabled;
     }
   }
@@ -349,7 +352,7 @@ void LockscreenWidgetsController::loadSnapshotFromConfig() {
     m_snapshot = LockscreenWidgetsSnapshot{};
     return;
   }
-  m_snapshot = m_config->config().lockscreenWidgets;
+  m_snapshot = m_config->config().features.get<LockscreenWidgetsConfig>();
   // Saving drops a box of the shell's own that is still stored.
   const bool storedOwn = std::ranges::any_of(m_snapshot.widgets, lockscreen_login_box::isAsMade);
   if (placeSnapshot(m_snapshot, *m_wayland) || storedOwn) {
@@ -363,7 +366,7 @@ void LockscreenWidgetsController::saveSnapshotToConfig() {
   }
   LockscreenWidgetsConfig stored = m_snapshot;
   std::erase_if(stored.widgets, lockscreen_login_box::isAsMade);
-  m_config->setLockscreenWidgetsState(stored);
+  widgets::setLockscreenWidgetsState(*m_config, stored);
 }
 
 void LockscreenWidgetsController::applyVisibility() {
@@ -380,7 +383,7 @@ void LockscreenWidgetsController::applyVisibility() {
     return;
   }
 
-  const bool enabled = m_config->config().lockscreenWidgets.enabled;
+  const bool enabled = m_config->config().features.get<LockscreenWidgetsConfig>().enabled;
   if (!enabled && isEditing() && m_editor != nullptr) {
     m_snapshot = fromDesktopWidgetsEditorSnapshot(m_editor->close());
     saveSnapshotToConfig();
@@ -408,11 +411,13 @@ void LockscreenWidgetsController::handleConfigReload() {
   if (!isEditing()) {
     loadSnapshotFromConfig();
     if (m_host != nullptr && m_lockScreen != nullptr) {
-      const bool enabled = m_config == nullptr || m_config->config().lockscreenWidgets.enabled;
+      const bool enabled = m_config == nullptr || m_config->config().features.get<LockscreenWidgetsConfig>().enabled;
       m_host->rebuild(enabled ? m_snapshot : LockscreenWidgetsSnapshot{}, *m_lockScreen);
       // Plugin-level settings live in [plugin_settings], outside the widget snapshot, so
       // the host's instance diff cannot see them change.
-      if (m_config != nullptr && m_config->lastChange().plugins) {
+      if (m_config != nullptr
+          && (m_config->lastChange().features.changed<PluginsConfig>()
+              || m_config->lastChange().features.changed<settings::PluginSettings>())) {
         m_host->reloadPluginWidgets(*m_lockScreen);
       }
       m_lockScreen->requestLayout();

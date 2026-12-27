@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "ui/palette.h"
 #include "widgets/login_box_type.h"
+#include "widgets/placed_widgets.h"
 
 #include <cstdint>
 #include <span>

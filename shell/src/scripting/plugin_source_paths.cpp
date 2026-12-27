@@ -1,4 +1,5 @@
 #include "scripting/plugin_source_paths.h"
+#include "scripting/plugins_config.h"
 
 #include "config/config_types.h"
 #include "util/file_utils.h"

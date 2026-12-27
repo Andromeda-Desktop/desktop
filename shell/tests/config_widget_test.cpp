@@ -1,4 +1,5 @@
 #include "bar/bar_settings.h"
+#include "bar/bar_widget_config.h"
 #include "config/feature_settings.h"
 #include "config/widget_config.h"
 #include "dock/dock_settings.h"
@@ -67,7 +68,7 @@ namespace {
 int main() {
   bool ok = true;
 
-  Config base;
+  BarWidgets base;
   andromeda::config::seedBuiltinWidgets(base);
 
   const auto parsed = toml::parse("[widget.output_volume]\nshow_label = false\n");
@@ -98,7 +99,7 @@ int main() {
       return andromeda::config::readBarWidgetConfig(name, entry, base);
     };
     toml::table stock;
-    stock.insert_or_assign("format", std::get<std::string>(base.widgets.at(name).settings.at("format")));
+    stock.insert_or_assign("format", std::get<std::string>(base.byName.at(name).settings.at("format")));
     ok = expectBoolSetting(resolve(stock), "follow_time_format", true) && ok;
     ok = expectBoolSetting(resolve(toml::parse("show_label = false\n")), "follow_time_format", true) && ok;
     const auto saved = resolve(toml::parse("type = 'clock'\nformat = '{:%H:%M:%S}'\n"));
@@ -202,16 +203,16 @@ int main() {
   // The Windows taskbar starts with the dock's apps and keeps a list of its own, an empty one included.
   const auto taskbarPins = [](const char* own, std::vector<std::string> dock) {
     Config config;
-    andromeda::config::seedBuiltinWidgets(config);
+    auto& widgets = config.features.get<BarWidgets>();
     if (!dock.empty()) {
       config.features.get<DockSettings>().pinned = std::move(dock);
     }
     if (own != nullptr) {
       const auto table = toml::parse(own);
-      config.widgets["windows_taskbar"] = andromeda::config::readBarWidgetConfig("windows_taskbar", table, config);
+      widgets.byName["windows_taskbar"] = andromeda::config::readBarWidgetConfig("windows_taskbar", table, widgets);
     }
     andromeda::config::amendForFeatures(config);
-    return config.widgets["windows_taskbar"].getStringList("pinned", {"no list"});
+    return widgets.byName["windows_taskbar"].getStringList("pinned", {"no list"});
   };
   using Apps = std::vector<std::string>;
   ok = expect(taskbarPins(nullptr, {}) == DockSettings{}.pinned, "the first Windows taskbar has the dock's apps") && ok;

@@ -2,6 +2,7 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "config/app_icon_settings.h"
 #include "config/config_service.h"
+#include "widgets/placed_widgets.h"
 
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
@@ -688,7 +689,7 @@ namespace settings {
 
     // Desktop
     auto desktopWidgetRows = generateSchemaEntries(
-        andromeda::config::schema::desktopWidgetsSchema(), cfg.desktopWidgets, {"desktop_widgets"}
+        widgets::desktopWidgetsSchema(), cfg.features.get<DesktopWidgetsConfig>(), {"desktop_widgets"}
     );
     appendGroup(entries, desktopWidgetRows, "widgets");
     auto desktopIconRows =

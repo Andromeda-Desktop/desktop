@@ -1,3 +1,4 @@
+#include "bar/bar_widget_config.h"
 #include "shell/settings/bar_widget_editor.h"
 
 #include "bar/bar_overrides.h"
@@ -261,7 +262,7 @@ namespace settings {
 
     bool widgetReferenceNameExists(const Config& cfg, std::string_view name) {
       const std::string key(name);
-      if (isBuiltInWidgetType(name) || cfg.widgets.contains(key)) {
+      if (isBuiltInWidgetType(name) || cfg.features.get<BarWidgets>().byName.contains(key)) {
         return true;
       }
 
@@ -369,7 +370,8 @@ namespace settings {
     }
 
     bool isNamedWidgetInstance(const Config& cfg, std::string_view widgetName) {
-      return cfg.widgets.contains(std::string(widgetName)) && !isBuiltInWidgetType(widgetName);
+      return cfg.features.get<BarWidgets>().byName.contains(std::string(widgetName))
+          && !isBuiltInWidgetType(widgetName);
     }
 
     bool isGuiManagedNamedWidgetInstance(const BarWidgetEditorContext& ctx, std::string_view widgetName) {
@@ -841,7 +843,8 @@ namespace settings {
 
     WidgetSettingValue
     widgetSettingValue(const Config& cfg, std::string_view widgetName, const WidgetSettingSpec& spec) {
-      if (const auto it = cfg.widgets.find(std::string(widgetName)); it != cfg.widgets.end()) {
+      if (const auto it = cfg.features.get<BarWidgets>().byName.find(std::string(widgetName));
+          it != cfg.features.get<BarWidgets>().byName.end()) {
         if (const auto settingIt = it->second.settings.find(spec.schema.key); settingIt != it->second.settings.end()) {
           return settingIt->second;
         }
@@ -1024,8 +1027,8 @@ namespace settings {
         return nullptr;
       }
 
-      const auto widgetIt = ctx.config.widgets.find(std::string(widgetName));
-      if (widgetIt == ctx.config.widgets.end()) {
+      const auto widgetIt = ctx.config.features.get<BarWidgets>().byName.find(std::string(widgetName));
+      if (widgetIt == ctx.config.features.get<BarWidgets>().byName.end()) {
         return nullptr;
       }
 
@@ -1618,8 +1621,9 @@ namespace settings {
         // An island_* widget has the settings of the one it stands for.
         const std::string settingsName = islandBaseWidgetName(widgetName);
         const auto widgetType = widgetTypeForReference(ctx.config, widgetName);
-        const auto widgetIt = ctx.config.widgets.find(settingsName);
-        const WidgetConfig* widgetConfig = widgetIt != ctx.config.widgets.end() ? &widgetIt->second : nullptr;
+        const auto widgetIt = ctx.config.features.get<BarWidgets>().byName.find(settingsName);
+        const WidgetConfig* widgetConfig =
+            widgetIt != ctx.config.features.get<BarWidgets>().byName.end() ? &widgetIt->second : nullptr;
         std::vector<WidgetSettingSpec> specs;
         if (!widgetType.empty()) {
           specs = widgetSettingSpecs(widgetType, widgetConfig);
@@ -2472,7 +2476,8 @@ namespace settings {
       if (!isLanePiece(name)) {
         const std::string settingsName = islandBaseWidgetName(name);
         bool widgetEnabled = true;
-        if (auto it = ctx.config.widgets.find(settingsName); it != ctx.config.widgets.end()) {
+        if (auto it = ctx.config.features.get<BarWidgets>().byName.find(settingsName);
+            it != ctx.config.features.get<BarWidgets>().byName.end()) {
           widgetEnabled = it->second.getBool("enabled", true);
         }
         row->addChild(ctx.makeToggle(widgetEnabled, {"widget", settingsName, "enabled"}, std::nullopt));

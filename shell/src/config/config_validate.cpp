@@ -315,11 +315,6 @@ namespace andromeda::config {
       validateFeatures(false);
       validateLocation(merged, diag);
       validateFeatures(true);
-      for (const HeldFeature* feature : heldFeatures()) {
-        if (feature->validate != nullptr) {
-          feature->validate(merged, diag, scope);
-        }
-      }
       validateIncludeShape(merged, diag);
 
       // Unknown top-level keys.

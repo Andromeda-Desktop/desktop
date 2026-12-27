@@ -1,7 +1,7 @@
 #include "shell/bar/bar_widget_feature.h"
 
+#include "bar/bar_widget_config.h"
 #include "config/config_validate.h"
-#include "config/widget_config.h"
 #include "core/log.h"
 #include "scripting/plugin_manager.h"
 #include "scripting/plugin_registry.h"
@@ -30,25 +30,22 @@ namespace settings {
       }
     }
 
-    void readWidgets(const toml::table& root, Config& config) {
-      const auto* widgetTbl = root["widget"].as_table();
-      if (widgetTbl == nullptr) {
-        return;
-      }
-      for (const auto& [name, node] : *widgetTbl) {
+    void readWidgets(const toml::table& widgetTbl, Config& config, schema::Diagnostics& /*diag*/) {
+      BarWidgets& widgets = config.features.get<BarWidgets>();
+      for (const auto& [name, node] : widgetTbl) {
         const auto* entryTbl = node.as_table();
         if (entryTbl == nullptr) {
           continue;
         }
 
         const std::string widgetName(name.str());
-        WidgetConfig wc = andromeda::config::readBarWidgetConfig(widgetName, *entryTbl, config);
+        WidgetConfig wc = andromeda::config::readBarWidgetConfig(widgetName, *entryTbl, widgets);
 
         try {
           checkLoadedWidget(widgetName, wc);
-          config.widgets[widgetName] = std::move(wc);
+          widgets.byName[widgetName] = std::move(wc);
         } catch (const std::exception& e) {
-          config.widgets.erase(widgetName);
+          widgets.byName.erase(widgetName);
           kLog.warn("widget.{}: {}", widgetName, e.what());
         }
       }
@@ -61,8 +58,8 @@ namespace settings {
       if (widgets == nullptr) {
         return;
       }
-      Config resolvedConfig;
-      andromeda::config::seedBuiltinWidgets(resolvedConfig);
+      BarWidgets resolved;
+      andromeda::config::seedBuiltinWidgets(resolved);
       for (const auto& [name, node] : *widgets) {
         const auto* tbl = node.as_table();
         if (tbl == nullptr) {
@@ -70,7 +67,7 @@ namespace settings {
         }
         const std::string nameStr(name.str());
         const std::string base = "widget." + nameStr;
-        WidgetConfig wc = andromeda::config::readBarWidgetConfig(nameStr, *tbl, resolvedConfig);
+        WidgetConfig wc = andromeda::config::readBarWidgetConfig(nameStr, *tbl, resolved);
         const std::string type = wc.type;
         auto& pluginRegistry =
             scope.once<scripting::PluginRegistry>([&root] { return scripting::candidatePluginRegistry(root); });
@@ -82,7 +79,7 @@ namespace settings {
         }
         if (!isBuiltInWidgetType(type) && !isPluginWidget) {
           diag.warn(base, "unrecognized widget type \"" + type + "\"");
-          resolvedConfig.widgets[nameStr] = std::move(wc);
+          resolved.byName[nameStr] = std::move(wc);
           continue;
         }
         const auto fields = widgetSettingSchema(type, pluginRegistry);
@@ -102,7 +99,7 @@ namespace settings {
             );
           }
         }
-        resolvedConfig.widgets[nameStr] = std::move(wc);
+        resolved.byName[nameStr] = std::move(wc);
       }
     }
 
@@ -111,9 +108,11 @@ namespace settings {
       if (!name.has_value()) {
         return false;
       }
-      candidate.widgets.erase(*name);
-      if (const auto activeWidget = active.widgets.find(*name); activeWidget != active.widgets.end()) {
-        candidate.widgets.emplace(*name, activeWidget->second);
+      auto& kept = candidate.features.get<BarWidgets>().byName;
+      const auto& running = active.features.get<BarWidgets>().byName;
+      kept.erase(*name);
+      if (const auto activeWidget = running.find(*name); activeWidget != running.end()) {
+        kept.emplace(*name, activeWidget->second);
       }
       return true;
     }
@@ -128,13 +127,38 @@ namespace settings {
 
   } // namespace
 
-  const andromeda::config::HeldFeature& barWidgetsFeature() {
-    static const andromeda::config::HeldFeature feature{
-        .read = readWidgets,
-        .validate = validateWidgets,
-        .restore = restoreWidget,
-        .overrideInEffect = overrideInEffect,
-    };
+  const andromeda::config::FeatureSettings& barWidgetsFeature() {
+    static const andromeda::config::FeatureSettings feature = [] {
+      schema::SectionSpec row{
+          .name = "widget",
+          .read = readWidgets,
+          .write = [](const Config& in) { return writeBarWidgets(in.features.get<BarWidgets>()); },
+          // `validate` gives all of this section's warnings.
+          .collectUnknown = [](const toml::table&, std::vector<std::string>&) {},
+          .listPaths = [](std::vector<std::string>&) {},
+          .checkAgainstDefaults = [](const toml::table&, schema::Diagnostics&) {},
+          .sectionEqual = {},
+          .allowUnknownPaths = {},
+          .knowsPath = [](const std::vector<std::string>&) { return false; },
+      };
+      andromeda::config::FeatureSettings declared =
+          andromeda::config::declareRootSection<BarWidgets>("bar", std::move(row), barWidgetsEqual);
+      declared.defaults = [] {
+        BarWidgets widgets;
+        andromeda::config::seedBuiltinWidgets(widgets);
+        return std::any(std::move(widgets));
+      };
+      declared.validate = validateWidgets;
+      declared.restore = restoreWidget;
+      declared.overrides = {
+          // The type says whose settings the table holds, also when a built-in widget has the same.
+          .presenceIsSemantic = [](
+                                    const std::vector<std::string>& path
+                                ) { return path.size() == 3 && path[0] == "widget" && path[2] == "type"; },
+          .overrideInEffect = overrideInEffect,
+      };
+      return declared;
+    }();
     return feature;
   }
 

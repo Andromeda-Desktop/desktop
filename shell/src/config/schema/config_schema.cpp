@@ -8,7 +8,6 @@
 #include "config/schema/ranges.h"
 #include "core/input/key_chord.h"
 #include "util/file_utils.h"
-#include "util/plugin_id.h"
 
 #include <algorithm>
 #include <array>
@@ -457,46 +456,6 @@ namespace andromeda::config::schema {
     return s;
   }
 
-  namespace {
-    const Schema<DesktopWidgetsGridState>& desktopWidgetsGridSchema() {
-      static const Schema<DesktopWidgetsGridState> s = {
-          field(&DesktopWidgetsGridState::visible, "visible"),
-          field(&DesktopWidgetsGridState::cellSize, "cell_size", Range<std::int64_t>{8, 256}),
-          field(&DesktopWidgetsGridState::majorInterval, "major_interval", Range<std::int64_t>{1, 16}),
-      };
-      return s;
-    }
-  } // namespace
-
-  const Schema<DesktopWidgetsConfig>& desktopWidgetsSchema() {
-    static const Schema<DesktopWidgetsConfig> s = {
-        field(
-            &DesktopWidgetsConfig::enabled, "enabled",
-            RowSpec{.section = "desktop", .group = "widgets", .label = "desktop.widgets", .tags = "desktop"}
-        ),
-        field(&DesktopWidgetsConfig::schemaVersion, "schema_version"),
-        subTable(&DesktopWidgetsConfig::grid, "grid", desktopWidgetsGridSchema()),
-    };
-    return s;
-  }
-
-  const Schema<LockscreenWidgetsConfig>& lockscreenWidgetsSchema() {
-    static const Schema<LockscreenWidgetsConfig> s = {
-        field(
-            &LockscreenWidgetsConfig::enabled, "enabled",
-            RowSpec{
-                .section = "security",
-                .group = "lock-screen",
-                .label = "lockscreen.widgets",
-                .tags = "lock screen widgets layout",
-            }
-        ),
-        field(&LockscreenWidgetsConfig::schemaVersion, "schema_version"),
-        subTable(&LockscreenWidgetsConfig::grid, "grid", desktopWidgetsGridSchema()),
-    };
-    return s;
-  }
-
   const Schema<HotCornersConfig>& hotCornersSchema() {
     static const Schema<HotCornersConfig::Corner> cornerSchema = {
         field(&HotCornersConfig::Corner::action, "action"),
@@ -781,81 +740,6 @@ namespace andromeda::config::schema {
         subTable(&ControlCenterConfig::calendarTab, "calendar", calendarTabSchema()),
         retiredField<ControlCenterConfig>("media"),
         retiredField<ControlCenterConfig>("shortcuts"),
-    };
-    return s;
-  }
-
-  namespace {
-    const Schema<PluginSourceConfig>& pluginSourceSchema() {
-      static const Schema<PluginSourceConfig> s = {
-          field(&PluginSourceConfig::name, "name"),
-          enumField(&PluginSourceConfig::kind, "kind", kPluginSourceKinds),
-          field(&PluginSourceConfig::location, "location"),
-          field(&PluginSourceConfig::enabled, "enabled"),
-          finalize<PluginSourceConfig>([](PluginSourceConfig& src, std::string_view parentPath, Diagnostics& diag) {
-            if (!src.name.empty() && !isValidPluginSourceName(src.name)) {
-              diag.warn(
-                  joinPath(parentPath, "name"),
-                  "invalid plugin source name; use letters, digits, '.', '_' or '-', starting with a letter or digit"
-              );
-            }
-          }),
-      };
-      return s;
-    }
-  } // namespace
-
-  const Schema<PluginsConfig>& pluginsSchema() {
-    static const Schema<PluginsConfig> s = {
-        arrayOf<PluginsConfig, PluginSourceConfig>(
-            &PluginsConfig::sources, "source", pluginSourceSchema(),
-            [](const PluginSourceConfig& src) { return isValidPluginSourceName(src.name); }
-        ),
-        field(&PluginsConfig::enabled, "enabled"),
-        // auto_update accepts only "all"|"official"|"none"
-        custom<PluginsConfig>(
-            "auto_update",
-            [](const toml::table& tbl, PluginsConfig& out, std::string_view parentPath, Diagnostics& diag) {
-              if (auto v = tbl["auto_update"].value<std::string>()) {
-                const std::string trimmed = StringUtils::trim(*v);
-                if (auto parsed = enumFromKey(kPluginAutoUpdateModes, trimmed)) {
-                  out.autoUpdate = *parsed;
-                } else {
-                  diag.error(
-                      joinPath(parentPath, "auto_update"), "unknown value \"" + *v + "\"; expected all|official|none"
-                  );
-                }
-              } else if (tbl.contains("auto_update")) {
-                diag.error(joinPath(parentPath, "auto_update"), "expected all|official|none");
-              }
-            },
-            [](toml::table& tbl, const PluginsConfig& in) {
-              tbl.insert_or_assign("auto_update", std::string(enumToKey(kPluginAutoUpdateModes, in.autoUpdate)));
-            }
-        ),
-        finalize<PluginsConfig>([](PluginsConfig& plugins, std::string_view parentPath, Diagnostics& diag) {
-          for (auto it = plugins.enabled.begin(); it != plugins.enabled.end();) {
-            if (scripting::isValidPluginId(*it)) {
-              ++it;
-              continue;
-            }
-            diag.warn(joinPath(parentPath, "enabled"), "invalid plugin id \"" + *it + "\"; expected author/plugin");
-            it = plugins.enabled.erase(it);
-          }
-          // Duplicate names would share one checkout on disk: keep the first, error on the rest.
-          std::unordered_set<std::string> seen;
-          for (auto it = plugins.sources.begin(); it != plugins.sources.end();) {
-            if (seen.insert(it->name).second) {
-              ++it;
-              continue;
-            }
-            diag.error(
-                joinPath(parentPath, "source"),
-                "duplicate plugin source name \"" + it->name + "\"; source names must be unique"
-            );
-            it = plugins.sources.erase(it);
-          }
-        }),
     };
     return s;
   }
@@ -1766,43 +1650,9 @@ namespace andromeda::config::schema {
         spec->collectUnknown(tbl, unknown);
         return true;
       }
-      // Schema-backed but not plain sections: their read/write shape is bespoke, so
-      // they are custom root keys rather than SectionSpec rows.
-      if (section == "desktop_widgets") {
-        collectUnknownKeys(tbl, desktopWidgetsSchema(), section, unknown);
-        return true;
-      }
-      if (section == "lockscreen_widgets") {
-        collectUnknownKeys(tbl, lockscreenWidgetsSchema(), section, unknown);
-        return true;
-      }
       return false;
     }
 
-    // Keys of one placed widget; "settings" holds the keys of its type.
-    const std::unordered_set<std::string>& placedWidgetKeys() {
-      static const std::unordered_set<std::string> keys = {
-          "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
-          "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
-      };
-      return keys;
-    }
-
-    bool isKnownDesktopWidgetPath(const std::vector<std::string>& path) {
-      if (path.size() == 2 && path[1] == "widget_order") {
-        return true;
-      }
-      if (path.size() < 2 || path[1] != "widget") {
-        return false;
-      }
-      if (path.size() <= 3) {
-        return true;
-      }
-      if (!placedWidgetKeys().contains(path[3])) {
-        return false;
-      }
-      return path.size() == 4 || path[3] == "settings";
-    }
   } // namespace
 
   bool isKnownConfigPath(const std::vector<std::string>& path) {
@@ -1814,16 +1664,6 @@ namespace andromeda::config::schema {
     // A section whose paths its collectUnknown cannot answer.
     if (const SectionSpec* spec = findSection(section); spec != nullptr && spec->knowsPath) {
       return spec->knowsPath(path);
-    }
-
-    if (section == "desktop_widgets" && isKnownDesktopWidgetPath(path)) {
-      return true;
-    }
-
-    // [plugin_settings."author/plugin"].<key>, open schema; keys validate against
-    // the manifest in config_validate's validatePluginSettings, not here.
-    if (section == "plugin_settings") {
-      return path.size() <= 3;
     }
 
     if (path.size() < 2) {
@@ -1841,16 +1681,6 @@ namespace andromeda::config::schema {
     for (const SectionSpec& spec : sections()) {
       spec.listPaths(paths);
       paths.insert(paths.end(), spec.allowUnknownPaths.begin(), spec.allowUnknownPaths.end());
-    }
-    listSettingPaths(desktopWidgetsSchema(), "desktop_widgets", paths);
-    listSettingPaths(lockscreenWidgetsSchema(), "lockscreen_widgets", paths);
-    for (const std::string_view section : {"desktop_widgets", "lockscreen_widgets"}) {
-      paths.push_back(joinPath(section, "widget_order"));
-      for (const std::string& key : placedWidgetKeys()) {
-        if (key != "settings") {
-          paths.push_back(joinPath(joinPath(section, "widget.<id>"), key));
-        }
-      }
     }
     return paths;
   }

@@ -1,4 +1,5 @@
 #include "shell/control_center/shortcut_registry.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "shell/control_center/clock_time.h"
 
@@ -847,7 +848,7 @@ std::unique_ptr<Shortcut> ShortcutRegistry::create(std::string_view type, const 
     static const std::unordered_map<std::string, WidgetSettingValue> kNoPluginOverrides;
     const auto* overrides = &kNoPluginOverrides;
     if (s.config != nullptr) {
-      const auto& pluginSettings = s.config->config().plugins.pluginSettings;
+      const auto& pluginSettings = s.config->config().features.get<settings::PluginSettings>().byPlugin;
       if (const auto psIt = pluginSettings.find(entry->manifest->id); psIt != pluginSettings.end()) {
         overrides = &psIt->second;
       }

@@ -1,4 +1,7 @@
+#include "bar/bar_widget_config.h"
+#include "scripting/plugins_config.h"
 #include "shell/bar/bar.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "shell/bar/bar_internal.h"
 #include "compositors/compositor_platform.h"
@@ -203,20 +206,23 @@ bool Bar::initialize(const BarServices& services) {
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   m_lastBars = bars(m_config->config());
-  m_lastWidgets = m_config->config().widgets;
+  m_lastWidgets = m_config->config().features.get<BarWidgets>().byName;
   m_lastShadow = m_config->config().shell.shadow;
   m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
   m_lastUiScale = m_config->config().accessibility.uiScale;
   m_lastDock = dockSettings(m_config->config());
-  m_lastPlugins = m_config->config().plugins;
+  m_lastPlugins = m_config->config().features.get<PluginsConfig>();
+  m_lastPluginSettings = m_config->config().features.get<settings::PluginSettings>().byPlugin;
   m_config->addReloadCallback(
       [this] {
         const auto& cfg = m_config->config();
         if (bars(cfg) == m_lastBars
-            && cfg.widgets == m_lastWidgets
+            && cfg.features.get<BarWidgets>().byName == m_lastWidgets
             && cfg.shell.shadow == m_lastShadow
-            && std::tie(cfg.shell.timeFormat, cfg.shell.dateFormat) == std::tie(m_lastClockFormats.first, m_lastClockFormats.second)
-            && cfg.plugins == m_lastPlugins
+            && std::tie(cfg.shell.timeFormat, cfg.shell.dateFormat)
+                == std::tie(m_lastClockFormats.first, m_lastClockFormats.second)
+            && cfg.features.get<PluginsConfig>() == m_lastPlugins
+            && cfg.features.get<settings::PluginSettings>().byPlugin == m_lastPluginSettings
             && dockSettings(cfg) == m_lastDock
             && cfg.accessibility.uiScale == m_lastUiScale) {
           return;
@@ -273,12 +279,13 @@ void Bar::reload() {
   const auto previousShadow = m_lastShadow;
   const bool recreateForOrder = barSurfaceOrderRequiresRecreate(previousBars, bars(m_config->config()));
   m_lastBars = bars(m_config->config());
-  m_lastWidgets = m_config->config().widgets;
+  m_lastWidgets = m_config->config().features.get<BarWidgets>().byName;
   m_lastShadow = m_config->config().shell.shadow;
   m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
   m_lastUiScale = m_config->config().accessibility.uiScale;
   m_lastDock = dockSettings(m_config->config());
-  m_lastPlugins = m_config->config().plugins;
+  m_lastPlugins = m_config->config().features.get<PluginsConfig>();
+  m_lastPluginSettings = m_config->config().features.get<settings::PluginSettings>().byPlugin;
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 
   if (recreateForOrder) {

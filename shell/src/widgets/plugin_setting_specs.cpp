@@ -1,6 +1,7 @@
 #include "widgets/plugin_setting_specs.h"
 
 #include "config/config_validate.h"
+#include "config/widget_config.h"
 #include "i18n/i18n.h"
 #include "scripting/plugin_i18n.h"
 #include "scripting/plugin_manager.h"
@@ -18,6 +19,42 @@ namespace settings {
   namespace {
 
     using i18n::tr;
+
+    void readPluginSettings(const toml::table& tbl, Config& config, schema::Diagnostics& /*diag*/) {
+      auto& byPlugin = config.features.get<PluginSettings>().byPlugin;
+      for (const auto& [pluginId, pluginNode] : tbl) {
+        const auto* perPlugin = pluginNode.as_table();
+        if (perPlugin == nullptr) {
+          continue;
+        }
+        auto& bucket = byPlugin[std::string(pluginId.str())];
+        for (const auto& [key, value] : *perPlugin) {
+          if (auto parsed = andromeda::config::readWidgetSettingValue(value); parsed.has_value()) {
+            bucket[std::string(key.str())] = std::move(*parsed);
+          }
+        }
+      }
+    }
+
+    toml::table writePluginSettings(const Config& config) {
+      toml::table table;
+      for (const auto& [pluginId, settings] : config.features.get<PluginSettings>().byPlugin) {
+        toml::table perPlugin;
+        for (const auto& [key, value] : settings) {
+          andromeda::config::insertWidgetSettingValue(perPlugin, key, value);
+        }
+        table.insert_or_assign(pluginId, std::move(perPlugin));
+      }
+      return table;
+    }
+
+    // Compares numbers by value: 1 and 1.0 are the same setting.
+    bool pluginSettingsEqual(const PluginSettings& a, const PluginSettings& b) {
+      return a.byPlugin.size() == b.byPlugin.size() && std::ranges::all_of(a.byPlugin, [&](const auto& entry) {
+               const auto it = b.byPlugin.find(entry.first);
+               return it != b.byPlugin.end() && andromeda::config::storedSettingsEqual(entry.second, it->second);
+             });
+    }
 
     void validatePluginSettings(
         const toml::table& root, schema::Diagnostics& diag, andromeda::config::ValidationScope& scope
@@ -324,8 +361,9 @@ namespace settings {
       std::string_view pluginId, std::string_view settingKey, const Config& withOverride, const Config& withoutOverride
   ) {
     const auto valueInConfig = [&](const Config& cfg) -> std::optional<WidgetSettingValue> {
-      const auto pluginIt = cfg.plugins.pluginSettings.find(std::string(pluginId));
-      if (pluginIt == cfg.plugins.pluginSettings.end()) {
+      const auto& byPlugin = cfg.features.get<PluginSettings>().byPlugin;
+      const auto pluginIt = byPlugin.find(std::string(pluginId));
+      if (pluginIt == byPlugin.end()) {
         return std::nullopt;
       }
       const auto keyIt = pluginIt->second.find(std::string(settingKey));
@@ -351,13 +389,26 @@ namespace settings {
     return !widgetSettingValuesEqual(withValue.value_or(*defaultValue), withoutValue.value_or(*defaultValue));
   }
 
-  const andromeda::config::HeldFeature& pluginSettingsFeature() {
-    static const andromeda::config::HeldFeature feature{
-        .read = nullptr,
-        .validate = validatePluginSettings,
-        .restore = nullptr,
-        .overrideInEffect = overrideInEffect,
-    };
+  const andromeda::config::FeatureSettings& pluginSettingsFeature() {
+    static const andromeda::config::FeatureSettings feature = [] {
+      schema::SectionSpec row{
+          .name = "plugin_settings",
+          .read = readPluginSettings,
+          .write = writePluginSettings,
+          // `validate` gives all of this section's warnings.
+          .collectUnknown = [](const toml::table&, std::vector<std::string>&) {},
+          .listPaths = [](std::vector<std::string>&) {},
+          .checkAgainstDefaults = [](const toml::table&, schema::Diagnostics&) {},
+          .sectionEqual = {},
+          .allowUnknownPaths = {},
+          .knowsPath = [](const std::vector<std::string>& path) { return path.size() <= 3; },
+      };
+      andromeda::config::FeatureSettings declared =
+          andromeda::config::declareRootSection<PluginSettings>("plugins", std::move(row), pluginSettingsEqual);
+      declared.validate = validatePluginSettings;
+      declared.overrides = {.overrideInEffect = overrideInEffect};
+      return declared;
+    }();
     return feature;
   }
 

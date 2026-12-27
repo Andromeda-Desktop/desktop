@@ -7,10 +7,12 @@
 #include "scripting/plugin_script_watcher.h"
 #include "scripting/plugin_service_host.h"
 #include "scripting/plugin_state_store.h"
+#include "scripting/plugins_config.h"
 #include "scripting/script_api_context.h"
 #include "scripting/script_runtime.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1003,7 +1005,7 @@ int main() {
         .location = (root / "path-plugins").string(),
         .enabled = true
     };
-    config.addPluginSource(lifecycleSource);
+    scripting::addPluginSource(config, lifecycleSource);
     scripting::PluginManager manager(config);
     manager.refresh();
     // The plugin store reads install state straight off disk, so a plugin whose files
@@ -1013,10 +1015,11 @@ int main() {
     ok = expect(!manager.isMaterialized("not-an-id"), "invalid plugin id should not report materialized") && ok;
     config.addReloadCallback([&]() { manager.refresh(); });
     scripting::PluginServiceHost host(api, nullptr, nullptr, nullptr);
-    host.start(config.config().plugins.pluginSettings);
+    host.start(config.config().features.get<settings::PluginSettings>().byPlugin);
     config.addReloadCallback([&]() {
-      if (config.lastChange().plugins) {
-        host.refresh(config.config().plugins.pluginSettings);
+      if (config.lastChange().features.changed<PluginsConfig>()
+          || config.lastChange().features.changed<settings::PluginSettings>()) {
+        host.refresh(config.config().features.get<settings::PluginSettings>().byPlugin);
       }
     });
     std::vector<std::string> enables;
@@ -1024,7 +1027,9 @@ int main() {
     std::string lifecyclePluginId;
     config.addReloadCallback([&]() {
       if (lifecycleRuntime != nullptr
-          && !std::ranges::contains(config.config().plugins.enabled, std::string_view(lifecyclePluginId))) {
+          && !std::ranges::contains(
+              config.config().features.get<PluginsConfig>().enabled, std::string_view(lifecyclePluginId)
+          )) {
         lifecycleRuntime.reset();
       }
     });
@@ -1032,14 +1037,16 @@ int main() {
       enables.emplace_back(pluginId);
       host.enablePlugin(pluginId);
       ok = expect(
-               std::ranges::contains(config.config().plugins.enabled, pluginId),
+               std::ranges::contains(config.config().features.get<PluginsConfig>().enabled, pluginId),
                "activation callback ran before the plugin was enabled"
            )
           && ok;
     });
 
     // Enabling reads the source in the background: what the user does meanwhile wins.
-    const auto isEnabled = [&] { return std::ranges::contains(config.config().plugins.enabled, "test/plugin"); };
+    const auto isEnabled = [&] {
+      return std::ranges::contains(config.config().features.get<PluginsConfig>().enabled, "test/plugin");
+    };
     const auto settle = [] {
       const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
       (void)drainUntil([&] { return std::chrono::steady_clock::now() >= until; });
@@ -1050,11 +1057,11 @@ int main() {
     settle();
     ok = expect(!isEnabled() && enables.empty(), "a plugin disabled while it was being enabled came on") && ok;
     ok = expect(manager.enable("test/plugin").ok, "enable request before a source removal failed") && ok;
-    config.removePluginSource("lifecycle-test");
+    scripting::removePluginSource(config, "lifecycle-test");
     settle();
     ok = expect(!isEnabled() && enables.empty(), "a plugin came on after its source was removed") && ok;
     ok = expect(!manager.isEnabling("test/plugin"), "an enable without its source never ended") && ok;
-    config.addPluginSource(lifecycleSource);
+    scripting::addPluginSource(config, lifecycleSource);
 
     const auto firstEnable = manager.enable("test/plugin");
     ok = expect(firstEnable.ok, "first enable request failed") && ok;
@@ -1167,7 +1174,9 @@ int main() {
     const auto legacyEnable = manager.enable("test/api16");
     ok = expect(legacyEnable.ok, "API 16 enable request failed") && ok;
     ok = expect(
-             drainUntil([&] { return std::ranges::contains(config.config().plugins.enabled, "test/api16"); }),
+             drainUntil([&] {
+               return std::ranges::contains(config.config().features.get<PluginsConfig>().enabled, "test/api16");
+             }),
              "API 16 plugin was not enabled"
          )
         && ok;
@@ -1202,7 +1211,7 @@ int main() {
     ok = expect(lifecycleEnable.ok, "API 17 enable request failed") && ok;
     ok = expect(
              drainUntil([&] {
-               return std::ranges::contains(config.config().plugins.enabled, "test/api17")
+               return std::ranges::contains(config.config().features.get<PluginsConfig>().enabled, "test/api17")
                    && scripting::PluginStateStore::instance().get("test/api17", "enabled").has_value();
              }),
              "manager enable did not deliver onEnable to the API 17 service after refresh"

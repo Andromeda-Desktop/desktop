@@ -22,67 +22,43 @@ namespace desktop_settings {
         .name = "desktop",
         .isBuiltInType = isDesktopWidgetType,
         .schemaOf = desktopWidgetSettingSchema,
+        .knowsWidgetPaths = true,
     };
     constexpr widgets::PlacedKind kLockscreen{
         .section = "lockscreen_widgets",
         .name = "lockscreen",
         .isBuiltInType = isLockscreenWidgetType,
         .schemaOf = desktopWidgetSettingSchema,
+        .knowsWidgetPaths = false,
     };
+
+    bool restoreDesktopWidget(Config& candidate, const Config& active, std::string_view ownerPath) {
+      return widgets::restorePlacedWidget(
+          candidate.features.get<DesktopWidgetsConfig>().widgets, active.features.get<DesktopWidgetsConfig>().widgets,
+          kDesktop, ownerPath
+      );
+    }
+
+    bool restoreLockscreenWidget(Config& candidate, const Config& active, std::string_view ownerPath) {
+      return widgets::restorePlacedWidget(
+          candidate.features.get<LockscreenWidgetsConfig>().widgets,
+          active.features.get<LockscreenWidgetsConfig>().widgets, kLockscreen, ownerPath
+      );
+    }
 
   } // namespace
 
-  const andromeda::config::HeldFeature& desktopWidgetsFeature() {
-    static const andromeda::config::HeldFeature feature{
-        .read =
-            [](const toml::table& root, Config& config) {
-              if (const auto* section = root[kDesktop.section].as_table()) {
-                auto& out = config.desktopWidgets;
-                widgets::readPlacedWidgets(
-                    *section, kDesktop, out.enabled, out.schemaVersion, out.grid, out.widgets
-                );
-              }
-            },
-        .validate =
-            [](const toml::table& root, andromeda::config::schema::Diagnostics& diag,
-               andromeda::config::ValidationScope& scope) {
-              widgets::validatePlacedWidgets(root, kDesktop, diag, scope);
-            },
-        .restore =
-            [](Config& candidate, const Config& active, std::string_view ownerPath) {
-              return widgets::restorePlacedWidget(
-                  candidate.desktopWidgets.widgets, active.desktopWidgets.widgets, kDesktop, ownerPath
-              );
-            },
-        .overrideInEffect = nullptr,
-    };
+  const andromeda::config::FeatureSettings& desktopWidgetsFeature() {
+    static const andromeda::config::FeatureSettings feature = widgets::declarePlacedSection<DesktopWidgetsConfig>(
+        kDesktop, "hooks", widgets::desktopWidgetsSchema, restoreDesktopWidget
+    );
     return feature;
   }
 
-  const andromeda::config::HeldFeature& lockscreenWidgetsFeature() {
-    static const andromeda::config::HeldFeature feature{
-        .read =
-            [](const toml::table& root, Config& config) {
-              if (const auto* section = root[kLockscreen.section].as_table()) {
-                auto& out = config.lockscreenWidgets;
-                widgets::readPlacedWidgets(
-                    *section, kLockscreen, out.enabled, out.schemaVersion, out.grid, out.widgets
-                );
-              }
-            },
-        .validate =
-            [](const toml::table& root, andromeda::config::schema::Diagnostics& diag,
-               andromeda::config::ValidationScope& scope) {
-              widgets::validatePlacedWidgets(root, kLockscreen, diag, scope);
-            },
-        .restore =
-            [](Config& candidate, const Config& active, std::string_view ownerPath) {
-              return widgets::restorePlacedWidget(
-                  candidate.lockscreenWidgets.widgets, active.lockscreenWidgets.widgets, kLockscreen, ownerPath
-              );
-            },
-        .overrideInEffect = nullptr,
-    };
+  const andromeda::config::FeatureSettings& lockscreenWidgetsFeature() {
+    static const andromeda::config::FeatureSettings feature = widgets::declarePlacedSection<LockscreenWidgetsConfig>(
+        kLockscreen, "desktop_widgets", widgets::lockscreenWidgetsSchema, restoreLockscreenWidget
+    );
     return feature;
   }
 
