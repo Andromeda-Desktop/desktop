@@ -454,6 +454,8 @@ private:
   void scheduleDeferredRebuild();
   void markPluginListDirty();
   void refreshPluginListIfNeeded();
+  void loadBackgroundGrants();
+  [[nodiscard]] int backgroundAppCount() const;
   void addDisplaysContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] bool hasPendingDisplayEdits() const;
   void onDisplaysChanged();
@@ -509,8 +511,6 @@ private:
   AndroidModel& androidModel();
   [[nodiscard]] settings::SettingsAndroidContext androidContext(float scale);
   void addAndroidContent(float scale);
-  // Null without the runner.
-  [[nodiscard]] std::unique_ptr<Flex> androidEntry(float scale);
   void chooseAndroidFile();
   [[nodiscard]] bool androidShown() const;
   void openPrinterAddressSheet();

@@ -4,6 +4,7 @@
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/logind/power_config_service.h"
 #include "i18n/i18n.h"
+#include "shell/settings/android_model.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_group.h"
@@ -140,15 +141,38 @@ bool SettingsWindow::addPartRow(const settings::SettingsPart& part, Flex*& card,
             : shot.saveToFile                   ? "settings.window.shot-save"
                                                 : "settings.window.shot-neither"
     );
-  } else if (part.id == "plugins") {
-    const auto updates = std::ranges::count_if(m_pluginList, [](const auto& plugin) { return plugin.updateAvailable; });
-    if (updates > 0) {
-      value = i18n::trp("settings.window.plugin-updates", static_cast<long>(updates));
+  } else if (part.id == "services") {
+    loadBackgroundGrants();
+    if (m_backgroundLoaded) {
+      const int apps = backgroundAppCount();
+      value = apps == 0 ? i18n::tr("settings.window.none") : i18n::trp("settings.window.app-count", apps);
     }
+  } else if (part.id == "android") {
+    androidModel().show();
+    value = settings::androidValue(androidModel());
+  } else if (part.id == "plugins") {
+    refreshPluginListIfNeeded();
+    if (m_pluginManager != nullptr && !m_pluginListDirty) {
+      const auto updates = std::ranges::count_if(m_pluginList, [](const auto& p) { return p.updateAvailable; });
+      value = updates == 0 ? i18n::tr("settings.window.up-to-date")
+                           : i18n::trp("settings.window.plugin-updates", static_cast<long>(updates));
+    }
+  } else if (part.id == "automation" && m_config != nullptr) {
+    std::size_t rules = 0;
+    for (const auto& commands : m_config->config().hooks.commands) {
+      rules += commands.size();
+    }
+    value = rules == 0 ? i18n::tr("settings.window.none")
+                       : i18n::trp("settings.window.rule-count", static_cast<long>(rules));
   }
   auto row = settings::group::link(
       i18n::tr(settings::settingsPartLabelKey(part)), std::move(value), scale,
       [this, id = std::string(part.id)] {
+        // Android is a page of its own, not a part that opens in place.
+        if (id == "android") {
+          openDetail(settings::android_page::mainDetail());
+          return;
+        }
         m_openPagePart = m_openPagePart == id ? std::string{} : id;
         requestContentRebuild();
       }

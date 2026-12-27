@@ -70,7 +70,7 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 37> kParts{{
+    constexpr std::array<SettingsPart, 38> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-layout", "desktop-layout"},
@@ -93,6 +93,7 @@ namespace settings {
         {"default-apps", "apps-tools", kDefaultApps},
         {"screenshot", "apps-tools", kScreenshot, "camera"},
         {"services", "apps-tools", kServices, "history"},
+        {"android", "apps-tools", {}, "device-mobile"},
         {"plugins", "apps-tools", kPlugins, "puzzle"},
         {"automation", "apps-tools", kAutomation, "bolt"},
         {"games", "games"},
@@ -669,13 +670,13 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 29> kOwn{
+    constexpr std::array<std::string_view, 30> kOwn{
         "desktop-layout",
         "accessibility", "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance",
         "wallpaper",     "about",      "wifi",          "bluetooth", "network",         "printers", "sound",
         "mouse",         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",
         "power",         "windows",    "keyboard",      "shortcuts", "displays",
-        "your-setup",    "games",
+        "your-setup",    "games",           "android",
     };
     return std::ranges::contains(kOwn, partId);
   }

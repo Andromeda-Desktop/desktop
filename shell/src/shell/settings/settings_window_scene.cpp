@@ -30,6 +30,7 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/profile/avatar_path.h"
+#include "shell/settings/android_model.h"
 #include "shell/settings/font_family_catalog.h"
 #include "shell/settings/printers_model.h"
 #include "shell/settings/settings_alert.h"
@@ -1010,6 +1011,9 @@ bool SettingsWindow::pageHasPart(std::string_view part) const {
 }
 
 bool SettingsWindow::partVisible(const settings::SettingsPart& part) const {
+  if (part.id == "android") {
+    return AndroidModel::available();
+  }
   return part.sections.empty() || std::ranges::any_of(part.sections, [this](settings::SettingsSection section) {
            return section == settings::SettingsSection::Bar ? m_config != nullptr && !m_config->config().bars.empty()
                                                             : std::ranges::contains(m_sections, section);
