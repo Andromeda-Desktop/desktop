@@ -810,6 +810,7 @@ namespace andromeda {
     if (geo.width <= 0 || geo.height <= 0) {
       return;
     }
+    const auto own = std::exchange(m_ownFloatSize, ClientSize{.width = geo.width, .height = geo.height});
     const auto openingSize = m_openingFloatingSize;
     m_openingFloatingSize.reset();
     const Cursor* cursor = m_server->cursor();
@@ -829,8 +830,8 @@ namespace andromeda {
       const ClientSize before = scheduledSize();
       adoptScheduledSize(geo.width, geo.height);
       const wlr_box usable = floatingUsableArea();
-      if (!placeNew && !requested && !openingSize && pinned() && !attached() && before.width > 0 && before.height > 0) {
-        const wlr_box was{.x = layoutTargetX(), .y = layoutTargetY(), .width = before.width, .height = before.height};
+      if (!placeNew && !requested && !openingSize && pinned() && !attached() && own) {
+        const wlr_box was{.x = layoutTargetX(), .y = layoutTargetY(), .width = own->width, .height = own->height};
         const FloatingPoint origin = nearEdgeOrigin(was, geo.width, geo.height, usable);
         setPosition(origin.x, origin.y);
         rememberFloatingPosition();
