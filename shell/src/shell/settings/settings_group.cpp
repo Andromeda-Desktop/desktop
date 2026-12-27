@@ -10,6 +10,7 @@
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -83,10 +84,14 @@ namespace settings::group {
     return out;
   }
 
-  std::unique_ptr<Flex> link(std::string title, std::string value, float scale, std::function<void()> open) {
+  std::unique_ptr<Flex>
+  link(std::string title, std::string value, float scale, std::function<void()> open, std::string glyph) {
     auto out = page_rows::row(scale);
     out->setMinHeight(metrics::kGroupRowHeight * scale);
     out->setRadius(Style::scaledRadiusMd(scale));
+    if (!glyph.empty()) {
+      out->addChild(page_rows::symbol(glyph, Tokens::sizeSymbol * scale, ColorRole::Label2));
+    }
     out->addChild(page_rows::title(title, scale));
     if (!value.empty()) {
       out->addChild(page_rows::valueText(std::move(value), scale));
@@ -117,14 +122,19 @@ namespace settings::group {
 
 namespace settings::group {
 
-  std::unique_ptr<Node> button(std::string text, ButtonVariant variant, float scale, std::function<void()> press) {
+  std::unique_ptr<Node> button(
+      std::string text, ButtonVariant variant, float scale, std::function<void()> press, std::string glyph
+  ) {
     return ui::button({
         .text = std::move(text),
+        .glyph = glyph.empty() ? std::nullopt : std::optional(std::move(glyph)),
         .fontSize = Style::fontSizeBody * scale,
+        .glyphSize = Tokens::sizeSymbolInline * scale,
         .variant = variant,
         .minHeight = Tokens::sizeControlM * scale,
         .paddingV = 0.0F,
         .paddingH = Tokens::spaceP12 * scale,
+        .gap = Tokens::spaceP8 * scale,
         .radius = Style::scaledRadiusMd(scale),
         .onClick = std::move(press),
     });
@@ -167,6 +177,14 @@ namespace settings::group {
           .color = colorSpecFromRole(feature.statusRole),
           .maxLines = 2,
       }));
+      if (!feature.statusRest.empty()) {
+        line->addChild(ui::label({
+            .text = std::move(feature.statusRest),
+            .fontSize = Style::fontSizeBody * scale,
+            .color = colorSpecFromRole(ColorRole::Label2),
+            .maxLines = 2,
+        }));
+      }
       text->addChild(std::move(line));
     }
     top->addChild(std::move(text));

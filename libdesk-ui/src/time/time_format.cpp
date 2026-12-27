@@ -449,6 +449,15 @@ std::string formatCurrentDate() { return formatToday("%A, "); }
 
 std::string formatLocaleDate() { return formatToday({}); }
 
+std::string formatShortDuration(std::chrono::seconds duration) {
+  const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(duration).count();
+  if (minutes < 60) {
+    return i18n::tr("control-center.detail.screen-time.minutes", "minutes", static_cast<int>(minutes));
+  }
+  return i18n::tr("control-center.detail.screen-time.hours", "hours", static_cast<int>(minutes / 60), "minutes",
+                  static_cast<int>(minutes % 60));
+}
+
 std::string formatClockTime(std::int64_t seconds) {
   if (seconds <= 0) {
     return "0:00";

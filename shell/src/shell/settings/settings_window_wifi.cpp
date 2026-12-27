@@ -77,7 +77,9 @@ void SettingsWindow::addWifiContent(float scale) {
   m_wifiSearch.start(network);
   if (m_detail == "hotspot") {
     addHostedContent(scale, [this, hotspot, network] {
-      return std::make_unique<control_center::HotspotDetailPage>(hotspot, network, m_clipboardService, nullptr);
+      return std::make_unique<control_center::HotspotDetailPage>(
+          hotspot, network, m_clipboardService, nullptr, /*switchInRow=*/true
+      );
     });
     return;
   }
@@ -132,6 +134,7 @@ void SettingsWindow::addWifiContent(float scale) {
                 requestContentRebuild();
               },
           .joinRowShown = [&joinRowShown] { joinRowShown = true; },
+          .focusArea = [this](InputArea* area) { m_inputDispatcher.setFocus(area); },
           .signInShown = [&signInShown] { signInShown = true; },
           .back = [this] { leaveDetail(); },
           .copy =
@@ -267,6 +270,18 @@ void SettingsWindow::onConnectivityChanged() {
   if (m_selectedSection == "wifi" || m_selectedSection == "bluetooth" || m_selectedSection == "network") {
     requestContentRebuild();
   }
+}
+
+void SettingsWindow::syncBluetoothPromptHolder() {
+  // Later: the agent reports the question again, which rebuilds this page and may open a panel.
+  DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+    if (BluetoothAgent* agent = m_bluetoothAgentProvider ? m_bluetoothAgentProvider() : nullptr; agent != nullptr) {
+      agent->setHeldByPage(
+          isOpen() && m_surface->presence() == SurfacePresence::Shown && m_selectedSection == "bluetooth"
+          && m_searchQuery.empty()
+      );
+    }
+  });
 }
 
 void SettingsWindow::addBluetoothContent(

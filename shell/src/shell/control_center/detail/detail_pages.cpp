@@ -1091,10 +1091,13 @@ namespace control_center {
   // ---- Hotspot ----
 
   std::string HotspotDetailPage::headerSubtitle() const {
-    return m_hotspot != nullptr ? hotspotStatus(*m_hotspot, m_network) : std::string();
+    return m_hotspot != nullptr && !m_switchInRow ? hotspotStatus(*m_hotspot, m_network) : std::string();
   }
 
   std::unique_ptr<Flex> HotspotDetailPage::createHeaderActions() {
+    if (m_switchInRow) {
+      return nullptr;
+    }
     return headerToggle(m_toggle, m_hotspot != nullptr && m_hotspot->active(), contentScale(), [this](bool on) {
       if (m_hotspot != nullptr) {
         m_hotspot->setEnabled(on);
@@ -1142,6 +1145,10 @@ namespace control_center {
     }
     std::string key = std::format("{}|{}|{}|{}|{}", static_cast<int>(m_hotspot->state()), m_hotspot->lastError(),
                                   m_hotspot->pending(), m_regenerating, m_regenError);
+    if (m_switchInRow) {
+      // What the row says, which follows the Wi-Fi the computer is on.
+      key += std::format("|{}|{}", m_hotspot->turnsOffWifi(), hotspotStatus(*m_hotspot, m_network));
+    }
     if (const auto& credentials = m_hotspot->credentials(); credentials.has_value()) {
       key += std::format("|{}:{}", credentials->ssid, credentials->psk);
     }
@@ -1189,6 +1196,12 @@ namespace control_center {
         requestRebuild();
       });
     }
+    if (m_switchInRow) {
+      addSwitchRow();
+      if (m_hotspot->state() != HotspotState::On) {
+        return;
+      }
+    }
     switch (m_hotspot->state()) {
     case HotspotState::Off:
       addEmpty("access-point", tr("control-center.detail.hotspot.off"), tr("control-center.detail.hotspot.off-body"));
@@ -1210,6 +1223,24 @@ namespace control_center {
       addError(m_regenError, [this] { regenerate(); });
     }
     addClients();
+  }
+
+  void HotspotDetailPage::addSwitchRow() {
+    DetailRow row;
+    row.glyph = "access-point";
+    row.title = tr("control-center.detail.hotspot.title");
+    if (m_hotspot->state() != HotspotState::Off) {
+      row.secondary = hotspotStatus(*m_hotspot, m_network);
+    } else {
+      row.secondary = tr(m_hotspot->turnsOffWifi() ? "control-center.detail.hotspot.off-turns-off-wifi"
+                                                   : "control-center.detail.hotspot.off-body");
+    }
+    row.toggle = m_hotspot->active();
+    row.onToggle = [this](bool on) {
+      m_hotspot->setEnabled(on);
+      requestFrame();
+    };
+    addRow(*addDeviceGroup(), row);
   }
 
   void HotspotDetailPage::addCode(const NmHotspot::Credentials& credentials) {
@@ -1349,7 +1380,10 @@ namespace control_center {
                                   m_showAllPaired, m_error);
     if (m_agent != nullptr && m_agent->hasPendingRequest()) {
       const BluetoothPairingRequest req = m_agent->pendingRequest();
-      key += std::format("|pair:{}:{}:{}:{}:{}", req.id, static_cast<int>(req.kind), req.devicePath, req.passkey, req.pin);
+      key += std::format(
+          "|pair:{}:{}:{}:{}:{}:{}", req.id, static_cast<int>(req.kind), req.devicePath, req.passkey, req.pin,
+          req.heldByPage
+      );
     }
     for (const BluetoothDeviceInfo& d : m_bluetooth->devices()) {
       key += std::format("|{}:{}:{}:{}:{}:{}:{}", d.path, d.alias, d.paired, d.connected, d.connecting, d.hasBattery,
@@ -1358,13 +1392,15 @@ namespace control_center {
     return key;
   }
 
-  bool BluetoothDetailPage::holdsOutput() const {
-    return (m_agent != nullptr && m_agent->hasPendingRequest()) || deferRebuild();
+  bool BluetoothDetailPage::asks() const {
+    return m_agent != nullptr && m_agent->hasPendingRequest() && !m_agent->pendingRequest().heldByPage;
   }
 
+  bool BluetoothDetailPage::holdsOutput() const { return asks() || deferRebuild(); }
+
   bool BluetoothDetailPage::deferRebuild() const {
-    return m_code != nullptr
-        && (!m_code->value().empty() || PanelManager::instance().inputDispatcher().focusedArea() == m_code->inputArea());
+    return m_code != nullptr && asks()
+        &&(!m_code->value().empty() || PanelManager::instance().inputDispatcher().focusedArea() == m_code->inputArea());
   }
 
   // The device's pairing question (.agent/DESIGN.md "Control Center pages", gaps): code to compare, PIN or passkey to
@@ -1442,7 +1478,7 @@ namespace control_center {
                tr("control-center.detail.bluetooth.unavailable-body"));
       return;
     }
-    if (m_agent != nullptr && m_agent->hasPendingRequest()) {
+    if (asks()) {
       addPairingPrompt();
     }
     if (!m_bluetooth->state().powered) {
@@ -3379,17 +3415,6 @@ namespace control_center {
 
   // ---- Screen Time ----
 
-  namespace {
-    std::string formatScreenTime(std::chrono::seconds total) {
-      const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(total).count();
-      if (minutes < 60) {
-        return i18n::tr("control-center.detail.screen-time.minutes", "minutes", static_cast<int>(minutes));
-      }
-      return i18n::tr("control-center.detail.screen-time.hours", "hours", static_cast<int>(minutes / 60), "minutes",
-                      static_cast<int>(minutes % 60));
-    }
-  } // namespace
-
   void ScreenTimeDetailPage::setActive(bool active) {
     if (active) {
       // The service records once a minute; the page follows while shown.
@@ -3434,12 +3459,13 @@ namespace control_center {
     Flex* card = addGroup();
     auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .padding = Tokens::spaceP12 * s});
     auto top = ui::row({.align = FlexAlign::End, .justify = FlexJustify::SpaceBetween});
-    top->addChild(ui::label({.text = formatScreenTime(today), .fontSize = Tokens::typeHero.size * s,
+    top->addChild(ui::label({.text = formatShortDuration(today), .fontSize = Tokens::typeHero.size * s,
                              .fontWeight = FontWeight::Light, .color = colorSpecFromRole(ColorRole::Label1)}));
     top->addChild(ui::label({.text = tr("control-center.detail.screen-time.today"), .fontSize = Tokens::typeFootnote.size * s,
                              .color = colorSpecFromRole(ColorRole::Label2)}));
     body->addChild(std::move(top));
-    std::string average = i18n::tr("control-center.detail.screen-time.average", "time", formatScreenTime(thisWeek / 7));
+    std::string average =
+        i18n::tr("control-center.detail.screen-time.average", "time", formatShortDuration(thisWeek / 7));
     if (lastWeek.count() > 0) {
       const long change = std::lround(100.0 * static_cast<double>(thisWeek.count() - lastWeek.count())
                                       / static_cast<double>(lastWeek.count()));
@@ -3473,7 +3499,7 @@ namespace control_center {
       Flex* apps = addGroup(tr("control-center.detail.screen-time.most-used"));
       for (std::size_t i = 0; i < std::min<std::size_t>(day.apps.size(), 3); ++i) {
         const ScreenTimeAppUsage& app = day.apps[i];
-        addRow(*apps, {.title = app.displayName, .trailing = formatScreenTime(app.total), .avatarIcons = {app.appKey}});
+        addRow(*apps, {.title = app.displayName, .trailing = formatShortDuration(app.total), .avatarIcons = {app.appKey}});
       }
     }
   }

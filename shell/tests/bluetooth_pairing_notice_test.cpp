@@ -54,9 +54,28 @@ int main() {
   notice.show(none, "", false);
   TEST_CHECK(notifications.all().empty());
 
+  notice.show(none, "", false);
+
+  // Settings holds it: nothing else asks. Left during pairing, the same question opens the panel; taken back, the
+  // notification goes.
+  BluetoothPairingRequest held = question(BluetoothPairingKind::Confirm);
+  held.heldByPage = true;
+  notice.show(held, "Phone", true);
+  TEST_CHECK(opened == 2 && notifications.all().empty());
+  held.heldByPage = false;
+  notice.show(held, "Phone", true);
+  TEST_CHECK(opened == 3 && notifications.all().empty());
+  BluetoothPairingRequest incoming = question(BluetoothPairingKind::Authorize);
+  notice.show(incoming, "Stranger", false);
+  TEST_CHECK(notifications.all().size() == 1);
+  incoming.heldByPage = true;
+  notice.show(incoming, "Stranger", false);
+  TEST_CHECK(opened == 3 && notifications.all().empty());
+  notice.show(none, "", false);
+
   // An open panel or the lock screen is not replaced.
   mayOpen = false;
   notice.show(question(BluetoothPairingKind::Confirm), "Phone", true);
-  TEST_CHECK(opened == 2 && notifications.all().size() == 1);
+  TEST_CHECK(opened == 3 && notifications.all().size() == 1);
   return 0;
 }

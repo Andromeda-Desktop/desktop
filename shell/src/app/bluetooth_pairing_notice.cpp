@@ -24,15 +24,16 @@ BluetoothPairingNotice::BluetoothPairingNotice(NotificationManager& notification
 }
 
 void BluetoothPairingNotice::show(const BluetoothPairingRequest& request, const std::string& device, bool startedHere) {
-  // A shown passkey is reported again at every digit.
-  if (request.id == m_request) {
+  // A shown passkey is reported again at every digit; a page taking or leaving the question asks anew.
+  if (request.id == m_request && request.heldByPage == m_heldByPage) {
     return;
   }
   m_request = request.id;
+  m_heldByPage = request.heldByPage;
   if (const std::uint32_t old = std::exchange(m_notification, 0); old != 0) {
     m_notifications.close(old);
   }
-  if (request.kind == BluetoothPairingKind::None || m_hooks.pageShown()) {
+  if (request.kind == BluetoothPairingKind::None || request.heldByPage || m_hooks.pageShown()) {
     return;
   }
   if (startedHere && m_hooks.pageMayOpen()) {

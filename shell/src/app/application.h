@@ -694,6 +694,7 @@ private:
   // Before m_panelManager: the first start shows its state.
   std::unique_ptr<setup::Steps> m_setupSteps;
   PanelManager m_panelManager;
+  std::uint64_t m_phoneAskedPairing = 0; // the last pairing question a Link phone was asked about
   BluetoothPairingNotice m_bluetoothPairingNotice{
       m_notificationManager,
       {

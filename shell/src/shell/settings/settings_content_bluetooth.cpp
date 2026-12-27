@@ -44,6 +44,7 @@ namespace settings {
 
     constexpr int kLowBattery = 20;
     constexpr float kRing = 40.0F;
+    constexpr float kDetailRow = 44.0F;
     constexpr float kDeviceRow = 56.0F;
 
     std::string text(std::string_view key) { return i18n::tr("settings.bluetooth." + std::string(key)); }
@@ -201,7 +202,12 @@ namespace settings {
       BluetoothService* bluetooth = ctx.bluetooth;
       BluetoothPageState* page = ctx.page;
       const std::string path = device.path;
-      block.addChild(group::row(
+      // Rows of an opened device stand closer than a page's own.
+      const auto add = [&block, scale](std::unique_ptr<Flex> line) {
+        line->setMinHeight(kDetailRow * scale);
+        block.addChild(std::move(line));
+      };
+      add(group::row(
           text("auto-connect"),
           ui::toggle({
               .checked = device.trusted,
@@ -211,16 +217,18 @@ namespace settings {
           scale
       ));
       if (hasSound(device.kind)) {
-        block.addChild(group::link(text("sound"), text("sound-value"), scale, ctx.openSound));
+        add(group::link(text("sound"), text("sound-value"), scale, ctx.openSound));
       }
       if (const auto warning = ctx.batteryWarning ? ctx.batteryWarning(device.address) : std::nullopt;
           device.hasBattery && warning.has_value()) {
-        block.addChild(group::link(
+        add(group::link(
             text("battery-warning"), *warning > 0 ? std::format("{}%", *warning) : text("battery-off"), scale,
             ctx.openBattery
         ));
       }
-      block.addChild(group::row(text("address"), valueText(device.address, scale), scale));
+      add(group::row(text("address"), valueText(device.address, scale), scale));
+      // Over the device's own line and these rows; none before the button under them.
+      group::rule(block, scale);
       if (page->forget != path) {
         auto foot = endRow(scale);
         foot->addChild(group::button(text("forget"), ButtonVariant::Default, scale, [page, path, rebuild = ctx.rebuild] {
@@ -361,7 +369,8 @@ namespace settings {
           [page, rebuild = ctx.rebuild] {
             page->options = !page->options;
             rebuild();
-          }
+          },
+          "settings"
       ));
       if (page->options) {
         for (const auto& [entry, key] : {std::pair{reconnect, "reconnect"}, std::pair{notify, "notify"}}) {

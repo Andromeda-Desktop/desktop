@@ -15,6 +15,9 @@ std::string formatTimeAgo(std::chrono::system_clock::time_point tp);
 // Formats a duration using translated day/hour/minute units.
 [[nodiscard]] std::string formatDuration(std::chrono::seconds duration);
 
+// Time on screen in the short form, "2 h 46 min" or "12 min", for where the spelled-out units do not fit.
+[[nodiscard]] std::string formatShortDuration(std::chrono::seconds duration);
+
 // Formats seconds as clock-style "M:SS" or "H:MM:SS". Returns "0:00" for <= 0.
 [[nodiscard]] std::string formatClockTime(std::int64_t seconds);
 

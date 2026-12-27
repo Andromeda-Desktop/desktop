@@ -248,9 +248,12 @@ namespace control_center {
   class HotspotDetailPage final : public DetailPage {
   public:
     [[nodiscard]] bool holdsOutput() const override { return m_regenerating || !m_regenError.empty(); }
+    // With `switchInRow` the page leads with one row holding the switch and what it does, instead of a header
+    // switch over an empty page.
     HotspotDetailPage(NmHotspot* hotspot, INetworkService* network, ClipboardService* clipboard,
-                      std::function<void(std::string)> showToast)
-        : m_hotspot(hotspot), m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)) {}
+                      std::function<void(std::string)> showToast, bool switchInRow = false)
+        : m_hotspot(hotspot), m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)),
+          m_switchInRow(switchInRow) {}
     [[nodiscard]] std::string headerSubtitle() const override;
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
@@ -264,12 +267,14 @@ namespace control_center {
     void addCode(const NmHotspot::Credentials& credentials);
     void addPassword(const NmHotspot::Credentials& credentials);
     void addClients();
+    void addSwitchRow();
     void regenerate();
 
     NmHotspot* m_hotspot = nullptr;
     INetworkService* m_network = nullptr;
     ClipboardService* m_clipboard = nullptr;
     std::function<void(std::string)> m_showToast;
+    bool m_switchInRow = false;
     Toggle* m_toggle = nullptr;
     Timer m_tick;
     bool m_active = false;
@@ -299,6 +304,8 @@ namespace control_center {
     }
     [[nodiscard]] bool deferRebuild() const override;
     void addPairingPrompt();
+    // A pairing question is open and no page on screen holds it.
+    [[nodiscard]] bool asks() const;
 
     BluetoothService* m_bluetooth = nullptr;
     BluetoothAgent* m_agent = nullptr;

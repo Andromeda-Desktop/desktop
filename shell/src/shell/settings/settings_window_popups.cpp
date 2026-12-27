@@ -61,6 +61,7 @@ namespace {
   constexpr std::int32_t kActionSupportReport = 1;
   constexpr std::int32_t kActionExportConfig = 2;
   constexpr std::int32_t kActionResetPage = 3;
+  constexpr std::int32_t kActionToggleSidebar = 4;
   constexpr std::string_view kCalendarDiscoveryOwner = "calendar_discovery";
 
   std::string calendarCredentialError(CalendarService::CredentialOperationResult result) {
@@ -241,6 +242,16 @@ void SettingsWindow::openActionsMenu() {
         }
         requestResetPageConfirmation();
         break;
+      case kActionToggleSidebar:
+        if (m_actionsMenuPopup != nullptr) {
+          m_actionsMenuPopup->close();
+        }
+        // The rebuild takes the menu's button away: not under the menu's own callback.
+        DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+          m_sidebarHidden = !m_sidebarHidden;
+          requestSceneRebuild();
+        });
+        break;
       default:
         break;
       }
@@ -251,6 +262,15 @@ void SettingsWindow::openActionsMenu() {
   }
 
   std::vector<ContextMenuControlEntry> entries;
+  if (pageInBox() && static_cast<float>(m_surface->width()) / uiScale() >= settings::metrics::kSidebarBreak) {
+    entries.push_back(
+        {.id = kActionToggleSidebar,
+         .label = i18n::tr(m_sidebarHidden ? "settings.window.show-sidebar" : "settings.window.hide-sidebar"),
+         .enabled = true,
+         .separator = false,
+         .hasSubmenu = false}
+    );
+  }
   entries.push_back(
       {.id = kActionSupportReport,
        .label = i18n::tr("settings.window.support-report"),
