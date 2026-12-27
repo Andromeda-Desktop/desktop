@@ -84,7 +84,7 @@ void OskOverlay::setOpen(bool open) {
     ensureParts();
     std::string seat = m_host.seatKeymap ? m_host.seatKeymap() : std::string();
     std::vector<std::string> layouts = m_host.layouts ? m_host.layouts() : std::vector<std::string>();
-    if (seat != m_seatKeymap || layouts != m_layouts) {
+    if (m_parts->keymap.count() == 0 || seat != m_seatKeymap || layouts != m_layouts) {
       m_parts->keymap.load(seat, layouts);
       m_seatKeymap = std::move(seat);
       m_layouts = std::move(layouts);
