@@ -21,6 +21,7 @@
 #include "idle/idle_action.h"
 #include "idle/idle_settings.h"
 #include "launcher/launcher_settings_schema.h"
+#include "notification/notification_settings.h"
 #include "protocols/toml.h"
 #include "scripting/plugin_id.h"
 #include "session/session_settings.h"
@@ -341,11 +342,11 @@ not_a_setting = true
     c.location.customSchedule = true;
     c.location.sunset = "20:30";
     c.location.sunrise = "06:15";
-    c.notification = NotificationConfig{
+    c.features.get<NotificationSettings>() = NotificationSettings{
         .enableDaemon = false,
         .showAppName = false,
         .historyRetentionHours = 48,
-        .filters = {NotificationFilterConfig{
+        .filters = {NotificationFilter{
             .name = "discord",
             .enabled = true,
             .match = "discord",

@@ -138,7 +138,7 @@ namespace settings {
       Flex& parent, SettingsContentContext& ctx, SessionAction& row, const std::function<void()>& persist
   );
   void buildNotificationFilterEntryDetailContent(
-      Flex& parent, SettingsContentContext& ctx, NotificationFilterConfig& row, const std::function<void()>& persist
+      Flex& parent, SettingsContentContext& ctx, NotificationFilter& row, const std::function<void()>& persist
   );
 
 } // namespace settings

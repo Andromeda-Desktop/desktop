@@ -1,7 +1,7 @@
 #pragma once
 
-#include "config/config_types.h"
 #include "notification.h"
+#include "notification/notification_settings.h"
 
 #include <optional>
 #include <string>
@@ -38,13 +38,13 @@ struct ResolvedNotificationFilter {
 [[nodiscard]] bool
 notificationMatchesTokens(const std::vector<std::string>& tokens, const NotificationFilterFields& fields);
 
-[[nodiscard]] std::vector<NotificationFilterConfig>
-normalizeNotificationFilters(std::vector<NotificationFilterConfig> filters);
+[[nodiscard]] std::vector<NotificationFilter>
+normalizeNotificationFilters(std::vector<NotificationFilter> filters);
 
 [[nodiscard]] ResolvedNotificationFilter
-resolveNotificationFilter(const std::vector<NotificationFilterConfig>& filters, const NotificationFilterFields& fields);
+resolveNotificationFilter(const std::vector<NotificationFilter>& filters, const NotificationFilterFields& fields);
 
-void normalizeNotificationFilterNames(std::vector<NotificationFilterConfig>& filters);
+void normalizeNotificationFilterNames(std::vector<NotificationFilter>& filters);
 
 /// Empty result means all urgencies are allowed.
 [[nodiscard]] std::unordered_set<Urgency> normalizeAllowedUrgencies(const std::vector<std::string>& values);

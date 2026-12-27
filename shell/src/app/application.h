@@ -47,6 +47,7 @@
 #include "notes/notes_service.h"
 #include "notification/focus_triggers.h"
 #include "notification/notification_manager.h"
+#include "notification/notification_settings.h"
 #include "pipewire/hdmi_audio_switch.h"
 #include "render/core/async_texture_cache.h"
 #include "render/core/shared_texture_cache.h"
@@ -791,7 +792,7 @@ private:
   focus::TriggerState m_focusTriggerState;
   Timer m_focusUpdateTimer;
   Timer m_focusScheduleTimer;
-  FocusFilterConfig m_appliedFocusFilter;
+  FocusRules m_appliedFocusFilter;
   // The notifications.dnd rule hold. Held keeps DND on while the hold lasts, also when a trigger or lock-screen Focus
   // that covered it ends; UserCleared: the user ended DND during the hold, so it stays off until the next hold.
   enum class RuleDnd : std::uint8_t { Off, Held, UserCleared };

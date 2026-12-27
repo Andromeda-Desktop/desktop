@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 #include "notification/focus.h"
 #include "notification/notification_filter.h"
+#include "notification/notification_settings.h"
 #include "shell/settings/notification_apps.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_control_factory.h"
@@ -69,7 +70,7 @@ namespace settings {
     void addApps(Flex& content, const RowPieces& page, const SettingEntry& row) {
       const float scale = page.scale();
       const auto& calls = page.factory().context();
-      const auto rules = std::make_shared<std::vector<NotificationFilterConfig>>(
+      const auto rules = std::make_shared<std::vector<NotificationFilter>>(
           std::get<NotificationFiltersSetting>(row.control).items
       );
       normalizeNotificationFilterNames(*rules);

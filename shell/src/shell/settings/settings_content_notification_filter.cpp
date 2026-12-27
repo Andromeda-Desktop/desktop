@@ -1,6 +1,7 @@
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "notification/notification_filter.h"
+#include "notification/notification_settings.h"
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/notification_apps.h"
 #include "shell/settings/settings_choices.h"
@@ -47,7 +48,7 @@ namespace settings {
     }
 
     void addTimeOnScreenRow(
-        Flex& card, float scale, NotificationFilterConfig& row, const std::function<void()>& persist
+        Flex& card, float scale, NotificationFilter& row, const std::function<void()>& persist
     ) {
       // A negative stored time means the sender's own, as no value does.
       const bool own = !row.overrideDuration.has_value() || *row.overrideDuration < 0;
@@ -91,7 +92,7 @@ namespace settings {
   } // namespace
 
   void buildNotificationFilterEntryDetailContent(
-      Flex& parent, SettingsContentContext& ctx, NotificationFilterConfig& row, const std::function<void()>& persist
+      Flex& parent, SettingsContentContext& ctx, NotificationFilter& row, const std::function<void()>& persist
   ) {
     const float scale = ctx.scale;
     // A rule about an installed app is named in the sheet's title; any other rule says what it matches.

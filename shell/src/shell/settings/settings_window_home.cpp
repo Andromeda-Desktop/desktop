@@ -10,6 +10,7 @@
 #include "idle/idle_settings.h"
 #include "launcher/launcher_settings.h"
 #include "notification/notification_manager.h"
+#include "notification/notification_settings.h"
 #include "pipewire/pipewire_service.h"
 #include "render/core/renderer.h"
 #include "render/render_context.h"
@@ -130,7 +131,7 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     if (m_notificationManager != nullptr && m_notificationManager->doNotDisturb()) {
       return homeText("do-not-disturb");
     }
-    const auto quiet = std::ranges::count_if(cfg.notification.filters, [](const NotificationFilterConfig& filter) {
+    const auto quiet = std::ranges::count_if(notificationSettings(cfg).filters, [](const NotificationFilter& filter) {
       return filter.enabled && !filter.showToast;
     });
     return quiet > 0 ? i18n::trp("settings.home.quiet-apps", quiet) : homeText("every-app");

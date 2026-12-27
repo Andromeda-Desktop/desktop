@@ -3,8 +3,11 @@
 // Doing that as a clear followed by a set publishes an intermediate account that is neither shape and
 // fails schema validation, so the mutation must reach the config exactly once.
 
+#include "capture/screenshot_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "idle/idle_settings.h"
+#include "notification/notification_settings.h"
 #include "protocols/async_file_writer.h"
 #include "tests/async_file_wait.h"
 
@@ -193,6 +196,27 @@ int main() {
     expect(
         calls.starts_with("ab") && std::ranges::count(calls, 'n') == 100, "the added callbacks run at the next reload"
     );
+  }
+
+  // A write to one feature's settings reports that feature as changed and no other, at the root and in [shell].
+  const std::filesystem::path featureRoot = root / "feature-change-case";
+  writeFile(featureRoot / "config" / "andromeda" / "shell" / "config.toml", "");
+  ::setenv("ANDROMEDA_CONFIG_HOME", (featureRoot / "config").c_str(), 1);
+  ::setenv("XDG_STATE_HOME", (featureRoot / "state").c_str(), 1);
+  {
+    ConfigService config;
+    expect(config.setOverride({"idle", "keep_awake_on_lid"}, true), "idle setting is written");
+    expect(config.lastChange().changed<IdleSettings>(), "an idle write changes idle");
+    expect(!config.lastChange().changed<NotificationSettings>(), "an idle write leaves notification unchanged");
+    expect(!config.lastChange().changed<ScreenshotSettings>(), "an idle write leaves screenshot unchanged");
+
+    expect(config.setOverride({"notification", "show_app_name"}, false), "notification setting is written");
+    expect(config.lastChange().changed<NotificationSettings>(), "a notification write changes notification");
+    expect(!config.lastChange().changed<IdleSettings>(), "a notification write leaves idle unchanged");
+
+    expect(config.setOverride({"shell", "screenshot", "annotate"}, true), "screenshot setting is written");
+    expect(config.lastChange().changed<ScreenshotSettings>(), "a screenshot write changes screenshot");
+    expect(!config.lastChange().changed<NotificationSettings>(), "a screenshot write leaves notification unchanged");
   }
 
   // The writer runs its work in order: past this operation nothing writes under `root` any more.

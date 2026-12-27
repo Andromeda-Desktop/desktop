@@ -92,6 +92,7 @@
 #include "launcher/web_search_provider.h"
 #include "launcher/window_provider.h"
 #include "net/url_open.h"
+#include "notification/notification_settings.h"
 #include "notification/notifications.h"
 #include "time/time_format.h"
 #include "pipewire/pipewire_poll_source.h"
@@ -630,7 +631,7 @@ void Application::syncNotificationDaemon() {
     return;
   }
 
-  if (!m_configService.config().notification.enableDaemon) {
+  if (!notificationSettings(m_configService.config()).enableDaemon) {
     if (m_notificationDaemonMode == NotificationDaemonMode::Owner) {
       kLog.info("notification daemon disabled by config");
     }
@@ -2579,10 +2580,10 @@ void Application::scheduleFocusUpdate() {
 
 void Application::applyFocusFilters() {
   const auto active = m_notificationManager.focus().active();
-  const auto& filters = m_configService.config().notification.focusFilters;
-  const auto it = active.has_value() ? std::ranges::find(filters, active->focusId, &FocusFilterConfig::name)
+  const auto& filters = notificationSettings(m_configService.config()).focusFilters;
+  const auto it = active.has_value() ? std::ranges::find(filters, active->focusId, &FocusRules::name)
                                      : filters.end();
-  const FocusFilterConfig next = it != filters.end() ? *it : FocusFilterConfig{};
+  const FocusRules next = it != filters.end() ? *it : FocusRules{};
   if (next == m_appliedFocusFilter) {
     return;
   }

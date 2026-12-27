@@ -68,11 +68,11 @@ namespace {
     TEST_CHECK(settings::notification_apps::appOf(entries, picked) == &entries.front());
     TEST_CHECK(settings::notification_apps::title(entries, picked) == "Example Chat");
 
-    NotificationFilterConfig byName;
+    NotificationFilter byName;
     byName.match = "example chat";
     TEST_CHECK(settings::notification_apps::appOf(entries, byName) == &entries.front());
 
-    NotificationFilterConfig other;
+    NotificationFilter other;
     other.name = "no-promos";
     other.matchContent = "sale";
     TEST_CHECK(settings::notification_apps::appOf(entries, other) == nullptr);

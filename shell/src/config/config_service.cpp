@@ -766,9 +766,10 @@ void ConfigService::fireReloadCallbacks() {
 
   {
     std::string changed;
-    const auto add = [&](bool on, const char* name) {
+    const auto add = [&](bool on, std::string_view name) {
       if (on) {
-        changed += changed.empty() ? name : std::string(", ") + name;
+        changed += changed.empty() ? "" : ", ";
+        changed += name;
       }
     };
     add(m_lastChange.bars, "bars");
@@ -782,7 +783,6 @@ void ConfigService::fireReloadCallbacks() {
     add(m_lastChange.dock, "dock");
     add(m_lastChange.shell, "shell");
     add(m_lastChange.osd, "osd");
-    add(m_lastChange.notification, "notification");
     add(m_lastChange.weather, "weather");
     add(m_lastChange.calendar, "calendar");
     add(m_lastChange.notes, "notes");
@@ -793,7 +793,9 @@ void ConfigService::fireReloadCallbacks() {
     add(m_lastChange.bluetooth, "bluetooth");
     add(m_lastChange.nightlight, "nightlight");
     add(m_lastChange.location, "location");
-    add(m_lastChange.features, "features");
+    for (const std::string_view key : m_lastChange.features.changedKeys()) {
+      add(true, key);
+    }
     add(m_lastChange.hooks, "hooks");
     add(m_lastChange.theme, "theme");
     add(m_lastChange.controlCenter, "controlCenter");

@@ -45,7 +45,7 @@ int main() {
 
   // Config tables: a bad kind, day or time is skipped; days and HH:MM become the mask and minutes.
   {
-    const std::vector<FocusTriggerConfig> config{
+    const std::vector<FocusTrigger> config{
         {.name = "sleep", .focus = "sleep", .days = {"mon", "tue"}, .start = "22:00", .end = "07:30"},
         {.name = "bad-kind", .focus = "x", .kind = "moon"},
         {.name = "bad-day", .focus = "x", .days = {"monday"}, .start = "09:00", .end = "10:00"},
@@ -143,7 +143,7 @@ int main() {
 
   // The user's rules sit on the built-in Focuses; what they leave alone stays as it was.
   {
-    const std::vector<FocusFilterConfig> config{
+    const std::vector<FocusRules> config{
         {.name = "work", .apps = {"org.gnome.Calendar"}, .calls = "contacts", .timeSensitive = false},
         {.name = "sleep", .repeatedCalls = false},
         {.name = "unknown", .calls = "nobody"},
@@ -159,7 +159,7 @@ int main() {
   }
   // A schedule named after a Focus needs no `focus`; without times it is off, and "7:00" is a time.
   {
-    const std::vector<FocusTriggerConfig> config{
+    const std::vector<FocusTrigger> config{
         {.name = "sleep", .start = "22:30", .end = "7:00"},
         {.name = "work", .days = {"mon"}},
         {.name = "gaming", .start = "25:00", .end = "7:00"},

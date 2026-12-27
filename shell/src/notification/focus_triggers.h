@@ -1,7 +1,7 @@
 #pragma once
 
-#include "config/config_types.h"
 #include "notification/focus.h"
+#include "notification/notification_settings.h"
 
 #include <cstdint>
 #include <optional>
@@ -40,10 +40,10 @@ namespace focus {
   };
 
   // The built-in Focuses with the user's rules on top.
-  [[nodiscard]] std::vector<Focus> focusesFromConfig(std::span<const FocusFilterConfig> config);
+  [[nodiscard]] std::vector<Focus> focusesFromConfig(std::span<const FocusRules> config);
 
   // A table with an unknown kind, day or time is skipped with a warning; a schedule without times is off.
-  [[nodiscard]] std::vector<Trigger> triggersFromConfig(std::span<const FocusTriggerConfig> config);
+  [[nodiscard]] std::vector<Trigger> triggersFromConfig(std::span<const FocusTrigger> config);
 
   // The Focus the triggers want on. Event triggers (fullscreen, screencast, output, Wi-Fi) win over schedules, in
   // config order; among schedules the later start wins (docs/focus.md §1).

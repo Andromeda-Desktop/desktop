@@ -94,9 +94,9 @@ namespace focus {
 
   } // namespace
 
-  std::vector<Focus> focusesFromConfig(std::span<const FocusFilterConfig> config) {
+  std::vector<Focus> focusesFromConfig(std::span<const FocusRules> config) {
     std::vector<Focus> out = builtInFocuses();
-    for (const FocusFilterConfig& c : config) {
+    for (const FocusRules& c : config) {
       const auto it = std::ranges::find(out, c.name, &Focus::id);
       if (it == out.end()) {
         continue;
@@ -112,10 +112,10 @@ namespace focus {
     return out;
   }
 
-  std::vector<Trigger> triggersFromConfig(std::span<const FocusTriggerConfig> config) {
+  std::vector<Trigger> triggersFromConfig(std::span<const FocusTrigger> config) {
     std::vector<Trigger> out;
     const std::vector<Focus> known = builtInFocuses();
-    for (FocusTriggerConfig c : config) {
+    for (FocusTrigger c : config) {
       if (c.focus.empty() && std::ranges::contains(known, c.name, &Focus::id)) {
         c.focus = c.name;
       }

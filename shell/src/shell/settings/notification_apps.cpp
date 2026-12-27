@@ -8,7 +8,7 @@
 
 namespace settings::notification_apps {
 
-  const DesktopEntry* appOf(std::span<const DesktopEntry> entries, const NotificationFilterConfig& rule) {
+  const DesktopEntry* appOf(std::span<const DesktopEntry> entries, const NotificationFilter& rule) {
     const std::string match = normalizeNotificationMatchToken(rule.match);
     if (match.empty()) {
       return nullptr;
@@ -24,15 +24,15 @@ namespace settings::notification_apps {
     return nullptr;
   }
 
-  std::string title(std::span<const DesktopEntry> entries, const NotificationFilterConfig& rule) {
+  std::string title(std::span<const DesktopEntry> entries, const NotificationFilter& rule) {
     if (const DesktopEntry* app = appOf(entries, rule); app != nullptr) {
       return app->name;
     }
     return rule.name.empty() ? i18n::tr("settings.notifications.filter.unnamed") : rule.name;
   }
 
-  NotificationFilterConfig ruleFor(const DesktopEntry& entry) {
-    NotificationFilterConfig rule;
+  NotificationFilter ruleFor(const DesktopEntry& entry) {
+    NotificationFilter rule;
     rule.match = normalizeNotificationMatchToken(entry.id);
     return rule;
   }

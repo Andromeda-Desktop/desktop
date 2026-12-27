@@ -32,7 +32,7 @@ namespace {
     std::mt19937 rng(seed);
     const auto pick = [&rng](std::size_t n) { return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng); };
     NotificationManager manager;
-    manager.setFilters({NotificationFilterConfig{.name = "mute", .match = "muted", .showToast = false, .saveHistory = false}});
+    manager.setFilters({NotificationFilter{.name = "mute", .match = "muted", .showToast = false, .saveHistory = false}});
     std::map<std::uint32_t, Entry> model;
     std::vector<std::uint32_t> seen{0};
     bool ok = true;

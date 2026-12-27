@@ -14,6 +14,7 @@
 #include "i18n/i18n.h"
 #include "idle/idle_settings_schema.h"
 #include "launcher/panel_catalog.h"
+#include "notification/notification_settings_schema.h"
 #include "pipewire/sound_player.h"
 #include "session/session_settings.h"
 #include "shell/bar/widget_gesture.h"
@@ -533,16 +534,16 @@ namespace settings {
     auto& entries = ctx.entries;
 
     // Notifications
-    auto notificationRows =
-        generateSchemaEntries(andromeda::config::schema::notificationSchema(), cfg.notification, {"notification"});
+    const NotificationSettings& notification = notificationSettings(cfg);
+    auto notificationRows = generateSchemaEntries(notificationSettingsSchema(), notification, {"notification"});
     appendGroup(entries, notificationRows, "general");
     appendGroup(entries, notificationRows, "history");
     appendRow(entries, notificationRows, "history_retention_hours");
     static constexpr std::array<double, 5> kRetentionHours{0, 24, 72, 168, 720};
     entries.back().control = durationSelect(
-        kRetentionHours, cfg.notification.historyRetentionHours, 3600, tr("settings.options.duration.forever")
+        kRetentionHours, notification.historyRetentionHours, 3600, tr("settings.options.duration.forever")
     );
-    entries.back().visibleWhen = [](const Config& c) { return c.notification.keepDismissedInHistory; };
+    entries.back().visibleWhen = [](const Config& c) { return notificationSettings(c).keepDismissedInHistory; };
     // Each Focus has a sub-page: what breaks through it, and when it comes on by itself.
     std::vector<SelectOption> apps;
     for (const DesktopEntry& entry : desktopEntries()) {
@@ -557,10 +558,10 @@ namespace settings {
       days.push_back({.value = std::string(day), .label = tr("settings.focus.days." + std::string(day)), .description = {}});
     }
     for (const focus::Focus& mode : focus::builtInFocuses()) {
-      const auto rules = std::ranges::find(cfg.notification.focusFilters, mode.id, &FocusFilterConfig::name);
-      const FocusFilterConfig set = rules != cfg.notification.focusFilters.end() ? *rules : FocusFilterConfig{};
-      const auto trigger = std::ranges::find(cfg.notification.focusTriggers, mode.id, &FocusTriggerConfig::name);
-      const FocusTriggerConfig schedule = trigger != cfg.notification.focusTriggers.end() ? *trigger : FocusTriggerConfig{};
+      const auto rules = std::ranges::find(notification.focusFilters, mode.id, &FocusRules::name);
+      const FocusRules set = rules != notification.focusFilters.end() ? *rules : FocusRules{};
+      const auto trigger = std::ranges::find(notification.focusTriggers, mode.id, &FocusTrigger::name);
+      const FocusTrigger schedule = trigger != notification.focusTriggers.end() ? *trigger : FocusTrigger{};
       const std::string tags = "focus do not disturb dnd " + mode.id;
       const std::string name = mode.id == "dnd" ? tr("control-center.detail.focus.dnd") : mode.name;
       const std::string detail = "focus:" + name + "\t" + mode.id;
@@ -611,7 +612,7 @@ namespace settings {
     entries.push_back(makeEntry(
         SettingsSection::Notifications, "apps", tr("settings.schema.notifications.filters.label"),
         tr("settings.schema.notifications.filters.description"), {"notification", "filter"},
-        NotificationFiltersSetting{.items = cfg.notification.filters},
+        NotificationFiltersSetting{.items = notification.filters},
         "rule filter blacklist block mute silence toast pop-up history sound dnd bypass do not disturb app name desktop "
         "entry category urgency priority"
     ));
