@@ -1,0 +1,19 @@
+[Unit]
+Description=Andromeda: compressed swap for a computer that has none
+Documentation=file:///usr/lib/andromeda/andromeda-memory
+# The system's own swap first: only a computer without any gets one.
+After=swap.target local-fs.target
+ConditionVirtualization=!container
+
+# Nothing needs this unit, and the login screen does not wait for it: a computer starts the same without it.
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/andromeda/andromeda-memory start
+ExecStop=/usr/lib/andromeda/andromeda-memory stop
+TimeoutStartSec=30s
+# Switching a full swap off reads it all back.
+TimeoutStopSec=2min
+
+# The packages link it into multi-user.target.wants. To have none of it: systemctl stop andromeda-memory,
+# then systemctl mask andromeda-memory (in this order: a masked unit no longer knows how to stop).

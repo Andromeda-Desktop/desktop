@@ -1,6 +1,7 @@
 #include "player_app.h"
 #include "clock_text.h"
 #include "cover_art.h"
+#include "cut_panel.h"
 #include "library_search.h"
 #include "library_sidebar.h"
 #include "track_names.h"
@@ -8,6 +9,7 @@
 
 #include "app/file_chooser.h"
 #include "protocols/uri.h"
+#include "stage.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/files/media_info.h"
@@ -25,6 +27,7 @@
 #include "wayland/wayland_connection.h"
 #endif
 #include "music_library.h"
+#include "now_playing_page.h"
 #include "render/backend/render_backend.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/input_area.h"
@@ -64,14 +67,17 @@
 
 namespace {
   constexpr Logger kLog("player");
-  constexpr float kNowPlayingArt = 280.0F;
   constexpr std::uint32_t kDoubleClickMs = 400;
   constexpr auto kToastTime = std::chrono::seconds(5);
+  constexpr auto kToastTimeToAct = std::chrono::seconds(10);
   constexpr double kResumeMinimum = 10.0; // seconds in before a position is worth keeping
-  constexpr double kResumeTail = 15.0;    // seconds before the end that count as finished
+  // Audio up to this long is a song and starts from its beginning; a talk, a book or a mix goes on where it was left.
+  constexpr double kSongLongest = 20.0 * 60.0;
   constexpr std::int64_t kSaveEvery = 5;  // seconds of playback between saves
   constexpr std::size_t kMostClips = 60;  // frames kept for the Up next strip, 230 KB each
   constexpr int kFrameSecond = 5;         // where the strip's frame comes from when a length is unknown
+  constexpr float kQueueWidth = 288.0F;
+  constexpr float kQueueBeside = 620.0F; // the least width that holds a page and Up next
   constexpr auto kLoadHold = std::chrono::milliseconds(300);
 
   std::string pathFromUri(const std::string& uri) {
@@ -83,27 +89,6 @@ namespace {
 
   // The content: fills what the window gives it and places its children on every layout pass, so the video pane and
   // the controls follow an interactive resize, which only relayouts the scene.
-  class Stage final : public Node {
-  public:
-    using Place = std::function<void(float width, float height)>;
-    void setPlace(Place place) { m_place = std::move(place); }
-
-  protected:
-    LayoutSize doMeasure(Renderer& /*renderer*/, const LayoutConstraints& constraints) override {
-      return constraints.constrain(LayoutSize{.width = constraints.hasMaxWidth ? constraints.maxWidth : width(),
-                                              .height = constraints.hasMaxHeight ? constraints.maxHeight : height()});
-    }
-    void doLayout(Renderer& renderer) override {
-      if (m_place) {
-        m_place(width(), height());
-      }
-      Node::doLayout(renderer);
-    }
-
-  private:
-    Place m_place;
-  };
-
   std::vector<std::string> decodeDocuments(std::span<const std::string> uris) {
     std::vector<std::string> paths;
     paths.reserve(uris.size());
@@ -150,7 +135,7 @@ PlayerWindow& PlayerApp::addSession() {
 PlayerWindow* PlayerApp::owner(AppWindow* window) const {
   if (window != nullptr) {
     for (const auto& view : m_sessions) {
-      if (view->m_window == window || view->m_pip == window) {
+      if (view->m_window == window || view->m_pip == window || view->m_mini == window) {
         return view.get();
       }
     }
@@ -210,7 +195,22 @@ void PlayerApp::shutdown() {
   cancelOpen();
   for (const auto& view : m_sessions) {
     view->saveResume();
+    view->saveQueue(true);
   }
+  m_watchedStore->flush();
+}
+
+void PlayerApp::activate(const std::string& activationToken) {
+  m_selected->restoreQueue();
+  if (m_selected->m_mini != nullptr) { // asked for by name it is the player, not the small window on top of it
+    if (m_selected->m_window != nullptr) {
+      m_selected->m_window->activate(activationToken);
+    } else {
+      m_selected->leaveMini(activationToken);
+    }
+    return;
+  }
+  DeskApp::activate(activationToken);
 }
 
 AppWindow& PlayerApp::createWindow() {
@@ -229,12 +229,12 @@ void PlayerApp::windowClosed(AppWindow& window) {
     cancelOpen();
   }
   view->windowClosed(window);
-  if (view->videoHost() != nullptr || m_sessions.size() == 1) {
+  if (view->anyWindow() != nullptr || m_sessions.size() == 1) {
     return;
   }
   if (m_selected == view) {
     const auto candidate = [view](const auto& session) {
-      return session.get() != view && !session->m_pendingOpen && session->videoHost() != nullptr;
+      return session.get() != view && !session->m_pendingOpen && session->anyWindow() != nullptr;
     };
     auto it = std::ranges::find_if(m_sessions, [&candidate](const auto& session) {
       const auto& s = session->mpv().state();
@@ -278,6 +278,7 @@ void PlayerApp::startup() {
       }
     }
   });
+  m_queueStore = std::make_unique<StateStore>(state().path().parent_path() / "queue.json");
   m_selected = &addSession();
 #if defined(__APPLE__)
   m_media = std::make_unique<MediaSessionMacos>(m_selected->mpv());
@@ -287,6 +288,10 @@ void PlayerApp::startup() {
         *bus(), m_selected->mpv(),
         MprisServer::Actions{
             .raise = [this] {
+              if (m_selected->m_window == nullptr && m_selected->m_mini != nullptr) {
+                m_selected->leaveMini();
+                return;
+              }
               if (auto* window = m_selected->m_window) {
                 window->activate(window->activationToken());
               }
@@ -297,7 +302,7 @@ void PlayerApp::startup() {
               }
               // The playing surface is PiP while it hosts video. Fall back
               // only to this session's main window if PiP is not yet presented.
-              auto* host = m_selected->videoHost();
+              auto* host = m_selected->anyWindow();
               auto* main = m_selected->m_window;
               const auto live = [](AppWindow* window) {
                 return window != nullptr && window->isOpen() && window->surface()->hasPresented();
@@ -313,6 +318,8 @@ void PlayerApp::startup() {
               cancelOpen();
               m_selected->play(std::array{pathFromUri(uri)});
             },
+            .nowPlaying = [this]() -> const NowPlaying& { return m_selected->nowPlaying(); },
+            .shuffle = [this](bool on) { m_selected->toggleShuffle(on); },
         }
     );
   }
@@ -320,20 +327,19 @@ void PlayerApp::startup() {
   const char* music = g_get_user_special_dir(G_USER_DIRECTORY_MUSIC);
   const std::filesystem::path root = music != nullptr ? music : std::filesystem::path(g_get_home_dir()) / "Music";
   m_library = std::make_unique<MusicLibrary>(root, std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/library.json");
-  m_library->scan([this] {
-    for (const auto& view : m_sessions) {
-      if (!view->m_pendingOpen) {
-        view->libraryChanged();
-      }
-    }
-  });
+  m_musicWatch.emplace(m_watcher, [this] { scanLibrary(); }, [this] { return m_library->scanning(); });
+  m_musicWatch->start(root);
+  startVideos();
+  startLibrary();
   const auto available = [this] { return !focused().m_pendingOpen; };
+  // While a video is cut, its keys are for the pieces.
+  const auto ready = [this] { return focused().ready(); };
   // The plain arrows and letters belong to a library page while it is shown; the alternates work there too.
   commands().add({.id = "player.play-pause", .label = i18n::tr("player.commands.player-play-pause"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_space, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_space, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().togglePause(); }});
   commands().add({.id = "player.forward", .label = i18n::tr("player.commands.player-forward"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().seekBy(10.0); },
                   .alternate = KeyChord{.sym = XKB_KEY_Right, .modifiers = KeyMod::Ctrl}});
   // mpv volume-max is 130; the level is saved across launches (onPlayerChanged).
@@ -346,7 +352,7 @@ void PlayerApp::startup() {
                   .run = [this] { focused().mpv().setVolume(std::max(0.0, focused().mpv().state().volume - 5.0)); },
                   .alternate = KeyChord{.sym = XKB_KEY_Down, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "player.back", .label = i18n::tr("player.commands.player-back"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_Left, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_Left, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().seekBy(-10.0); },
                   .alternate = KeyChord{.sym = XKB_KEY_Left, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "go.back", .label = i18n::tr("player.commands.go-back"), .group = "Go",
@@ -356,25 +362,58 @@ void PlayerApp::startup() {
   commands().add({.id = "go.forward", .label = i18n::tr("player.commands.go-forward"), .group = "Go",
                   .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = KeyMod::Alt},
                   .enabled = [this] { return focused().canGoForward(); }, .run = [this] { focused().libraryForward(); }});
+  commands().add({.id = "file.open", .label = i18n::tr("player.commands.file-open"), .group = "File",
+                  .shortcut = KeyChord{.sym = XKB_KEY_o, .modifiers = KeyMod::Ctrl},
+                  .enabled = [this] { return focused().m_window != nullptr && focused().ready(); },
+                  .run = [this] { focused().chooseFiles(); }});
   commands().add({.id = "edit.find", .label = i18n::tr("player.commands.edit-find"), .group = "Edit",
                   .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = KeyMod::Ctrl},
-                  .enabled = [this] { return focused().m_searchInput != nullptr; }, .run = [this] { focused().focusSearch(); }});
+                  .enabled = [this] { return focused().ready() && focused().m_searchInput != nullptr; }, .run = [this] { focused().focusSearch(); }});
   commands().add({.id = "player.next", .label = i18n::tr("player.commands.player-next"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_n, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_n, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().next(); }});
   commands().add({.id = "player.previous", .label = i18n::tr("player.commands.player-previous"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_b, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_b, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().previous(); }});
   commands().add({.id = "view.up-next", .label = i18n::tr("player.up-next.title"), .group = "View",
                   .shortcut = KeyChord{.sym = XKB_KEY_u, .modifiers = 0},
-                  .enabled = [this] { return !focused().m_pendingOpen && focused().mpv().state().queueCount > 1; },
-                  .run = [this] { focused().toggleUpNext(); }});
+                  .enabled = [this] { return focused().ready() && (focused().queued() || focused().mpv().state().queueCount > 1); },
+                  .run = [this] { focused().toggleUpNext(); },
+                  .alternate = KeyChord{.sym = XKB_KEY_u, .modifiers = KeyMod::Ctrl}});
+  commands().add({.id = "view.lyrics", .label = i18n::tr("player.lyrics.title"), .group = "View",
+                  .shortcut = KeyChord{.sym = XKB_KEY_l, .modifiers = 0},
+                  .enabled = [this] { return focused().ready() && !focused().mpv().state().idle && !focused().mpv().state().hasVideo; },
+                  .run = [this] {
+                    PlayerWindow& view = focused();
+                    if (view.m_mini != nullptr && activeWindow() == view.m_mini) {
+                      view.toggleMiniLyrics();
+                    } else {
+                      view.toggleLyrics();
+                    }
+                  },
+                  .alternate = KeyChord{.sym = XKB_KEY_l, .modifiers = KeyMod::Ctrl}});
+  commands().add({.id = "player.shuffle", .label = i18n::tr("player.commands.player-shuffle"), .group = "Playback",
+                  .shortcut = KeyChord{.sym = XKB_KEY_s, .modifiers = 0},
+                  .enabled = [this] { return focused().ready() && focused().mpv().state().queueCount > 1; },
+                  .run = [this] { focused().toggleShuffle(!focused().mpv().state().shuffled); },
+                  .alternate = KeyChord{.sym = XKB_KEY_s, .modifiers = KeyMod::Ctrl}});
+  commands().add({.id = "player.repeat", .label = i18n::tr("player.commands.player-repeat"), .group = "Playback",
+                  .shortcut = KeyChord{.sym = XKB_KEY_r, .modifiers = 0},
+                  .enabled = [this] { return focused().ready() && !focused().mpv().state().idle; },
+                  .run = [this] { focused().cycleRepeat(); },
+                  .alternate = KeyChord{.sym = XKB_KEY_r, .modifiers = KeyMod::Ctrl}});
   commands().add({.id = "view.pip", .label = i18n::tr("player.commands.view-pip"), .group = "View",
-                  .shortcut = KeyChord{.sym = XKB_KEY_p, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_p, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().requestPip(); }});
   commands().add({.id = "player.subtitles", .label = i18n::tr("player.commands.player-subtitles"), .group = "Playback",
-                  .shortcut = KeyChord{.sym = XKB_KEY_c, .modifiers = 0}, .enabled = available,
+                  .shortcut = KeyChord{.sym = XKB_KEY_c, .modifiers = 0}, .enabled = ready,
                   .run = [this] { focused().mpv().cycleSubtitles(); }});
+  commands().add({.id = "player.subtitles-earlier", .label = i18n::tr("player.commands.player-subtitles-earlier"), .group = "Playback",
+                  .shortcut = KeyChord{.sym = XKB_KEY_z, .modifiers = 0}, .enabled = ready,
+                  .run = [this] { focused().nudgeSubtitles(-SubtitleTiming::kStep); }});
+  commands().add({.id = "player.subtitles-later", .label = i18n::tr("player.commands.player-subtitles-later"), .group = "Playback",
+                  .shortcut = KeyChord{.sym = XKB_KEY_z, .modifiers = KeyMod::Shift}, .enabled = ready,
+                  .run = [this] { focused().nudgeSubtitles(SubtitleTiming::kStep); }});
   commands().add({.id = "view.fullscreen", .label = i18n::tr("player.commands.view-fullscreen"), .group = "View",
                   .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = 0}, .enabled = available,
                   .run = [this] { focused().toggleFullscreen(); }});
@@ -386,6 +425,24 @@ void PlayerApp::startup() {
                   .shortcut = KeyChord{.sym = XKB_KEY_m, .modifiers = 0}, .enabled = available,
                   .run = [this] { focused().mpv().toggleMute(); },
                   .alternate = KeyChord{.sym = XKB_KEY_m, .modifiers = KeyMod::Ctrl | KeyMod::Shift}});
+  commands().add({.id = "video.cut", .label = i18n::tr("player.cut.title"), .group = "File",
+                  .shortcut = KeyChord{.sym = XKB_KEY_x, .modifiers = 0}, .enabled = [this] { return focused().canCut(); },
+                  .run = [this] { focused().startCut(); },
+                  .alternate = KeyChord{.sym = XKB_KEY_x, .modifiers = KeyMod::Ctrl}});
+}
+
+void PlayerApp::scanLibrary() {
+  m_library->scan([this, before = m_library->playlists()] {
+    const bool lists = m_library->playlists() != before;
+    for (const auto& view : m_sessions) {
+      if (!view->m_pendingOpen) {
+        view->libraryChanged();
+        if (lists && view->m_window != nullptr && view->m_sidebar != nullptr) {
+          view->m_window->rebuildSidebar();
+        }
+      }
+    }
+  }, [this] { m_musicWatch->follow(m_library->folders()); });
 }
 
 void PlayerApp::playlistsChanged(std::function<void()> then) {
@@ -434,7 +491,7 @@ PlayerApp::Hosts PlayerApp::committedHosts() const {
   Hosts hosts;
   for (const auto& view : m_sessions) {
     if (!view->m_pendingOpen) {
-      for (auto* host : {view->m_window, view->m_pip}) {
+      for (auto* host : {view->m_window, view->m_pip, view->m_mini}) {
         if (host == nullptr) {
           continue;
         }
@@ -483,10 +540,10 @@ document_open_bus::Callbacks PlayerApp::documentOpenCallbacks() {
   return {
       .registration = [this] {
         auto hosts = committedHosts();
-        if (quitting() || m_selected == nullptr || hosts.empty() || m_selected->videoHost() == nullptr) {
+        if (quitting() || m_selected == nullptr || hosts.empty() || m_selected->anyWindow() == nullptr) {
           return std::string{};
         }
-        auto* native = WaylandSurface::fromWl(m_selected->videoHost()->wlSurface());
+        auto* native = WaylandSurface::fromWl(m_selected->anyWindow()->wlSurface());
         auto* dsk = native != nullptr ? native->dsk() : nullptr;
         auto* display = loop().wayland().display();
         auto registration = std::make_shared<std::string>();
@@ -501,7 +558,7 @@ document_open_bus::Callbacks PlayerApp::documentOpenCallbacks() {
                          const std::vector<std::string>& uris, const std::string& token, std::function<void(bool)> terminal
                        ) {
         auto hosts = committedHosts();
-        if (quitting() || uris.empty() || token.empty() || m_selected == nullptr || hosts.empty() || m_selected->videoHost() == nullptr) {
+        if (quitting() || uris.empty() || token.empty() || m_selected == nullptr || hosts.empty() || m_selected->anyWindow() == nullptr) {
           terminal(false);
           return;
         }
@@ -637,7 +694,7 @@ void PlayerApp::confirmLocal(std::size_t slot, const std::vector<std::string>& p
     auto* view = owner(host);
     // Only a pristine, selected main can be reused without a second handoff.
     // Never guess another slot or displace a live queue.
-    if (view != nullptr && view == m_selected && view->m_window == host && view->m_pip == nullptr
+    if (view != nullptr && view == m_selected && view->m_window == host && view->m_pip == nullptr && view->m_mini == nullptr
         && !view->mpv().ready() && view->play(paths) && host->isOpen()) {
       host->activate(token);
     }
@@ -648,11 +705,11 @@ void PlayerApp::prepare(std::span<const std::string> paths, const std::string& t
   // For this prerequisite, only one committed session can be the predecessor.
   // An active MPRIS selection alone cannot choose among independent sessions.
   const auto hasOtherSession = std::ranges::any_of(m_sessions, [this](const auto& session) {
-    if (session.get() == m_selected || session->m_pendingOpen || session->videoHost() == nullptr) return false;
+    if (session.get() == m_selected || session->m_pendingOpen || session->anyWindow() == nullptr) return false;
     // Use the live pause property rather than an asynchronous property cache.
     return !m_request->observeMap || !session->mpv().parkedForHandoff();
   });
-  if (paths.empty() || hasOtherSession || !m_selected->videoHost() || !m_selected->videoHost()->isOpen()) {
+  if (paths.empty() || hasOtherSession || !m_selected->anyWindow() || !m_selected->anyWindow()->isOpen()) {
     cancelOpen();
     return;
   }
@@ -703,14 +760,14 @@ void PlayerApp::onPrepared(PlayerWindow& target) {
 
 bool PlayerApp::otherSessionsParked() const {
   return std::ranges::all_of(m_sessions, [this](const auto& session) {
-    return session.get() == m_selected || session->m_pendingOpen || session->videoHost() == nullptr
+    return session.get() == m_selected || session->m_pendingOpen || session->anyWindow() == nullptr
         || session->mpv().parkedForHandoff();
   });
 }
 
 bool PlayerApp::currentPrepared(const OpenRequest& request, const PlayerWindow& target) const {
   return m_request.get() == &request && m_preparing == &target && !quitting()
-      && m_selected != nullptr && request.predecessor == m_selected && m_selected->videoHost() && m_selected->videoHost()->isOpen()
+      && m_selected != nullptr && request.predecessor == m_selected && m_selected->anyWindow() && m_selected->anyWindow()->isOpen()
       && m_selected->mpv().state().media.current(request.predecessorMedia)
       && request.hosts == committedHosts() && target.mpv().handoff() == MpvPlayer::Handoff::Ready
       && (request.stage != OpenRequest::Stage::AwaitingMap || otherSessionsParked());
@@ -861,6 +918,14 @@ void PlayerApp::action(const std::string& name, const std::vector<std::string>& 
     }
     return;
   }
+  if (name == "library.show-section" && !parameter.empty() && view.libraryShown()) {
+    view.showSection(parameter.front());
+    return;
+  }
+  if (name == "video.add-clip" && !parameter.empty()) {
+    view.addClips(parameter);
+    return;
+  }
   if (name == "library.search" && !parameter.empty() && view.libraryShown()) {
     view.searchLibrary(parameter.front());
     view.syncSearch();
@@ -903,6 +968,7 @@ AppWindow& PlayerWindow::createWindow() {
   }
   window.setContentBuilder([this](Renderer& renderer, float width, float height) { return buildContent(renderer, width, height); });
   window.setLayoutCallback([this] {
+    registerDrops();
     placeVideo();
     syncCapsuleGlass();
     syncCaptionPosition();
@@ -910,8 +976,33 @@ AppWindow& PlayerWindow::createWindow() {
       m_window->input().syncPointerHover(); // the new page came under a still pointer
     }
   });
+  window.setHeaderAccessoryBuilder([this] {
+    const float s = m_window->uiScale();
+    const float side = Tokens::sizeControlM * s;
+    auto tools = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .minWidth = side});
+    tools->addChild(ui::button({.glyph = std::string("folder-open"), .glyphSize = Tokens::sizeSymbol * s, .variant = ButtonVariant::Ghost,
+                                .tooltip = i18n::tr("player.empty.open"), .radius = side / 2.0F, .width = side, .height = side,
+                                .onClick = [this] { chooseFiles(); }}));
+    return tools;
+  });
+  window.setActiveCallback([this](bool active) {
+    if (active && !mpv().state().hasVideo) {
+      m_app.refreshWatching(); // a file may have gone while another window had the keyboard
+    }
+  });
+  m_pictureWake = m_app.m_pictures->subscribePendingUpload([this] { picturesChanged(); });
   window.setFirstKeyHandler([this](const KeyboardEvent& event) { return m_window != nullptr && libraryKey(event); });
   return window;
+}
+
+void PlayerWindow::toast(std::string text, std::string actionLabel, std::function<void()> action) {
+  if (m_toast.has_value()) {
+    m_soundToast = false;
+    const auto time = action ? kToastTimeToAct : kToastTime;
+    m_toast->show(std::move(text), std::move(actionLabel), std::move(action));
+    m_toastTimer.start(time, [this] { m_toast->hide(); });
+    syncToast();
+  }
 }
 
 // Out of the current event: the button of the message it replaces may be what runs.
@@ -928,6 +1019,10 @@ void PlayerWindow::syncToast() {
 }
 
 void PlayerWindow::windowClosed(AppWindow& window) {
+  if (&window == m_mini) {
+    miniClosed();
+    return;
+  }
   if (&window != m_window && &window != m_pip) {
     return;
   }
@@ -936,6 +1031,9 @@ void PlayerWindow::windowClosed(AppWindow& window) {
   const bool wasVideoHost = &window == videoHost();
 #endif
   releaseInhibitor();
+  if (&window == m_window) {
+    dropCut(false);
+  }
   forgetControls(window);
   if (&window == m_pip) {
     m_pip = nullptr;
@@ -965,14 +1063,23 @@ void PlayerWindow::windowClosed(AppWindow& window) {
 // The inhibitor and the video subsurface are Wayland objects that die with the connection: drop them while it lives.
 // A reconnect creates them again on the next frame.
 void PlayerWindow::windowSurfaceLost(AppWindow& window) {
+  if (&window == m_mini) {
+    m_miniView = nullptr;
+    return;
+  }
   forgetControls(window);
   if (&window == videoHost()) {
     releaseInhibitor();
     m_session.clearVideo();
+    if (m_cut != nullptr) {
+      m_cut->preview.clearVideo();
+    }
   }
 }
 
 AppWindow* PlayerWindow::videoHost() const { return m_pip != nullptr ? m_pip : m_window; }
+
+AppWindow* PlayerWindow::anyWindow() const { return videoHost() != nullptr ? videoHost() : m_mini; }
 
 void PlayerWindow::releaseInhibitor() {
 #if defined(__APPLE__)
@@ -1005,6 +1112,14 @@ void PlayerWindow::togglePip() {
     m_app.closeWindow(*m_pip);
     return;
   }
+  if (m_mini != nullptr) {
+    leaveMini();
+    return;
+  }
+  if (!mpv().state().idle && !mpv().state().hasVideo) {
+    openMini();
+    return;
+  }
   if (m_session.video() == nullptr || mpv().state().idle) {
     return;
   }
@@ -1023,6 +1138,7 @@ void PlayerWindow::togglePip() {
   resetControls();
   previewAt(std::nullopt);
   m_pip = &pip;
+  syncVideoWindow();
   if (!mpv().state().paused) {
     m_controlsVisible = false;
     m_controlsMix = 0.0F;
@@ -1054,11 +1170,7 @@ void PlayerWindow::togglePip() {
   updateInhibit();
 }
 
-std::unique_ptr<Node> PlayerWindow::buildPipContent(float width, float height) {
-  const auto& st = mpv().state();
-  const float s = std::min({m_pip->uiScale(), width / (Tokens::sizeControlL * 3.0F + Tokens::spaceP8 * 4.0F),
-                            height / (Tokens::sizeControlL + Tokens::sizeControlM + Tokens::spaceP8 * 3.0F + Tokens::spaceP12)});
-  auto area = ui::inputArea({.width = width, .height = height});
+void PlayerWindow::letMove(InputArea& area, AppWindow& window, float scale, Moves moves) {
   struct Press {
     std::uint32_t serial = 0;
     float x = 0.0F;
@@ -1066,35 +1178,56 @@ std::unique_ptr<Node> PlayerWindow::buildPipContent(float width, float height) {
     bool moved = false;
   };
   auto press = std::make_shared<Press>();
-  area->setOnPress([press](const InputArea::PointerData& data) {
+  area.setOnPress([press](const InputArea::PointerData& data) {
     if (data.button == BTN_LEFT && data.pressed) {
       *press = {.serial = data.serial, .x = data.localX, .y = data.localY};
     }
   });
-  area->setOnCancel([press] { *press = {}; });
-  area->setOnEnter([this](const auto&) { showControls(); });
-  area->setOnMotion([this, press, s, input = area.get()](const InputArea::PointerData& data) {
+  area.setOnCancel([press] { *press = {}; });
+  area.setOnMotion([press, scale, input = &area, host = &window, motion = std::move(moves.motion)](const InputArea::PointerData& data) {
     if (input->pressed() && !press->moved && press->serial != 0
-        && std::hypot(data.localX - press->x, data.localY - press->y) > Tokens::spaceP4 * s) {
+        && std::hypot(data.localX - press->x, data.localY - press->y) > Tokens::spaceP4 * scale) {
       press->moved = true;
-      m_pip->beginMove(press->serial);
+      host->beginMove(press->serial);
       return;
     }
-    showControls();
+    motion();
   });
-  area->setOnClick([this, press, last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
+  area.setOnClick([press, click = std::move(moves.click), twice = std::move(moves.twice),
+                   last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
     if (data.button != BTN_LEFT || press->moved) {
       return;
     }
+    click();
     if (last != 0 && data.time - last < kDoubleClickMs) {
       last = 0;
-      mpv().togglePause();
-      requestPip();
+      twice();
       return;
     }
     last = data.time;
-    mpv().togglePause();
   });
+}
+
+// A video is its window: a click plays or pauses, and the second click of two undoes the first.
+PlayerWindow::Moves PlayerWindow::videoMoves(std::function<void()> twice) {
+  return {.click = [this] {
+            if (m_cut != nullptr) {
+              toggleCutPlay();
+            } else {
+              mpv().togglePause();
+            }
+          },
+          .twice = std::move(twice),
+          .motion = [this] { showControls(); }};
+}
+
+std::unique_ptr<Node> PlayerWindow::buildPipContent(float width, float height) {
+  const auto& st = mpv().state();
+  const float s = std::min({m_pip->uiScale(), width / (Tokens::sizeControlL * 3.0F + Tokens::spaceP8 * 4.0F),
+                            height / (Tokens::sizeControlL + Tokens::sizeControlM + Tokens::spaceP8 * 3.0F + Tokens::spaceP12)});
+  auto area = ui::inputArea({.width = width, .height = height});
+  letMove(*area, *m_pip, s, videoMoves([this] { requestPip(); }));
+  area->setOnEnter([this](const auto&) { showControls(); });
 
   auto controls = ui::node({.out = &m_pipControls, .width = width, .height = height,
                             .opacity = m_controlsMix, .visible = m_controlsVisible || m_controlsMix > 0.0F});
@@ -1168,18 +1301,19 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
     kLog.warn("libmpv is not available");
     return false;
   }
+  dropCut(true);
   restoreSubtitleStyle();
-  if (!m_volumeRestored) {
-    m_volumeRestored = true;
-    mpv().setVolume(std::clamp(m_app.state().get<double>("/player/volume", 100.0), 0.0, 130.0));
-  }
+  restoreVolume();
   saveResume();
   m_resume = {};
   m_clips.clear();
   m_folderRequest.cancel();
   m_folder = {};
   mpv().setAutoAdvance(m_app.state().get<bool>("/player/play-next", true));
-  const double start = m_app.state().get<double>(resumeKey(path) + "/pos", 0.0);
+  const MusicTrack* track = trackOf(path);
+  const bool song = track != nullptr && track->duration > 0.0 && track->duration <= kSongLongest;
+  const WatchHistory::Entry* seen = m_app.m_watched.find(path);
+  const double start = song ? 0.0 : m_app.state().get<double>(resumeKey(path) + "/pos", seen != nullptr && !seen->done ? seen->position : 0.0);
   kLog.info("play {} from {:.1f} s", path, start);
   m_savedAtSecond = -1;
   // vo=libmpv needs the render context before the file opens its video output, or mpv turns video off.
@@ -1203,13 +1337,33 @@ bool PlayerWindow::play(std::span<const std::string> paths, MpvPlayer::LoadMode 
     placeVideo();
   }
 #endif
+  const bool music = std::ranges::all_of(paths, [](const std::string& item) { return MusicLibrary::hasAudioExtension(item); });
+  if (music) {
+    mpv().resetModes();
+  }
   if (m_app.quitting() || !m_session.openDocuments(paths, start, mode)) {
     return false;
   }
   if (paths.size() == 1 && mode == MpvPlayer::LoadMode::ReplaceAndPlay && FolderQueue::hasVideoExtension(path)) {
     findFolder(path);
   }
+  if (music) {
+    m_queue.start({paths.begin(), paths.end()}, {});
+    m_queueAt = 0;
+    m_queueAlbumGain = false;
+  } else {
+    m_queue.clear();
+  }
+  queueChanged();
   return true;
+}
+
+// mpv starts at 100. The saved level goes in before the first file, however it was opened; from then on it is saved.
+void PlayerWindow::restoreVolume() {
+  if (!m_volumeRestored) {
+    m_volumeRestored = true;
+    mpv().setVolume(std::clamp(m_app.state().get<double>("/player/volume", 100.0), 0.0, 130.0));
+  }
 }
 
 void PlayerWindow::findFolder(const std::string& path) {
@@ -1267,24 +1421,32 @@ void PlayerWindow::playPlaylistAt(std::size_t index, std::size_t start, bool shu
   for (const auto& entry : playlists[index].entries) {
     paths.push_back(entry.string());
   }
-  if (shuffled) {
-    std::shuffle(paths.begin(), paths.end(), std::mt19937{std::random_device{}()});
-  }
   // A playlist mixes albums: per-track gain.
-  playQueue(paths, false, start);
+  playQueue(std::move(paths), false, start, playlists[index].name, shuffled);
 }
 
 void PlayerWindow::saveResume() {
   if (m_pendingOpen) {
     return;
   }
+  savePlaceInSong();
   // From the last loaded state: after Stop or an error end mpv is idle and has dropped the path.
   const Resume& r = m_resume;
   if (r.path.empty() || r.duration <= 0.0) {
     return;
   }
   const std::string key = resumeKey(r.path);
-  if (r.eof || r.position < kResumeMinimum || r.position > r.duration - kResumeTail) {
+  const bool song = r.duration <= kSongLongest && MusicLibrary::hasAudioExtension(r.path);
+  const bool done = r.eof || r.position > r.duration - WatchHistory::tail(r.duration);
+  if (r.video && !song && r.path.starts_with('/')) {
+    const WatchHistory::Entry* known = m_app.m_watched.find(r.path);
+    if (done || r.position >= kResumeMinimum) {
+      m_app.noteWatched({.path = r.path, .position = r.position, .length = r.duration, .at = std::time(nullptr), .done = done});
+    } else if (known != nullptr && !known->done) {
+      m_app.forgetWatched(r.path); // begun again from its start
+    }
+  }
+  if (done || song || r.position < kResumeMinimum) {
     m_app.state().set(key, nullptr);
   } else {
     m_app.state().set(key, {{"pos", r.position}, {"at", static_cast<std::int64_t>(std::time(nullptr))}});
@@ -1300,8 +1462,14 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     }
   }
   const MpvPlayer::State& s = mpv().state();
+  if (m_cut != nullptr) {
+    cutBesidePlayer();
+  }
+  syncVideoWindow();
   if (!s.idle && !s.path.empty() && s.duration > 0.0) {
-    m_resume = {.path = s.path, .position = s.position, .duration = s.duration, .eof = s.eof};
+    // A file that Stop is taking away reads 0: its place is where it was just before.
+    const double position = s.positionKnown || s.path != m_resume.path ? s.position : m_resume.position;
+    m_resume = {.path = s.path, .position = position, .duration = s.duration, .eof = s.eof, .video = s.hasVideo};
   }
   if (m_app.m_selected == this && m_volumeRestored && std::abs(m_app.state().get<double>("/player/volume", 100.0) - s.volume) > 0.5) {
     m_app.state().set("/player/volume", s.volume);
@@ -1311,6 +1479,7 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   }
   if (!s.idle && s.path != m_nowPlayingPath) {
     m_nowPlayingPath = s.path;
+    mpv().setSubtitleDelay(m_app.state().get<double>(subtitleKey(), 0.0));
     // mpv reports the new path before its media-title: the library knows the title already.
     const MusicTrack* track = playingTrack();
     kLog.info("now playing {}", Private{track != nullptr && !track->title.empty() ? track->title : s.path});
@@ -1319,11 +1488,14 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
     m_bufferPixel = -1;
     m_shownProgress.reset();
   }
-  // mpv's media-title can arrive after the path.
-  if (m_nowTitle != nullptr && !s.idle && (s.path != m_shownPath || s.title != m_shownTitle)) {
-    m_window->updateInPlace([this](Renderer& renderer) { syncNowPlaying(renderer); });
+  // The title, the tags and the cover can arrive after the path.
+  if (m_nowPage != nullptr && !s.idle && nowPlaying() != m_nowPage->song()) {
+    m_window->updateInPlace([this](Renderer&) { syncNowPlaying(); });
   }
   syncPlayingRow();
+  syncQueue();
+  syncMini(seeked);
+  syncLyrics();
   joinFolder();
   syncUpNext();
 #if defined(__APPLE__)
@@ -1344,6 +1516,9 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   updateInhibit();
   if (s.hasVideo != m_lastHasVideo) {
     m_lastHasVideo = s.hasVideo;
+    if (!s.hasVideo) {
+      m_app.refreshWatching();
+    }
     updateSidebar();
     if (m_window != nullptr) {
       m_window->requestRebuild();
@@ -1360,8 +1535,9 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
   if (m_toast.has_value() && std::exchange(m_soundFails, s.soundFails) != s.soundFails && s.soundless) {
     m_toast->show(i18n::tr("player.sound.none"), i18n::tr("player.sound.retry"), [this] { mpv().setPaused(false); });
     m_toastTimer.start(kToastTime, [this] { m_toast->hide(); });
+    m_soundToast = true;
     syncToast();
-  } else if (m_toastTimer.active() && !s.soundless) {
+  } else if (m_soundToast && m_toastTimer.active() && !s.soundless) {
     m_toastTimer.stop();
     m_toast->hide();
   }
@@ -1393,7 +1569,7 @@ void PlayerWindow::onPlayerChanged(bool seeked) {
       m_pip->invalidate();
     }
   }
-  if (m_immersive) {
+  if (m_immersive && m_cut == nullptr) {
     syncTimeline();
     updateCapsule();
   }
@@ -1449,7 +1625,7 @@ void PlayerWindow::updateTransport() {
 }
 
 void PlayerWindow::updateInhibit() {
-  const MpvPlayer::State& s = mpv().state();
+  const MpvPlayer::State& s = m_cut != nullptr ? m_cut->preview.engine().state() : mpv().state();
   // Video in front only; audio alone never keeps the screen on (docs/apps.md §5).
   AppWindow* host = videoHost();
   const bool want = host != nullptr && s.hasVideo && !s.paused && !s.idle && !s.eof;
@@ -1477,44 +1653,52 @@ void PlayerWindow::updateInhibit() {
 }
 
 bool PlayerWindow::placeVideo() {
+  const bool placed = placeVideo(m_session);
+  if (m_cut != nullptr) {
+    (void)placeVideo(m_cut->preview);
+  }
+  return placed;
+}
+
+bool PlayerWindow::placeVideo(PlayerSession& session) {
   AppWindow* host = videoHost();
 #if defined(__APPLE__)
-  if (host == nullptr || !mpv().ready() || host->surface() == nullptr) {
+  if (host == nullptr || !session.engine().ready() || host->surface() == nullptr) {
     return false;
   }
-  if (m_session.video() == nullptr) {
+  if (session.video() == nullptr) {
     if (!m_app.loop().renderContext().ensureGl()) {
       kLog.warn("macOS video EGL is unavailable");
       return false;
     }
-    m_session.setVideo(std::make_unique<VideoSurface>(m_app.loop().gl(), mpv()));
-    if (!m_session.video()->initialize(*host->surface())) {
+    session.setVideo(std::make_unique<VideoSurface>(m_app.loop().gl(), session.engine()));
+    if (!session.video()->initialize(*host->surface())) {
       kLog.warn("no macOS video output");
-      m_session.clearVideo();
+      session.clearVideo();
       return false;
     }
   }
 #else
-  if (host == nullptr || !mpv().ready() || host->wlSurface() == nullptr) {
+  if (host == nullptr || !session.engine().ready() || host->wlSurface() == nullptr) {
     return false;
   }
-  if (m_session.video() == nullptr) {
-    m_session.setVideo(std::make_unique<VideoSurface>(m_app.loop().wayland(), m_app.loop().gl(), mpv()));
-    if (!m_session.video()->initialize(host->wlSurface())) {
+  if (session.video() == nullptr) {
+    session.setVideo(std::make_unique<VideoSurface>(m_app.loop().wayland(), m_app.loop().gl(), session.engine()));
+    if (!session.video()->initialize(host->wlSurface())) {
       kLog.warn("no video output");
-      m_session.clearVideo();
+      session.clearVideo();
       return false;
     }
   }
 #endif
 #if defined(__APPLE__)
-  if (!m_session.video()->owns(*host->surface())) {
+  if (!session.video()->owns(*host->surface())) {
     return false;
   }
 #endif
   const AppWindow::Rect r = host->contentRect();
   const float scale = host->surface() != nullptr ? host->surface()->effectiveBufferScale() : 1.0F;
-  m_session.video()->setGeometry(static_cast<std::int32_t>(std::lround(r.x)), static_cast<std::int32_t>(std::lround(r.y)),
+  session.video()->setGeometry(static_cast<std::int32_t>(std::lround(r.x)), static_cast<std::int32_t>(std::lround(r.y)),
                        static_cast<std::int32_t>(std::lround(r.width)), static_cast<std::int32_t>(std::lround(r.height)),
                        scale);
   return true;
@@ -1569,6 +1753,7 @@ void PlayerWindow::openPlayback() {
   constexpr std::int32_t keepPlaying = -3;
   constexpr std::int32_t repeatAll = -4;
   constexpr std::int32_t playNext = -5;
+  constexpr std::int32_t openFiles = -6;
   using Repeat = MpvPlayer::Repeat;
   const bool queue = st.queueCount > 1;
   const auto all = i18n::tr("player.transport.all");
@@ -1597,6 +1782,10 @@ void PlayerWindow::openPlayback() {
   }
   entries.push_back({.id = keepPlaying, .label = i18n::tr("player.transport.keep-playing"), .checkmark = true,
                      .toggleState = m_keepPlaying ? 1 : 0, .glyph = "player-play"});
+  if (m_window->contentCards()) {
+    entries.push_back({.separator = true});
+    entries.push_back({.id = openFiles, .label = i18n::tr("player.empty.open"), .glyph = "folder-open"}); // no header holds it
+  }
   std::vector<std::string> outputs;
   if (!st.outputs.empty()) {
     entries.push_back({.separator = true});
@@ -1615,6 +1804,8 @@ void PlayerWindow::openPlayback() {
     } else if (id == playNext) {
       m_app.state().set("/player/play-next", !nextFollows);
       mpv().setAutoAdvance(!nextFollows);
+    } else if (id == openFiles) {
+      chooseFiles();
     } else if (id == keepPlaying) {
       m_keepPlaying = !m_keepPlaying;
     } else if (id >= 0) {
@@ -1654,7 +1845,15 @@ LayoutRect PlayerWindow::controlsRect() const {
   return rect;
 }
 
+bool PlayerWindow::queueCoversPage() const {
+  return queueShown() && m_stage != nullptr && m_window != nullptr && m_stage->width() < kQueueBeside * m_window->uiScale();
+}
+
 void PlayerWindow::toggleUpNext() {
+  if (m_playingBar != nullptr) {
+    toggleQueue();
+    return;
+  }
   if (m_window == nullptr || m_controlsBar == nullptr || !m_immersive || mpv().state().queue.size() < 2) {
     return;
   }
@@ -1682,13 +1881,10 @@ void PlayerWindow::toggleUpNext() {
         });
       },
       .shuffle = [this, later] { later([this] {
-        mpv().setShuffled(!mpv().state().shuffled);
-        syncUpNext();
+        toggleShuffle(!mpv().state().shuffled);
       }); },
       .repeat = [this, later] { later([this] {
-        using Repeat = MpvPlayer::Repeat;
-        const Repeat now = mpv().state().repeat;
-        mpv().setRepeat(now == Repeat::Off ? Repeat::All : now == Repeat::All ? Repeat::One : Repeat::Off);
+        cycleRepeat();
       }); },
       .close = [this, later] { later([this] { m_window->closePopover(); }); },
       .gone = [this, alive = std::weak_ptr(m_alive)](const UpNextPanel* panel) {
@@ -1839,23 +2035,34 @@ void PlayerWindow::openTracks() {
   lists.subtitles.push_back({.id = kOff, .label = i18n::tr("player.subtitles-off"), .checkmark = true,
                              .toggleState = subOn ? 0 : 1});
   append(lists.subtitles, Kind::Subtitle);
+  lists.timing = subOn;
   std::vector<ContextMenuControlEntry> audio;
   append(audio, Kind::Audio);
   if (m_window == videoHost()) {
     showControls();
   }
-  // The menu stands 8 over the controls with its end on theirs.
-  const auto anchor = [this] { return controlsRect(); };
+  // The menu stands 8 over the controls with its end on theirs, and over the subtitles too where their timing can be
+  // set and the window has the room: they are what one looks at then.
   const float s = m_window->uiScale();
   const LayoutRect content = m_window->contentRect();
+  const auto anchor = [this, s, content, timing = subOn, lift = std::make_shared<float>(0.0F)](std::optional<float> height = std::nullopt) {
+    LayoutRect rect = controlsRect();
+    if (height.has_value() && timing) {
+      constexpr float kTwoLines = 0.16F; // of the picture
+      const float room = rect.y - content.y - (*height + 2.0F * Tokens::spaceP8) * s;
+      *lift = std::clamp(kTwoLines * content.height, 0.0F, std::max(0.0F, room));
+    }
+    rect.y -= *lift;
+    return rect;
+  };
   lists.layout = TrackPanel::layoutFor(audio.size(), content.width / s);
   if (lists.layout != TrackPanel::Layout::SubtitlesOnly) {
     lists.audio = std::move(audio);
   }
-  const LayoutRect bar = anchor();
-  TrackPanel::fit(lists, (bar.y - content.y) / s - 2.0F * Tokens::spaceP8);
+  TrackPanel::fit(lists, (anchor().y - content.y) / s - 2.0F * Tokens::spaceP8);
   const float width = TrackPanel::panelWidth(lists.layout, TrackPanel::Page::Tracks);
   const float height = TrackPanel::panelHeight(lists, TrackPanel::Page::Tracks);
+  const LayoutRect bar = anchor(height);
   const auto ticket = state.media.ticket();
   auto page = std::make_shared<TrackPanel::Page>(TrackPanel::Page::Tracks);
   auto direction = std::make_shared<int>(0);
@@ -1903,13 +2110,40 @@ void PlayerWindow::openTracks() {
   m_window->openPopover(bar, width, height,
       [this, page, direction, lists = std::move(lists), pick, apply](float scale) {
         return std::make_unique<TrackPanel>(scale, *page, std::exchange(*direction, 0), lists, mpv().subtitleStyle(),
-                                            mpv().subtitleBoxSupported(), pick, apply);
+                                            mpv().subtitleBoxSupported(), pick, apply,
+                                            SubtitleTiming::Host{.delay = [this] { return mpv().state().subtitleDelay; },
+                                                                 .set = [this](double delay) { delaySubtitles(delay); },
+                                                                 .now = [this] { return mpv().timeNow(); },
+                                                                 .changed = [this] { m_window->invalidatePopover(); }});
       },
       AppPopover::Side::Above, [this](bool open) {
         if (m_tracksButton != nullptr) {
           m_tracksButton->setHoveredVisual(open);
         }
       });
+}
+
+std::string PlayerWindow::subtitleKey() const {
+  return "/subtitle-delay" + resumeKey(mpv().state().path).substr(std::string_view("/resume").size());
+}
+
+// The film keeps it, for the next time.
+void PlayerWindow::delaySubtitles(double delay) {
+  if (mpv().state().path.empty()) {
+    return;
+  }
+  mpv().setSubtitleDelay(delay);
+  m_app.state().set(subtitleKey(), delay == 0.0 ? nlohmann::json(nullptr) : nlohmann::json(delay));
+  kLog.debug("subtitles: {:.1f} s later", delay);
+}
+
+void PlayerWindow::nudgeSubtitles(double by) {
+  const MpvPlayer::State& st = mpv().state();
+  if (st.idle || !std::ranges::any_of(st.tracks, [](const auto& t) { return t.kind == MpvPlayer::TrackKind::Subtitle && t.selected; })) {
+    return;
+  }
+  delaySubtitles(SubtitleTiming::fitted(st.subtitleDelay + by));
+  toast(i18n::tr("player.timing.told", "timing", SubtitleTiming::text(st.subtitleDelay)));
 }
 
 void PlayerWindow::chooseSubtitle() {
@@ -1942,6 +2176,9 @@ void PlayerWindow::forgetControls(AppWindow& window) {
     m_pipProgress = nullptr;
     m_pipPlayButton = nullptr;
   } else if (&window == m_window) {
+    if (std::exchange(m_dropSurface, nullptr) != nullptr && window.surface() != nullptr) {
+      m_app.loop().display().clearDropTarget(*window.surface());
+    }
     clearTransport();
     m_sidebar = nullptr;
     mpv().setSubtitleCeiling();
@@ -1950,7 +2187,95 @@ void PlayerWindow::forgetControls(AppWindow& window) {
   }
 }
 
+// A video fills its window: the header gives way to the controls that float on it, and a window of a free size takes the
+// shape of the picture, so no black bands show beside it.
+void PlayerWindow::syncVideoWindow() {
+  if (m_window == nullptr) {
+    return;
+  }
+  const bool video = videoShown();
+#if !defined(__APPLE__)
+  m_window->setContentCards(video);
+#endif
+  if (!video) {
+    if (std::exchange(m_shapedFor, 0.0F) > 0.0F) {
+      m_window->returnSize();
+    }
+    return;
+  }
+  // Only for a new shape: a size the user gives the window stays.
+  if (const float aspect = mpv().shape().aspect(); aspect > 0.0F && aspect != m_shapedFor && m_window->isOpen()) {
+    m_shapedFor = aspect;
+    (void)m_window->borrowShape(aspect);
+  }
+  if (m_videoTop != nullptr && videoTop() != m_videoTopShows) {
+    m_window->requestRebuild();
+  }
+}
+
+bool PlayerWindow::videoShown() const {
+  const MpvPlayer::State& st = mpv().state();
+  return !st.idle && st.hasVideo && m_pip == nullptr;
+}
+
+PlayerWindow::VideoTop PlayerWindow::videoTop() const {
+  const MpvPlayer::State& st = mpv().state();
+  return {.name = st.path.starts_with('/') ? std::filesystem::path(st.path).stem().string() : st.title, .back = canGoBack()};
+}
+
+// The name with Back, and the buttons of the window, over a video.
+std::unique_ptr<Node> PlayerWindow::buildVideoTop(float scale) {
+  constexpr float kTop = 14.0F;
+  constexpr float kShade = 0.55F; // white text on it stays readable over a white picture
+  const float side = Tokens::sizeControlM * scale;
+  const auto pill = [&] {
+    auto row = ui::row({.align = FlexAlign::Center, .height = side});
+    row->setPaletteTone(PaletteTone::Dark);
+    row->setFill(fixedColorSpec(rgba(0.0F, 0.0F, 0.0F, Style::reduceTransparency() ? 1.0F : kShade)));
+    row->setRadius(side / 2.0F);
+    return row;
+  };
+  auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .paddingH = Tokens::spaceP16 * scale,
+                      .opacity = m_controlsMix, .visible = m_controlsVisible || m_controlsMix > 0.0F});
+  m_videoTop = top.get();
+  m_videoTopShows = videoTop();
+  top->setPosition(0.0F, kTop * scale);
+  auto buttons = pill();
+  buttons->setPadding(0.0F, Tokens::spaceP4 * scale);
+  buttons->setFlexShrink(0.0F);
+  buttons->addChild(m_window->buildWindowButtons());
+  const bool left = Style::windowButtonsLeft();
+  if (left) {
+    top->addChild(std::move(buttons));
+  }
+  const auto& [title, back] = m_videoTopShows;
+  const float text = Tokens::typeBody.size * scale;
+  const float inset = Tokens::spaceP12 * scale;
+  auto name = pill();
+  name->setFlexShrink(1.0F);
+  name->setClipChildren(true);
+  if (back) {
+    name->addChild(ui::button({.text = title, .glyph = std::string("chevron-left"), .fontSize = text, .glyphSize = Tokens::sizeSymbol * scale,
+                               .controlHeight = side, .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("player.commands.go-back"),
+                               .paddingV = 0.0F, .paddingRight = inset, .paddingLeft = Tokens::spaceP8 * scale, .gap = Tokens::spaceP4 * scale,
+                               .radius = side / 2.0F, .height = side, .onClick = [this] { libraryBack(); }}));
+  } else if (!title.empty()) {
+    name->setPadding(0.0F, inset);
+    name->addChild(ui::label({.text = title, .fontSize = text, .fontWeight = FontWeight::SemiBold, .maxLines = 1,
+                              .ellipsize = TextEllipsize::End}));
+  } else {
+    name->setVisible(false);
+  }
+  top->addChild(std::move(name));
+  top->addChild(ui::node({.flexGrow = 1.0F}));
+  if (!left) {
+    top->addChild(std::move(buttons));
+  }
+  return top;
+}
+
 void PlayerWindow::clearTransport() {
+  m_videoTop = nullptr;
   m_cue = nullptr;
   m_cueImage = nullptr;
   m_cueText = nullptr;
@@ -1958,6 +2283,9 @@ void PlayerWindow::clearTransport() {
   m_timelineDuration = -1.0;
   m_bufferPixel = -1;
   m_immersive = false;
+  if (m_cut != nullptr) {
+    m_cut->panel = nullptr;
+  }
   m_capsuleFill = nullptr;
 #if defined(__APPLE__)
   m_capsuleContents = nullptr;
@@ -1965,11 +2293,13 @@ void PlayerWindow::clearTransport() {
   m_time = m_remaining = m_volumeText = nullptr;
   m_seek = m_volumeSlider = nullptr;
   m_controlsBar = nullptr;
+  m_playingBar = nullptr;
+  m_queuePane = nullptr;
   m_stage = m_page = nullptr;
   m_pane = nullptr;
+  m_libraryPage = nullptr;
   m_libraryPane = nullptr;
-  m_nowArt = nullptr;
-  m_nowTitle = m_nowDetail = nullptr;
+  m_nowPage = nullptr;
   m_playButton = m_nextButton = m_tracksButton = nullptr;
   m_chaptersButton = m_moreButton = m_volumeButton = m_upNextButton = nullptr;
   m_shownProgress.reset();
@@ -1993,20 +2323,20 @@ void PlayerWindow::showControls() {
   if (!m_controlsVisible) {
     fadeControls(*host, true);
   }
-  if ((host != m_pip && !host->fullscreen() && !m_immersive) || mpv().state().paused || mpv().state().idle) {
+  if ((host != m_pip && !host->fullscreen() && !videoShown()) || m_cut != nullptr || mpv().state().paused || mpv().state().idle) {
     m_hideControls.stop();
     return;
   }
   m_hideControls.start(std::chrono::milliseconds(Tokens::componentPlayerControlsHideMs), [this, host] {
-    if (host != videoHost() || mpv().state().paused || mpv().state().idle || (host != m_pip && !host->fullscreen() && !m_immersive)) {
+    if (host != videoHost() || mpv().state().paused || mpv().state().idle || (host != m_pip && !host->fullscreen() && !videoShown())) {
       return;
     }
     if (host == m_window && (m_choosingSubtitle || (m_seek != nullptr && m_seek->dragging()))) {
       return;
     }
-    const auto overControls = [bar = host == m_pip ? m_pipControls : m_controlsBar](const Node* node) {
+    const auto overControls = [bar = host == m_pip ? m_pipControls : m_controlsBar, top = m_videoTop](const Node* node) {
       for (; node != nullptr; node = node->parent()) {
-        if (node == bar) {
+        if (node == bar || node == top) {
           return true;
         }
       }
@@ -2037,6 +2367,10 @@ void PlayerWindow::fadeControls(AppWindow& host, bool in) {
       m_controlsAnim, m_controlsMix, in ? 1.0F : 0.0F, Style::spring(in ? Tokens::springFade : Tokens::springFadeOut),
       [this, target](float v) {
         m_controlsMix = v;
+        if (m_videoTop != nullptr && target == m_window) {
+          m_videoTop->setVisible(m_controlsVisible || v > 0.0F);
+          m_videoTop->setOpacity(v);
+        }
         if (Node* bar = target == m_pip ? m_pipControls : m_controlsBar) {
           bar->setVisible(m_controlsVisible || v > 0.0F);
           bar->setOpacity(v);
@@ -2083,11 +2417,13 @@ namespace {
   };
 } // namespace
 
-bool PlayerWindow::libraryShown() const {
-  const MpvPlayer::State& st = mpv().state();
-  return m_app.m_library != nullptr && !st.hasVideo
-      && (!m_app.m_library->tracks().empty() || !m_app.m_library->playlists().empty());
+bool PlayerWindow::hasLibrary() const {
+  return m_app.m_library != nullptr
+      && (!m_app.m_library->tracks().empty() || !m_app.m_library->playlists().empty() || m_app.m_videos->count() > 0
+          || !m_app.m_watching.empty());
 }
+
+bool PlayerWindow::libraryShown() const { return hasLibrary() && !mpv().state().hasVideo; }
 
 bool PlayerWindow::nowPlayingEmpty() const { return !m_levels.back().page.has_value() && mpv().state().idle; }
 
@@ -2108,6 +2444,10 @@ PlayerWindow::LibraryView PlayerWindow::shownView() const {
     return LibraryView::Search;
   }
   switch (m_levels.front().page.value_or(*shown.page).kind) {
+  case LibraryPage::Kind::Home:
+  case LibraryPage::Kind::Watching:
+  case LibraryPage::Kind::Lately: return LibraryView::Home;
+  case LibraryPage::Kind::Videos: return LibraryView::Videos;
   case LibraryPage::Kind::Albums:
   case LibraryPage::Kind::Album: return LibraryView::Albums;
   case LibraryPage::Kind::Artists:
@@ -2120,10 +2460,18 @@ PlayerWindow::LibraryView PlayerWindow::shownView() const {
   return LibraryView::Albums;
 }
 
-bool PlayerWindow::canGoBack() const { return libraryShown() && m_levels.size() > (nowPlayingEmpty() ? 2U : 1U); }
+bool PlayerWindow::canGoBack() const {
+  if (m_cut != nullptr) {
+    return true;
+  }
+  if (mpv().state().hasVideo) {
+    return m_pip == nullptr && hasLibrary();
+  }
+  return libraryShown() && m_levels.size() > (nowPlayingEmpty() ? 2U : 1U);
+}
 
 bool PlayerWindow::canGoForward() const {
-  return libraryShown() && !m_forward.empty() && (m_forward.back().page.has_value() || !mpv().state().idle);
+  return m_cut == nullptr && libraryShown() && !m_forward.empty() && (m_forward.back().page.has_value() || !mpv().state().idle);
 }
 
 // Makes the level on screen the newest one before the history changes.
@@ -2143,18 +2491,42 @@ void PlayerWindow::libraryChanged() {
   };
   std::erase_if(m_levels, lost);
   std::erase_if(m_forward, lost);
+  const LibraryPage start = startPage();
+  if (m_levels.empty()) {
+    m_levels.push_back({.page = start});
+  }
+  if (!m_sectionPicked && m_levels.size() == 1 && m_levels.front().page.has_value()) {
+    m_levels.front().page = start;
+  }
+  for (auto* levels : {&m_levels, &m_forward}) {
+    for (LibraryLevel& level : *levels) {
+      if (level.page.has_value() && level.page->kind == LibraryPage::Kind::Home && !HomePage::any(m_app.media())) {
+        level.page = start;
+      }
+    }
+  }
+  if (m_idleLevel.page.has_value()) {
+    m_idleLevel.page = start;
+  }
+  nowPlayingChanged();
   if (m_window == nullptr) {
     return;
   }
-  if (m_libraryPane != nullptr) {
-    m_libraryPane->savePlace();
+  syncVideoWindow();
+  if (m_libraryPage != nullptr) {
+    m_libraryPage->savePlace();
   }
   if (libraryShown() != (m_sidebar != nullptr)) {
     updateSidebar();
     m_window->requestRebuild();
-  } else if (m_pane != nullptr) {
+    return;
+  }
+  if (m_sidebar != nullptr && sections() != m_sections) {
+    m_window->rebuildSidebar();
+  }
+  if (m_pane != nullptr) {
     // At once: the page on screen still counts in the old library.
-    m_window->updateInPlace([this](Renderer& renderer) { fillPane(renderer); });
+    m_window->updateInPlace([this](Renderer&) { fillPane(); });
     m_window->refreshNavigation();
   }
 }
@@ -2175,18 +2547,27 @@ void PlayerWindow::updateSidebar() {
     const auto section = [&](LibraryView view, const char* symbol, const char* name) {
       entries.push_back({.id = static_cast<int>(view), .symbol = symbol, .name = i18n::tr(name)});
     };
-    if (!mpv().state().idle) {
-      section(LibraryView::NowPlaying, "player-play", "player.library.now-playing");
-    }
-    section(LibraryView::Albums, "disc", "player.library.albums");
-    section(LibraryView::Artists, "microphone-2", "player.library.artists");
-    section(LibraryView::Songs, "music", "player.library.songs");
     const float s = m_window->uiScale();
     m_rail = LibrarySidebar::isRail(s, width);
-    if (m_rail) {
-      section(LibraryView::Playlists, "playlist", "player.library.playlists");
+    m_sections = sections();
+    const bool music = std::ranges::contains(m_sections, LibraryView::Playlists);
+    for (const LibraryView view : m_sections) {
+      switch (view) {
+      case LibraryView::Home: section(view, "home", "player.home.title"); break;
+      case LibraryView::Albums: section(view, "disc", "player.library.albums"); break;
+      case LibraryView::Artists: section(view, "microphone-2", "player.library.artists"); break;
+      case LibraryView::Songs: section(view, "music", "player.library.songs"); break;
+      case LibraryView::Videos: section(view, "movie", "player.library.videos"); break;
+      case LibraryView::Playlists:
+        if (m_rail) { // else they have their own list
+          section(view, "playlist", "player.library.playlists");
+        }
+        break;
+      case LibraryView::NowPlaying:
+      case LibraryView::Search: break;
+      }
     }
-    LibrarySidebar::Playlists lists{.create = [this] { newPlaylist({}); },
+    LibrarySidebar::Playlists lists{.shown = music, .create = [this] { newPlaylist({}); },
                                     .menu = [this](int id, float x, float y) { playlistMenu(static_cast<std::size_t>(id - kFirstPlaylist), x, y); }};
     for (const MusicPlaylist& list : m_app.m_library->playlists()) {
       lists.entries.push_back({.id = kFirstPlaylist + static_cast<int>(lists.entries.size()), .symbol = "playlist", .name = list.name,
@@ -2196,7 +2577,9 @@ void PlayerWindow::updateSidebar() {
       if (id >= kFirstPlaylist) {
         showPlaylist(static_cast<std::size_t>(id - kFirstPlaylist));
       } else {
-        showView(static_cast<LibraryView>(id));
+        const auto view = static_cast<LibraryView>(id);
+        rememberSection(view);
+        showView(view);
       }
     });
     m_sidebar = sidebar.get();
@@ -2220,12 +2603,15 @@ void PlayerWindow::showView(LibraryView view) {
   LibraryLevel level;
   switch (view) {
   case LibraryView::NowPlaying: level.page.reset(); break;
+  case LibraryView::Home: level.page = {.kind = LibraryPage::Kind::Home}; break;
+  case LibraryView::Videos: level.page = {.kind = LibraryPage::Kind::Videos}; break;
   case LibraryView::Albums: level.page = {.kind = LibraryPage::Kind::Albums}; break;
   case LibraryView::Artists: level.page = {.kind = LibraryPage::Kind::Artists}; break;
   case LibraryView::Songs: level.page = {.kind = LibraryPage::Kind::Songs}; break;
   case LibraryView::Playlists: level.page = {.kind = LibraryPage::Kind::Playlists}; break;
   case LibraryView::Search: return; // no section to pick
   }
+  m_sectionPicked = true;
   m_levels.clear();
   m_levels.push_back(std::move(level));
   m_forward.clear();
@@ -2249,6 +2635,7 @@ void PlayerWindow::showPlaylist(std::size_t index) {
   if (index >= playlists.size()) {
     return;
   }
+  m_sectionPicked = true;
   m_levels.clear();
   m_levels.push_back({.page = LibraryPage{.kind = LibraryPage::Kind::Playlist, .key = playlists[index].file.native()}});
   m_forward.clear();
@@ -2272,7 +2659,7 @@ PlayerWindow::Songs PlayerWindow::songsOf(std::optional<std::size_t> index) cons
 
 namespace {
   // Menu ids: the rows of a song's or a playlist's own menu, then one per playlist.
-  enum SongMenu : std::int32_t { kPlayNext = 1, kGoToAlbum, kGoToArtist, kTakeOut, kPlay, kShuffle, kRename, kTrash, kNewPlaylist };
+  enum SongMenu : std::int32_t { kPlayNext = 1, kPlayLast, kGoToAlbum, kGoToArtist, kTakeOut, kPlay, kShuffle, kRename, kTrash, kNewPlaylist };
   constexpr std::int32_t kInPlaylist = 100;
 
   bool holdsAll(const MusicPlaylist& list, const std::vector<std::filesystem::path>& songs) {
@@ -2334,6 +2721,7 @@ void PlayerWindow::songMenu(std::size_t index, float sceneX, float sceneY) {
   const LibraryPage page = m_libraryPane->page();
   std::vector<ContextMenuControlEntry> entries;
   entries.push_back({.id = kPlayNext, .label = i18n::tr("player.playlist.play-next"), .enabled = !mpv().state().idle});
+  entries.push_back({.id = kPlayLast, .label = i18n::tr("player.playlist.play-last"), .enabled = queued()});
   entries.push_back({.label = i18n::tr("player.playlist.add-to"), .hasSubmenu = true, .children = playlistEntries(songs)});
   if (page.kind == LibraryPage::Kind::Playlist) {
     entries.push_back({.id = kTakeOut, .label = i18n::tr("player.playlist.remove")});
@@ -2351,7 +2739,9 @@ void PlayerWindow::songMenu(std::size_t index, float sceneX, float sceneY) {
   }
   m_window->openContextMenu(std::move(entries), sceneX, sceneY, [this, songs, index, albumOf, artistOf](std::int32_t id) {
     if (id == kPlayNext) {
-      mpv().playNext({songs.front().string()});
+      enqueue(songs, true);
+    } else if (id == kPlayLast) {
+      enqueue(songs, false);
     } else if (id == kTakeOut) {
       if (songsOf(index) == songs) { // the page may have changed under the menu
         removeFromPlaylist(index);
@@ -2375,6 +2765,8 @@ void PlayerWindow::playlistMenu(std::size_t index, float sceneX, float sceneY) {
   std::vector<ContextMenuControlEntry> entries;
   entries.push_back({.id = kPlay, .label = i18n::tr("player.library.play"), .enabled = any});
   entries.push_back({.id = kShuffle, .label = i18n::tr("player.library.shuffle"), .enabled = any});
+  entries.push_back({.id = kPlayNext, .label = i18n::tr("player.playlist.play-next"), .enabled = any && queued()});
+  entries.push_back({.id = kPlayLast, .label = i18n::tr("player.playlist.play-last"), .enabled = any && queued()});
   entries.push_back({.separator = true});
   if (!m_rail) {
     entries.push_back({.id = kRename, .label = i18n::tr("player.playlist.rename")});
@@ -2388,6 +2780,8 @@ void PlayerWindow::playlistMenu(std::size_t index, float sceneX, float sceneY) {
     }
     if (id == kPlay || id == kShuffle) {
       playPlaylistAt(at, 0, id == kShuffle);
+    } else if (id == kPlayNext || id == kPlayLast) {
+      enqueue(now[at].entries, id == kPlayNext);
     } else if (id == kRename) {
       renamePlaylist(at);
     } else if (id == kTrash && m_app.m_library->trashPlaylist(file)) {
@@ -2469,9 +2863,9 @@ std::unique_ptr<Node> PlayerWindow::buildSearch(float scale) {
           searchLibrary("");
           return true;
         }
-        if (KeySymbol::isDown(sym) && m_libraryPane != nullptr) {
-          m_window->input().setKeyboardFocus(m_libraryPane->focusArea());
-          m_libraryPane->syncFocus();
+        if (KeySymbol::isDown(sym) && m_libraryPage != nullptr) {
+          m_window->input().setKeyboardFocus(m_libraryPage->focusArea());
+          m_libraryPage->syncFocus();
           return true;
         }
         return false;
@@ -2496,7 +2890,7 @@ void PlayerWindow::searchLibrary(const std::string& text) {
     std::erase_if(m_levels, isSearch);
     std::erase_if(m_forward, isSearch);
     if (m_levels.empty()) {
-      m_levels.emplace_back();
+      m_levels.push_back({.page = startPage()});
     }
     if (shown) {
       swapPage();
@@ -2532,12 +2926,26 @@ void PlayerWindow::playFound(const std::string& query, std::size_t index) {
   for (const std::size_t i : m_app.m_library->search(query).songs) {
     paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
-  playQueue(paths, false, index);
+  if (paths.empty()) {
+    if (const auto videos = m_app.m_videos->search(query); !videos.empty()) {
+      watch(videos.front()->path);
+    }
+    return;
+  }
+  playQueue(std::move(paths), false, index, i18n::tr("player.up-next.search", "query", query));
 }
 
 bool PlayerWindow::libraryBack() {
   if (!canGoBack()) {
     return false;
+  }
+  if (m_cut != nullptr) {
+    leaveCut();
+    return true;
+  }
+  if (mpv().state().hasVideo) {
+    leaveVideo();
+    return true;
   }
   dropEmptyNowPlaying();
   m_forward.push_back(std::move(m_levels.back()));
@@ -2567,8 +2975,8 @@ void PlayerWindow::openLevel(LibraryPage page) {
 }
 
 void PlayerWindow::swapPage() {
-  if (m_libraryPane != nullptr) {
-    m_libraryPane->savePlace();
+  if (m_libraryPage != nullptr) {
+    m_libraryPage->savePlace();
   }
   if (m_window == nullptr) {
     return;
@@ -2585,22 +2993,55 @@ void PlayerWindow::swapPage() {
   DeferredCall::callLaterIfAlive(m_alive, [this] {
     m_swapQueued = false;
     if (m_window != nullptr && m_pane != nullptr) {
-      m_window->updateInPlace([this](Renderer& renderer) { fillPane(renderer); });
+      m_window->updateInPlace([this](Renderer&) { fillPane(); });
       m_window->refreshNavigation();
     }
   });
 }
 
+bool PlayerWindow::heldSwitch(const KeyboardEvent& event) const {
+  if (!event.pressed || !event.repeat) {
+    return false;
+  }
+  constexpr std::array kGoesOn{std::string_view("player.back"), std::string_view("player.forward"), std::string_view("player.volume-up"),
+                               std::string_view("player.volume-down")};
+  const AppCommand* command = m_app.commands().holder({.sym = event.sym, .modifiers = event.modifiers});
+  return command != nullptr && !std::ranges::contains(kGoesOn, std::string_view(command->id));
+}
+
 bool PlayerWindow::libraryKey(const KeyboardEvent& event) {
+  if (m_cut != nullptr) {
+    return cutKey(event);
+  }
   const InputArea* focus = m_window->input().focusedArea();
   bool taken = false;
+  const bool typing = focus != nullptr && focus->textInputClient() != nullptr && (event.modifiers & KeyMod::Ctrl) == 0;
+  if (!typing && heldSwitch(event)) {
+    return true;
+  }
+  if (LyricsView* lyrics = m_nowPage != nullptr ? m_nowPage->lyrics() : nullptr; lyrics != nullptr && focus == lyrics->focusArea()) {
+    taken = lyrics->onKey(event);
+    if (taken) {
+      m_window->invalidate();
+    }
+    return taken;
+  }
+  if (m_queuePane != nullptr && focus == m_queuePane->focusArea()) {
+    taken = m_queuePane->onKey(event);
+    if (taken) {
+      m_window->input().setKeyboardFocus(m_queuePane->focusArea());
+      m_queuePane->syncFocus();
+      m_window->invalidate();
+    }
+    return taken;
+  }
   if (m_sidebar != nullptr && focus == m_sidebar->focusArea()) {
     taken = m_sidebar->onKey(event);
-  } else if (m_libraryPane != nullptr && (focus == nullptr || focus == m_libraryPane->focusArea())) {
-    taken = m_libraryPane->onKey(event);
+  } else if (m_libraryPage != nullptr && (focus == nullptr || m_libraryPage->holdsFocus(focus))) {
+    taken = m_libraryPage->onKey(event);
     if (taken) {
-      m_window->input().setKeyboardFocus(m_libraryPane->focusArea());
-      m_libraryPane->syncFocus();
+      m_window->input().setKeyboardFocus(m_libraryPage->focusArea());
+      m_libraryPage->syncFocus();
     }
   }
   if (taken) {
@@ -2618,14 +3059,15 @@ void PlayerWindow::playAlbumAt(std::size_t album, std::size_t index) {
   for (const std::size_t i : albums[album].tracks) {
     paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
-  playQueue(paths, true, index);
+  playQueue(std::move(paths), true, index, albums[album].title);
 }
 
-void PlayerWindow::playQueue(const std::vector<std::string>& paths, bool albumGain, std::size_t start) {
+void PlayerWindow::playQueue(std::vector<std::string> paths, bool albumGain, std::size_t start, std::string source, bool shuffled) {
   if (paths.empty() || !mpv().initialize()) {
     return;
   }
   restoreSubtitleStyle();
+  restoreVolume();
   saveResume();
   m_resume = {};
   m_clips.clear();
@@ -2643,26 +3085,32 @@ void PlayerWindow::playQueue(const std::vector<std::string>& paths, bool albumGa
 #else
   placeVideo();
 #endif
-  mpv().loadList(paths, albumGain, start);
-  if (m_levels.back().page.has_value()) {
-    m_levels.push_back({.page = std::nullopt});
+  if (shuffled) {
+    start = std::uniform_int_distribution<std::size_t>(0, paths.size() - 1)(m_random);
   }
-  m_forward.clear();
-  // The first track of an idle player brings the bar and the Now Playing section: the idle change rebuilds the window.
-  if (!mpv().state().idle) {
-    swapPage();
-  } else if (m_libraryPane != nullptr) {
-    m_libraryPane->savePlace();
+  m_queue.start(std::move(paths), std::move(source));
+  m_queueAt = shuffled ? m_queue.shuffle(true, start, m_random) : std::min(start, m_queue.items().size() - 1);
+  m_queueAlbumGain = albumGain;
+  // The page stays: the bar says what plays. An idle player's own page is the one that shows now.
+  dropEmptyNowPlaying();
+  mpv().loadList(m_queue.paths(), albumGain, m_queueAt, shuffled);
+  if (m_app.state().get<bool>("/player/repeat-music", false)) {
+    mpv().setRepeat(MpvPlayer::Repeat::All);
+  }
+  queueChanged();
+  // The first track of an idle player brings the bar: the idle change rebuilds the window.
+  if (m_libraryPage != nullptr) {
+    m_libraryPage->savePlace();
   }
 }
 
-void PlayerWindow::fillPane(Renderer& renderer) {
+void PlayerWindow::fillPane() {
   const float s = m_window->uiScale();
   const MpvPlayer::State& st = mpv().state();
-  const bool focused = m_libraryPane != nullptr && m_libraryPane->focusArea()->focused();
+  const bool focused = m_libraryPage != nullptr && m_libraryPage->holdsFocus(m_window->input().focusedArea());
+  m_libraryPage = nullptr;
   m_libraryPane = nullptr;
-  m_nowArt = nullptr;
-  m_nowTitle = m_nowDetail = nullptr;
+  m_nowPage = nullptr;
   if (m_page != nullptr) {
     const auto old = m_pane->removeChild(std::exchange(m_page, nullptr));
     m_window->input().forgetDetached(); // while the page still lives
@@ -2679,9 +3127,9 @@ void PlayerWindow::fillPane(Renderer& renderer) {
                               .color = colorSpecFromRole(ColorRole::Label2)}));
     page = std::move(away);
   } else if (libraryShown() && shownLevel().page.has_value()) {
-    page = buildLibrary(s);
+    page = shownLevel().page->kind == LibraryPage::Kind::Home ? buildHome(s) : buildLibrary(s);
   } else if (!st.idle && !st.hasVideo) {
-    page = buildNowPlaying(renderer, s);
+    page = buildNowPlaying(s);
   } else if (st.idle) {
     page = buildEmpty(s);
   }
@@ -2689,8 +3137,8 @@ void PlayerWindow::fillPane(Renderer& renderer) {
     return;
   }
   m_page = m_pane->addChild(std::move(page));
-  if (m_libraryPane != nullptr && (std::exchange(shownLevel().place->focused, false) || focused)) {
-    m_window->input().setFocus(m_libraryPane->focusArea());
+  if (m_libraryPage != nullptr && (std::exchange(shownLevel().place->focused, false) || focused)) {
+    m_window->input().setFocus(m_libraryPage->focusArea());
   }
 }
 
@@ -2711,6 +3159,7 @@ std::unique_ptr<Node> PlayerWindow::buildLibrary(float s) {
           playPlaylistAt(item, index);
         }
       },
+      .playAlbum = [this](const LibraryPage& album) { playAlbumOf(album); },
       .shuffle = [this, kind = page.kind, item] {
         if (kind == LibraryPage::Kind::Playlist) {
           playPlaylistAt(item, 0, true);
@@ -2718,8 +3167,11 @@ std::unique_ptr<Node> PlayerWindow::buildLibrary(float s) {
           playAlbumShuffled(item);
         }
       },
+      .watch = [this](const std::filesystem::path& video) { watch(video); },
       .menu = [this](std::size_t index, float x, float y) {
-        if (const auto playlist = m_libraryPane->playlistAt(index)) {
+        if (const std::filesystem::path* video = m_libraryPane->videoAt(index)) {
+          videoMenu(*video, x, y);
+        } else if (const auto playlist = m_libraryPane->playlistAt(index)) {
           playlistMenu(*playlist, x, y);
         } else {
           songMenu(index, x, y);
@@ -2736,9 +3188,9 @@ std::unique_ptr<Node> PlayerWindow::buildLibrary(float s) {
       .remove = [this](std::size_t index) { removeFromPlaylist(index); },
       .move = [this](std::size_t from, std::size_t to) { moveInPlaylist(from, to); },
   };
-  auto pane = std::make_unique<LibraryPane>(*m_app.m_library, page, level.place, std::move(host), s);
+  auto pane = std::make_unique<LibraryPane>(m_app.media(), page, level.place, std::move(host), s);
   pane->setFlexGrow(1.0F);
-  m_libraryPane = pane.get();
+  m_libraryPage = m_libraryPane = pane.get();
   syncPlayingRow();
   return pane;
 }
@@ -2791,8 +3243,7 @@ void PlayerWindow::playAlbumShuffled(std::size_t album) {
   for (const std::size_t i : albums[album].tracks) {
     paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
-  std::shuffle(paths.begin(), paths.end(), std::mt19937{std::random_device{}()});
-  playQueue(paths, true, 0);
+  playQueue(std::move(paths), true, 0, albums[album].title, true);
 }
 
 void PlayerWindow::playSongsAt(std::size_t index) {
@@ -2800,95 +3251,90 @@ void PlayerWindow::playSongsAt(std::size_t index) {
   for (const std::size_t i : m_app.m_library->songs()) {
     paths.push_back(m_app.m_library->tracks()[i].path.string());
   }
-  playQueue(paths, false, index);
+  playQueue(std::move(paths), false, index, i18n::tr("player.library.songs"));
 }
 
-const MusicTrack* PlayerWindow::playingTrack() const {
-  if (m_app.m_library == nullptr) {
-    return nullptr;
-  }
-  const auto& tracks = m_app.m_library->tracks();
-  const auto it = std::ranges::find_if(tracks, [&](const MusicTrack& t) { return t.path.native() == mpv().state().path; });
-  return it != tracks.end() ? &*it : nullptr;
+const MusicTrack* PlayerWindow::playingTrack() const { return trackOf(mpv().state().path); }
+
+const MusicTrack* PlayerWindow::trackOf(const std::string& path) const {
+  return m_app.m_library != nullptr ? m_app.m_library->findTrack(path) : nullptr;
 }
 
-std::filesystem::path PlayerWindow::looseArt(const std::string& path) {
+void PlayerWindow::readLoose(const std::string& path) {
   std::error_code localError;
-  // A local file outside the library: its cover is looked up once per file (headers only) on a worker, since it reads
-  // tags and writes the cover cache. A URL never is: an http read has no timeout.
-  if (!path.starts_with('/') || !std::filesystem::is_regular_file(path, localError)) {
-    return {};
+  // A local file outside the library: its tags and its cover are looked up once per file (headers only) on a worker,
+  // since that writes the cover cache. A URL never is: an http read has no timeout.
+  if (m_loosePath == path || !path.starts_with('/') || !std::filesystem::is_regular_file(path, localError)) {
+    return;
   }
-  if (m_looseArtPath != path) {
-    m_looseArtPath = path;
-    m_looseArt.clear();
-    BlockingPool::instance().run<std::filesystem::path>(
-        m_alive,
-        [path, cache = std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/art"] {
-          MusicTrack track;
-          if (!MusicLibrary::readTags(path, track)) {
-            return std::filesystem::path{};
-          }
-          MusicAlbum single{.title = track.album, .artist = track.artist, .tracks = {0}};
-          const std::vector<MusicTrack> one{track};
-          MusicLibrary::findArt(single, one, cache);
-          return single.art;
-        },
-        [this, path](std::filesystem::path found) {
-          if (m_looseArtPath != path || found.empty()) {
-            return;
-          }
-          m_looseArt = std::move(found);
-          if (m_nowArt != nullptr) {
-            m_window->updateInPlace([this](Renderer& renderer) { syncNowPlaying(renderer); });
-          }
+  m_loosePath = path;
+  m_loose = {};
+  BlockingPool::instance().run<Loose>(
+      m_alive,
+      [path, cache = std::filesystem::path(g_get_user_cache_dir()) / "andromeda/player/art"] {
+        Loose found;
+        if (MusicLibrary::readTags(path, found.track)) {
+          MusicAlbum single{.title = found.track.album, .artist = found.track.artist, .tracks = {0}};
+          MusicLibrary::findArt(single, {found.track}, cache);
+          found.art = single.art;
         }
-    );
+        return found;
+      },
+      [this, path](Loose found) {
+        if (m_loosePath != path) {
+          return;
+        }
+        m_loose = std::move(found);
+        nowPlayingChanged();
+      }
+  );
+}
+
+// Tags or a cover arrived after the file started, or the library was read again.
+void PlayerWindow::nowPlayingChanged() {
+  m_nowStale = true;
+  if (m_nowPage != nullptr) {
+    m_window->updateInPlace([this](Renderer&) { syncNowPlaying(); });
   }
-  return m_looseArt;
+#if !defined(__APPLE__)
+  if (m_app.m_selected == this && m_app.m_mpris != nullptr) {
+    m_app.m_mpris->update(false);
+  }
+#endif
 }
 
-std::unique_ptr<Node> PlayerWindow::buildNowPlaying(Renderer& renderer, float s) {
-  auto panel = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Style::spaceSm * s,
-                           .flexGrow = 1.0F});
-  panel->setFill(colorSpecFromRole(ColorRole::SolidRegular));
-  m_nowArt = static_cast<CoverArt*>(panel->addChild(std::make_unique<CoverArt>(s)));
-  panel->addChild(ui::label({.out = &m_nowTitle, .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
-                             .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .ellipsize = TextEllipsize::End}));
-  panel->addChild(ui::label({.out = &m_nowDetail, .fontSize = Style::fontSizeBody * s,
-                             .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 1, .ellipsize = TextEllipsize::End}));
-  syncNowPlaying(renderer);
-  return panel;
-}
-
-void PlayerWindow::syncNowPlaying(Renderer& renderer) {
+const NowPlaying& PlayerWindow::nowPlaying() {
   const MpvPlayer::State& st = mpv().state();
-  m_shownPath = st.path;
-  m_shownTitle = st.title;
-  std::string title = st.title;
-  std::string detail;
-  std::filesystem::path art;
+  // The kind of file is known with its length: a video outside the library is not searched for music tags.
+  const bool music = !st.idle && !st.hasVideo && st.duration > 0.0;
+  if (!m_nowStale && st.path == m_nowFor.path && st.title == m_nowFor.title && music == m_nowFor.music) {
+    return m_now;
+  }
+  m_nowStale = false;
+  m_nowFor = {.path = st.path, .title = st.title, .music = music};
+  m_now = {.title = st.title};
   if (const MusicTrack* track = playingTrack()) {
     // mpv's media-title arrives after the path: the tag title is known already.
-    title = !track->title.empty() ? track->title : title;
-    detail = track->artist + (track->artist.empty() || track->album.empty() ? "" : " — ") + track->album;
-    // By track index: a compilation's album artist is "Various Artists", not the track's artist.
-    const auto index = static_cast<std::size_t>(track - m_app.m_library->tracks().data());
-    for (const MusicAlbum& album : m_app.m_library->albums()) {
-      if (std::ranges::contains(album.tracks, index)) {
-        art = album.art;
-        break;
+    m_now.title = !track->title.empty() ? track->title : st.title;
+    m_now.artist = track->artist;
+    m_now.album = track->album;
+    m_now.track = track->track;
+    if (const MusicAlbum* album = m_app.m_library->albumOf(*track)) {
+      m_now.art = album->art;
+    }
+  }
+  if (music && m_now.art.empty()) {
+    readLoose(st.path);
+    if (m_loosePath == st.path) {
+      m_now.art = m_loose.art;
+      if (m_now.artist.empty() && m_now.album.empty()) {
+        m_now.artist = m_loose.track.artist;
+        m_now.album = m_loose.track.album;
+        m_now.track = m_loose.track.track;
       }
     }
   }
-  if (art.empty()) {
-    art = looseArt(st.path);
-  }
-  m_nowArt->show(renderer, art, kNowPlayingArt * m_window->uiScale());
-  m_nowTitle->setText(title);
-  m_nowDetail->setText(detail);
-  m_nowDetail->setVisible(!detail.empty());
-  m_nowDetail->setParticipatesInLayout(!detail.empty());
+  return m_now;
 }
 
 std::unique_ptr<Slider> PlayerWindow::buildSeek(float scale, bool compact) {
@@ -3030,16 +3476,17 @@ void PlayerWindow::requestThumbnail() {
 }
 
 void PlayerWindow::syncCaptionPosition() {
-  if (m_immersive && m_window != nullptr && m_pip == nullptr && m_controlsBar != nullptr
+  MpvPlayer& engine = m_cut != nullptr ? m_cut->preview.engine() : mpv();
+  if (videoShown() && m_window != nullptr && m_controlsBar != nullptr
       && (m_controlsVisible || m_controlsMix > 0.0F)) {
     const float height = m_window->contentRect().height;
     if (height > 0.0F) {
       const float above = m_controlsBar->y() - Tokens::spaceP8 * m_window->uiScale();
-      mpv().setSubtitleCeiling(static_cast<int>(std::floor(100.0F * above / height)));
+      engine.setSubtitleCeiling(static_cast<int>(std::floor(100.0F * above / height)));
       return;
     }
   }
-  mpv().setSubtitleCeiling();
+  engine.setSubtitleCeiling();
 }
 
 void PlayerWindow::syncCapsuleGlass(bool moving) {
@@ -3071,13 +3518,15 @@ void PlayerWindow::syncCapsuleGlass(bool moving) {
   // The same spring drives content and compositor glass. Older compositors keep the in-scene tint instead.
   GlassRect rect{.width = m_controlsBar->width(), .height = m_controlsBar->height()};
   Node::mapToScene(m_controlsBar, 0.0F, 0.0F, rect.x, rect.y);
-  const float radius = Style::scaledRadius(Tokens::radiusR16, m_window->uiScale());
+  const bool cut = m_cut != nullptr;
+  const float radius = Style::scaledRadius(cut ? Tokens::radiusR24 : Tokens::radiusR16, m_window->uiScale());
   if (moving) {
     surface->moveGlassCard(rect, radius, m_controlsMix);
     return;
   }
   const bool tinted = surface->setGlassCard(GlassCard{
-      .rect = rect, .radius = radius, .material = Style::islandGlass(), .opacity = m_controlsMix, .node = m_controlsBar, .role = glass::Role::Bar, .inkRoot = m_controlsBar});
+      .rect = rect, .radius = radius, .material = cut ? Style::glassMaterial(glass::Kind::Tooltip) : Style::islandGlass(), .opacity = m_controlsMix,
+      .node = m_controlsBar, .role = cut ? glass::Role::Tip : glass::Role::Bar, .inkRoot = m_controlsBar});
   m_capsuleFill->setVisible(!tinted);
 }
 
@@ -3205,6 +3654,9 @@ std::unique_ptr<Node> PlayerWindow::buildCapsule(float scale, float width, float
   }
   add(&m_chaptersButton, "list", i18n::tr("player.transport.chapters"), [this] { openChapters(); }, {}, st.canSeek() && !st.chapters.empty());
   add(&m_moreButton, "adjustments", i18n::tr("player.transport.more"), [this] { openPlayback(); });
+  if (canCut()) {
+    add(nullptr, "scissors", i18n::tr("player.cut.title"), [this] { startCut(); });
+  }
   add(nullptr, "picture-in-picture", i18n::tr("player.commands.view-pip"), [this] { requestPip(); });
   add(nullptr, m_window->fullscreen() ? "minimize" : "maximize", i18n::tr("player.commands.view-fullscreen"),
       [this] { toggleFullscreen(); });
@@ -3219,10 +3671,12 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   const float s = m_window->uiScale();
   const MpvPlayer::State& st = mpv().state();
   clearTransport();
-  m_immersive = !st.idle && st.hasVideo && m_pip == nullptr
-      && width >= (Tokens::componentPlayerCapsuleWidth + Tokens::spaceP24) * s;
+  if (m_cut != nullptr) {
+    return buildCut(renderer, width, height);
+  }
+  m_immersive = videoShown() && width >= (Tokens::componentPlayerCapsuleWidth + Tokens::spaceP24) * s;
   if (m_pip == nullptr) {
-    if (!m_window->fullscreen() && !m_immersive) {
+    if (!m_window->fullscreen() && !videoShown()) {
       resetControls();
     } else if (m_controlsVisible && !m_hideControls.active()) {
       showControls();
@@ -3232,47 +3686,60 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   m_stage = content.get();
   content->setSize(width, height);
   content->setFlexGrow(1.0F);
-  const float barHeight = Tokens::sizeRowTwo * s;
+  const bool music = !st.idle && !st.hasVideo;
+  const float barHeight = music ? PlayingBar::barHeight(s) : Tokens::sizeRowTwo * s;
   m_paneReservesBar = paneReservesBar();
   const float paneHeight = m_paneReservesBar ? std::max(0.0F, height - barHeight) : height;
 
   // The video area: click toggles pause, double-click toggles full screen, pointer entry or motion shows controls.
   auto area = ui::inputArea({});
   area->setSize(width, paneHeight);
-  area->setOnPress([this, last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
-    if (!data.pressed || data.button != BTN_LEFT) {
-      return;
-    }
-    if (last != 0 && data.time - last < kDoubleClickMs) {
-      last = 0;
-      mpv().togglePause(); // undo the first click's toggle
-      if (m_window != nullptr) {
-        m_window->toggleFullscreen();
-      }
-      return;
-    }
-    last = data.time;
-    mpv().togglePause();
-  });
-  if (!st.idle && st.hasVideo && m_pip == nullptr) {
+  if (videoShown()) {
+    letMove(*area, *m_window, s, videoMoves([this] { m_window->toggleFullscreen(); }));
     area->setOnEnter([this](const InputArea::PointerData&) { showControls(); });
+  } else {
+    area->setOnPress([this, last = std::uint32_t{0}](const InputArea::PointerData& data) mutable {
+      if (!data.pressed || data.button != BTN_LEFT) {
+        return;
+      }
+      if (last != 0 && data.time - last < kDoubleClickMs) {
+        last = 0;
+        mpv().togglePause(); // undo the first click's toggle
+        if (m_window != nullptr) {
+          m_window->toggleFullscreen();
+        }
+        return;
+      }
+      last = data.time;
+      mpv().togglePause();
+    });
+    area->setOnMotion([this](const InputArea::PointerData&) { showControls(); });
   }
-  area->setOnMotion([this](const InputArea::PointerData&) { showControls(); });
   // An InputArea does not stretch its child: the pane takes the area's size, and its child grows into it.
   auto pane = ui::column({.align = FlexAlign::Stretch, .width = width, .height = paneHeight});
   m_pane = pane.get();
-  fillPane(renderer);
-  const auto place = [this, &content, area = area.get(), pane = pane.get(), barHeight,
+  fillPane();
+  const auto place = [this, &content, area = area.get(), pane = pane.get(), barHeight, s,
                       edge = Tokens::spaceP24 * s](Node* controls, bool capsule) {
     content->setPlace([=, this](float w, float h) {
       const float paneH = m_paneReservesBar ? std::max(0.0F, h - barHeight) : h;
-      area->setSize(w, paneH);
-      pane->setSize(w, paneH);
+      // Up next beside the page, or in its place where both have no room.
+      const float queueW = m_queuePane == nullptr ? 0.0F : w < kQueueBeside * s ? w : std::round(kQueueWidth * s);
+      if (m_queuePane != nullptr) {
+        m_queuePane->setPosition(w - queueW, 0.0F);
+        m_queuePane->setSize(queueW, paneH);
+      }
+      const float pageW = queueW < w ? w - queueW : w;
+      area->setSize(pageW, paneH);
+      pane->setSize(pageW, paneH);
       if (controls != nullptr && capsule) {
         controls->setPosition((w - controls->width()) / 2.0F, h - edge - controls->height());
       } else if (controls != nullptr) {
         controls->setPosition(0.0F, h - barHeight);
         controls->setSize(w, barHeight);
+      }
+      if (m_videoTop != nullptr) {
+        m_videoTop->setSize(w, Tokens::sizeControlM * s);
       }
       if (m_toast.has_value()) {
         m_toast->resize(w, controls != nullptr ? std::min(paneH, controls->y()) : paneH); // above the controls
@@ -3290,9 +3757,29 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
     return content;
   }
 
+  if (m_window->contentCards() && !m_window->fullscreen()) {
+    content->addChild(buildVideoTop(s));
+  }
   if (m_immersive) {
     content->addChild(buildCapsule(s, width, height));
     place(m_controlsBar, true);
+    return content;
+  }
+  if (music) {
+    if (queueShown()) {
+      content->addChild(buildQueuePane(s));
+    }
+    auto bar = buildPlayingBar(s);
+    m_controlsBar = bar.get();
+    if (m_pip == nullptr) {
+      bar->setOpacity(m_controlsMix);
+      bar->setVisible(m_controlsVisible || m_controlsMix > 0.0F);
+    }
+    place(bar.get(), false);
+    content->addChild(std::move(bar));
+    if (std::exchange(m_focusQueue, false) && m_queuePane != nullptr) {
+      m_window->input().setFocus(m_queuePane->focusArea());
+    }
     return content;
   }
   auto bar = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * s, .paddingH = Style::spaceMd * s,
@@ -3354,6 +3841,11 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
       .onClick = [this] { openTracks(); },
   }));
   m_tracksButton->setHoveredVisual(m_window->popoverOpen() && m_upNext == nullptr);
+  const float oneMore = (Tokens::sizeControlL + Style::spaceSm) * s;
+  if (canCut() && width >= (2.0F * Style::spaceMd + buttons + clocks + 2.0F * Tokens::sizeRowTwo) * s + oneMore) {
+    bar->addChild(ui::button({.glyph = std::string("scissors"), .glyphSize = 18.0F * s, .variant = ButtonVariant::Ghost,
+                              .tooltip = i18n::tr("player.cut.title"), .onClick = [this] { startCut(); }}));
+  }
   bar->addChild(ui::button({
       .glyph = std::string(m_pip != nullptr ? "picture-in-picture-off" : "picture-in-picture"),
       .glyphSize = 18.0F * s,

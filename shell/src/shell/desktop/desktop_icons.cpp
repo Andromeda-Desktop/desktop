@@ -4,6 +4,7 @@
 
 #include "config/atomic_file.h"
 #include "config/config_service.h"
+#include "config/safe_layer.h"
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -34,6 +35,7 @@
 #include "ui/files/file_icon.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/file_utils.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/drag_icon_surface.h"
 #include "wayland/dsk_surface_client.h"
@@ -1048,6 +1050,10 @@ std::string DesktopIcons::outputKey() const {
 }
 
 std::filesystem::path DesktopIcons::slotsFile() const {
+  // Beside the shell's own directory; in safe mode a copy that starts empty (FileUtils::setHistoryDir).
+  if (safe_layer::active()) {
+    return std::filesystem::path(FileUtils::stateDir()) / "desktop-icons.json";
+  }
   return std::filesystem::path(xdg::stateHome()) / "andromeda" / "desktop-icons.json";
 }
 

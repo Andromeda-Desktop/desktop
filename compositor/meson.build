@@ -139,7 +139,7 @@ if is_glibc
   endif
 endif
 
-xkbcommon_dep = dependency('xkbcommon', version: '>=1.10.0')
+xkbcommon_dep = dependency('xkbcommon', version: '>=1.11.0')
 libinput_dep = dependency('libinput', version: '>=1.29')
 libeis_dep = dependency('libeis-1.0', version: '>=1.3')
 pixman_dep = dependency('pixman-1', version: '>=0.43.0')
@@ -967,9 +967,11 @@ pure_sources = files(
   'src/input/lid_state.cpp',
   'src/input/orientation_watch.cpp',
   'src/input/modifier_tap.cpp',
+  'src/input/caps_lock.cpp',
   'src/input/key_assist.cpp',
   'src/input/hover_click.cpp',
   'src/input/large_text.cpp',
+  'src/input/chromium_scroll.cpp',
   'src/input/dictation.cpp',
   'src/input/text_typing.cpp',
   'src/input/screen_reader_rules.cpp',
@@ -1099,6 +1101,7 @@ core_sources = files(
   'src/config/fields_layout.cpp',
   'src/config/fields_output.cpp',
   'src/config/fields_rules.cpp',
+  'src/config/plain_start.cpp',
   'src/config/store.cpp',
   'src/config/config_merge.cpp',
   'src/config/overrides.cpp',
@@ -1162,6 +1165,7 @@ core_sources = files(
   'src/input/text_input.cpp',
   'src/input/keyboard_lift.cpp',
   'src/input/cursor.cpp',
+  'src/input/finger_scroll.cpp',
   'src/input/large_pointer.cpp',
   'src/input/cursor_data_drag.cpp',
   'src/input/cursor_grab.cpp',
@@ -1214,6 +1218,7 @@ core_sources = files(
   'src/scene/border_rect.cpp',
   'src/scene/surface_shadow.cpp',
   'src/scene/config_banner.cpp',
+  'src/scene/shell_notice.cpp',
   'src/scene/fps_overlay.cpp',
   'src/scene/screen_corners.cpp',
   'src/scene/quit_confirm.cpp',

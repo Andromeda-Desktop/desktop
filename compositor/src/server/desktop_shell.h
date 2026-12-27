@@ -167,6 +167,8 @@ namespace andromeda {
     Server& m_server;
     wl_global* m_global = nullptr;
     std::vector<wl_resource*> m_resources;
+    // The ones of the session's own shell; the greeter and test tools bind too.
+    std::vector<wl_resource*> m_sessionShells;
     bool m_capsLock = false;
     bool m_numLock = false;
     bool m_scrollLock = false;

@@ -1968,7 +1968,9 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     const bool typing = !m_password.empty();
     state.user = m_user;
     state.login = m_user;
-    state.avatarPath = accountPicturePath(m_user, std::getenv("HOME") != nullptr ? std::getenv("HOME") : "");
+    if (!m_plain) {
+      state.avatarPath = accountPicturePath(m_user, std::getenv("HOME") != nullptr ? std::getenv("HOME") : "");
+    }
     state.passwordLength = m_password.size();
     state.ownerMessage = lock.ownerMessage;
     state.placeholder = m_authExtras.prompt.empty() ? i18n::tr("lockscreen.password-placeholder") : m_authExtras.prompt;
@@ -2012,11 +2014,15 @@ void LockSurface::layoutAndromeda(AndromedaScene& andromeda, Renderer& renderer,
     if (typing) {
       andromeda.column.finishIntro();
     }
-    // Only a lock from the phone gets the card above the account. Every other reason the readers are off is said
-    // once, on the line under the password field (lock_prompt::offHint).
+    // A lock from the phone gets the card above the account, and so does the plain lock screen. Every other reason the
+    // readers are off is said once, on the line under the password field (lock_prompt::offHint).
     if (m_authExtras.passwordReason == PasswordRequirement::Reason::Phone) {
       state.reasonTitle = i18n::tr("lockscreen.phone-lock.title");
       state.reasonBody = i18n::tr("lockscreen.phone-lock.body");
+    } else if (m_plain) {
+      state.reasonGlyph = "lock";
+      state.reasonTitle = i18n::tr("lockscreen.plain.title");
+      state.reasonBody = i18n::tr("lockscreen.plain.body");
     }
   }
   const bool shake = visible && m_error && m_authExtras.rejected && !andromeda.shownError;
@@ -2325,6 +2331,11 @@ bool LockSurface::onTouchEvent(const TouchEvent& event) {
 void LockSurface::setPeople(PeopleService* people) {
   m_people = people;
   m_others = authPeople(people);
+  if (m_plain) {
+    for (AuthPerson& person : m_others) {
+      person.picture.clear();
+    }
+  }
   if (m_others.size() < 2) {
     m_peopleOpen = false;
   }

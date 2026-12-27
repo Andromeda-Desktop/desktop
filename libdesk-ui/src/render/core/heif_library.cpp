@@ -1,6 +1,7 @@
 #include "render/core/heif_library.h"
 
 #include "core/log.h"
+#include "render/core/color_profile.h"
 
 #include <algorithm>
 #include <array>
@@ -45,6 +46,8 @@ namespace {
   using HeifImageGetHeightFn = int (*)(const HeifImage*, int);
   using HeifImageIsPremultipliedAlphaFn = int (*)(HeifImage*);
   using HeifImageReleaseFn = void (*)(const HeifImage*);
+  using HeifImageHandleGetRawColorProfileSizeFn = std::size_t (*)(const HeifImageHandle*);
+  using HeifImageHandleGetRawColorProfileFn = HeifError (*)(const HeifImageHandle*, void*);
 
   struct HeifApi {
     HeifContextAllocFn contextAlloc = nullptr;
@@ -61,6 +64,9 @@ namespace {
     HeifImageReleaseFn imageRelease = nullptr;
     // Optional: absent before libheif 1.12, where decoded images never carry premultiplied alpha.
     HeifImageIsPremultipliedAlphaFn imageIsPremultipliedAlpha = nullptr;
+    // Optional: phones store their colour range as an ICC profile here.
+    HeifImageHandleGetRawColorProfileSizeFn imageHandleProfileSize = nullptr;
+    HeifImageHandleGetRawColorProfileFn imageHandleProfile = nullptr;
   };
 
   template <typename T> bool loadDlsymFunction(void* library, const char* name, T& out) {
@@ -104,6 +110,8 @@ namespace {
         return;
       }
       (void)loadDlsymFunction(library, "heif_image_is_premultiplied_alpha", api.imageIsPremultipliedAlpha);
+      (void)loadDlsymFunction(library, "heif_image_handle_get_raw_color_profile_size", api.imageHandleProfileSize);
+      (void)loadDlsymFunction(library, "heif_image_handle_get_raw_color_profile", api.imageHandleProfile);
 
       // heif_init() loads external codec plugins (distributions ship the AV1/HEVC decoders that
       // way). Libraries older than 1.13 lack it and only have built-in codecs.
@@ -215,6 +223,16 @@ std::expected<DecodedRasterImage, std::string> decodeHeif(const std::uint8_t* da
     api->contextFree(context);
     return std::unexpected("libheif: image too large");
   }
+  std::vector<std::uint8_t> profile;
+  if (api->imageHandleProfileSize != nullptr && api->imageHandleProfile != nullptr) {
+    const std::size_t bytes = api->imageHandleProfileSize(handle);
+    if (bytes > 0 && bytes <= size) {
+      profile.resize(bytes);
+      if (api->imageHandleProfile(handle, profile.data()).code != kHeifErrorOk) {
+        profile.clear();
+      }
+    }
+  }
   // Null decoding options keep libheif's defaults, which apply the irot/imir/clap transforms.
   HeifImage* image = nullptr;
   err = api->decodeImage(handle, &image, kHeifColorspaceRgb, kHeifChromaInterleavedRgba, nullptr);
@@ -249,6 +267,10 @@ std::expected<DecodedRasterImage, std::string> decodeHeif(const std::uint8_t* da
   // The render pipeline expects straight alpha, matching the other decoders.
   if (api->imageIsPremultipliedAlpha != nullptr && api->imageIsPremultipliedAlpha(image) != 0) {
     unpremultiplyRgba(decoded.pixels);
+  }
+
+  if (const auto colors = profile.empty() ? std::nullopt : ColorProfile::parse(profile)) {
+    colors->toSrgb(decoded.pixels, 4);
   }
 
   api->imageRelease(image);

@@ -3,6 +3,10 @@ set -e
 case "$1" in
   configure)
     /usr/lib/andromeda/andromeda-update-helper --seed-migrations
+    # Compressed swap for a computer without any, from now on; nothing waits for it. Already set up: no change.
+    # debhelper's reload comes after these lines.
+    [ ! -d /run/systemd/system ] || systemctl daemon-reload || true
+    systemctl start --no-block andromeda-memory.service 2> /dev/null || true
     systemctl start andromeda-update-tonight.timer 2> /dev/null || true
     # An unused GPU sleeps from now on, not from the next boot.
     udevadm control --reload 2> /dev/null || true
