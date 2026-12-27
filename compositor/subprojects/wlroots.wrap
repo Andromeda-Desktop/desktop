@@ -4,7 +4,8 @@ revision = 0.20.2
 depth = 1
 # Skips the cursor plane in an atomic commit when the cursor did not change (upstream re-arms it each frame).
 # Skips layer feedback for planes another CRTC still holds at startup (no liftoff handle; upstream reads NULL).
-# Registers the planes a previous master left on a CRTC at its first commit, not only on a modeset (no modeset at login).
+# Registers the planes a previous master left on a CRTC at its first commit, not only on a modeset (no modeset at login),
+# and counts no plane as already off at an output's first commit (another master may have used it during a VT switch).
 # Resets IN_FENCE_FD to -1 on frames without a fence (the last fd is closed; every allocation failed with EINVAL, no plane).
 # Fails a test or a frame that leaves a layer or the primary buffer without a plane. libliftoff links into the private libwlroots,
 # so the compositor's liftoff_* interposer (src/server/liftoff_deadline.cpp) never runs in the package.

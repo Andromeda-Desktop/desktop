@@ -8,7 +8,7 @@
  	liftoff_list_for_each(layer, &output->layers, link) {
  		layer->committed_plane = NULL;
  	}
-@@ -887,9 +888,34 @@
+@@ -902,9 +903,34 @@
  	return false;
  }
  
@@ -44,7 +44,7 @@
  {
  	struct liftoff_device *device;
  	struct liftoff_layer *layer;
-@@ -931,6 +957,15 @@
+@@ -946,6 +972,15 @@
  		return ret;
  	}
  
@@ -60,7 +60,7 @@
  	ret = device_test_commit(device, req, flags);
  	if (ret != 0) {
  		drmModeAtomicSetCursor(req, cursor);
-@@ -1043,7 +1078,7 @@
+@@ -1058,7 +1093,7 @@
  	const struct liftoff_output_apply_options default_options = {0};
  	size_t i, candidate_planes;
  	int ret;
@@ -69,7 +69,7 @@
  
  	if (options == NULL) {
  		options = &default_options;
-@@ -1054,7 +1089,11 @@
+@@ -1069,7 +1104,11 @@
  	update_layers_priority(device);
  	update_layers_fb_info(output);
  

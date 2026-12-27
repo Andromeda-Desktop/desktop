@@ -114,6 +114,10 @@ std::unique_ptr<Flex> PowerMenuPage::create() {
   if (m_services.people != nullptr) {
     m_services.people->refresh();
   }
+  // An update from a terminal, or from before this shell started, may not have reached the service yet.
+  if (SoftwareUpdateService* updates = m_services.softwareUpdates ? m_services.softwareUpdates() : nullptr) {
+    updates->readRestart();
+  }
   syncPeople();
   syncState();
   return tab;

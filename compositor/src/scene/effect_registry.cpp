@@ -123,6 +123,7 @@ vec4 animation(vec2 uv) {
   }
 
   void EffectRegistry::clear() {
+    cancelPrepareWait();
     m_programs.clear();
     m_builtinFade.reset();
     dropDeformation();
@@ -229,6 +230,13 @@ vec4 animation(vec2 uv) {
     }
   }
 
+  void EffectRegistry::cancelPrepareWait() {
+    if (m_prepareWaiting != nullptr) {
+      fx_renderer_cancel_kick(m_prepareWaiting, onRendererHome, this);
+      m_prepareWaiting = nullptr;
+    }
+  }
+
   void EffectRegistry::onRendererHome(void* data, bool /*ok*/) {
     auto* self = static_cast<EffectRegistry*>(data);
     self->m_prepareWaiting = nullptr;
@@ -236,6 +244,9 @@ vec4 animation(vec2 uv) {
   }
 
   void EffectRegistry::prepare(wlr_renderer* renderer) {
+    if (m_prepareWaiting != nullptr && m_prepareWaiting != renderer) {
+      cancelPrepareWait();
+    }
     // Compiling needs the GL context: while a render job holds it, compile when it returns instead of waiting for it.
     if (!fx_renderer_context_home(renderer)) {
       if (m_prepareWaiting != renderer) {

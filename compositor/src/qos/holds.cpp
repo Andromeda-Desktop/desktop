@@ -39,6 +39,12 @@ namespace andromeda::qos {
     return std::erase_if(m_holds, [&](const auto& entry) { return entry.second.owner == owner; }) > 0;
   }
 
+  bool Holds::releaseAll() {
+    const bool held = !m_holds.empty();
+    m_holds.clear();
+    return held;
+  }
+
   void Holds::forget(const std::string& unit) {
     std::erase_if(m_holds, [&](const auto& entry) { return entry.second.unit == unit; });
   }

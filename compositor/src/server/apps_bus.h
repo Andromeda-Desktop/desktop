@@ -86,6 +86,9 @@ namespace andromeda {
     void sample();
     int appendApps(sd_bus_message* message);
     void changed();
+    // `name` left the bus, or the bus itself went (null): no signal will name its owners any more. What they had set
+    // ends with them.
+    void ownerGone(const char* name);
 
     wl_display* m_display;
     std::function<void()> m_reloadConfig;

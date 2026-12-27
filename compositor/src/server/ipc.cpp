@@ -320,7 +320,10 @@ namespace andromeda {
   int Ipc::onConnectionEvent(int /*fd*/, uint32_t mask, void* data) {
     auto* connection = static_cast<Connection*>(data);
     Ipc* owner = connection->owner;
-    if ((mask & WL_EVENT_ERROR) != 0) {
+    // Nothing is read during a wait, so a client that left has to go here: its hangup wakes the loop on every turn. A
+    // client that only closed its sending half reports none and still gets its reply.
+    if ((mask & WL_EVENT_ERROR) != 0
+        || ((mask & WL_EVENT_HANGUP) != 0 && connection->frameWait != FrameWait::None)) {
       owner->removeConnection(connection);
       return 0;
     }

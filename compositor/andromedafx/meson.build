@@ -382,6 +382,7 @@ if build_tests
     'backdrop-probe',
     'backdrop-probe-batch',
     'backdrop-probe-frame',
+    'backdrop-probe-no-native-fence',
     'faded-blur',
     'shared-blur',
     'buffer-tint',

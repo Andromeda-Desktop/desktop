@@ -303,6 +303,8 @@ namespace andromeda {
       // The wl_surface state seq whose application clears current.secure; a cached commit (sync subsurface, fifo,
       // syncobj) applies later, and its old buffer stays on screen until then.
       std::optional<uint32_t> secureClearSeq{};
+      // The same for current.captureExcluded.
+      std::optional<uint32_t> captureClearSeq{};
       wl_listener commit{};
       std::deque<Committed> committed{};
       State current{};

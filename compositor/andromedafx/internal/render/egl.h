@@ -146,6 +146,10 @@ bool wlr_egl_make_current(struct wlr_egl* egl, struct wlr_egl_context* save_cont
 
 bool wlr_egl_unset_current(struct wlr_egl* egl);
 
+// A fence for eglClientWaitSyncKHR in this process; EGL_NO_SYNC_KHR where the driver has none.
+EGLSyncKHR wlr_egl_create_fence(struct wlr_egl* egl);
+
+// A native fence, to share as a sync file; EGL_NO_SYNC_KHR where the driver has none.
 EGLSyncKHR wlr_egl_create_sync(struct wlr_egl* egl, int fence_fd);
 
 void wlr_egl_destroy_sync(struct wlr_egl* egl, EGLSyncKHR sync);

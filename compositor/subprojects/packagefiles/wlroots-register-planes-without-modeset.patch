@@ -2,11 +2,16 @@ diff --git a/backend/drm/libliftoff.c b/backend/drm/libliftoff.c
 index 333beac..716486b 100644
 --- a/backend/drm/libliftoff.c
 +++ b/backend/drm/libliftoff.c
-@@ -428,7 +429,9 @@ static bool commit(struct wlr_drm_backend *drm,
+@@ -428,7 +429,14 @@ static bool commit(struct wlr_drm_backend *drm,
  	for (size_t i = 0; i < state->connectors_len; i++) {
  		struct wlr_drm_connector_state *conn_state = &state->connectors[i];
  		struct wlr_drm_connector *conn = conn_state->connector;
 -		if (state->modeset && !register_planes_for_crtc(drm, conn->crtc)) {
++		// An output's first commit: another DRM master may have used the planes since our last one (a VT switch destroys
++		// every output), and one it left on would stay on screen.
++		if (conn->crtc != NULL && conn->output.commit_seq == 0) {
++			liftoff_output_forget_committed(conn->crtc->liftoff);
++		}
 +		// Not only on a modeset: a compositor that keeps the live mode at startup never modesets, so the planes the
 +		// previous master left on this CRTC (the console framebuffer on the primary plane) would stay on screen.
 +		if (conn->crtc != NULL && !register_planes_for_crtc(drm, conn->crtc)) {

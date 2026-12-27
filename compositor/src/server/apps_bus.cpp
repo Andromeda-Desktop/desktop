@@ -192,6 +192,8 @@ namespace andromeda {
     m_bus.onChange([this](sd_bus* bus) {
       if (bus != nullptr) {
         publish();
+      } else {
+        ownerGone(nullptr);
       }
     });
     if (m_bus.get() != nullptr) {
@@ -707,6 +709,33 @@ namespace andromeda {
     return 0;
   }
 
+  void AppsBus::ownerGone(const char* name) {
+    qos::Registry& registry = qos::registry();
+    const auto gone = [name](const std::string& owner) {
+      return !owner.empty() && (name == nullptr || owner == name);
+    };
+    bool evaluate = name != nullptr ? registry.holds.releaseOwner(name) : registry.holds.releaseAll();
+    if (gone(registry.freezeHiddenOwner)) {
+      registry.freezeHidden = false;
+      registry.freezeHiddenOwner.clear();
+      evaluate = true;
+    }
+    if (gone(registry.fpsCapOwner)) {
+      registry.hiddenFpsCap = 0;
+      registry.fpsCapOwner.clear();
+    }
+    if (evaluate) {
+      changed();
+    }
+    if (gone(registry.refreshCapOwner)) {
+      registry.refreshCap = 0;
+      registry.refreshCapOwner.clear();
+      if (m_refreshCapChanged) {
+        m_refreshCapChanged();
+      }
+    }
+  }
+
   int AppsBus::onOwnerChanged(sd_bus_message* message, void* data, sd_bus_error* /*error*/) {
     auto* self = static_cast<AppsBus*>(data);
     const char* name = nullptr;
@@ -723,24 +752,8 @@ namespace andromeda {
       }
       self->changed();
     }
-    if (name[0] == ':' && newOwner[0] == '\0' && qos::registry().holds.releaseOwner(name)) {
-      self->changed();
-    }
-    if (name[0] == ':' && newOwner[0] == '\0' && qos::registry().refreshCapOwner == name) {
-      qos::registry().refreshCap = 0;
-      qos::registry().refreshCapOwner.clear();
-      if (self->m_refreshCapChanged) {
-        self->m_refreshCapChanged();
-      }
-    }
-    if (name[0] == ':' && newOwner[0] == '\0' && qos::registry().freezeHiddenOwner == name) {
-      qos::registry().freezeHidden = false;
-      qos::registry().freezeHiddenOwner.clear();
-      self->changed();
-    }
-    if (name[0] == ':' && newOwner[0] == '\0' && qos::registry().fpsCapOwner == name) {
-      qos::registry().hiddenFpsCap = 0;
-      qos::registry().fpsCapOwner.clear();
+    if (name[0] == ':' && newOwner[0] == '\0') {
+      self->ownerGone(name);
     }
     return 0;
   }

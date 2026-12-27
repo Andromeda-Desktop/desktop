@@ -171,6 +171,13 @@ namespace andromeda {
       return;
     }
     lockBehindBlank();
+    if (m_activity == SessionActivity::RestartLocked) {
+      applyActivity(SessionEvent::Lock);
+      // A restart lock has no phase for a sleep: one that began in it goes on here, and its hold waits for this lock.
+      if (m_sleepWatch != nullptr && m_sleepWatch->sleeping()) {
+        applyActivity(SessionEvent::Sleep);
+      }
+    }
     if (m_desktopShell != nullptr) {
       m_desktopShell->sendRecovered();
     }
@@ -232,7 +239,8 @@ namespace andromeda {
       }
     }
 
-    if (!locked(m_activity) || m_activity == SessionActivity::RestartLocked) {
+    // A restart lock is behind the blank already. Only a lock client ends it, so its escape runs on without one.
+    if (!locked(m_activity)) {
       applyActivity(SessionEvent::Lock);
     }
 
