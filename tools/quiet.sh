@@ -184,6 +184,22 @@ build_step() {
   esac
 }
 
+# narrow <label> <log> <module> app|test [filter]: sets `targets` to what the job needs; empty means every target.
+narrow() {
+  local label=$1 log=$2 m=$3 dir rc
+  shift 3
+  targets=()
+  configure "$m" > "$log" 2>&1 || return 1
+  dir=$(meson_dir "$m")
+  mapfile -t targets < <(python3 tools/build-targets.py "$1" "$dir" "${@:2}"; echo "rc=$?")
+  rc=${targets[-1]#rc=}
+  unset 'targets[-1]'
+  if [ "$rc" -eq 3 ]; then
+    build_step "$label" "$log" "$m" build.ninja || return 1
+    mapfile -t targets < <(python3 tools/build-targets.py "$1" "$dir" "${@:2}")
+  fi
+}
+
 # build-errors <log> <base>: the first errors of a failed build.
 build_errors() {
   local errs
@@ -200,7 +216,10 @@ cmd_build() {
     shell) base=shell/build-f7; build_step "build $m" "$log" "$m" andromeda-shell andromeda-shell.so ;;
     system | link) base=$m; build_step "build $m" "$log" "$m" ;;
     fake) base=.; build_step "build $m" "$log" "$m" ;;
-    *) base=$(meson_dir "$m") || { echo "build: unknown module '$m' ($modules)"; exit 2; }; build_step "build $m" "$log" "$m" ;;
+    *)
+      base=$(meson_dir "$m") || { echo "build: unknown module '$m' ($modules)"; exit 2; }
+      narrow "build $m" "$log" "$m" app && build_step "build $m" "$log" "$m" "${targets[@]}"
+      ;;
   esac
   if [ $? -eq 0 ]; then
     echo "build $m: ok (${SECONDS}s) log=$log"
@@ -212,12 +231,16 @@ cmd_build() {
 }
 
 cmd_test() {
-  local m=${1:?module} filter=${2:-} log=$tmp-test/${1}.log dir rc out json
+  local m=${1:?module} filter=${2:-} log=$tmp-test/${1}.log dir rc out json targets=()
   mkdir -p "$tmp-test"
   SECONDS=0
-  # meson test runs with --no-rebuild (a rebuild in build-f7 must go through f7.sh), so build every target and every
-  # test executable, including those not built by default, first.
-  if dir=$(meson_dir "$m") && ! build_step "test $m: build" "$tmp-test/$m.build.log" "$m" all meson-test-prereq; then
+  # meson test runs with --no-rebuild (a rebuild in build-f7 must go through f7.sh), so build first: what the picked
+  # tests need, or with no filter every target and every test executable, including those not built by default.
+  if dir=$(meson_dir "$m") && ! {
+    { [ -z "$filter" ] || narrow "test $m: build" "$tmp-test/$m.build.log" "$m" test "$filter"; } &&
+      { [ ${#targets[@]} -gt 0 ] || targets=(all meson-test-prereq); } &&
+      build_step "test $m: build" "$tmp-test/$m.build.log" "$m" "${targets[@]}"
+  }; then
     build_errors "$tmp-test/$m.build.log" "$dir"
     echo "test $m: FAILED (build failed) log=$tmp-test/$m.build.log"
     return 1
