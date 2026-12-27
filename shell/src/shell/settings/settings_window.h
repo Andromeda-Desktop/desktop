@@ -549,6 +549,9 @@ private:
   void finishDisplayConfirm(bool keep);
   void startDisplayConfirm();
   [[nodiscard]] settings::OpenPart openParts();
+  [[nodiscard]] bool lockVideoBroken(const std::string& file);
+  std::string m_lockVideoFile; // the last video asked about
+  bool m_lockVideoBroken = false;
   void showOnDisplay(const std::string& target, const std::string& source);
   // Mirroring or HDR: writes the way back, makes the change and asks the same question as an Apply.
   void changeAndAsk(

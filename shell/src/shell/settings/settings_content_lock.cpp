@@ -1,6 +1,14 @@
 #include "shell/settings/settings_content_lock.h"
 
+#include "auth/pam_authenticator.h"
 #include "i18n/i18n.h"
+#include "shell/auth/auth_clock.h"
+#include "shell/auth/auth_column.h"
+#include "shell/auth/auth_layout.h"
+#include "shell/auth/clock_style.h"
+#include "shell/lockscreen/lock_screen.h"
+#include "shell/lockscreen/lock_surface.h"
+#include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_picture.h"
@@ -14,6 +22,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <numbers>
 #include <string_view>
@@ -28,35 +38,22 @@ namespace settings {
 
     std::string text(std::string_view key) { return i18n::tr("settings.lock-page." + std::string(key)); }
 
+    // The picture behind the lock screen: its own or the desktop's; for a video, the still of it once there is one.
+    std::string behindPicture(const SettingsLockContext& ctx) {
+      const std::string& own = ctx.lock.wallpaper;
+      if (own.empty()) {
+        return ctx.wallpaper;
+      }
+      if (LockScreen::liveWallpaperType(own).empty()) {
+        return own;
+      }
+      std::error_code error;
+      const auto still = lock_thumbnail::cachePath(own);
+      return std::filesystem::exists(still, error) ? still.string() : ctx.wallpaper;
+    }
+
     // Always light on dark, as the lock screen is.
     std::string ink(float alpha) { return picture::fill(rgbHex(0xFFFFFF), alpha); }
-
-    // Where a layout puts the clock, the line under it, and the password.
-    std::string layoutArt(std::string_view layout) {
-      if (layout == "glance") {
-        return rect({7, 8, 24, 8}, 2.0F, ink(0.95F))
-            + rect({7, 19, 32, 3}, 1.5F, ink(0.6F))
-            + rect({7, 25, 20, 3}, 1.5F, ink(0.6F))
-            + rect({29, 40, 22, 5}, 2.5F, ink(0.45F));
-      }
-      if (layout == "split") {
-        return rect({7, 17, 30, 11}, 2.5F, ink(0.95F))
-            + rect({7, 31, 20, 3}, 1.5F, ink(0.6F))
-            + rect({50, 23, 22, 5}, 2.5F, ink(0.45F));
-      }
-      if (layout == "minimal") {
-        return rect({21, 18, 38, 13}, 3.0F, ink(0.95F));
-      }
-      if (layout == "custom") {
-        return rect({8, 8, 26, 9}, 2.0F, ink(0.95F))
-            + rect({52, 8, 20, 14}, 3.0F, ink(0.45F))
-            + rect({8, 28, 18, 14}, 3.0F, ink(0.45F))
-            + rect({46, 36, 26, 5}, 2.5F, ink(0.45F));
-      }
-      return rect({26, 9, 28, 9}, 2.0F, ink(0.95F))
-          + rect({32, 21, 16, 3}, 1.5F, ink(0.6F))
-          + rect({29, 38, 22, 5}, 2.5F, ink(0.45F));
-    }
 
     // Ryoku's turning dial on black.
     std::string dialArt() {
@@ -74,31 +71,124 @@ namespace settings {
       return out + rect({32, 22, 16, 6}, 1.5F, ink(0.95F));
     }
 
-    // The lock screen as it stands: its picture, darkened as set, with the layout's blocks in the middle.
-    std::unique_ptr<Flex> preview(const SettingsLockContext& ctx, float scale) {
-      constexpr float kHeight = 184.0F;
-      constexpr float kRadius = 14.0F;
-      const float width = metrics::liveContentWidth();
-      const LockscreenConfig& lock = ctx.lock;
-      Picture drawing(width * scale, width, kHeight, kRadius);
-      const bool ryoku = lock.theme == "ryoku";
-      if (!ryoku) {
-        drawing.wallpaper(
-            ctx.renderer, lock.wallpaper.empty() ? ctx.wallpaper : lock.wallpaper, {0, 0, width, kHeight}, kRadius
+    // The lock screen is laid out for a screen of this size, then shown as small as the page needs.
+    constexpr float kScreenWidth = 1280.0F;
+    constexpr float kScreenHeight = 720.0F;
+
+    // The lock screen as it stands, built by the code that draws it: the clock, date, greeting and password of the
+    // chosen layout over its picture. It shows one still moment; nothing in it moves.
+    class LockPreview : public Flex {
+    public:
+      LockPreview(const SettingsLockContext& ctx, float width) : m_scale(width / kScreenWidth) {
+        const LockscreenConfig& lock = ctx.lock;
+        setFill(colorSpecFromRole(ColorRole::Fill2));
+        setRadius(14.0F * ctx.factory->context().scale);
+        setClipChildren(true);
+        setSize(width, kScreenHeight * m_scale);
+        setMinWidth(width);
+        setMinHeight(kScreenHeight * m_scale);
+
+        auto stage = std::make_unique<Node>();
+        stage->setParticipatesInLayout(false);
+        stage->setHitTestVisible(false);
+        stage->setSize(kScreenWidth, kScreenHeight);
+        stage->setTransformOrigin(0.0F, 0.0F);
+        stage->setScale(m_scale);
+        Node& screen = *addChild(std::move(stage));
+        if (const std::string picture = behindPicture(ctx); ctx.renderer != nullptr && !picture.empty()) {
+          Image* image = nullptr;
+          auto node = ui::image({
+              .out = &image,
+              .fit = ImageFit::Cover,
+              .width = kScreenWidth,
+              .height = kScreenHeight,
+          });
+          if (image->load(*ctx.renderer, picture, settings::picture::wallpaperRequest(512)) != ImageLoad::Failed) {
+            screen.addChild(std::move(node));
+          }
+        }
+        screen.addChild(
+            ui::box({
+                .fill = fixedColorSpec(rgba(0.0F, 0.0F, 0.0F, lock.tintIntensity)),
+                .width = kScreenWidth,
+                .height = kScreenHeight,
+            })
         );
+
+        AuthColumn::State state;
+        state.user = PamAuthenticator::currentUsername();
+        state.login = state.user;
+        const char* home = std::getenv("HOME");
+        state.avatarPath = accountPicturePath(state.user, home != nullptr ? home : "");
+        state.placeholder = i18n::tr("lockscreen.password-placeholder");
+        state.ownerMessage = lock.ownerMessage;
+        AuthClockOptions clock = lockClockOptions(lock, ctx.h24);
+        clock.motion = false;
+        // Glass is the compositor's to draw; here the digits show in ink.
+        clock.material = "solid";
+        fillAuthClock(state, clock, 0, 0);
+        AuthGreetingOptions greeting = lockGreetingOptions(lock, 0);
+        greeting.motion = false;
+        greeting.after = "stay";
+        fillAuthGreeting(state, greeting);
+        AuthLogoOptions logo = lockLogoOptions(lock, 0);
+        logo.motion = false;
+        fillAuthLogo(state, logo);
+        AuthPlacementInput input{
+            .layout = authLayoutFromName(lock.layout),
+            .sw = kScreenWidth,
+            .sh = kScreenHeight,
+            .scale = 1.0F,
+            .pointerMoved = true,
+            .greeting = !state.greetingText.empty(),
+            .logo = state.logo,
+        };
+        input.clockSize = clockSizeFor(lock.clockSize);
+        input.clockFill = clockFillsSpace(lock.clockSize);
+        input.clockLines = std::max<int>(1, static_cast<int>(state.clockLines.size()));
+        m_place = placeAuth(input);
+        m_auth.build(screen, *ctx.animations);
+        m_auth.setUnlocking(false, true);
+        m_auth.setState(std::move(state));
       }
-      drawing.art([width, ryoku, layout = lock.layout, dimmed = lock.tintIntensity] {
-        const float zoom = kHeight / pieces::kChoiceHeight;
-        return rect(
-                   {0, 0, width, kHeight}, 0.0F,
-                   ryoku ? picture::fill(rgbHex(0x0B0B0D)) : picture::fill(rgbHex(0x000000), dimmed)
-               )
-            + std::format(
-                   R"svg(<g transform="translate({} 0) scale({})">{}</g>)svg",
-                   (width - pieces::kChoiceWidth * zoom) * 0.5F, zoom, ryoku ? dialArt() : layoutArt(layout)
-            );
+
+    protected:
+      void doLayout(Renderer& renderer) override {
+        Flex::doLayout(renderer);
+        m_auth.layout(renderer, m_place, kScreenWidth, 1.0F);
+      }
+
+      void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+        Flex::doArrange(renderer, rect);
+        m_auth.layout(renderer, m_place, kScreenWidth, 1.0F);
+      }
+
+    private:
+      float m_scale;
+      AuthColumn m_auth;
+      AuthPlacement m_place;
+    };
+
+    // Ryoku draws its own screen: its dial stands for it.
+    std::unique_ptr<Flex> ryokuPreview(float width, float scale) {
+      Picture drawing(width, pieces::kChoiceWidth, pieces::kChoiceHeight, 14.0F * scale * pieces::kChoiceWidth / width);
+      drawing.art([] {
+        return rect({0, 0, pieces::kChoiceWidth, pieces::kChoiceHeight}, 0.0F, picture::fill(rgbHex(0x0B0B0D)))
+            + dialArt();
       });
       return drawing.take();
+    }
+
+    std::unique_ptr<Flex> preview(const SettingsLockContext& ctx, float scale) {
+      constexpr float kMostWidth = 560.0F;
+      const float width = std::min(metrics::liveContentWidth(), kMostWidth) * scale;
+      auto row = ui::row({.justify = FlexJustify::Center, .fillWidth = true});
+      if (ctx.lock.theme == "ryoku" || ctx.animations == nullptr) {
+        row->addChild(ryokuPreview(width, scale));
+      } else {
+        row->addChild(std::make_unique<LockPreview>(ctx, width));
+      }
+      return row;
     }
 
     // The idle timers lock the session whether or not the lock screen is turned on.
@@ -223,6 +313,11 @@ namespace settings {
       return;
     }
     content.addChild(preview(ctx, scale));
+    if (ctx.videoBroken) {
+      auto broken = group::card(scale);
+      broken->addChild(group::row(text("video-broken"), nullptr, scale, text("video-broken-note")));
+      content.addChild(std::move(broken));
+    }
     if (lock.theme == "ryoku") {
       content.addChild(pieces::note(text("ryoku-note"), scale));
     }

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+class AnimationManager;
 class Flex;
 class Renderer;
 
@@ -25,6 +26,11 @@ namespace settings {
     std::string wallpaper;
     LockscreenConfig lock;
     OpenPart parts;
+    // For the preview, which is built by the lock screen's own code.
+    AnimationManager* animations = nullptr;
+    bool h24 = true;
+    // The lock screen's own picture is a video that cannot play here.
+    bool videoBroken = false;
   };
 
   // The Lock screen page: how it looks, when it locks, what notifications say, then a row for the ways in, the

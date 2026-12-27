@@ -4465,7 +4465,9 @@
       "greeting-show": "Show a greeting",
       "behind": "Picture, blur and effects",
       "picture-desktop": "Desktop’s",
-      "picture-own": "Its own picture"
+      "picture-own": "Its own picture",
+      "video-broken": "The video cannot play",
+      "video-broken-note": "A still frame shows instead."
     },
     "power-page": {
       "apps": "Apps",

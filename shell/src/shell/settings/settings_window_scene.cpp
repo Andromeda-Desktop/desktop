@@ -44,7 +44,10 @@
 #include "shell/settings/settings_content_desktop_layout.h"
 #include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_content_launcher.h"
+#include "shell/lockscreen/lock_screen.h"
+#include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/settings/settings_content_lock.h"
+#include "time/time_format.h"
 #include "shell/settings/settings_content_notifications.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_content_screenshot.h"
@@ -1205,6 +1208,32 @@ void SettingsWindow::addDockContent(
   settings::addSettingsDock(*m_contentContainer, ctx);
 }
 
+bool SettingsWindow::lockVideoBroken(const std::string& file) {
+  if (LockScreen::liveWallpaperType(file) != "video") {
+    return false;
+  }
+  if (file != m_lockVideoFile) {
+    m_lockVideoFile = file;
+    m_lockVideoBroken = false;
+    const auto redraw = [this, alive = std::weak_ptr<void>(m_aliveGuard), file] {
+      if (!alive.expired() && m_lockVideoFile == file && isOpen()) {
+        requestContentRebuild();
+      }
+    };
+    // The still for the preview, and whether this machine can decode the video at all.
+    lock_thumbnail::request(file, redraw);
+    lock_thumbnail::checkDecoder(
+        file, [this, alive = std::weak_ptr<void>(m_aliveGuard), file, redraw](lock_thumbnail::Decoder decoder) {
+          if (!alive.expired() && m_lockVideoFile == file && decoder == lock_thumbnail::Decoder::Unknown) {
+            m_lockVideoBroken = true;
+            redraw();
+          }
+        }
+    );
+  }
+  return m_lockVideoBroken;
+}
+
 void SettingsWindow::addLockContent(const std::function<settings::SettingsContentContext()>& contentContext) {
   if (m_buildPart != "lock-screen" || m_config == nullptr) {
     return;
@@ -1217,6 +1246,9 @@ void SettingsWindow::addLockContent(const std::function<settings::SettingsConten
       .wallpaper = pictureWallpaper(),
       .lock = m_config->config().lockscreen,
       .parts = openParts(),
+      .animations = &m_animations,
+      .h24 = formatIs24Hour(m_config->config().shell.timeFormat),
+      .videoBroken = lockVideoBroken(m_config->config().lockscreen.wallpaper),
   };
   for (const auto* row : ctx.rows) {
     if (row->path.empty() && row->group == "~lock") {

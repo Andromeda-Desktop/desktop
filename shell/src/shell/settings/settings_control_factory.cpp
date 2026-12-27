@@ -651,7 +651,10 @@ namespace {
         makeLabel(title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Medium)
     ));
     auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
-    actions->addChild(std::move(control));
+    // A row may only say something.
+    if (control != nullptr) {
+      actions->addChild(std::move(control));
+    }
     return layoutRow(std::move(titleRow), std::move(subtitle), true, std::move(actions), scale);
   }
 
