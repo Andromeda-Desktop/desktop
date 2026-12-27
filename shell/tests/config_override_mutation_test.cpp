@@ -219,6 +219,35 @@ int main() {
     expect(!config.lastChange().changed<NotificationSettings>(), "a screenshot write leaves notification unchanged");
   }
 
+  // Resetting the notification filters also gives back the order they have in config.toml.
+  const std::filesystem::path filterRoot = root / "filter-reset-case";
+  writeFile(
+      filterRoot / "config" / "andromeda" / "shell" / "config.toml",
+      "[notification]\nfilter_order = [\"a\", \"b\"]\n\n[notification.filter.a]\nmatch = \"a\"\n\n"
+      "[notification.filter.b]\nmatch = \"b\"\n"
+  );
+  ::setenv("ANDROMEDA_CONFIG_HOME", (filterRoot / "config").c_str(), 1);
+  ::setenv("XDG_STATE_HOME", (filterRoot / "state").c_str(), 1);
+  {
+    ConfigService config;
+    const auto names = [&config] {
+      std::string all;
+      for (const NotificationFilter& filter : notificationSettings(config.config()).filters) {
+        all += filter.name;
+      }
+      return all;
+    };
+    const std::vector<std::string> filterPath{"notification", "filter"};
+    std::vector<NotificationFilter> filters = notificationSettings(config.config()).filters;
+    expect(names() == "ab", "the filters load in the order of config.toml");
+    std::ranges::reverse(filters);
+    expect(config.setOverride(filterPath, overrideRows(filters)), "a new filter order is written");
+    expect(names() == "ba", "the new filter order is live");
+    expect(config.clearOverride(filterPath), "the filters are reset");
+    expect(names() == "ab", "a reset gives the filters their order back");
+    expect(!config.hasOverride({"notification", "filter_order"}), "a reset leaves no order behind");
+  }
+
   // The writer runs its work in order: past this operation nothing writes under `root` any more.
   std::promise<void> written;
   andromeda::runFileOpAsync([&written] {
