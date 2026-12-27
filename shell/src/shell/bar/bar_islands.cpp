@@ -342,7 +342,9 @@ namespace bar_detail {
         }
       }
       for (std::size_t k = 0; k < breaks.size(); ++k) {
-        const bool active = instance.barConfig.islands && hasContent[k] && hasContent[k + 1];
+        // The clock is there whatever stands beside it, so one pill is enough to need its room.
+        const bool beside = breaks[k]->keepsClockRoom() ? hasContent[k] || hasContent[k + 1] : hasContent[k] && hasContent[k + 1];
+        const bool active = instance.barConfig.islands && beside;
         const float extent = active ? barIslandBreakExtent(instance.barConfig, lane, *breaks[k], whole[k], whole[k + 1]) : 0.0F;
         if (breaks[k]->setBreakExtent(extent)) {
           breaks[k]->layout(renderer, areaW, areaH);

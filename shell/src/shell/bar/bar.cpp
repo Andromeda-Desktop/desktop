@@ -620,6 +620,12 @@ namespace {
     return instance.centerWidgets.empty() || std::ranges::contains(instance.barConfig.centerWidgets, "clock_room");
   }
 
+  bool hasPillsBesideClock(const BarInstance& instance) {
+    return std::ranges::any_of(instance.centerWidgets, [](const auto& widget) {
+      return dynamic_cast<const SpacerWidget*>(widget.get()) == nullptr && widget->root() != nullptr && widget->root()->visible();
+    });
+  }
+
   // The live pills beside the clock, while the bar is wide enough for them.
   bool hasLivePills(const BarInstance& instance) {
     return std::ranges::any_of(instance.centerWidgets, [](const auto& widget) {
@@ -709,6 +715,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .bottom = cfg.position == "bottom",
         .restless = restless,
         .livePlaces = !restless && hasLivePills(*instance),
+        .besidePills = !restless && hasPillsBesideClock(*instance),
         .scale = cfg.scale,
         .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,
         .border = colorSpecFromRole(ColorRole::Stroke),
@@ -759,11 +766,11 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
 
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
-  std::array<float, 7> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 8> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   if (space.has_value()) {
     key = {space->width,       space->height,      static_cast<float>(space->edgeMargin),
            space->opacity,     space->borderWidth, space->restless ? 1.0F : 0.0F,
-           space->livePlaces ? 1.0F : 0.0F};
+           space->livePlaces ? 1.0F : 0.0F, space->besidePills ? 1.0F : 0.0F};
   }
   if (key == instance.lastCenterSpaceKey) {
     return;
@@ -960,7 +967,8 @@ void Bar::syncBarExclusiveZone(BarInstance& instance) {
   }
   const std::int32_t zone = shouldReserveExclusiveZone(instance)
       ? reservedBarExclusiveZone(instance.barConfig, m_config->config().shell.shadow)
-      : 0;
+      : shell::chromeReservesEdge(instance.barConfig.hide) ? 0
+                                                           : kBarPlacedFromScreenEdge;
   instance.surface->setExclusiveZone(zone);
 }
 

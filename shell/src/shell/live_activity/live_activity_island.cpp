@@ -2863,12 +2863,13 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   inst.artPlaceholder->setVisible(!hasArt);
   inst.hoverArt->setVisible(inst.hoverArt->hasImage());
   inst.hoverArtPlaceholder->setVisible(!inst.hoverArt->hasImage());
-  if (drop) {
+  const bool held = inst.space.besidePills;
+  if (held && !inst.mediaGroup->visible()) {
     // The pill never grows here: what does not fit beside the time of day leaves, or in a long call the time of day.
     Node* rest = inst.faceNode[static_cast<std::size_t>(Face::Rest)];
     rest->layout(renderer);
     if (rest->width() > kRestWidth - 2.0F * Tokens::spaceP12) {
-      (timed ? inst.time : inst.date)->setVisible(false);
+      (drop && timed ? inst.time : inst.date)->setVisible(false);
       inst.between->setVisible(false);
     }
   }
@@ -2890,7 +2891,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     const bool media = inst.mediaGroup->visible();
     inst.restLead = media ? std::max(0.0F, (restPillHeight(inst.space, inst.scale) - kArt) * 0.5F) : kRestPadding;
     const float pads = inst.restLead + kRestPadding;
-    const float restCap = inst.space.width > 0.0F ? std::min(kRestMaxWidth, inst.space.width / inst.scale) : kRestMaxWidth;
+    const float widest = held ? static_cast<float>(kRestWidth) : kRestMaxWidth;
+    const float restCap = inst.space.width > 0.0F ? std::min(widest, inst.space.width / inst.scale) : widest;
     if (media && restNode->width() + pads > restCap) {
       // The title takes what the art, the waveform and the privacy dots leave.
       const float over = restNode->width() + pads - restCap;

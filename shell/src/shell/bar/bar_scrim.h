@@ -4,8 +4,8 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 
+// The shade behind the white ink of a bar with no surface: dark at the screen edge, gone at the token's height.
 namespace bar_scrim {
 
   struct Rect {
@@ -22,38 +22,23 @@ namespace bar_scrim {
 
   struct Gradient {
     Rect bounds;
-    std::array<Stop, 4> stops;
+    std::array<Stop, 3> stops;
   };
 
-  // The bright wash stays inside the bar body and keeps the full wash's ramp over its first bright_hold, then fades to 0.
-  [[nodiscard]] inline Gradient layout(Rect menu, float w, float h, bool vertical, bool fromEnd, bool bright) {
-    const float reach = Tokens::componentBarScrimHeight;
-    const float midAt = Tokens::componentBarScrimMidAt;
-    const float span = vertical ? menu.width : menu.height;
-    const float size = std::max(0.0F, std::min(reach, bright ? span : (vertical ? w : h)));
-    const float edge = bright ? Tokens::componentBarScrimBrightEdge : Tokens::componentBarScrimDarkEdge;
-    const float mid = bright ? Tokens::componentBarScrimBrightMid : Tokens::componentBarScrimDarkMid;
-    std::array stops{Stop{0.0F, edge}, Stop{midAt, mid}, Stop{1.0F, 0.0F}, Stop{1.0F, 0.0F}};
-    if (bright && size > 0.0F) {
-      const float hold = std::min(Tokens::componentBarScrimBrightHold * size, midAt * reach);
-      stops[1] = {hold / size, std::lerp(edge, mid, hold / (midAt * reach))};
-    }
+  // `w` and `h` are the bar surface's; `fromEnd`: the screen edge is its bottom or its right.
+  [[nodiscard]] inline Gradient layout(float w, float h, bool vertical, bool fromEnd) {
+    const float extent = vertical ? w : h;
+    const float size = std::max(0.0F, std::min(Tokens::componentBarScrimHeight, extent));
+    std::array stops{Stop{0.0F, Tokens::componentBarScrimDarkEdge},
+                     Stop{Tokens::componentBarScrimMidAt, Tokens::componentBarScrimDarkMid}, Stop{1.0F, 0.0F}};
     if (fromEnd) {
       std::ranges::reverse(stops);
       for (auto& stop : stops) {
         stop.at = 1.0F - stop.at;
       }
     }
-
-    Rect bounds = bright ? menu : Rect{0.0F, 0.0F, w, h};
-    if (vertical) {
-      bounds.x += fromEnd ? bounds.width - size : 0.0F;
-      bounds.width = size;
-    } else {
-      bounds.y += fromEnd ? bounds.height - size : 0.0F;
-      bounds.height = size;
-    }
-    return {bounds, stops};
+    const float start = fromEnd ? extent - size : 0.0F;
+    return {vertical ? Rect{start, 0.0F, size, h} : Rect{0.0F, start, w, size}, stops};
   }
 
 } // namespace bar_scrim

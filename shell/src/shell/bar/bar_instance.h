@@ -104,7 +104,6 @@ struct BarInstance {
   // Bare bar (dsk v21 backdrop probe): ink from the luminance under the bar; the scrim follows it.
   BarInk ink = BarInk::Light;
   Box* scrim = nullptr;
-  bar_scrim::Rect scrimMenu;
   // dsk v10: one glass shape per island; the compositor draws its blur, rim and tint, so no blur region is sent.
   std::vector<std::unique_ptr<DskShapeClient>> islandShapes;
   std::vector<DskSurfaceClient::Value> islandShapeClips; // last clip sent per shape
@@ -164,7 +163,7 @@ struct BarInstance {
   std::vector<ExtraIsland> extraIslands;
   std::optional<RoundedRectStyle> islandShadowStyle;
   ShadowDirectionOffset islandShadowOffset{};
-  std::array<float, 7> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 8> lastCenterSpaceKey{-2.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   std::optional<CenterIslandSpace> centerSpace;
   // The Windows taskbar's Start button, from the bar's leading edge (bar_fixed_start.h).
   float fixedStart = 0.0F;
