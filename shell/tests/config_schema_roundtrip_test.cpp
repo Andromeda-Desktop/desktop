@@ -10,6 +10,7 @@
 //                    reference (locks the resolve-and-flatten monitor-override emit).
 //   - clamp goldens: pin parse-time range behavior.
 
+#include "capture/screenshot_settings.h"
 #include "config/config_export.h"
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
@@ -20,6 +21,7 @@
 #include "launcher/launcher_settings_schema.h"
 #include "protocols/toml.h"
 #include "scripting/plugin_id.h"
+#include "shell/switcher/window_switcher_settings.h"
 
 #include <algorithm>
 #include <optional>
@@ -427,13 +429,15 @@ location = "https://example.invalid/bad"
     launcher.providers = {
         LauncherProviderConfig{"session", "s", true}, LauncherProviderConfig{"wallpaper", "w"}
     };
-    c.shell.windowSwitcher.style = ShellConfig::WindowSwitcherStyle::Compact;
-    c.shell.windowSwitcher.mru = true;
+    auto& windowSwitcher = c.shell.features.get<WindowSwitcherSettings>();
+    windowSwitcher.style = WindowSwitcherStyle::Compact;
+    windowSwitcher.mru = true;
     c.shell.mpris.blacklist = {"firefox"};
-    c.shell.screenshot.directory = "/shots";
-    c.shell.screenshot.pipeToCommand = true;
-    c.shell.screenshot.appendModeSuffix = false;
-    c.shell.screenshot.format = ScreenshotFormat::Webp;
+    auto& screenshot = c.shell.features.get<ScreenshotSettings>();
+    screenshot.directory = "/shots";
+    screenshot.pipeToCommand = true;
+    screenshot.appendModeSuffix = false;
+    screenshot.format = ScreenshotFormat::Webp;
     c.shell.pictureText.keepLineBreaks = false;
     c.shell.pictureText.selectInViewer = false;
     c.shell.session.actions = {

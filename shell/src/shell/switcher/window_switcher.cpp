@@ -28,6 +28,7 @@
 #include "shell/switcher/window_switcher_carousel_style.h"
 #include "shell/switcher/window_switcher_compact_style.h"
 #include "shell/switcher/window_switcher_membership.h"
+#include "shell/switcher/window_switcher_settings.h"
 #include "shell/switcher/window_switcher_tile.h"
 #include "system/icon_resolver.h"
 #include "system/window_app.h"
@@ -61,7 +62,7 @@ namespace {
 
   [[nodiscard]] WindowSwitcherStyleLayout computeSwitcherLayout(
       float screenWidth, float screenHeight, float scale, std::size_t windowCount, std::size_t selectedIndex,
-      const ShellConfig::WindowSwitcherConfig& config
+      const WindowSwitcherSettings& config
   ) {
     const WindowSwitcherStyleContext context{
         .screenWidth = screenWidth,
@@ -72,7 +73,7 @@ namespace {
         .showCaption = true,
         .showCount = true,
     };
-    if (config.style == ShellConfig::WindowSwitcherStyle::Compact) {
+    if (config.style == WindowSwitcherStyle::Compact) {
       return computeWindowSwitcherCompactLayout(context);
     }
     return computeWindowSwitcherCarouselLayout(context);
@@ -611,7 +612,7 @@ struct WindowSwitcher::Instance {
   // Who moves the whole-surface opacity: the shell each frame, or one compositor animate (the Return).
   enum class OpacityDriver : std::uint8_t { Frames, Compositor };
   OpacityDriver opacityDriver = OpacityDriver::Frames;
-  ShellConfig::WindowSwitcherStyle style = ShellConfig::WindowSwitcherStyle::Carousel;
+  WindowSwitcherStyle style = WindowSwitcherStyle::Carousel;
 
   void placeCarousel() const {
     for (const CardTransition& card : carouselCards) {
@@ -782,7 +783,9 @@ void WindowSwitcher::onOutputChange() {
   }
 }
 
-bool WindowSwitcher::mruEnabled() const { return m_config != nullptr && m_config->config().shell.windowSwitcher.mru; }
+bool WindowSwitcher::mruEnabled() const {
+  return m_config != nullptr && windowSwitcherSettings(m_config->config()).mru;
+}
 
 void WindowSwitcher::recordFocusedWindow() {
   if (m_platform == nullptr || !mruEnabled()) {
@@ -1034,8 +1037,8 @@ void WindowSwitcher::refreshWindows() {
   }
 
   const int iconSize = static_cast<int>(std::round((Style::controlHeightLg + Style::spaceLg) * shellUiScale(m_config)));
-  bool allOutputs = m_config == nullptr || m_config->config().shell.windowSwitcher.showAllOutputs;
-  bool currentWorkspaceOnly = m_config != nullptr && m_config->config().shell.windowSwitcher.currentWorkspaceOnly;
+  bool allOutputs = m_config == nullptr || windowSwitcherSettings(m_config->config()).showAllOutputs;
+  bool currentWorkspaceOnly = m_config != nullptr && windowSwitcherSettings(m_config->config()).currentWorkspaceOnly;
   switch (m_scopeOverride) {
   case WindowSwitcherScope::All:
     allOutputs = true;
@@ -1322,8 +1325,8 @@ void WindowSwitcher::syncSelection(bool animate) {
     }
   };
 
-  const ShellConfig::WindowSwitcherConfig switcherConfig =
-      m_config != nullptr ? m_config->config().shell.windowSwitcher : ShellConfig::WindowSwitcherConfig{};
+  const WindowSwitcherSettings switcherConfig =
+      m_config != nullptr ? windowSwitcherSettings(m_config->config()) : WindowSwitcherSettings{};
   if (m_instance->surface->width() > 0 && m_instance->surface->height() > 0) {
     m_instance->styleLayout = computeSwitcherLayout(
         static_cast<float>(m_instance->surface->width()), static_cast<float>(m_instance->surface->height()),
@@ -1826,7 +1829,7 @@ void WindowSwitcher::ensureSurface() {
   const auto screenHeight = static_cast<float>(output->effectiveLogicalHeight());
   const WindowSwitcherStyleLayout layout = computeSwitcherLayout(
       screenWidth, screenHeight, inst->uiLayoutScale, m_windows.size(), m_selectedIndex,
-      m_config != nullptr ? m_config->config().shell.windowSwitcher : ShellConfig::WindowSwitcherConfig{}
+      m_config != nullptr ? windowSwitcherSettings(m_config->config()) : WindowSwitcherSettings{}
   );
   // positionPanel centres it.
   config.opening = OpeningGlass{
@@ -1956,8 +1959,8 @@ void WindowSwitcher::prepareFrame(Instance& instance, bool /*needsUpdate*/, bool
   m_renderContext->makeCurrent(instance.surface->renderTarget());
   Renderer& renderer = instance.surface->renderTarget().renderer();
 
-  const ShellConfig::WindowSwitcherConfig switcherConfig =
-      m_config != nullptr ? m_config->config().shell.windowSwitcher : ShellConfig::WindowSwitcherConfig{};
+  const WindowSwitcherSettings switcherConfig =
+      m_config != nullptr ? windowSwitcherSettings(m_config->config()) : WindowSwitcherSettings{};
   const auto layout = computeSwitcherLayout(
       static_cast<float>(width), static_cast<float>(height), instance.uiLayoutScale, m_windows.size(), m_selectedIndex,
       switcherConfig
@@ -2175,8 +2178,8 @@ void WindowSwitcher::buildScene(Instance& instance, std::uint32_t width, std::ui
   instance.tiles.clear();
   instance.counterLabel = nullptr;
   instance.countBackground = nullptr;
-  const ShellConfig::WindowSwitcherConfig switcherConfig =
-      m_config != nullptr ? m_config->config().shell.windowSwitcher : ShellConfig::WindowSwitcherConfig{};
+  const WindowSwitcherSettings switcherConfig =
+      m_config != nullptr ? windowSwitcherSettings(m_config->config()) : WindowSwitcherSettings{};
   instance.style = switcherConfig.style;
   if (!m_windows.empty()) {
     for (std::size_t windowIndex = 0; windowIndex < m_windows.size(); ++windowIndex) {

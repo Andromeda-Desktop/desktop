@@ -25,9 +25,7 @@ namespace andromeda::config::schema {
   const Schema<BatteryConfig>& batterySchema();
   const Schema<BluetoothConfig>& bluetoothSchema();
   const Schema<ControlCenterConfig>& controlCenterSchema();
-  const Schema<ShellConfig::ScreenshotConfig>& screenshotSchema(); // [shell.screenshot]
   const Schema<ShellConfig::PanelConfig>& panelSchema();           // [shell.panel]
-  const Schema<ShellConfig::WindowSwitcherConfig>& windowSwitcherSchema(); // [shell.window_switcher]
   const Schema<ShellSessionConfig>& sessionSchema();                       // [shell.session]
   const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema(); // [control_center.calendar]
   const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema(); // [wallpaper.automation]

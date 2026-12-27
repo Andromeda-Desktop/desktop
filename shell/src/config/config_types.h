@@ -883,36 +883,6 @@ constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
     {LockscreenTransition::Zoom, "zoom", "settings.options.lockscreen.transition.zoom"},
 };
 
-// How long the capture bar waits, with the screens moving, before it takes the picture. The values are seconds.
-enum class ScreenshotTimer : std::uint8_t {
-  Off = 0,
-  Seconds3 = 3,
-  Seconds5 = 5,
-  Seconds10 = 10,
-};
-
-constexpr EnumOption<ScreenshotTimer> kScreenshotTimers[] = {
-    {ScreenshotTimer::Off, "off", "settings.options.screenshot.timer.off"},
-    {ScreenshotTimer::Seconds3, "3", "settings.options.screenshot.timer.3"},
-    {ScreenshotTimer::Seconds5, "5", "settings.options.screenshot.timer.5"},
-    {ScreenshotTimer::Seconds10, "10", "settings.options.screenshot.timer.10"},
-};
-
-// File format for saved screenshots; clipboard copies and pipe commands always receive PNG.
-enum class ScreenshotFormat : std::uint8_t {
-  Png = 0,
-  Jpeg = 1,
-  Webp = 2,
-  Jxl = 3,
-};
-
-constexpr EnumOption<ScreenshotFormat> kScreenshotFormats[] = {
-    {ScreenshotFormat::Png, "png", "settings.options.screenshot.format.png"},
-    {ScreenshotFormat::Jpeg, "jpeg", "settings.options.screenshot.format.jpeg"},
-    {ScreenshotFormat::Webp, "webp", "settings.options.screenshot.format.webp"},
-    {ScreenshotFormat::Jxl, "jxl", "settings.options.screenshot.format.jxl"},
-};
-
 struct ShellConfig {
   using ShadowConfig = ShadowStyle;
 
@@ -929,44 +899,6 @@ struct ShellConfig {
     std::vector<std::string> blacklist;
 
     bool operator==(const MprisConfig&) const = default;
-  };
-
-  struct ScreenshotConfig {
-    bool saveToFile = true;
-    bool copyToClipboard = true;
-    bool rememberLastRegion = false;
-    bool showCursor = false;
-    ScreenshotTimer timer = ScreenshotTimer::Off;
-    bool annotate = false;
-    bool showPreview = true;
-    bool pipeToCommand = false;
-    // Adds the capture mode (region, window, ...) to saved filenames.
-    bool appendModeSuffix = true;
-    std::string pipeCommand;
-    std::string directory;       // empty = XDG Pictures directory
-    std::string filenamePattern; // empty = screenshot_%Y%m%d_%H%M%S
-    ScreenshotFormat format = ScreenshotFormat::Png;
-
-    bool operator==(const ScreenshotConfig&) const = default;
-  };
-
-  enum class WindowSwitcherStyle : std::uint8_t {
-    Carousel = 0,
-    Compact = 1,
-  };
-
-  static constexpr EnumOption<WindowSwitcherStyle> kWindowSwitcherStyles[] = {
-      {WindowSwitcherStyle::Carousel, "carousel", "settings.options.shell.window-switcher-style.carousel"},
-      {WindowSwitcherStyle::Compact, "compact", "settings.options.shell.window-switcher-style.compact"},
-  };
-
-  struct WindowSwitcherConfig {
-    WindowSwitcherStyle style = WindowSwitcherStyle::Carousel;
-    bool mru = false;
-    bool showAllOutputs = true;
-    bool currentWorkspaceOnly = false;
-
-    bool operator==(const WindowSwitcherConfig&) const = default;
   };
 
   // Text copied from pictures (docs/copy-text.md); the apps read both through the Settings portal.
@@ -1011,9 +943,7 @@ struct ShellConfig {
   PanelConfig panel;
   // The [shell.<name>] tables whose types belong to a feature.
   andromeda::config::FeatureValues features{"shell"};
-  WindowSwitcherConfig windowSwitcher;
   MprisConfig mpris;
-  ScreenshotConfig screenshot;
   PictureTextConfig pictureText;
   ShellSessionConfig session;
   ShellGreeterSyncConfig greeterSync;

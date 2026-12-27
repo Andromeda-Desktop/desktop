@@ -25,6 +25,7 @@
 #include "shell/settings/speaker_sound.h"
 #include "system/crash_report.h"
 #include "capture/screen_recorder.h"
+#include "capture/screenshot_settings.h"
 #include "core/input/cursor_shape.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/andromeda/shell_service.h"
@@ -952,8 +953,10 @@ void Application::initPanelManagerAndPanels() {
     });
   });
   m_panelManager.registerPanel("clipboard", std::move(clipboardPanel));
-  auto shelfPanel = std::make_unique<shelf::ShelfPanel>(m_wayland, m_configService, m_renderContext, m_dock,
-                                                       m_toastOverlay, m_thumbnailService, m_bus.get());
+  auto shelfPanel = std::make_unique<shelf::ShelfPanel>(
+      m_wayland, m_configService, m_renderContext, m_dock, m_toastOverlay, m_thumbnailService, m_bus.get(),
+      [this] { return screenshotSettings(m_configService.config()).directory; }
+  );
   m_shelf = shelfPanel.get();
   m_panelManager.registerPanel("shelf", std::move(shelfPanel));
   m_panelManager.registerPanel("quick-capture", std::make_unique<QuickCapturePanel>(m_notes, m_configService));

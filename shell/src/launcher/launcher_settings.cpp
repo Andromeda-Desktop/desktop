@@ -309,7 +309,7 @@ const Schema<LauncherSettings>& launcherSettingsSchema() {
 
 const andromeda::config::FeatureSettings& launcherFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<LauncherSettings>(
-      "shell", "launcher", launcherSettingsSchema(), dropUnknownProviders, validateProviders
+      "shell", "launcher", "panel", launcherSettingsSchema(), dropUnknownProviders, validateProviders
   );
   return feature;
 }

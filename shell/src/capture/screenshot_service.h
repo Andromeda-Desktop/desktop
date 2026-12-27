@@ -6,6 +6,7 @@
 #include "capture/capture_session_owner.h"
 #include "capture/markup_client.h"
 #include "capture/screen_text.h"
+#include "capture/screenshot_settings.h"
 #include "capture/still_port.h"
 #include "config/config_types.h"
 

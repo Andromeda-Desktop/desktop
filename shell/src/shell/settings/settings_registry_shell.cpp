@@ -1,6 +1,7 @@
 #include "shell/settings/settings_registry_internal.h"
 #include "config/app_icon_settings.h"
 
+#include "capture/screenshot_settings_schema.h"
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
@@ -16,6 +17,7 @@
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/settings/color_spec_picker.h"
 #include "shell/settings/duration_choices.h"
+#include "shell/switcher/window_switcher_settings_schema.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "theme/builtin_palettes.h"
@@ -174,9 +176,8 @@ namespace settings {
       appendRow(entries, shellRows, key);
       entries.back().visibleWhen = clipboardOn;
     }
-    auto screenshotRows = generateSchemaEntries(
-        andromeda::config::schema::screenshotSchema(), cfg.shell.screenshot, {"shell", "screenshot"}
-    );
+    auto screenshotRows =
+        generateSchemaEntries(screenshotSettingsSchema(), screenshotSettings(cfg), {"shell", "screenshot"});
     for (const auto* key : {"timer", "remember_last_region", "show_cursor"}) {
       appendRow(entries, screenshotRows, key);
     }
@@ -187,9 +188,9 @@ namespace settings {
     }
     appendRow(entries, screenshotRows, "pipe_to_command");
     appendRow(entries, screenshotRows, "pipe_command");
-    entries.back().visibleWhen = [](const Config& c) { return c.shell.screenshot.pipeToCommand; };
+    entries.back().visibleWhen = [](const Config& c) { return screenshotSettings(c).pipeToCommand; };
     auto windowSwitcherRows = generateSchemaEntries(
-        andromeda::config::schema::windowSwitcherSchema(), cfg.shell.windowSwitcher, {"shell", "window_switcher"}
+        windowSwitcherSettingsSchema(), windowSwitcherSettings(cfg), {"shell", "window_switcher"}
     );
     appendGroup(entries, windowSwitcherRows, "window-switcher");
 
