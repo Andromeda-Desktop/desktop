@@ -175,6 +175,7 @@
   --spring-adapt-damping: 1.0;
   --state-disabled-opacity: 0.38;
   --motion-content-gate: 0.35;
+  --motion-panel-content-gate: 0.0;
   --motion-face-gate: 0.5;
   --motion-return-face-gate: 0.7;
   --motion-overview-piece-scale: 0.86;
