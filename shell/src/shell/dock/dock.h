@@ -2,6 +2,7 @@
 
 #include "shell/dock/dock_trash.h"
 #include "config/config_types.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "shell/chrome_leaving.h"
 #include "shell/dock/dock_launch.h"
@@ -9,7 +10,6 @@
 #include "shell/bar/widgets/taskbar_preview.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
-#include "ui/signal.h"
 
 #include <array>
 #include <chrono>

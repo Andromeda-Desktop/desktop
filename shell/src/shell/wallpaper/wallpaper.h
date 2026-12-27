@@ -1,13 +1,13 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "core/signal.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/core/wallpaper_types.h"
 #include "shell/wallpaper/external_outputs.h"
 #include "shell/wallpaper/wallpaper_day.h"
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
 #include "system/day_night_schedule.h"
-#include "ui/signal.h"
 
 #include <array>
 #include <chrono>

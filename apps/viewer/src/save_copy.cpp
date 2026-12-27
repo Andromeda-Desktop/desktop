@@ -5,6 +5,7 @@
 #include "app/file_chooser.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "i18n/i18n.h"
 #include "new_file.h"
 #include "picture_node.h"
@@ -24,7 +25,6 @@
 #include "ui/files/file_format.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <cctype>

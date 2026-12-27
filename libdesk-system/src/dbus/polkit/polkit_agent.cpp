@@ -2,11 +2,11 @@
 
 #include "core/log.h"
 #include "core/process/process.h"
+#include "core/sys/secure_wipe.h"
 #include "core/timer_manager.h"
 #include "dbus/system_bus.h"
 #include "i18n/i18n.h"
 #include "protocols/ipc_channel.h"
-#include "util/secure_wipe.h"
 #include "dbus/name_owner_watch.h"
 #include "dbus/polkit/polkit_helper_turn.h"
 #include "dbus/polkit/polkit_session_support.h"

@@ -4,6 +4,7 @@
 #include "app/app_window.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "app/file_chooser.h"
 #include "i18n/i18n.h"
 #include "new_file.h"
@@ -16,7 +17,6 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "util/secure_wipe.h"
 
 #include <sys/mman.h>
 #include <sys/stat.h>

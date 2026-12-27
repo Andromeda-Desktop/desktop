@@ -17,6 +17,8 @@ std::string formatTimeAgo(std::chrono::system_clock::time_point tp);
 
 // Formats seconds as clock-style "M:SS" or "H:MM:SS". Returns "0:00" for <= 0.
 [[nodiscard]] std::string formatClockTime(std::int64_t seconds);
+// "0:42", "1:02:05".
+[[nodiscard]] std::string formatDuration(double seconds);
 
 // Formats the current local date using the locale's preferred format.
 [[nodiscard]] std::string formatCurrentDate();

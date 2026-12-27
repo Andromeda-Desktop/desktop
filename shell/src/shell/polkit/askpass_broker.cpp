@@ -1,7 +1,7 @@
 #include "shell/polkit/askpass_broker.h"
 
 #include "core/log.h"
-#include "util/secure_wipe.h"
+#include "core/sys/secure_wipe.h"
 
 #include <algorithm>
 #include <cerrno>

@@ -3,6 +3,7 @@
 #include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "core/shared_worker.h"
+#include "core/sys/secure_wipe.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_interactive_call.h"
@@ -26,7 +27,6 @@
 #include "ui/builders.h"
 #include "ui/controls/slider.h"
 #include "ui/style.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <chrono>

@@ -1,11 +1,11 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "platform/output_id.h"
 #include "render/animation/animation_manager.h"
 #include "ui/popup_chrome.h"
 #include "ui/tooltip_content.h"
-#include "ui/signal.h"
 
 #include <functional>
 #include <memory>

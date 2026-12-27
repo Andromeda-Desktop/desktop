@@ -3,9 +3,9 @@
 #include "core/blocking_pool.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "core/sys/secure_wipe.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <cctype>

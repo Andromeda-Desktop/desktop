@@ -1,5 +1,5 @@
 #include "ui/controls/label.h"
-#include "util/secure_wipe.h"
+#include "core/sys/secure_wipe.h"
 
 #include "core/deferred_call.h"
 #include "core/log.h"

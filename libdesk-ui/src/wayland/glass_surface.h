@@ -1,8 +1,8 @@
 #pragma once
 
+#include "core/signal.h"
 #include "render/scene/node.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 #include "wayland/dsk_surface_client.h"
 #include "wayland/surface.h"

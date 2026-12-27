@@ -4,12 +4,12 @@
 #include "app/desk_app.h"
 #include "core/files/directory_watcher.h"
 #include "core/shown_timer.h"
+#include "core/signal.h"
 #include "quick_event.h"
 #include "stopwatch.h"
 #include "time_data.h"
 #include "time_pages.h"
 #include "timer_data.h"
-#include "ui/signal.h"
 
 #include <chrono>
 #include <cstddef>

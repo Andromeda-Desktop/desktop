@@ -1,9 +1,9 @@
 #pragma once
 
+#include "core/signal.h"
 #include "lyrics_view.h"
 #include "now_playing.h"
 #include "render/scene/node.h"
-#include "ui/signal.h"
 
 #include <memory>
 

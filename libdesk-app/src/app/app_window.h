@@ -7,12 +7,12 @@
 #include "ui/controls/context_menu.h"
 #include "ui/palette.h"
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "platform/toplevel.h"
-#include "ui/signal.h"
 
 #include <array>
 #include <chrono>

@@ -56,14 +56,9 @@ compositor 13
 compositor 2
   core
   qos
-libdesk-ui 10
+libdesk-ui 5
   a11y
-  core
-  i18n
   platform
   render
-  system
-  time
   ui
-  util
   wayland

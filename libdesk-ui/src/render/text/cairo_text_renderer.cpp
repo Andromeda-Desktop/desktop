@@ -1,13 +1,13 @@
 #include "render/text/cairo_text_renderer.h"
 
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "protocols/async_file_writer.h"
 #include "render/backend/render_backend.h"
 #include "render/core/box_blur.h"
 #include "render/core/texture_manager.h"
 #include "render/text/font_registry.h"
 #include "render/text/pango_caret.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <array>

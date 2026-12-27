@@ -1,6 +1,7 @@
 #include "shell/network/vpn_prompt_panel.h"
 
 #include "core/input/keybind_matcher.h"
+#include "core/sys/secure_wipe.h"
 #include "dbus/network/network_secret_agent.h"
 #include "i18n/i18n.h"
 #include "render/core/renderer.h"
@@ -9,7 +10,6 @@
 #include "ui/builders.h"
 #include "ui/controls/input.h"
 #include "ui/style.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <memory>

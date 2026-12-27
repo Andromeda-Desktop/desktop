@@ -10,6 +10,7 @@
 #include "portal_sheets.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
+#include "time/time_format.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/checkbox.h"

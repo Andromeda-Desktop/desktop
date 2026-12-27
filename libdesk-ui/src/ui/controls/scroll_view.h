@@ -1,11 +1,11 @@
 #pragma once
 
+#include "core/signal.h"
 #include "render/scene/input_area.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/scroll_motion.h"
 #include "ui/controls/scrollbar.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 
 #include <algorithm>

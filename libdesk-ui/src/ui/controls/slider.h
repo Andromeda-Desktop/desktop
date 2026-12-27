@@ -1,9 +1,9 @@
 #pragma once
 
+#include "core/signal.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/focus_ring.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 
 #include <functional>

@@ -135,7 +135,7 @@ RULES = {
                     r"\b(socket|socketCloexec)\s*\(\s*(AF|PF)_(UNIX|LOCAL)\b|\bSCM_RIGHTS\b|\b(sendmsg|recvmsg)\w*\s*\(",
                     ("protocol/ipc_channel.", "libdesk-ui/src/core/sys/", "libdesk-ui/src/wayland/wayland_connection.cpp",
                      "compositor/src/core/process.cpp", "libdesk-term/src/holder_client.", "apps/terminal/src/control_socket.cpp")),
-    "secret-wipe": ("secrets are wiped only by util::secureWipe (libdesk-ui util/secure_wipe.h) and held in "
+    "secret-wipe": ("secrets are wiped only by util::secureWipe (libdesk-ui core/sys/secure_wipe.h) and held in "
                     "security::SecureBuffer (libdesk-system security/secure_buffer.h) (AR8 D5); askpass links no libdesk",
                     CPP_DIRS + ("protocol/",), CPP, r"\b(explicit_bzero|sodium_memzero|memset_s)\s*\(|volatile\s+char\s*\*",
                     ("libdesk-ui/src/core/sys/sys_linux.cpp", "libdesk-ui/src/core/sys/sys_macos.cpp",

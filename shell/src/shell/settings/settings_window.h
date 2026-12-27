@@ -5,6 +5,7 @@
 #include "compositors/settings_control.h"
 #include "core/files/file_watcher.h"
 #include "core/latest_request.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "dbus/locale/locale_service.h"
 #include "dbus/sensor/ambient_light_service.h"
@@ -44,7 +45,6 @@
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "ui/dialogs/search_picker_popup.h"
-#include "ui/signal.h"
 #include "wayland/toplevel_surface.h"
 
 #include <cstdint>

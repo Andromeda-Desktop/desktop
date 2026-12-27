@@ -18,5 +18,3 @@ struct MediaInfo {
 [[nodiscard]] std::optional<std::pair<std::uint32_t, std::uint32_t>> readImageSize(const std::filesystem::path& file);
 // Empty fields where the format is unknown or the header has no such fact.
 [[nodiscard]] MediaInfo readMediaInfo(const std::filesystem::path& file);
-// "0:42", "1:02:05".
-[[nodiscard]] std::string formatDuration(double seconds);

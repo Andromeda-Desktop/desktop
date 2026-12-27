@@ -1,6 +1,6 @@
 #include "render/core/box_blur.h"
 
-#include "util/secure_wipe.h"
+#include "core/sys/secure_wipe.h"
 
 #include <algorithm>
 #include <cstddef>

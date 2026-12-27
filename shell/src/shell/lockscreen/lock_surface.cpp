@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <unistd.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
+#include "core/clamp.h"
 #include "dbus/mpris/mpris_art.h"
 #include "dbus/mpris/mpris_service.h"
 #include "ext-session-lock-v1-client-protocol.h"
@@ -43,7 +44,6 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "util/clamp.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
 

@@ -1,10 +1,10 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/sys/sys.h"
 #include "core/poll_source.h"
 #include "core/idle_worker_slots.h"
 #include "render/core/texture_handle.h"
-#include "ui/signal.h"
 #include "util/bounded_cache.h"
 
 #include <atomic>

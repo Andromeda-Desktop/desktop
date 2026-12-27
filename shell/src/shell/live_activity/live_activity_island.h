@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
@@ -19,7 +20,6 @@
 #include "shell/osd/osd_overlay.h"
 #include "wayland/glass_surface.h"
 #include "wayland/layer_surface.h"
-#include "ui/signal.h"
 
 #include <array>
 #include <chrono>

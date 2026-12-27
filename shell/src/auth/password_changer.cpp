@@ -1,8 +1,8 @@
 #include "auth/password_changer.h"
 
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "core/sys/sys.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <cctype>

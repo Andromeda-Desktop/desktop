@@ -1,9 +1,9 @@
 #pragma once
 
 #include "app/config_file.h"
+#include "core/signal.h"
 #include "dbus/name_owner_watch.h"
 #include "time_rules.h"
-#include "ui/signal.h"
 
 #include <chrono>
 #include <cstdint>

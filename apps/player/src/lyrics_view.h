@@ -1,9 +1,9 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "lyrics.h"
 #include "render/scene/node.h"
-#include "ui/signal.h"
 
 #include <cstddef>
 #include <cstdint>

@@ -1,9 +1,9 @@
 #include "dbus/network/enterprise_cert_store.h"
 
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <array>
