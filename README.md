@@ -68,7 +68,7 @@ To update, run `sudo pacman -Syu` on Arch or `sudo apt update && sudo apt upgrad
 
 ### Apps
 
-The command above also installs the apps: Files, Player, Viewer, Calculator, Text Editor, Time, App Store, Notes, Markup
+The command above also installs the apps: Files, Player, Viewer, Calculator, Text Editor, Time, App Store, Notes, Mark-up
 and Terminal.
 
 ### Phone app
