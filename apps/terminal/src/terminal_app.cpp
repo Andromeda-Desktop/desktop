@@ -84,8 +84,12 @@ namespace term {
     loop().addSource(&m_dirs);
     loop().addSource(&m_workspaces);
     m_workspaces.connect();
-    exportControl();
+    if (bus() == nullptr) {
+      exportControl(nullptr);
+    }
   }
+
+  void TerminalApp::exportObjects(SessionBus& bus) { exportControl(&bus); }
 
   void TerminalApp::gpuLost() { m_thumbnails.abandonGpuResources(); }
 
