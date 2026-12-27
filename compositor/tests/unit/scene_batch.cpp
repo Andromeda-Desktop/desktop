@@ -168,6 +168,13 @@ ANDROMEDA_TEST(batchedMovesMatchSequentialMoves) {
   std::uniform_int_distribution<int> pickY(-kBufferSize, kOutputHeight);
   std::uniform_int_distribution<int> pickCount(1, 2 * kWindows);
 
+  const auto sameMembership = [&] {
+    for (int i = 0; i < kWindows; ++i) {
+      CHECK_EQ(batched.membership[i].mask, sequential.membership[i].mask);
+      CHECK_EQ(batched.primaryIndex(i), sequential.primaryIndex(i));
+    }
+  };
+
   for (int round = 0; round < 200; ++round) {
     sequential.clearDamage();
     batched.clearDamage();
@@ -191,13 +198,17 @@ ANDROMEDA_TEST(batchedMovesMatchSequentialMoves) {
         }
       }
     }
+    // A render inside the batch sees every move so far; the moves after it wait for the end again.
+    wlr_scene_update_batch_apply(batched.scene);
+    sameMembership();
+    const Move late{pickWindow(rng), pickX(rng), pickY(rng)};
+    for (Scene* scene : {&sequential, &batched}) {
+      wlr_scene_node_set_position(&scene->windows[late.window]->node, late.x, late.y);
+    }
     wlr_scene_update_batch_end(batched.scene);
     wlr_scene_update_batch_end(batched.scene);
 
-    for (int i = 0; i < kWindows; ++i) {
-      CHECK_EQ(batched.membership[i].mask, sequential.membership[i].mask);
-      CHECK_EQ(batched.primaryIndex(i), sequential.primaryIndex(i));
-    }
+    sameMembership();
     for (int o = 0; o < 2; ++o) {
       pixman_region32_t missed;
       pixman_region32_init(&missed);
