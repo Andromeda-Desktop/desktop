@@ -25,6 +25,9 @@ namespace {
 } // namespace
 
 void SettingsWindow::addChangesContent(float scale) {
+  if (m_selectedSection != "changes") {
+    m_undoneHere = 0;
+  }
   if (m_buildPart != "changes" || m_config == nullptr) {
     return;
   }
@@ -49,8 +52,7 @@ void SettingsWindow::addChangesContent(float scale) {
               }
             });
           },
-          .openPage = [this](std::string page) { navigateTo(std::move(page)); },
-          .undoAll = [this, scale](std::size_t count) {
+          .openPage = [this](std::string page) { navigateTo(std::move(page)); },          .undoAll = [this, scale](std::size_t count) {
             settings::showSettingsAlert(
                 m_modalHost,
                 settings::SettingsAlertRequest{
@@ -74,14 +76,32 @@ void SettingsWindow::addChangesContent(float scale) {
                 }
             );
           },
+          .undone = m_undoneHere > 0 ? m_config->changeJournal().redoNext() : nullptr,
+          .putBack = [this] {
+            DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+              if (m_undoneHere > 0) {
+                --m_undoneHere;
+                redoChange();
+              }
+            });
+          },
       }
   );
 }
 
 bool SettingsWindow::undoChange(std::size_t index) {
-  return m_config != nullptr
-      && index < m_config->changeJournal().records().size()
-      && finishJournalStep(m_config->undoChange(index));
+  if (m_config == nullptr || index >= m_config->changeJournal().records().size()) {
+    return false;
+  }
+  const std::size_t offered = m_undoneHere;
+  if (m_selectedSection == "changes") {
+    ++m_undoneHere; // counted before the step, which rebuilds the page
+  }
+  if (!finishJournalStep(m_config->undoChange(index))) {
+    m_undoneHere = offered;
+    return false;
+  }
+  return true;
 }
 
 void SettingsWindow::undoLastChange() {

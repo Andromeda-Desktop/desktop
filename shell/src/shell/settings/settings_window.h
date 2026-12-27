@@ -762,6 +762,7 @@ private:
   std::vector<settings::SettingEntry> m_settingsRegistry;
   // The rows without any change, while Your Changes shows them.
   std::vector<settings::SettingEntry> m_defaultsRegistry;
+  std::size_t m_undoneHere = 0; // undone since Your changes was opened, so it can offer to put them back
   bool m_rebuildRequested = false;
   // The grouped card fill the content was built with: frameColors() holds a fixed colour of the resolved scheme.
   ColorSpec m_builtCardFill;

@@ -8729,6 +8729,8 @@
       "others": "1 more setting",
       "others-plural": "{count} more settings",
       "place-and-others": "{page}, and {others}",
+      "just-undone": "Just undone: {setting}",
+      "put-back": "Put back",
       "redone": "Changed again: {setting}",
       "removed": "Removed",
       "special-keys": "Special keys",
