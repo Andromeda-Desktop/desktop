@@ -17,6 +17,8 @@ namespace {
 
   using Kind = StoreData::State::Kind;
 
+  constexpr float kTileIcon = 64.0F;
+
   std::string tr(std::string_view key) { return i18n::tr("store." + std::string(key)); }
 
   std::string percent(const StoreData::State& state) {
@@ -75,6 +77,24 @@ namespace {
     Image* m_image = nullptr;
   };
 
+  void fillPicture(StoreParts& parts, Picture& picture, const std::string& address) {
+    const auto* file = parts.data().picture(address);
+    if (file == nullptr) {
+      parts.await(StoreData::pictureKey(address), [&parts, &picture, address] { fillPicture(parts, picture, address); });
+    } else if (file->has_value() && !(*file)->empty()) {
+      picture.load(parts.renderer(), **file);
+    }
+  }
+
+  void fillCover(StoreParts& parts, Picture& picture, const std::string& id) {
+    const auto* page = parts.data().page(id);
+    if (page == nullptr) {
+      parts.await(StoreData::pageKey(id), [&parts, &picture, id] { fillCover(parts, picture, id); });
+    } else if (page->has_value() && !(*page)->screenshots.empty()) {
+      fillPicture(parts, picture, (*page)->screenshots.front());
+    }
+  }
+
   // Lies over a part that is one button as a whole, with the focus ring around it.
   class PressArea final : public InputArea {
   public:
@@ -107,12 +127,58 @@ namespace {
 
 } // namespace
 
-void StoreParts::pressable(Flex& flex, const std::string& name, ColorRole hover, std::function<void()> onClick) {
+StoreRow::StoreRow(StoreParts& parts) : m_parts(parts) {
+  const float s = parts.scale();
+  setDirection(FlexDirection::Vertical);
+  setAlign(FlexAlign::Stretch);
+  auto body = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s,
+                       .radius = Style::scaledRadius(Tokens::radiusR8, s), .minHeight = Tokens::spaceP64 * s});
+  m_press = StoreParts::pressable(*body, {}, ColorRole::Fill1, [this] { m_parts.actions().show(m_id); });
+  body->setRowOutset(Tokens::spaceP8 * s);
+  const float side = Tokens::sizeControlL * s;
+  m_art = body->addChild(ui::node({.width = side, .height = side}));
+  auto words = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * s, .flexGrow = 1.0F});
+  m_name = static_cast<Label*>(words->addChild(parts.strong({}, Tokens::typeHeadline.size)));
+  m_summary = static_cast<Label*>(words->addChild(parts.text({}, Tokens::typeFootnote.size, ColorRole::Label2)));
+  body->addChild(std::move(words));
+  m_button = static_cast<Button*>(body->addChild(parts.plainButton(false)));
+  m_button->setOnClick([this] { m_parts.act(m_id); });
+  m_body = static_cast<Flex*>(addChild(std::move(body)));
+  // The same height with and without the line, so rows in columns stay level.
+  m_line = static_cast<Box*>(addChild(ui::box({.height = s})));
+}
+
+void StoreRow::show(const StoreApp& app, bool line) {
+  const bool other = app.id != m_id;
+  m_id = app.id;
+  m_name->setText(app.name);
+  m_summary->setText(app.summary);
+  m_press->setAccessible({.role = AccessibleRole::Button, .name = app.name, .actionName = "press"});
+  if (m_icon != app.icon) {
+    m_icon = app.icon;
+    while (!m_art->children().empty()) {
+      (void)m_art->removeChild(m_art->children().front().get());
+    }
+    m_art->addChild(m_parts.icon(app, Tokens::sizeControlL));
+  }
+  // The pointer may rest where this row now shows another app.
+  if (other) {
+    m_body->setFill(m_press->hovered() ? colorSpecFromRole(ColorRole::Fill1) : clearColorSpec());
+  }
+  m_line->setFill(line ? colorSpecFromRole(ColorRole::Separator) : clearColorSpec());
+  showState();
+}
+
+void StoreRow::showState() { m_parts.showInstall(*m_button, m_id); }
+
+InputArea* StoreParts::pressable(Flex& flex, const std::string& name, ColorRole hover, std::function<void()> onClick) {
   auto area = std::make_unique<PressArea>(flex.radius(), std::move(onClick));
   area->setAccessible({.role = AccessibleRole::Button, .name = name, .actionName = "press"});
   area->setOnEnter([&flex, hover](const InputArea::PointerData&) { flex.setFill(colorSpecFromRole(hover)); });
   area->setOnLeave([&flex, rest = flex.fill()] { flex.setFill(rest); });
+  InputArea* made = area.get();
   flex.setCover(std::move(area));
+  return made;
 }
 
 std::string StoreParts::taskName(const std::string& id) { return tr("task." + id); }
@@ -120,7 +186,18 @@ std::string StoreParts::taskName(const std::string& id) { return tr("task." + id
 void StoreParts::begin(Renderer& renderer, float scale) {
   m_renderer = &renderer;
   m_scale = scale;
-  m_watches.clear();
+  drop();
+}
+
+void StoreParts::await(const std::string& answer, std::function<void()> show) { m_awaited[answer].push_back(std::move(show)); }
+
+void StoreParts::answered(const std::string& answer) {
+  // Taken out first: what shows may wait for the next answer.
+  if (const auto waiting = m_awaited.extract(answer)) {
+    for (const auto& show : waiting.mapped()) {
+      show();
+    }
+  }
 }
 
 void StoreParts::refresh() {
@@ -165,6 +242,14 @@ std::unique_ptr<Flex> StoreParts::plate(const std::string& title) const {
 }
 
 std::unique_ptr<Button> StoreParts::installButton(const std::string& id, bool primary, const std::string& size) {
+  auto button = plainButton(primary);
+  Button* b = button.get();
+  b->setOnClick([this, id] { act(id); });
+  watch([this, b, id, primary, size] { showInstall(*b, id, primary, size); });
+  return button;
+}
+
+std::unique_ptr<Button> StoreParts::plainButton(bool primary) const {
   const float s = m_scale;
   // As wide as the longest word it takes on, so nothing beside it moves.
   constexpr float kRowWidth = 84.0F;
@@ -174,33 +259,35 @@ std::unique_ptr<Button> StoreParts::installButton(const std::string& id, bool pr
                             .variant = primary ? ButtonVariant::Primary : ButtonVariant::Default,
                             .minWidth = (primary ? kPageWidth : kRowWidth) * s,
                             .radius = primary ? height * s / 2.0F : Style::scaledRadius(Tokens::componentButtonRadius, s)});
-  Button* b = button.get();
   // Above the row that opens the app's page.
-  b->setZIndex(2);
-  b->setTabStop(true);
-  b->setOnClick([this, id] {
-    const StoreData::State now = m_data.state(id);
-    if (now.busy()) {
-      m_data.cancel(id);
-    } else if (now.kind == Kind::Installed) {
-      m_actions.launch(id);
-    } else {
-      m_data.install(id);
-    }
-  });
-  watch(id, [b, primary, size, height = height * s](const StoreData::State& state) {
-    b->setText(state.kind == Kind::Available && primary && !size.empty() ? i18n::tr("store.install-size", "size", size)
-               : state.busy() && !state.fixed && primary                 ? tr("cancel")
-               : state.fixed && state.total == 0 && state.kind == Kind::Installing ? tr("waiting")
-                                                                         : actionText(state));
-    b->setTooltip(actionHint(state));
-    b->setEnabled(!state.fixed);
-    if (primary) {
-      b->setVariant(state.busy() ? ButtonVariant::Default : ButtonVariant::Primary);
-      b->setControlHeight(height); // a variant brings its own
-    }
-  });
+  button->setZIndex(2);
+  button->setTabStop(true);
   return button;
+}
+
+void StoreParts::showInstall(Button& button, const std::string& id, bool primary, const std::string& size) const {
+  const StoreData::State state = m_data.state(id);
+  button.setText(state.kind == Kind::Available && primary && !size.empty() ? i18n::tr("store.install-size", "size", size)
+                 : state.busy() && !state.fixed && primary                 ? tr("cancel")
+                 : state.fixed && state.total == 0 && state.kind == Kind::Installing ? tr("waiting")
+                                                                           : actionText(state));
+  button.setTooltip(actionHint(state));
+  button.setEnabled(!state.fixed);
+  if (primary) {
+    button.setVariant(state.busy() ? ButtonVariant::Default : ButtonVariant::Primary);
+    button.setControlHeight(Tokens::sizeControlL * m_scale); // a variant brings its own
+  }
+}
+
+void StoreParts::act(const std::string& id) {
+  const StoreData::State now = m_data.state(id);
+  if (now.busy()) {
+    m_data.cancel(id);
+  } else if (now.kind == Kind::Installed) {
+    m_actions.launch(id);
+  } else {
+    m_data.install(id);
+  }
 }
 
 std::unique_ptr<Node> StoreParts::icon(const StoreApp& app, float size) {
@@ -228,18 +315,15 @@ std::unique_ptr<Node> StoreParts::screenshot(const std::string& address, float w
   auto picture = std::make_unique<Picture>(width, height, Style::scaledRadius(Tokens::radiusR12, m_scale), true,
                                            whole ? ImageFit::Contain : ImageFit::Cover);
   if (!address.empty()) {
-    const auto* file = m_data.picture(address);
-    if (file != nullptr && file->has_value() && !(*file)->empty()) {
-      picture->load(*m_renderer, **file);
-    }
+    fillPicture(*this, *picture, address);
   }
   return picture;
 }
 
 std::unique_ptr<Node> StoreParts::cover(const std::string& id, float width, float height) {
-  const auto* page = m_data.page(id);
-  const bool has = page != nullptr && page->has_value() && !(*page)->screenshots.empty();
-  return screenshot(has ? (*page)->screenshots.front() : std::string(), width, height);
+  auto picture = std::make_unique<Picture>(width, height, Style::scaledRadius(Tokens::radiusR12, m_scale), true, ImageFit::Cover);
+  fillCover(*this, *picture, id);
+  return picture;
 }
 
 std::unique_ptr<Flex> StoreParts::heading(
@@ -279,34 +363,38 @@ std::unique_ptr<Flex> StoreParts::maker(const StoreApp& app, float fontSize) {
 }
 
 std::unique_ptr<Flex> StoreParts::row(const StoreApp& app, bool line) {
-  const float s = m_scale;
-  auto cell = ui::column({.align = FlexAlign::Stretch});
-  auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s,
-                      .radius = Style::scaledRadius(Tokens::radiusR8, s), .minHeight = Tokens::spaceP64 * s});
-  pressable(*row, app.name, ColorRole::Fill1, [this, id = app.id] { m_actions.show(id); });
-  row->setRowOutset(Tokens::spaceP8 * s);
-  row->addChild(icon(app, Tokens::sizeControlL));
-  auto words = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP2 * s, .flexGrow = 1.0F});
-  words->addChild(strong(app.name, Tokens::typeHeadline.size));
-  words->addChild(text(app.summary, Tokens::typeFootnote.size, ColorRole::Label2));
-  row->addChild(std::move(words));
-  row->addChild(installButton(app.id));
-  cell->addChild(std::move(row));
-  // The same height with and without the line, so rows in columns stay level.
-  cell->addChild(ui::box({.fill = line ? colorSpecFromRole(ColorRole::Separator) : clearColorSpec(), .height = s}));
-  return cell;
+  auto row = std::make_unique<StoreRow>(*this);
+  row->show(app, line);
+  watch(app.id, [r = row.get()](const StoreData::State&) { r->showState(); });
+  return row;
 }
+
+StoreParts::TileFrame StoreParts::tileFrame(const std::string& name, float width) const {
+  const float s = m_scale;
+  const float corner = Tokens::sizeControlS * s;
+  TileFrame frame;
+  frame.tile = ui::column({.align = FlexAlign::Center, .gap = Tokens::spaceP2 * s, .paddingV = Tokens::spaceP8 * s,
+                           .radius = Style::scaledRadius(Tokens::radiusR12, s)});
+  frame.art = frame.tile->addChild(ui::node({.width = kTileIcon * s + corner, .height = (kTileIcon + Tokens::spaceP8) * s}));
+  auto title = strong(name, Tokens::typeHeadline.size);
+  title->setMaxWidth(width - Tokens::spaceP8 * s);
+  frame.tile->addChild(std::move(title));
+  auto words = text(" ", Tokens::typeFootnote.size, ColorRole::Label2);
+  words->setMaxWidth(width - Tokens::spaceP8 * s);
+  frame.below = static_cast<Label*>(frame.tile->addChild(std::move(words)));
+  return frame;
+}
+
+std::unique_ptr<Flex> StoreParts::blankTile(float width) { return tileFrame(" ", width).tile; }
 
 std::unique_ptr<Flex> StoreParts::tile(const StoreApp& app, float width) {
   const float s = m_scale;
-  constexpr float kIcon = 64.0F;
   const float corner = Tokens::sizeControlS * s;
-  auto tile = ui::column({.align = FlexAlign::Center, .gap = Tokens::spaceP2 * s, .paddingV = Tokens::spaceP8 * s,
-                          .radius = Style::scaledRadius(Tokens::radiusR12, s)});
-  pressable(*tile, app.name, ColorRole::Fill1, [this, id = app.id] { m_actions.show(id); });
+  TileFrame frame = tileFrame(app.name, width);
+  pressable(*frame.tile, app.name, ColorRole::Fill1, [this, id = app.id] { m_actions.show(id); });
   // The + hangs over the icon's corner without moving the icon off the centre.
-  auto art = ui::node({.width = kIcon * s + corner, .height = (kIcon + Tokens::spaceP8) * s});
-  art->addChild(icon(app, kIcon))->setPosition(corner / 2.0F, Tokens::spaceP4 * s);
+  Node* art = frame.art;
+  art->addChild(icon(app, kTileIcon))->setPosition(corner / 2.0F, Tokens::spaceP4 * s);
   auto add = ui::button({.glyph = std::string("plus"), .glyphSize = Tokens::sizeSymbolInline * s,
                          .controlHeight = corner, .minHeight = corner, .padding = 0.0F,
                          .radius = corner / 2.0F, .width = corner, .height = corner});
@@ -318,7 +406,7 @@ std::unique_ptr<Flex> StoreParts::tile(const StoreApp& app, float width) {
                                      .label = colorSpecFromRole(ColorRole::OnAccent)};
   colors.disabled = colors.normal;
   add->setCustomPalette(colors);
-  add->setPosition(kIcon * s, (kIcon + Tokens::spaceP8) * s - corner);
+  add->setPosition(kTileIcon * s, (kTileIcon + Tokens::spaceP8) * s - corner);
   // The tile's own click lies at 1, over the whole of it.
   art->setZIndex(2);
   Button* b = add.get();
@@ -332,14 +420,7 @@ std::unique_ptr<Flex> StoreParts::tile(const StoreApp& app, float width) {
     }
   });
   art->addChild(std::move(add));
-  tile->addChild(std::move(art));
-  auto name = strong(app.name, Tokens::typeHeadline.size);
-  name->setMaxWidth(width - Tokens::spaceP8 * s);
-  tile->addChild(std::move(name));
-  auto words = text({}, Tokens::typeFootnote.size, ColorRole::Label2);
-  words->setMaxWidth(width - Tokens::spaceP8 * s);
-  Label* below = static_cast<Label*>(tile->addChild(std::move(words)));
-  watch(app.id, [b, below, summary = app.summary, name = app.name](const StoreData::State& state) {
+  watch(app.id, [b, below = frame.below, summary = app.summary, name = app.name](const StoreData::State& state) {
     b->setVisible(state.kind != Kind::Installed && !state.fixed);
     b->setGlyph(state.busy() ? "x" : state.kind == Kind::Failed ? "refresh" : "plus");
     b->setTooltip(state.busy()                 ? tr("cancel")
@@ -347,7 +428,7 @@ std::unique_ptr<Flex> StoreParts::tile(const StoreApp& app, float width) {
                                                : i18n::tr("store.install-app", "name", name));
     below->setText(state.busy() ? actionText(state) : state.kind == Kind::Failed ? tr("failed.short") : summary);
   });
-  return tile;
+  return std::move(frame.tile);
 }
 
 std::unique_ptr<Flex> StoreParts::task(const StoreTask& task) {

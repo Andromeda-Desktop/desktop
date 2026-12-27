@@ -2,6 +2,7 @@
 
 #include "dbus/andromeda/app_access.h"
 #include "i18n/i18n.h"
+#include "store_list.h"
 #include "store_words.h"
 #include "ui/builders.h"
 #include "ui/files/file_format.h"
@@ -47,6 +48,8 @@ namespace {
 std::unique_ptr<Flex> StorePages::build(StoreVisit& visit, float width, float height, Input** field) {
   const float s = m_parts.scale();
   StoreData& data = m_parts.data();
+  m_lookAhead = {};
+  m_shelves.clear();
   if (data.stock() == StoreData::Stock::Failed) {
     return closed("cloud-off", tr("closed.failed"), store_words::failure(data.stockReason()), true);
   }
@@ -55,32 +58,31 @@ std::unique_ptr<Flex> StorePages::build(StoreVisit& visit, float width, float he
   }
   const float padding = Tokens::componentPagePadding * s;
   const float inner = std::min(width - 2.0F * padding, kPageMost * s);
+  const StoreRoute& route = visit.route;
+  if (route.page == Page::New || route.page == Page::All) {
+    auto content = ui::column({.align = FlexAlign::Stretch, .height = height});
+    content->addChild(list(visit, inner, padding));
+    return content;
+  }
   auto scroll = ui::scrollView({.state = &visit.scroll, .contentScale = s,
                                 .viewportPaddingH = padding, .maxContentWidth = kPageMost * s, .viewportPaddingV = 0.0F,
                                 .height = height, .flexGrow = 1.0F});
   auto page = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * s});
   page->setPadding(Tokens::spaceP16 * s, 0.0F, padding, 0.0F);
-  const StoreRoute& route = visit.route;
   switch (route.page) {
   case Page::Home:
     home(*page, inner, field);
+    if (!m_shelves.empty()) {
+      m_lookAhead = [this, view = scroll.get()] { askShelvesNear(*view); };
+      scroll->setOnScrollChanged([this](float /*offset*/) { lookAhead(); });
+    }
     break;
   case Page::Place:
     place(*page, route.about, inner);
     break;
   case Page::New:
   case Page::All:
-    list(*page, visit, inner);
-    scroll->setOnScrollChanged([this, &visit, view = scroll.get()](float offset) {
-      const StoreRoute& shown = visit.route;
-      const auto& known = m_parts.data().browse(shown.about, shown.page == Page::New ? "new" : "name", visit.rows);
-      // The next part comes before the user meets the end.
-      if (!known.loading && known.total > visit.rows && offset > view->maxScrollOffset() - 2.0F * view->height()) {
-        visit.rows += 60;
-        m_actions.rebuild();
-      }
-    });
-    break;
+    break; // built above
   case Page::Compare:
     compare(*page, route.about, inner);
     break;
@@ -135,14 +137,16 @@ std::unique_ptr<Node> StorePages::line() const {
   return ui::box({.fill = colorSpecFromRole(ColorRole::Separator), .height = m_parts.scale()});
 }
 
-void StorePages::title(Flex& page, const std::string& title, const std::string& note) {
+Label* StorePages::title(Flex& page, const std::string& title, const std::string& note) {
   const float s = m_parts.scale();
   auto words = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * s});
   words->addChild(m_parts.strong(title, Tokens::typeLarge.size));
+  Label* below = nullptr;
   if (!note.empty()) {
-    words->addChild(m_parts.text(note, Tokens::typeBody.size, ColorRole::Label2, 2));
+    below = static_cast<Label*>(words->addChild(m_parts.text(note, Tokens::typeBody.size, ColorRole::Label2, 2)));
   }
   page.addChild(std::move(words));
+  return below;
 }
 
 void StorePages::shelf(
@@ -236,6 +240,81 @@ void StorePages::home(Flex& page, float width, Input** field) {
   shelf(page, tr("new.title"), tr("new.note"), data.browse("", "new", 2 * kShelf).apps, width, tr("see-all"),
         [this] { m_actions.go({.page = Page::New}); });
   shelf(page, tr("home.goes-with"), tr("home.goes-with-note"), data.similar("").apps, width);
+  for (const auto& [place, count] : data.places()) {
+    placeShelf(page, place, width);
+  }
+}
+
+void StorePages::placeShelf(Flex& page, const std::string& place, float width) {
+  const float s = m_parts.scale();
+  const std::size_t columns = StoreParts::columnsFor(width, kTile * s, Tokens::spaceP8 * s, kShelf);
+  const float cell = (width - Tokens::spaceP8 * s * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+  auto box = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s});
+  box->addChild(m_parts.heading(placeName(place), {}, tr("see-all"),
+                                [this, place] { m_actions.go({.page = Page::Place, .about = place}); }));
+  Flex* tiles = static_cast<Flex*>(box->addChild(ui::column({.align = FlexAlign::Stretch})));
+  const PlaceShelf shelf{.place = place, .box = box.get(), .tiles = tiles, .columns = columns, .width = width};
+  page.addChild(std::move(box));
+  const StoreData::List* known = m_parts.data().browsed(place, "kept");
+  if (known != nullptr && (!known->loading || !known->apps.empty())) {
+    fillShelf(shelf, known->apps);
+    return;
+  }
+  std::vector<std::unique_ptr<Flex>> room;
+  room.push_back(m_parts.blankTile(cell));
+  tiles->addChild(m_parts.grid(std::move(room), columns, width, Tokens::spaceP8 * s, 0.0F));
+  m_shelves.push_back(shelf);
+}
+
+void StorePages::askShelvesNear(ScrollView& view) {
+  std::vector<std::size_t> near;
+  for (std::size_t at = 0; at < m_shelves.size(); ++at) {
+    float top = 0.0F;
+    for (const Node* node = m_shelves[at].box; node != nullptr && node != view.content(); node = node->parent()) {
+      top += node->y();
+    }
+    // Half a view before it shows.
+    if (!m_shelves[at].asked && top < view.scrollOffset() + 1.5F * view.height()) {
+      m_shelves[at].asked = true;
+      near.push_back(at);
+    }
+  }
+  if (!near.empty()) {
+    m_actions.inPlace([this, &near] {
+      for (const std::size_t at : near) {
+        askShelf(at);
+      }
+    });
+  }
+}
+
+void StorePages::askShelf(std::size_t at) {
+  const PlaceShelf& shelf = m_shelves[at];
+  const StoreData::List& found = m_parts.data().browse(shelf.place, "kept", kShelf);
+  if (found.loading && found.apps.empty()) {
+    m_parts.await(StoreData::listKey(shelf.place, "kept"), [this, at] { askShelf(at); });
+    return;
+  }
+  fillShelf(shelf, found.apps);
+}
+
+void StorePages::fillShelf(const PlaceShelf& shelf, const std::vector<StoreApp>& apps) {
+  const float s = m_parts.scale();
+  if (apps.empty()) {
+    shelf.box->setVisible(false);
+    shelf.box->setParticipatesInLayout(false);
+    return;
+  }
+  const float cell =
+      (shelf.width - Tokens::spaceP8 * s * static_cast<float>(shelf.columns - 1)) / static_cast<float>(shelf.columns);
+  std::vector<std::unique_ptr<Flex>> tiles;
+  for (const StoreApp& app : firstOf(apps, shelf.columns)) {
+    tiles.push_back(m_parts.tile(app, cell));
+  }
+  while (!shelf.tiles->children().empty()) {
+    (void)shelf.tiles->removeChild(shelf.tiles->children().front().get());
+  }
+  shelf.tiles->addChild(m_parts.grid(std::move(tiles), shelf.columns, shelf.width, Tokens::spaceP8 * s, 0.0F));
 }
 
 void StorePages::place(Flex& page, const std::string& place, float width) {
@@ -254,13 +333,31 @@ void StorePages::place(Flex& page, const std::string& place, float width) {
   shelf(page, i18n::tr("store.new.in-place", "place", placeName(place)), {}, data.browse(place, "new", kShelf).apps, width);
 }
 
-void StorePages::list(Flex& page, StoreVisit& visit, float width) {
+std::unique_ptr<Node> StorePages::list(StoreVisit& visit, float width, float padding) {
+  const float s = m_parts.scale();
   const bool fresh = visit.route.page == Page::New;
   const std::string& place = visit.route.about;
-  const StoreData::List& found = m_parts.data().browse(place, fresh ? "new" : "name", visit.rows);
-  title(page, fresh ? tr("new.title") : placeName(place),
-        fresh ? tr("new.note") : i18n::trp("store.apps", static_cast<long>(found.total)));
-  rows(page, found.apps, visit.rows, width);
+  const float gap = Tokens::spaceP32 * s;
+  auto view = std::make_unique<StoreList>(m_parts, place, fresh ? "new" : "name", visit.rows,
+                                          StoreParts::columnsFor(width, kRow * s, gap, 3), gap);
+  view->setContentScale(s);
+  view->setFlexGrow(1.0F);
+  view->scrollView().setViewportPaddingH(padding);
+  view->scrollView().setMaxContentWidth(kPageMost * s);
+  auto head = ui::column({.align = FlexAlign::Stretch});
+  head->setPadding(Tokens::spaceP16 * s, 0.0F, Tokens::spaceP24 * s, 0.0F);
+  Label* note = title(*head, fresh ? tr("new.title") : placeName(place),
+                      fresh ? tr("new.note") : i18n::trp("store.apps", 0));
+  view->setHeader(std::move(head));
+  view->setEndRoom(padding);
+  if (!fresh) {
+    view->setOnTotal([note](std::uint32_t total) { note->setText(i18n::trp("store.apps", static_cast<long>(total))); });
+  }
+  view->bindScrollState(&visit.scroll);
+  view->take();
+  m_lookAhead = [made = view.get()] { made->more(); };
+  view->setOnScrolled([this] { lookAhead(); });
+  return view;
 }
 
 void StorePages::search(Flex& page, const std::string& text, float width) {
@@ -293,7 +390,7 @@ void StorePages::search(Flex& page, const std::string& text, float width) {
   }
 }
 
-std::unique_ptr<Flex> StorePages::pair(const std::string& name, const std::string& value) {
+std::unique_ptr<Flex> StorePages::pair(const std::string& name, const std::string& value, Label** shown) {
   const float s = m_parts.scale();
   auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * s, .minHeight = Tokens::sizeRow * s});
   row->addChild(m_parts.text(name, Tokens::typeBody.size, ColorRole::Label2));
@@ -301,8 +398,29 @@ std::unique_ptr<Flex> StorePages::pair(const std::string& name, const std::strin
   right->setFlexGrow(1.0F);
   right->setTextAlign(TextAlign::End);
   right->setFontWeight(FontWeight::Medium);
+  if (shown != nullptr) {
+    *shown = right.get();
+  }
   row->addChild(std::move(right));
   return row;
+}
+
+void StorePages::offerFacts(const std::string& id, Label& download, Label& touches) {
+  const auto* offer = m_parts.data().offer(id);
+  if (offer == nullptr) {
+    m_parts.await(StoreData::offerKey(id), [this, id, &download, &touches] { offerFacts(id, download, touches); });
+    download.setText("…");
+    touches.setText("…");
+    return;
+  }
+  if (!offer->has_value()) {
+    download.setText(tr("unknown"));
+    touches.setText(tr("unknown"));
+    return;
+  }
+  download.setText(formatFileSize((*offer)->downloadBytes));
+  const std::string reach = app_access::line((*offer)->permissions);
+  touches.setText(reach.empty() ? tr("access.nothing-short") : reach);
 }
 
 void StorePages::compare(Flex& page, const std::string& id, float width) {
@@ -365,19 +483,15 @@ std::unique_ptr<Flex> StorePages::comparedCard(const StoreApp& app, bool first, 
   held->addChild(std::move(summary));
   card->addChild(std::move(held));
 
-  const auto* offer = data.offer(app.id);
-  const auto asked = [&](auto value) {
-    return offer == nullptr ? std::string("…") : offer->has_value() ? value(**offer) : std::string();
-  };
   auto facts = ui::column({.align = FlexAlign::Stretch});
   facts->addChild(pair(tr("fact.updated"), store_words::ago(app.released, now())));
   facts->addChild(line());
-  facts->addChild(pair(tr("fact.download"), asked([](const StoreOffer& o) { return formatFileSize(o.downloadBytes); })));
+  Label* download = nullptr;
+  facts->addChild(pair(tr("fact.download"), {}, &download));
   facts->addChild(line());
-  facts->addChild(pair(tr("fact.touches"), asked([](const StoreOffer& o) {
-    const std::string reach = app_access::line(o.permissions);
-    return reach.empty() ? tr("access.nothing-short") : reach;
-  })));
+  Label* touches = nullptr;
+  facts->addChild(pair(tr("fact.touches"), {}, &touches));
+  offerFacts(app.id, *download, *touches);
   facts->addChild(line());
   facts->addChild(pair(tr("fact.maker"), tr(app.verified ? "fact.maker-checked" : "fact.maker-unchecked")));
   card->addChild(std::move(facts));

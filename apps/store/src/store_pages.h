@@ -13,6 +13,7 @@
 #include <vector>
 
 class Input;
+class Label;
 class Node;
 class SoftwareUpdateService;
 
@@ -77,12 +78,19 @@ public:
     std::function<void(const std::string& id)> takeBack; // the review from here
     std::function<SoftwareUpdateService*()> system;      // the updates that are not apps; nullptr without a service
     std::function<void()> openUpdateSettings;
+    std::function<void(const std::function<void()>& change)> inPlace; // changes parts of the page that shows
   };
 
   StorePages(StoreParts& parts, Actions actions) : m_parts(parts), m_actions(std::move(actions)) {}
 
   // `field` gets the search field of a page that has one of its own.
   [[nodiscard]] std::unique_ptr<Flex> build(StoreVisit& visit, float width, float height, Input** field);
+  // What the page asks for only as it comes near the view; after each layout and scroll.
+  void lookAhead() {
+    if (m_lookAhead) {
+      m_lookAhead();
+    }
+  }
 
   // The places an app can come from, side by side with what each means, to choose one. `close` runs after a choice.
   static constexpr float kPicker = 420.0F;
@@ -98,7 +106,22 @@ private:
   // `width`: of the page's content, inside its padding.
   void home(Flex& page, float width, Input** field);
   void place(Flex& page, const std::string& place, float width);
-  void list(Flex& page, StoreVisit& visit, float width);
+  // New releases and a place's All; `width` as above, `padding`: the page's own around it.
+  [[nodiscard]] std::unique_ptr<Node> list(StoreVisit& visit, float width, float padding);
+  // A place's shelf on Home. Its apps are asked for when it comes near the view; its room is there from the start.
+  struct PlaceShelf {
+    std::string place;
+    Node* box = nullptr;
+    Flex* tiles = nullptr;
+    std::size_t columns = 1;
+    float width = 0.0F;
+    bool asked = false;
+  };
+  void placeShelf(Flex& page, const std::string& place, float width);
+  void askShelf(std::size_t at);
+  void fillShelf(const PlaceShelf& shelf, const std::vector<StoreApp>& apps);
+  void askShelvesNear(ScrollView& view);
+  void offerFacts(const std::string& id, Label& download, Label& touches);
   void compare(Flex& page, const std::string& task, float width);
   void app(Flex& page, StoreVisit& visit, float width);
   void fromFile(Flex& page, const StoreInstalled& here, float width);
@@ -107,7 +130,8 @@ private:
              const std::string& more = {}, std::function<void()> onMore = {});
   void tasks(Flex& page, const std::string& place, std::size_t most, float width);
   void rows(Flex& page, const std::vector<StoreApp>& apps, std::size_t most, float width);
-  void title(Flex& page, const std::string& title, const std::string& note);
+  // The note's label, when there is a note.
+  Label* title(Flex& page, const std::string& title, const std::string& note);
   [[nodiscard]] std::unique_ptr<Flex> comparedCard(const StoreApp& app, bool first, float width, int lines);
   [[nodiscard]] std::unique_ptr<Flex> appHeader(const StoreApp& app, bool wide);
   [[nodiscard]] std::unique_ptr<Flex> screenshots(StoreVisit& visit, const StorePage& page, float width);
@@ -116,7 +140,7 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> access(const StoreApp& app);
   [[nodiscard]] std::unique_ptr<Flex> facts(const StorePage& page);
   [[nodiscard]] std::unique_ptr<Flex> fact(const std::string& glyph, ColorRole color, const std::string& text);
-  [[nodiscard]] std::unique_ptr<Flex> pair(const std::string& name, const std::string& value);
+  [[nodiscard]] std::unique_ptr<Flex> pair(const std::string& name, const std::string& value, Label** shown = nullptr);
   // What others make of an app: a line in its header, a part of its page, and a page with every review.
   [[nodiscard]] std::unique_ptr<Flex> standing(const StoreApp& app, bool wide);
   void ratings(Flex& page, const StoreApp& app, float width);
@@ -162,4 +186,7 @@ private:
   Actions m_actions;
   // The page of updates is too narrow for everything a row can say.
   bool m_narrow = false;
+  // Of the page that shows.
+  std::function<void()> m_lookAhead;
+  std::vector<PlaceShelf> m_shelves;
 };
