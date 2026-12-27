@@ -21,6 +21,7 @@ namespace {
   constexpr float kDefaultStickerSize = 200.0F;
   constexpr int kMaxStickerGifFrames = 512;
   constexpr std::size_t kMaxStickerGifBytes = 96ULL * 1024 * 1024;
+  constexpr auto kHiddenFramesKept = std::chrono::seconds(30);
 
   bool endsWithIgnoreCase(const std::string& s, const char* suffix) {
     const std::size_t n = std::strlen(suffix);
@@ -125,7 +126,10 @@ void DesktopStickerWidget::decodeAnimation() {
         }
         return decodeAnimatedGif(bytes.data(), bytes.size(), kMaxStickerGifFrames, kMaxStickerGifBytes);
       },
-      [this](Decoded decoded) {
+      [this, request = m_decodeRequest.begin()](Decoded decoded) {
+        if (!m_decodeRequest.current(request)) {
+          return;
+        }
         if (!decoded) {
           kLog.warn("sticker: failed to decode GIF \"{}\": {}", m_imagePath, decoded.error());
           return;
@@ -144,6 +148,8 @@ void DesktopStickerWidget::decodeAnimation() {
 
 void DesktopStickerWidget::showAnimation(Renderer& renderer) {
   const DecodedRasterAnimation decoded = *std::exchange(m_decoded, std::nullopt);
+  // The frame on screen stays until the new ones are up.
+  std::vector<AnimatedFrame> held = std::exchange(m_frames, {});
   m_frames.reserve(decoded.frames.size());
   for (const auto& frame : decoded.frames) {
     TextureHandle handle =
@@ -151,13 +157,17 @@ void DesktopStickerWidget::showAnimation(Renderer& renderer) {
     if (handle.id == 0) {
       kLog.warn("sticker: GPU upload failed for GIF \"{}\"", m_imagePath);
       unloadFrames();
+      m_frames = std::move(held);
       return;
     }
     m_frames.push_back(AnimatedFrame{handle, std::chrono::milliseconds(frame.durationMs)});
   }
 
-  m_currentFrame = 0;
-  m_image->setExternalTexture(renderer, m_frames[0].handle);
+  m_currentFrame %= m_frames.size();
+  m_image->setExternalTexture(renderer, m_frames[m_currentFrame].handle);
+  for (auto& frame : held) {
+    renderer.textureManager().unload(frame.handle);
+  }
   scheduleNextFrame();
 }
 
@@ -166,15 +176,30 @@ void DesktopStickerWidget::setShown(bool shown) {
     return;
   }
   m_shown = shown;
-  if (shown) {
+  m_frameTimer.stop();
+  if (m_frames.size() != 1) {
     scheduleNextFrame();
+  } else if (shown) {
+    decodeAnimation();
   } else {
-    m_frameTimer.stop();
+    m_decodeRequest.cancel();
+    m_decoded.reset();
   }
 }
 
+void DesktopStickerWidget::unloadHiddenFrames() {
+  const AnimatedFrame kept = m_frames[m_currentFrame];
+  m_frames.erase(m_frames.begin() + static_cast<std::ptrdiff_t>(m_currentFrame));
+  unloadFrames();
+  m_frames.push_back(kept);
+}
+
 void DesktopStickerWidget::scheduleNextFrame() {
-  if (!m_shown || m_frames.size() <= 1) {
+  if (m_frames.size() <= 1) {
+    return;
+  }
+  if (!m_shown) {
+    m_frameTimer.start(kHiddenFramesKept, [this] { unloadHiddenFrames(); });
     return;
   }
   const auto delay = m_frames[m_currentFrame].duration;
