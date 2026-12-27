@@ -1778,6 +1778,15 @@ test = "tests/e2e/files_search.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: every song, video or photo on this computer"
+keywords = ["all songs", "all videos", "all photos", "whole computer", "find media", "without adding folders", "own files", "ringtones", "game sounds"]
+module = "shell"
+entry = ["libdesk-system/src/system/index_files.h", "indexer/src/query_server.h", "indexer/src/skip_rules.cpp"]
+test = "libdesk-system/tests/index_files_test.cpp"
+build = "shell"
+notes = "An app starts an IndexFiles with a kind and gets the files, then again whenever they change. What belongs to a program, a game or a project is left out in the index (programFile, programFolder)."
+
+[[feature]]
 name = "apps: Photos, photo edits"
 keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "highlights", "shadows", "black and white", "warmth", "original photo", "back to original", "draw on photo", "arrow", "text on photo", "marker", "blur a face", "hide", "redact"]
 module = "shell"
@@ -1827,12 +1836,12 @@ build = "shell"
 
 [[feature]]
 name = "apps: Player"
-keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist"]
+keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist", "playing bar", "queue", "play next", "play last", "shuffle", "repeat", "lyrics", "lrc", "karaoke", "keep watching", "watch history", "videos page", "home page", "cut a video", "trim", "split a video", "join clips", "mini player", "small window", "subtitle timing", "subtitle delay"]
 module = "shell"
 entry = ["apps/player/src", "apps/player/meson.build"]
 test = "tests/e2e/player_library.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh."
+notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh. Up next and the playing bar: tests/e2e/player_queue.sh. Lyrics: tests/e2e/player_lyrics.sh. The window of a video (its shape, Back and the buttons on it): tests/e2e/player_video_window.sh. Home, Videos and Keep watching: src/player_home.cpp, tests/e2e/player_home.sh. Songs and videos from the whole computer: src/found_media.cpp, tests/e2e/player_finds.sh. Cutting and joining videos: src/video_cut.cpp writes, src/player_cut.cpp and src/cut_panel.cpp show, tests/e2e/player_cut.sh, tests/video_cut.sh. The small window for music: src/player_mini.cpp and src/mini_player.cpp, tests/e2e/player_small_window.sh. When the subtitles show: src/subtitle_timing.cpp, tests/e2e/player_subtitles.sh. Play on the cover of an album: tests/e2e/player_cover_play.sh."
 
 [[feature]]
 name = "apps: Viewer"

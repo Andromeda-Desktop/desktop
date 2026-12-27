@@ -222,6 +222,7 @@ void VideoSurface::onMpvUpdate(void* data) {
   const auto& token = *static_cast<const UpdateToken*>(data);
   DeferredCall::callLater([alive = token.alive, self = token.self] {
     if (!alive.expired()) {
+      self->m_told = true;
       self->scheduleRender();
     }
   });
@@ -282,7 +283,11 @@ void VideoSurface::render() {
     return;
   }
   const MpvLib& lib = *m_player.lib();
-  if ((lib.renderUpdate(m_render) & MPV_RENDER_UPDATE_FRAME) == 0 && !m_dirty) {
+  // mpv waits 0.2 s for a frame to be drawn, then counts it as shown: a paused player whose shaders were still being built
+  // would stay black, and say of no frame that it is new.
+  const bool missed = std::exchange(m_told, false) && m_player.state().paused && m_player.state().positionKnown;
+  const bool frame = (lib.renderUpdate(m_render) & MPV_RENDER_UPDATE_FRAME) != 0 || missed;
+  if (!frame && (!m_dirty || (m_overAnother && m_frames == 0))) {
     return;
   }
   m_dirty = false;

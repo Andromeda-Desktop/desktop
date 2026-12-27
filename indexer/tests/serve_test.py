@@ -143,6 +143,44 @@ try:
     with open(os.path.join(docs, "later.txt"), "w") as f:
         f.write("the quokkaberry harvest\n")
     check(found_by_text("quokkaberry", "later.txt", 5), "a new file is found by a word inside within 5 s")
+
+    # All sounds of the user, and word of the next one.
+    def every(kind):
+        rows, after = ask(conn, f"every {kind} 0"), None
+        at = rows[0][0]
+        roots = [r[0][5:] for r in rows if r[0].startswith("root ")]
+        files = [r[0] for r in rows if r[0].startswith("/")]
+        while rows and rows[-1][0].startswith("more "):
+            rows = ask(conn, "every {} {}".format(kind, rows[-1][0][5:]))
+            files += [r[0] for r in rows if r[0].startswith("/")]
+        return at, roots, sorted(files)
+
+    songs = [f"{docs}/{name}" for name in ("one.mp3", "two.flac")]
+    at, roots, files = every("audio")
+    check(at.startswith("at ") and roots == [home] and not set(songs) & set(files), "the state, the home folder, the sounds")
+    for song in songs:
+        asked = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        asked.settimeout(5)
+        asked.connect(sock_path)
+        asked.sendall(f"changes audio {at[3:]}\nquery 20 pangolin\n".encode())
+        with open(song, "w") as f:
+            f.write("x")
+        data = b""
+        while data.count(b"\n\n") < 2:
+            data += asked.recv(65536)
+        news = data.split(b"\n")[0].decode()
+        check(news.startswith("at ") and news != at and b"report.docx" in data, "word of a new sound, then the next answer")
+        at, _, files = every("audio")
+        check(song in files, "and it is there")
+        asked.close()
+    check(ask(conn, "changes audio 1")[0][0] == at, "an old state is answered at once")
+    check(ask(conn, "every nonsense 0") == [] and ask(conn, "changes audio x") == [], "a wrong request gets an empty answer")
+    # One that waits and hangs up leaves the others alone.
+    asked = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    asked.connect(sock_path)
+    asked.sendall(f"changes video {every('video')[0][3:]}\n".encode())
+    asked.close()
+    check(len(ask(conn, "query 20 pangolin")) == 1, "a client that hung up while it waited")
     conn.close()
 finally:
     daemon.terminate()

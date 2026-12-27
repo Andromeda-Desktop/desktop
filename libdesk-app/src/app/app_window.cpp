@@ -1045,6 +1045,9 @@ bool AppWindow::open() {
       wasFullscreen = st.fullscreen;
       m_rebuild = true;
       m_surface->requestLayout();
+      if (m_sizeDue && !st.maximized && !st.fullscreen) {
+        m_sizeTimer.start(std::chrono::milliseconds(0), [this] { returnSize(); }); // after the size this state brings
+      }
     }
   });
   m_surface->setPrepareFrameCallback([this](bool /*needsUpdate*/, bool needsLayout) { prepareFrame(needsLayout); });
@@ -1224,8 +1227,12 @@ void AppWindow::saveGeometry() {
   // A maximized or fullscreen size is the compositor's, not the user's: keep the last free size. Tiled edges do not
   // tell: Andromeda with prefer_no_csd marks floating windows tiled on all four edges (view_lifecycle.cpp).
   if (!st.maximized && !st.fullscreen && m_surface->windowWidth() > 0 && m_surface->windowHeight() > 0) {
-    m_state.set(key("width"), m_surface->windowWidth());
-    m_state.set(key("height"), m_surface->windowHeight());
+    Size size{m_surface->windowWidth(), m_surface->windowHeight()};
+    if (m_borrowed && size == m_borrowed->shown) {
+      size = m_borrowed->own;
+    }
+    m_state.set(key("width"), size.width);
+    m_state.set(key("height"), size.height);
   }
 }
 
@@ -3084,6 +3091,46 @@ bool AppWindow::requestSize(std::uint32_t width, std::uint32_t height) {
   m_surface->setMinSize(scaled(width), scaled(height));
   m_surface->requestRedraw();
   return false;
+}
+
+bool AppWindow::borrowShape(float aspect) {
+  if (m_surface == nullptr || !(aspect > 0.0F) || !std::isfinite(aspect)) {
+    return false;
+  }
+  const ToplevelState& st = m_surface->state();
+  const Size now{m_surface->windowWidth(), m_surface->windowHeight()};
+  if (st.maximized || st.fullscreen || now.width == 0 || now.height == 0 || (m_borrowed && now != m_borrowed->shown)) {
+    return false;
+  }
+  const Size own = m_borrowed ? m_borrowed->own : now;
+  const auto across = static_cast<float>(own.width);
+  const auto down = static_cast<float>(own.height);
+  const float width = std::max(std::min(across, down * aspect), std::min(across, static_cast<float>(m_config.minWidth) * m_uiScale));
+  const float height = std::max(std::min(down, width / aspect), std::min(down, static_cast<float>(m_config.minHeight) * m_uiScale));
+  const Size shape{static_cast<std::uint32_t>(std::lround(width)), static_cast<std::uint32_t>(std::lround(height))};
+  const auto before = std::exchange(m_borrowed, BorrowedSize{.own = own, .shown = shape});
+  m_sizeDue = false;
+  if (shape != now && !m_surface->requestWindowSize(shape.width, shape.height)) {
+    m_borrowed = before;
+    return false;
+  }
+  return true;
+}
+
+void AppWindow::returnSize() {
+  if (!m_borrowed || m_surface == nullptr) {
+    return;
+  }
+  const ToplevelState& st = m_surface->state();
+  if (st.maximized || st.fullscreen) {
+    m_sizeDue = true;
+    return;
+  }
+  m_sizeDue = false;
+  const BorrowedSize borrowed = *std::exchange(m_borrowed, std::nullopt);
+  if (borrowed.shown != borrowed.own && borrowed.shown == Size{m_surface->windowWidth(), m_surface->windowHeight()}) {
+    (void)m_surface->requestWindowSize(borrowed.own.width, borrowed.own.height);
+  }
 }
 
 void AppWindow::setStateKey(std::string stateKey) {
