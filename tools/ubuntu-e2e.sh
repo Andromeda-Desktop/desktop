@@ -114,7 +114,7 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   esac
   # The job log says what failed and why; the whole logs are in the artifact.
   [ -z "${unit:-}" ] || grep -aE "^ *[0-9]+/[0-9]+ .* (FAIL|TIMEOUT|ERROR) " /src/unit.log | sort -u
-  [ -z "${unit:-}" ] || grep -aE "check failed|FAIL: |Assertion|terminate called|what\(\)|AddressSanitizer|runtime error" /src/unit.log | sort -u | head -n 20 | cut -c 1-400
+  [ -z "${unit:-}" ] || grep -aE "check failed|CHECK.*failed|FAIL: |Assertion|terminate called|what\(\)|AddressSanitizer|runtime error" /src/unit.log | sort -u | head -n 20 | cut -c 1-400
   for t in $SCRIPTS; do
     if [ "${t##*/}" = logout.sh ]; then
       { [ -f compositor/build-asan/build.ninja ] || { rm -rf compositor/build-asan &&
