@@ -181,10 +181,10 @@ namespace {
     std::string_view iconOn() const override { return "bluetooth"; }
     std::string_view iconOff() const override { return "bluetooth-off"; }
     bool isToggle() const override { return true; }
-    bool active() const override { return m_svc != nullptr && m_svc->state().powered; }
+    bool active() const override { return m_svc != nullptr && m_svc->powerWanted(); }
     void onClick() override {
       if (m_svc != nullptr) {
-        m_svc->setPowered(!m_svc->state().powered);
+        m_svc->setPowered(!m_svc->powerWanted());
       }
     }
     void onRightClick() override { openTab("detail-bluetooth"); }

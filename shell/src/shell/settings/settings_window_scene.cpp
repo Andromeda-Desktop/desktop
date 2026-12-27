@@ -1096,7 +1096,7 @@ std::optional<SettingsWindow::PageSwitch> SettingsWindow::pageSwitch() {
     }
     return PageSwitch{
         .name = i18n::tr("settings.window.on"),
-        .on = bluetooth->state().powered,
+        .on = bluetooth->powerWanted(),
         .set = [bluetooth](bool on) { bluetooth->setPowered(on); },
     };
   }

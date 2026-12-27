@@ -91,7 +91,7 @@ void registerBluetoothIpc(IpcService& ipc, BluetoothService& service, const std:
     if (!service.state().adapterPresent) {
       return "error: bluetooth adapter unavailable\n";
     }
-    if (service.state().powered == enabled) {
+    if (service.powerWanted() == enabled) {
       return "ok\n";
     }
     service.setPowered(enabled);
@@ -122,7 +122,7 @@ void registerBluetoothIpc(IpcService& ipc, BluetoothService& service, const std:
     if (!service.hasStateSnapshot()) {
       return "error: bluetooth state unavailable\n";
     }
-    return setBluetooth(!service.state().powered);
+    return setBluetooth(!service.powerWanted());
   });
 
   ipc.bind(

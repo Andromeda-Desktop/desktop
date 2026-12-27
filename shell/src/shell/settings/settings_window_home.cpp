@@ -323,7 +323,7 @@ std::optional<bool> SettingsWindow::homeSwitch(std::string_view page) const {
   }
   if (page == "bluetooth") {
     const BluetoothService* bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr;
-    return bluetooth != nullptr && bluetooth->state().adapterPresent ? std::optional(bluetooth->state().powered)
+    return bluetooth != nullptr && bluetooth->state().adapterPresent ? std::optional(bluetooth->powerWanted())
                                                                      : std::nullopt;
   }
   return std::nullopt;

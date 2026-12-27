@@ -1443,7 +1443,7 @@ namespace control_center {
   // ---- Bluetooth ----
 
   std::unique_ptr<Flex> BluetoothDetailPage::createHeaderActions() {
-    const bool on = m_bluetooth != nullptr && m_bluetooth->state().powered;
+    const bool on = m_bluetooth != nullptr && m_bluetooth->powerWanted();
     return headerToggle(m_toggle, on, contentScale(), [this](bool enabled) {
       if (m_bluetooth != nullptr) {
         m_bluetooth->setPowered(enabled);
@@ -1475,7 +1475,7 @@ namespace control_center {
     if (m_toggle != nullptr) {
       // No adapter: no switch at all, the empty state says why (a disabled switch reads as broken).
       m_toggle->setVisible(state.adapterPresent);
-      m_toggle->setChecked(state.powered);
+      m_toggle->setChecked(m_bluetooth->powerWanted());
     }
     setFooterVisible(state.adapterPresent);
     // The page scans while it is open; BlueZ may end a scan on its own, so the state decides.
@@ -1491,7 +1491,7 @@ namespace control_center {
       return "unavailable";
     }
     const BluetoothState& state = m_bluetooth->state();
-    std::string key = std::format("{}|{}|{}|{}|{}|{}", state.powered, state.discovering, state.discoverable, m_showNearby,
+    std::string key = std::format("{}|{}|{}|{}|{}|{}", state.powered, state.discovering, m_bluetooth->discoverableWanted(), m_showNearby,
                                   m_showAllPaired, m_error);
     if (m_agent != nullptr && m_agent->hasPendingRequest()) {
       const BluetoothPairingRequest req = m_agent->pendingRequest();
@@ -1684,7 +1684,7 @@ namespace control_center {
     }
     DetailRow visible;
     visible.title = tr("control-center.detail.bluetooth.visible");
-    visible.toggle = m_bluetooth->state().discoverable;
+    visible.toggle = m_bluetooth->discoverableWanted();
     visible.onToggle = [this](bool on) {
       m_error.clear();
       m_bluetooth->setDiscoverable(on, [this, alive = std::weak_ptr<int>(m_lifetime)](std::string error) {

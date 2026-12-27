@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/latest_request.h"
+#include "core/requested.h"
 #include "core/timer_manager.h"
 
 #include <cstdint>
@@ -96,6 +97,10 @@ public:
   [[nodiscard]] bool hasStateSnapshot() const noexcept { return m_hasStateSnapshot; }
   [[nodiscard]] const std::vector<BluetoothDeviceInfo>& devices() const noexcept { return m_devices; }
 
+  // What a switch shows: the wish while a request is open, else the adapter's state.
+  [[nodiscard]] bool powerWanted() const { return m_powered.value(m_state.powered); }
+  [[nodiscard]] bool discoverableWanted() const { return m_discoverable.value(m_state.discoverable); }
+
   void setPowered(bool enabled);
   // `onFailed` gets BlueZ's error message; a failure also re-emits the unchanged state so views revert.
   void setDiscoverable(bool enabled, std::function<void(std::string error)> onFailed = {});
@@ -149,6 +154,8 @@ private:
 
   BluetoothState m_state;
   std::vector<BluetoothDeviceInfo> m_devices;
+  Requested<bool> m_powered{[this] { emitState(BluetoothStateChangeOrigin::Noctalia); }};
+  Requested<bool> m_discoverable{[this] { emitState(BluetoothStateChangeOrigin::Noctalia); }};
   std::optional<bool> m_pendingLocalPowered;
   std::uint64_t m_pendingPoweredRevision = 0;
   // Device path -> Connected value a user-started Connect/Disconnect/Pair/Forget is heading for. The
