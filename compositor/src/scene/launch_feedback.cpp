@@ -1,9 +1,10 @@
 #include "scene/launch_feedback.h"
 
-#include "config/config.h"
 #include "core/animation_loop.h"
+#include "design_tokens.h"
 #include "output/output.h"
 #include "overview/app_icons.h"
+#include "scene/animation_settings.h"
 #include "scene/text_buffer.h"
 #include "wlr.h"
 
@@ -38,7 +39,7 @@ namespace andromeda {
       m_travel.steerSpring(1.0, motionSpring(Tokens::springOpen));
     } else {
       m_travel.snap(1.0);
-      if (config().animation.enabled) {
+      if (animationSettings().enabled) {
         m_alpha.steerSpring(1.0, motionSpring(Tokens::springFade));
       } else {
         m_alpha.snap(1.0);
@@ -78,7 +79,7 @@ namespace andromeda {
       return;
     }
     m_finishing = true;
-    if (config().animation.enabled) {
+    if (animationSettings().enabled) {
       m_exit.steerSpring(1.0, motionSpring(Tokens::springOpen));
       m_alpha.steerSpring(0.0, motionSpring(Tokens::springFadeOut));
     } else {

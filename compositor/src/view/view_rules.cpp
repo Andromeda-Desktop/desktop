@@ -802,7 +802,7 @@ namespace andromeda {
         scheduleFrame();
       }
     }
-    const Config::Colors::Border& colors = m_decoration.borderColors();
+    const ColorSettings::Border& colors = m_decoration.borderColors();
     const std::array<float, 4>& targetBorder = m_borderFocusedState ? colors.focused : colors.unfocused;
     const auto& borderAnimation = config().animation.border;
     if (mapped() && m_borderColorAnim.animating() && borderAnimation.enabled) {

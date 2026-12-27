@@ -1,10 +1,12 @@
 #pragma once
 
-#include "config/config.h"
+#include "scene/appearance_settings.h"
 
 #include <string>
 
 namespace andromeda {
+
+  struct Config;
 
   // Everything about how a tab bar looks, resolved from [appearance.tab_bar] and [colors.tab_bar]: lengths at
   // appearance.ui_scale, the font at its own size. The bar draws from this alone, so its drawing never reads the global
@@ -21,7 +23,7 @@ namespace andromeda {
     // Already resolved: never -1.
     int cornerRadius = 0;
     TitleAlign titleAlign = TitleAlign::Center;
-    Config::Colors::TabBar colors;
+    ColorSettings::TabBar colors;
     bool operator==(const TabBarStyle&) const = default;
   };
 

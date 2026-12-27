@@ -1,6 +1,6 @@
 #include "input/keyboard.h"
 
-#include "config/config.h"
+#include "input/input_settings.h"
 #include "core/log.h"
 #include "input/assist_keyboard.h"
 #include "input/cursor.h"
@@ -90,8 +90,8 @@ namespace andromeda {
     if (m_virtual) {
       return;
     }
-    const Config::Input& input = config().input;
-    const Config::Input::Device* device = input.findDevice(m_deviceName);
+    const InputSettings& input = inputSettings();
+    const InputSettings::Device* device = input.findDevice(m_deviceName);
 
     const bool enabled = device != nullptr ? device->enabled.value_or(true) : true;
     libinput_device* libinputDevice =
@@ -655,7 +655,7 @@ namespace andromeda {
   }
 
   KeyResult Keyboard::editShortcutStage(KeyEvent& event) {
-    if (event.state != WL_KEYBOARD_KEY_STATE_PRESSED || !config().input.macEditShortcuts || m_context->modifierOnly
+    if (event.state != WL_KEYBOARD_KEY_STATE_PRESSED || !inputSettings().macEditShortcuts || m_context->modifierOnly
         || m_server->keyboardShortcutsInhibited()) {
       return KeyResult::Pass;
     }

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "config/config.h"
 #include "input/gesture_choice.h"
 #include "input/gesture_physics.h"
+#include "input/gesture_settings.h"
 #include "input/swipe_tracker.h"
 #include "util/tracked.h"
 
@@ -131,7 +131,7 @@ namespace andromeda {
     void catchOverview(uint32_t timeMsec);
     void beginOverviewSelect(wlr_pointer* pointer);
     void dropPending();
-    void beginActions(const Config::Gesture& gesture);
+    void beginActions(const GestureSettings& gesture);
     // Travel toward the second action of the gesture is positive.
     void updateActions(double travel);
     void overviewTravel(double along, double across, uint32_t timeMsec);

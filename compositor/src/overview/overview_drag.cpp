@@ -1,6 +1,9 @@
-#include "config/config.h"
+#include "core/animation.h"
 #include "design_tokens.h"
+#include "layout/layout_mode.h"
 #include "overview/overview_internal.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 
 namespace andromeda {
 
@@ -227,7 +230,7 @@ namespace andromeda {
         m_dropHint = std::make_unique<HintRect>(m_server->animationLoop(), m_tree);
       }
       m_dropHint->show(
-          state->output, workspaceHint, ov::plusRadius(config().appearance.uiScale), HintLook::Ring
+          state->output, workspaceHint, ov::plusRadius(appearanceSettings().uiScale), HintLook::Ring
       );
       wlr_scene_node_raise_to_top(&card->tree->node);
       scheduleFrames();
@@ -449,8 +452,8 @@ namespace andromeda {
   }
 
   void Overview::startDropReturn(View& view, const ov::Rect& from, const SpringConfig& spring, double vx, double vy) {
-    const auto& animation = config().animation;
-    const bool fade = config().appearance.reduceMotion;
+    const auto& animation = animationSettings();
+    const bool fade = appearanceSettings().reduceMotion;
     eraseReflows(&view);
     if (!animation.enabled || (!fade && !animation.overview.enabled)) {
       m_return.reset();

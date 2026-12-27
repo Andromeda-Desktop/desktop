@@ -62,8 +62,13 @@ namespace andromeda {
     return layoutGroupNamed(target, sourceName);
   }
 
+  const InputSettings::Device* InputSettings::findDevice(std::string_view name) const {
+    const auto found = std::ranges::find_if(devices, [name](const Device& device) { return device.name == name; });
+    return found == devices.end() ? nullptr : &*found;
+  }
+
   XkbNames resolveXkbNames(
-      const Config::Input::Keyboard& keyboard, const Config::Input::Device* device, const XkbNames& system
+      const InputSettings::Keyboard& keyboard, const InputSettings::Device* device, const XkbNames& system
   ) {
     XkbNames names{
         .layout = device != nullptr && device->layout ? *device->layout : keyboard.layout,
@@ -74,11 +79,11 @@ namespace andromeda {
     return names.empty() ? system : names;
   }
 
-  bool usesSystemXkbNames(const Config::Input& input) {
+  bool usesSystemXkbNames(const InputSettings& input) {
     if (resolveXkbNames(input.keyboard, nullptr, {}).empty()) {
       return true;
     }
-    return std::ranges::any_of(input.devices, [&input](const Config::Input::Device& device) {
+    return std::ranges::any_of(input.devices, [&input](const InputSettings::Device& device) {
       return resolveXkbNames(input.keyboard, &device, {}).empty();
     });
   }

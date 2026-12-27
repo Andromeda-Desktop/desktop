@@ -1,9 +1,8 @@
 #pragma once
 
-#include "config/config.h"
-
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
 
 struct wl_display;
@@ -13,10 +12,12 @@ struct wlr_session;
 
 namespace andromeda {
 
+  struct DrmSettings;
+
   // Owns backend selection, hotplug handling, and the GPU exclusions fixed at startup.
   class BackendManager {
   public:
-    [[nodiscard]] static std::unique_ptr<BackendManager> create(wl_display* display, const Config::Drm& config);
+    [[nodiscard]] static std::unique_ptr<BackendManager> create(wl_display* display, const DrmSettings& config);
     ~BackendManager();
 
     BackendManager(const BackendManager&) = delete;

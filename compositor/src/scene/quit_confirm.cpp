@@ -1,8 +1,8 @@
 #include "scene/quit_confirm.h"
 
-#include "config/config.h"
 #include "core/color.h"
 #include "input/input_capture.h"
+#include "scene/appearance_settings.h"
 #include "server/global_shortcut_service.h"
 #include "scene/border_rect.h"
 #include "scene/text_buffer.h"
@@ -123,7 +123,7 @@ namespace andromeda {
       maxTextWidth = std::max(maxTextWidth, 200);
     }
 
-    const auto& colors = config().colors;
+    const auto& colors = colorSettings();
     const auto& accent = m_kind == Kind::SessionQuit ? colors.error : colors.warning;
     const std::string headingColor = rgbaHex(accent);
     const std::string textColor = rgbaHex(colors.textPrimary);
@@ -223,7 +223,7 @@ namespace andromeda {
     m_tree = wlr_scene_tree_create(m_parent);
 
     // Shadow, colored border, rounded panel, then text.
-    const int cornerRadius = config().appearance.cornerRadius;
+    const int cornerRadius = appearanceSettings().cornerRadius;
     m_shadow.update(m_tree, rendered.logicalWidth, rendered.logicalHeight, kBorderWidth, cornerRadius);
 
     float borderColor[4]{};

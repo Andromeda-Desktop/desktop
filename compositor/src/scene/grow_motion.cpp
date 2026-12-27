@@ -1,6 +1,7 @@
 #include "scene/grow_motion.h"
 
-#include "config/config.h"
+#include "design_tokens.h"
+#include "scene/animation_settings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +10,7 @@ namespace andromeda {
 
   void GrowMotion::open(bool animate) {
     const bool reduced = m_fadeOnly || !mayMove();
-    if (!animate || !config().animation.enabled) {
+    if (!animate || !animationSettings().enabled) {
       m_scale.snap(1.0);
       m_opacity.snap(1.0);
       return;
@@ -29,7 +30,7 @@ namespace andromeda {
   }
 
   void GrowMotion::close(bool animate) {
-    if (!animate || !config().animation.enabled) {
+    if (!animate || !animationSettings().enabled) {
       m_scale.snap(1.0);
       m_opacity.snap(0.0);
       return;

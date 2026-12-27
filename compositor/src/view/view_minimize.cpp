@@ -1,4 +1,7 @@
-#include "config/config.h"
+#include "config/effects.h"
+#include "core/animation.h"
+#include "design_tokens.h"
+#include "scene/animation_settings.h"
 #include "scene/effect_draw.h"
 #include "scene/effect_registry.h"
 #include "view/close_snapshots.h"
@@ -60,7 +63,7 @@ namespace andromeda {
     if (!shown()) {
       return;
     }
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const auto& open = animation.windowsIn;
     if (!from
         || !animation.enabled
@@ -115,7 +118,7 @@ namespace andromeda {
   }
 
   void View::fadeDragOpacity(double opacity) {
-    if (!config().animation.enabled || !mapped()) {
+    if (!animationSettings().enabled || !mapped()) {
       m_dragOpacity.snap(opacity);
     } else if (m_dragOpacity.target() != opacity) {
       const bool rising = opacity > m_dragOpacity.target();

@@ -1181,6 +1181,7 @@ core_sources = files(
   'src/input/cursor_constraint.cpp',
   'src/view/view.cpp',
   'src/view/close_snapshots.cpp',
+  'src/view/commit_look.cpp',
   'src/view/decoration.cpp',
   'src/view/effects.cpp',
   'src/view/presentation.cpp',

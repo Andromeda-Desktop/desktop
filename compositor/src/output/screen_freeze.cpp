@@ -1,9 +1,9 @@
 #include "output/screen_freeze.h"
 
-#include "config/config.h"
 #include "core/log.h"
 #include "output/held_frame.h"
 #include "output/output.h"
+#include "scene/appearance_settings.h"
 #include "server/color_description.h"
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
@@ -88,7 +88,7 @@ namespace andromeda {
     }
     wl_event_source_timer_update(m_timer, freezeTimerMs(*next));
     if (*next == ThemeFading) {
-      m_themeFrame->release(config().appearance.reduceMotion);
+      m_themeFrame->release(appearanceSettings().reduceMotion);
       m_themeStepMs.reset();
     }
     if (*next != Idle) {

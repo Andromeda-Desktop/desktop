@@ -1,5 +1,6 @@
 #include "input/cursor.h"
 
+#include "input/gesture_settings.h"
 #include "input/seat.h"
 #include "output/output.h"
 #include "server/server.h"
@@ -16,7 +17,7 @@ namespace andromeda {
   } // namespace
 
   const Keybind* Cursor::hotCornerAction(size_t* cornerIndex) const {
-    const Config::HotCorners& configured = config().hotCorners;
+    const HotCornersSettings& configured = hotCornersSettings();
     if (!isPassthrough() || m_server->sessionLocked() || m_server->exclusiveKeyboardLayer() != nullptr) {
       return nullptr;
     }
@@ -52,7 +53,7 @@ namespace andromeda {
     if (index == configured.corners.size()) {
       return nullptr;
     }
-    const Config::HotCorner& corner = configured.corners[index];
+    const HotCornerSettings& corner = configured.corners[index];
     if (!corner.enabled || !corner.action) {
       return nullptr;
     }
@@ -84,7 +85,7 @@ namespace andromeda {
     }
     m_hotCornerPending = false;
     m_hotCornerTriggered = false;
-    m_hotCornerIndex = config().hotCorners.corners.size();
+    m_hotCornerIndex = hotCornersSettings().corners.size();
   }
 
   void Cursor::updateHotCorner() {
@@ -102,7 +103,7 @@ namespace andromeda {
     if (m_hotCornerTriggered) {
       return;
     }
-    const int delayMs = config().hotCorners.corners[cornerIndex].delayMs;
+    const int delayMs = hotCornersSettings().corners[cornerIndex].delayMs;
     if (delayMs == 0) {
       m_hotCornerTriggered = true;
       Keybind triggered = *action;

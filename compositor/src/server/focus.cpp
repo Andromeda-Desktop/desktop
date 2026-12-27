@@ -1,6 +1,6 @@
 #include "server/focus.h"
 
-#include "config/config.h"
+#include "input/input_settings.h"
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/seat.h"
@@ -74,7 +74,7 @@ namespace andromeda {
     // before any side effects (MRU, seat focus) so an over-limit hover focuses nothing.
     if (reason == FocusReason::PointerHover && view->tiled()) {
       if (Workspace* workspace = view->workspace()) {
-        const auto& maxScroll = config().input.focus.followsMouseMaxScroll;
+        const auto& maxScroll = inputSettings().focus.followsMouseMaxScroll;
         if (maxScroll && workspace->scrollFractionToReveal(view) > *maxScroll) {
           return;
         }
@@ -124,7 +124,7 @@ namespace andromeda {
     // Raise is decided once: only follows_mouse may focus without lifting the window. Every other reason (clicks,
     // keybinds, activation, workspace switches, mapping) raises.
     const bool followsPointer = reason == FocusReason::PointerHover || reason == FocusReason::PointerScene;
-    const bool raise = !followsPointer || config().input.focus.hoverRaises;
+    const bool raise = !followsPointer || inputSettings().focus.hoverRaises;
     m_lastRaise = raise;
     // A focus choice made after a scene change outranks the pending refocus of the window under the pointer.
     if (reason != FocusReason::PointerScene) {

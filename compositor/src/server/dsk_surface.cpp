@@ -1,8 +1,8 @@
 #include "server/dsk_surface.h"
 #include "server/document_peer_registration.h"
 
-#include "config/config.h"
 #include "dsk-surface-v1-protocol.h"
+#include "scene/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -993,9 +993,9 @@ namespace andromeda {
         motion.set(op.property, op.value);
       } else if (op.kind == Op::Kind::Animate) {
         // Reduce motion: spatial properties jump; opacity keeps its fade.
-        const bool still = config().appearance.reduceMotion && op.property != SurfaceMotion::Property::Opacity;
+        const bool still = appearanceSettings().reduceMotion && op.property != SurfaceMotion::Property::Opacity;
         motion.animate(op.serial, op.property, still ? SurfaceMotion::Curve::None : op.curve, op.value);
-      } else if (op.kind == Op::Kind::Loop && !config().appearance.reduceMotion) {
+      } else if (op.kind == Op::Kind::Loop && !appearanceSettings().reduceMotion) {
         // Reduce motion: the property stays at its low value.
         motion.loop(op.serial, op.property, op.loop.wave, op.loop.periodMs, op.loop.seed, op.value);
       }
@@ -1124,7 +1124,7 @@ namespace andromeda {
         state->current.motion.set(op.property, op.value);
       } else {
         // Reduce motion: spatial properties jump; opacity keeps its fade.
-        const bool still = config().appearance.reduceMotion && op.property != SurfaceMotion::Property::Opacity;
+        const bool still = appearanceSettings().reduceMotion && op.property != SurfaceMotion::Property::Opacity;
         state->current.motion.animate(op.serial, op.property, still ? SurfaceMotion::Curve::None : op.curve, op.value);
       }
     }

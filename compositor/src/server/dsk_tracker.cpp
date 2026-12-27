@@ -1,9 +1,9 @@
 // dsk_tracker_v1: compositor-owned gestures of DskSurfaceManager (protocol/dsk-surface-v1.xml).
 #include "server/dsk_surface.h"
 
-#include "config/config.h"
 #include "design_tokens.h"
 #include "dsk-surface-v1-protocol.h"
+#include "scene/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -143,7 +143,7 @@ namespace andromeda {
     }
     if (tracker->pendingMove) {
       const auto [target, curve] = *tracker->pendingMove;
-      if (curve == SurfaceMotion::Curve::None || config().appearance.reduceMotion) {
+      if (curve == SurfaceMotion::Curve::None || appearanceSettings().reduceMotion) {
         tracker->motion.jumpTo(target, ms);
       } else {
         tracker->motion.moveTo(target, SurfaceMotion::springConfig(curve), ms);

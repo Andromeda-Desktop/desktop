@@ -1,10 +1,12 @@
 #include "input/large_pointer.h"
 
-#include "config/config.h"
 #include "core/animation_loop.h"
+#include "design_tokens.h"
 #include "util/main_loop_worker.h"
 #include "input/event_time.h"
 #include "output/output.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "scene/text_buffer.h"
 #include "scene/update_batch.h"
 #include "server/server.h"
@@ -219,7 +221,7 @@ namespace andromeda {
     if (!shown() || (m_growth.target() == target && (m_growth.animating() || m_growth.current() == target))) {
       return;
     }
-    if (!config().animation.enabled || config().appearance.reduceMotion) {
+    if (!animationSettings().enabled || appearanceSettings().reduceMotion) {
       m_growth.snap(target);
       if (target > 0.0) {
         place();

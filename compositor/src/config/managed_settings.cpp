@@ -126,7 +126,7 @@ namespace andromeda {
       return color ? registry::formatColor(*color) : "";
     }
 
-    std::string scrollFactorText(const std::optional<Config::Input::Touchpad::ScrollFactor>& factor) {
+    std::string scrollFactorText(const std::optional<InputSettings::Touchpad::ScrollFactor>& factor) {
       if (!factor) {
         return "";
       }

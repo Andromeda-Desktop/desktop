@@ -63,7 +63,7 @@ vec4 animation(vec2 uv) {
 })";
 
     // Slide keeps per-buffer alpha: its opacity curve differs from the lifecycle progress.
-    bool builtinFadeApplies(const Config::Animation& settings, AnimationEvent event) {
+    bool builtinFadeApplies(const AnimationSettings& settings, AnimationEvent event) {
       return settings.enabled
           && ((event == AnimationEvent::WindowsIn && settings.windowsIn.enabled && settings.windowsIn.style != "slide")
               || (event == AnimationEvent::WindowsOut
@@ -401,7 +401,7 @@ vec4 animation(vec2 uv) {
   }
 
   fx_effect_shader* EffectRegistry::animationEffect(AnimationEvent event) const {
-    const Config::Animation& settings = config().animation;
+    const AnimationSettings& settings = config().animation;
     const auto binding = settings.eventEffect(event);
     if (binding.effect == nullptr || !settings.enabled || !binding.enabled || binding.effect->empty()) {
       return nullptr;
@@ -422,7 +422,7 @@ vec4 animation(vec2 uv) {
   }
 
   fx_effect_shader* EffectRegistry::deformationShader() const {
-    const Config::Animation& settings = config().animation;
+    const AnimationSettings& settings = config().animation;
     return settings.enabled && settings.windowsDrag.physics ? m_deformation.get() : nullptr;
   }
 

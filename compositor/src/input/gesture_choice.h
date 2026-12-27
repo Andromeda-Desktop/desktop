@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config.h"
+#include "input/gesture_settings.h"
 
 #include <cmath>
 #include <cstdint>
@@ -10,8 +10,8 @@ namespace andromeda {
   // What a swipe or pinch does once "auto" is settled. `horizontal` is the way the fingers go, `workspacesHorizontal`
   // the way the output's workspaces run.
   [[nodiscard]] inline GestureUse
-  swipeUse(const Config::Gestures& gestures, uint32_t fingers, bool horizontal, bool workspacesHorizontal) {
-    const Config::Gesture& gesture = fingers == 4 ? (horizontal ? gestures.fourHorizontal : gestures.fourVertical)
+  swipeUse(const GesturesSettings& gestures, uint32_t fingers, bool horizontal, bool workspacesHorizontal) {
+    const GestureSettings& gesture = fingers == 4 ? (horizontal ? gestures.fourHorizontal : gestures.fourVertical)
                                                   : (horizontal ? gestures.threeHorizontal : gestures.threeVertical);
     if (gesture.use != GestureUse::Auto) {
       return gesture.use;
@@ -22,7 +22,7 @@ namespace andromeda {
     return horizontal == workspacesHorizontal ? GestureUse::Workspaces : GestureUse::Windows;
   }
 
-  [[nodiscard]] inline GestureUse pinchUse(const Config::Gestures& gestures) {
+  [[nodiscard]] inline GestureUse pinchUse(const GesturesSettings& gestures) {
     return gestures.fourPinch.use == GestureUse::Auto ? GestureUse::Overview : gestures.fourPinch.use;
   }
 

@@ -2078,7 +2078,7 @@ namespace andromeda {
   }
 
   void Server::applyBlurData() {
-    const Config::Appearance::Blur& blur = config().appearance.blur;
+    const AppearanceSettings::Blur& blur = config().appearance.blur;
     // Glass shows the backdrop's own light: no noise, brightness or contrast change.
     wlr_scene_set_blur_data(
         m_scene, blur.passes, blur.radius, 0.0F, 1.0F, 1.0F, static_cast<float>(blur.saturation)
@@ -3485,7 +3485,11 @@ namespace andromeda {
       }
     }
     for (const auto& output : m_outputs) {
-      if (output->wlr()->enabled && fx_renderer_redraw_pending(m_renderer, output->wlr())) {
+      // A dark output draws no frame, and its workspaces are arranged by the first one after it lights up.
+      if (!output->wlr()->enabled) {
+        continue;
+      }
+      if (fx_renderer_redraw_pending(m_renderer, output->wlr())) {
         return false;
       }
       const WorkspaceGroup* group = output->workspaceGroup();

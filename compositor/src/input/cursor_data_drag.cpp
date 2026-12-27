@@ -1,6 +1,7 @@
 #include "input/cursor.h"
 
 #include "core/animation_loop.h"
+#include "input/input_settings.h"
 #include "input/seat.h"
 #include "layout/scrolling.h"
 #include "output/output.h"
@@ -15,7 +16,7 @@ namespace andromeda {
 
   Workspace* Cursor::dataDragEdgeScrollTarget(double* speed) const {
     *speed = 0;
-    const Config::Input::DragEdgeScroll& edge = config().input.dragEdgeScroll;
+    const InputSettings::DragEdgeScroll& edge = inputSettings().dragEdgeScroll;
     if (!edge.enabled
         || m_server->sessionLocked()
         || (m_server->seat()->wlr()->drag == nullptr && !tiledMoveDragActive())
@@ -62,7 +63,7 @@ namespace andromeda {
 
   void Cursor::updateDataDragEdgeScroll() {
     m_server->seat()->updateShelfDrag();
-    const Config::Input::DragEdgeScroll& edge = config().input.dragEdgeScroll;
+    const InputSettings::DragEdgeScroll& edge = inputSettings().dragEdgeScroll;
     double speed = 0;
     Workspace* workspace = dataDragEdgeScrollTarget(&speed);
     const int direction = (speed > 0) - (speed < 0);

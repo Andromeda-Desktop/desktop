@@ -1,7 +1,7 @@
 #include "scene/screen_corners.h"
 
-#include "config/config.h"
 #include "output/output.h"
+#include "output/output_settings.h"
 #include "scene/text_buffer.h"
 #include "server/server.h"
 #include "wlr.h"
@@ -81,7 +81,7 @@ namespace andromeda {
   }
 
   void ScreenCorners::sync() {
-    const Config::ScreenCorners& setting = config().screenCorners;
+    const ScreenCornersSettings& setting = screenCornersSettings();
     std::vector<Placement> wanted;
     if (setting.enabled) {
       for (const auto& output : m_server.outputs()) {

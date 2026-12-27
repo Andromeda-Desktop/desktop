@@ -301,7 +301,7 @@ namespace andromeda {
       );
     };
     report(loaded.input.mouse.scrollButton, "input.mouse.scroll_button");
-    for (const Config::Input::Device& device : loaded.input.devices) {
+    for (const InputSettings::Device& device : loaded.input.devices) {
       report(device.scrollButton, "input.device.scroll_button");
     }
   }
