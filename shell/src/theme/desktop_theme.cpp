@@ -4,7 +4,7 @@
 #include "core/log.h"
 #include "design_tokens.h"
 #include "theme/builtin_palettes.h"
-#include "theme/theme_store.h"
+#include "theme_files/theme_store.h"
 
 #include <algorithm>
 #include <format>

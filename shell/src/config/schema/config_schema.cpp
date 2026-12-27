@@ -7,8 +7,8 @@
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
 #include "core/input/key_chord.h"
-#include "scripting/plugin_id.h"
 #include "util/file_utils.h"
+#include "util/plugin_id.h"
 
 #include <algorithm>
 #include <array>

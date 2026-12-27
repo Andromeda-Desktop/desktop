@@ -24,9 +24,9 @@
 #include "launcher/launcher_settings_schema.h"
 #include "notification/notification_settings.h"
 #include "protocols/toml.h"
-#include "scripting/plugin_id.h"
 #include "session/session_settings.h"
 #include "shell/switcher/window_switcher_settings.h"
+#include "util/plugin_id.h"
 
 #include <algorithm>
 #include <optional>

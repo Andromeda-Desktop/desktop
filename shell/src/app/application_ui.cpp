@@ -1766,7 +1766,16 @@ void Application::initNotificationAndOsd() {
   m_configService.addReloadCallback(applyHistoryRetention);
   applyNotificationFilterConfig();
   m_configService.addReloadCallback(applyNotificationFilterConfig);
-  m_configService.setNotificationManager(&m_notificationManager);
+  m_configService.setNotices({
+      .show =
+          [this](ConfigNotice notice) {
+            return m_notificationManager.addInternal(
+                kShellNotificationAppName, std::move(notice.title), std::move(notice.body),
+                notice.critical ? Urgency::Critical : Urgency::Normal, notice.critical ? 0 : kDefaultNotificationTimeout
+            );
+          },
+      .close = [this](std::uint32_t id) { (void)m_notificationManager.close(id); },
+  });
   m_notificationManager.setSoundPlayer(m_soundPlayer.get());
 
   // session/andromeda-shell.service writes this marker when the previous run failed.

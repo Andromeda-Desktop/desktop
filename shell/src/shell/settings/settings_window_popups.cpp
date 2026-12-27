@@ -32,6 +32,7 @@
 #include "shell/settings/settings_window.h"
 #include "shell/settings/widget_settings_registry.h"
 #include "system/desktop_entry.h"
+#include "system/system_report.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/context_menu.h"
@@ -2355,7 +2356,7 @@ void SettingsWindow::saveSupportReport() {
       path += ".toml";
     }
 
-    std::string content = m_config->buildSupportReport();
+    std::string content = m_config->buildSupportReport(systemReport());
     BlockingPool::instance().run<bool>(
         m_aliveGuard, [path, content = std::move(content)] { return writeTextFileAtomic(path, content); },
         [this](bool written) {

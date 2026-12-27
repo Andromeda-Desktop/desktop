@@ -6,12 +6,12 @@
 #include "notification/notifications.h"
 #include "scripting/luau_host.h"
 #include "scripting/plugin_bindings.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_state_store.h"
 #include "scripting/script_api_context.h"
 #include "scripting/script_worker_pool.h"
 #include "scripting/ui_prelude.h"
+#include "util/plugin_id.h"
 #include "clipboard/clipboard_service.h"
 
 #include <algorithm>

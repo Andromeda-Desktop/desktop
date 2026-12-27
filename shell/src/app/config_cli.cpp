@@ -1,4 +1,4 @@
-#include "config/cli.h"
+#include "app/config_cli.h"
 
 #include "config/atomic_file.h"
 #include "cli/help.h"

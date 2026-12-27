@@ -4,8 +4,8 @@
 #include "core/log.h"
 #include "protocols/toml.h" // IWYU pragma: keep
 #include "scripting/plugin_api.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_panel_shell.h"
+#include "util/plugin_id.h"
 
 #include <algorithm>
 #include <array>

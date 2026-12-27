@@ -11,10 +11,10 @@
 #include "design_tokens.h"
 #include "i18n/i18n.h"
 #include "render/core/color.h"
-#include "scripting/plugin_id.h"
 #include "shell/settings/widget_settings_registry.h"
-#include "theme/theme_store.h"
+#include "theme_files/theme_store.h"
 #include "util/file_utils.h"
+#include "util/plugin_id.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

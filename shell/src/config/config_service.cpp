@@ -2,7 +2,6 @@
 #include "config/island_lanes.h"
 #include "config/safe_layer.h"
 
-#include "compositors/compositor_detect.h"
 #include "config/atomic_file.h"
 #include "config/config_export.h"
 #include "config/config_merge.h"
@@ -20,13 +19,10 @@
 #include "core/scoped_timer.h"
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
-#include "notification/notification_manager.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/setup_layer.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/settings/widget_settings_registry.h"
-#include "system/distro_info.h"
-#include "system/hardware_info.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 #include "wayland/wayland_connection.h"
@@ -502,37 +498,6 @@ namespace {
     return path.filename().string();
   }
 
-  void insertNonEmpty(toml::table& table, std::string_view key, const std::string& value) {
-    if (!value.empty()) {
-      table.insert_or_assign(std::string(key), value);
-    }
-  }
-
-  toml::table buildDistroReport() {
-    toml::table distro;
-    distro.insert_or_assign("label", distroLabel());
-    if (const auto detected = DistroDetector::detect(); detected.has_value()) {
-      insertNonEmpty(distro, "id", detected->id);
-      insertNonEmpty(distro, "name", detected->name);
-      insertNonEmpty(distro, "version", detected->version);
-      insertNonEmpty(distro, "pretty_name", detected->prettyName);
-    }
-    return distro;
-  }
-
-  toml::table buildCompositorReport() {
-    const compositors::CompositorKind kind = compositors::detect();
-
-    toml::table compositor;
-    compositor.insert_or_assign("label", compositorLabel());
-    compositor.insert_or_assign("name", std::string(compositors::name(kind)));
-    const std::string_view hint = compositors::envHint();
-    if (!hint.empty()) {
-      compositor.insert_or_assign("env_hint", std::string(hint));
-    }
-    return compositor;
-  }
-
   // `withSystem` adds the $XDG_CONFIG_DIRS layer under the user files.
   std::optional<toml::table> mergeUserConfigSources(
       std::string_view configDir, std::string_view settingsPath, bool withSystem, std::string* error
@@ -677,6 +642,7 @@ ConfigService::~ConfigService() {
     m_wallpaperChangeCallback = {};
     m_themeModeDecided = {};
     m_tokenSource = {};
+    m_notices = {};
     loadOverridesFromFile();
     for (const auto& mutation : std::exchange(m_deferredMutations, {})) {
       mutation();
@@ -690,20 +656,20 @@ void ConfigService::addReloadCallback(ReloadCallback callback, std::string_view 
   m_reloadCallbacks.push_back({std::move(callback), std::string(label)});
 }
 
-void ConfigService::setNotificationManager(NotificationManager* manager) {
-  m_notificationManager = manager;
-  if (m_notificationManager != nullptr && !m_pendingError.empty()) {
+void ConfigService::setNotices(ConfigNotices notices) {
+  m_notices = std::move(notices);
+  if (m_notices.show && !m_pendingError.empty()) {
     ConfigProblem pendingError = std::move(m_pendingError);
     m_pendingError = {};
     DeferredCall::callLaterIfAlive(m_alive, [this, pendingError = std::move(pendingError)] mutable {
-      if (m_notificationManager == nullptr) {
+      if (!m_notices.show) {
         m_pendingError = std::move(pendingError);
         return;
       }
       setConfigParseError(std::move(pendingError));
     });
   }
-  if (m_notificationManager != nullptr && m_legacyReminderPending) {
+  if (m_notices.show && m_legacyReminderPending) {
     DeferredCall::callLaterIfAlive(m_alive, [this] { notifyLegacyConfigIssues(); });
   }
 }
@@ -714,16 +680,17 @@ void ConfigService::notifySaveFailed(const std::filesystem::path& path) {
   for (const auto& [owner, callback] : m_saveFailedCallbacks) {
     callback();
   }
-  if (m_notificationManager == nullptr) {
+  if (!m_notices.show) {
     return;
   }
   if (m_saveFailedNotificationId != 0) {
-    m_notificationManager->close(m_saveFailedNotificationId);
+    m_notices.close(m_saveFailedNotificationId);
   }
-  m_saveFailedNotificationId = m_notificationManager->addInternal(
-      kShellNotificationAppName, i18n::tr("notifications.internal.save-failed-title"),
-      i18n::tr("notifications.internal.save-failed-body", "path", path.string()), Urgency::Critical, 0
-  );
+  m_saveFailedNotificationId = m_notices.show({
+      .title = i18n::tr("notifications.internal.save-failed-title"),
+      .body = i18n::tr("notifications.internal.save-failed-body", "path", path.string()),
+      .critical = true,
+  });
 }
 
 void ConfigService::addSaveFailedCallback(std::weak_ptr<const void> owner, std::function<void()> callback) {
@@ -862,7 +829,7 @@ bool ConfigService::setStateString(std::string_view owner, std::string_view key,
 
 bool ConfigService::clearStateOwner(std::string_view owner) { return m_stateStore.clearOwner(owner); }
 
-std::string ConfigService::buildSupportReport() const {
+std::string ConfigService::buildSupportReport(toml::table system) const {
   toml::table root;
 
   toml::table report;
@@ -873,9 +840,6 @@ std::string ConfigService::buildSupportReport() const {
   report.insert_or_assign("git_revision", std::string(noctalia::build_info::revision()));
   root.insert_or_assign("report", std::move(report));
 
-  toml::table system;
-  system.insert_or_assign("distro", buildDistroReport());
-  system.insert_or_assign("compositor", buildCompositorReport());
   root.insert_or_assign("system", std::move(system));
 
   toml::table paths;
@@ -1317,30 +1281,28 @@ void ConfigService::loadOverridesFromFile() {
 void ConfigService::setConfigParseError(ConfigProblem problem) {
   if (problem.empty()) {
     // Dismiss any previous config-error notification.
-    if (m_notificationManager != nullptr && m_configErrorNotificationId != 0) {
-      m_notificationManager->close(m_configErrorNotificationId);
+    if (m_notices.show && m_configErrorNotificationId != 0) {
+      m_notices.close(m_configErrorNotificationId);
       m_configErrorNotificationId = 0;
     }
     m_pendingError = {};
     return;
   }
 
-  if (m_notificationManager == nullptr) {
+  if (!m_notices.show) {
     m_pendingError = std::move(problem);
     return;
   }
 
   if (m_configErrorNotificationId != 0) {
-    m_notificationManager->close(m_configErrorNotificationId);
+    m_notices.close(m_configErrorNotificationId);
   }
   // Title carries the location so the body has room for the whole message; with
   // no location to show, the title says what kind of problem this is instead.
   const bool located = problem.origin.valid();
   std::string title = located ? problem.origin.shortFormat(m_configDir) : std::string("Config error");
   std::string body = located ? "Error: " + problem.message : std::move(problem.message);
-  m_configErrorNotificationId = m_notificationManager->addInternal(
-      kShellNotificationAppName, std::move(title), std::move(body), Urgency::Critical, 0
-  );
+  m_configErrorNotificationId = m_notices.show({.title = std::move(title), .body = std::move(body), .critical = true});
 }
 
 void ConfigService::updateLegacyConfigIssues(andromeda::config::LegacyConfigIssues issues) {
@@ -1396,7 +1358,7 @@ void ConfigService::updateLegacyConfigIssues(andromeda::config::LegacyConfigIssu
 }
 
 void ConfigService::notifyLegacyConfigIssues() {
-  if (!m_legacyReminderPending || m_notificationManager == nullptr || m_legacyConfigIssues.empty()) {
+  if (!m_legacyReminderPending || !m_notices.show || m_legacyConfigIssues.empty()) {
     return;
   }
 
@@ -1405,11 +1367,10 @@ void ConfigService::notifyLegacyConfigIssues() {
   const std::int64_t now = currentEpochSeconds();
   std::string title = issue.origin.valid() ? issue.origin.shortFormat(m_configDir)
                                            : i18n::tr("notifications.internal.config-migration-title");
-  (void)m_notificationManager->addInternal(
-      kShellNotificationAppName, std::move(title),
-      i18n::tr("notifications.internal.config-migration-body", "path", issue.path + ": " + issue.message),
-      Urgency::Normal
-  );
+  (void)m_notices.show({
+      .title = std::move(title),
+      .body = i18n::tr("notifications.internal.config-migration-body", "path", issue.path + ": " + issue.message),
+  });
   (void)m_stateStore.setString(kMigrationReminderOwner, kMigrationReminderKey, std::format("{}\n{}", now, fingerprint));
   m_legacyReminderPending = false;
   m_legacyReminderTimer.start(

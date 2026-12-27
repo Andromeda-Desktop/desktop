@@ -20,7 +20,6 @@ namespace day_night_schedule {
   // (IP geolocation or geocoded address). Fixed sunrise/sunset times are used only when
   // LocationConfig::customSchedule is explicitly true. They are not an automatic
   // fallback when coordinates are unavailable.
-  [[nodiscard]] std::optional<std::string> normalizedClock(std::string_view value);
   // Both sunset and sunrise parse as HH:MM. Custom scheduling needs this; without it the times
   // cannot drive a schedule and the request is a misconfiguration to surface, not to absorb.
   [[nodiscard]] bool hasUsableCustomTimes(const LocationConfig& config);

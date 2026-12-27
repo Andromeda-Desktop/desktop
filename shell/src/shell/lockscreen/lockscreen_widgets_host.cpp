@@ -6,7 +6,6 @@
 #include "render/scene/rect_node.h"
 #include "core/log.h"
 #include "scripting/pixel_stream_view.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/script_api_context.h"
 #include "shell/desktop/desktop_widget_layout.h"
@@ -17,6 +16,7 @@
 #include "ui/builders.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/plugin_id.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>

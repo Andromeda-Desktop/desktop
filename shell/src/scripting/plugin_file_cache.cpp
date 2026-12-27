@@ -6,9 +6,9 @@
 #include "core/deferred_call.h"
 #include "protocols/async_file_writer.h"
 #include "scripting/plugin_git.h"
-#include "scripting/plugin_id.h"
 #include "scripting/plugin_source_paths.h"
 #include "util/file_utils.h"
+#include "util/plugin_id.h"
 
 #include <filesystem>
 #include <thread>
