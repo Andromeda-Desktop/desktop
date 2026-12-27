@@ -1,6 +1,7 @@
 #include "capture/screen_recorder.h"
 
 #include "capture/gstreamer_api.h"
+#include "capture/recording_folder.h"
 #include "compositors/compositor_platform.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -14,7 +15,6 @@
 #include <expected>
 #include <filesystem>
 #include <format>
-#include <glib.h>
 #include <poll.h>
 #include <sys/statvfs.h>
 #include <utility>
@@ -45,15 +45,6 @@ namespace {
   // steady_clock is CLOCK_MONOTONIC here, as GStreamer's system clock.
   Time now() { return std::chrono::steady_clock::now().time_since_epoch(); }
 
-  std::filesystem::path videosDir() {
-    const char* dir = g_get_user_special_dir(G_USER_DIRECTORY_VIDEOS);
-    if (dir != nullptr) {
-      return dir;
-    }
-    const char* home = std::getenv("HOME");
-    return std::filesystem::path(home != nullptr ? home : "/tmp") / "Videos";
-  }
-
   // Like `path`, with a number when there is one already.
   std::string unused(const std::filesystem::path& path) {
     std::filesystem::path free = path;
@@ -77,8 +68,8 @@ namespace {
     char name[64];
     std::strftime(name, sizeof(name), "Recording_%Y-%m-%d_%H.%M.%S", std::localtime(&time));
     std::error_code ec;
-    std::filesystem::create_directories(videosDir(), ec);
-    return unused(videosDir() / std::format("{}.mp4", name));
+    std::filesystem::create_directories(recording::folder(), ec);
+    return unused(recording::folder() / std::format("{}.mp4", name));
   }
 
   // Nothing when it cannot be told.
@@ -138,7 +129,7 @@ namespace {
 } // namespace
 
 ScreenRecorder::ScreenRecorder(SessionBus& bus, NotificationManager& notifications, const CompositorPlatform& platform)
-    : m_bus(bus), m_notifications(notifications), m_platform(platform) {}
+    : m_bus(bus), m_notifications(notifications), m_platform(platform), m_saved(notifications, &bus) {}
 
 ScreenRecorder::~ScreenRecorder() {
   m_changed = nullptr;
@@ -268,7 +259,7 @@ void ScreenRecorder::run(const recording::StartPipeline& effect) {
     return;
   }
   const std::string file = recordingPath();
-  if (const auto room = freeBytes(videosDir()); room.has_value() && *room < kDiskRoom) {
+  if (const auto room = freeBytes(recording::folder()); room.has_value() && *room < kDiskRoom) {
     handle(recording::StartFailed{.id = id, .reason = i18n::tr("recording.disk-full")});
     return;
   }
@@ -466,14 +457,14 @@ void ScreenRecorder::run(const recording::OfferTrim& effect) {
 }
 
 void ScreenRecorder::tellSaved() {
-  if (const auto untold = std::exchange(m_untold, std::nullopt); untold.has_value()) {
-    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), untold->text);
+  if (auto untold = std::exchange(m_untold, std::nullopt); untold.has_value()) {
+    m_saved.tell(i18n::tr("recording.saved"), std::move(untold->text), std::move(untold->file));
   }
 }
 
 void ScreenRecorder::run(const recording::StartExport& effect) {
   if (m_untold.has_value() && m_untold->file == effect.file) {
-    m_exportUntold[effect.id] = std::move(m_untold->text);
+    m_exportUntold[effect.id] = std::move(*m_untold);
     m_untold.reset();
   }
   std::filesystem::path to = effect.file;
@@ -503,15 +494,15 @@ void ScreenRecorder::run(const recording::TellExport& effect) {
     m_exportUntold.erase(effect.id);
     m_exports.erase(effect.id);
     kLog.info("part of a recording saved to {}", effect.file);
-    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), effect.file);
+    m_saved.tell(i18n::tr("recording.saved"), effect.file, effect.file);
     return;
   }
-  const auto fullSaved = m_exportUntold.extract(effect.id);
+  auto fullSaved = m_exportUntold.extract(effect.id);
   run(recording::StopExport{effect.id});
   kLog.warn("saving a part of a recording failed: {}", effect.reason);
   m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.export-failed"), effect.reason);
   if (!fullSaved.empty()) {
-    m_notifications.addInternal(kShellNotificationAppName, i18n::tr("recording.saved"), fullSaved.mapped());
+    m_saved.tell(i18n::tr("recording.saved"), std::move(fullSaved.mapped().text), std::move(fullSaved.mapped().file));
   }
 }
 
@@ -634,7 +625,7 @@ void ScreenRecorder::checkDisk(Time time) {
     return;
   }
   m_nextDiskCheck = time + kDiskEvery;
-  if (const auto room = freeBytes(videosDir()); room.has_value() && *room < kDiskRoom) {
+  if (const auto room = freeBytes(recording::folder()); room.has_value() && *room < kDiskRoom) {
     kLog.warn("the disk is almost full: the recording ends");
     handle(recording::DiskLow{now()});
   }

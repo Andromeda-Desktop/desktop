@@ -17,13 +17,12 @@
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/process/process.h"
-#include "dbus/file_manager1.h"
 #include "hooks/legacy_env.h"
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
-#include "net/url_open.h"
 #include "notification/notification.h"
 #include "notification/notification_manager.h"
+#include "notification/saved_file_notices.h"
 #include "pipewire/sound_player.h"
 #include "protocols/async_file_writer.h"
 #include "render/core/image_encoder.h"
@@ -446,7 +445,7 @@ ScreenshotService::ScreenshotService(
     NotificationManager& notifications, ClipboardService* clipboard
 )
     : m_wayland(wayland), m_platform(platform), m_notifications(notifications), m_configService(configService),
-      m_clipboard(clipboard), m_fileManager(std::make_unique<FileManager1>(nullptr)),
+      m_clipboard(clipboard), m_saved(std::make_unique<SavedFileNotices>(notifications, nullptr)),
       m_preview(
           wayland, platform, configService,
           capture::CapturePreviewUi::Actions{
@@ -467,30 +466,19 @@ ScreenshotService::ScreenshotService(
                                                                                          }
                                                                                      ) {
   m_notifications.addInternalActionCallback(
-      [this](uint32_t id, const std::string& action, const std::string& token, const std::string& /*sender*/) {
+      [this](uint32_t id, const std::string& /*action*/, const std::string& /*token*/, const std::string& /*sender*/) {
         if (auto node = m_unfinished.extract(id)) {
           node.mapped()();
-          return;
-        }
-        const auto it = m_savedNotifications.find(id);
-        if (it == m_savedNotifications.end()) {
-          return;
-        }
-        if (action == "open") {
-          (void)net::openFile(it->second.string(), token);
-        } else if (action == "reveal") {
-          m_fileManager->showItem(it->second, token);
         }
       }
   );
   m_notifications.addCloseObserver([this](uint32_t id, CloseReason /*reason*/, const std::string& /*sender*/) {
-    m_savedNotifications.erase(id);
     m_unfinished.erase(id);
   });
 }
 
 void ScreenshotService::setSessionBus(SessionBus* bus) {
-  m_fileManager = std::make_unique<FileManager1>(bus);
+  m_saved = std::make_unique<SavedFileNotices>(m_notifications, bus);
   m_markup = bus == nullptr ? nullptr : std::make_unique<capture::MarkupClient>(*bus);
 }
 
@@ -1682,18 +1670,7 @@ ScreenshotService::makeScreenshotPath(const OutputOptions& options, const std::s
 }
 
 void ScreenshotService::notifySaved(const std::filesystem::path& path) {
-  const uint32_t id = m_notifications.addOrReplace(
-      NotificationRequest{
-          .appName = kShellNotificationAppName,
-          .summary = "Screenshot saved",
-          .body = path.string(),
-          .origin = NotificationOrigin::Internal,
-          .actions = {
-              "open", i18n::tr("notifications.actions.open"), "reveal", i18n::tr("notifications.actions.show-in-folder")
-          },
-      }
-  );
-  m_savedNotifications.insert_or_assign(id, path);
+  m_saved->tell("Screenshot saved", path.string(), path);
 }
 
 void ScreenshotService::notifyError(const std::string& message) {
