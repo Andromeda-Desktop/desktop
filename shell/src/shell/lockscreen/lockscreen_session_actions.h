@@ -1,13 +1,13 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "session/session_settings.h"
 
 #include <vector>
 
 namespace lockscreen {
 
-  [[nodiscard]] std::vector<SessionPanelActionConfig> resolveSessionActions(
-      const std::vector<SessionPanelActionConfig>& configured, const std::vector<SessionPanelActionConfig>& defaults
+  [[nodiscard]] std::vector<SessionAction> resolveSessionActions(
+      const std::vector<SessionAction>& configured, const std::vector<SessionAction>& defaults
   );
 
 } // namespace lockscreen

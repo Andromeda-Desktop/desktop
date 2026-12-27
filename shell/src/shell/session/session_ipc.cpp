@@ -4,6 +4,7 @@
 #include "config/config_types.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
+#include "session/session_settings.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/session/session_action_runner.h"
@@ -13,8 +14,8 @@
 
 namespace {
 
-  [[nodiscard]] SessionPanelActionConfig builtinAction(std::string_view action) {
-    return SessionPanelActionConfig{.action = std::string(action)};
+  [[nodiscard]] SessionAction builtinAction(std::string_view action) {
+    return SessionAction{.action = std::string(action)};
   }
 
   [[nodiscard]] std::string unknownSessionActionError(std::string_view action) {

@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "session/session_settings.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/session/session_action_runner.h"
 #include "util/fuzzy_match.h"
@@ -23,7 +24,7 @@ namespace {
 
   struct SessionActionEntry {
     std::size_t index = 0;
-    SessionPanelActionConfig config;
+    SessionAction config;
     std::string title;
     std::string glyph;
     std::string subtitle;
@@ -86,7 +87,7 @@ namespace {
     return session_action::isKnown(action);
   }
 
-  [[nodiscard]] std::string actionSubtitle(const SessionPanelActionConfig& config) {
+  [[nodiscard]] std::string actionSubtitle(const SessionAction& config) {
     if (config.command.has_value() && !StringUtils::trim(*config.command).empty()) {
       return i18n::tr("launcher.providers.session.command-subtitle");
     }
@@ -94,13 +95,13 @@ namespace {
   }
 
   [[nodiscard]] std::vector<SessionActionEntry> collectActions(const ConfigService* config) {
-    const std::vector<SessionPanelActionConfig> source =
-        config != nullptr ? config->config().shell.session.actions : defaultSessionPanelActions();
+    const std::vector<SessionAction> source =
+        config != nullptr ? sessionSettings(config->config()).actions : defaultSessionActions();
 
     std::vector<SessionActionEntry> entries;
     entries.reserve(source.size());
     for (std::size_t i = 0; i < source.size(); ++i) {
-      const SessionPanelActionConfig& row = source[i];
+      const SessionAction& row = source[i];
       if (!row.enabled || !session_action::isKnown(row.action)) {
         continue;
       }

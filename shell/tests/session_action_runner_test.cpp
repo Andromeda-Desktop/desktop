@@ -21,7 +21,7 @@ namespace {
     return *reinterpret_cast<LockScreen*>(&storage);
   }
 
-  SessionPanelActionConfig action(const char* name) { return {.action = name}; }
+  SessionAction action(const char* name) { return {.action = name}; }
 
 } // namespace
 
@@ -88,9 +88,9 @@ int main() {
 
   // A restart that the system update holds back ends here, so a sleep still runs meanwhile; whoever held it gets all it
   // needs to start it again.
-  SessionPanelActionConfig waiting;
+  SessionAction waiting;
   std::function<void(bool)> waitDone;
-  hooks.onWait = [&](const SessionPanelActionConfig& run, std::function<void(bool held)> done) {
+  hooks.onWait = [&](const SessionAction& run, std::function<void(bool held)> done) {
     waiting = run;
     waitDone = std::move(done);
   };

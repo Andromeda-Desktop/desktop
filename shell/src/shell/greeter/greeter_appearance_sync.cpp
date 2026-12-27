@@ -19,6 +19,7 @@
 #include "render/core/box_blur.h"
 #include "render/core/image_file_loader.h"
 #include "render/core/shared_texture_cache.h"
+#include "session/session_settings.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/auth/auth_layout.h"
@@ -688,7 +689,7 @@ namespace {
     }
   }
 
-  void appendSessionToSyncToml(toml::table& root, const ShellSessionConfig& session) {
+  void appendSessionToSyncToml(toml::table& root, const SessionSettings& session) {
     toml::table sessionTable;
     toml::table power;
     putOptionalString(power, "suspend", session.power.suspend);
@@ -699,8 +700,8 @@ namespace {
     }
 
     toml::array actions;
-    const auto& source = session.actions.empty() ? defaultSessionPanelActions() : session.actions;
-    for (const SessionPanelActionConfig& row : source) {
+    const auto& source = session.actions.empty() ? defaultSessionActions() : session.actions;
+    for (const SessionAction& row : source) {
       // The greeter has its own firmware-setup button and no session to lock down: it knows neither row.
       if (!row.enabled || !session_action::isKnown(row.action) || row.action == "reboot_uefi"
           || row.action == "lock_down") {
@@ -871,7 +872,7 @@ namespace {
     root.insert("lockscreen", std::move(lockscreen));
 
     if (mode == GreeterSyncMode::LegacyAuthenticated) {
-      appendSessionToSyncToml(root, config.shell.session);
+      appendSessionToSyncToml(root, config.shell.features.get<SessionSettings>());
     }
 
     return writePrivateFile(

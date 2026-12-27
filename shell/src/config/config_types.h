@@ -142,52 +142,6 @@ struct BarConfig {
   bool operator==(const BarConfig&) const = default;
 };
 
-enum class SessionActionButtonVariant : std::uint8_t {
-  Default,
-  Primary,
-  Secondary,
-  Destructive,
-  Outline,
-  Ghost,
-};
-
-struct SessionPanelActionConfig {
-  // "lock" | "lock_down" | "logout" | "suspend" | "lock_and_suspend" | "reboot" | "reboot_uefi" | "shutdown" | "hibernate" |
-  // "suspend_then_hibernate" | "command"
-  std::string action;
-  bool enabled = true;
-  // When set, runs via `process::runAsync` (shell string) instead of the built-in handler.
-  std::optional<std::string> command = std::nullopt;
-  std::optional<std::string> label = std::nullopt;
-  std::optional<std::string> glyph = std::nullopt;
-  SessionActionButtonVariant variant = SessionActionButtonVariant::Default;
-  std::optional<KeyChord> shortcut = std::nullopt;
-  // Lock-screen trigger. Never a text-producing key: the password field owns those.
-  std::optional<KeyChord> lockscreenShortcut = std::nullopt;
-
-  bool operator==(const SessionPanelActionConfig&) const = default;
-};
-
-[[nodiscard]] OverrideRows overrideRows(const std::vector<SessionPanelActionConfig>& actions);
-
-struct ShellSessionConfig {
-  std::vector<SessionPanelActionConfig> actions;
-  // Optional overrides for built-in session power commands. Empty = auto-detect at runtime.
-  struct ShellSessionPowerConfig {
-    // Shell strings run with `/bin/sh -lc` (shell=True).
-    // When unset, Andromeda tries a prioritized backend list (systemd/logind/privileged helpers).
-    std::optional<std::string> suspend;
-    std::optional<std::string> reboot;
-    std::optional<std::string> shutdown;
-    std::optional<std::string> hibernate;
-    std::optional<std::string> suspendThenHibernate;
-
-    bool operator==(const ShellSessionPowerConfig&) const = default;
-  } power;
-
-  bool operator==(const ShellSessionConfig&) const = default;
-};
-
 struct ShellGreeterSyncConfig {
   // Optional shell prefix before the apply helper and staging directory. Legacy
   // sync accepts the configured escalator directly. Secure sync also appends
@@ -283,7 +237,6 @@ struct IdleConfig {
   bool operator==(const IdleConfig&) const = default;
 };
 
-[[nodiscard]] std::vector<SessionPanelActionConfig> defaultSessionPanelActions();
 [[nodiscard]] std::vector<IdleBehaviorConfig> defaultIdleBehaviors();
 
 enum class IdleActionKind : std::uint8_t {
@@ -786,15 +739,6 @@ struct NotificationConfig {
   bool operator==(const NotificationConfig&) const = default;
 };
 
-constexpr EnumOption<SessionActionButtonVariant> kSessionActionButtonVariants[] = {
-    {SessionActionButtonVariant::Default, "default", "settings.session-actions.variant.default"},
-    {SessionActionButtonVariant::Primary, "primary", "settings.session-actions.variant.primary"},
-    {SessionActionButtonVariant::Secondary, "secondary", "settings.session-actions.variant.secondary"},
-    {SessionActionButtonVariant::Destructive, "destructive", "settings.session-actions.variant.destructive"},
-    {SessionActionButtonVariant::Outline, "outline", "settings.session-actions.variant.outline"},
-    {SessionActionButtonVariant::Ghost, "ghost", "settings.session-actions.variant.ghost"},
-};
-
 enum class ClipboardAutoPasteMode : std::uint8_t {
   Off = 0,
   Auto = 1,
@@ -949,7 +893,6 @@ struct ShellConfig {
   andromeda::config::FeatureValues features{"shell"};
   MprisConfig mpris;
   PictureTextConfig pictureText;
-  ShellSessionConfig session;
   ShellGreeterSyncConfig greeterSync;
 
   bool operator==(const ShellConfig&) const = default;

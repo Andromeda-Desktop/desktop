@@ -64,7 +64,7 @@ class WallpaperNode;
 class WeatherService;
 struct KeyboardEvent;
 struct PointerEvent;
-struct SessionPanelActionConfig;
+struct SessionAction;
 
 class LockscreenWidgetsHost;
 
@@ -298,7 +298,7 @@ private:
   void syncRegularExtras(Renderer& renderer);
   void rebuildSessionButtons();
   void ensureLayoutChipInPasswordRow();
-  [[nodiscard]] std::vector<SessionPanelActionConfig> resolveSessionActions() const;
+  [[nodiscard]] std::vector<SessionAction> resolveSessionActions() const;
   void layoutRyoku(
       RyokuScene& ryoku, Renderer& renderer, float sw, float sh, const lockscreen_login_box::LoginBoxStyle& style
   );
@@ -318,7 +318,7 @@ private:
   [[nodiscard]] bool keyboardPress(OskModel::Contact contact, float x, float y);
   // Runs power menu item `index`, or first asks with the inhibitor alert when another app blocks it.
   void requestPower(int index);
-  void invokeSessionAction(const SessionPanelActionConfig& cfg);
+  void invokeSessionAction(const SessionAction& cfg);
   void runPower(int index, bool skipInhibitors);
   void startAndromedaClock();
   void startRyokuSweep();

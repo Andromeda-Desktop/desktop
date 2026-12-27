@@ -21,6 +21,7 @@
 #include "launcher/launcher_settings_schema.h"
 #include "protocols/toml.h"
 #include "scripting/plugin_id.h"
+#include "session/session_settings.h"
 #include "shell/switcher/window_switcher_settings.h"
 
 #include <algorithm>
@@ -440,8 +441,9 @@ location = "https://example.invalid/bad"
     screenshot.format = ScreenshotFormat::Webp;
     c.shell.pictureText.keepLineBreaks = false;
     c.shell.pictureText.selectInViewer = false;
-    c.shell.session.actions = {
-        SessionPanelActionConfig{
+    auto& session = c.shell.features.get<SessionSettings>();
+    session.actions = {
+        SessionAction{
             "lock",
             true,
             std::nullopt,
@@ -450,14 +452,14 @@ location = "https://example.invalid/bad"
             SessionActionButtonVariant::Primary,
             parseKeyChordSpec("Ctrl+l"),
         },
-        SessionPanelActionConfig{
+        SessionAction{
             "shutdown", false, std::nullopt, std::nullopt, std::nullopt, SessionActionButtonVariant::Destructive,
             std::nullopt
         },
     };
-    c.shell.session.power.suspend = "zzz";
-    c.shell.session.power.reboot = "sudo -n reboot";
-    c.shell.session.power.shutdown = "sudo -n poweroff";
+    session.power.suspend = "zzz";
+    session.power.reboot = "sudo -n reboot";
+    session.power.shutdown = "sudo -n poweroff";
     c.theme.mode = ThemeMode::Light;
     c.theme.shellMode = ShellThemeMode::Auto;
     c.accessibility.uiScale = 1.25F;

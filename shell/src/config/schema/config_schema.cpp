@@ -1692,102 +1692,6 @@ namespace andromeda::config::schema {
       return s;
     }
 
-    // command/label/glyph are stored trimmed-or-nullopt but always emitted (value_or("")).
-    Field<SessionPanelActionConfig>
-    sessionOptionalString(std::optional<std::string> SessionPanelActionConfig::* member, std::string_view key) {
-      return custom<SessionPanelActionConfig>(
-          key,
-          [member,
-           key](const toml::table& tbl, SessionPanelActionConfig& out, std::string_view parentPath, Diagnostics& diag) {
-            if (auto v = tbl[key].value<std::string>()) {
-              const std::string trimmed = StringUtils::trim(*v);
-              out.*member = trimmed.empty() ? std::optional<std::string>{} : std::optional<std::string>{trimmed};
-            } else {
-              warnWrongType(tbl, key, parentPath, diag, "a string");
-            }
-          },
-          [member, key](toml::table& tbl, const SessionPanelActionConfig& in) {
-            tbl.insert_or_assign(key, (in.*member).value_or(""));
-          }
-      );
-    }
-
-    const Schema<SessionPanelActionConfig>& sessionActionSchema() {
-      static const Schema<SessionPanelActionConfig> s = {
-          custom<SessionPanelActionConfig>(
-              "action",
-              [](const toml::table& tbl, SessionPanelActionConfig& out, std::string_view parentPath,
-                 Diagnostics& diag) {
-                if (auto v = tbl["action"].value<std::string>()) {
-                  out.action = StringUtils::toLower(StringUtils::trim(*v));
-                } else {
-                  warnWrongType(tbl, "action", parentPath, diag, "a string");
-                }
-              },
-              [](toml::table& tbl, const SessionPanelActionConfig& in) { tbl.insert_or_assign("action", in.action); }
-          ),
-          field(&SessionPanelActionConfig::enabled, "enabled"),
-          sessionOptionalString(&SessionPanelActionConfig::command, "command"),
-          sessionOptionalString(&SessionPanelActionConfig::label, "label"),
-          sessionOptionalString(&SessionPanelActionConfig::glyph, "glyph"),
-          enumField(&SessionPanelActionConfig::variant, "variant", kSessionActionButtonVariants),
-          custom<SessionPanelActionConfig>(
-              "shortcut",
-              [](const toml::table& tbl, SessionPanelActionConfig& out, std::string_view parentPath,
-                 Diagnostics& diag) {
-                if (auto v = tbl["shortcut"].value<std::string>()) {
-                  const std::string spec = StringUtils::trim(*v);
-                  if (!spec.empty()) {
-                    out.shortcut = parseKeyChordSpec(spec);
-                  }
-                } else {
-                  warnWrongType(tbl, "shortcut", parentPath, diag, "a string");
-                }
-              },
-              [](toml::table& tbl, const SessionPanelActionConfig& in) {
-                tbl.insert_or_assign(
-                    "shortcut", in.shortcut.has_value() ? keyChordToString(*in.shortcut) : std::string{}
-                );
-              }
-          ),
-          custom<SessionPanelActionConfig>(
-              "lockscreen_shortcut",
-              [](const toml::table& tbl, SessionPanelActionConfig& out, std::string_view parentPath,
-                 Diagnostics& diag) {
-                if (auto v = tbl["lockscreen_shortcut"].value<std::string>()) {
-                  const std::string spec = StringUtils::trim(*v);
-                  if (spec.empty()) {
-                    return;
-                  }
-                  auto chord = parseKeyChordSpec(spec);
-                  if (chord.has_value() && isTextKeyChord(*chord)) {
-                    diag.warn(
-                        joinPath(parentPath, "lockscreen_shortcut"),
-                        "\""
-                            + spec
-                            + "\" types text into the password field; use a non-printable key or a Ctrl/Alt chord"
-                    );
-                    return;
-                  }
-                  out.lockscreenShortcut = chord;
-                } else {
-                  warnWrongType(tbl, "lockscreen_shortcut", parentPath, diag, "a string");
-                }
-              },
-              [](toml::table& tbl, const SessionPanelActionConfig& in) {
-                tbl.insert_or_assign(
-                    "lockscreen_shortcut",
-                    in.lockscreenShortcut.has_value() ? keyChordToString(*in.lockscreenShortcut) : std::string{}
-                );
-              }
-          ),
-          retiredField<SessionPanelActionConfig>("countdown_seconds"),
-      };
-      return s;
-    }
-
-    const Schema<ShellSessionConfig::ShellSessionPowerConfig>& shellSessionPowerSchema();
-
     const Schema<ShellGreeterSyncConfig>& shellGreeterSyncSchema() {
       static const Schema<ShellGreeterSyncConfig> s = {
           field(&ShellGreeterSyncConfig::autoSync, "auto_sync"),
@@ -1809,24 +1713,11 @@ namespace andromeda::config::schema {
       };
       return s;
     }
-
-    const Schema<ShellSessionConfig>& shellSessionSchema() {
-      static const Schema<ShellSessionConfig> s = {
-          retiredField<ShellSessionConfig>("grid"),
-          arrayOf<ShellSessionConfig, SessionPanelActionConfig>(
-              &ShellSessionConfig::actions, "actions", sessionActionSchema(),
-              [](const SessionPanelActionConfig& a) { return !a.action.empty(); }
-          ),
-          subTable(&ShellSessionConfig::power, "power", shellSessionPowerSchema()),
-      };
-      return s;
-    }
   } // namespace
 
   const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema() { return shellShadowSchema(); }
 
   const Schema<ShellConfig::PanelConfig>& panelSchema() { return shellPanelSchema(); }
-  const Schema<ShellSessionConfig>& sessionSchema() { return shellSessionSchema(); }
   const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema() { return calendarTabSchema(); }
 
   const Schema<ShellConfig>& shellSchema() {
@@ -2000,7 +1891,6 @@ namespace andromeda::config::schema {
         subTable(&ShellConfig::panel, "panel", shellPanelSchema()),
         subTable(&ShellConfig::mpris, "mpris", shellMprisSchema()),
         subTable(&ShellConfig::pictureText, "picture_text", shellPictureTextSchema()),
-        subTable(&ShellConfig::session, "session", shellSessionSchema()),
         subTable(&ShellConfig::greeterSync, "greeter_sync", shellGreeterSyncSchema()),
     };
     // Warnings come in the order of the fields.
@@ -2486,42 +2376,6 @@ namespace andromeda::config::schema {
           },
           std::move(row)
       );
-    }
-
-    // Like field(std::optional<std::string>…) but trims; a present-but-empty value stays unset so it inherits the
-    // parent.
-    template <typename Struct>
-    Field<Struct> optionalTrimmedStringField(std::optional<std::string> Struct::* member, std::string_view key) {
-      return custom<Struct>(
-          key,
-          [member, key](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
-            if (auto v = tbl[key].value<std::string>()) {
-              std::string trimmed = StringUtils::trim(*v);
-              if (!trimmed.empty()) {
-                out.*member = std::move(trimmed);
-              }
-            } else {
-              warnWrongType(tbl, key, parentPath, diag, "a string");
-            }
-          },
-          [member, key](toml::table& tbl, const Struct& in) {
-            if ((in.*member).has_value()) {
-              tbl.insert_or_assign(key, *(in.*member));
-            }
-          }
-      );
-    }
-
-    const Schema<ShellSessionConfig::ShellSessionPowerConfig>& shellSessionPowerSchema() {
-      using Power = ShellSessionConfig::ShellSessionPowerConfig;
-      static const Schema<Power> s = {
-          optionalTrimmedStringField(&Power::suspend, "suspend"),
-          optionalTrimmedStringField(&Power::reboot, "reboot"),
-          optionalTrimmedStringField(&Power::shutdown, "shutdown"),
-          optionalTrimmedStringField(&Power::hibernate, "hibernate"),
-          optionalTrimmedStringField(&Power::suspendThenHibernate, "suspend_then_hibernate"),
-      };
-      return s;
     }
 
     template <typename Struct>

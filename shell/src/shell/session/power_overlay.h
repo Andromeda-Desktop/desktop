@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "session/session_settings.h"
 #include "render/animation/animation_manager.h"
 #include "compositors/wayland_toplevels.h"
 #include "core/timer_manager.h"
@@ -95,11 +96,11 @@ public:
   // `action` is reboot, shutdown or logout. `authorized`: the question about other people is answered. `waited`: the
   // run of endAfterWait.
   void beginEnd(
-      const std::string& action, bool authorized = false, std::optional<SessionPanelActionConfig> waited = std::nullopt
+      const std::string& action, bool authorized = false, std::optional<SessionAction> waited = std::nullopt
   );
   // The session end `run` waited for a system update, and the user may have gone on working: it starts anew, with the
   // windows and the countdown. Not when another end has started meanwhile.
-  void endAfterWait(const SessionPanelActionConfig& run);
+  void endAfterWait(const SessionAction& run);
   // For a restart or shutdown from anywhere but this overlay (search, Settings, IPC): with somebody else logged in it
   // shows the question and returns true, and the caller drops its request.
   [[nodiscard]] bool holdForOthers(std::string_view action);
@@ -173,7 +174,7 @@ private:
   void checkWindows();
   void tickCountdown();
   void finishEnd();
-  void runEnd(const SessionPanelActionConfig& run, std::uint64_t generation);
+  void runEnd(const SessionAction& run, std::uint64_t generation);
   [[nodiscard]] std::string endText(const char* kind) const;
 
   WaylandConnection* m_wayland = nullptr;
@@ -186,7 +187,7 @@ private:
   Mode m_mode = Mode::Choices;
   std::string m_endAction;
   // What runs at the end of an endAfterWait; otherwise m_endAction itself.
-  std::optional<SessionPanelActionConfig> m_waited;
+  std::optional<SessionAction> m_waited;
   PeopleService* m_people = nullptr;
   // The switch that waits for an answer (Mode::Call).
   struct PendingSwitch {

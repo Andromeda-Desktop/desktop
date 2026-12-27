@@ -7,16 +7,16 @@
 
 namespace {
 
-  [[nodiscard]] bool hasEnabledSuspend(const std::vector<SessionPanelActionConfig>& actions) {
-    return std::ranges::any_of(actions, [](const SessionPanelActionConfig& row) {
+  [[nodiscard]] bool hasEnabledSuspend(const std::vector<SessionAction>& actions) {
+    return std::ranges::any_of(actions, [](const SessionAction& row) {
       return row.enabled && row.action == "suspend";
     });
   }
 
-  [[nodiscard]] std::vector<SessionPanelActionConfig>
-  filterActions(const std::vector<SessionPanelActionConfig>& actions) {
+  [[nodiscard]] std::vector<SessionAction>
+  filterActions(const std::vector<SessionAction>& actions) {
     const bool explicitSuspend = hasEnabledSuspend(actions);
-    std::vector<SessionPanelActionConfig> out;
+    std::vector<SessionAction> out;
     out.reserve(actions.size());
 
     for (const auto& row : actions) {
@@ -39,8 +39,8 @@ namespace {
 
 } // namespace
 
-std::vector<SessionPanelActionConfig> lockscreen::resolveSessionActions(
-    const std::vector<SessionPanelActionConfig>& configured, const std::vector<SessionPanelActionConfig>& defaults
+std::vector<SessionAction> lockscreen::resolveSessionActions(
+    const std::vector<SessionAction>& configured, const std::vector<SessionAction>& defaults
 ) {
   auto resolved = filterActions(configured);
   if (resolved.empty()) {

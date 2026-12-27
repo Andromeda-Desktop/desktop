@@ -552,6 +552,7 @@ _noctalia_source_paths = [
   'src/security/secret_store.cpp',
   'src/security/secure_key.cpp',
   'src/security/storage_key_provider.cpp',
+  'src/session/session_settings.cpp',
   'src/system/battery_warning_monitor.cpp',
   'src/system/xkb_layout_catalog.cpp',
   'src/system/default_app_candidates.cpp',

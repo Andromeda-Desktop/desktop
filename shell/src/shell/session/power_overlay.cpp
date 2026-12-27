@@ -904,7 +904,7 @@ bool PowerOverlay::holdForOthers(std::string_view action) {
 // A computer whose rules want a password for this asks before any window closes, so a "no" changes nothing.
 void PowerOverlay::endForOthers() {
   const std::string action = m_endAction;
-  const std::optional<SessionPanelActionConfig> waited = m_waited;
+  const std::optional<SessionAction> waited = m_waited;
   hide();
   if (action == "reboot_uefi" && m_runner != nullptr) {
     m_agreed = action;
@@ -920,7 +920,7 @@ void PowerOverlay::endForOthers() {
   }
 }
 
-void PowerOverlay::endAfterWait(const SessionPanelActionConfig& run) {
+void PowerOverlay::endAfterWait(const SessionAction& run) {
   if (m_mode != Mode::Choices) {
     kLog.info("{} after the update dropped: another session end runs", run.action);
     return;
@@ -930,7 +930,7 @@ void PowerOverlay::endAfterWait(const SessionPanelActionConfig& run) {
 }
 
 void PowerOverlay::beginEnd(
-    const std::string& action, bool authorized, std::optional<SessionPanelActionConfig> waited
+    const std::string& action, bool authorized, std::optional<SessionAction> waited
 ) {
   m_authorized = authorized;
   m_endAction = action;
@@ -1101,7 +1101,7 @@ void PowerOverlay::finishEnd() {
   (void)m_sessionEnd.apply(session_end::Run{.action = m_endAction});
   const std::uint64_t generation = m_sessionEnd.generation();
   syncPortal();
-  const SessionPanelActionConfig run = m_waited.value_or(SessionPanelActionConfig{.action = m_endAction});
+  const SessionAction run = m_waited.value_or(SessionAction{.action = m_endAction});
   m_closeTimer.stop();
   m_tickTimer.stop();
   if (m_platform != nullptr) {
@@ -1115,7 +1115,7 @@ void PowerOverlay::finishEnd() {
   saveReopen(m_reopenApps, [this, run, generation](bool /*saved*/) { runEnd(run, generation); });
 }
 
-void PowerOverlay::runEnd(const SessionPanelActionConfig& run, std::uint64_t generation) {
+void PowerOverlay::runEnd(const SessionAction& run, std::uint64_t generation) {
   hide();
   const auto failed = [this, generation] {
     if (m_sessionEnd.apply(session_end::Failed{.generation = generation})) {

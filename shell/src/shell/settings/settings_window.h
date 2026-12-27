@@ -548,7 +548,7 @@ private:
   void openSearchPickerPopup(settings::SearchPickerOpenRequest request);
   void openMonitorOverrideCreateDialog(std::optional<std::string> barName);
   void openSessionActionEntryEditor(std::size_t index);
-  void syncSessionActionInlineSummary(std::size_t index, const SessionPanelActionConfig& row);
+  void syncSessionActionInlineSummary(std::size_t index, const SessionAction& row);
   void openNotificationFilterEntryEditor(std::size_t index);
   void openCalendarAccountEditor(std::optional<std::string> accountId);
   void openWidgetInspectorEditor(std::vector<std::string> laneListPath, std::string widgetName);
@@ -630,7 +630,7 @@ private:
   IpcService* m_ipcService = nullptr;
   AsyncTextureCache* m_asyncTextures = nullptr;
   std::vector<Label*> m_sessionActionSummaryLabels;
-  std::shared_ptr<std::vector<SessionPanelActionConfig>> m_sessionActionsEditState;
+  std::shared_ptr<std::vector<SessionAction>> m_sessionActionsEditState;
 
   // m_sceneRoot must be destroyed before m_animations — ~Node() calls cancelForOwner().
   AnimationManager m_animations;

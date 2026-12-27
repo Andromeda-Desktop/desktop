@@ -1,6 +1,7 @@
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
+#include "session/session_settings.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/settings/keybind_recorder.h"
 #include "shell/settings/settings_content.h"
@@ -51,7 +52,7 @@ namespace settings {
     const SettingsContentContext& ctx = factory.context();
     const float scale = ctx.scale;
     const std::vector<SelectOption> kinds = sessionActionKindOptions();
-    auto state = std::make_shared<std::vector<SessionPanelActionConfig>>(
+    auto state = std::make_shared<std::vector<SessionAction>>(
         std::get<SessionPanelActionsSetting>(entry.control).items
     );
     if (ctx.bindSessionActionsEditState) {
@@ -140,7 +141,7 @@ namespace settings {
     Flex* add = page_rows::addActionRow(
         card, i18n::tr("settings.session-actions.add"), false, scale,
         [state, commit, open = ctx.openSessionActionEntryEditor] {
-          state->push_back(SessionPanelActionConfig{.action = "command"});
+          state->push_back(SessionAction{.action = "command"});
           commit();
           if (open) {
             open(state->size() - 1);
@@ -155,7 +156,7 @@ namespace settings {
   }
 
   void buildSessionActionEntryDetailContent(
-      Flex& parent, SettingsContentContext& ctx, SessionPanelActionConfig& row, const std::function<void()>& persist
+      Flex& parent, SettingsContentContext& ctx, SessionAction& row, const std::function<void()>& persist
   ) {
     const float scale = ctx.scale;
     const float controlHeight = Style::controlHeight * scale;
@@ -387,7 +388,7 @@ namespace settings {
     // Shortcuts: the clear button always holds its slot so both recorders keep the
     // same width whether or not a chord is set.
     const auto shortcutControl = [&row, persist, scale, controlHeight](
-                                     std::optional<KeyChord> SessionPanelActionConfig::* member, ModifierPolicy policy
+                                     std::optional<KeyChord> SessionAction::* member, ModifierPolicy policy
                                  ) {
       auto line = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs * scale, .fillWidth = true});
 
@@ -433,12 +434,12 @@ namespace settings {
     fields->addChild(pair(
         field(
             i18n::tr("settings.session-actions.shortcut-label"),
-            shortcutControl(&SessionPanelActionConfig::shortcut, ModifierPolicy::Optional), 1.0F
+            shortcutControl(&SessionAction::shortcut, ModifierPolicy::Optional), 1.0F
         ),
         // Required: bare or Shift+printable chords would be typed into the password field instead.
         field(
             i18n::tr("settings.session-actions.lockscreen-shortcut-label"),
-            shortcutControl(&SessionPanelActionConfig::lockscreenShortcut, ModifierPolicy::Required), 1.0F
+            shortcutControl(&SessionAction::lockscreenShortcut, ModifierPolicy::Required), 1.0F
         )
     ));
 
