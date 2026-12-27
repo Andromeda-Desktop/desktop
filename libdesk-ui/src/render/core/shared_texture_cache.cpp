@@ -1,5 +1,6 @@
 #include "render/core/shared_texture_cache.h"
 
+#include "core/blocking_pool.h"
 #include "core/log.h"
 #include "core/sys/sys.h"
 #include "protocols/async_file_writer.h"
@@ -19,6 +20,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -294,6 +296,72 @@ namespace {
   }
 } // namespace
 
+// Pixels in a file that has no name: nothing else can change or remove it, and the system frees it with this object or
+// with the process.
+struct SharedTextureCache::SavedPixels {
+  int fd = -1;
+  std::size_t size = 0;
+  DecodedImage image; // without its pixels
+
+  SavedPixels() = default;
+  SavedPixels(const SavedPixels&) = delete;
+  SavedPixels& operator=(const SavedPixels&) = delete;
+  ~SavedPixels() {
+    if (fd >= 0) {
+      ::close(fd);
+    }
+  }
+
+  // Null, with a warning, when the pixels cannot be kept on a disk.
+  static std::shared_ptr<const SavedPixels> write(DecodedImage image) {
+    const std::filesystem::path dir = pixel_cache::directory();
+    std::error_code ec;
+    if (dir.empty() || (std::filesystem::create_directories(dir, ec), ec) || sys::inMemoryFilesystem(dir)) {
+      return nullptr;
+    }
+    auto saved = std::make_shared<SavedPixels>();
+    std::string name = (dir / "parked.XXXXXX").string();
+    saved->fd = ::mkostemp(name.data(), O_CLOEXEC);
+    if (saved->fd < 0) {
+      kLog.warn("cannot save the pixels of {}: errno={}", image.request.path, errno);
+      return nullptr;
+    }
+    ::unlink(name.c_str());
+    const std::vector<std::uint8_t> pixels = std::move(image.pixels);
+    for (std::size_t at = 0; at < pixels.size();) {
+      const ssize_t n = ::pwrite(saved->fd, pixels.data() + at, pixels.size() - at, static_cast<off_t>(at));
+      if (n <= 0) {
+        if (n < 0 && errno == EINTR) {
+          continue;
+        }
+        kLog.warn("cannot save the pixels of {}: errno={}", image.request.path, errno);
+        return nullptr;
+      }
+      at += static_cast<std::size_t>(n);
+    }
+    saved->size = pixels.size();
+    image.pixels = {};
+    saved->image = std::move(image);
+    return saved;
+  }
+
+  [[nodiscard]] std::optional<DecodedImage> read() const {
+    DecodedImage out = image;
+    out.pixels.resize(size);
+    for (std::size_t at = 0; at < size;) {
+      const ssize_t n = ::pread(fd, out.pixels.data() + at, size - at, static_cast<off_t>(at));
+      if (n <= 0) {
+        if (n < 0 && errno == EINTR) {
+          continue;
+        }
+        return std::nullopt;
+      }
+      at += static_cast<std::size_t>(n);
+    }
+    return out;
+  }
+};
+
 LumaGrid lumaGridOnScreen(const LumaGrid& picture, int imageWidth, int imageHeight, const SharedTextureScreen& screen) {
   LumaGrid grid;
   if (picture.empty() || screen.empty() || imageWidth <= 0 || imageHeight <= 0) {
@@ -367,7 +435,13 @@ const LumaGrid& SharedTextureCache::Lease::luma() const {
   static const LumaGrid kNone;
   const SharedTextureCache* cache = liveCache();
   const Entry* entry = cache != nullptr ? cache->findLeaseEntry(m_id) : nullptr;
-  return entry != nullptr && entry->state == EntryState::Ready ? entry->luma : kNone;
+  return entry != nullptr ? entry->luma : kNone;
+}
+
+bool SharedTextureCache::Lease::landscape() const {
+  const SharedTextureCache* cache = liveCache();
+  const Entry* entry = cache != nullptr ? cache->findLeaseEntry(m_id) : nullptr;
+  return entry != nullptr && entry->landscape;
 }
 
 bool SharedTextureCache::Lease::failed() const {
@@ -379,6 +453,18 @@ bool SharedTextureCache::Lease::failed() const {
 void SharedTextureCache::Lease::setCoverage(TextureCoverage coverage) {
   if (SharedTextureCache* cache = liveCache(); cache != nullptr) {
     cache->setLeaseCoverage(m_id, coverage);
+  }
+}
+
+void SharedTextureCache::Lease::park() {
+  if (SharedTextureCache* cache = liveCache(); cache != nullptr) {
+    cache->parkLease(m_id);
+  }
+}
+
+void SharedTextureCache::Lease::unpark() {
+  if (SharedTextureCache* cache = liveCache(); cache != nullptr) {
+    cache->unparkLease(m_id);
   }
 }
 
@@ -425,8 +511,9 @@ void SharedTextureCache::initialize(GlSharedContext* sharedGl) {
   }
 }
 
-SharedTextureCache::Lease
-SharedTextureCache::acquire(SharedTextureRequest request, RenderBackend* backend, std::function<void()> onChange) {
+SharedTextureCache::Lease SharedTextureCache::acquire(
+    SharedTextureRequest request, RenderBackend* backend, std::function<void()> onChange, Parking parking
+) {
   if (request.path.empty()) {
     return {};
   }
@@ -438,7 +525,7 @@ SharedTextureCache::acquire(SharedTextureRequest request, RenderBackend* backend
 
   retainEntry(key);
   const std::uint64_t id = ++m_nextLeaseId;
-  m_leases.emplace(id, LeaseRecord{.key = std::move(key), .onChange = std::move(onChange)});
+  m_leases.emplace(id, LeaseRecord{.key = std::move(key), .onChange = std::move(onChange), .parking = parking});
   return Lease{this, m_lifetimeToken, id};
 }
 
@@ -459,7 +546,7 @@ void SharedTextureCache::abandonGpuResources() noexcept {
 void SharedTextureCache::reloadResidentTextures() {
   for (const auto& [key, entry] : m_entries) {
     if (entry.state == EntryState::Loading) {
-      requestDecode(key.request);
+      load(key, entry);
     }
   }
 }
@@ -486,23 +573,33 @@ void SharedTextureCache::dispatch(const std::vector<pollfd>& fds, std::size_t st
   }
 
   std::vector<EntryKey> changed;
-  for (const DecodedImage& image : results) {
+  for (DecodedImage& image : results) {
     m_pendingDecodes.erase(image.request);
+    const std::uint64_t decode = ++m_lastDecode;
+    bool save = false;
     for (auto& [key, entry] : m_entries) {
-      if (key.request != image.request || entry.state != EntryState::Loading) {
+      if (key.request != image.request || entry.state != EntryState::Loading || entry.saved != nullptr) {
         continue;
       }
       if (image.failed) {
         entry.state = EntryState::Failed;
       } else {
         upload(key, entry, image);
+        entry.decode = decode;
+        save = save || (entry.state == EntryState::Ready && mayPark(key));
       }
       if (entry.state != EntryState::Loading) {
         changed.push_back(key);
       }
     }
+    if (save) {
+      savePixels(std::move(image), decode);
+    }
   }
+  notifyLeases(changed);
+}
 
+void SharedTextureCache::notifyLeases(const std::vector<EntryKey>& changed) {
   std::vector<std::uint64_t> notify;
   for (auto& [id, record] : m_leases) {
     const bool pendingChanged =
@@ -535,6 +632,9 @@ void SharedTextureCache::retainEntry(const EntryKey& key) {
   ++it->second.refCount;
   if (inserted) {
     requestDecode(key.request);
+  } else if (it->second.state == EntryState::Parked) {
+    it->second.state = EntryState::Loading;
+    load(key, it->second);
   }
 }
 
@@ -544,6 +644,7 @@ void SharedTextureCache::releaseEntry(const EntryKey& key) {
     return;
   }
   if (--it->second.refCount > 0) {
+    parkUnused(it->first, it->second);
     return;
   }
   unloadEntry(it->first, it->second);
@@ -564,6 +665,112 @@ void SharedTextureCache::releaseLease(std::uint64_t id) {
   if (pending.has_value()) {
     releaseEntry(*pending);
   }
+}
+
+void SharedTextureCache::parkLease(std::uint64_t id) {
+  const auto it = m_leases.find(id);
+  if (it == m_leases.end() || it->second.parking == Parking::Never) {
+    return;
+  }
+  it->second.parking = Parking::Parked;
+  if (const auto entry = m_entries.find(it->second.key); entry != m_entries.end()) {
+    parkUnused(entry->first, entry->second);
+  }
+}
+
+void SharedTextureCache::unparkLease(std::uint64_t id) {
+  const auto it = m_leases.find(id);
+  if (it == m_leases.end() || it->second.parking != Parking::Parked) {
+    return;
+  }
+  it->second.parking = Parking::Allowed;
+  const auto entry = m_entries.find(it->second.key);
+  if (entry == m_entries.end()) {
+    return;
+  }
+  switch (entry->second.state) {
+  case EntryState::Loading:
+  case EntryState::Ready:
+    return;
+  case EntryState::Parked:
+  case EntryState::Failed:
+    entry->second.state = EntryState::Loading;
+    load(entry->first, entry->second);
+    return;
+  }
+}
+
+bool SharedTextureCache::hasActiveLease(const EntryKey& key) const {
+  return std::ranges::any_of(m_leases, [&key](const auto& item) {
+    const LeaseRecord& record = item.second;
+    return (record.key == key && record.parking != Parking::Parked) || record.pending == key;
+  });
+}
+
+bool SharedTextureCache::mayPark(const EntryKey& key) const {
+  return std::ranges::any_of(m_leases, [&key](const auto& item) {
+    const LeaseRecord& record = item.second;
+    return record.parking != Parking::Never && (record.key == key || record.pending == key);
+  });
+}
+
+void SharedTextureCache::parkUnused(const EntryKey& key, Entry& entry) {
+  if (entry.state != EntryState::Ready || entry.saved == nullptr || hasActiveLease(key)) {
+    return;
+  }
+  unloadEntry(key, entry);
+  entry.state = EntryState::Parked;
+  kLog.info("parked {}", key.request.path);
+}
+
+void SharedTextureCache::savePixels(DecodedImage image, std::uint64_t decode) {
+  using Saved = std::shared_ptr<const SavedPixels>;
+  auto shared = std::make_shared<DecodedImage>(std::move(image));
+  BlockingPool::instance().run<Saved>(
+      m_lifetimeToken, [shared] { return SavedPixels::write(std::move(*shared)); },
+      [this, decode](const Saved& saved) {
+        if (saved == nullptr) {
+          return;
+        }
+        for (auto& [key, entry] : m_entries) {
+          // An entry that lost this texture since is decoding again; that decode brings its own pixels.
+          if (key.request == saved->image.request && entry.state == EntryState::Ready && entry.decode == decode) {
+            entry.saved = saved;
+            parkUnused(key, entry);
+          }
+        }
+      }
+  );
+}
+
+void SharedTextureCache::load(const EntryKey& key, const Entry& entry) {
+  if (entry.saved == nullptr) {
+    requestDecode(key.request);
+    return;
+  }
+  using Read = std::optional<DecodedImage>;
+  BlockingPool::instance().run<Read>(
+      m_lifetimeToken, [saved = entry.saved] { return saved->read(); },
+      [this, key, saved = entry.saved](const Read& image) {
+        const auto it = m_entries.find(key);
+        if (it == m_entries.end() || it->second.state != EntryState::Loading || it->second.saved != saved) {
+          return;
+        }
+        Entry& target = it->second;
+        if (!image) {
+          kLog.warn("cannot read the saved pixels of {}; decoding the file", key.request.path);
+          target.saved.reset();
+          requestDecode(key.request);
+          return;
+        }
+        upload(it->first, target, *image);
+        if (target.state == EntryState::Loading) {
+          return; // no context now: reloadResidentTextures() asks again
+        }
+        parkUnused(it->first, target);
+        notifyLeases({key});
+      }
+  );
 }
 
 const SharedTextureCache::Entry* SharedTextureCache::findLeaseEntry(std::uint64_t id) const {
@@ -603,7 +810,9 @@ void SharedTextureCache::setLeaseCoverage(std::uint64_t id, TextureCoverage cove
 
   const EntryState targetState = m_entries.find(target)->second.state;
   const auto active = m_entries.find(record.key);
-  const bool activeReady = active != m_entries.end() && active->second.state == EntryState::Ready;
+  // A parked texture, or one on its way back from its saved pixels, is still what the lease shows.
+  const bool activeReady = active != m_entries.end()
+      && (active->second.state == EntryState::Ready || active->second.saved != nullptr);
   if (targetState == EntryState::Failed && activeReady) {
     releaseEntry(target);
     return;
@@ -637,6 +846,9 @@ bool SharedTextureCache::resolvePending(LeaseRecord& record) {
   }
   const EntryKey previous = std::exchange(record.key, pending);
   releaseEntry(previous);
+  if (const auto current = m_entries.find(record.key); current != m_entries.end()) {
+    parkUnused(current->first, current->second);
+  }
   return true;
 }
 
@@ -679,7 +891,7 @@ void SharedTextureCache::cancelDecodeIfUnused(const SharedTextureRequest& reques
 
 bool SharedTextureCache::hasLoadingEntry(const SharedTextureRequest& request) const {
   return std::ranges::any_of(m_entries, [&request](const auto& item) {
-    return item.first.request == request && item.second.state == EntryState::Loading;
+    return item.first.request == request && item.second.state == EntryState::Loading && item.second.saved == nullptr;
   });
 }
 
@@ -703,6 +915,7 @@ void SharedTextureCache::upload(const EntryKey& key, Entry& entry, const Decoded
   handle.opaque = image.opaque;
   entry.handle = handle;
   entry.luma = image.luma;
+  entry.landscape = image.sourceWidth > image.sourceHeight;
   entry.state = EntryState::Ready;
   kLog.info(
       "uploaded {} ({}x{} from {}x{})", key.request.path, image.width, image.height, image.sourceWidth,
