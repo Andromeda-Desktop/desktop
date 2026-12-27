@@ -8,6 +8,8 @@ After=andromeda.socket
 Type=notify
 NotifyAccess=main
 Slice=session.slice
+# Apps run at 200: when memory runs out, the kernel ends one of them before the desktop (protocol/oom_score.h).
+OOMScoreAdjust=100
 ExecStart=/usr/bin/andromeda-shell
 # The shell's working set (RSS about 220 MB) stays in RAM under build load; see session/memory.
 MemoryMin=512M

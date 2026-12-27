@@ -1411,6 +1411,15 @@ test = "system/tests"
 build = "system"
 
 [[feature]]
+name = "small computers: compressed swap"
+keywords = ["swap", "zram", "zswap", "low memory", "4 GB", "oom", "freeze", "old laptop"]
+module = "system"
+entry = ["system/data/andromeda-memory", "system/data/andromeda-memory.service", "protocol/oom_score.h", "session/memory"]
+test = "system/tests/memory_service.sh"
+build = "system"
+notes = "The head of andromeda-memory says which computer gets what, and how to have none of it."
+
+[[feature]]
 name = "storage and drives (system)"
 keywords = ["storage", "disk", "drive", "udisks", "mount", "unmount", "partition"]
 module = "system"
