@@ -888,8 +888,39 @@ void MpvPlayer::setViewSize(int width, int height) {
   updateScaling();
 }
 
+void MpvPlayer::setFraming(const Framing& framing) {
+  if (m_mpv == nullptr || framing == m_framing) {
+    return;
+  }
+  const Framing before = std::exchange(m_framing, framing);
+  if (framing.turns != before.turns) {
+    command({"set", "video-rotate", std::to_string(framing.turns * 90).c_str()});
+  }
+  if (framing.crop != before.crop) {
+    const auto& crop = framing.crop;
+    command({"set", "video-crop", crop ? std::format("{}x{}+{}+{}", crop->width, crop->height, crop->x, crop->y).c_str() : ""});
+  }
+  constexpr std::array kSides{"video-margin-ratio-left", "video-margin-ratio-top", "video-margin-ratio-right", "video-margin-ratio-bottom"};
+  for (std::size_t i = 0; i < kSides.size(); ++i) {
+    if (framing.free[i] != before.free[i]) {
+      command({"set", kSides[i], std::format("{:.5f}", framing.free[i]).c_str()});
+    }
+  }
+  updateScaling();
+}
+
 void MpvPlayer::updateScaling() {
-  const VideoScaling scaling = m_shape.scalingFor(m_viewWidth, m_viewHeight);
+  VideoShape shape = m_shape;
+  shape.rotation += m_framing.turns * 90;
+  if (const auto& crop = m_framing.crop; crop && shape.width > 0 && shape.height > 0) {
+    shape.shownWidth = shape.shownWidth * crop->width / shape.width;
+    shape.shownHeight = shape.shownHeight * crop->height / shape.height;
+    shape.width = crop->width;
+    shape.height = crop->height;
+  }
+  const auto& [left, top, right, bottom] = m_framing.free;
+  const VideoScaling scaling = shape.scalingFor(static_cast<int>(static_cast<float>(m_viewWidth) * (1.0F - left - right)),
+                                                static_cast<int>(static_cast<float>(m_viewHeight) * (1.0F - top - bottom)));
   if (m_mpv == nullptr || !m_ownScaling || scaling == m_scaling) {
     return;
   }

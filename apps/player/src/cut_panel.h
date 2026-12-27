@@ -28,6 +28,10 @@ public:
     std::function<void()> split;
     std::function<void()> remove;
     std::function<void()> add;
+    std::function<void()> crop; // begins it, or is done with it
+    std::function<void()> turn;
+    std::function<void(Button&)> shapes; // a menu at the button
+    std::function<void()> whole;              // no crop
     std::function<void()> cancel;
     std::function<void()> save;
     std::function<void(double)> seek; // to a time of the new video
@@ -42,12 +46,16 @@ public:
     bool canSplit = false;
     bool canRemove = false;
     bool canSave = false;
+    bool cropping = false; // the tools are those of the crop
+    bool cropped = false;
+    std::string shape;     // that the crop keeps
     std::optional<double> saving; // 0 to 1
     std::string left;             // how long that still takes
     bool operator==(const State&) const = default;
   };
 
-  [[nodiscard]] static float panelHeight(float scale);
+  // `low`: without the strip, for a crop in a small window.
+  [[nodiscard]] static float panelHeight(float scale, bool low = false);
   [[nodiscard]] static float panelWidth(float windowWidth, float scale);
 
   // The list and the pictures outlive the panel.
@@ -58,6 +66,7 @@ public:
   // These two say whether anything changed on screen.
   bool setTime(double time);
   bool setState(const State& state);
+  void setLow(bool low);
   [[nodiscard]] Box* fill() const noexcept { return m_fill; }
   [[nodiscard]] bool isStrip(const InputArea* area) const noexcept { return area == m_strip; }
   [[nodiscard]] bool dragging() const noexcept { return m_drag.has_value() || m_scrubbing; }
@@ -71,7 +80,7 @@ private:
     Node* clip = nullptr;
     std::map<long, Image*> images; // by their number from the beginning of the file
     std::map<long, std::int64_t> shown;
-    std::filesystem::path file;
+    CutPictures::Source source;
     double step = 0.0; // seconds from one to the next
   };
   struct Piece {
@@ -104,6 +113,7 @@ private:
   CutLayout m_layout;
   std::optional<Drag> m_drag;
   bool m_scrubbing = false;
+  bool m_low = false;
   std::vector<CutPictures::Wanted> m_wanted;
 
   Box* m_fill = nullptr;
@@ -114,6 +124,10 @@ private:
   Button* m_split = nullptr;
   Button* m_remove = nullptr;
   Button* m_add = nullptr;
+  Button* m_shape = nullptr;
+  Button* m_whole = nullptr;
+  Button* m_crop = nullptr;
+  Button* m_turn = nullptr;
   Button* m_cancel = nullptr;
   Button* m_save = nullptr;
   InputArea* m_strip = nullptr;

@@ -13,9 +13,10 @@ struct CutPiece {
   video_cut::Facts facts;
   double from = 0.0; // seconds in the file
   double to = 0.0;
+  video_cut::View view; // the same for all pieces of a file
   [[nodiscard]] double length() const { return to - from; }
   bool operator==(const CutPiece& other) const {
-    return id == other.id && file == other.file && from == other.from && to == other.to;
+    return id == other.id && file == other.file && from == other.from && to == other.to && view == other.view;
   }
 };
 
@@ -46,9 +47,11 @@ public:
   [[nodiscard]] bool canRemove() const { return m_now.pieces.size() > 1; }
   bool remove(std::size_t index);
   bool move(std::size_t index, int by);
-  // A drag calls hold() once, then trim() for each step: one undo takes all of them back.
+  // A drag calls hold() once, then trim() or show() for each step: one undo takes all of them back.
   void hold();
   void trim(std::size_t index, End end, double time);
+  // Every piece of a file shows this of it.
+  void show(const std::filesystem::path& file, const video_cut::View& view);
   // After the last step. True when nothing changed: then there is nothing to take back either.
   bool settle();
 
@@ -63,6 +66,8 @@ public:
   [[nodiscard]] std::vector<video_cut::Part> parts() const;
   // Something else than the whole file it began with.
   [[nodiscard]] bool changed() const;
+  // All of the file it began with, however it is turned or cropped.
+  [[nodiscard]] bool whole() const;
 
 private:
   struct State {

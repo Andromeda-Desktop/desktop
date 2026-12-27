@@ -220,6 +220,8 @@ namespace video_cut {
       }
     }
 
+    int quarters(double degrees) { return (static_cast<int>(std::lround(degrees / 90.0)) % 4 + 4) % 4; }
+
     double rotationOf(const AVCodecParameters& codec) {
       const AVPacketSideData* matrix =
           av_packet_side_data_get(codec.coded_side_data, codec.nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
@@ -241,7 +243,7 @@ namespace video_cut {
       AVPixelFormat format = AV_PIX_FMT_YUV420P;
       AVRational aspect{1, 1};
       AVRational rate{0, 1};
-      double rotation = 0.0;
+      double rotation = 0.0; // degrees against the clock that a player turns it by
       bool interlaced = false;
       AVColorRange range = AVCOL_RANGE_UNSPECIFIED;
       AVColorPrimaries primaries = AVCOL_PRI_UNSPECIFIED;
@@ -250,7 +252,7 @@ namespace video_cut {
       AVChromaLocation chroma = AVCHROMA_LOC_UNSPECIFIED;
       bool operator==(const Shape& other) const {
         return width == other.width && height == other.height && format == other.format && av_cmp_q(aspect, other.aspect) == 0
-            && std::abs(rotation - other.rotation) < 1.0 && range == other.range && primaries == other.primaries
+            && std::abs(std::remainder(rotation - other.rotation, 360.0)) < 1.0 && range == other.range && primaries == other.primaries
             && transfer == other.transfer && space == other.space && interlaced == other.interlaced;
       }
     };
@@ -266,10 +268,20 @@ namespace video_cut {
               .chroma = c.chroma_location};
     }
 
-    // Brings the pictures of a part into the shape of the first one: turned, fitted with black around them, in its colours.
+    // The same with what a view turns.
+    Shape shapeOf(const AVStream& stream, const View& view) {
+      Shape shape = shapeOf(stream);
+      shape.rotation = std::remainder(shape.rotation - 90.0 * view.turns, 360.0);
+      return shape;
+    }
+
+    // Brings the pictures of a part into the shape of the first one: cropped, turned, fitted with black around them, in its
+    // colours.
     class Fit {
     public:
-      Fit(const AVFrame& like, const Shape& from, const Shape& to, AVRational timeBase) {
+      // `turned`: what the part's view adds to the turn that its file asks for.
+      // `fill`: over all of the shape, for a strip, instead of black around it.
+      Fit(const AVFrame& like, const Shape& from, const View& view, const Shape& to, AVRational timeBase, bool fill = false) : m_from(timeBase) {
         m_graph.reset(there(avfilter_graph_alloc(), "filters"));
         const std::string source = std::format(
             "video_size={}x{}:pix_fmt={}:time_base={}/{}:pixel_aspect={}/{}:colorspace={}:range={}", like.width, like.height, like.format,
@@ -277,8 +289,17 @@ namespace video_cut {
         good(avfilter_graph_create_filter(&m_in, avfilter_get_by_name("buffer"), "in", source.c_str(), nullptr, m_graph.get()), "filters");
         good(avfilter_graph_create_filter(&m_out, avfilter_get_by_name("buffersink"), "out", nullptr, nullptr, m_graph.get()), "filters");
         std::string steps;
+        if (from.interlaced && !to.interlaced) {
+          steps += "bwdif=mode=send_frame:deint=interlaced,"; // lines of two moments can't be turned or moved
+          m_lengths = false;
+        }
+        // The turn of the file alone is what is left without the view's.
+        if (const StoredRect rect = storedRect(view, like.width, like.height, -quarters(from.rotation) - view.turns);
+            rect.width != like.width || rect.height != like.height) {
+          steps += std::format("crop={}:{}:{}:{}:exact=1,", rect.width, rect.height, rect.x, rect.y);
+        }
         // The new file says how far to turn its pictures: this part is turned by what is missing to that.
-        const int turn = (static_cast<int>(std::lround((from.rotation - to.rotation) / 90.0)) % 4 + 4) % 4;
+        const int turn = quarters(from.rotation - to.rotation);
         steps += turn == 1 ? "transpose=cclock," : turn == 2 ? "hflip,vflip," : turn == 3 ? "transpose=clock," : "";
         const bool colours = from.primaries != to.primaries || from.transfer != to.transfer || from.space != to.space;
         if (colours && avfilter_get_by_name("zscale") != nullptr && from.primaries != AVCOL_PRI_UNSPECIFIED) {
@@ -291,8 +312,9 @@ namespace video_cut {
             steps += "zscale=" + target + ":npl=203,";
           }
         }
-        steps += std::format("scale={0}:{1}:force_original_aspect_ratio=decrease:flags=lanczos,pad={0}:{1}:(ow-iw)/2:(oh-ih)/2,setsar={2}/{3},format={4}",
-                             to.width, to.height, to.aspect.num, to.aspect.den, av_get_pix_fmt_name(to.format));
+        const std::string rest = fill ? std::format("crop={}:{}", to.width, to.height) : std::format("pad={}:{}:(ow-iw)/2:(oh-ih)/2", to.width, to.height);
+        steps += std::format("scale={}:{}:force_original_aspect_ratio={}:flags=lanczos,{},setsar={}/{},format={}", to.width, to.height,
+                             fill ? "increase" : "decrease", rest, to.aspect.num, to.aspect.den, av_get_pix_fmt_name(to.format));
         AVFilterInOut* outputs = avfilter_inout_alloc();
         AVFilterInOut* inputs = avfilter_inout_alloc();
         *outputs = {.name = av_strdup("in"), .filter_ctx = m_in, .pad_idx = 0, .next = nullptr};
@@ -304,14 +326,33 @@ namespace video_cut {
         good(avfilter_graph_config(m_graph.get(), nullptr), "filters");
       }
 
+      // One picture for one.
       Frame operator()(AVFrame& frame) {
-        good(av_buffersrc_add_frame_flags(m_in, &frame, AV_BUFFERSRC_FLAG_KEEP_REF), "filter");
+        feed(&frame);
+        Frame out = next();
+        there(out.get(), "filter");
+        return out;
+      }
+
+      // A step that looks at the pictures around one gives it later: feed() takes null behind the last, next() gives null
+      // while there is none. The stamps are the ones that came in.
+      void feed(AVFrame* frame) { good(av_buffersrc_add_frame_flags(m_in, frame, AV_BUFFERSRC_FLAG_KEEP_REF), "filter"); }
+      Frame next() {
         Frame out = newFrame();
-        good(av_buffersink_get_frame(m_out, out.get()), "filter");
+        const int code = av_buffersink_get_frame(m_out, out.get());
+        if (code == AVERROR(EAGAIN) || code == AVERROR_EOF) {
+          return nullptr;
+        }
+        good(code, "filter");
+        const AVRational base = av_buffersink_get_time_base(m_out);
+        out->pts = av_rescale_q(out->pts, base, m_from);
+        out->duration = m_lengths ? av_rescale_q(out->duration, base, m_from) : 0;
         return out;
       }
 
     private:
+      AVRational m_from;
+      bool m_lengths = true; // the steps keep how long a picture stands
       Graph m_graph;
       AVFilterContext* m_in = nullptr;
       AVFilterContext* m_out = nullptr;
@@ -372,10 +413,14 @@ namespace video_cut {
     public:
       PictureTrack(AVFormatContext& output, AVStream& stream, int reorder) : m_output(output), m_stream(stream), m_reorder(reorder) {}
 
-      // `pts` in the track's own time base.
-      void write(Packet packet, std::int64_t pts, std::int64_t duration) {
+      // `pts` in the track's own time base. `ordered`: one encoder makes all of them, and its packets have their place.
+      void write(Packet packet, std::int64_t pts, std::int64_t duration, bool ordered = false) {
         packet->pts = pts;
         packet->duration = duration;
+        if (ordered && packet->dts != AV_NOPTS_VALUE) {
+          send(std::move(packet));
+          return;
+        }
         m_shown.push(pts);
         // The n-th packet is decoded when the picture `reorder` places before it in the order of the eye is shown: never
         // after its own picture, and always later than the one before.
@@ -394,14 +439,18 @@ namespace video_cut {
         packet->dts = std::min(dts, pts);
         m_last = packet->dts;
         ++m_count;
+        send(std::move(packet));
+      }
+      void setBase(AVRational base) { m_base = base; }
+
+    private:
+      void send(Packet packet) {
         packet->stream_index = m_stream.index;
         packet->pos = -1;
         av_packet_rescale_ts(packet.get(), m_base, m_stream.time_base);
         good(av_interleaved_write_frame(&m_output, packet.get()), "write");
       }
-      void setBase(AVRational base) { m_base = base; }
 
-    private:
       AVFormatContext& m_output;
       AVStream& m_stream;
       int m_reorder;
@@ -733,7 +782,8 @@ namespace video_cut {
         AVFormatContext* output = nullptr;
         good(avformat_alloc_output_context2(&output, nullptr, nullptr, to.c_str()), "output");
         m_output.reset(output);
-        chooseCodec(keep);
+        choosePicture();
+        chooseCodec(keep && !m_upright);
         openTracks();
         if ((output->oformat->flags & AVFMT_NOFILE) == 0) {
           good(avio_open(&output->pb, to.c_str(), AVIO_FLAG_WRITE), "output");
@@ -780,10 +830,29 @@ namespace video_cut {
           fail(Error::Unreadable, "no picture");
         }
         m_first->use(pictures.front());
-        m_shape = shapeOf(m_first->stream());
+        m_shape = shapeOf(m_first->stream(), m_places.front().part.view);
         if (m_shape.width <= 0 || m_shape.format == AV_PIX_FMT_NONE) {
           fail(Error::Unreadable, "no size");
         }
+      }
+
+      // A turn alone needs no new pictures: the file says how far to turn them. Matroska can say it too, but few players
+      // listen. A cropped picture is made as it is seen.
+      void choosePicture() {
+        const View& view = m_places.front().part.view;
+        m_upright = !view.whole() || (view.turns != 0 && !isMp4());
+        if (!m_upright) {
+          return;
+        }
+        const StoredRect rect = storedRect(view, m_shape.width, m_shape.height, -quarters(m_shape.rotation) - view.turns);
+        m_shape.width = rect.width;
+        m_shape.height = rect.height;
+        if (quarters(m_shape.rotation) % 2 != 0) {
+          std::swap(m_shape.width, m_shape.height);
+          std::swap(m_shape.aspect.num, m_shape.aspect.den);
+        }
+        m_shape.rotation = 0.0;
+        m_shape.interlaced = false;
       }
 
       void chooseCodec(bool keep) {
@@ -791,6 +860,8 @@ namespace video_cut {
         const auto units = unitsOf(from.codec_id);
         m_codec = from.codec_id == AV_CODEC_ID_HEVC ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264;
         if (!keep || !units.has_value()) {
+          m_shape.width = std::max(2, m_shape.width / 2 * 2);
+          m_shape.height = std::max(2, m_shape.height / 2 * 2);
           if (m_codec == AV_CODEC_ID_H264) {
             // What every device shows.
             const AVPixFmtDescriptor* format = av_pix_fmt_desc_get(m_shape.format);
@@ -872,6 +943,9 @@ namespace video_cut {
           good(avcodec_parameters_from_context(stream->codecpar, made.get()), "picture");
           copySideData(*from.codecpar, *stream->codecpar);
         }
+        if (m_upright || m_places.front().part.view.turns != 0) {
+          noteTurn(*stream->codecpar);
+        }
         // What Dolby Vision adds is not made again for new pictures: without its note every player shows the plain HDR below it.
         av_packet_side_data_remove(stream->codecpar->coded_side_data, &stream->codecpar->nb_coded_side_data, AV_PKT_DATA_DOVI_CONF);
         stream->codecpar->codec_tag = m_codec == AV_CODEC_ID_HEVC && isMp4() ? MKTAG('h', 'v', 'c', '1') : 0;
@@ -936,6 +1010,23 @@ namespace video_cut {
         }
       }
 
+      // How far a player turns the pictures, in place of what the first file said.
+      void noteTurn(AVCodecParameters& codec) const {
+        av_packet_side_data_remove(codec.coded_side_data, &codec.nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+        const int turns = quarters(-m_shape.rotation);
+        if (turns == 0) {
+          return;
+        }
+        AVPacketSideData* note = there(av_packet_side_data_new(&codec.coded_side_data, &codec.nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX,
+                                                               9 * sizeof(std::int32_t), 0), "turn");
+        auto* matrix = reinterpret_cast<std::int32_t*>(note->data);
+        av_display_rotation_set(matrix, -m_shape.rotation);
+        // Back to where it was before the turn: QuickTime shows what lies right of and below its corner.
+        const auto seen = static_cast<std::int32_t>(av_rescale(m_shape.width, m_shape.aspect.num, m_shape.aspect.den));
+        matrix[6] = (turns == 1 ? m_shape.height : turns == 2 ? seen : 0) * 65536;
+        matrix[7] = (turns == 2 ? m_shape.height : turns == 3 ? seen : 0) * 65536;
+      }
+
       struct Unit {
         Packet packet;
         bool anew = false; // a decoder can begin here
@@ -968,9 +1059,9 @@ namespace video_cut {
       }
 
       // True when the stream of this part can stand beside the first one's.
-      [[nodiscard]] bool same(const Reader& reader, int& lengthSize) const {
+      [[nodiscard]] bool same(const Reader& reader, const View& view, int& lengthSize) const {
         const AVCodecParameters& codec = *reader.stream().codecpar;
-        if (!m_keep || unitsOf(codec.codec_id) != m_units || !(shapeOf(reader.stream()) == m_shape)) {
+        if (!m_keep || unitsOf(codec.codec_id) != m_units || !view.whole() || !(shapeOf(reader.stream(), view) == m_shape)) {
           return false;
         }
         const auto configuration = nal::configuration(m_units, {codec.extradata, static_cast<std::size_t>(codec.extradata_size)});
@@ -994,7 +1085,7 @@ namespace video_cut {
         const double to = place.part.to - std::min(half, 0.002);
         m_partBegins = true;
         int lengthSize = 0;
-        if (!same(reader, lengthSize)) {
+        if (!same(reader, place.part.view, lengthSize)) {
           make(place, from, to);
           return;
         }
@@ -1125,31 +1216,14 @@ namespace video_cut {
         }
         Reader reader(place.part.file, m_stop);
         reader.use(reader.streams(AVMEDIA_TYPE_VIDEO).front());
-        const Shape shape = shapeOf(reader.stream());
+        const View& view = place.part.view;
+        const Shape shape = shapeOf(reader.stream(), view);
         std::unique_ptr<Fit> fit;
         bool first = true;
         double before = -1.0;
-        decode(reader, from, [&](AVFrame& frame, double at) {
-          if (at >= to) {
-            return false;
-          }
-          if (at < from) {
-            return true;
-          }
-          Shape own = shape;
-          own.width = frame.width;
-          own.height = frame.height;
-          own.format = static_cast<AVPixelFormat>(frame.format);
-          Frame fitted;
-          if (!(own == m_shape)) {
-            if (fit == nullptr) {
-              fit = std::make_unique<Fit>(frame, own, m_shape, reader.stream().time_base);
-            }
-            fitted = (*fit)(frame);
-          }
-          AVFrame& picture = fitted != nullptr ? *fitted : frame;
+        const auto encode = [&](AVFrame& picture, double at) {
           const double time = timeOf(place, at);
-          const double length = frame.duration > 0 ? static_cast<double>(frame.duration) * av_q2d(reader.stream().time_base)
+          const double length = picture.duration > 0 ? static_cast<double>(picture.duration) * av_q2d(reader.stream().time_base)
               : before >= 0.0                       ? at - before
                                                     : 1.0 / 30.0;
           before = at;
@@ -1167,8 +1241,39 @@ namespace video_cut {
           av_frame_remove_side_data(&picture, AV_FRAME_DATA_A53_CC);
           good(avcodec_send_frame(m_encoder.get(), &picture), "encoder");
           drain();
+        };
+        const auto fitted = [&] {
+          for (Frame picture = fit->next(); picture != nullptr; picture = fit->next()) {
+            encode(*picture, reader.seconds(picture->pts));
+          }
+        };
+        decode(reader, from, [&](AVFrame& frame, double at) {
+          if (at >= to) {
+            return false;
+          }
+          if (at < from) {
+            return true;
+          }
+          Shape own = shape;
+          own.width = frame.width;
+          own.height = frame.height;
+          own.format = static_cast<AVPixelFormat>(frame.format);
+          if (view.whole() && own == m_shape) {
+            encode(frame, at);
+            return true;
+          }
+          if (fit == nullptr) {
+            fit = std::make_unique<Fit>(frame, own, view, m_shape, reader.stream().time_base);
+          }
+          frame.pts = frame.best_effort_timestamp;
+          fit->feed(&frame);
+          fitted();
           return true;
         });
+        if (fit != nullptr) {
+          fit->feed(nullptr);
+          fitted();
+        }
         if (m_keep) {
           flush();
         }
@@ -1230,7 +1335,7 @@ namespace video_cut {
           out->flags = packet->flags;
           packet = std::move(out);
         }
-        m_pictures->write(std::move(packet), pts, duration);
+        m_pictures->write(std::move(packet), pts, duration, !m_keep);
         const double time = static_cast<double>(pts) * av_q2d(m_base);
         written(time, false);
         reached(time);
@@ -1247,6 +1352,7 @@ namespace video_cut {
       AVCodecID m_codec = AV_CODEC_ID_H264;
       nal::Codec m_units = nal::Codec::H264;
       bool m_keep = false;
+      bool m_upright = false; // the pictures are made as they are seen, with no turn left to the player
       std::vector<nal::Bytes> m_sets;
       unsigned m_number = 0;
       std::optional<nal::HevcRenumber> m_renumber;
@@ -1400,7 +1506,8 @@ namespace video_cut {
       (void)decoderOf(reader.stream());
       const Shape shape = shapeOf(reader.stream());
       Facts out{.length = static_cast<double>(reader.input().duration) / AV_TIME_BASE,
-                .width = static_cast<int>(av_rescale(shape.width, shape.aspect.num, shape.aspect.den)), .height = shape.height};
+                .width = static_cast<int>(av_rescale(shape.width, shape.aspect.num, shape.aspect.den)), .height = shape.height,
+                .storedWidth = shape.width, .storedHeight = shape.height, .storedTurns = quarters(-shape.rotation)};
       if (std::lround(shape.rotation / 90.0) % 2 != 0) {
         std::swap(out.width, out.height);
       }
@@ -1410,8 +1517,8 @@ namespace video_cut {
     }
   }
 
-  std::vector<Picture> pictures(const fs::path& file, const std::vector<double>& times, double slack, int width, int height,
-                                const std::atomic<bool>& stop) {
+  std::vector<Picture> pictures(const fs::path& file, const View& view, const std::vector<double>& times, double slack, int width,
+                                int height, const std::atomic<bool>& stop) {
     std::vector<Picture> out(times.size());
     try {
       Reader reader(file, stop);
@@ -1420,7 +1527,7 @@ namespace video_cut {
         return out;
       }
       reader.use(streams.front());
-      const Shape shape = shapeOf(reader.stream());
+      const Shape shape = shapeOf(reader.stream(), view);
       // Small first, then the colours: a large picture in its full range takes long to bring into a screen's.
       std::unique_ptr<Fit> smaller;
       std::unique_ptr<Fit> colours;
@@ -1437,7 +1544,7 @@ namespace video_cut {
         small.rotation = 0.0;
         small.format = high ? AV_PIX_FMT_YUV444P10 : AV_PIX_FMT_RGBA;
         if (smaller == nullptr) {
-          smaller = std::make_unique<Fit>(frame, own, small, reader.stream().time_base);
+          smaller = std::make_unique<Fit>(frame, own, view, small, reader.stream().time_base, true);
         }
         Frame fitted = (*smaller)(frame);
         if (high) {
@@ -1447,7 +1554,7 @@ namespace video_cut {
           shown.transfer = AVCOL_TRC_BT709;
           shown.space = AVCOL_SPC_BT709;
           if (colours == nullptr) {
-            colours = std::make_unique<Fit>(*fitted, small, shown, reader.stream().time_base);
+            colours = std::make_unique<Fit>(*fitted, small, View{}, shown, reader.stream().time_base);
           }
           fitted = (*colours)(*fitted);
         }

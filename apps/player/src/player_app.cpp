@@ -2286,6 +2286,7 @@ void PlayerWindow::clearTransport() {
   m_immersive = false;
   if (m_cut != nullptr) {
     m_cut->panel = nullptr;
+    m_cut->frame = nullptr;
   }
   m_capsuleFill = nullptr;
 #if defined(__APPLE__)

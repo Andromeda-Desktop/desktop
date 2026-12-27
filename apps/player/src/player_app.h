@@ -373,6 +373,15 @@ private:
   void syncCut();         // the preview changed
   void cutChanged();      // the pieces changed
   void showCutState();
+  void showCutPicture(); // the part of the video that the preview shows, and the frame of the crop over it
+  void placeCutPanel(float width, float height);
+  void noteCutView() const; // for the log
+  void cropCut(bool on);
+  void showCutView(const video_cut::View& view); // of the video in the window
+  void turnCut(bool left);
+  void nudgeCrop(float dx, float dy, bool size, bool again);
+  void cutShapes(Button& anchor);
+  void shapeCut(CropShape shape);
   void playCut(MpvPlayer::LoadMode mode);
   void seekCut(double time);
   void flushCutSeek();

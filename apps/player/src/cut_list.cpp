@@ -51,8 +51,10 @@ void CutList::change() {
 
 void CutList::add(std::filesystem::path file, const video_cut::Facts& facts) {
   change();
+  const auto same = std::ranges::find(m_now.pieces, file, &CutPiece::file);
+  const video_cut::View view = same != m_now.pieces.end() ? same->view : video_cut::View{};
   const auto at = m_now.pieces.begin() + static_cast<std::ptrdiff_t>(m_now.picked + 1);
-  m_now.pieces.insert(at, {.id = ++m_lastId, .file = std::move(file), .facts = facts, .from = 0.0, .to = facts.length});
+  m_now.pieces.insert(at, {.id = ++m_lastId, .file = std::move(file), .facts = facts, .from = 0.0, .to = facts.length, .view = view});
   ++m_now.picked;
 }
 
@@ -112,6 +114,15 @@ void CutList::trim(std::size_t index, End end, double time) {
   ++m_revision;
 }
 
+void CutList::show(const std::filesystem::path& file, const video_cut::View& view) {
+  for (CutPiece& piece : m_now.pieces) {
+    if (piece.file == file) {
+      piece.view = view;
+    }
+  }
+  ++m_revision;
+}
+
 bool CutList::settle() {
   if (m_before.empty() || m_before.back().pieces != m_now.pieces) {
     return false;
@@ -146,13 +157,18 @@ std::vector<video_cut::Part> CutList::parts() const {
     if (!out.empty() && out.back().file == piece.file && out.back().to == piece.from) {
       out.back().to = piece.to;
     } else {
-      out.push_back({.file = piece.file, .from = piece.from, .to = piece.to});
+      out.push_back({.file = piece.file, .from = piece.from, .to = piece.to, .view = piece.view});
     }
   }
   return out;
 }
 
-bool CutList::changed() const { return parts() != std::vector<video_cut::Part>{{.file = m_first, .from = 0.0, .to = m_firstLength}}; }
+bool CutList::changed() const { return !whole() || m_now.pieces.front().view != video_cut::View{}; }
+
+bool CutList::whole() const {
+  const auto all = parts();
+  return all.size() == 1 && all.front().file == m_first && all.front().from == 0.0 && all.front().to == m_firstLength;
+}
 
 CutLayout CutLayout::fit(const CutList& list, float width, float gap, float shortest) {
   const auto& pieces = list.pieces();

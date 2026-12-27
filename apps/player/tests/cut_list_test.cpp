@@ -60,6 +60,45 @@ namespace {
     check(list.undo() && list.undo() && !list.changed(), "one undo for one drag");
   }
 
+  void looking() {
+    using video_cut::View;
+    CutList list("/a.mp4", kMinute);
+    check(list.split({.piece = 0, .time = 20.0}), "split");
+    list.add("/b.mp4", kMinute);
+    const View square{.left = 0.25, .width = 0.5};
+    list.hold();
+    list.show("/a.mp4", {.turns = 1});
+    list.show("/a.mp4", square);
+    check(list.settle() == false && list.pieces()[0].view == square && list.pieces()[1].view == square && list.pieces()[2].view == View{},
+          "all pieces of one file are seen alike");
+    check(list.parts()[0].view == square && list.parts().size() == 2, "the halves are still one part");
+    list.add("/a.mp4", kMinute);
+    check(list.pieces()[3].view == square, "a file that is added again too");
+    check(list.undo() && list.undo() && list.pieces()[0].view == View{}, "one undo for one drag");
+    CutList whole("/a.mp4", kMinute);
+    whole.show("/a.mp4", {.turns = 2});
+    check(whole.whole() && whole.changed(), "a turned file is a new video of the whole one");
+  }
+
+  // Where the view lies in the stored picture.
+  void views() {
+    using video_cut::StoredRect;
+    using video_cut::storedRect;
+    using video_cut::View;
+    check(storedRect({}, 1920, 1080, 1) == StoredRect{0, 0, 1920, 1080}, "all of it");
+    check(storedRect({}, 853, 480, 0) == StoredRect{0, 0, 852, 480}, "even");
+    // The upper right quarter of what is seen.
+    const View corner{.left = 0.5, .top = 0.0, .width = 0.5, .height = 0.5};
+    check(storedRect(corner, 200, 100, 0) == StoredRect{100, 0, 100, 50}, "as stored");
+    check(storedRect(corner, 200, 100, 1) == StoredRect{0, 0, 100, 50}, "turned right: the upper left one");
+    check(storedRect(corner, 200, 100, 2) == StoredRect{0, 50, 100, 50}, "turned over: the lower left one");
+    check(storedRect(corner, 200, 100, 3) == StoredRect{100, 50, 100, 50}, "turned left: the lower right one");
+    View turned = corner;
+    turned.turns = 1;
+    check(storedRect(turned, 200, 100, 1) == storedRect(corner, 200, 100, 2), "the file's turn and the view's add up");
+    check(storedRect({.left = 0.999, .top = 0.999, .width = 0.001, .height = 0.001}, 200, 100, 0) == StoredRect{198, 98, 2, 2}, "never nothing, never outside");
+  }
+
   void layout() {
     constexpr float kWidth = 1000.0F;
     constexpr float kGap = 4.0F;
@@ -108,6 +147,8 @@ namespace {
 int main() {
   editing();
   trimming();
+  looking();
+  views();
   layout();
   return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

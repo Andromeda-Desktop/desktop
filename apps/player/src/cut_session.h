@@ -1,5 +1,6 @@
 #pragma once
 
+#include "crop_frame.h"
 #include "cut_list.h"
 #include "cut_pictures.h"
 #include "player_session.h"
@@ -32,10 +33,25 @@ struct CutSession {
     }
   }
 
+  // The piece whose picture is in the window.
+  [[nodiscard]] const CutPiece& shown() const {
+    if (oneFile) {
+      for (const CutPiece& piece : list.pieces()) {
+        if (piece.file == loaded) {
+          return piece;
+        }
+      }
+    }
+    return list.pieces()[list.at(at).piece];
+  }
+
   CutList list;
   CutPictures pictures;
   PlayerSession preview;
   CutPanel* panel = nullptr; // on screen
+  CropFrame* frame = nullptr;
+  bool cropping = false; // the whole picture shows, with the frame over it
+  CropShape shape;       // that the frame keeps
 
   std::string loaded;          // what the preview has: the pieces, or the file of the one whose end is dragged
   bool oneFile = false;        // the latter: its times are not the new video's
