@@ -12,6 +12,7 @@
 #include "pipewire/pipewire_service.h"
 #include "shell/control_center/detail/detail_page.h"
 #include "shell/network/enterprise_sign_in.h"
+#include "shell/network/hotspot_view.h"
 
 #include <chrono>
 #include <functional>
@@ -248,12 +249,11 @@ namespace control_center {
   class HotspotDetailPage final : public DetailPage {
   public:
     [[nodiscard]] bool holdsOutput() const override { return m_regenerating || !m_regenError.empty(); }
-    // With `switchInRow` the page leads with one row holding the switch and what it does, instead of a header
-    // switch over an empty page.
+    // With `layout` the host draws the body its own way, switch included; this page still keeps the state.
     HotspotDetailPage(NmHotspot* hotspot, INetworkService* network, ClipboardService* clipboard,
-                      std::function<void(std::string)> showToast, bool switchInRow = false)
+                      std::function<void(std::string)> showToast, HotspotLayout layout = {})
         : m_hotspot(hotspot), m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)),
-          m_switchInRow(switchInRow) {}
+          m_layout(std::move(layout)) {}
     [[nodiscard]] std::string headerSubtitle() const override;
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
@@ -267,14 +267,15 @@ namespace control_center {
     void addCode(const NmHotspot::Credentials& credentials);
     void addPassword(const NmHotspot::Credentials& credentials);
     void addClients();
-    void addSwitchRow();
     void regenerate();
+    // What the switch's line says: the state, or what turning it on does.
+    [[nodiscard]] std::string statusLine() const;
 
     NmHotspot* m_hotspot = nullptr;
     INetworkService* m_network = nullptr;
     ClipboardService* m_clipboard = nullptr;
     std::function<void(std::string)> m_showToast;
-    bool m_switchInRow = false;
+    HotspotLayout m_layout;
     Toggle* m_toggle = nullptr;
     Timer m_tick;
     bool m_active = false;

@@ -76,9 +76,19 @@ void SettingsWindow::addWifiContent(float scale) {
   NmHotspot* hotspot = m_hotspotProvider ? m_hotspotProvider() : nullptr;
   m_wifiSearch.start(network);
   if (m_detail == "hotspot") {
-    addHostedContent(scale, [this, hotspot, network] {
+    addHostedContent(scale, [this, scale, hotspot, network] {
       return std::make_unique<control_center::HotspotDetailPage>(
-          hotspot, network, m_clipboardService, nullptr, /*switchInRow=*/true
+          hotspot, network, m_clipboardService, nullptr,
+          [this, scale](const HotspotView& view) {
+            return settings::hotspotCards(
+                view, m_surface != nullptr ? &m_surface->renderTarget().renderer() : nullptr, scale,
+                [this](const std::string& value) {
+                  if (m_clipboardService != nullptr) {
+                    (void)m_clipboardService->copyText(value);
+                  }
+                }
+            );
+          }
       );
     });
     return;
@@ -272,14 +282,19 @@ void SettingsWindow::onConnectivityChanged() {
   }
 }
 
-void SettingsWindow::syncBluetoothPromptHolder() {
+void SettingsWindow::syncPageHolds() {
   // Later: the agent reports the question again, which rebuilds this page and may open a panel.
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+    const auto onScreen = [this](std::string_view section) {
+      return isOpen() && m_surface->presence() == SurfacePresence::Shown && m_selectedSection == section
+          && m_searchQuery.empty();
+    };
     if (BluetoothAgent* agent = m_bluetoothAgentProvider ? m_bluetoothAgentProvider() : nullptr; agent != nullptr) {
-      agent->setHeldByPage(
-          isOpen() && m_surface->presence() == SurfacePresence::Shown && m_selectedSection == "bluetooth"
-          && m_searchQuery.empty()
-      );
+      agent->setHeldByPage(onScreen("bluetooth"));
+    }
+    if (INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr; network != nullptr) {
+      // The list of networks, not a page under it; the form for a hidden one holds back the list's rebuilds.
+      network->setHeldByPage(onScreen("wifi") && m_detail.empty() && !m_wifiPage.holdsTyping());
     }
   });
 }

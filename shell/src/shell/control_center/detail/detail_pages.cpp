@@ -1091,11 +1091,19 @@ namespace control_center {
   // ---- Hotspot ----
 
   std::string HotspotDetailPage::headerSubtitle() const {
-    return m_hotspot != nullptr && !m_switchInRow ? hotspotStatus(*m_hotspot, m_network) : std::string();
+    return m_hotspot != nullptr && !m_layout ? hotspotStatus(*m_hotspot, m_network) : std::string();
+  }
+
+  std::string HotspotDetailPage::statusLine() const {
+    if (m_hotspot->state() != HotspotState::Off) {
+      return hotspotStatus(*m_hotspot, m_network);
+    }
+    return tr(m_hotspot->turnsOffWifi() ? "control-center.detail.hotspot.off-turns-off-wifi"
+                                        : "control-center.detail.hotspot.off-body");
   }
 
   std::unique_ptr<Flex> HotspotDetailPage::createHeaderActions() {
-    if (m_switchInRow) {
+    if (m_layout) {
       return nullptr;
     }
     return headerToggle(m_toggle, m_hotspot != nullptr && m_hotspot->active(), contentScale(), [this](bool on) {
@@ -1145,9 +1153,9 @@ namespace control_center {
     }
     std::string key = std::format("{}|{}|{}|{}|{}", static_cast<int>(m_hotspot->state()), m_hotspot->lastError(),
                                   m_hotspot->pending(), m_regenerating, m_regenError);
-    if (m_switchInRow) {
-      // What the row says, which follows the Wi-Fi the computer is on.
-      key += std::format("|{}|{}", m_hotspot->turnsOffWifi(), hotspotStatus(*m_hotspot, m_network));
+    if (m_layout) {
+      // What the switch's line says follows the Wi-Fi the computer is on.
+      key += "|" + statusLine();
     }
     if (const auto& credentials = m_hotspot->credentials(); credentials.has_value()) {
       key += std::format("|{}:{}", credentials->ssid, credentials->psk);
@@ -1190,17 +1198,28 @@ namespace control_center {
                tr("control-center.detail.hotspot.unavailable-body"));
       return;
     }
-    if (!m_hotspot->lastError().empty()) {
-      addError(m_hotspot->lastError(), [this] {
-        m_hotspot->setEnabled(m_hotspot->requestedOn());
-        requestRebuild();
-      });
+    const auto retry = [this] {
+      m_hotspot->setEnabled(m_hotspot->requestedOn());
+      requestRebuild();
+    };
+    if (m_layout) {
+      addBlock(m_layout(HotspotView{
+          .hotspot = *m_hotspot,
+          .status = statusLine(),
+          .regenerating = m_regenerating,
+          .regenerateError = m_regenError,
+          .setEnabled =
+              [this](bool on) {
+                m_hotspot->setEnabled(on);
+                requestFrame();
+              },
+          .retry = retry,
+          .regenerate = [this] { regenerate(); },
+      }));
+      return;
     }
-    if (m_switchInRow) {
-      addSwitchRow();
-      if (m_hotspot->state() != HotspotState::On) {
-        return;
-      }
+    if (!m_hotspot->lastError().empty()) {
+      addError(m_hotspot->lastError(), retry);
     }
     switch (m_hotspot->state()) {
     case HotspotState::Off:
@@ -1223,24 +1242,6 @@ namespace control_center {
       addError(m_regenError, [this] { regenerate(); });
     }
     addClients();
-  }
-
-  void HotspotDetailPage::addSwitchRow() {
-    DetailRow row;
-    row.glyph = "access-point";
-    row.title = tr("control-center.detail.hotspot.title");
-    if (m_hotspot->state() != HotspotState::Off) {
-      row.secondary = hotspotStatus(*m_hotspot, m_network);
-    } else {
-      row.secondary = tr(m_hotspot->turnsOffWifi() ? "control-center.detail.hotspot.off-turns-off-wifi"
-                                                   : "control-center.detail.hotspot.off-body");
-    }
-    row.toggle = m_hotspot->active();
-    row.onToggle = [this](bool on) {
-      m_hotspot->setEnabled(on);
-      requestFrame();
-    };
-    addRow(*addDeviceGroup(), row);
   }
 
   void HotspotDetailPage::addCode(const NmHotspot::Credentials& credentials) {

@@ -616,8 +616,10 @@ namespace settings {
       const std::size_t shown = ctx.page->showAll ? list.size() : std::min(list.size(), kShownNetworks);
       for (std::size_t i = 0; i < list.size(); ++i) {
         const auto& [saved, ap] = list[i];
-        // A row with something open under it stays, however far down.
-        if (i < shown || ctx.joinSsid == ap.ssid || (ctx.signIn != nullptr && ctx.signIn->ssid() == ap.ssid)) {
+        // A row with something open under it, or a join that failed, stays however far down.
+        const bool failed = state.joinFailure.has_value() && state.joinFailure->ssid == ap.ssid;
+        if (i < shown || failed || ctx.joinSsid == ap.ssid
+            || (ctx.signIn != nullptr && ctx.signIn->ssid() == ap.ssid)) {
           addNetwork(card, ap, saved, ctx);
         }
       }
@@ -692,6 +694,92 @@ namespace settings {
     }
 
   } // namespace
+
+  std::unique_ptr<Flex>
+  hotspotCards(const HotspotView& view, Renderer* renderer, float scale, const HotspotCopy& copy) {
+    const auto say = [](std::string_view key) { return i18n::tr("control-center.detail.hotspot." + std::string(key)); };
+    const NmHotspot& hotspot = view.hotspot;
+    auto page = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
+
+    group::Feature feature{
+        .glyph = "access-point", .on = hotspot.active(), .title = say("title"), .status = view.status
+    };
+    feature.actions.push_back(ui::toggle({.checked = hotspot.active(), .scale = scale, .onChange = view.setEnabled}));
+    Flex& head = group::feature(*page, std::move(feature), scale);
+    const auto failed = [&](const std::string& message, const std::function<void()>& again) {
+      auto line = errorLine(message, scale);
+      line->addChild(group::button(i18n::tr("control-center.detail.try-again"), ButtonVariant::Default, scale, again));
+      head.addChild(std::move(line));
+    };
+    if (!hotspot.lastError().empty()) {
+      failed(hotspot.lastError(), view.retry);
+    }
+    if (!view.regenerateError.empty()) {
+      failed(view.regenerateError, view.regenerate);
+    }
+    if (hotspot.state() != HotspotState::On) {
+      return page;
+    }
+
+    if (const auto& credentials = hotspot.credentials(); credentials.has_value()) {
+      auto card = group::card(scale);
+      auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale,
+                           .paddingV = Tokens::spaceP16 * scale, .fillWidth = true});
+      if (!credentials->psk.empty() && renderer != nullptr) {
+        if (const auto qr = qr_image::render(
+                network_qr::wifiPayload(credentials->ssid, network_qr::Security::Wpa, credentials->psk, false),
+                Tokens::componentShareQrSizeSmall * scale
+            );
+            qr.has_value()) {
+          // White behind the code alone: a scanner needs it.
+          auto paper = wifi_share::paperCard(FlexDirection::Vertical, Tokens::componentShareQrPaddingSmall, scale);
+          Image* image = nullptr;
+          paper->addChild(wifi_share::qrImage(image, Tokens::componentShareQrSizeSmall, scale));
+          const auto pixels = wifi_share::qrPixels(*qr);
+          (void)image->setSourceRaw(*renderer, pixels->data.data(), pixels->data.size(), pixels->width,
+                                    pixels->height, pixels->rowStride, PixmapFormat::RGBA, true);
+          line->addChild(std::move(paper));
+        }
+      }
+      auto words = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * scale, .flexGrow = 1.0F});
+      words->addChild(ui::label({.text = credentials->ssid, .fontSize = Style::fontSizeBody * scale,
+                                 .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
+      words->addChild(valueText(say(credentials->psk.empty() ? "no-password" : "scan-to-join"), scale));
+      if (!credentials->psk.empty()) {
+        auto password = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+        if (view.regenerating) {
+          password->addChild(valueText(say("password-changing"), scale));
+        } else {
+          password->addChild(valueText(say("password"), scale));
+          password->addChild(ui::label({.text = credentials->psk, .fontSize = Style::fontSizeBody * scale,
+                                        .fontFamily = std::string("monospace"),
+                                        .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
+          password->addChild(iconButton("refresh", say("regenerate"), scale, view.regenerate));
+          password->addChild(
+              iconButton("copy", say("copy"), scale, [copy, psk = credentials->psk] { copy(psk); })
+          );
+        }
+        words->addChild(std::move(password));
+      }
+      line->addChild(std::move(words));
+      card->addChild(std::move(line));
+      page->addChild(std::move(card));
+    }
+
+    const std::vector<hotspot_clients::Client>& clients = hotspot.clients();
+    Flex& devices = group::add(*page, i18n::tr("control-center.detail.hotspot.clients", "count", clients.size()), scale);
+    if (clients.empty()) {
+      devices.addChild(group::row(say("no-clients"), nullptr, scale));
+    }
+    for (const hotspot_clients::Client& client : clients) {
+      devices.addChild(group::row(
+          client.name.has_value() && !client.name->empty() ? *client.name : say("unknown-device"),
+          valueText(client.ip, scale), scale
+      ));
+    }
+    group::rule(devices, scale);
+    return page;
+  }
 
   void addSettingsWifi(Flex& content, const SettingsWifiContext& ctx) {
     const float scale = ctx.scale;

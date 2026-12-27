@@ -1065,7 +1065,15 @@ void NetworkManagerService::publishJoinFailure(JoinFailure failure) {
   const std::string ssid = failure.ssid;
   setJoinFailure(std::move(failure));
   m_emitOnNextRefresh = true;
-  notifyConnectFailed(ssid, body);
+  tellJoinFailed(ssid, body);
+}
+
+void NetworkManagerService::tellJoinFailed(const std::string& ssid, std::string body) const {
+  // A network out of the list, such as a hidden one, has no row to show it in.
+  if (m_heldByPage && std::ranges::contains(m_accessPoints, ssid, &AccessPointInfo::ssid)) {
+    return;
+  }
+  notifyConnectFailed(ssid, std::move(body));
 }
 
 void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const JoinAttempt& attempt) {
@@ -1138,7 +1146,7 @@ void NetworkManagerService::failJoinRequest(
       ssid, attempt.method,
       joinFailureKindForRequestError(name, attempt.method == network_enterprise::EapMethod::Tls)
   });
-  notifyConnectFailed(ssid, connectRequestErrorBody(err));
+  tellJoinFailed(ssid, connectRequestErrorBody(err));
   m_emitOnNextRefresh = true;
   refresh();
 }

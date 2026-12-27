@@ -501,8 +501,8 @@ private:
   void releaseHostedContent(bool viewStays);
   void openSignInPage();
   void addBluetoothContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
-  // Tells the pairing agent whether the Bluetooth page is on screen to answer it.
-  void syncBluetoothPromptHolder();
+  // Tells the owners of a pairing question and a Wi-Fi join whether the page that shows them is on screen.
+  void syncPageHolds();
   void addNetworkContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] settings::VpnPage& vpnPage();
   void attachDropTarget();

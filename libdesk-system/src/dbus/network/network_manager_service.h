@@ -57,6 +57,7 @@ public:
   // Trigger a Wi-Fi scan on every wifi device. Results arrive via PropertiesChanged.
   void requestScan() override;
   void checkInternet() override;
+  void setHeldByPage(bool held) override { m_heldByPage = held; }
 
   // Activate a saved connection for the given access point, or create an
   // in-memory profile for a new network and persist it after activation succeeds.
@@ -165,6 +166,8 @@ private:
   void clearJoinFailure(const std::string& ssid);
   // Records the failure and notifies; the caller refreshes.
   void setJoinFailure(std::optional<JoinFailure> failure);
+  // Says a join failed, unless a page on screen lists that network and so shows it.
+  void tellJoinFailed(const std::string& ssid, std::string body) const;
   void publishJoinFailure(JoinFailure failure);
   // A rejected enterprise sign-in may be the server's certificate failing: asks andromeda-system what the supplicant
   // saw and publishes UntrustedServer or the plain Rejected.
@@ -250,6 +253,7 @@ private:
   bool m_rebindInFlight = false;
   bool m_rebindQueued = false;
   bool m_emitOnNextRefresh = false;
+  bool m_heldByPage = false;
   bool m_scanning = false;
   bool m_anyVpnConnected = false;
   bool m_anyCellularActive = false;
