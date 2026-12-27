@@ -26,7 +26,7 @@ int main() {
     const auto pick = [&random](int n) { return static_cast<int>(random() % static_cast<unsigned>(n)); };
     int actual = 0;
     std::optional<int> newest; // the wish a control must show
-    Requested<int>::Ticket newestTicket = 0;
+    Requested<int>::Ticket newestTicket;
     bool newestAccepted = false;
     int gaveUp = 0;
     Requested<int> requested([&gaveUp] { ++gaveUp; }, std::chrono::milliseconds(0));
