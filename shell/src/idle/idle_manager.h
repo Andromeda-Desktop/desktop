@@ -1,7 +1,8 @@
 #pragma once
 
-#include "config/config_service.h"
 #include "core/timer_manager.h"
+#include "idle/idle_action.h"
+#include "idle/idle_settings.h"
 
 #include <chrono>
 #include <cstdint>
@@ -18,7 +19,7 @@ struct ext_idle_notification_v1;
 class IdleManager {
 public:
   /// Runs the resolved idle or resume action for this behavior.
-  using ActionRunner = std::function<bool(const IdleBehaviorConfig& behavior, const IdleActionRequest& action)>;
+  using ActionRunner = std::function<bool(const IdleBehavior& behavior, const IdleActionRequest& action)>;
   /// Starts the pre-action fade overlay; call `onFadeComplete` once every output has finished fading.
   /// `willLockSession` is true when the idle action locks the session, so the caller can capture
   /// a clean desktop snapshot before the overlay fades in.
@@ -41,7 +42,7 @@ public:
   bool initialize(WaylandConnection& wayland, GraceBeginCallback onBegin, GraceEndCallback onEnd);
   void setActionRunner(ActionRunner runner);
   void setLiveIdleChangeCallback(std::function<void()> callback);
-  void reload(const IdleConfig& config);
+  void reload(const IdleSettings& config);
   /// D-Bus screensaver inhibits (e.g. Chrome video playback). Suppresses idle actions while > 0; a
   /// release restarts waiting countdowns once it outlasts a short debounce that absorbs inhibit renewals.
   /// They do not count while the session is locked: nobody sees the app behind the lock screen.
@@ -72,14 +73,14 @@ private:
 
   struct BehaviorState {
     IdleManager* owner = nullptr;
-    IdleBehaviorConfig config;
+    IdleBehavior config;
     ext_idle_notification_v1* notification = nullptr;
     std::uint32_t notificationTimeoutMs = 0;
     BehaviorPhase phase = BehaviorPhase::Waiting;
   };
 
-  [[nodiscard]] double effectiveTimeoutSeconds(const IdleBehaviorConfig& config) const;
-  [[nodiscard]] std::uint32_t effectiveTimeoutMilliseconds(const IdleBehaviorConfig& config) const;
+  [[nodiscard]] double effectiveTimeoutSeconds(const IdleBehavior& config) const;
+  [[nodiscard]] std::uint32_t effectiveTimeoutMilliseconds(const IdleBehavior& config) const;
   /// True while media holds an inhibit, including the debounce that absorbs inhibit renewals.
   [[nodiscard]] bool screenSaverInhibited() const noexcept { return !std::holds_alternative<InhibitReleased>(m_inhibit); }
   // An app inhibit; Caffeine alone is not one. A pending release still counts, to absorb renewals.
@@ -91,13 +92,13 @@ private:
   void syncHeartbeat();
   void destroyHeartbeat();
   void notifyLiveIdleChanged();
-  void createBehavior(const IdleBehaviorConfig& config);
+  void createBehavior(const IdleBehavior& config);
   void recreateBehaviorNotification(BehaviorState& behavior);
   void syncBehaviorNotification(BehaviorState& behavior);
   void recreateBehaviorNotifications();
   bool runBehavior(BehaviorState& behavior);
   void runResumeBehavior(BehaviorState& behavior);
-  bool runAction(const IdleBehaviorConfig& behavior, const IdleActionRequest& action) const;
+  bool runAction(const IdleBehavior& behavior, const IdleActionRequest& action) const;
   void cancelActiveGrace(bool userCancelled);
   void graceFadeComplete();
   void joinActiveGrace(BehaviorState& behavior);
@@ -137,7 +138,7 @@ private:
   GraceBeginCallback m_onGraceBegin;
   GraceEndCallback m_onGraceEnd;
   std::function<void()> m_onLiveIdleChange;
-  IdleConfig m_idleConfig;
+  IdleSettings m_idleConfig;
   Timer m_graceFallbackTimer;
   Timer m_inhibitReleaseTimer;
   Grace m_grace;

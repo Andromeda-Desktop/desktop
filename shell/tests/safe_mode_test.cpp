@@ -2,6 +2,7 @@
 #include "capture/screenshot_settings.h"
 #include "config/config_service.h"
 #include "config/safe_layer.h"
+#include "idle/idle_settings.h"
 #include "tests/test_check.h"
 #include "util/file_utils.h"
 
@@ -137,10 +138,11 @@ enabled = true
       TEST_CHECK(config.theme.mode == ThemeMode::Dark);
       TEST_CHECK(screenshotSettings(config).annotate);
       // The lock after some time goes on; the user's own command does not run.
-      TEST_CHECK(config.idle.behaviors.size() == 1);
-      TEST_CHECK(config.idle.behaviors.front().action == "lock");
-      TEST_CHECK(config.idle.behaviors.front().timeoutSeconds == 77.0);
-      TEST_CHECK(config.idle.behaviors.front().resumeCommand.empty());
+      const auto& behaviors = idleSettings(config).behaviors;
+      TEST_CHECK(behaviors.size() == 1);
+      TEST_CHECK(behaviors.front().action == "lock");
+      TEST_CHECK(behaviors.front().timeoutSeconds == 77.0);
+      TEST_CHECK(behaviors.front().resumeCommand.empty());
       // Left out.
       TEST_CHECK(config.plugins.enabled.empty());
       TEST_CHECK(config.plugins.pluginSettings.empty());

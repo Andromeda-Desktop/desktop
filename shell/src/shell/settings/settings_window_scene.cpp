@@ -20,6 +20,7 @@
 #include "dbus/power/power_profiles_service.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
+#include "idle/idle_settings_schema.h"
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
 #include "pipewire/pipewire_service.h"
@@ -408,7 +409,7 @@ namespace {
       return schema::writeTable(cfg.onScreenKeyboard, schema::onScreenKeyboardSchema());
     }
     if (section == "idle") {
-      return schema::writeTable(cfg.idle, schema::idleSchema());
+      return schema::writeTable(idleSettings(cfg), idleSettingsSchema());
     }
     if (section == "location") {
       return schema::writeTable(cfg.location, schema::locationSchema());
@@ -778,7 +779,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   env.availableOutputs = availableOutputs();
   if (m_config != nullptr && m_config->hasEffectiveOverride({"idle", "behavior"})) {
     if (const auto baseline = m_config->configWithoutOverride({"idle", "behavior"}); baseline.has_value()) {
-      env.idleBaseline = baseline->idle.behaviors;
+      env.idleBaseline = idleSettings(*baseline).behaviors;
     }
   }
   return env;

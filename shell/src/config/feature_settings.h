@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/feature_values.h"
+#include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <format>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -21,18 +23,28 @@ namespace andromeda::config {
 
   using TableMergeFn = void (*)(toml::table& base, const toml::table& overlay);
 
+  // A table of named rows in a feature's table, with their order in the array under `orderKey` beside it
+  // (OverrideRows): a row comes and goes as one value, and the order goes with the table.
+  struct NamedRows {
+    std::string_view key;
+    std::string_view orderKey;
+  };
+
   struct FeatureSettings {
-    std::string_view section; // the table that holds the feature's own: "shell" for [shell.launcher]
-    std::string_view after;   // the key of `section` that its table follows: the place of its warnings
+    std::string_view section; // the table that holds the feature's own: "shell" for [shell.launcher], "" for the root
+    std::string_view after;   // what its table follows, the place of its warnings: a key of `section`, or a root section
     schema::Field<FeatureValues> table;
+    std::optional<schema::SectionSpec> rootRow; // its row of sections(), for a feature at the root
     std::function<std::any()> defaults;
     std::function<bool(const std::any&, const std::any&)> equal;
-    // After a load: drops what only the rest of the file (`root`) shows to be wrong. Empty: nothing to drop.
+    // After a load, also of no file at all: drops what only the rest of the file (`root`) shows to be wrong, and fills
+    // what an absent key leaves empty. Empty: nothing to do.
     std::function<void(std::any& settings, const toml::table& root, schema::Diagnostics& diag)> resolve;
     // What `config validate` and the config-error notice say beyond the schema. Empty: nothing.
     std::function<void(const toml::table& root, schema::Diagnostics& diag)> validate;
     // Merges `overlay` onto `base` for this table before the plain table merge handles the rest. Empty: plain merge.
     void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr;
+    NamedRows namedRows; // empty: none
   };
 
   template <typename Settings>
@@ -41,7 +53,8 @@ namespace andromeda::config {
       const schema::Schema<Settings>& settingsSchema,
       void (*resolve)(std::type_identity_t<Settings>&, const toml::table& root, schema::Diagnostics& diag) = nullptr,
       void (*validate)(const toml::table& root, schema::Diagnostics& diag) = nullptr,
-      void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr
+      void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr,
+      NamedRows namedRows = {}
   ) {
     FeatureSettings feature{
         .section = section,
@@ -49,13 +62,20 @@ namespace andromeda::config {
         .table = schema::subTableAt<FeatureValues>(
             [](auto& values) -> auto& { return values.template get<Settings>(); }, key, settingsSchema
         ),
+        .rootRow = std::nullopt,
         .defaults = [] { return std::any(Settings{}); },
         .equal = [](const std::any& a,
                     const std::any& b) { return *std::any_cast<Settings>(&a) == *std::any_cast<Settings>(&b); },
         .resolve = nullptr,
         .validate = validate,
         .merge = merge,
+        .namedRows = namedRows,
     };
+    if (section.empty()) {
+      feature.rootRow = schema::makeSection(
+          key, [](auto& config) -> auto& { return config.features.template get<Settings>(); }, settingsSchema
+      );
+    }
     if (resolve != nullptr) {
       feature.resolve = [resolve](std::any& settings, const toml::table& root, schema::Diagnostics& diag) {
         resolve(*std::any_cast<Settings>(&settings), root, diag);
@@ -67,6 +87,17 @@ namespace andromeda::config {
   // Every feature that owns its settings, in the order their tables are read. Defined in app/feature_list.cpp: without
   // the list a program does not link, so no store can take a feature's keys for unknown ones.
   [[nodiscard]] std::span<const FeatureSettings* const> featureSettings();
+
+  // What every load ends with, also a load of no file (`root` empty): each feature's resolve hook.
+  inline void resolveFeatures(Config& config, const toml::table& root, schema::Diagnostics& diag) {
+    for (FeatureValues* values : {&config.shell.features, &config.features}) {
+      for (auto& [feature, settings] : values->values()) {
+        if (feature->resolve) {
+          feature->resolve(settings, root, diag);
+        }
+      }
+    }
+  }
 
   // `fields`, the store's own of `section`, with each feature's table of that section after the key it names: one of
   // `fields`, or the table of a feature listed before it. Throws std::logic_error when neither has that key.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "idle/idle_settings.h"
 #include "session/session_settings.h"
 #include "ui/controls/button.h"
 #include "ui/controls/color_swatch_preview.h"
@@ -383,7 +384,7 @@ namespace settings {
     std::string shellAvatarPath;
     std::vector<std::string> keyboardLayoutNames;
     // The idle rules as they read without the Settings changes; none while Settings changed none.
-    std::optional<std::vector<IdleBehaviorConfig>> idleBaseline;
+    std::optional<std::vector<IdleBehavior>> idleBaseline;
     std::string wallpaperAccent;// "#rrggbb" picked from the wallpaper; empty before the pick
     std::string themeAccent;     // "#rrggbb" of the desktop theme in the shown scheme; empty when unknown
     std::string customAccent;    // "#rrggbb" of theme-overrides.toml in the shown scheme; empty when unset

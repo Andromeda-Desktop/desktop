@@ -461,6 +461,8 @@ _noctalia_source_paths = [
   'src/idle/away_cameras.cpp',
   'src/idle/away_watch.cpp',
   'src/idle/idle_manager.cpp',
+  'src/idle/idle_action.cpp',
+  'src/idle/idle_settings.cpp',
   'src/idle/presence_watch.cpp',
   'src/idle/plugin_idle_watches.cpp',
   'src/ipc/ipc_client.cpp',

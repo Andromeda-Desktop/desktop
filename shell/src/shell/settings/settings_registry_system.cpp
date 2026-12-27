@@ -12,6 +12,7 @@
 #include "dbus/service_notice.h"
 #include "dbus/system_interactive_call.h"
 #include "i18n/i18n.h"
+#include "idle/idle_settings_schema.h"
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
 #include "session/session_settings.h"
@@ -310,12 +311,12 @@ namespace settings {
       using i18n::tr;
       using idle_times::Kind;
       using idle_times::Source;
-      using Rules = std::vector<IdleBehaviorConfig>;
+      using Rules = std::vector<IdleBehavior>;
       using Writes = std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>;
       static constexpr std::array<double, 11> kTimes{0, 60, 120, 180, 300, 600, 900, 1200, 1800, 3600, 7200};
 
       auto& entries = ctx.entries;
-      const Rules& rules = ctx.cfg.idle.behaviors;
+      const Rules& rules = idleSettings(ctx.cfg).behaviors;
       const auto& baseline = ctx.env.idleBaseline;
       const bool battery = ctx.env.systemBatteryAvailable;
       const std::vector<std::string> rulesPath{"idle", "behavior"};
@@ -434,7 +435,7 @@ namespace settings {
     ));
 
     // Idle
-    auto idleRows = generateSchemaEntries(andromeda::config::schema::idleSchema(), cfg.idle, {"idle"}, &ctx.env);
+    auto idleRows = generateSchemaEntries(idleSettingsSchema(), idleSettings(cfg), {"idle"}, &ctx.env);
     for (auto& row : idleRows) {
       if (row.path.back() == "leave_delay_seconds") {
         std::get<StepperSetting>(row.control).valueSuffix = " " + tr("settings.schema.idle.leave-delay.suffix");

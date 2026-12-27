@@ -7,6 +7,7 @@
 #include "dbus/network/inetwork_service.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
+#include "idle/idle_settings.h"
 #include "launcher/launcher_settings.h"
 #include "notification/notification_manager.h"
 #include "pipewire/pipewire_service.h"
@@ -117,12 +118,13 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return i18n::trp("settings.home.widgets", static_cast<std::int64_t>(widgets));
   }
   if (page == "lock-screen") {
-    const auto lock = std::ranges::find_if(cfg.idle.behaviors, [](const IdleBehaviorConfig& behavior) {
+    const auto& behaviors = idleSettings(cfg).behaviors;
+    const auto lock = std::ranges::find_if(behaviors, [](const IdleBehavior& behavior) {
       return behavior.enabled
           && behavior.timeoutSeconds > 0.0
           && (behavior.action == "lock" || behavior.action == "lock_and_suspend");
     });
-    return lock != cfg.idle.behaviors.end() ? minutesText(lock->timeoutSeconds) : homeText("no-lock");
+    return lock != behaviors.end() ? minutesText(lock->timeoutSeconds) : homeText("no-lock");
   }
   if (page == "notifications") {
     if (m_notificationManager != nullptr && m_notificationManager->doNotDisturb()) {
