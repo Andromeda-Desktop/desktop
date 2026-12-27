@@ -1,4 +1,4 @@
-#include "shell/wallpaper/panel/wallpaper_scanner.h"
+#include "core/files/wallpaper_scanner.h"
 #include "tests/test_deferred.h"
 
 #include <algorithm>

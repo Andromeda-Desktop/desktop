@@ -1,0 +1,13 @@
+{
+  "panel": {
+    "all-monitors": "TOUS",
+    "color-title": "Couleur du fond d'écran",
+    "filter-placeholder": "Filtre...",
+    "flatten": "Aplati",
+    "sort-date-asc": "Trier par date (du plus ancien)",
+    "sort-date-desc": "Trier par date (du plus récent)",
+    "sort-name-asc": "Trier par nom (A-Z)",
+    "sort-name-desc": "Trier par nom (Z-A)",
+    "title": "Fond d'écran"
+  }
+}

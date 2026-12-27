@@ -17,7 +17,7 @@
 #include "render/render_context.h"
 #include "shell/wallpaper/wallpaper_geometry.h"
 #include "shell/wallpaper/wallpaper_instance.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
 #include "theme/theme_service.h"
 #include "ui/builders.h"

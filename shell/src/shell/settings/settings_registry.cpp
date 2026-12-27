@@ -18,7 +18,7 @@
 #include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/color_spec_picker.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "theme/builtin_palettes.h"
 #include "theme_files/theme_store.h"

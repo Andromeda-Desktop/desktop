@@ -66,13 +66,11 @@ desk_ui_asset_desktop_entries = files(
   'assets/dev.andromeda.Settings.desktop',
   'assets/dev.andromeda.Annotator.desktop',
   'assets/dev.andromeda.Activity.desktop',
-  'assets/dev.andromeda.Wallpaper.desktop',
 )
 desk_ui_asset_app_icons = files(
   'assets/andromeda.svg',
   'assets/dev.andromeda.Settings.svg',
   'assets/dev.andromeda.Activity.svg',
-  'assets/dev.andromeda.Wallpaper.svg',
 )
 
 # Windows builds only the event loop core and its tests.
@@ -268,6 +266,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/core/files/volumes.cpp',
   'src/core/files/file_model.cpp',
   'src/core/files/resource_paths.cpp',
+  'src/core/files/wallpaper_scanner.cpp',
   'src/core/input/keybind_matcher.cpp',
   'src/core/input/key_chord.cpp',
   'src/core/memory_pressure_poll_source.cpp',
@@ -440,6 +439,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/files/this_pc.cpp',
   'src/ui/files/file_icon.cpp',
   'src/ui/files/type_ahead.cpp',
+  'src/ui/files/wallpaper_tile.cpp',
   'src/ui/dialogs/glyph_picker_dialog.cpp',
   'src/ui/dialogs/glyph_picker_dialog_popup.cpp',
   'src/ui/dialogs/layer_popup_host.cpp',

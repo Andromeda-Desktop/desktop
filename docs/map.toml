@@ -974,7 +974,7 @@ build = "shell"
 name = "wallpaper"
 keywords = ["wallpaper", "background image", "desktop background", "shuffle", "slideshow", "time of day"]
 module = "shell"
-entry = ["shell/src/shell/wallpaper/wallpaper.cpp", "shell/src/shell/wallpaper/wallpaper_window.cpp", "shell/src/shell/wallpaper/wallpaper_shuffle_state.cpp", "shell/src/shell/wallpaper/wallpaper_day.cpp"]
+entry = ["shell/src/shell/wallpaper/wallpaper.cpp", "shell/src/shell/wallpaper/wallpaper_app_window.cpp", "shell/src/shell/wallpaper/wallpaper_shuffle_state.cpp", "shell/src/shell/wallpaper/wallpaper_day.cpp"]
 test = "tests/e2e/wallpaper_panel_v2.sh"
 build = "shell"
 
@@ -1886,6 +1886,15 @@ entry = ["apps/calculator/src", "apps/calculator/meson.build"]
 test = "apps/calculator/tests"
 build = "calculator"
 notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The engine is libdesk-system/src/calculator; the shell serves it over org.andromeda.Shell1 (shell/src/calculator, shell/src/launcher/math_provider.cpp)."
+
+[[feature]]
+name = "apps: Wallpaper"
+keywords = ["wallpaper picker", "wallpaper app", "choose wallpaper", "favourite wallpapers", "wallpaper colour"]
+module = "shell"
+entry = ["apps/wallpaper/src", "apps/wallpaper/meson.build", "shell/src/dbus/andromeda/wallpaper_bus_service.cpp"]
+test = "apps/wallpaper/tests"
+build = "wallpaper"
+notes = "Entry is a directory. Own meson tree (apps/wallpaper/meson.build). The shell owns the settings and serves org.andromeda.Wallpaper1 (libdesk-system/src/dbus/shell1/wallpaper_wire.h)."
 
 [[feature]]
 name = "apps: Time"

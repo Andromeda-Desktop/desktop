@@ -4094,17 +4094,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "TOTS",
-      "color-title": "Color del fons de pantalla",
-      "filter-placeholder": "Filtra…",
-      "flatten": "Aplana",
-      "loading": "Carregant els fons de pantalla…",
-      "sort-date-asc": "Ordena per data (més antic primer)",
-      "sort-date-desc": "Ordena per data (més nou primer)",
-      "sort-name-asc": "Ordena per nom (A-Z)",
-      "sort-name-desc": "Ordena per nom (Z-A)",
-      "sort-random": "Ordena a l'atzar (aleatori)",
-      "title": "Fons de pantalla"
+      "loading": "Carregant els fons de pantalla…"
     }
   },
   "weather": {

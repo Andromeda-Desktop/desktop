@@ -452,6 +452,7 @@ _noctalia_source_paths = [
   'src/dbus/andromeda/alarm_bus_service.cpp',
   'src/dbus/andromeda/calendar_bus_service.cpp',
   'src/dbus/andromeda/shell_service.cpp',
+  'src/dbus/andromeda/wallpaper_bus_service.cpp',
   'src/debug/debug_service.cpp',
   'src/hooks/battery_hook_state.cpp',
   'src/hooks/hook_manager.cpp',
@@ -885,8 +886,8 @@ _noctalia_source_paths = [
   'src/system/accessibility_follow.cpp',
   'src/system/accessibility_text.cpp',
   'src/app_catalog/app_identity.cpp',
-  'src/shell/wallpaper/wallpaper_paths.cpp',
-  'src/shell/wallpaper/wallpaper_selection.cpp',
+  'src/wallpaper/wallpaper_paths.cpp',
+  'src/wallpaper/wallpaper_selection.cpp',
   'src/shell/wallpaper/wallpaper_geometry.cpp',
   'src/shell/wallpaper/wallpaper_day.cpp',
   'src/shell/wallpaper/wallpaper_shuffle_state.cpp',
@@ -894,9 +895,6 @@ _noctalia_source_paths = [
   'src/wallpaper/wallpaper_depth.cpp',
   'src/wallpaper/depth_front.cpp',
   'src/shell/auth/clock_depth.cpp',
-  'src/shell/wallpaper/panel/wallpaper_panel.cpp',
-  'src/shell/wallpaper/panel/wallpaper_scanner.cpp',
-  'src/shell/wallpaper/panel/wallpaper_tile.cpp',
   'src/shell/keyboard_layout_label.cpp',
   'src/shell/bar/widget.cpp',
   'src/bar/widget_action.cpp',
@@ -1063,7 +1061,7 @@ _noctalia_source_paths = [
   'src/shell/activity/activity_window.cpp',
   'src/shell/activity/activity_table.cpp',
   'src/shell/activity/activity_inspector.cpp',
-  'src/shell/wallpaper/wallpaper_window.cpp',
+  'src/shell/wallpaper/wallpaper_app_window.cpp',
   'src/system/activity_actions.cpp',
   'src/system/crash_report.cpp',
   'src/system/activity_details.cpp',
@@ -1487,8 +1485,7 @@ meson.add_install_script(_cursor_builder, get_option('datadir') / 'icons',
 install_subdir(_assets_dir,
   install_dir: get_option('datadir') / 'noctalia' / 'assets',
   strip_directory: true,
-  exclude_files: ['dev.andromeda.Settings.desktop', 'dev.andromeda.Annotator.desktop', 'dev.andromeda.Activity.desktop',
-                  'dev.andromeda.Wallpaper.desktop'],
+  exclude_files: ['dev.andromeda.Settings.desktop', 'dev.andromeda.Annotator.desktop', 'dev.andromeda.Activity.desktop'],
 )
 
 install_data(
@@ -2529,6 +2526,19 @@ if build_tests
         '--', shell_service_exe.full_path(),
       ],
       depends: shell_service_exe,
+    )
+
+    wallpaper_bus_service_exe = executable('wallpaper_bus_service_test',
+      sources: files('tests/wallpaper_bus_service_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('wallpaper_bus_service', dbus_run_session,
+      args: [
+        '--config-file=' + meson.project_source_root() / '..' / 'tests' / 'e2e' / 'private-bus.conf',
+        '--', wallpaper_bus_service_exe.full_path(),
+      ],
+      depends: wallpaper_bus_service_exe,
     )
 
     accessibility_follow_exe = executable('accessibility_follow_test',

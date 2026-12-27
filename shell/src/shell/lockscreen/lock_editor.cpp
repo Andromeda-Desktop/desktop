@@ -12,7 +12,7 @@
 #include "core/ui_phase.h"
 #include "i18n/i18n.h"
 #include "shell/lockscreen/lock_thumbnail.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "render/scene/image_node.h"
 #include "render/core/render_styles.h"
 #include "render/render_context.h"

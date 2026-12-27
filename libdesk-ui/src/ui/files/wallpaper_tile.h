@@ -1,7 +1,7 @@
 #pragma once
 
+#include "core/files/wallpaper_scanner.h"
 #include "render/scene/input_area.h"
-#include "shell/wallpaper/panel/wallpaper_scanner.h"
 
 #include <cstdint>
 #include <functional>
@@ -16,7 +16,6 @@ class Image;
 class Label;
 class Renderer;
 class ThumbnailService;
-enum class ThemeMode : std::uint8_t;
 
 // A single cell in the wallpaper grid: rounded thumbnail (or folder glyph for
 // directories) with filename underneath. Inherits InputArea so the whole tile
@@ -25,6 +24,8 @@ class WallpaperTile : public InputArea {
 public:
   using ClickCallback = std::function<void(const WallpaperEntry&)>;
   using HoverCallback = std::function<void()>;
+  // The theme a favourite brings, shown beside its star.
+  enum class Badge : std::uint8_t { None, Light, Dark };
 
   WallpaperTile(float cellWidth, float cellHeight, float contentScale);
   ~WallpaperTile() override;
@@ -57,7 +58,7 @@ public:
   void setSelected(bool selected);
   void setCurrent(bool current);
   void setHoveredVisual(bool hovered);
-  void setFavoriteState(bool favorited, std::optional<ThemeMode> themeModeBadge);
+  void setFavoriteState(bool favorited, Badge badge);
   void setStarHovered(bool hovered);
   void setOnStarClick(std::function<void(const WallpaperEntry&)> callback);
   void setOnTileClick(ClickCallback callback);
@@ -115,7 +116,7 @@ private:
   bool m_showStar = true;
   bool m_favorited = false;
   bool m_starHoveredVisual = false;
-  std::optional<ThemeMode> m_themeModeBadge;
+  Badge m_badge = Badge::None;
   bool m_missingFile = false;
   bool m_loadingThumbnail = false;
   std::string m_thumbPath;

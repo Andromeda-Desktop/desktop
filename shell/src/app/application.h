@@ -95,11 +95,10 @@
 #include "shell/switcher/window_switcher.h"
 #include "shell/tray/tray_menu.h"
 #include "shell/window_menu/window_menu.h"
-#include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/wallpaper.h"
 #include "wallpaper/wallpaper_depth.h"
 #include "shell/activity/activity_window.h"
-#include "shell/wallpaper/wallpaper_window.h"
+#include "shell/wallpaper/wallpaper_app_window.h"
 #include "system/container_service.h"
 #include "app_catalog/desktop_entry.h"
 #include "dbus/name_owner_watch.h"
@@ -161,6 +160,7 @@ class PictureTextFeatures;
 class SpeechFeatures;
 class SessionActivityWatch;
 class AlarmBusService;
+class WallpaperBusService;
 class AndromedaShellService;
 class CalendarBusService;
 class SystemHealthService;
@@ -355,6 +355,9 @@ private:
   // The lock clock's depth masks: the service when the helper and its model are installed, and what it makes them for.
   void initWallpaperDepth();
   void syncWallpaperDepth();
+  [[nodiscard]] bool wallpaperAppRunning() const;
+  // Tells the Wallpaper app what changed; does nothing while it is not running.
+  void refreshWallpaperBus();
   void syncBarUnseen();
   void onIconThemeChanged();
   // Restyles color-scheme icons (FollowsColorScheme themes) with the current palette; reloads them when it changed.
@@ -503,11 +506,12 @@ private:
   ActivityDetails m_activityDetails;
   // Declared after the monitor: it releases its monitor reference when it closes.
   ActivityWindow m_activityWindow;
-  WallpaperWindow m_wallpaperWindow;
+  WallpaperAppWindow m_wallpaperAppWindow{m_compositorPlatform, m_notificationManager, [this] { return wallpaperAppRunning(); }};
   std::unique_ptr<DebugService> m_debugService;
   std::unique_ptr<LauncherEntryWatch> m_launcherEntries;
   std::unique_ptr<AndromedaShellService> m_andromedaShellService;
   std::unique_ptr<AlarmBusService> m_alarmBusService;
+  std::unique_ptr<WallpaperBusService> m_wallpaperBusService;
   std::unique_ptr<CalendarBusService> m_calendarBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
@@ -669,7 +673,6 @@ private:
   // Outlives the panels, widgets, and layers whose pixel stream views register with it.
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
-  WallpaperScanner m_wallpaperScanner;
   LiveActivities m_liveActivities; // before every surface that reads it
   LeftBehind m_leftBehind{[this] {
     m_bar.refresh();

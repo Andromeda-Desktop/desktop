@@ -81,7 +81,7 @@ run portal "meson setup --prefix=/usr portal/build portal && ninja -C portal/bui
 run libghostty tools/build-libghostty.sh
 [ ! -f "$OUT/src/libdesk-term/libghostty-vt/.version" ] ||
   { rm -rf "$CACHE/target/libghostty-vt" && cp -a "$OUT/src/libdesk-term/libghostty-vt" "$CACHE/target/"; }
-for app in files viewer player calculator editor time store notes markup terminal; do
+for app in files viewer player calculator editor time store notes markup wallpaper terminal; do
   run "app-$app" "meson setup --prefix=/usr apps/$app/build apps/$app && ninja -C apps/$app/build"
 done
 for proj in andromeda-preview indexer; do

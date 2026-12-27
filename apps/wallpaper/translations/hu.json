@@ -1,0 +1,13 @@
+{
+  "panel": {
+    "all-monitors": "ÖSSZES",
+    "color-title": "Háttérkép színe",
+    "filter-placeholder": "Szűrés…",
+    "flatten": "Lapít",
+    "sort-date-asc": "Rendezés dátum szerint (legkorábbi elöl)",
+    "sort-date-desc": "Rendezés dátum szerint (legújabb elöl)",
+    "sort-name-asc": "Rendezés név szerint (A-Z)",
+    "sort-name-desc": "Rendezés név szerint (Z-A)",
+    "title": "Háttérkép"
+  }
+}

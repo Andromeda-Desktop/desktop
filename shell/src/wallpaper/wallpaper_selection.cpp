@@ -1,9 +1,9 @@
-#include "shell/wallpaper/wallpaper_selection.h"
+#include "wallpaper/wallpaper_selection.h"
 
 #include "config/config_service.h"
 #include "config/config_types.h"
-#include "shell/wallpaper/wallpaper_paths.h"
 #include "util/file_utils.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>

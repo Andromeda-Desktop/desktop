@@ -4,7 +4,7 @@
 #include "core/files/directory_scanner.h"
 #include "core/shared_worker.h"
 #include "i18n/i18n.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "theme/theme_service.h"
 #include "util/file_utils.h"
 #include "util/fuzzy_match.h"

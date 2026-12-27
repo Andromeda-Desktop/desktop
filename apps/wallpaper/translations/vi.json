@@ -1,0 +1,13 @@
+{
+  "panel": {
+    "all-monitors": "Tất cả",
+    "color-title": "Màu hình nền",
+    "filter-placeholder": "Lọc...",
+    "flatten": "Làm phẳng",
+    "sort-date-asc": "Sắp xếp theo ngày (cũ nhất trước)",
+    "sort-date-desc": "Sắp xếp theo ngày (mới nhất trước)",
+    "sort-name-asc": "Sắp xếp theo tên (A-Z)",
+    "sort-name-desc": "Sắp xếp theo tên (Z-A)",
+    "title": "Hình nền"
+  }
+}
