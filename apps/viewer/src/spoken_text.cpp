@@ -207,7 +207,7 @@ namespace viewer::spoken {
       while (begins < text.size() && space(text[begins])) {
         ++begins;
       }
-      if (begins > at) {
+      if (begins > at || begins == text.size()) {
         break;
       }
       start = begins;
