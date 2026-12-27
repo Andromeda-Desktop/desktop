@@ -854,7 +854,6 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_registry_picture_text.cpp',
   'src/shell/settings/settings_registry_system.cpp',
   'src/shell/settings/settings_home.cpp',
-  'src/shell/settings/settings_home_pictures.cpp',
   'src/shell/settings/settings_sidebar.cpp',
   'src/shell/settings/settings_pages.cpp',
   'src/shell/settings/settings_picture.cpp',

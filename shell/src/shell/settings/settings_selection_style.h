@@ -13,19 +13,12 @@ namespace settings {
   // Every size of the Settings frame (first screen, rows, cards, page) in unscaled design units; layout code
   // multiplies by the ui scale. A restyle edits this header only.
   namespace metrics {
-    // The first screen: five columns, 40 apart while the window gives them that, then closer together as long as a
-    // name fits beside its symbol, then one list (logical px of window width).
-    enum class HomeLayout : std::uint8_t { Columns, NarrowColumns, List };
-    inline constexpr float kHomeColumnsBreak = 1040.0F;
+    // The list of pages in a window with no sidebar (logical px of window width).
     inline constexpr float kHomeListBreak = 960.0F;
-    inline constexpr const float& kHomeColumnGap = Tokens::spaceP40;
-    inline constexpr const float& kHomeColumnGapNarrow = Tokens::spaceP24;
     inline constexpr const float& kHomeMargin = Tokens::spaceP32;
-    inline constexpr float kHomeMaxWidth = 1240.0F;
     inline constexpr float kHomeListMaxWidth = 560.0F;
     inline constexpr float kHomeRowHeight = 62.0F;
     inline constexpr const float& kHomeRowPaddingH = Tokens::spaceP8;
-    inline constexpr const float& kHomeTitleGapAbove = Tokens::spaceP20;
     inline constexpr const float& kHomeTitleGapBelow = Tokens::spaceP8;
     // Every page's name beside the page, while the page keeps at least 540 of the window.
     inline constexpr float kSidebarWidth = 320.0F;
@@ -83,33 +76,9 @@ namespace settings {
     inline constexpr float kRowSeparatorThickness = 1.0F;
     // A page is one column that follows the window up to kContentMaxWidth, so a row's control stays near its label.
     inline constexpr float kContentMaxWidth = 840.0F;
-    [[nodiscard]] inline HomeLayout homeLayoutFor(float windowWidth) {
-      return windowWidth >= kHomeColumnsBreak ? HomeLayout::Columns
-          : windowWidth >= kHomeListBreak     ? HomeLayout::NarrowColumns
-                                              : HomeLayout::List;
-    }
-    // The first screen's columns together, between the window's margins.
+    // The list of pages, between the window's margins.
     [[nodiscard]] inline float homeWidthFor(float windowWidth) {
-      const float room = std::max(0.0F, windowWidth - 2.0F * kHomeMargin);
-      return std::min(room, homeLayoutFor(windowWidth) == HomeLayout::List ? kHomeListMaxWidth : kHomeMaxWidth);
-    }
-    // A window taller than the first screen gives it air instead of an empty foot: rows first, then the gaps around the
-    // pictures, each up to a limit.
-    struct HomeAir {
-      float row = 0.0F;
-      float gap = 0.0F;
-    };
-    [[nodiscard]] inline HomeAir homeAirFor(float room, float picture, std::size_t rows) {
-      const auto count = static_cast<float>(rows);
-      const float used = kPagePadding * 2.0F
-          + picture
-          + kHomeTitleGapAbove
-          + Tokens::typeTitle2.line
-          + kHomeTitleGapBelow
-          + count * kHomeRowHeight;
-      const float spare = std::max(0.0F, room - used);
-      const float row = std::min(std::floor(spare / count), 20.0F);
-      return {.row = row, .gap = std::min(std::floor((spare - row * count) / 3.0F), Tokens::spaceP16)};
+      return std::clamp(windowWidth - 2.0F * kHomeMargin, 0.0F, kHomeListMaxWidth);
     }
     // The width of a page's column in a window this wide, in logical px.
     [[nodiscard]] inline float pageColumnFor(float windowWidth, bool sidebar) {

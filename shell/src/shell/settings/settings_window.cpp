@@ -74,8 +74,7 @@ namespace {
 
   // The least size the window insists on is at most this much of the room.
   constexpr float kWindowOutputFraction = 0.66F;
-  // The first screen shows whole at this size (metrics::HomeLayout has the narrower layouts), and the sidebar every
-  // name.
+  // The sidebar shows every name at this size.
   constexpr float kWindowWidth = 1160.0F;
   constexpr float kWindowHeight = 864.0F;
   constexpr float kWindowRoom = 0.92F; // of the output
@@ -545,6 +544,9 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     }
   }
   const bool navigate = openedEntry || !page.empty() || !search.empty();
+  if (!isOpen() && !openedEntry && page.empty()) {
+    page = lastPage();
+  }
   if (!page.empty()) {
     navigateTo(page, bar);
   }
@@ -932,7 +934,7 @@ void SettingsWindow::destroyWindow() {
   m_searchOpen = false;
   m_sidebarHidden = false;
   m_sidebarScrollState = {};
-  m_sceneWasHome = true;
+  m_sceneWasHome = false;
   m_openedAt = 0;
   m_contentScrollState = {};
   m_expandedSettingGroups.clear();
@@ -977,16 +979,12 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   const bool firstBuild = m_sceneRoot == nullptr;
   const bool sizeChanged = !firstBuild && (m_lastSceneWidth != width || m_lastSceneHeight != height);
   const float scale = uiScale();
+  if (!pageInBox() && sidebarShown()) {
+    leaveHomeForPage();
+  }
   // A change of ui_scale reaches every part of the window, the header and open sheets too.
   const bool needRebuild = firstBuild || m_rebuildRequested || scale != m_builtScale;
   const float logicalWidth = static_cast<float>(width) / scale;
-  // The first screen lays its columns out for a width, and the header drops what a narrow window has no room for.
-  if (const auto layout = settings::metrics::homeLayoutFor(logicalWidth); layout != m_homeLayout) {
-    m_homeLayout = layout;
-    if (!firstBuild) {
-      requestSceneRebuild();
-    }
-  }
   // The sidebar gives way in a narrow window.
   if (const bool shown = sidebarShown(); !firstBuild && shown != m_sidebarBuilt) {
     requestSceneRebuild();
@@ -1517,7 +1515,7 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
     navigateHistory((event.sym == XKB_KEY_Left) != Style::rtl() ? -1 : 1);
     return;
   }
-  if (event.pressed && !m_modalHost.isOpen() && event.modifiers == 0 && event.sym == XKB_KEY_F9 && pageInBox()) {
+  if (event.pressed && !m_modalHost.isOpen() && event.modifiers == 0 && event.sym == XKB_KEY_F9) {
     m_sidebarHidden = !m_sidebarHidden;
     requestSceneRebuild();
     return;
@@ -1550,10 +1548,6 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
       }
       return;
     }
-  }
-  if (event.pressed && !event.preedit && event.modifiers == 0 && moveBetweenColumns(event.sym)) {
-    requestSceneInvalidation(m_sceneRoot.get(), m_surface.get());
-    return;
   }
   if (event.pressed
       && !event.preedit

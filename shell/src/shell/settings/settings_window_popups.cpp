@@ -262,7 +262,7 @@ void SettingsWindow::openActionsMenu() {
   }
 
   std::vector<ContextMenuControlEntry> entries;
-  if (pageInBox() && static_cast<float>(m_surface->width()) / uiScale() >= settings::metrics::kSidebarBreak) {
+  if (static_cast<float>(m_surface->width()) / uiScale() >= settings::metrics::kSidebarBreak) {
     entries.push_back(
         {.id = kActionToggleSidebar,
          .label = i18n::tr(m_sidebarHidden ? "settings.window.show-sidebar" : "settings.window.hide-sidebar"),

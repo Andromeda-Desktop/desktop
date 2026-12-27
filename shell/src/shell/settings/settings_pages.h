@@ -13,10 +13,12 @@ namespace settings {
 
   enum class PageGroup : std::uint8_t { Desktop, Devices, Connections, WindowsAndApps, Computer };
   inline constexpr std::size_t kPageGroupCount = 5;
-  // The first screen, which lists every page. It is no page itself: settingsPageFromId does not know it.
+  // The list of every page, in a window with no sidebar. It is no page itself: settingsPageFromId does not know it.
   inline constexpr std::string_view kSettingsHome = "home";
+  // The page that opens when none was open before.
+  inline constexpr std::string_view kFirstSettingsPage = "appearance";
 
-  // One name in the sidebar and on the first screen.
+  // One name in the sidebar and in that list.
   struct SettingsPage {
     std::string_view id;
     PageGroup group;

@@ -378,8 +378,13 @@ private:
   [[nodiscard]] std::unique_ptr<Flex> buildBody(float scale);
   // Every name in the sidebar shows, also in a short window.
   void fitSidebar(float windowHeight);
-  // The first screen: every page with what it is set to now.
+  // The list of every page with what it is set to now, in a window with no sidebar.
   void addHomeContent(float scale);
+  // The page Settings opens on: the one that was open last.
+  [[nodiscard]] std::string lastPage() const;
+  void keepLastPage();
+  // Beside the sidebar the list of pages gives way to a page.
+  void leaveHomeForPage();
   [[nodiscard]] std::string homeValue(std::string_view page) const;
   // The state of a place with one obvious switch.
   [[nodiscard]] std::optional<bool> homeSwitch(std::string_view page) const;
@@ -428,8 +433,6 @@ private:
   void goBack();
   // Shows the search field with the keyboard in it.
   void openSearch(std::string text);
-  // Left and right between the columns of the first screen; false when none has the keyboard.
-  bool moveBetweenColumns(std::uint32_t sym);
   void openNeighbourPage(int delta);
   void scrollNodeToView(const Node& node);
   [[nodiscard]] std::vector<settings::SelectOption> batteryDeviceOptions() const;
@@ -702,8 +705,6 @@ private:
   void syncBlur();
   // The pages this computer has, in the order of the first screen.
   std::vector<const settings::SettingsPage*> m_pages;
-  settings::metrics::HomeLayout m_homeLayout = settings::metrics::HomeLayout::Columns;
-  std::vector<RovingListNavHost*> m_homeColumns;
   // What the first screen says now, so a service that reports nothing new costs no rebuild.
   struct HomeShown {
     const settings::SettingsPage* page = nullptr;
@@ -723,7 +724,7 @@ private:
   // The registry's sections that this computer has.
   std::vector<settings::SettingsSection> m_sections;
   // What the last scene showed, so that only the way between the first screen and a page fades.
-  bool m_sceneWasHome = true;
+  bool m_sceneWasHome = false;
   // The search button was pressed: the field stays in the header until the way back.
   bool m_searchOpen = false;
   std::int64_t m_openedAt = 0; // seconds since the epoch

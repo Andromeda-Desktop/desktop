@@ -10,28 +10,10 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
-#include <algorithm>
-#include <cmath>
 #include <utility>
 
 namespace settings {
   namespace {
-
-    std::unique_ptr<Flex> groupPicture(PageGroup group, const HomePictureContext& ctx) {
-      switch (group) {
-      case PageGroup::Desktop:
-        return homeDesktopPicture(ctx);
-      case PageGroup::Devices:
-        return homeDevicesPicture(ctx);
-      case PageGroup::Connections:
-        return homeConnectionsPicture(ctx);
-      case PageGroup::WindowsAndApps:
-        return homeWindowsPicture(ctx);
-      case PageGroup::Computer:
-        break;
-      }
-      return homeComputerPicture(ctx);
-    }
 
     std::unique_ptr<Label> line(std::string text, float size, FontWeight weight, ColorRole role) {
       return ui::label({
@@ -119,40 +101,16 @@ namespace settings {
   } // namespace
 
   void addSettingsHome(Flex& content, SettingsHomeContext ctx) {
-    using metrics::HomeLayout;
     const float scale = ctx.scale;
-    const bool list = ctx.layout == HomeLayout::List;
-    const float gap =
-        (ctx.layout == HomeLayout::Columns ? metrics::kHomeColumnGap : metrics::kHomeColumnGapNarrow) * scale;
     const float padding = metrics::kHomeRowPaddingH * scale;
-    const auto count = static_cast<float>(std::max<std::size_t>(ctx.groups.size(), 1));
-    const float width = list ? ctx.width * scale : std::floor((ctx.width * scale - gap * (count - 1.0F)) / count);
-    ctx.picture.width = width;
-    ctx.picture.open = ctx.open;
+    const float width = ctx.width * scale;
 
-    std::size_t rows = 1;
-    for (const auto& group : ctx.groups) {
-      rows = std::max(rows, group.places.size());
-    }
-    const auto air = metrics::homeAirFor(ctx.height, width / scale * kHomePictureHeight / kHomePictureWidth, rows);
-    const float rowHeight = metrics::kHomeRowHeight + (list ? 0.0F : air.row);
-
-    auto grid = list ? ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * scale})
-                     : ui::row({.align = FlexAlign::Start, .gap = gap - padding - padding});
+    auto list = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP24 * scale});
     for (auto& group : ctx.groups) {
       // A row's highlight reaches past the column on both sides, so its symbol stands on the column's edge.
       auto block = ui::column({.align = FlexAlign::Start, .width = width + padding + padding});
-      if (!list) {
-        auto picture = ui::row({.align = FlexAlign::Start});
-        picture->setPadding(air.gap * scale, padding, 0.0F, padding);
-        picture->addChild(groupPicture(group.group, ctx.picture));
-        block->addChild(std::move(picture));
-      }
       auto title = ui::column({.align = FlexAlign::Start});
-      title->setPadding(
-          (list ? 0.0F : metrics::kHomeTitleGapAbove + air.gap) * scale, padding,
-          (metrics::kHomeTitleGapBelow + (list ? 0.0F : air.gap)) * scale, padding
-      );
+      title->setPadding(0.0F, padding, metrics::kHomeTitleGapBelow * scale, padding);
       title->addChild(line(
           i18n::tr(settingsPageGroupLabelKey(group.group)), Tokens::typeTitle2.size * scale, FontWeight::SemiBold,
           ColorRole::Label1
@@ -162,15 +120,12 @@ namespace settings {
       auto column = makeColumn(group, ctx);
       column->setMinWidth(width + padding + padding);
       for (auto& place : group.places) {
-        addPlace(*column, std::move(place), ctx, width, rowHeight);
-      }
-      if (ctx.outColumns != nullptr) {
-        ctx.outColumns->push_back(column.get());
+        addPlace(*column, std::move(place), ctx, width, metrics::kHomeRowHeight);
       }
       block->addChild(std::move(column));
-      grid->addChild(std::move(block));
+      list->addChild(std::move(block));
     }
-    content.addChild(std::move(grid));
+    content.addChild(std::move(list));
   }
 
 } // namespace settings

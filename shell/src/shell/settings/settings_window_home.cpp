@@ -10,9 +10,6 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "notification/notification_manager.h"
 #include "pipewire/pipewire_service.h"
-#include "render/core/renderer.h"
-#include "render/render_context.h"
-#include "shell/profile/avatar_path.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
 #include "shell/settings/settings_content_changes.h"
@@ -30,10 +27,8 @@
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/label.h"
-#include "ui/controls/roving_list_nav.h"
 #include "ui/scroll_into_view.h"
 #include "ui/style.h"
-#include "util/string_utils.h"
 
 #include <algorithm>
 #include <cctype>
@@ -208,9 +203,43 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
   return {};
 }
 
+namespace {
+
+  constexpr std::string_view kStateOwner = "settings";
+  constexpr std::string_view kLastPageKey = "last_page";
+
+} // namespace
+
+std::string SettingsWindow::lastPage() const {
+  if (m_config != nullptr) {
+    const std::string kept = m_config->stateString(kStateOwner, kLastPageKey).value_or("");
+    if (const auto* page = settings::settingsPageFromId(kept); page != nullptr && page->id == kept) {
+      return kept;
+    }
+  }
+  return std::string(settings::kFirstSettingsPage);
+}
+
+void SettingsWindow::keepLastPage() {
+  if (m_config == nullptr || !std::ranges::contains(m_pages, sidebarPageId(), &settings::SettingsPage::id)) {
+    return;
+  }
+  if (m_config->stateString(kStateOwner, kLastPageKey) != m_selectedSection) {
+    (void)m_config->setStateString(kStateOwner, kLastPageKey, m_selectedSection);
+  }
+}
+
+void SettingsWindow::leaveHomeForPage() {
+  std::string search = std::exchange(m_searchQuery, {});
+  const NavEntry entry{.page = lastPage()};
+  applyNavEntry(entry);
+  m_searchQuery = std::move(search);
+  if (m_navIndex < m_navHistory.size()) {
+    m_navHistory[m_navIndex] = {.entry = entry};
+  }
+}
+
 void SettingsWindow::addHomeContent(float scale) {
-  const Config fallbackCfg{};
-  const Config& cfg = m_config != nullptr ? m_config->config() : fallbackCfg;
   forgetHome();
   std::vector<settings::HomeGroup> groups;
   for (const auto* page : m_pages) {
@@ -225,28 +254,12 @@ void SettingsWindow::addHomeContent(float scale) {
     groups.back().places.push_back(std::move(place));
   }
 
-  std::string wallpaper = m_config != nullptr ? m_config->getWallpaperPath({}) : std::string{};
-  if (wallpaper.starts_with("color:")) {
-    wallpaper.clear();
-  }
   settings::addSettingsHome(
       *m_contentContainer,
       settings::SettingsHomeContext{
           .scale = scale,
           .width = settings::metrics::homeWidthFor(static_cast<float>(m_surface->width()) / scale),
-          .height = static_cast<float>(m_surface->height()) / scale - settings::metrics::kTitleBarHeight,
-          .layout = m_homeLayout,
           .groups = std::move(groups),
-          .picture =
-              settings::HomePictureContext{
-                  .renderer = &m_surface->renderTarget().renderer(),
-                  .wallpaper = std::move(wallpaper),
-                  .dockEdge = cfg.dock.position,
-                  .dockShown = cfg.dock.enabled,
-                  .open = {},
-                  .avatar = shell::avatarDisplayPath(m_accounts, cfg),
-                  .initial = StringUtils::truncateUtf8CodePoints(sessionDisplayName(), 1),
-              },
           .open = [this](std::string page) { navigateTo(std::move(page)); },
           .scrollIntoView =
               [this](const Node* node) {
@@ -254,7 +267,6 @@ void SettingsWindow::addHomeContent(float scale) {
                   scrollNodeToView(*node);
                 }
               },
-          .outColumns = &m_homeColumns,
           .outValues = &m_homeValues,
       }
   );
@@ -335,7 +347,6 @@ void SettingsWindow::setHomeSwitch(std::string_view page, bool on) {
 }
 
 void SettingsWindow::forgetHome() {
-  m_homeColumns.clear();
   m_homeShown.clear();
   m_homeValues.clear();
 }
@@ -389,7 +400,7 @@ void SettingsWindow::goBack() {
     requestSceneRebuild();
     return;
   }
-  if (!navigateUp() && m_selectedSection != settings::kSettingsHome) {
+  if (!navigateUp() && !m_sidebarBuilt && m_selectedSection != settings::kSettingsHome) {
     navigateTo(std::string(settings::kSettingsHome));
   }
 }
@@ -401,25 +412,6 @@ void SettingsWindow::openSearch(std::string text) {
   }
   m_focusSearchOnRebuild = true;
   requestSceneRebuild();
-}
-
-bool SettingsWindow::moveBetweenColumns(std::uint32_t sym) {
-  if (sym != XKB_KEY_Left && sym != XKB_KEY_Right) {
-    return false;
-  }
-  const auto& columns = m_homeColumns;
-  const InputArea* focused = m_inputDispatcher.focusedArea();
-  const auto at = std::ranges::find_if(columns, [focused](const RovingListNavHost* column) {
-    return focused != nullptr && column->focusArea() == focused;
-  });
-  if (at == columns.end()) {
-    return false;
-  }
-  const auto index = at - columns.begin() + ((sym == XKB_KEY_Right) != Style::rtl() ? 1 : -1);
-  if (index >= 0 && index < std::ssize(columns)) {
-    m_inputDispatcher.setFocus(columns[static_cast<std::size_t>(index)]->focusArea());
-  }
-  return true;
 }
 
 void SettingsWindow::openNeighbourPage(int delta) {

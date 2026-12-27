@@ -1910,7 +1910,8 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
     windowButtons();
   }
   if (!home) {
-    // The one way out of a page's box: from search to the page, from a detail to its page, from a page to every page.
+    // The one way out of a page's box: from search to the page, from a detail to its page, from a page to every page
+    // where no sidebar lists them.
     const auto* page = settings::settingsPageFromId(m_selectedSection);
     const auto* parent =
         page != nullptr && !page->parent.empty() ? settings::settingsPageFromId(page->parent) : nullptr;
@@ -1923,7 +1924,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
       row->addChild(iconButton(Style::rtl() ? "chevron-right" : "chevron-left", "settings.window.back", [this] {
         goBack();
       }));
-    } else {
+    } else if (!m_sidebarBuilt || searching || parent != nullptr || !m_detail.empty()) {
       row->addChild(
           ui::button({
               .text = target,
@@ -2096,8 +2097,7 @@ void SettingsWindow::applyPageLayout(float scale) {
 bool SettingsWindow::pageInBox() const { return m_selectedSection != settings::kSettingsHome; }
 
 bool SettingsWindow::sidebarShown() const {
-  return pageInBox()
-      && !m_sidebarHidden
+  return !m_sidebarHidden
       && m_surface != nullptr
       && static_cast<float>(m_surface->width()) / uiScale() >= settings::metrics::kSidebarBreak;
 }
@@ -2852,8 +2852,9 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
     m_selectedSection.clear();
   }
   if (m_selectedSection.empty()) {
-    m_selectedSection = settings::kSettingsHome;
+    m_selectedSection = settings::kFirstSettingsPage;
   }
+  keepLastPage();
   if (m_navHistory.empty()) {
     m_navHistory.push_back({.entry = {.page = m_selectedSection, .bar = m_selectedBarName}});
     m_navIndex = 0;
