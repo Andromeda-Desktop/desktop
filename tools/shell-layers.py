@@ -7,41 +7,16 @@ Today's violations are in tools/shell-layers-allow.txt as "from to count"; a cou
 --update rewrites the list after a count fell; it refuses when any count rose.
 """
 
-import collections
-import re
 import sys
 import tomllib
 from pathlib import Path
+
+from include_scan import Edges, scan
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "shell/src"
 ALLOW = ROOT / "tools/shell-layers-allow.txt"
 LAYERS = ("services", "chrome", "features", "app")
-INCLUDE = re.compile(r'^\s*#\s*include "([^"]+)"', re.M)
-
-Edges = dict[tuple[str, str], int]
-
-
-def component(path: Path) -> str:
-    parts = path.relative_to(SRC).parts
-    if len(parts) == 1:
-        return "app"
-    return "/".join(parts[:2]) if parts[0] == "shell" and len(parts) > 2 else parts[0]
-
-
-def scan() -> Edges:
-    edges: Edges = collections.Counter()
-    for path in SRC.rglob("*"):
-        if path.suffix not in (".cpp", ".h"):
-            continue
-        for name in INCLUDE.findall(path.read_text(encoding="utf-8")):
-            target = SRC / name
-            # A linked folder (motion) belongs to a library, not to the shell.
-            if not target.is_file() or not target.resolve().is_relative_to(SRC):
-                continue
-            if component(target) != component(path):
-                edges[component(path), component(target)] += 1
-    return edges
 
 
 def reachable(start: str, edges: Edges) -> set[str]:
@@ -78,8 +53,7 @@ def load() -> Edges:
 def main() -> int:
     table = tomllib.loads((ROOT / "docs/modules.toml").read_text())["shell"]
     layer_of = {name: LAYERS.index(layer) for layer, names in table.items() for name in names}
-    edges = scan()
-    known = {component(p) for p in SRC.rglob("*") if p.suffix in (".cpp", ".h")}
+    edges, known = scan(SRC, nested=("shell",))
     if gone := sorted(layer_of.keys() - known):
         print(f"shell-layers: docs/modules.toml names components that do not exist: {', '.join(gone)}")
         return 1

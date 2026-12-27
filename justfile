@@ -147,6 +147,10 @@ modules:
 shell-layers *flags:
     @tools/shell-layers.py {{flags}}
 
+# Include loops: fails when a loop in shell, compositor or libdesk-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
+include-loops *flags:
+    @tools/include-loops.py {{flags}}
+
 # Core owners: fails when code bypasses an owner (.agent/TASK-core.md); --update tightens tools/core-check-allow.txt.
 core-check *flags:
     @tools/core-check.py {{flags}}
@@ -192,12 +196,12 @@ win-check:
 macos-terminal:
     tools/macos/terminal.sh
 
-# The gate a session runs: shell layers, module boundaries, core owners, and the unit tests of each module that differs from its green record (refs/green/<module>).
-check: shell-layers modules core-check
+# The gate a session runs: shell layers, include loops, module boundaries, core owners, and the unit tests of each module that differs from its green record (refs/green/<module>).
+check: shell-layers include-loops modules core-check
     @tools/quiet.sh check
 
 # Every suite, with the compositor checks and the E2E scripts. Too long for a session: GitHub runs these.
-check-all: shell-layers modules core-check test link system
+check-all: shell-layers include-loops modules core-check test link system
     cd compositor && just check
     just e2e
 
