@@ -87,6 +87,8 @@ options = "grp:alt_shift_toggle"
 
 `options` accepts XKB options such as `caps:escape` or `compose:ralt`. Invalid layouts, variants, and models are reported in the log and fall back to the system default. Run `xkbcli list` to inspect available values.
 
+Caps Lock lets go when it is pressed, not when the key comes up, so fast typing gives "Hello" and not "HEllo". Options that turn the key into something else keep their own behavior.
+
 When `[input.keyboard]` sets none of `layout`, `variant`, `options`, and `model`, Andromeda uses the X11 keymap configured with `localectl set-x11-keymap`, read from systemd-localed at startup and on every config reload. Run `andromeda msg config-reload` to apply a keymap changed with `localectl`. Without systemd-localed, the `XKB_DEFAULT_*` environment variables apply, then `us`. A `[[input.device]]` rule that sets any of these keys uses only its own and `[input.keyboard]`'s values.
 
 Run `andromeda keyboard-layouts` to list the configured layouts. The active one is prefixed with `*`.
