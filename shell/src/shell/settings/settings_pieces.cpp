@@ -319,31 +319,6 @@ namespace settings::pieces {
     });
   }
 
-  std::unique_ptr<Flex> listed(std::string title, std::vector<ListRow> rows, std::unique_ptr<Node> foot, float scale) {
-    auto piece = plate(FlexDirection::Vertical, scale);
-    piece->setAlign(FlexAlign::Stretch);
-    piece->setGap(Tokens::spaceP8 * scale);
-    piece->setPadding(
-        Tokens::spaceP16 * scale, Tokens::spaceP4 * scale, Tokens::spaceP12 * scale, Tokens::spaceP4 * scale
-    );
-    const auto inset = [&](std::unique_ptr<Node> node) {
-      auto line = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP12 * scale, .fillWidth = true});
-      node->setFlexGrow(1.0F);
-      line->addChild(std::move(node));
-      return line;
-    };
-    piece->addChild(inset(name(std::move(title), FontWeight::SemiBold, scale)));
-    auto list = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale, .flexGrow = 1.0F});
-    for (ListRow& row : rows) {
-      list->addChild(listRow(std::move(row), scale));
-    }
-    piece->addChild(std::move(list));
-    if (foot != nullptr) {
-      piece->addChild(inset(std::move(foot)));
-    }
-    return piece;
-  }
-
   std::unique_ptr<Flex>
   titled(std::string title, std::unique_ptr<Node> control, float scale, Room room, std::unique_ptr<Node> trailing) {
     const bool tight = room == Room::Tight;

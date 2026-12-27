@@ -8,6 +8,7 @@
 #include "shell/settings/settings_search.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_window.h"
+#include "system/easyeffects_service.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
@@ -45,6 +46,11 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
     m_bluetoothPage.reset();
   }
   m_bluetoothPage.forget.clear();
+  if (entry.page != "sound") {
+    m_soundPage.reset();
+  } else if (m_effectsProvider != nullptr && m_effectsProvider() != nullptr) {
+    m_effectsProvider()->refreshAsync();
+  }
   m_contentScrollState.offset = 0.0F;
   m_scrollSection.clear();
   // Swap, initramfs and logind can change outside Settings; the page shows them as they are now.

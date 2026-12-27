@@ -36,6 +36,7 @@
 #include "shell/settings/widget_add_popup.h"
 #include "shell/control_center/detail/detail_page.h"
 #include "shell/settings/settings_content_bluetooth.h"
+#include "shell/settings/settings_content_sound.h"
 #include "shell/settings/settings_content_wifi.h"
 #include "shell/settings/wifi_join_form.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
@@ -69,6 +70,7 @@ class BiometricEnrollment;
 class BluetoothAgent;
 class SessionBus;
 class Box;
+class EasyEffectsService;
 class BluetoothService;
 class AndroidModel;
 class PrintersModel;
@@ -240,6 +242,11 @@ public:
   }
   void setHotspotProvider(std::function<NmHotspot*()> hotspot) { m_hotspotProvider = std::move(hotspot); }
   void setBluetoothAgentProvider(std::function<BluetoothAgent*()> agent) { m_bluetoothAgentProvider = std::move(agent); }
+  // EasyEffects profiles (null without it) and a short sound on the output in use, for the Sound page.
+  void setSoundExtras(std::function<EasyEffectsService*()> effects, std::function<void()> testSound) {
+    m_effectsProvider = std::move(effects);
+    m_testSound = std::move(testSound);
+  }
   // Wallpaper, focus or anything else the first screen names changed.
   void onHomeValuesChanged();
   // Rebuilds an open Wi-Fi, Bluetooth or Network page; skipped while a password field is open.
@@ -862,6 +869,9 @@ private:
   settings::WifiPageState m_wifiPage;
   std::function<BluetoothAgent*()> m_bluetoothAgentProvider;
   settings::BluetoothPageState m_bluetoothPage;
+  std::function<EasyEffectsService*()> m_effectsProvider;
+  std::function<void()> m_testSound;
+  settings::SoundPageState m_soundPage;
   std::unique_ptr<sdbus::IProxy> m_portalProxy;
   // The Control Center page a view of this window draws (hotspot, join with a code), and its view's name.
   std::unique_ptr<control_center::DetailPage> m_hosted;

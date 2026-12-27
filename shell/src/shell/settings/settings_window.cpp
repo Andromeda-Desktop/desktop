@@ -787,6 +787,7 @@ void SettingsWindow::destroyWindow() {
   closeSignIn();
   m_wifiPage.reset();
   m_bluetoothPage.reset();
+  m_soundPage.reset();
   releaseHostedContent(false);
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
     models->setWatched(false);

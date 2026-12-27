@@ -325,6 +325,11 @@ void SettingsWindow::addSoundContent(
           .rows = shownRows(),
           .factory = &factory,
           .appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); },
+          .effects = m_effectsProvider ? m_effectsProvider() : nullptr,
+          .page = &m_soundPage,
+          .highlight = m_highlightKey,
+          .rebuild = [this] { requestContentRebuild(); },
+          .testSound = m_testSound,
       }
   );
 }
