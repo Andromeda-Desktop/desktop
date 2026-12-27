@@ -1,9 +1,9 @@
 #pragma once
 
+#include "core/latest_request.h"
 #include "core/timer_manager.h"
 
 #include <chrono>
-#include <cstdint>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -13,7 +13,7 @@
 // real one. The service that owns the value holds this, so every view of it agrees. Main loop only.
 template <typename T> class Requested {
 public:
-  using Ticket = std::uint64_t;
+  using Ticket = LatestRequest::Ticket;
   static constexpr std::chrono::milliseconds kTimeout{15000};
 
   // `onTimeout` runs when a request is given up: the owner tells its listeners there.
@@ -22,10 +22,10 @@ public:
 
   // A newer request replaces an open one; replies to the older one are ignored.
   Ticket request(T wanted) {
-    const Ticket ticket = nextTicket();
-    m_state = Sent{std::move(wanted), ticket};
+    const Ticket ticket = m_latest.begin();
+    m_state = Sent{std::move(wanted)};
     m_timer.start(m_timeout, [this] {
-      m_state = Idle{};
+      reset();
       if (const auto notify = m_onTimeout) {
         notify();
       }
@@ -35,8 +35,8 @@ public:
 
   // The backend took the request and the real value may still be on its way: open until observe() sees it.
   void accepted(Ticket ticket, const T& actual) {
-    if (const auto* sent = std::get_if<Sent>(&m_state); sent != nullptr && sent->ticket == ticket) {
-      Accepted next{sent->wanted, ticket};
+    if (auto* sent = std::get_if<Sent>(&m_state); sent != nullptr && m_latest.current(ticket)) {
+      Accepted next{std::move(sent->wanted)};
       m_state = std::move(next);
       observe(actual);
     }
@@ -61,22 +61,14 @@ public:
     return true;
   }
 
+  // Gives up the open request: the thing it was for is gone.
   void reset() {
+    m_latest.cancel();
     m_state = Idle{};
     m_timer.stop();
   }
 
-  [[nodiscard]] bool current(Ticket ticket) const {
-    return std::visit(
-        Match{
-            [](const Idle&) { return false; },
-            [ticket](const Sent& s) { return s.ticket == ticket; },
-            [ticket](const Accepted& a) { return a.ticket == ticket; },
-        },
-        m_state
-    );
-  }
-
+  [[nodiscard]] bool current(Ticket ticket) const { return open() && m_latest.current(ticket); }
   [[nodiscard]] bool open() const { return !std::holds_alternative<Idle>(m_state); }
 
   [[nodiscard]] std::optional<T> wanted() const {
@@ -96,22 +88,15 @@ private:
   struct Idle {};
   struct Sent {
     T wanted;
-    Ticket ticket;
   };
   struct Accepted {
     T wanted;
-    Ticket ticket;
   };
   template <typename... F> struct Match : F... {
     using F::operator()...;
   };
 
-  // One sequence for all instances, so a reply never matches a request made by a later instance.
-  static Ticket nextTicket() {
-    static Ticket last = 0;
-    return ++last;
-  }
-
+  LatestRequest m_latest;
   std::variant<Idle, Sent, Accepted> m_state;
   std::function<void()> m_onTimeout;
   std::chrono::milliseconds m_timeout;
