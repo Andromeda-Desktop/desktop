@@ -4,7 +4,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/dock/dock_instance.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 
 #include <vector>

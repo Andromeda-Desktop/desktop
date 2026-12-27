@@ -1,8 +1,8 @@
 #pragma once
 
+#include "app_catalog/desktop_entry.h"
 #include "launcher/launcher_provider.h"
 #include "launcher/provider_roles.h"
-#include "system/desktop_entry.h"
 
 #include <cstdint>
 #include <optional>

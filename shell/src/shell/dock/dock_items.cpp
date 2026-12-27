@@ -20,7 +20,7 @@
 #include "shell/dock/dock_model.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/icon_resolver.h"
-#include "system/internal_app_metadata.h"
+#include "app_catalog/internal_app_metadata.h"
 #include "ui/app_icon_colorization.h"
 #include "ui/builders.h"
 #include "ui/palette.h"

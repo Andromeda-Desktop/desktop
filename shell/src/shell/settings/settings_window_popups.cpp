@@ -31,7 +31,7 @@
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/widget_settings_registry.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/system_report.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"

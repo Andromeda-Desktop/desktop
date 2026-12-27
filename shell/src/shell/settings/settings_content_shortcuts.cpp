@@ -9,7 +9,7 @@
 #include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
 #include "compositors/shortcut_actions.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/segmented.h"

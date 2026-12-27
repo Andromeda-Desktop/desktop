@@ -6,7 +6,7 @@
 #include "dock/dock_settings.h"
 #include "notification/notification_manager.h"
 #include "system/pinned_apps.h"
-#include "system/app_identity.h"
+#include "app_catalog/app_identity.h"
 #include "util/string_utils.h"
 #include "compositors/wayland_toplevels.h"
 

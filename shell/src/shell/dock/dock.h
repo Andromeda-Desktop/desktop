@@ -9,7 +9,7 @@
 #include "shell/dock/dock_launch.h"
 #include "shell/focus/shell_focus.h"
 #include "shell/bar/widgets/taskbar_preview.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/icon_resolver.h"
 
 #include <array>

@@ -14,7 +14,7 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_window.h"
 #include "system/app_permissions.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/dialogs/file_dialog.h"
 #include "util/parse_number.h"
 

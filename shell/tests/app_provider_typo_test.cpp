@@ -1,5 +1,5 @@
+#include "app_catalog/desktop_entry.h"
 #include "launcher/app_provider.h"
-#include "system/desktop_entry.h"
 #include "tests/test_check.h"
 
 #include <algorithm>

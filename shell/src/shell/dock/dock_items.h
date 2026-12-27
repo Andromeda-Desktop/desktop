@@ -2,7 +2,7 @@
 
 #include "render/animation/animation_manager.h"
 #include "shell/clock_icon.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 
 #include <array>
 #include <cstdint>

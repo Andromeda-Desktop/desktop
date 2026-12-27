@@ -23,7 +23,7 @@
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/default_apps.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "system/launch_context.h"
 #include "ui/app_icon.h"

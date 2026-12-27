@@ -1,7 +1,7 @@
 #include "async_file_wait.h"
 #include "launcher/app_provider.h"
 #include "system/default_apps.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "tests/test_check.h"
 
 #include <cstdlib>

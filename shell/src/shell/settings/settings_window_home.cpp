@@ -25,7 +25,7 @@
 #include "shell/settings/settings_window.h"
 #include "shell/settings/vpn_page.h"
 #include "system/default_apps.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/distro_info.h"
 #include "time/time_format.h"
 #include "ui/builders.h"

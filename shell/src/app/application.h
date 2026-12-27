@@ -100,7 +100,7 @@
 #include "shell/activity/activity_window.h"
 #include "shell/wallpaper/wallpaper_window.h"
 #include "system/container_service.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "dbus/name_owner_watch.h"
 #include "system/activity_actions.h"
 #include "system/ambient_brightness.h"

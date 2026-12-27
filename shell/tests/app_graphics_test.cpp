@@ -2,7 +2,7 @@
 // kept for each app, for apps started here and for files opened with an app.
 #include "system/app_graphics.h"
 
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "system/launch_context.h"
 #include "tests/test_check.h"

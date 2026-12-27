@@ -1,6 +1,6 @@
 #pragma once
 
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 
 #include <optional>
 #include <span>

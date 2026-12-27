@@ -10,7 +10,7 @@
 #include "render/core/thumbnail_service.h"
 #include "shell/launcher/launcher.h"
 #include "shell/launcher/launcher_view.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/icon_resolver.h"
 
 #include <array>

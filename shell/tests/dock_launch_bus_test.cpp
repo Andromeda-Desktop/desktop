@@ -1,6 +1,6 @@
 // On a private bus, a stand-in Files owner can decline a request before adoption,
 // reply ambiguously, or hold a reply past the real transport's timeout.
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"

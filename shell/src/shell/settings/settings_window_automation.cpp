@@ -11,7 +11,7 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_window.h"
 #include "system/app_permissions.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/icon_resolver.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"

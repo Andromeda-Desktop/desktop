@@ -6,7 +6,7 @@
 #include "i18n/i18n.h"
 #include "launcher/launcher_provider.h"
 #include "shell/panel/panel_manager.h"
-#include "system/app_identity.h"
+#include "app_catalog/app_identity.h"
 #include "system/default_apps.h"
 #include "system/desktop_entry_launch.h"
 #include "system/launch_files.h"

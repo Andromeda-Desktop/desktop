@@ -25,7 +25,7 @@
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/dock/dock_drop.h"
 #include "shell/dock/dock_trash.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "shell/shelf/shelf_store.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"

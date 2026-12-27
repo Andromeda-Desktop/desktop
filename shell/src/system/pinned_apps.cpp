@@ -1,7 +1,7 @@
 #include "system/pinned_apps.h"
 
+#include "app_catalog/internal_app_metadata.h"
 #include "core/log.h"
-#include "system/internal_app_metadata.h"
 
 #include <algorithm>
 

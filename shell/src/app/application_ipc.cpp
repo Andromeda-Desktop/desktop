@@ -22,7 +22,7 @@
 #include "shell/stats/stats_panel.h"
 #include "shell/notification_center/notification_icon.h"
 #include "system/default_app_candidates.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "wayland/surface.h"
 #include "compositors/compositor_detect.h"

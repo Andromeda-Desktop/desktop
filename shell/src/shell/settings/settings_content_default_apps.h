@@ -1,7 +1,7 @@
 #pragma once
 
+#include "app_catalog/desktop_entry.h"
 #include "system/default_apps.h"
-#include "system/desktop_entry.h"
 
 #include <functional>
 #include <span>

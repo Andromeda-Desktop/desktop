@@ -27,7 +27,7 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/setup_wizard/setup_wizard_import.h"
 #include "system/default_app_candidates.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/display_manager.h"
 #include "system/index_client.h"
 #include "system/xkb_layout_catalog.h"

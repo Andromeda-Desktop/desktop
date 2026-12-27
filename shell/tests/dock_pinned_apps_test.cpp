@@ -1,5 +1,5 @@
 #include "system/pinned_apps.h"
-#include "system/internal_app_metadata.h"
+#include "app_catalog/internal_app_metadata.h"
 #include "tests/test_check.h"
 
 #include <algorithm>

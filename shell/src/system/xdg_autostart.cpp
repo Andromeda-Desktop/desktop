@@ -3,6 +3,7 @@
 #include "dbus/systemd/systemd_unit_name.h"
 #include "core/freedesktop_key_file.h"
 #include "protocols/xdg_dirs.h"
+#include "util/executable_lookup.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -11,7 +12,6 @@
 #include <fstream>
 #include <map>
 #include <set>
-#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -53,16 +53,6 @@ namespace {
   }
 
 } // namespace
-
-bool executableExists(const std::string& program) {
-  if (program.contains('/')) {
-    return ::access(program.c_str(), X_OK) == 0;
-  }
-  const char* path = std::getenv("PATH");
-  return std::ranges::any_of(splitList(path != nullptr ? path : "/usr/local/bin:/usr/bin", ':'), [&](const auto& dir) {
-    return ::access(std::format("{}/{}", dir, program).c_str(), X_OK) == 0;
-  });
-}
 
 AutostartDirs autostartDirsFromEnv() {
   AutostartDirs dirs;

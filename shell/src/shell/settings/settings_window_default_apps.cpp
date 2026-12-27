@@ -2,7 +2,7 @@
 #include "core/files/file_watcher.h"
 #include "shell/settings/settings_content_default_apps.h"
 #include "shell/settings/settings_window.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 
 #include <utility>
 

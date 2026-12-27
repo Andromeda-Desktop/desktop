@@ -1,6 +1,6 @@
+#include "app_catalog/desktop_entry.h"
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/notification_apps.h"
-#include "system/desktop_entry.h"
 #include "tests/test_check.h"
 
 #include <array>

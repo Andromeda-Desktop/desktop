@@ -1,6 +1,6 @@
+#include "app_catalog/desktop_entry.h"
 #include "i18n/i18n_service.h"
 #include "launcher/app_provider.h"
-#include "system/desktop_entry.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"
 

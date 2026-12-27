@@ -1,3 +1,4 @@
+#include "app_catalog/desktop_entry.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/compositor_platform.h"
@@ -11,7 +12,6 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_window.h"
-#include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"

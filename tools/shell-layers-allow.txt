@@ -2,7 +2,6 @@
 clipboard config 3
 clipboard security 2
 compositors clipboard 1
-compositors system 3
 config scripting 3
 config shell 1
 config shell/bar 2
@@ -16,12 +15,11 @@ launcher shell/settings 6
 launcher shell/wallpaper 1
 notification config 3
 notification security 2
-notification system 3
 scripting clipboard 1
 scripting compositors 2
 scripting config 10
 scripting notification 4
-scripting system 5
+scripting system 3
 security config 3
 shell shell/bar 1
 shell shell/dock 1

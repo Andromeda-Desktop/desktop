@@ -1,8 +1,8 @@
 #include "shell/settings/notification_apps.h"
 
+#include "app_catalog/desktop_entry.h"
 #include "i18n/i18n.h"
 #include "notification/notification_filter.h"
-#include "system/desktop_entry.h"
 
 #include <algorithm>
 

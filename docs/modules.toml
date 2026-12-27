@@ -32,7 +32,7 @@ docs = { meta = true }
 # feature never includes another feature. A component not named here is a feature. tools/shell-layers.py checks it.
 [shell]
 services = [
-  "alarm", "alerts", "auth", "bar", "calculator", "calendar", "cli", "clipboard", "compositors", "config", "core",
+  "alarm", "alerts", "app_catalog", "auth", "bar", "calculator", "calendar", "cli", "clipboard", "compositors", "config", "core",
   "countdown", "dbus", "dock", "hooks", "idle", "ipc", "lock_notice", "models", "net", "notes", "notification",
   "picture_text", "pipewire", "scripting", "security", "session", "speech", "system", "theme", "theme_files", "time",
   "util",

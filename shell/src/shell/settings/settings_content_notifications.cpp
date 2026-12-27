@@ -11,7 +11,7 @@
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_row_pieces.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/style.h"
