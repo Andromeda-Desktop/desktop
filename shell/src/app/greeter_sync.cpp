@@ -29,6 +29,7 @@ void GreeterSync::start() {
   m_keyboard = m_config.config().onScreenKeyboard;
   m_clock24h = formatIs24Hour(m_config.config().shell.timeFormat);
   m_language = i18n::Service::instance().language();
+  m_uiScale = m_config.config().accessibility.uiScale;
   greeter::setLockWallpaperBakeReady([this] { scheduleAuto(); });
 }
 
@@ -36,10 +37,13 @@ void GreeterSync::onConfigReload() {
   const bool clock24h = formatIs24Hour(m_config.config().shell.timeFormat);
   const std::string_view language = i18n::Service::instance().language();
   const OnScreenKeyboardConfig& keyboard = m_config.config().onScreenKeyboard;
+  const float uiScale = m_config.config().accessibility.uiScale;
   if (m_config.config().lockscreen != m_lockscreen
       || keyboard != m_keyboard
       || clock24h != m_clock24h
+      || uiScale != m_uiScale
       || language != m_language) {
+    m_uiScale = uiScale;
     m_lockscreen = m_config.config().lockscreen;
     m_keyboard = keyboard;
     m_clock24h = clock24h;
