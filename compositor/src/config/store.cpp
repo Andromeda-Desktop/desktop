@@ -365,6 +365,10 @@ namespace andromeda {
 
   const AnimationSettings& animationSettings() { return config().animation; }
 
+  const LayoutSettings& layoutSettings() { return config().layout; }
+
+  const std::vector<ScratchpadConfig>& scratchpadSettings() { return config().scratchpads; }
+
   const std::vector<ConfigDiagnostic>& configDiagnostics() { return configStore().diagnostics(); }
 
   const std::filesystem::path& configRootPath() { return configStore().rootPath(); }

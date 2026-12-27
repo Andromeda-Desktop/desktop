@@ -10,12 +10,14 @@
 #include "input/input_settings.h"
 #include "input/key_assist.h"
 #include "layout/layout.h"
+#include "layout/layout_settings.h"
 #include "output/output_settings.h"
 #include "qos/policy.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
 #include "scene/ssd_frame_geometry.h"
 #include "workspace/workspace_axis.h"
+#include "workspace/workspace_settings.h"
 
 #include <algorithm>
 #include <array>
@@ -34,146 +36,6 @@ namespace andromeda {
 
   struct ConfigReloadResult;
 
-  // Which kinds of joining window are allowed to push a fullscreen window out of
-  // fullscreen (new_exits_fullscreen). A bitmask so any combination is expressible.
-  enum class FullscreenExitScope : uint8_t {
-    None = 0,
-    Tiled = 1 << 0,
-    Floating = 1 << 1,
-    Pinned = 1 << 2,
-    All = Tiled | Floating | Pinned,
-  };
-
-  // Which maximize state a tiled or floating-layout window's own maximize request enters (client_maximize).
-  enum class ClientMaximize : uint8_t {
-    Column,
-    Edges,
-  };
-
-  // Per-workspace layout overrides (all optional → inherit Config::Layout).
-  struct WorkspaceLayoutOverrides {
-    std::optional<LayoutMode> mode;
-    std::optional<int> gap;
-    LayoutStrutOverrides struts;
-    std::optional<std::vector<double>> extentPresets;
-    std::optional<FullscreenExitScope> newExitsFullscreen;
-    std::optional<ClientMaximize> clientMaximize;
-    struct Scrolling {
-      std::optional<double> defaultExtentFraction;
-      std::optional<bool> centerUnderfullStrip;
-      std::optional<CenterFocusedColumn> centerFocused;
-      std::optional<bool> centerOnOverviewSelect;
-      bool operator==(const Scrolling&) const = default;
-    } scrolling;
-    struct Dwindle {
-      std::optional<bool> preserveSplit;
-      std::optional<bool> newTowardCursor;
-      bool operator==(const Dwindle&) const = default;
-    } dwindle;
-    struct Master {
-      std::optional<double> defaultWidthFraction;
-      std::optional<bool> newOnTop;
-      std::optional<bool> newBecomesMaster;
-      std::optional<MasterPosition> position;
-      bool operator==(const Master&) const = default;
-    } master;
-    struct Tabs {
-      std::optional<ColumnDisplay> defaultDisplay;
-      std::optional<NewTabPosition> newTabPosition;
-      std::optional<bool> wrapFocus;
-      std::optional<bool> scrollSwitchesTabs;
-      std::optional<bool> middleClickCloses;
-      bool operator==(const Tabs&) const = default;
-    } tabs;
-
-    bool operator==(const WorkspaceLayoutOverrides&) const = default;
-  };
-
-  // Rule parsed from a [[workspace]] entry. Exactly one selector is set. A
-  // name also declares a persistent member of matching dynamic inventories.
-  struct WorkspaceConfig {
-    std::string name;
-    std::string output;       // optional output selector
-    std::optional<int> index; // optional 1-based position selector
-    WorkspaceLayoutOverrides layout;
-    bool operator==(const WorkspaceConfig&) const = default;
-  };
-
-  // A user-defined scratchpad. An empty list means that Andromeda provides the
-  // implicit scratchpad named "default" instead.
-  struct ScratchpadConfig {
-    std::string name;
-    std::string spawnWhenEmpty;
-    bool hideWhenEmpty = false;
-    bool operator==(const ScratchpadConfig&) const = default;
-  };
-
-  // Fully resolved layout config. Owned by each Workspace.
-  struct ResolvedLayoutConfig {
-    LayoutMode mode = LayoutMode::Scrolling;
-    int gap = 8;
-    LayoutStruts struts;
-    std::vector<double> extentPresets{1.0 / 3, 0.5, 2.0 / 3};
-    FullscreenExitScope newExitsFullscreen = FullscreenExitScope::None;
-    ClientMaximize clientMaximize = ClientMaximize::Column;
-    struct Scrolling {
-      std::optional<double> defaultExtentFraction;
-      bool centerUnderfullStrip = true;
-      CenterFocusedColumn centerFocused = CenterFocusedColumn::Never;
-      bool centerOnOverviewSelect = false;
-      // Axis-agnostic layout state is preserved when config reload changes direction.
-      ScrollingDirection direction = ScrollingDirection::Horizontal;
-      bool operator==(const Scrolling&) const = default;
-    } scrolling;
-    struct Dwindle {
-      bool preserveSplit = false;
-      bool newTowardCursor = false;
-      bool operator==(const Dwindle&) const = default;
-    } dwindle;
-    struct Master {
-      double defaultWidthFraction = 0.55;
-      bool newOnTop = true;
-      bool newBecomesMaster = false;
-      MasterPosition position = MasterPosition::Left;
-      bool operator==(const Master&) const = default;
-    } master;
-    struct Tabs {
-      ColumnDisplay defaultDisplay = ColumnDisplay::Normal;
-      NewTabPosition newTabPosition = NewTabPosition::End;
-      bool wrapFocus = true;
-      bool scrollSwitchesTabs = true;
-      bool middleClickCloses = false;
-      // Derived from [appearance.tab_bar]; set by resolve function. The bar's space is part of the layout.
-      int barHeight = 24;
-      // [appearance.tab_bar] gap, or the layout gap when that is -1.
-      int barGap = 8;
-      TabBarPosition barPosition = TabBarPosition::Top;
-      bool hideWhenSingle = false;
-      // Whether bars are drawn unless a group says otherwise.
-      bool barVisible = true;
-      bool operator==(const Tabs&) const = default;
-    } tabs;
-    // Derived from gap + appearance border widths; set by resolve function.
-    int totalGap = 0; // gap + 2 * totalBorderWidth
-    int edgePad = 0;  // gap + totalBorderWidth
-    bool operator==(const ResolvedLayoutConfig&) const = default;
-  };
-
-  // Resolved workspace entry for a specific output. Anonymous entries use
-  // their current one-based position as the protocol label; `named` keeps an
-  // explicit configured name stable across inventory reconciliation.
-  struct ResolvedWorkspace {
-    std::string name;
-    bool named = false;
-    ResolvedLayoutConfig layout;
-    bool operator==(const ResolvedWorkspace&) const = default;
-  };
-  struct ResolvedWorkspaceSet {
-    bool dynamic = false;
-    size_t omittedNamed = 0;
-    std::vector<ResolvedWorkspace> workspaces;
-    bool operator==(const ResolvedWorkspaceSet&) const = default;
-  };
   // Which X11 windows are drawn at the display's physical resolution on a scaled output.
   enum class XwaylandResolution : uint8_t { Off, On, Games };
 
@@ -548,55 +410,9 @@ namespace andromeda {
 
     ScreenCornersSettings screenCorners;
 
-    struct Layout {
-      LayoutMode mode = LayoutMode::Scrolling;
-      int gap = 8;
-      LayoutStruts struts;
-      std::vector<double> extentPresets{1.0 / 3, 0.5, 2.0 / 3};
-      FullscreenExitScope newExitsFullscreen = FullscreenExitScope::None;
-      ClientMaximize clientMaximize = ClientMaximize::Column;
-      struct Scrolling {
-        std::optional<double> defaultExtentFraction;
-        bool centerUnderfullStrip = true;
-        CenterFocusedColumn centerFocused = CenterFocusedColumn::Never;
-        // Center the column picked in the overview on close, like column-center, whatever centerFocused says.
-        bool centerOnOverviewSelect = false;
-        bool operator==(const Scrolling&) const = default;
-      } scrolling;
-      struct Dwindle {
-        bool preserveSplit = false;
-        bool newTowardCursor = false;
-        bool operator==(const Dwindle&) const = default;
-      } dwindle;
-      struct Master {
-        double defaultWidthFraction = 0.55;
-        bool newOnTop = true;
-        bool newBecomesMaster = false;
-        MasterPosition position = MasterPosition::Left;
-        bool operator==(const Master&) const = default;
-      } master;
-      struct Tabs {
-        ColumnDisplay defaultDisplay = ColumnDisplay::Normal;
-        NewTabPosition newTabPosition = NewTabPosition::End;
-        bool wrapFocus = true;
-        bool scrollSwitchesTabs = true;
-        bool middleClickCloses = false;
-        bool operator==(const Tabs&) const = default;
-      } tabs;
-      bool operator==(const Layout&) const = default;
-    } layout;
+    LayoutSettings layout;
 
-    // Clear `layout.gap` outside decoration edges: borders are drawn outside the
-    // surface, so tile spacing and usable-area insets include total border width.
-    [[nodiscard]] int layoutGap() const { return layout.gap + 2 * appearance.totalBorderWidth(); }
-    [[nodiscard]] int layoutEdgePad() const { return layout.gap + appearance.totalBorderWidth(); }
-
-    struct Workspaces {
-      // Re-selecting the active workspace jumps back to the previous one.
-      bool backAndForth = false;
-      bool emptyAbove = false;
-      bool operator==(const Workspaces&) const = default;
-    } workspaces;
+    WorkspacesSettings workspaces;
 
     struct ScreenCast {
       // Allow target-changing actions immediately. By default, the first such

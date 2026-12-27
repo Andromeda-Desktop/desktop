@@ -39,8 +39,6 @@ ANDROMEDA_TEST(globalLayoutUsesTheCallerOwnedConfig) {
   CHECK_EQ(firstLayout.gap, 11);
   CHECK_EQ(firstLayout.totalGap, 27);
   CHECK_EQ(firstLayout.edgePad, 19);
-  CHECK_EQ(first.layoutGap(), firstLayout.totalGap);
-  CHECK_EQ(first.layoutEdgePad(), firstLayout.edgePad);
   CHECK(!firstLayout.dwindle.preserveSplit);
 
   Config second;

@@ -158,9 +158,8 @@ namespace andromeda {
         resolved.tabs.middleClickCloses = *overrides.tabs.middleClickCloses;
       }
       resolved.tabs.barGap = tabBarGap(config.appearance, resolved.gap);
-      const int borderWidth = config.appearance.totalBorderWidth();
-      resolved.totalGap = resolved.gap + 2 * borderWidth;
-      resolved.edgePad = resolved.gap + borderWidth;
+      resolved.totalGap = layoutTotalGap(config.appearance, resolved.gap);
+      resolved.edgePad = layoutEdgePad(config.appearance, resolved.gap);
     }
 
     // A rule without a pattern places no constraint, which an empty pattern does not change. With any, the value must
@@ -619,9 +618,8 @@ namespace andromeda {
     resolved.tabs.hideWhenSingle = config.appearance.tabBar.hideWhenSingle;
     resolved.tabs.barVisible = config.appearance.tabBar.visible;
     resolved.tabs.barGap = tabBarGap(config.appearance, resolved.gap);
-    const int borderWidth = config.appearance.totalBorderWidth();
-    resolved.totalGap = resolved.gap + 2 * borderWidth;
-    resolved.edgePad = resolved.gap + borderWidth;
+    resolved.totalGap = layoutTotalGap(config.appearance, resolved.gap);
+    resolved.edgePad = layoutEdgePad(config.appearance, resolved.gap);
     return resolved;
   }
 

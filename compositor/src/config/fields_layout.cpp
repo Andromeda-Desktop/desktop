@@ -148,7 +148,7 @@ namespace andromeda {
       return parsed;
     }
 
-    // The global `[layout]` and a workspace's `layout` override share their keys; `L` is Config::Layout or
+    // The global `[layout]` and a workspace's `layout` override share their keys; `L` is LayoutSettings or
     // WorkspaceLayoutOverrides, whose members are the same, optional in the override.
     template <typename L> const registry::Fields<L>& layoutFields() {
       using registry::boolean;
@@ -214,7 +214,7 @@ namespace andromeda {
                 registry::assign(target.newExitsFullscreen, parseFullscreenExitScope(node, path));
               },
               [](const L& defaults) -> nlohmann::ordered_json {
-                if constexpr (std::is_same_v<L, Config::Layout>) {
+                if constexpr (std::is_same_v<L, LayoutSettings>) {
                   return fullscreenExitScopeJson(defaults.newExitsFullscreen);
                 } else {
                   return defaults.newExitsFullscreen ? fullscreenExitScopeJson(*defaults.newExitsFullscreen) : nullptr;
@@ -416,7 +416,7 @@ namespace andromeda {
   }
 
   registry::Field<Config> layoutTable() {
-    return registry::table("layout", &Config::layout, layoutFields<Config::Layout>());
+    return registry::table("layout", &Config::layout, layoutFields<LayoutSettings>());
   }
 
   registry::Field<Config> workspaceRulesTable() {

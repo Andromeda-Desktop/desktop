@@ -1,6 +1,6 @@
 #include "layout/dwindle.h"
 
-#include "config/config.h"
+#include "layout/layout_settings.h"
 
 #include <algorithm>
 #include <cmath>

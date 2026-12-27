@@ -1,6 +1,6 @@
 #include "layout/layout.h"
 
-#include "config/config.h"
+#include "layout/layout_settings.h"
 #include "layout/dwindle.h"
 #include "layout/floating.h"
 #include "layout/master.h"

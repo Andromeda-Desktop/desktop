@@ -1,10 +1,11 @@
-#include "config/config.h"
 #include "input/cursor.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
+#include "layout/layout_settings.h"
 #include "layout/scrolling.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
 #include "server/server.h"
@@ -47,8 +48,8 @@ namespace andromeda {
     if (layout == nullptr && m_workspace != nullptr) {
       layout = &m_workspace->layoutConfig();
     }
-    const LayoutStruts& struts = layout != nullptr ? layout->struts : config().layout.struts;
-    const int pad = layout != nullptr ? layout->edgePad : config().layoutEdgePad();
+    const LayoutStruts& struts = layout != nullptr ? layout->struts : layoutSettings().struts;
+    const int pad = layout != nullptr ? layout->edgePad : layoutEdgePad(appearanceSettings(), layoutSettings().gap);
     const wlr_box inside = applyLayoutStruts(usable, struts);
     const wlr_box inset{
         .x = inside.x + pad,

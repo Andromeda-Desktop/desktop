@@ -356,8 +356,8 @@ namespace andromeda {
       return fields;
     }
 
-    const registry::Fields<Config::Workspaces>& workspaceSettingFields() {
-      using W = Config::Workspaces;
+    const registry::Fields<WorkspacesSettings>& workspaceSettingFields() {
+      using W = WorkspacesSettings;
       static const registry::Fields<W> fields{
           registry::boolean("back_and_forth", &W::backAndForth),
           registry::boolean("empty_above", &W::emptyAbove),
