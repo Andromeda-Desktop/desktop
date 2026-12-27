@@ -86,8 +86,16 @@ namespace settings {
     const float scale = page.scale();
     const auto& calls = ctx.factory->context();
     const LockscreenConfig& lock = ctx.lock;
+    // The idle timers lock the session whether or not the lock screen is turned on.
+    const auto timers = [&](Flex& group) {
+      page.line(group, page.row("idle.behavior.lock"), i18n::tr("settings.power-page.lock"));
+      page.line(group, page.row("idle.behavior.dim"), i18n::tr("settings.power-page.dim"));
+    };
     if (!lock.enabled) {
       content.addChild(pieces::note(text("off"), scale));
+      auto idle = pieces::pairs(scale);
+      timers(*idle);
+      content.addChild(std::move(idle));
       return;
     }
     const Miniature mini{
@@ -163,6 +171,7 @@ namespace settings {
     content.addChild(std::move(look));
 
     auto when = pieces::pairs(scale);
+    timers(*when);
     page.line(*when, page.row("lockscreen.lock_before_suspend"), text("before-sleep"));
     page.line(*when, page.row("lockscreen.lock_after_screen_off"), text("screen-off"));
     page.line(*when, page.row("lockscreen.grace_period_seconds"), text("password-after"));

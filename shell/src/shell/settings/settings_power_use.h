@@ -3,7 +3,7 @@
 #include "shell/settings/settings_content_power.h"
 
 #include <cstdint>
-#include <memory>
+#include <optional>
 #include <string>
 
 class Flex;
@@ -21,10 +21,20 @@ namespace settings::power_use {
   [[nodiscard]] std::string averageDraw();
 
   [[nodiscard]] std::string hoursMinutes(std::int64_t seconds);
+  // The clock time of a moment of today, else its day too.
+  [[nodiscard]] std::string momentText(std::int64_t when);
 
-  // Last 24 hours or 10 days, for the heading over the charts.
-  [[nodiscard]] std::unique_ptr<Node> rangePicker(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);
-  // The level over the range, the screen's hours beside the apps, then the time since unplugged.
-  void add(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);
+  struct ScreenHours {
+    std::int64_t on = 0;
+    std::int64_t idle = 0;
+  };
+  // The screen since the charger was pulled; nothing on power or while the history has none.
+  [[nodiscard]] std::optional<ScreenHours>
+  screenSinceUnplugged(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);
+
+  // The level over the chosen range, then what used the battery in it.
+  void addUse(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);
+  // The screen's hours over that range, and the time since unplugged or full.
+  void addHistory(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);
 
 } // namespace settings::power_use

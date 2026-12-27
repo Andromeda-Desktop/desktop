@@ -1,12 +1,16 @@
 #pragma once
 
+#include <chrono>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 class ActivityDetails;
 class ActivityMonitor;
 class Flex;
+class Node;
 class ScreenTimeService;
 class PowerConfigService;
 class SystemHealthService;
@@ -31,6 +35,11 @@ namespace settings {
     ActivityMonitor* activity = nullptr;
     const ActivityDetails* activityDetails = nullptr;
     ScreenTimeService* screenTime = nullptr;
+    // How long the session idles before it locks; nothing when it does not lock by itself.
+    std::optional<std::chrono::seconds> locksAfter;
+    std::function<void()> openLockScreen;
+    // An app's picture by its icon name; null where the theme has none.
+    std::function<std::unique_ptr<Node>(const std::string& icon, float size)> appIcon;
     // Opens Activity on a row key (empty: the Battery tab).
     std::function<void(const std::string&)> openActivity;
     // Rebuilds the page (battery history arrives after the first build).
