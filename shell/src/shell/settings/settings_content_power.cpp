@@ -582,7 +582,8 @@ namespace settings {
     std::unique_ptr<Flex> batteryPiece(const UPowerDeviceInfo& battery, float scale) {
       const UPowerState& state = battery.state;
       const bool charging = state.state == BatteryState::Charging || state.state == BatteryState::PendingCharge;
-      const std::int64_t seconds = charging ? state.timeToFull : state.timeToEmpty;
+      const std::int64_t left = state.state == BatteryState::Discharging ? state.timeToEmpty : 0;
+      const std::int64_t seconds = charging ? state.timeToFull : left;
       auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale, .flexGrow = 1.0F});
       auto top = ui::row({.align = FlexAlign::End, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
       top->addChild(

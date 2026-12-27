@@ -494,7 +494,7 @@ void BatteryWidget::syncState(Renderer& renderer) {
       if (dev.isLaptopBattery()) {
         rows.push_back({i18n::tr("power.battery.tooltip.status"), batteryStateLabel(dev.state.state)});
 
-        if (dev.state.timeToEmpty > 0) {
+        if (dev.state.state == BatteryState::Discharging && dev.state.timeToEmpty > 0) {
           auto dur = formatDuration(std::chrono::seconds(dev.state.timeToEmpty));
           rows.push_back({i18n::tr("power.battery.tooltip.time-left"), std::move(dur)});
         } else if (dev.state.timeToFull > 0) {
