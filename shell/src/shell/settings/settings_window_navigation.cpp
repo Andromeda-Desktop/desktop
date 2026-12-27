@@ -105,14 +105,7 @@ void SettingsWindow::navigateTo(
   keepNavScroll();
   applyNavEntry(next);
   // The part a search hit or a link lands in stands open.
-  std::string_view target = section;
-  if (const auto* place = settings::settingsPlaceFromId(highlight); place != nullptr) {
-    target = place->part;
-  } else if (const auto row = std::ranges::find(m_settingsRegistry, highlight, settings::settingEntryKey);
-             !highlight.empty() && row != m_settingsRegistry.end()) {
-    target = settings::settingsPartForEntry(*row).id;
-  }
-  if (const auto* part = settings::settingsPartFromId(target); part != nullptr) {
+  if (const auto* part = settings::settingsPartForTarget(highlight, section, m_settingsRegistry); part != nullptr) {
     m_openPagePart = part->id;
   }
   m_scrollSection = highlight.empty() ? std::move(section) : std::string{};

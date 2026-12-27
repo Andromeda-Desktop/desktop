@@ -1,5 +1,6 @@
 #include "shell/settings/settings_pages.h"
 
+#include "shell/settings/settings_places.h"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -623,6 +624,19 @@ namespace settings {
   bool settingEntryShowsCaption(const SettingEntry& entry) {
     const RowRule* rule = rowRule(entry);
     return entry.captionAlways || rule == nullptr || rule->caption;
+  }
+
+  const SettingsPart* settingsPartForTarget(
+      std::string_view highlight, std::string_view section, std::span<const SettingEntry> registry
+  ) {
+    std::string_view target = section;
+    if (const auto* place = settingsPlaceFromId(highlight); place != nullptr) {
+      target = place->part;
+    } else if (const auto row = std::ranges::find(registry, highlight, settingEntryKey);
+               !highlight.empty() && row != registry.end()) {
+      target = settingsPartForEntry(*row).id;
+    }
+    return settingsPartFromId(target);
   }
 
   bool settingEntryDrawnByPage(const SettingEntry& entry) {
