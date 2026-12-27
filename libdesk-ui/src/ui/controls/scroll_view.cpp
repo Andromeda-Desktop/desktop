@@ -9,6 +9,7 @@
 #include "ui/controls/scrollbar.h"
 #include "ui/palette.h"
 #include "ui/scroll_into_view.h"
+#include "ui/tooltip/tooltip_manager.h"
 #include "motion/desk_motion.h"
 #include "ui/style.h"
 
@@ -243,7 +244,10 @@ void ScrollView::scrollShown(bool moved) {
   }
   applyScrollOffset();
   markPaintDirty();
-  if (InputDispatcher* input = m_pointerScroll ? InputDispatcher::owning(this) : nullptr) {
+  InputDispatcher* input = InputDispatcher::owning(this);
+  const bool rearm = m_pointerScroll && input != nullptr && !input->pointerCaptured();
+  TooltipManager::instance().onContentMoved(m_content, rearm);
+  if (m_pointerScroll && input != nullptr) {
     input->syncPointerHover();
   }
   if (moved && m_onScrollChanged) {
@@ -523,6 +527,7 @@ void ScrollView::doLayout(Renderer& renderer) {
     return;
   }
   m_pixelScale = std::max(renderer.renderScale(), 1.0F);
+  const float offsetBeforeLayout = scrollOffset();
   if (m_boundState != nullptr && m_boundState->offset != scrollOffset()) {
     m_scroll.place(m_boundState->offset);
   }
@@ -546,6 +551,9 @@ void ScrollView::doLayout(Renderer& renderer) {
   }
   if (m_boundState != nullptr) {
     m_boundState->offset = scrollOffset();
+  }
+  if (std::abs(scrollOffset() - offsetBeforeLayout) >= 0.001F) {
+    TooltipManager::instance().onContentMoved(m_content, false);
   }
   if (jumps && m_onScrollChanged) {
     m_onScrollChanged(scrollOffset());

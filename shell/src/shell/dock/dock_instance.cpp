@@ -313,9 +313,13 @@ namespace shell::dock {
           return false;
         }
 
+        const float beforeOffset = inst->scrollOffset;
         inst->scrollOffset += data.scrollDelta(Style::scrollWheelStep);
         applyDockScrollOffset(*inst, dockConfig);
         shell::dock::applyDockOverflowEnds(*inst, dockConfig);
+        if (std::abs(inst->scrollOffset - beforeOffset) >= 0.001F && inst->row != nullptr) {
+          TooltipManager::instance().onContentMoved(inst->row, !inst->inputDispatcher.pointerCaptured());
+        }
         inst->inputDispatcher.syncPointerHover();
 
         float viewportX = 0.0F;
