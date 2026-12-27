@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shell/settings/settings_row_pieces.h"
+
 #include <functional>
 #include <string>
 
@@ -22,6 +24,7 @@ namespace settings {
     bool dropping = false;
     SettingsControlFactory* factory = nullptr;
     const SettingEntry* offlineMode = nullptr;
+    OpenPart parts;
     std::function<void(std::string)> openPage;
     std::function<void(std::string)> openDetail;
     std::function<void()> back;

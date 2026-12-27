@@ -105,6 +105,8 @@ namespace settings {
 
     // Of the VPN whose page is open, once read.
     [[nodiscard]] const std::optional<VpnDetails>& details() const { return m_details; }
+    // The connected VPN's, for the card on the page itself; read once per connection, and empty until then.
+    [[nodiscard]] const std::optional<VpnDetails>& connected(const std::string& path);
     void change(const VpnChange& change);
     void remove();
     // Its networks and sign-in come from a new file; its name and its rule to turn on by itself stay. The old one goes
@@ -150,6 +152,8 @@ namespace settings {
 
     std::string m_path; // The VPN whose page is open.
     std::optional<VpnDetails> m_details;
+    std::string m_connectedPath;
+    std::optional<VpnDetails> m_connected;
     bool m_editingSignIn = false;
     bool m_changeFailed = false;
     // The VPN that the one being added takes the place of.

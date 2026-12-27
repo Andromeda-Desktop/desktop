@@ -985,6 +985,9 @@
     },
     "network": {
       "anonymous-identity": "Anonymous identity (optional)",
+      "this-computer": "This computer",
+      "more": "More about this computer’s network",
+      "disconnect": "Disconnect",
       "available": "Available",
       "ca-certificate": "CA certificate path (optional)",
       "cellular": "Cellular",
@@ -7286,6 +7289,8 @@
       "choose": "Choose File…",
       "choose-picture": "Choose Picture…",
       "choose-title": "Choose a VPN file",
+      "drop-note": "Or drop a VPN file on this window",
+      "drop-now": "Drop the file to add it",
       "commands": "Commands left out",
       "commands-more": "The file wants to run commands when it connects. Andromeda never runs them.",
       "connecting": "Connecting…",
