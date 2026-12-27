@@ -69,6 +69,7 @@ public:
   void closeAllInstances();
   void onOutputChange();
   void refresh();
+  void onTimeTick();
   // The bars a Focus leaves on screen (Bar::setFocusBars): a hidden one holds no dock.
   void setFocusBars(std::optional<std::vector<std::string>> names);
   void toggleVisibility();

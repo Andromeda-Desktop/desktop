@@ -801,6 +801,18 @@ void Dock::toggleVisibility() {
   }
 }
 
+void Dock::onTimeTick() {
+  for (auto& inst : m_instances) {
+    bool moved = false;
+    for (const auto& item : inst->items) {
+      moved = shell::dock::syncClockHands(item.clock) || moved;
+    }
+    if (moved && inst->surface != nullptr) {
+      inst->surface->requestRedraw();
+    }
+  }
+}
+
 void Dock::requestRedraw() {
   for (auto& inst : m_instances) {
     if (inst->surface != nullptr) {

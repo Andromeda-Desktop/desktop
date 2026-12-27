@@ -583,6 +583,7 @@ _noctalia_source_paths = [
   'src/shell/bar/bar_surface.cpp',
   'src/shell/bar/bar_widget_host.cpp',
   'src/shell/clipboard/clipboard_paste.cpp',
+  'src/shell/dock/clock_icon.cpp',
   'src/shell/dock/dock.cpp',
   'src/shell/dock/dock_context_menu.cpp',
   'src/shell/dock/dock_focus.cpp',

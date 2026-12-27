@@ -2348,6 +2348,7 @@ void Application::initWidgetControllersAndCallbacks() {
   m_timeService.setTickCallback([this] {
     m_liveActivity.onTimeTick();
     m_wallpaper.onSecondTick();
+    m_dock.onTimeTick();
     if (m_lockScreen.isActive()) {
       m_lockscreenWidgetsController.onSecondTick();
     } else {
