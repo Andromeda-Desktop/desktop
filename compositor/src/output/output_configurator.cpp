@@ -167,7 +167,8 @@ namespace andromeda {
       return run(*client, testOnly, std::nullopt);
     }
     OutputRequest payload = std::move(std::get<OutputRequest>(request));
-    return run(m_policy->buildRequest(payload), testOnly, std::move(payload));
+    wlr_output_configuration_v1* config = m_policy->buildRequest(payload);
+    return run(config, testOnly, std::move(payload));
   }
 
   bool OutputConfigurator::run(
@@ -531,7 +532,8 @@ namespace andromeda {
         (void)run(*client, false, std::nullopt);
       } else {
         OutputRequest payload = std::move(std::get<OutputRequest>(next));
-        (void)run(m_policy->buildRequest(payload), false, std::move(payload));
+        wlr_output_configuration_v1* config = m_policy->buildRequest(payload);
+        (void)run(config, false, std::move(payload));
       }
     }
     m_startingQueue = false;
