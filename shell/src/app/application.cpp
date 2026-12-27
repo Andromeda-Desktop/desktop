@@ -333,7 +333,7 @@ Application::Application()
         {.appName = kShellNotificationAppName,
          .summary = i18n::trp("notifications.internal.focus-summary", total, "focus", ended.name),
          .body = apps,
-         .target = NoticeTarget::Nothing{}}
+         .target = NoticeTarget::NotificationPanel{}}
     );
   });
   m_notificationManager.setStateCallback([this] {

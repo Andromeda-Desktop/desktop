@@ -122,9 +122,16 @@ int main() {
   // Every kind of target survives being saved and reaches the opener once, from the popup and from the history.
   {
     const std::vector<NoticeTarget> targets{
-        NoticeTarget::File{"/tmp/clip.mp4"},       NoticeTarget::InFolder{"/tmp/clip.mp4"},
-        NoticeTarget::SettingsPage{"sound"},       NoticeTarget::App{"dev.andromeda.Notes"},
-        NoticeTarget::Link{"https://example.org"}, NoticeTarget::Nothing{},
+        NoticeTarget::File{"/tmp/clip.mp4"},
+        NoticeTarget::InFolder{{"/tmp/a.jpg", "/tmp/b c.jpg"}},
+        NoticeTarget::SettingsPage{"sound"},
+        NoticeTarget::App{"dev.andromeda.Notes"},
+        NoticeTarget::AppAction{"dev.andromeda.Notes", "open-note", {"/tmp/n.md", "3", "call \"Anna\""}},
+        NoticeTarget::AppAction{"dev.andromeda.Notes", "today", {}},
+        NoticeTarget::Activity{"org.example.Sync"},
+        NoticeTarget::NotificationPanel{},
+        NoticeTarget::Link{"https://example.org"},
+        NoticeTarget::Nothing{},
     };
     std::vector<NoticeTarget> opened;
     manager.setTargetOpener([&opened](const NoticeTarget& target, const std::string&, bool) {

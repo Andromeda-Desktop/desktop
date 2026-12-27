@@ -2538,7 +2538,6 @@
       "notes": "Notes",
       "note-reminder-body": "{title} · {time}",
       "note-reminder-when": "{date}, {time}",
-      "note-reminder-open": "Open",
       "note-reminder-done": "Done",
       "note-reminder-later": "In an Hour",
       "note-reminder-more": "{count} more reminder",

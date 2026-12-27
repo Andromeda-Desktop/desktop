@@ -895,7 +895,9 @@ void NotificationCenterPanel::openCard(std::uint32_t id) {
     return;
   }
   const Notification& n = entry->notification;
-  if (opensOnTap(n) && m_notifications->canInvoke(id, "default")) {
+  // A message that opens this list only unfolds in it.
+  if (opensOnTap(n) && !std::holds_alternative<NoticeTarget::NotificationPanel>(n.target.kind())
+      && m_notifications->canInvoke(id, "default")) {
     activate(id, "default");
     return;
   }

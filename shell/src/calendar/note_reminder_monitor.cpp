@@ -6,8 +6,6 @@
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
 #include "notification/notification_manager.h"
-#include "system/desktop_entry.h"
-#include "system/desktop_entry_launch.h"
 #include "time/time_format.h"
 
 #include <algorithm>
@@ -61,11 +59,8 @@ namespace {
     };
   }
 
-  void openNotes(std::string action, std::vector<std::string> arguments, const std::string& activationToken) {
-    (void)desktop_entry_launch::launchAction(
-        DesktopAction{.id = std::move(action)}, kNotesApp, {}, false,
-        {.activationToken = activationToken, .dbusActivatable = true, .actionArguments = std::move(arguments)}
-    );
+  NoticeTarget notesAction(std::string action, std::vector<std::string> arguments) {
+    return NoticeTarget::AppAction{std::string(kNotesApp), std::move(action), std::move(arguments)};
   }
 
 } // namespace
@@ -186,12 +181,10 @@ std::uint32_t NoteReminderMonitor::notify(const Reminder& line) {
       ? time
       : i18n::tr("notifications.internal.note-reminder-body", "title", line.title, "time", time);
   out.timeout = 0; // until dismissed
+  out.target = notesAction("open-note", {line.path.string(), std::to_string(line.line.index), line.line.content});
   const auto button = [this](const char* key, const char* label) {
-    return NoticeButton{key, i18n::tr(label), [this, key](std::uint32_t id, const std::string& activationToken) {
-                          onAction(id, key, activationToken);
-                        }};
+    return NoticeButton{key, i18n::tr(label), [this, key](std::uint32_t id, const std::string&) { onAction(id, key); }};
   };
-  out.buttons.push_back(button("default", "notifications.internal.note-reminder-open"));
   if (line.check) {
     out.buttons.push_back(button("done", "notifications.internal.note-reminder-done"));
   }
@@ -202,21 +195,16 @@ std::uint32_t NoteReminderMonitor::notify(const Reminder& line) {
 void NoteReminderMonitor::summary(std::size_t more) {
   ShellNotice out = noteNotice(i18n::trp("notifications.internal.note-reminder-more", static_cast<long>(more)));
   out.timeout = 0;
-  out.buttons = {
-      {"default", i18n::tr("notifications.internal.note-reminder-open"),
-       [](std::uint32_t, const std::string& activationToken) { openNotes("today", {}, activationToken); }},
-  };
+  out.target = notesAction("today", {});
   (void)m_notifications.addInternal(std::move(out));
 }
 
-void NoteReminderMonitor::onAction(std::uint32_t id, const std::string& key, const std::string& activationToken) {
+void NoteReminderMonitor::onAction(std::uint32_t id, const std::string& key) {
   const auto line = m_engine != nullptr ? m_engine->take(id) : std::nullopt;
   if (!line) {
     return;
   }
-  if (key == "default") {
-    openNotes("open-note", {line->path.string(), std::to_string(line->line.index), line->line.content}, activationToken);
-  } else if (key == "done") {
+  if (key == "done") {
     change(*line, desk::notes::CheckLine{line->line, true});
   } else if (key == "later") {
     const std::chrono::time_zone* in = zone();

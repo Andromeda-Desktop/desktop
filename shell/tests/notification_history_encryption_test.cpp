@@ -348,7 +348,7 @@ namespace {
     TEST_CHECK(restarted.invokeAction(id, "reveal", "token", true));
     TEST_CHECK(opened.size() == 2);
     TEST_CHECK(opened[0] == NoticeTarget(NoticeTarget::File{"/tmp/clip.mp4"}));
-    TEST_CHECK(opened[1] == NoticeTarget(NoticeTarget::InFolder{"/tmp/clip.mp4"}));
+    TEST_CHECK(opened[1] == NoticeTarget(NoticeTarget::InFolder{{"/tmp/clip.mp4"}}));
     drainWorker();
   }
 

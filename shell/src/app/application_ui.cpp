@@ -627,7 +627,7 @@ void Application::initLockScreenAndSession() {
                        : action == "shutdown" ? "settings.update.lock-shutdown"
                                               : "settings.update.lock-restart"
                ),
-               .target = NoticeTarget::Nothing{}}
+               .target = NoticeTarget::SettingsPage{"software-update"}}
           );
         }
     );
@@ -807,7 +807,7 @@ void Application::initInputDispatch() {
          .body = saved.empty() ? i18n::tr("notifications.internal.desktop-restarted-none")
                                : i18n::tr("notifications.internal.desktop-restarted-body", "count",
                                           std::to_string(saved.size())),
-         .target = NoticeTarget::Nothing{},
+         .target = NoticeTarget::SettingsPage{"problems"},
          .buttons = std::move(buttons),
          .timeout = 0, // stays until dismissed: the user may come back to it after the restart
          .persistInHistory = true}
@@ -820,7 +820,7 @@ void Application::initInputDispatch() {
           {.appName = i18n::tr("notifications.internal.desktop"),
            .summary = i18n::tr("notifications.internal.lock-plain"),
            .body = i18n::tr("notifications.internal.lock-plain-body"),
-           .target = NoticeTarget::Nothing{},
+           .target = NoticeTarget::SettingsPage{"problems"},
            .buttons = {
                {"again", i18n::tr("notifications.internal.lock-plain-again"),
                 [this](std::uint32_t, const std::string&) { m_lockClient->leavePlain(); }},
@@ -945,24 +945,28 @@ void Application::openActivityWindow(const std::string& rowKey, bool userInput, 
 void Application::openNoticeTarget(
     FileManager1& files, const NoticeTarget& target, const std::string& activationToken, bool userInput
 ) {
-  const auto there = [this](const std::string& path) {
+  const auto there = [](const std::string& path) {
     std::error_code ec;
-    if (std::filesystem::exists(path, ec)) {
-      return true;
-    }
-    m_toastOverlay.showProblem(i18n::tr("notifications.internal.target-gone"));
-    return false;
+    return std::filesystem::exists(path, ec);
   };
+  const auto gone = [this] { m_toastOverlay.showProblem(i18n::tr("notifications.internal.target-gone")); };
+  const auto appGone = [this] { m_toastOverlay.showProblem(i18n::tr("notifications.internal.target-app-gone")); };
   std::visit(
       Overloaded{
           [&](const NoticeTarget::File& file) {
             if (there(file.path)) {
               (void)net::openFile(file.path, activationToken);
+            } else {
+              gone();
             }
           },
-          [&](const NoticeTarget::InFolder& item) {
-            if (there(item.path)) {
-              files.showItem(item.path, activationToken);
+          [&](const NoticeTarget::InFolder& items) {
+            std::vector<std::string> present;
+            std::ranges::copy_if(items.paths, std::back_inserter(present), there);
+            if (present.empty()) {
+              gone();
+            } else {
+              files.showItems(present, activationToken);
             }
           },
           [&](const NoticeTarget::SettingsPage& settings) {
@@ -970,8 +974,19 @@ void Application::openNoticeTarget(
           },
           [&](const NoticeTarget::App& app) {
             if (!app_open::open(&m_compositorPlatform, app.desktopId, activationToken)) {
-              m_toastOverlay.showProblem(i18n::tr("notifications.internal.target-app-gone"));
+              appGone();
             }
+          },
+          [&](const NoticeTarget::AppAction& app) {
+            if (!app_open::action(app.desktopId, app.action, app.arguments, activationToken)) {
+              appGone();
+            }
+          },
+          [&](const NoticeTarget::Activity& activity) {
+            openActivityWindow(activity.row, userInput, activationToken);
+          },
+          [&](const NoticeTarget::NotificationPanel&) {
+            m_panelManager.openPanel("notification-center", PanelOpenRequest{});
           },
           [&](const NoticeTarget::Link& link) { (void)net::openInBrowser(link.url, activationToken); },
           [](const NoticeTarget::Nothing&) {},
@@ -1811,7 +1826,7 @@ void Application::initNotificationAndOsd() {
           {.appName = kShellNotificationAppName,
            .summary = i18n::tr("notifications.internal.shell-restarted"),
            .body = i18n::tr("notifications.internal.shell-restarted-body"),
-           .target = NoticeTarget::Nothing{}}
+           .target = NoticeTarget::SettingsPage{"problems"}}
       );
     }
   }

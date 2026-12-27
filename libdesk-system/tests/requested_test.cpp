@@ -81,11 +81,13 @@ int main() {
         closeIfReached();
         break;
       case 4: {
-        const bool open = requested.open();
+        const bool answered = newest.has_value() && newestAccepted;
         const int before = gaveUp;
         TimerManager::instance().tick();
-        check(gaveUp == before + (open ? 1 : 0), "an open request times out once", seed);
-        newest.reset();
+        check(gaveUp == before + (answered ? 1 : 0), "only an answered request times out, and once", seed);
+        if (answered) {
+          newest.reset();
+        }
         break;
       }
       default:
@@ -93,6 +95,9 @@ int main() {
       }
       check(requested.open() == newest.has_value(), "open exactly while a wish waits", seed);
       check(requested.value(actual) == newest.value_or(actual), "shows the newest wish, else the real value", seed);
+    }
+    if (newest) { // the last reply comes
+      requested.accepted(newestTicket);
     }
     TimerManager::instance().tick();
     check(!requested.open() && requested.value(actual) == actual, "ends at the real value", seed);

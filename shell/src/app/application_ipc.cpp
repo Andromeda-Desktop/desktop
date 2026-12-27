@@ -21,6 +21,7 @@
 #include "shell/live_activity/live_panel.h"
 #include "shell/stats/stats_panel.h"
 #include "shell/notification_center/notification_icon.h"
+#include "system/app_open.h"
 #include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
@@ -121,6 +122,7 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "compositors/settings_control.h"
 #include "util/string_utils.h"
+#include "protocols/xdg_dirs.h"
 
 #include <algorithm>
 #include <chrono>
@@ -143,6 +145,19 @@
 namespace {
   constexpr Logger kLog("app");
   constexpr std::chrono::seconds kPlainStartNoticeDelay{3};
+
+  // The compositor's file that a diagnostic ("<file>[:line[:column]]: <message>") names, else its config.toml.
+  NoticeTarget compositorConfigTarget(std::string_view diagnostic) {
+    const std::filesystem::path dir = std::filesystem::path(xdg::configHome()) / "andromeda";
+    for (const std::string_view name : {diagnostic.substr(0, diagnostic.find(':')), std::string_view("config.toml")}) {
+      const std::filesystem::path file = dir / name;
+      std::error_code ec;
+      if (file.is_absolute() && std::filesystem::is_regular_file(file, ec)) {
+        return NoticeTarget::File{file.string()};
+      }
+    }
+    return NoticeTarget::Nothing{};
+  }
 } // namespace
 
 void Application::initIpc() {
@@ -204,12 +219,18 @@ void Application::initIpc() {
     }
     bool error = false;
     std::string body;
+    std::string_view worst; // the first error, else the first warning
     for (const auto part : std::views::split(std::string_view(args), '\n')) {
       const std::string_view line(part.begin(), part.end());
       const auto space = line.find(' ');
-      error = error || line.substr(0, space) == "error";
+      const std::string_view text = space == std::string_view::npos ? line : line.substr(space + 1);
+      const bool isError = line.substr(0, space) == "error";
+      if (worst.empty() || (isError && !error)) {
+        worst = text;
+      }
+      error = error || isError;
       body += body.empty() ? "" : "\n";
-      body += space == std::string_view::npos ? line : line.substr(space + 1);
+      body += text;
     }
     m_configNotice = m_notificationManager.addInternal(
         {.appName = i18n::tr("notifications.internal.config"),
@@ -217,7 +238,7 @@ void Application::initIpc() {
              error ? "notifications.internal.config-errors-title" : "notifications.internal.config-warnings-title"
          ),
          .body = body,
-         .target = NoticeTarget::Nothing{},
+         .target = compositorConfigTarget(worst),
          .urgency = error ? Urgency::Critical : Urgency::Normal,
          .timeout = error ? 0 : kDefaultNotificationTimeout,
          .dndPolicy = error ? NotificationDndPolicy::ShowToast : NotificationDndPolicy::Respect,
@@ -242,7 +263,7 @@ void Application::initIpc() {
           {.appName = i18n::tr("notifications.internal.desktop"),
            .summary = i18n::tr("notifications.internal.desktop-plain"),
            .body = i18n::tr("notifications.internal.desktop-plain-body"),
-           .target = NoticeTarget::Nothing{},
+           .target = NoticeTarget::SettingsPage{"problems"},
            .buttons = {
                {"again", i18n::tr("notifications.internal.desktop-plain-again"),
                 [this](std::uint32_t, const std::string&) {
@@ -747,8 +768,12 @@ void Application::initIpc() {
       }
     }
 
-    NoticeTarget target = desktopEntry.has_value() ? NoticeTarget(NoticeTarget::App{*desktopEntry})
-                                                   : NoticeTarget(NoticeTarget::Nothing{});
+    // Scripts that name only their app still open it.
+    const std::optional<std::string> app = desktopEntry.has_value() ? desktopEntry
+        : appName != kShellNotificationAppName                      ? app_open::onlyNamed(appName)
+                                                                    : std::nullopt;
+    NoticeTarget target = app.has_value() ? NoticeTarget(NoticeTarget::App{*app})
+                                          : NoticeTarget(NoticeTarget::Nothing{});
     (void)m_notificationManager.addInternal(
         {.appName = std::move(appName),
          .summary = std::move(summary),

@@ -221,6 +221,7 @@ void NmVpnActivation::fail(const Attempt& attempt) {
   } else if (kind.has_value()) {
     m_hooks.failed(attempt.profilePath, *kind);
   } else {
+    m_hooks.abandoned(attempt.profilePath);
     m_hooks.ended(attempt.profilePath, std::nullopt);
   }
 }

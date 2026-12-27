@@ -396,7 +396,7 @@ ShellNotice savedFileNotice(std::string summary, std::string body, const std::st
       .summary = std::move(summary),
       .body = std::move(body),
       .target = NoticeTarget::File{file},
-      .buttons = {{"reveal", i18n::tr("notifications.actions.show-in-folder"), NoticeTarget(NoticeTarget::InFolder{file})}},
+      .buttons = {{"reveal", i18n::tr("notifications.actions.show-in-folder"), NoticeTarget(NoticeTarget::InFolder{{file}})}},
       .persistInHistory = true,
   };
 }

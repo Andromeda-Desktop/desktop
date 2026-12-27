@@ -357,7 +357,7 @@ void SessionActionRunner::invoke(
     if (!(cfg.action == "lock_down" ? m_lockScreen.lockDown() : lock())) {
       notify::error(
           kShellNotificationAppName, i18n::tr("session.errors.lock-title"), i18n::tr("session.errors.lock-body"),
-          NoticeTarget::Nothing{}
+          NoticeTarget::SettingsPage{"lock-screen"}
       );
     }
     return;

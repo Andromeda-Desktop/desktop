@@ -20,7 +20,7 @@ class Node;
 // Get Info sheet (mockup files-v2-live.html §11): General (kind, size counted live on a worker, where, dates, Open
 // With), Permissions in plain words (written through FileOps1.SetPermissions, with undo), and SHA-256 / MD5 on demand
 // (FileOps1.Checksum, cancellable). Several items: one summary with shared values or "Mixed"; a change applies to all.
-class GetInfoSheet {
+class GetInfoSheet : public std::enable_shared_from_this<GetInfoSheet> {
 public:
   GetInfoSheet(std::vector<std::filesystem::path> items, FileOpsClient* ops, std::function<void()> close,
                std::function<void()> rebuild, std::function<void()> invalidate);
@@ -57,6 +57,9 @@ public:
   // Set in an administrator tab: every change goes here, not to FileOps1. done gets the error, empty on success.
   using AdminSink = std::function<void(const AdminChange&, std::function<void(const std::string& error)> done)>;
   void setAdmin(AdminSink admin) { m_adminSink = std::move(admin); }
+  // The sheet left the window. It lives on until every chosen change is made, and reports a failure through `report`.
+  void dismissed();
+  void setReport(std::function<void(const std::string& error)> report) { m_report = std::move(report); }
 
   // Previous Versions (FB-INFO): the file in btrfs snapshots (snapper layout <dir>/.snapshots/<n>/snapshot/<rel>,
   // looked up in each ancestor on the same device), newest first, only versions that differ from the file.
@@ -90,21 +93,27 @@ private:
   };
 
   void load();
+  void stopReading();
   void startCount();
   void updateSize();
   [[nodiscard]] std::string sizeText() const;
-  void setAccess(int cls, int access);
-  void setRun(bool allow);
   void runChecksum(Sum& sum, const char* algorithm);
   [[nodiscard]] std::unique_ptr<Node> buildGeneral(float s);
   [[nodiscard]] std::unique_ptr<Node> buildPermissions(float s);
   [[nodiscard]] std::unique_ptr<Node> buildChecksums(float s);
   [[nodiscard]] std::unique_ptr<Node> buildVersions(float s);
   void later(std::function<void()> fn);
-  void setOwner(OwnerChange change);
-  void apply(std::vector<AdminChange> changes);
+  // Applies the choice now, or after the running edit: never two edits at once.
+  void choose(PermissionControl control, std::uint32_t value, bool recursive);
+  void run(const PermissionChoice& choice, bool following);
+  [[nodiscard]] std::vector<AdminChange>
+  changesFor(const PermissionChoice& choice, const std::vector<Item>& items) const;
+  // The items as they will be once every chosen change is made: what the controls show.
+  [[nodiscard]] std::vector<Item> wantedItems() const;
   void changeFinished(std::size_t group, std::string error, bool denied, bool changed);
   void changeAsAdmin(std::size_t group);
+  void settle();
+  void advance();
 
   std::vector<Item> m_items;
   FileOpsClient* m_ops;
@@ -117,6 +126,9 @@ private:
   std::function<void(const std::filesystem::path&)> m_open;
   OpenWithMenu m_openWithMenu;
   AdminSink m_adminSink;
+  std::function<void(const std::string&)> m_report;
+  std::shared_ptr<GetInfoSheet> m_self; // set while a chosen change is not made yet
+  bool m_dismissed = false;
   std::vector<Version> m_versions;
   Sum m_sha;
   Sum m_md5;

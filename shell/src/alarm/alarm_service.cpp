@@ -359,7 +359,7 @@ void AlarmService::show(const alarms::Alarm& alarm) {
       {.appName = i18n::tr("alarm.title"),
        .summary = alarm.name.empty() ? i18n::tr("alarm.title") : alarm.name,
        .body = timeText(alarm.rings),
-       .target = NoticeTarget::Nothing{},
+       .target = NoticeTarget::App{"dev.andromeda.Time"},
        .buttons = std::move(buttons),
        .timeout = 0,
        // The user set it for this moment, so it shows in a Focus and over a full screen window.
@@ -402,7 +402,7 @@ void AlarmService::showMissed(const alarms::Missed& missed, Reason reason) {
            ? i18n::tr("alarm.missed.title", "time", timeText(missed.at))
            : i18n::tr("alarm.missed.title-named", "name", missed.name, "time", timeText(missed.at)),
        .body = i18n::tr(why),
-       .target = NoticeTarget::Nothing{},
+       .target = NoticeTarget::App{"dev.andromeda.Time"},
        .persistInHistory = true,
        .suppressSound = true,
        .icon = "andromeda-glyph:alarm-off"}

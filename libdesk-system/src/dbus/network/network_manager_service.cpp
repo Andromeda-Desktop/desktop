@@ -369,6 +369,10 @@ void NetworkManagerService::attach() {
                  .cameUp =
                      [this](const std::string& path) {
                        m_vpnFailures.erase(path);
+                       // NetworkManager answers at once; only now is its answer to the wish to connect in.
+                       if (auto asked = m_vpnTurnOns.extract(path); !asked.empty()) {
+                         vpnWish(path).accepted(asked.mapped());
+                       }
                        m_vpnKeeper.cameUp(path);
                      },
                  .unwanted = [this](const std::string& path) { deactivateConnectionsByProfilePaths({path}, "vpn"); },
@@ -381,6 +385,13 @@ void NetworkManagerService::attach() {
                        }
                        m_emitOnNextRefresh = true;
                        refresh();
+                     },
+                 .abandoned =
+                     [this](const std::string& path) {
+                       if (const auto wish = m_vpnWishes.find(path);
+                           wish != m_vpnWishes.end() && wish->second.wanted() == true) {
+                         wish->second.reset();
+                       }
                      },
              }
   );
@@ -444,6 +455,7 @@ void NetworkManagerService::detach() {
   m_scan.cancel();
   m_pendingLocalWirelessEnabled.reset();
   m_vpnWishes.clear();
+  m_vpnTurnOns.clear();
 
   const bool hadSnapshot = m_hasStateSnapshot;
   m_state = {};
@@ -1208,7 +1220,7 @@ bool NetworkManagerService::activateVpnConnection(const VpnConnectionInfo& vpn) 
   const auto ticket = wish.request(true);
   const bool sent = m_vpnActivation->activate(vpn.path);
   if (sent) {
-    wish.accepted(ticket);
+    m_vpnTurnOns.insert_or_assign(vpn.path, ticket); // a password prompt may stand before it connects
   } else {
     wish.end(ticket);
   }

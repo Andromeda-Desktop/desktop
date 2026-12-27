@@ -14,9 +14,10 @@
 template <typename T> class Requested {
 public:
   using Ticket = LatestRequest::Ticket;
+  // The longest the real value may trail the backend's answer.
   static constexpr std::chrono::milliseconds kTimeout{15000};
 
-  // `onTimeout` runs when a request is given up: the owner tells its listeners there.
+  // `onTimeout` runs when an answered request is given up: the owner tells its listeners there.
   explicit Requested(std::function<void()> onTimeout = {}, std::chrono::milliseconds timeout = kTimeout)
       : m_onTimeout(std::move(onTimeout)), m_timeout(timeout) {}
 
@@ -24,24 +25,27 @@ public:
   Requested(const Requested&) = delete;
   Requested& operator=(const Requested&) = delete;
 
-  // A newer request replaces an open one; replies to the older one are ignored.
+  // A newer request replaces an open one; replies to the older one are ignored. No limit runs until the backend
+  // answers (a password prompt may stand for minutes), so whoever sends the request must end or accept it.
   Ticket request(T wanted) {
     const Ticket ticket = m_latest.begin();
     m_state = Sent{std::move(wanted)};
-    m_timer.start(m_timeout, [this] {
-      reset();
-      if (const auto notify = m_onTimeout) {
-        notify();
-      }
-    });
+    m_timer.stop();
     return ticket;
   }
 
-  // The backend took the request and the real value may still be on its way: open until observe() sees it.
+  // The backend took the request and the real value may still be on its way: open until observe() sees it, at most
+  // for the timeout.
   void accepted(Ticket ticket) {
     if (auto* sent = std::get_if<Sent>(&m_state); sent != nullptr && m_latest.current(ticket)) {
       Accepted next{std::move(sent->wanted)};
       m_state = std::move(next);
+      m_timer.start(m_timeout, [this] {
+        reset();
+        if (const auto notify = m_onTimeout) {
+          notify();
+        }
+      });
     }
   }
 

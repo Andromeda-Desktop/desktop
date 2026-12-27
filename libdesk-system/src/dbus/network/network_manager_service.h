@@ -234,6 +234,7 @@ private:
   std::vector<VpnConnectionInfo> m_vpnConnections;
   std::map<std::string, VpnFailureKind> m_vpnFailures; // by profile path
   std::map<std::string, Requested<bool>> m_vpnWishes; // by profile path
+  std::map<std::string, Requested<bool>::Ticket> m_vpnTurnOns; // wishes to connect that are not up yet
   VpnKeeper m_vpnKeeper;
   std::vector<std::string> m_savedSsids;
   std::vector<std::string> m_savedWiredConnectionPaths;
