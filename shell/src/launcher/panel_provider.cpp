@@ -1,10 +1,8 @@
 #include "launcher/panel_provider.h"
 
-#include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
-#include "shell/control_center/control_center_panel.h"
 #include "shell/panel/panel_manager.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
@@ -26,32 +24,8 @@ namespace {
 
 } // namespace
 
-PanelProvider::PanelProvider(PanelManager* panelManager, ControlCenterPanel* controlCenterPanel, ConfigService* config,
-                             ShortcutServices shortcuts)
-    : m_panelManager(panelManager), m_controlCenterPanel(controlCenterPanel), m_config(config) {
-  // Every switch with a service behind it. Recording is a command: it waits until the launcher is off the screen.
-  const std::pair<std::string_view, bool> toggles[]{
-      {"wifi", shortcuts.network != nullptr},
-      {"bluetooth", shortcuts.bluetooth != nullptr},
-      {"hotspot", shortcuts.hotspot != nullptr},
-      {"airplane", true},
-      {"notification", shortcuts.notifications != nullptr},
-      {"dark_mode", shortcuts.theme != nullptr},
-      {"nightlight", shortcuts.nightLight != nullptr},
-      {"caffeine", shortcuts.idleInhibitor != nullptr},
-      {"lid_keep_awake", shortcuts.idleInhibitor != nullptr},
-      {"rotation_lock", shortcuts.rotationLock != nullptr},
-      {"mic_mute", shortcuts.audio != nullptr},
-  };
-  for (const auto& [id, present] : toggles) {
-    if (!present) {
-      continue;
-    }
-    if (auto shortcut = ShortcutRegistry::create(id, shortcuts)) {
-      m_shortcuts.push_back(std::move(shortcut));
-    }
-  }
-}
+PanelProvider::PanelProvider(PanelManager* panelManager, Hooks hooks)
+    : m_hooks(std::move(hooks)), m_panelManager(panelManager) {}
 
 std::string PanelProvider::displayName() const { return i18n::tr("launcher.providers.panel.title"); }
 
@@ -85,13 +59,13 @@ std::vector<LauncherResult> PanelProvider::panels(std::string_view text, bool pr
     entries.emplace_back(panelId, panel_catalog::describe(panelId));
   }
 
-  if (m_controlCenterPanel != nullptr && !std::ranges::contains(ignored, "control-center")) {
+  if (m_hooks.tabs && !std::ranges::contains(ignored, "control-center")) {
     const std::string controlCenterTitle = i18n::tr("launcher.providers.panel.builtin.control-center");
-    for (const auto& tab : m_controlCenterPanel->visibleTabsForLauncher()) {
+    for (auto& tab : m_hooks.tabs()) {
       entries.emplace_back(
-          std::string(kControlCenterTabPrefix) + std::string(tab.key),
+          std::string(kControlCenterTabPrefix) + tab.key,
           panel_catalog::Description{
-              .title = i18n::tr(tab.titleKey), .subtitle = controlCenterTitle, .glyph = std::string(tab.glyph)
+              .title = std::move(tab.title), .subtitle = controlCenterTitle, .glyph = std::move(tab.glyph)
           }
       );
     }
@@ -160,35 +134,33 @@ void PanelProvider::addToggles(std::vector<LauncherResult>& results, const std::
       }
     }
   }
-  for (const auto& shortcut : m_shortcuts) {
-    const auto id = shortcut->id();
-    const auto label = id == "notification" ? i18n::tr("control-center.detail.focus.dnd") : shortcut->defaultLabel();
-    const auto title = StringUtils::toLower(label);
+  if (!m_hooks.switches) {
+    return;
+  }
+  for (auto& toggle : m_hooks.switches()) {
+    const std::string_view id = toggle.id;
+    const auto title = StringUtils::toLower(toggle.title);
     // "wifi" is also "Wi-Fi", "dnd" the Focus switch.
     std::string plain = title;
     std::erase_if(plain, [](char c) { return c == '-' || c == ' '; });
     const bool matches = title.contains(name) || plain.contains(name) || id.contains(name)
-        || StringUtils::toLower(shortcut->defaultLabel()).contains(name) || (id == "notification" && name == "dnd");
-    if (!matches || !shortcut->enabled() || (m_config && !ShortcutRegistry::isAvailable(id, m_config->config()))) {
+        || StringUtils::toLower(toggle.name).contains(name) || (id == "notification" && name == "dnd");
+    if (!matches || !toggle.enabled) {
       continue;
-    }
-    // A stateful tile (Night Light's schedule, a joined network) names its state as the Control Center tile does.
-    auto state = shortcut->displayLabel();
-    if (state == shortcut->defaultLabel()) {
-      state = i18n::tr("launcher.providers.panel.builtin.control-center");
     }
     const bool whole = title == name || plain == name;
     LauncherResult result{
-        .id = "toggle:" + std::string(id),
-        .title = label,
-        .subtitle = std::move(state),
-        .glyphName = shortcut->displayIcon(),
+        .id = "toggle:" + toggle.id,
+        .title = toggle.title,
+        .subtitle = std::move(toggle.subtitle),
+        .glyphName = std::move(toggle.glyph),
         .presentation = "quick-toggle",
         .score = name.empty() ? 0.0 : whole ? 2000.0 : title.starts_with(name) || plain.starts_with(name) ? 1800.0 : 8.0,
     };
-    LauncherControl control{.kind = LauncherControl::Kind::Switch, .on = toggleOn(*shortcut)};
+    LauncherControl control{.kind = LauncherControl::Kind::Switch, .on = toggleOn(toggle)};
     if (wanted.has_value()) {
-      result.title = i18n::tr(*wanted ? "launcher.commands.turn-on" : "launcher.commands.turn-off", "name", label);
+      result.title =
+          i18n::tr(*wanted ? "launcher.commands.turn-on" : "launcher.commands.turn-off", "name", toggle.title);
       result.score += name.empty() ? 0.0 : 600.0;
       control.typed = true;
       control.value = *wanted ? 1.0 : 0.0;
@@ -198,40 +170,45 @@ void PanelProvider::addToggles(std::vector<LauncherResult>& results, const std::
   }
 }
 
-Shortcut* PanelProvider::toggleFor(const LauncherResult& result) const {
-  const auto it = std::ranges::find_if(m_shortcuts, [&](const auto& shortcut) {
-    return result.id == "toggle:" + std::string(shortcut->id());
-  });
-  return it == m_shortcuts.end() ? nullptr : it->get();
+std::optional<PanelSwitch> PanelProvider::toggleFor(const LauncherResult& result) const {
+  if (!m_hooks.switches || !result.id.starts_with("toggle:")) {
+    return std::nullopt;
+  }
+  for (auto& toggle : m_hooks.switches()) {
+    if (result.id == "toggle:" + toggle.id) {
+      return std::move(toggle);
+    }
+  }
+  return std::nullopt;
 }
 
-bool PanelProvider::toggleOn(const Shortcut& shortcut) const {
-  const auto it = m_expected.find(std::string(shortcut.id()));
-  if (it == m_expected.end() || it->second == shortcut.active()) {
+bool PanelProvider::toggleOn(const PanelSwitch& toggle) const {
+  const auto it = m_expected.find(toggle.id);
+  if (it == m_expected.end() || it->second == toggle.on) {
     if (it != m_expected.end()) {
       m_expected.erase(it);
     }
-    return shortcut.active();
+    return toggle.on;
   }
   return it->second;
 }
 
 std::optional<LauncherControl> PanelProvider::control(const LauncherResult& result) const {
   auto control = result.control;
-  if (const Shortcut* shortcut = toggleFor(result); shortcut != nullptr && control.has_value()) {
-    control->on = toggleOn(*shortcut);
+  if (const auto toggle = toggleFor(result); toggle.has_value() && control.has_value()) {
+    control->on = toggleOn(*toggle);
   }
   return control;
 }
 
 bool PanelProvider::setControl(const LauncherResult& result, double value) {
-  Shortcut* shortcut = toggleFor(result);
-  if (shortcut == nullptr || !shortcut->enabled()) {
+  const auto toggle = toggleFor(result);
+  if (!toggle.has_value() || !toggle->enabled) {
     return false;
   }
-  if (const bool on = value != 0.0; on != toggleOn(*shortcut)) {
-    shortcut->onClick();
-    m_expected[std::string(shortcut->id())] = on;
+  if (const bool on = value != 0.0; on != toggleOn(*toggle)) {
+    toggle->click();
+    m_expected[toggle->id] = on;
   }
   return true;
 }
@@ -288,9 +265,14 @@ std::vector<LauncherAction> PanelProvider::actions(const LauncherResult& result)
   if (result.presentation != "quick-toggle") {
     return {};
   }
-  const Shortcut* shortcut = toggleFor(result);
   const bool typed = result.control.has_value() && result.control->typed;
-  const bool turnsOn = typed ? result.control->value != 0.0 : shortcut == nullptr || !toggleOn(*shortcut);
+  bool turnsOn = false;
+  if (typed) {
+    turnsOn = result.control->value != 0.0;
+  } else {
+    const auto toggle = toggleFor(result);
+    turnsOn = !toggle.has_value() || !toggleOn(*toggle);
+  }
   return {
       {.id = "open", .title = i18n::tr(turnsOn ? "launcher.actions.turn-on" : "launcher.actions.turn-off"),
        .glyph = turnsOn ? "toggle-right" : "toggle-left"},

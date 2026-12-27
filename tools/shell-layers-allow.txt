@@ -1,5 +1,4 @@
 # shell-layers allowlist: from to count. Counts only fall; tools/shell-layers.py --update.
-launcher shell/control_center 3
 shell/activity shell/settings 3
 shell/bar capture 3
 shell/bar shell/dock 6

@@ -31,7 +31,7 @@ int main() {
       },
       [&open] { open = false; }, [&open] { return open; }
   );
-  PanelProvider provider(&manager, nullptr, nullptr);
+  PanelProvider provider(&manager);
 
   TEST_CHECK(provider.activate(LauncherResult{.id = "wallpaper"}));
   runDeferred();

@@ -1165,7 +1165,8 @@ void Application::initPanelManagerAndPanels() {
     ));
     launcherPanel->addProvider(
         std::make_unique<PanelProvider>(
-            &m_panelManager, controlCenterPanelPtr, &m_configService, controlCenterServices.shortcutServices()
+            &m_panelManager,
+            panelHooksOf(*controlCenterPanelPtr, m_configService, controlCenterServices.shortcutServices())
         )
     );
     launcherPanel->addProvider(std::make_unique<CommandProvider>(CommandProvider::Hooks{

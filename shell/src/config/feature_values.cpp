@@ -11,7 +11,7 @@ namespace andromeda::config {
   namespace {
 
     std::logic_error noSuchFeature(const std::type_info& type) {
-      return std::logic_error(std::string("app/feature_list.cpp names no feature with the settings ") + type.name());
+      return std::logic_error(std::string("config::featureSettings() names no feature with the settings ") + type.name());
     }
 
   } // namespace
