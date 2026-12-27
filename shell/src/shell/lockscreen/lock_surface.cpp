@@ -23,6 +23,7 @@
 #include "render/core/shared_texture_cache.h"
 #include "render/render_context.h"
 #include "render/scene/accessible.h"
+#include "session/session_settings.h"
 #include "render/scene/wallpaper_node.h"
 #include "render/text/font_registry.h"
 #include "shell/lockscreen/lock_reason_hint.h"
@@ -2226,7 +2227,7 @@ bool LockSurface::refuseForOthers(std::string_view action) {
   return true;
 }
 
-void LockSurface::invokeSessionAction(const SessionPanelActionConfig& cfg) {
+void LockSurface::invokeSessionAction(const SessionAction& cfg) {
   if (m_sessionActions != nullptr && !refuseForOthers(cfg.action)) {
     m_sessionActions->invoke(cfg);
   }
@@ -2722,10 +2723,10 @@ void LockSurface::updateCopy() {
   }
 }
 
-std::vector<SessionPanelActionConfig> LockSurface::resolveSessionActions() const {
-  const std::vector<SessionPanelActionConfig> src =
-      m_config != nullptr ? m_config->config().shell.session.actions : defaultSessionPanelActions();
-  return lockscreen::resolveSessionActions(src, defaultSessionPanelActions());
+std::vector<SessionAction> LockSurface::resolveSessionActions() const {
+  const std::vector<SessionAction> src =
+      m_config != nullptr ? sessionSettings(m_config->config()).actions : defaultSessionActions();
+  return lockscreen::resolveSessionActions(src, defaultSessionActions());
 }
 
 void LockSurface::ensureLayoutChipInPasswordRow() {

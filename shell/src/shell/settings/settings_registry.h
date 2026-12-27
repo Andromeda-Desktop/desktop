@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "session/session_settings.h"
 #include "ui/controls/button.h"
 #include "ui/controls/color_swatch_preview.h"
 #include "ui/palette.h"
@@ -254,7 +255,7 @@ namespace settings {
   };
 
   struct SessionPanelActionsSetting {
-    std::vector<SessionPanelActionConfig> items;
+    std::vector<SessionAction> items;
   };
 
   struct NotificationFiltersSetting {

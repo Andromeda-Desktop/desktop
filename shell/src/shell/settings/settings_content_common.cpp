@@ -574,14 +574,14 @@ namespace settings {
   }
 
   std::string
-  sessionActionRowSummary(const std::vector<SelectOption>& kindOptions, const SessionPanelActionConfig& row) {
+  sessionActionRowSummary(const std::vector<SelectOption>& kindOptions, const SessionAction& row) {
     if (row.label.has_value() && !row.label->empty()) {
       return *row.label;
     }
     return optionLabel(kindOptions, row.action);
   }
 
-  std::string sessionActionDisplayTitle(const SessionPanelActionConfig& row) {
+  std::string sessionActionDisplayTitle(const SessionAction& row) {
     return sessionActionRowSummary(sessionActionKindOptions(), row);
   }
 

@@ -19,6 +19,8 @@
 // validates it through this and never includes the feature.
 namespace andromeda::config {
 
+  using TableMergeFn = void (*)(toml::table& base, const toml::table& overlay);
+
   struct FeatureSettings {
     std::string_view section; // the table that holds the feature's own: "shell" for [shell.launcher]
     std::string_view after;   // the key of `section` that its table follows: the place of its warnings
@@ -29,6 +31,8 @@ namespace andromeda::config {
     std::function<void(std::any& settings, const toml::table& root, schema::Diagnostics& diag)> resolve;
     // What `config validate` and the config-error notice say beyond the schema. Empty: nothing.
     std::function<void(const toml::table& root, schema::Diagnostics& diag)> validate;
+    // Merges `overlay` onto `base` for this table before the plain table merge handles the rest. Empty: plain merge.
+    void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr;
   };
 
   template <typename Settings>
@@ -36,7 +40,8 @@ namespace andromeda::config {
       std::string_view section, std::string_view key, std::string_view after,
       const schema::Schema<Settings>& settingsSchema,
       void (*resolve)(std::type_identity_t<Settings>&, const toml::table& root, schema::Diagnostics& diag) = nullptr,
-      void (*validate)(const toml::table& root, schema::Diagnostics& diag) = nullptr
+      void (*validate)(const toml::table& root, schema::Diagnostics& diag) = nullptr,
+      void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr
   ) {
     FeatureSettings feature{
         .section = section,
@@ -49,6 +54,7 @@ namespace andromeda::config {
                     const std::any& b) { return *std::any_cast<Settings>(&a) == *std::any_cast<Settings>(&b); },
         .resolve = nullptr,
         .validate = validate,
+        .merge = merge,
     };
     if (resolve != nullptr) {
       feature.resolve = [resolve](std::any& settings, const toml::table& root, schema::Diagnostics& diag) {

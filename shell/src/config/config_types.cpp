@@ -89,32 +89,6 @@ bool isValidPluginSourceName(std::string_view name) {
   return name != "." && name != "..";
 }
 
-std::vector<SessionPanelActionConfig> defaultSessionPanelActions() {
-  return {
-      SessionPanelActionConfig{
-          .action = "lock",
-          .shortcut = KeyChord{.sym = XKB_KEY_1},
-      },
-      SessionPanelActionConfig{
-          .action = "logout",
-          .shortcut = KeyChord{.sym = XKB_KEY_2},
-      },
-      SessionPanelActionConfig{
-          .action = "lock_and_suspend",
-          .shortcut = KeyChord{.sym = XKB_KEY_3},
-      },
-      SessionPanelActionConfig{
-          .action = "reboot",
-          .shortcut = KeyChord{.sym = XKB_KEY_4},
-      },
-      SessionPanelActionConfig{
-          .action = "shutdown",
-          .variant = SessionActionButtonVariant::Destructive,
-          .shortcut = KeyChord{.sym = XKB_KEY_5},
-      },
-  };
-}
-
 std::vector<IdleBehaviorConfig> defaultIdleBehaviors() {
   // docs/qos.md §7: on battery the screen dims at 2 min, goes off at 3 min and the machine suspends at 15 min; on AC
   // the screen goes off at 10 min and the machine stays awake. On a locked session nobody reads the screen: it goes off
@@ -168,34 +142,6 @@ std::vector<IdleBehaviorConfig> defaultIdleBehaviors() {
           .power = "battery",
       },
   };
-}
-
-OverrideRows overrideRows(const std::vector<SessionPanelActionConfig>& actions) {
-  OverrideRows out;
-  for (const auto& item : actions) {
-    if (item.action.empty()) {
-      continue;
-    }
-    OverrideRow row{.name = {}, .values = {{"action", item.action}, {"enabled", item.enabled}}};
-    if (item.command.has_value() && !item.command->empty()) {
-      row.values.emplace_back("command", *item.command);
-    }
-    if (item.label.has_value() && !item.label->empty()) {
-      row.values.emplace_back("label", *item.label);
-    }
-    if (item.glyph.has_value() && !item.glyph->empty()) {
-      row.values.emplace_back("glyph", *item.glyph);
-    }
-    row.values.emplace_back("variant", std::string(enumToKey(kSessionActionButtonVariants, item.variant)));
-    if (item.shortcut.has_value()) {
-      row.values.emplace_back("shortcut", keyChordToString(*item.shortcut));
-    }
-    if (item.lockscreenShortcut.has_value()) {
-      row.values.emplace_back("lockscreen_shortcut", keyChordToString(*item.lockscreenShortcut));
-    }
-    out.rows.push_back(std::move(row));
-  }
-  return out;
 }
 
 OverrideRows overrideRows(const std::vector<IdleBehaviorConfig>& behaviors) {

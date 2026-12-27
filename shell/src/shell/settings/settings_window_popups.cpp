@@ -14,6 +14,7 @@
 #include "render/scene/input_area.h"
 #include "scripting/plugin_catalog.h"
 #include "scripting/plugin_registry.h"
+#include "session/session_settings.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/bar_widget_editor.h"
 #include "shell/settings/color_spec_picker.h"
@@ -204,7 +205,7 @@ namespace {
 
   std::string trimInput(Input* input) { return input != nullptr ? StringUtils::trim(input->value()) : std::string{}; }
 
-  std::string sessionActionTitle(const SessionPanelActionConfig& row) {
+  std::string sessionActionTitle(const SessionAction& row) {
     return settings::sessionActionDisplayTitle(row);
   }
 
@@ -700,7 +701,7 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
   }
 
   const Config& cfg = m_config->config();
-  if (index >= cfg.shell.session.actions.size()) {
+  if (index >= sessionSettings(cfg).actions.size()) {
     return;
   }
 
@@ -721,13 +722,13 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
     selectedMonitorOverride = settings::findMonitorOverride(*selectedBar, m_selectedMonitorOverride);
   }
 
-  auto rowState = std::make_shared<SessionPanelActionConfig>(cfg.shell.session.actions[index]);
+  auto rowState = std::make_shared<SessionAction>(sessionSettings(cfg).actions[index]);
 
   const auto persist = [this, rowState, index] {
     if (m_config == nullptr) {
       return;
     }
-    auto next = m_config->config().shell.session.actions;
+    auto next = sessionSettings(m_config->config()).actions;
     if (index >= next.size()) {
       return;
     }
@@ -747,7 +748,7 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
     if (m_config == nullptr) {
       return;
     }
-    auto next = m_config->config().shell.session.actions;
+    auto next = sessionSettings(m_config->config()).actions;
     if (index >= next.size()) {
       return;
     }

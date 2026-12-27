@@ -28,6 +28,7 @@
 #include "system/crash_report.h"
 #include "capture/screen_recorder.h"
 #include "capture/screenshot_settings.h"
+#include "session/session_settings.h"
 #include "core/input/cursor_shape.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/andromeda/shell_service.h"
@@ -590,7 +591,7 @@ void Application::initLockScreenAndSession() {
   SessionActionHooks sessionActionHooks;
   // Update lock: logout, restart and power-off wait for a running system update, and say so. The session goes on
   // meanwhile, so the end starts anew after the wait and asks for the windows opened since.
-  sessionActionHooks.onWait = [this](const SessionPanelActionConfig& run, std::function<void(bool)> done) {
+  sessionActionHooks.onWait = [this](const SessionAction& run, std::function<void(bool)> done) {
     SoftwareUpdateService* update = softwareUpdateService();
     if (update == nullptr) {
       done(false);
@@ -644,9 +645,9 @@ void Application::initLockScreenAndSession() {
   sessionActionHooks.onHold = [this](std::string_view action) { return m_powerOverlay.holdForOthers(action); };
   m_sessionActionRunner.setHooks(std::move(sessionActionHooks));
   m_powerOverlay.setSessionActionRunner(&m_sessionActionRunner);
-  m_sessionActionRunner.setPowerConfig(m_configService.config().shell.session.power);
+  m_sessionActionRunner.setPowerConfig(sessionSettings(m_configService.config()).power);
   m_configService.addReloadCallback(
-      [this] { m_sessionActionRunner.setPowerConfig(m_configService.config().shell.session.power); }, "session-power"
+      [this] { m_sessionActionRunner.setPowerConfig(sessionSettings(m_configService.config()).power); }, "session-power"
   );
 }
 

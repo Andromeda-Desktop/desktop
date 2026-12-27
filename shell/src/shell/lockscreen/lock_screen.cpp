@@ -23,6 +23,7 @@
 #include "i18n/i18n.h"
 #include "render/render_context.h"
 #include "security/secret_store.h"
+#include "session/session_settings.h"
 #include "shell/desktop/desktop_widget_layout.h"
 #include "shell/keyboard_layout_label.h"
 #include "shell/lockscreen/lock_surface.h"
@@ -831,8 +832,8 @@ bool LockScreen::tryActionShortcut(std::uint32_t sym, std::uint32_t modifiers) {
     return false;
   }
   const auto actions =
-      lockscreen::resolveSessionActions(m_configService->config().shell.session.actions, defaultSessionPanelActions());
-  const auto match = std::ranges::find_if(actions, [sym, modifiers](const SessionPanelActionConfig& row) {
+      lockscreen::resolveSessionActions(sessionSettings(m_configService->config()).actions, defaultSessionActions());
+  const auto match = std::ranges::find_if(actions, [sym, modifiers](const SessionAction& row) {
     return row.lockscreenShortcut.has_value() && keyChordMatches(*row.lockscreenShortcut, sym, modifiers);
   });
   if (match == actions.end()) {

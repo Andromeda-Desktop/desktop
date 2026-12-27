@@ -26,6 +26,7 @@
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "session/session_settings.h"
 #include "shell/bar/widget_action.h"
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/profile/avatar_path.h"
@@ -307,7 +308,7 @@ namespace {
       if (!std::holds_alternative<OverrideRows>(value)) {
         return false;
       }
-      sessionActions->items = cfg.shell.session.actions;
+      sessionActions->items = sessionSettings(cfg).actions;
       return true;
     }
     if (auto* filters = std::get_if<settings::NotificationFiltersSetting>(&entry.control)) {
@@ -975,7 +976,7 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
             m_sessionActionSummaryLabels[index] = label;
           },
       .bindSessionActionsEditState = [this](
-                                         std::shared_ptr<std::vector<SessionPanelActionConfig>> state
+                                         std::shared_ptr<std::vector<SessionAction>> state
                                      ) { m_sessionActionsEditState = std::move(state); },
       .closeHostedEditor = {},
       .confirmDelete =
@@ -986,7 +987,7 @@ settings::SettingsContentContext SettingsWindow::makeContentContext(
   };
 }
 
-void SettingsWindow::syncSessionActionInlineSummary(std::size_t index, const SessionPanelActionConfig& row) {
+void SettingsWindow::syncSessionActionInlineSummary(std::size_t index, const SessionAction& row) {
   if (index >= m_sessionActionSummaryLabels.size()) {
     return;
   }

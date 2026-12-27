@@ -1003,7 +1003,6 @@ Config ConfigService::makeDefaultConfig() {
   andromeda::config::seedBuiltinWidgets(config);
   config.idle.behaviors = defaultIdleBehaviors();
   config.bars.push_back(BarConfig{});
-  config.shell.session.actions = defaultSessionPanelActions();
   config.plugins.sources = defaultPluginSources();
   andromeda::config::seedTaskbarPins(config);
   return config;
@@ -1445,61 +1444,37 @@ void ConfigService::notifyLegacyConfigIssues() {
 
 namespace {
 
-  void mergeSessionActions(toml::table& base, const toml::array& overlay) {
-    const auto* baseActions = base["actions"].as_array();
-    if (baseActions == nullptr) {
-      base.insert_or_assign("actions", overlay);
-      return;
-    }
-
-    toml::array merged;
-    for (std::size_t index = 0; index < overlay.size(); ++index) {
-      const toml::node& overlayNode = overlay[index];
-      const toml::table* overlayAction = overlayNode.as_table();
-      const toml::table* baseAction = index < baseActions->size() ? (*baseActions)[index].as_table() : nullptr;
-      if (overlayAction == nullptr || baseAction == nullptr) {
-        merged.push_back(overlayNode);
-        continue;
+  void deepMergeInSection(toml::table& base, const toml::table& overlay, std::string_view section, int depth) {
+    for (const auto& [k, v] : overlay) {
+      if (const auto* overlayTbl = v.as_table()) {
+        if (auto* baseNode = base.get(k)) {
+          if (auto* baseTbl = baseNode->as_table()) {
+            if (depth == 1) {
+              const auto it = std::ranges::find_if(
+                  andromeda::config::featureSettings(),
+                  [section, key = k.str()](const andromeda::config::FeatureSettings* feature) {
+                    return feature->section == section && feature->table.key == key && feature->merge != nullptr;
+                  }
+              );
+              if (it != andromeda::config::featureSettings().end()) {
+                (*it)->merge(*baseTbl, *overlayTbl, &ConfigService::deepMerge);
+                continue;
+              }
+            }
+            deepMergeInSection(*baseTbl, *overlayTbl, depth == 0 ? k.str() : std::string_view{}, depth + 1);
+            continue;
+          }
+        }
       }
-
-      const auto baseName = (*baseAction)["action"].value<std::string>();
-      const auto overlayName = (*overlayAction)["action"].value<std::string>();
-      if (baseName != overlayName) {
-        merged.push_back(overlayNode);
-        continue;
-      }
-
-      toml::table mergedAction = *baseAction;
-      ConfigService::deepMerge(mergedAction, *overlayAction);
-      merged.push_back(std::move(mergedAction));
+      // Tables-over-non-tables, non-tables, and arrays: overlay replaces base wholesale.
+      base.insert_or_assign(k, v);
     }
-    base.insert_or_assign("actions", std::move(merged));
   }
 
 } // namespace
 
 void ConfigService::deepMerge(toml::table& base, const toml::table& overlay) {
-  for (const auto& [k, v] : overlay) {
-    if (const auto* overlayTbl = v.as_table()) {
-      if (auto* baseNode = base.get(k)) {
-        if (auto* baseTbl = baseNode->as_table()) {
-          if (k == "session") {
-            if (const auto* overlayActions = (*overlayTbl)["actions"].as_array()) {
-              mergeSessionActions(*baseTbl, *overlayActions);
-            }
-            toml::table sessionOverlay = *overlayTbl;
-            sessionOverlay.erase("actions");
-            deepMerge(*baseTbl, sessionOverlay);
-            continue;
-          }
-          deepMerge(*baseTbl, *overlayTbl);
-          continue;
-        }
-      }
-    }
-    // Tables-over-non-tables, non-tables, and arrays: overlay replaces base wholesale.
-    base.insert_or_assign(k, v);
-  }
+  deepMergeInSection(base, overlay, {}, 0);
 }
 
 void ConfigService::setTokenSource(TokenSource source) {
@@ -1872,14 +1847,6 @@ void ConfigService::parseConfigTable(
     const auto* sectionTbl = tbl[section].as_table();
     return sectionTbl != nullptr && (*sectionTbl)[key].as_array() != nullptr;
   };
-  const bool sessionActionsConfigured = [&tbl] {
-    const auto* shellTbl = tbl["shell"].as_table();
-    const auto* sessionTbl = shellTbl != nullptr ? (*shellTbl)["session"].as_table() : nullptr;
-    return sessionTbl != nullptr && (*sessionTbl)["actions"].as_array() != nullptr;
-  }();
-  if (!sessionActionsConfigured && config.shell.session.actions.empty()) {
-    config.shell.session.actions = defaultSessionPanelActions();
-  }
   if (!hasExplicitArray("plugins", "source") && config.plugins.sources.empty()) {
     config.plugins.sources = defaultPluginSources();
   }

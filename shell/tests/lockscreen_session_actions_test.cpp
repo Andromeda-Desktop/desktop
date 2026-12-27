@@ -1,4 +1,4 @@
-#include "config/config_types.h"
+#include "session/session_settings.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
 #include "tests/test_check.h"
 
@@ -8,11 +8,11 @@
 
 namespace {
 
-  [[nodiscard]] SessionPanelActionConfig action(std::string name) {
-    return SessionPanelActionConfig{.action = std::move(name)};
+  [[nodiscard]] SessionAction action(std::string name) {
+    return SessionAction{.action = std::move(name)};
   }
 
-  [[nodiscard]] std::vector<std::string> names(const std::vector<SessionPanelActionConfig>& actions) {
+  [[nodiscard]] std::vector<std::string> names(const std::vector<SessionAction>& actions) {
     std::vector<std::string> out;
     out.reserve(actions.size());
     for (const auto& row : actions) {

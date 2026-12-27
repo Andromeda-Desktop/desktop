@@ -1212,7 +1212,6 @@ std::optional<Config> ConfigService::configForOverrides(const toml::table& overr
   if (mergeResult.loadedFiles.empty() && overrides.empty()) {
     parsed.idle.behaviors = defaultIdleBehaviors();
     parsed.bars.push_back(BarConfig{});
-    parsed.shell.session.actions = defaultSessionPanelActions();
     return parsed;
   }
 

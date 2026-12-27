@@ -288,7 +288,7 @@ SessionActionRunner::SessionActionRunner(CompositorPlatform& platform, LockScree
 
 void SessionActionRunner::setHooks(SessionActionHooks hooks) { m_hooks = std::move(hooks); }
 
-void SessionActionRunner::setPowerConfig(const ShellSessionConfig::ShellSessionPowerConfig& power) {
+void SessionActionRunner::setPowerConfig(const SessionSettings::PowerConfig& power) {
   m_suspendCommandOverride = power.suspend;
   m_rebootCommandOverride = power.reboot;
   m_shutdownCommandOverride = power.shutdown;
@@ -297,7 +297,7 @@ void SessionActionRunner::setPowerConfig(const ShellSessionConfig::ShellSessionP
 }
 
 void SessionActionRunner::invoke(
-    const SessionPanelActionConfig& cfg, std::function<void()> failed, PowerInteraction interaction
+    const SessionAction& cfg, std::function<void()> failed, PowerInteraction interaction
 ) const {
   if (cfg.command.has_value() && !StringUtils::trim(*cfg.command).empty()) {
     runCommand(cfg, StringUtils::trim(*cfg.command), std::move(failed));
@@ -371,7 +371,7 @@ bool SessionActionRunner::held(std::string_view action, const std::function<void
 }
 
 void SessionActionRunner::afterWait(
-    const SessionActionHooks::AsyncHook& hook, const SessionPanelActionConfig& run, std::function<void()> go,
+    const SessionActionHooks::AsyncHook& hook, const SessionAction& run, std::function<void()> go,
     std::function<void()> drop
 ) const {
   if (!hook || !m_hooks.onWait) {
@@ -393,7 +393,7 @@ void SessionActionRunner::afterWait(
 }
 
 void SessionActionRunner::runCommand(
-    const SessionPanelActionConfig& run, std::string command, std::function<void()> failed
+    const SessionAction& run, std::string command, std::function<void()> failed
 ) const {
   if (held(run.action, failed)) {
     return;

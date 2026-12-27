@@ -14,6 +14,7 @@
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
+#include "session/session_settings.h"
 #include "shell/bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
@@ -428,7 +429,7 @@ namespace settings {
     entries.push_back(makeEntry(
         SettingsSection::Power, "session-panel", tr("settings.schema.power.session-actions.label"),
         tr("settings.schema.power.session-actions.description"), {"shell", "session", "actions"},
-        SessionPanelActionsSetting{.items = cfg.shell.session.actions},
+        SessionPanelActionsSetting{.items = sessionSettings(cfg).actions},
         "session panel power menu logout reboot shutdown lock command actions order"
     ));
 
