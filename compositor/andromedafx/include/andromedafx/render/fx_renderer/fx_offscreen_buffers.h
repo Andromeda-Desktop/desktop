@@ -10,6 +10,9 @@
 #include <wlr/util/addon.h>
 #include <wlr/util/box.h>
 
+// Called on the event loop when a deferred program finishes linking, with the region drawn without it.
+typedef void (*fx_program_damage_fn)(struct wlr_output* output, const pixman_region32_t* damage, void* data);
+
 // Scratch buffers sized to the current render target.
 struct fx_target_buffers {
   // Half of the target's width and height: blur swaps between the two every time it scales the image, and a draw makes
@@ -107,7 +110,8 @@ struct fx_offscreen_buffers {
   } shadows[32];
   // The outline of role glass by its shape (glass.frag), drawn once: the band along an edge costs ten times the face,
   // and only its colours change from frame to frame. The middle of a side is one px, so shapes that differ in length
-  // alone share a map. Filled when its key repeats within two passes, as a shadow is.
+  // alone share a map. Filled when its key repeats within two passes, as a shadow is; dropped when no frame reads it
+  // (fx_offscreen_buffers_trim_outlines).
   struct fx_glass_outline {
     struct fx_glass_outline_key {
       int width, height; // of one of the map's two halves
@@ -119,8 +123,11 @@ struct fx_offscreen_buffers {
     } key;
     struct fx_framebuffer* buffer;
     bool filled;
-    uint64_t last_used; // frame
+    uint64_t last_used; // frame, 0 when the slot is free
   } glass_outlines[16];
+  uint64_t glass_outline_fills; // maps drawn so far; read by tests
+  fx_program_damage_fn program_ready_cb;
+  void* program_ready_data;
   uint64_t frame; // output render passes begun
   // Contains the original pixels to draw over the areas where artifact are visible
   struct fx_framebuffer* blur_saved_pixels_buffer;
@@ -135,6 +142,13 @@ void fx_offscreen_buffers_destroy(struct fx_offscreen_buffers* fbos);
 void fx_offscreen_buffers_clear_group(struct fx_offscreen_buffers* fbos);
 struct fx_offscreen_buffers* fx_offscreen_buffers_try_get(struct wlr_output* output);
 void fx_offscreen_buffers_invalidate_blend(struct wlr_output* output);
+// Drops the outline maps no frame read for `idle_ms`; returns true while one stays.
+bool fx_offscreen_buffers_trim_outlines(struct fx_offscreen_buffers* fbos, int64_t now_ms, int64_t idle_ms);
+void fx_offscreen_buffers_drop_outlines(struct wlr_output* output);
+void fx_offscreen_buffers_set_damage_cb(
+    struct fx_offscreen_buffers* fbos, fx_program_damage_fn cb, void* data
+);
+void fx_offscreen_buffers_clear_damage_cb(struct wlr_output* output, void* data);
 void fx_renderer_clear_animation_buffers(struct wlr_output* output);
 
 #endif

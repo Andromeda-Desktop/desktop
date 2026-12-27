@@ -32,6 +32,7 @@ struct fx_gl_garbage {
 #include <wlr/util/box.h>
 
 struct fx_framebuffer;
+struct fx_gles_render_pass;
 struct wlr_allocator;
 
 void fx_renderer_set_allocator(struct wlr_renderer* renderer, struct wlr_allocator* allocator);
@@ -316,6 +317,12 @@ bool wlr_render_timer_is_fx(struct wlr_render_timer* timer);
  * render pass can't be used before the nested render pass is submitted.
  */
 
+struct fx_program_wait {
+  struct fx_offscreen_buffers* fbos;
+  _Atomic(enum program_state)* state;
+  pixman_region32_t damage;
+};
+
 struct fx_renderer {
   struct wlr_renderer wlr_renderer;
 
@@ -327,6 +334,10 @@ struct fx_renderer {
   struct program_warmup* warmup;
   // Bits of enum fx_glass_variant not yet queued on `warmup`; none unless it warms glass.
   unsigned deferred_glass;
+  bool glass_warmed;
+  // Draws that fell back while a deferred program links, notified when it settles.
+  struct fx_program_wait* program_waits;
+  size_t program_waits_len, program_waits_cap;
   // Sum of the shadow_bytes of buffers and textures, at most FX_SHADOW_BUDGET_BYTES.
   size_t shadow_bytes;
   // Set around an output frame's build: its submits wait for fx_renderer_kick. Other passes submit before returning.
@@ -434,9 +445,10 @@ struct fx_renderer {
     struct blur2_composite_shader blur2_with_effects_glass_composite_flares;
     struct blur2_composite_shader blur2_glass_composite_interior;
     struct blur2_composite_shader blur2_with_effects_glass_composite_interior;
-    // Role glass (glass.frag), by enum glass_source and enum glass_part.
-    struct glass_shader glass[3][GLASS_PARTS];
-    struct glass_shader glass_outline;
+    // Role glass (glass.frag): interior, edge (plain and flared) and shaped (with or without a front).
+    struct glass_shader glass[GLASS_PARTS];
+    // Window glass drawn as a texture, by source (enum fx_tex_shader_source - 1), sample clamp and flares.
+    struct tex_shader window_glass[3][2][2];
     struct probe_shader probe_point;
     struct probe_shader probe_cell;
   } shaders;
@@ -497,5 +509,35 @@ void fx_output_lut_destroy(struct fx_output_lut* lut);
 
 // Fits the curve of a BT.1886 buffer that states no luminances, so that its first frame takes it.
 void fx_renderer_fit_default_color_curve(struct fx_renderer* renderer);
+
+static inline bool fx_is_window_glass(float liquid, float rim, int merge_count, float liquid_rotation) {
+  return liquid > 0.0f || rim > 0.0f || merge_count >= 2 || liquid_rotation != 0.0f;
+}
+
+bool fx_renderer_output_uses_fp16(
+    const struct fx_renderer* renderer, uint32_t output_format, bool has_color_transform
+);
+struct tex_shader* fx_renderer_select_window_glass(
+    struct fx_renderer* renderer, enum fx_tex_shader_source source, bool clamp, bool flares
+);
+struct blur2_composite_shader* fx_renderer_select_blur2_glass_composite(
+    struct fx_renderer* renderer, bool effects, bool flares
+);
+void fx_renderer_warm_window_glass(
+    struct wlr_renderer* wlr_renderer, uint32_t output_format, bool has_color_transform, bool effects, bool flares,
+    bool optimized, bool live, bool sharp
+);
+
+// Non-blocking program readiness check while warmup threads run: queues unlinked programs and records fallback damage
+// for `state`, or links synchronously when there is no warmup pool.
+bool fx_renderer_use_program(
+    struct fx_renderer* renderer, struct fx_gles_render_pass* pass, const pixman_region32_t* damage,
+    _Atomic(enum program_state)* state, bool (*ensure)(void* shader), void* shader
+);
+void fx_renderer_wait_program(
+    struct fx_renderer* renderer, struct fx_gles_render_pass* pass, const pixman_region32_t* damage,
+    _Atomic(enum program_state)* state
+);
+void fx_renderer_drop_program_waits(struct fx_renderer* renderer, struct fx_offscreen_buffers* fbos);
 
 #endif

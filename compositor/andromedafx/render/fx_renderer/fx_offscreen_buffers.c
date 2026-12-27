@@ -88,6 +88,34 @@ static void clear_target_buffers(struct fx_target_buffers* buffers) {
   drop_framebuffer(&buffers->finished_blur);
 }
 
+static void drop_outline(struct fx_glass_outline* outline) {
+  drop_framebuffer(&outline->buffer);
+  outline->filled = false;
+  outline->last_used = 0;
+}
+
+static void drop_outlines(struct fx_offscreen_buffers* fbos) {
+  for (size_t i = 0; i < sizeof(fbos->glass_outlines) / sizeof(fbos->glass_outlines[0]); i++) {
+    drop_outline(&fbos->glass_outlines[i]);
+  }
+}
+
+bool fx_offscreen_buffers_trim_outlines(struct fx_offscreen_buffers* fbos, int64_t now_ms, int64_t idle_ms) {
+  bool busy = false;
+  for (size_t i = 0; i < sizeof(fbos->glass_outlines) / sizeof(fbos->glass_outlines[0]); i++) {
+    struct fx_glass_outline* outline = &fbos->glass_outlines[i];
+    if (outline->buffer == NULL) {
+      continue;
+    }
+    if (now_ms - outline->buffer->used_ms >= idle_ms) {
+      drop_outline(outline);
+    } else {
+      busy = true;
+    }
+  }
+  return busy;
+}
+
 static void clear_effect_buffers(struct fx_offscreen_buffers* fbos) {
   clear_target_buffers(&fbos->output);
   clear_target_buffers(&fbos->group);
@@ -100,10 +128,7 @@ static void clear_effect_buffers(struct fx_offscreen_buffers* fbos) {
     drop_framebuffer(&fbos->shadows[i].buffer);
     fbos->shadows[i].filled = false;
   }
-  for (size_t i = 0; i < sizeof(fbos->glass_outlines) / sizeof(fbos->glass_outlines[0]); i++) {
-    drop_framebuffer(&fbos->glass_outlines[i].buffer);
-    fbos->glass_outlines[i].filled = false;
-  }
+  drop_outlines(fbos);
   drop_framebuffer(&fbos->blur_saved_pixels_buffer);
   fbos->trimmed_len = 0;
 }
@@ -240,6 +265,7 @@ bool fx_renderer_trim_frame_buffers(struct fx_renderer* renderer, int64_t now_ms
       busy |= trim_framebuffer(fbos, &sets[i]->lens_source, now_ms, idle_ms);
     }
     busy |= trim_framebuffer(fbos, &fbos->blur_saved_pixels_buffer, now_ms, idle_ms);
+    busy |= fx_offscreen_buffers_trim_outlines(fbos, now_ms, idle_ms);
   }
   return busy;
 }
@@ -255,6 +281,7 @@ static void addon_handle_destroy(struct wlr_addon* addon) {
     }
   }
 
+  fx_renderer_drop_program_waits(fbos->renderer, fbos);
   fx_renderer_delete_gl(fbos->renderer, FX_GL_TEXTURE, fbos->audio_texture);
   clear_effect_buffers(fbos);
   for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
@@ -297,6 +324,15 @@ void fx_renderer_clear_output_effect_buffers(struct wlr_output* output) {
   clear_effect_buffers(fbos);
 }
 
+void fx_offscreen_buffers_drop_outlines(struct wlr_output* output) {
+  struct wlr_addon* addon = wlr_addon_find(&output->addons, output, &fbos_addon_impl);
+  if (addon == NULL) {
+    return;
+  }
+  struct fx_offscreen_buffers* fbos = wl_container_of(addon, fbos, addon);
+  drop_outlines(fbos);
+}
+
 void fx_renderer_clear_animation_buffers(struct wlr_output* output) {
   struct wlr_addon* addon = wlr_addon_find(&output->addons, output, &fbos_addon_impl);
   if (addon == NULL) {
@@ -320,6 +356,30 @@ void fx_offscreen_buffers_invalidate_blend(struct wlr_output* output) {
   struct fx_offscreen_buffers* fbos = wl_container_of(addon, fbos, addon);
   fbos->blend_valid = false;
   fbos->sdr_capture_generation = 0;
+}
+
+void fx_offscreen_buffers_set_damage_cb(
+    struct fx_offscreen_buffers* fbos, fx_program_damage_fn cb, void* data
+) {
+  if (fbos != NULL) {
+    fbos->program_ready_cb = cb;
+    fbos->program_ready_data = data;
+  }
+}
+
+void fx_offscreen_buffers_clear_damage_cb(struct wlr_output* output, void* data) {
+  if (output == NULL) {
+    return;
+  }
+  struct wlr_addon* addon = wlr_addon_find(&output->addons, output, &fbos_addon_impl);
+  if (addon == NULL) {
+    return;
+  }
+  struct fx_offscreen_buffers* fbos = wl_container_of(addon, fbos, addon);
+  if (fbos->program_ready_data == data) {
+    fbos->program_ready_cb = NULL;
+    fbos->program_ready_data = NULL;
+  }
 }
 
 struct fx_offscreen_buffers* fx_offscreen_buffers_try_get(struct wlr_output* output) {

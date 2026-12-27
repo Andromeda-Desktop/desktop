@@ -36,6 +36,8 @@ void fx_renderer_defer_submits(struct wlr_renderer* renderer, bool defer);
 void fx_renderer_cancel_kick(struct wlr_renderer* renderer, void (*done)(void* data, bool ok), void* data);
 // True while the render thread runs a job, holds queued work or has a `done` not yet run (a capture copy in flight).
 bool fx_renderer_work_pending(struct wlr_renderer* renderer);
+// True while a frame of `output` was drawn without a program that still links: the output is damaged once it is there.
+bool fx_renderer_redraw_pending(struct wlr_renderer* renderer, const struct wlr_output* output);
 // Call on input: buffers freed while the screen was still are made again before an animation needs them.
 void fx_renderer_expect_frames(struct wlr_renderer* renderer);
 // CLOCK_MONOTONIC ns at which the render thread's running job started; 0 when it is idle or there is none.
@@ -45,8 +47,10 @@ bool fx_renderer_context_home(struct wlr_renderer* renderer);
 // Starts to link the RGBA/RGBX texture variants, and the glass ones when `glass`, on threads of its own: after an update
 // each takes up to 0.4 s. A draw waits only for the programs it uses. False when they all link on their first draw.
 bool fx_renderer_warm_programs(struct wlr_renderer* renderer, bool glass);
-// Glass in a shape few sessions show: fx_renderer_warm_programs leaves its programs out.
-enum fx_glass_variant { FX_GLASS_FLARED, FX_GLASS_SHAPED, FX_GLASS_FRONTED };
+// Glass whose programs link when that glass first appears instead of at start.
+enum fx_glass_variant {
+  FX_GLASS_SHAPED,
+};
 // Queues the programs of `variant` once, after a warm-up with `glass`; call it when such glass is about to be drawn.
 void fx_renderer_warm_glass_part(struct wlr_renderer* renderer, enum fx_glass_variant variant);
 // Test hook: the next render-thread job sleeps `ms` first. False without a render thread.

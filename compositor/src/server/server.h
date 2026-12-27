@@ -376,8 +376,8 @@ namespace andromeda {
     // The frame's animation work: one pass of the loop in one scene update, then the finished pictures go. Reports
     // whether anything is still animating.
     bool tickAnimations(double nowMsec);
-    // No animation is running, no workspace has an arrange waiting for the next frame, and every mapped window has
-    // committed its latest configure.
+    // No animation is running, no workspace has an arrange waiting for the next frame, no output waits for a program
+    // to draw a part again, and every mapped window has committed its latest configure.
     [[nodiscard]] bool settled() const;
     // Counts configured-state requests: an IPC reply waits for the configured work its request started.
     void noteConfiguredRequest() { ++m_configuredCount; }

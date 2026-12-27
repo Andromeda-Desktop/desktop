@@ -100,6 +100,10 @@ uniform float clip_radius_top_left;
 uniform float clip_radius_top_right;
 uniform float clip_radius_bottom_left;
 uniform float clip_radius_bottom_right;
+#endif
+
+// EFFECTS 1 rounds and clips; 2 also draws the glass block.
+#if EFFECTS == 2
 
 // Liquid glass (0 = off): the backdrop bends toward the centre near the rim.
 uniform float liquid;
@@ -273,6 +277,9 @@ float surface_alpha(vec2 size, vec2 position, float tl, float tr, float bl, floa
 float corner_alpha(
     vec2 size, vec2 position, bool is_cutout, float radius_tl, float radius_tr, float radius_bl, float radius_br
 );
+#endif
+
+#if EFFECTS == 2
 float body_distance_at(vec2 point, vec2 size, vec2 position, float tl, float tr, float bl, float br);
 vec2 rounded_rect_normal_at(
     vec2 point, vec2 size, vec2 position, float radius_tl, float radius_tr, float radius_bl, float radius_br
@@ -370,7 +377,7 @@ vec2 liquid_unframe(vec2 v) {
 
 void main() {
   vec2 uv = v_texcoord;
-#if EFFECTS
+#if EFFECTS == 2
   float specular = 0.0;
   float shade = 0.0;
   float lens_weight = 0.0;
@@ -407,7 +414,7 @@ void main() {
   if (source_mix > 0.0) {
     base = mix(base, texture2D(source_tex, uv), source_mix);
   }
-#if EFFECTS
+#if EFFECTS == 2
   // The outer bezel shows the sharp backdrop copy, bent, over the blur.
   if (lens_weight > 0.0) {
     base = mix(base, lens_graded(lens_sample(lens_tex, lens_uv, lens_bend)), lens_weight);
@@ -444,9 +451,11 @@ void main() {
   }
   gl_FragColor = out_col * alpha;
 #elif EFFECTS
+#if EFFECTS == 2
   color.rgb *= 1.0 - shade;
   // Screen, not add: the rim lifts what is below white, so over a bright backdrop it stays a highlight, not a white band.
   color.rgb += specular * (color.a - color.rgb);
+#endif
   float quad_corner_alpha = surface_alpha(
       size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right
   );
@@ -457,10 +466,14 @@ void main() {
       clip_radius_bottom_right
   );
 
+#if EFFECTS == 2
   // Merged and rotated shapes: their outline, not the quad, is the coverage.
   float merged_alpha = liquid_count >= 2 || liquid_rotation.y != 0.0
       ? clamp(0.5 - liquid_distance(liquid_frame(gl_FragCoord.xy)), 0.0, 1.0)
       : 1.0;
+#else
+  const float merged_alpha = 1.0;
+#endif
 #if CONTENT
   gl_FragColor = under_content(color * quad_corner_alpha * clip_corner_alpha * merged_alpha, quad_corner_alpha) * alpha;
 #else

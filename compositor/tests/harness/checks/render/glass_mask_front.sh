@@ -12,7 +12,7 @@ cat >> "$ANDROMEDA_CONFIG" <<'CONFIG'
 [animation]
 enabled = false
 [appearance]
-# At full strength the light on the edge rounds alike however much of the glass a frame redraws.
+# Half strength rounds away a step of 1/255 on the edge that full strength shows.
 edge_reflection_strength = 1.0
 [appearance.blur]
 enabled = true
@@ -130,10 +130,7 @@ shot returned
 same returned bare "$LEFT"
 
 # With reduced motion both switch at once.
-cat >> "$ANDROMEDA_CONFIG" <<'CONFIG'
-[appearance]
-reduce_motion = true
-CONFIG
+sed -i '/^\[appearance\]$/a reduce_motion = true' "$ANDROMEDA_CONFIG"
 "$ANDROMEDA" msg config-reload > /dev/null
 layer_command dsk-glass-front calm -1
 grim -o HEADLESS-1 "$SHOTS/calm.png"
