@@ -23,6 +23,7 @@
 #include "shell/settings/config_export_dialog_modal.h"
 #include "shell/settings/display_undo.h"
 #include "shell/settings/settings_color_profiles.h"
+#include "shell/settings/settings_bar_picture.h"
 #include "shell/settings/settings_content_about.h"
 #include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_content_problems.h"
@@ -800,6 +801,7 @@ private:
   settings::DisplaysPageState m_displaysPage;
   settings::DockPageState m_dockPage;
   bool m_barMore = false; // the System bar page shows its rare rows
+  std::optional<settings::BarRemoval> m_barRemoval;
   // The part opened from its row; kept while the page stays.
   std::string m_openPagePart;
   // The row of a part that opens from a row, in `card` with its neighbours; true while the part stands open.

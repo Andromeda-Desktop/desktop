@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "shell/settings/bar_widget_editor.h"
+#include "shell/settings/settings_bar_picture.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_pages.h"
@@ -30,7 +31,13 @@ namespace settings {
       const auto& calls = ctx.factory->context();
       content.addChild(pieces::heading(text("in-bar"), scale));
       const BarWidgetEditorContext editor = makeBarWidgetEditorContext(*ctx.factory);
-      Flex* section = addBarWidgetLaneEditor(content, *lanes, editor);
+      Flex* section = addBarPicture(
+          content, *lanes,
+          {.editor = &editor,
+           .renderer = ctx.renderer,
+           .wallpaper = ctx.wallpaper,
+           .removed = ctx.removed}
+      );
       content.addChild(pieces::note(text("drag-note"), scale));
       for (const auto* key : {"bar.start", "bar.center", "bar.end"}) {
         const auto* lane = page.row(key);
@@ -76,6 +83,11 @@ namespace settings {
       group::rule(card, scale);
       if (!open) {
         return;
+      }
+      // Behind "More", the parts as lists: groups, switching an item off, resetting a part, a screen's own parts.
+      if (const auto* lanes = page.row("bar.start"); lanes != nullptr) {
+        content.addChild(pieces::heading(text("lists"), scale));
+        addBarWidgetLaneEditor(content, *lanes, makeBarWidgetEditorContext(*ctx.factory));
       }
       auto makers = pieces::pairs(scale);
       addSettingsBarMakers(*makers, ctx.management);

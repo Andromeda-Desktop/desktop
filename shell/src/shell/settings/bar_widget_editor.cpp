@@ -2197,6 +2197,22 @@ namespace settings {
     addCapsuleGroupInspector(body, laneListPath, ctx);
   }
 
+  bool barLaneInherited(const Config& cfg, const std::vector<std::string>& lanePath) {
+    return isMonitorWidgetListPath(lanePath) && !monitorWidgetListHasExplicitValue(cfg, lanePath);
+  }
+
+  void moveBarLaneEntry(
+      const BarWidgetEditorContext& ctx, const std::vector<std::string>& firstLanePath, std::size_t from,
+      std::size_t index, std::size_t to, std::size_t at
+  ) {
+    std::vector<DropZone> zones;
+    for (const auto key : kLaneKeys) {
+      const auto lanePath = pathWithLastSegment(firstLanePath, std::string(key));
+      zones.push_back({.lanePath = lanePath, .items = shownLane(ctx.config, lanePath)});
+    }
+    performZoneMove(ctx.config, firstLanePath, zones, from, index, to, at, ctx.setOverride, ctx.setOverrides);
+  }
+
   std::string barLaneLabel(const Config& cfg, const std::vector<std::string>& lanePath) {
     if (lanePath.size() < 3) {
       return {};
