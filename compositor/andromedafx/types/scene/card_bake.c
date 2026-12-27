@@ -133,6 +133,8 @@ static bool bake_render(struct card_bake* bake) {
 
   bake->rendering = true;
   wlr_scene_output_set_position(scene_output, bake->region.x, bake->region.y);
+  // The animation tick lays the deck out inside a batch: what moved into the region has no visibility before this.
+  wlr_scene_update_batch_apply(scene_output->scene);
 
   struct wlr_output_state state;
   wlr_output_state_init(&state);
