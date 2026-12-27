@@ -1,5 +1,6 @@
 #include "shell/settings/bar_widget_editor.h"
 
+#include "bar/bar_overrides.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "config/island_lanes.h"
@@ -2484,7 +2485,7 @@ namespace settings {
       const auto laneItems = shownLane(ctx.config, lanePath);
       // Lane content includes the styles of the capsule groups it holds, so an edit that only lands
       // in the scope's capsule_group array still marks its lane as overridden.
-      const bool overridden = ctx.configService != nullptr && ctx.configService->hasEffectiveBarLaneOverride(lanePath);
+      const bool overridden = ctx.configService != nullptr && hasEffectiveBarLaneOverride(*ctx.configService, lanePath);
       const bool hasGuiOverride = ctx.configService != nullptr && ctx.configService->hasOverride(lanePath);
       const bool monitorLaneExplicit = monitorWidgetListHasExplicitValue(ctx.config, lanePath);
       const bool inherited = isMonitorWidgetListPath(lanePath) && !monitorLaneExplicit;

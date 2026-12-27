@@ -24,10 +24,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <initializer_list>
 #include <iterator>
 #include <optional>
-#include <ranges>
 #include <set>
 #include <sstream>
 #include <type_traits>
@@ -67,20 +65,6 @@ namespace {
       }
     }
     return std::nullopt;
-  }
-
-  // Whether `path` is one of a feature's named tables (FeatureSettings::namedTables).
-  bool isNamedTablePath(const std::vector<std::string>& path) {
-    return std::ranges::any_of(
-        andromeda::config::featureSettings(), [&path](const andromeda::config::FeatureSettings* feature) {
-          if (feature->namedTables.empty()) {
-            return false;
-          }
-          const auto tables = andromeda::config::tablePath(*feature, feature->namedTables);
-          return path.size() == tables.size() + 1
-              && std::ranges::equal(tables, path | std::views::take(tables.size()));
-        }
-    );
   }
 
   template <typename T, typename Equal>
@@ -397,24 +381,6 @@ namespace {
     );
   }
 
-  std::vector<std::string> barOrderNames(const std::vector<BarConfig>& bars) {
-    std::vector<std::string> order;
-    order.reserve(bars.size());
-    for (const auto& bar : bars) {
-      order.push_back(bar.name);
-    }
-    return order;
-  }
-
-  bool setBarOverrideOrder(toml::table& root, const std::vector<std::string>& order) {
-    auto* barRoot = ensureTable(root, "bar");
-    if (barRoot == nullptr) {
-      return false;
-    }
-    insertOverrideValue(*barRoot, "order", order);
-    return true;
-  }
-
   const toml::node* findOverrideNode(const toml::table& root, const std::vector<std::string>& path) {
     const toml::table* table = &root;
     for (std::size_t i = 0; i < path.size(); ++i) {
@@ -512,116 +478,6 @@ namespace {
       return *text;
     }
     return std::nullopt;
-  }
-
-  const BarConfig* findBarConfig(const Config& cfg, std::string_view name) {
-    const auto it = std::ranges::find(cfg.bars, name, &BarConfig::name);
-    return it != cfg.bars.end() ? &*it : nullptr;
-  }
-
-  const BarMonitorOverride* findBarMonitorOverride(const BarConfig& bar, std::string_view match) {
-    const auto it = std::ranges::find(bar.monitorOverrides, match, &BarMonitorOverride::match);
-    return it != bar.monitorOverrides.end() ? &*it : nullptr;
-  }
-
-  // {"bar", name, lane} or {"bar", name, "monitor", match, lane}, lane being a widget list.
-  bool isBarLanePath(const std::vector<std::string>& path) {
-    const bool barScope = path.size() == 3 && path[0] == "bar";
-    const bool monitorScope = path.size() == 5 && path[0] == "bar" && path[2] == "monitor";
-    if (!barScope && !monitorScope) {
-      return false;
-    }
-    const std::string& lane = path.back();
-    return lane == "start" || lane == "center" || lane == "end";
-  }
-
-  std::vector<std::string> capsuleGroupPathForBarLanePath(const std::vector<std::string>& lanePath) {
-    std::vector<std::string> path(lanePath.begin(), lanePath.end() - 1);
-    path.emplace_back("capsule_group");
-    return path;
-  }
-
-  const std::vector<std::string>* barLaneWidgets(const Config& cfg, const std::vector<std::string>& lanePath) {
-    const BarConfig* bar = findBarConfig(cfg, lanePath[1]);
-    if (bar == nullptr) {
-      return nullptr;
-    }
-    const std::string& lane = lanePath.back();
-    if (lanePath.size() == 5) {
-      const BarMonitorOverride* ovr = findBarMonitorOverride(*bar, lanePath[3]);
-      if (ovr == nullptr) {
-        return nullptr;
-      }
-      const std::optional<std::vector<std::string>>& laneOverride =
-          lane == "start" ? ovr->startWidgets : (lane == "center" ? ovr->centerWidgets : ovr->endWidgets);
-      if (laneOverride.has_value()) {
-        return &*laneOverride;
-      }
-    }
-    return lane == "start" ? &bar->startWidgets : (lane == "center" ? &bar->centerWidgets : &bar->endWidgets);
-  }
-
-  const std::vector<BarCapsuleGroupStyle>*
-  barLaneCapsuleGroups(const Config& cfg, const std::vector<std::string>& lanePath) {
-    const BarConfig* bar = findBarConfig(cfg, lanePath[1]);
-    if (bar == nullptr) {
-      return nullptr;
-    }
-    if (lanePath.size() == 5) {
-      const BarMonitorOverride* ovr = findBarMonitorOverride(*bar, lanePath[3]);
-      if (ovr != nullptr && ovr->widgetCapsuleGroups.has_value()) {
-        return &*ovr->widgetCapsuleGroups;
-      }
-    }
-    return &bar->widgetCapsuleGroups;
-  }
-
-  void collectLaneGroupIds(const std::vector<std::string>& lane, std::set<std::string>& out) {
-    for (const std::string& entry : lane) {
-      if (isCapsuleGroupToken(entry)) {
-        out.insert(capsuleGroupTokenId(entry));
-      }
-    }
-  }
-
-  // Lane equality as the settings GUI presents it: the widget list plus the styles of the capsule
-  // groups that list references. Groups the lane does not reference belong to another lane.
-  bool barLaneContentEqual(const Config& a, const Config& b, const std::vector<std::string>& lanePath) {
-    const std::vector<std::string>* laneA = barLaneWidgets(a, lanePath);
-    const std::vector<std::string>* laneB = barLaneWidgets(b, lanePath);
-    if (laneA == nullptr || laneB == nullptr) {
-      return laneA == laneB;
-    }
-    if (*laneA != *laneB) {
-      return false;
-    }
-    const std::vector<BarCapsuleGroupStyle>* groupsA = barLaneCapsuleGroups(a, lanePath);
-    const std::vector<BarCapsuleGroupStyle>* groupsB = barLaneCapsuleGroups(b, lanePath);
-    for (const std::string& entry : *laneA) {
-      if (!isCapsuleGroupToken(entry)) {
-        continue;
-      }
-      const std::string id = capsuleGroupTokenId(entry);
-      const auto findGroup = [&id](const std::vector<BarCapsuleGroupStyle>* groups) -> const BarCapsuleGroupStyle* {
-        if (groups == nullptr) {
-          return nullptr;
-        }
-        const auto it = std::ranges::find(*groups, id, &BarCapsuleGroupStyle::id);
-        return it != groups->end() ? &*it : nullptr;
-      };
-      const BarCapsuleGroupStyle* groupA = findGroup(groupsA);
-      const BarCapsuleGroupStyle* groupB = findGroup(groupsB);
-      if (groupA == nullptr || groupB == nullptr) {
-        if (groupA != groupB) {
-          return false;
-        }
-        continue;
-      }
-      if (*groupA != *groupB) {
-        return false;
-      }
-    }
-    return true;
   }
 
   bool overridePresenceIsSemantic(const std::vector<std::string>& path) {
@@ -1064,15 +920,116 @@ bool ConfigService::hasEffectiveOverride(const std::vector<std::string>& path) c
     return false;
   }
 
-  const std::string key = overrideCacheKey(path);
+  return cachedOverrideAnswer(overrideCacheKey(path), [this, &path] {
+    return overridePathEffectiveInTable(path, m_overridesTable, &m_config);
+  });
+}
+
+bool ConfigService::cachedOverrideAnswer(const std::string& key, const std::function<bool()>& answer) const {
   if (const auto it = m_effectiveOverrideCache.find(key); it != m_effectiveOverrideCache.end()) {
     return it->second;
   }
-
-  const bool effective = overridePathEffectiveInTable(path, m_overridesTable, &m_config);
-  m_effectiveOverrideCache[key] = effective;
-  return effective;
+  const bool value = answer();
+  m_effectiveOverrideCache[key] = value;
+  return value;
 }
+
+OverrideDraft ConfigService::draft() const { return OverrideDraft(*this, m_overridesTable); }
+
+bool ConfigService::editOverrides(std::function<bool(OverrideDraft&)> edit, bool* changed) {
+  if (changed != nullptr) {
+    *changed = false;
+  }
+  if (deferWhileOverridesUnsettled([this, edit] { editOverrides(edit, nullptr); })) {
+    return true;
+  }
+  if (m_overridesPath.empty()) {
+    return false;
+  }
+  OverrideDraft next = draft();
+  if (!edit(next)) {
+    return false;
+  }
+  return commitOverrideTable(std::move(next.m_table), changed);
+}
+
+const toml::node* OverrideDraft::find(const std::vector<std::string>& path) const {
+  return findOverrideNode(m_table, path);
+}
+
+void OverrideDraft::set(const std::vector<std::string>& path, ConfigOverrideValue value) {
+  ConfigService::insertValue(m_table, path, value);
+}
+
+void OverrideDraft::ensure(const std::vector<std::string>& path) {
+  toml::table* table = &m_table;
+  for (const std::string& key : path) {
+    table = ensureTable(*table, key);
+  }
+}
+
+bool OverrideDraft::erase(const std::vector<std::string>& path) {
+  return eraseOverridePath(m_table, path, m_store->overridePreserveDepthForPath(path));
+}
+
+bool OverrideDraft::rename(const std::vector<std::string>& oldPath, const std::vector<std::string>& newPath) {
+  if (oldPath.empty() || newPath.empty() || oldPath == newPath) {
+    return false;
+  }
+
+  toml::table* oldParent = &m_table;
+  for (std::size_t i = 0; i + 1 < oldPath.size(); ++i) {
+    auto* next = oldParent->get_as<toml::table>(oldPath[i]);
+    if (next == nullptr) {
+      return false;
+    }
+    oldParent = next;
+  }
+
+  toml::node* oldNode = oldParent->get(oldPath.back());
+  if (oldNode == nullptr || oldNode->as_table() == nullptr) {
+    return false;
+  }
+
+  toml::table* newParent = &m_table;
+  for (std::size_t i = 0; i + 1 < newPath.size(); ++i) {
+    newParent = ensureTable(*newParent, newPath[i]);
+    if (newParent == nullptr) {
+      return false;
+    }
+  }
+
+  if (newParent->get(newPath.back()) != nullptr) {
+    return false;
+  }
+
+  if (oldParent == newParent) {
+    std::vector<std::pair<std::string, const toml::node*>> entries;
+    entries.reserve(oldParent->size());
+    for (const auto& [key, node] : *oldParent) {
+      std::string entryKey(key.str());
+      if (entryKey == oldPath.back()) {
+        entryKey = newPath.back();
+      }
+      entries.emplace_back(std::move(entryKey), &node);
+    }
+
+    toml::table renamed;
+    for (const auto& [key, node] : entries) {
+      renamed.insert_or_assign(key, *node);
+    }
+    *oldParent = std::move(renamed);
+  } else {
+    newParent->insert_or_assign(newPath.back(), *oldNode);
+    oldParent->erase(oldPath.back());
+    pruneEmptyOverrideTables(m_table, oldPath);
+  }
+  return true;
+}
+
+std::optional<Config> OverrideDraft::read() const { return m_store->configForOverrides(m_table); }
+
+std::optional<Config> OverrideDraft::files() const { return m_store->configWithoutOverrides(); }
 
 std::optional<Config> ConfigService::configWithoutOverride(const std::vector<std::string>& path) const {
   toml::table without = m_overridesTable;
@@ -1085,124 +1042,23 @@ std::optional<Config> ConfigService::configWithoutOverride(const std::vector<std
 
 std::optional<Config> ConfigService::configWithoutOverrides() const { return configForOverrides(toml::table{}); }
 
-bool ConfigService::hasEffectiveBarLaneOverride(const std::vector<std::string>& lanePath) const {
-  if (!isBarLanePath(lanePath)) {
-    return false;
-  }
-  if (hasEffectiveOverride(lanePath)) {
-    return true;
-  }
-
-  // The lane list itself matches the config file, but a group token in it can still carry the
-  // change: moving a widget into a lane's capsule group only edits the scope's capsule_group array.
-  const std::vector<std::string> groupPath = capsuleGroupPathForBarLanePath(lanePath);
-  if (findOverrideNode(m_overridesTable, groupPath) == nullptr) {
-    return false;
-  }
-
-  const std::string key = "lane:" + overrideCacheKey(lanePath);
-  if (const auto it = m_effectiveOverrideCache.find(key); it != m_effectiveOverrideCache.end()) {
-    return it->second;
-  }
-
-  toml::table without = m_overridesTable;
-  eraseOverridePath(without, lanePath, overridePreserveDepthForPath(lanePath));
-  eraseOverridePath(without, groupPath, overridePreserveDepthForPath(groupPath));
-  const auto baseline = configForOverrides(without);
-  const bool effective = !baseline.has_value() || !barLaneContentEqual(m_config, *baseline, lanePath);
-  m_effectiveOverrideCache[key] = effective;
-  return effective;
-}
-
 std::size_t ConfigService::overridePreserveDepthForPath(const std::vector<std::string>& path) const {
-  if (path.size() > 4 && path[0] == "bar" && path[2] == "monitor" && isOverrideOnlyMonitorOverride(path[1], path[3])) {
-    return 4;
-  }
   if (path.size() > 4 && path[0] == "wallpaper" && path[2] == "monitor" && !path[3].empty()) {
     return 4;
   }
-  if (path.size() > 2 && path[0] == "bar" && isOverrideOnlyBar(path[1])) {
-    return 2;
+  for (std::size_t depth = path.size(); depth-- > 1;) {
+    const std::vector<std::string> table(path.begin(), path.begin() + static_cast<std::ptrdiff_t>(depth));
+    const bool kept =
+        std::ranges::any_of(andromeda::config::overrideHooks(), [this, &table](const auto* hooks) {
+          return hooks->keepsEmptyTables
+              && hooks->listedTable(m_config, table) != andromeda::config::ListedTable::No;
+        });
+    const bool named = std::ranges::none_of(table, [](const std::string& key) { return key.empty(); });
+    if (kept && named && isOverrideOnlyTable(table)) {
+      return depth;
+    }
   }
   return 0;
-}
-
-void ConfigService::reconcileCapsuleGroupOverrides(toml::table& candidate) const {
-  const auto* barRoot = candidate.get_as<toml::table>("bar");
-  if (barRoot == nullptr) {
-    return;
-  }
-
-  // Scope = the table owning a capsule_group array: a bar, or one of its monitor overrides.
-  std::vector<std::vector<std::string>> scopePaths;
-  for (const auto& [barName, barNode] : *barRoot) {
-    const auto* barTable = barNode.as_table();
-    if (barTable == nullptr) {
-      continue;
-    }
-    const std::string name(barName.str());
-    if (barTable->contains("capsule_group")) {
-      scopePaths.push_back({"bar", name, "capsule_group"});
-    }
-    const auto* monitorRoot = barTable->get_as<toml::table>("monitor");
-    if (monitorRoot == nullptr) {
-      continue;
-    }
-    for (const auto& [match, monitorNode] : *monitorRoot) {
-      const auto* monitorTable = monitorNode.as_table();
-      if (monitorTable != nullptr && monitorTable->contains("capsule_group")) {
-        scopePaths.push_back({"bar", name, "monitor", std::string(match.str()), "capsule_group"});
-      }
-    }
-  }
-  if (scopePaths.empty()) {
-    return;
-  }
-
-  const auto resolved = configForOverrides(candidate);
-  const auto fileConfig = configForOverrides(toml::table{});
-  if (!resolved.has_value() || !fileConfig.has_value()) {
-    return;
-  }
-
-  for (const auto& path : scopePaths) {
-    const BarConfig* bar = findBarConfig(*resolved, path[1]);
-    const BarConfig* fileBar = findBarConfig(*fileConfig, path[1]);
-    if (bar == nullptr || fileBar == nullptr) {
-      continue;
-    }
-
-    const bool monitorScope = path.size() == 5;
-    const BarMonitorOverride* ovr = monitorScope ? findBarMonitorOverride(*bar, path[3]) : nullptr;
-    if (monitorScope && (ovr == nullptr || !ovr->widgetCapsuleGroups.has_value())) {
-      continue;
-    }
-    const BarMonitorOverride* fileOvr = monitorScope ? findBarMonitorOverride(*fileBar, path[3]) : nullptr;
-
-    const std::vector<BarCapsuleGroupStyle>& current =
-        monitorScope ? *ovr->widgetCapsuleGroups : bar->widgetCapsuleGroups;
-    const std::vector<BarCapsuleGroupStyle>& base = fileOvr != nullptr && fileOvr->widgetCapsuleGroups.has_value()
-        ? *fileOvr->widgetCapsuleGroups
-        : fileBar->widgetCapsuleGroups;
-    const std::set<std::string> referenced =
-        monitorScope ? capsuleGroupRefsForMonitorScope(*bar, *ovr) : capsuleGroupRefsForBarScope(*bar);
-
-    const std::vector<BarCapsuleGroupStyle> reconciled = reconcileCapsuleGroups(current, base, referenced);
-    if (reconciled == current) {
-      continue;
-    }
-    if (reconciled == base) {
-      eraseOverridePath(candidate, path, overridePreserveDepthForPath(path));
-      continue;
-    }
-    toml::table* scopeTable = &candidate;
-    for (std::size_t i = 0; i + 1 < path.size() && scopeTable != nullptr; ++i) {
-      scopeTable = scopeTable->get_as<toml::table>(path[i]);
-    }
-    if (scopeTable != nullptr) {
-      insertOverrideValue(*scopeTable, "capsule_group", overrideRows(reconciled));
-    }
-  }
 }
 
 std::optional<Config> ConfigService::configForOverrides(const toml::table& overrides) const {
@@ -1381,13 +1237,6 @@ bool ConfigService::overridePathEffectiveInTable(
   return !configEqual(*parsedWith, *withoutOverride);
 }
 
-bool ConfigService::isOverrideOnlyBar(std::string_view name) const {
-  if (name.empty() || !hasOverride({"bar", std::string(name)})) {
-    return false;
-  }
-  return !m_configFileBarNames.contains(std::string(name));
-}
-
 bool ConfigService::isOverrideOnlyCalendarAccount(std::string_view id) const {
   if (id.empty() || !hasOverride({"calendar", "account", std::string(id)})) {
     return false;
@@ -1395,303 +1244,27 @@ bool ConfigService::isOverrideOnlyCalendarAccount(std::string_view id) const {
   return !m_configFileCalendarAccountNames.contains(std::string(id));
 }
 
-bool ConfigService::canMoveBarOverride(std::string_view name, int direction) const {
-  if (direction == 0 || name.empty()) {
-    return false;
-  }
-
-  const auto barIt = std::ranges::find(m_config.bars, name, &BarConfig::name);
-  if (barIt == m_config.bars.end()) {
-    return false;
-  }
-
-  if (direction < 0) {
-    return barIt != m_config.bars.begin();
-  }
-
-  return std::next(barIt) != m_config.bars.end();
-}
-
-bool ConfigService::canDeleteBarOverride(std::string_view name) const {
-  return m_config.bars.size() > 1 && isOverrideOnlyBar(name);
-}
-
-bool ConfigService::isOverrideOnlyMonitorOverride(std::string_view barName, std::string_view match) const {
-  if (barName.empty() || match.empty() || !hasOverride({"bar", std::string(barName), "monitor", std::string(match)})) {
-    return false;
-  }
-
-  const auto barIt = m_configFileMonitorOverrideNames.find(std::string(barName));
-  if (barIt == m_configFileMonitorOverrideNames.end()) {
-    return true;
-  }
-  return !barIt->second.contains(std::string(match));
-}
-
 bool ConfigService::isOverrideOnlyTable(const std::vector<std::string>& path) const {
   return hasOverride(path) && !m_configFileTables.contains(path);
 }
 
-bool ConfigService::createBarOverride(std::string_view name) {
-  if (deferWhileOverridesUnsettled([this, name = std::string(name)] { createBarOverride(name); })) {
-    return true;
-  }
-  if (m_overridesPath.empty() || name.empty()) {
-    return false;
-  }
-
-  for (const auto& bar : m_config.bars) {
-    if (bar.name == name) {
-      return false;
-    }
-  }
-
-  auto* barRoot = ensureTable(m_overridesTable, "bar");
-  if (barRoot == nullptr || barRoot->get(name) != nullptr) {
-    return false;
-  }
-
-  if (m_configFileBarNames.empty()
-      && barRoot->empty()
-      && m_config.bars.size() == 1
-      && m_config.bars.front().name == "default") {
-    auto* defaultBar = ensureTable(*barRoot, "default");
-    if (defaultBar == nullptr) {
-      return false;
-    }
-    defaultBar->insert_or_assign("enabled", m_config.bars.front().enabled);
-  }
-
-  auto* barTbl = ensureTable(*barRoot, name);
-  if (barTbl == nullptr) {
-    return false;
-  }
-  barTbl->insert_or_assign("enabled", true);
-
-  auto order = barOrderNames(m_config.bars);
-  order.emplace_back(name);
-  if (!setBarOverrideOrder(m_overridesTable, order)) {
-    return false;
-  }
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return false;
-  }
-  loadAll();
-  fireReloadCallbacks();
-  return true;
-}
-
-bool ConfigService::moveBarOverride(std::string_view name, int direction) {
-  if (deferWhileOverridesUnsettled([this, name = std::string(name), direction] { moveBarOverride(name, direction); })) {
-    return true;
-  }
-  if (!canMoveBarOverride(name, direction)) {
-    return false;
-  }
-
-  auto order = barOrderNames(m_config.bars);
-  const auto currentIt = std::ranges::find(order, name);
-  if (currentIt == order.end()) {
-    return false;
-  }
-
-  if (direction < 0) {
-    std::iter_swap(currentIt, std::prev(currentIt));
-  } else {
-    std::iter_swap(currentIt, std::next(currentIt));
-  }
-
-  if (!setBarOverrideOrder(m_overridesTable, order)) {
-    return false;
-  }
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return false;
-  }
-  loadAll();
-  fireReloadCallbacks();
-  return true;
-}
-
-bool ConfigService::renameBarOverride(std::string_view oldName, std::string_view newName) {
-  if (deferWhileOverridesUnsettled([this, oldName = std::string(oldName), newName = std::string(newName)] {
-        renameBarOverride(oldName, newName);
-      })) {
-    return true;
-  }
-  if (oldName.empty() || newName.empty() || oldName == newName || !isOverrideOnlyBar(oldName)) {
-    return false;
-  }
-
-  for (const auto& bar : m_config.bars) {
-    if (bar.name == newName) {
-      return false;
-    }
-  }
-
-  auto order = barOrderNames(m_config.bars);
-  for (auto& item : order) {
-    if (item == oldName) {
-      item = std::string(newName);
-      break;
-    }
-  }
-  if (!setBarOverrideOrder(m_overridesTable, order)) {
-    return false;
-  }
-  // shell.panel_anchor_bar names a bar; follow the rename so panels keep opening.
-  if (m_config.shell.panelAnchorBar == oldName) {
-    auto* shellTbl = ensureTable(m_overridesTable, "shell");
-    if (shellTbl == nullptr) {
-      return false;
-    }
-    insertOverrideValue(*shellTbl, "panel_anchor_bar", std::string(newName));
-  }
-
-  return renameOverrideTable({"bar", std::string(oldName)}, {"bar", std::string(newName)});
-}
-
-bool ConfigService::deleteBarOverride(std::string_view name) {
-  if (deferWhileOverridesUnsettled([this, name = std::string(name)] { deleteBarOverride(name); })) {
-    return true;
-  }
-  if (!canDeleteBarOverride(name)) {
-    return false;
-  }
-  auto order = barOrderNames(m_config.bars);
-  std::erase(order, std::string(name));
-  if (!setBarOverrideOrder(m_overridesTable, order)) {
-    return false;
-  }
-  std::vector<std::vector<std::string>> clearPaths{{"bar", std::string(name)}};
-  // shell.panel_anchor_bar names a bar; drop it with the bar so panels fall back to per-source resolution.
-  if (m_config.shell.panelAnchorBar == name) {
-    clearPaths.push_back({"shell", "panel_anchor_bar"});
-  }
-  bool changed = false;
-  return clearOverrides(clearPaths, &changed) && changed;
-}
-
-bool ConfigService::createMonitorOverride(std::string_view barName, std::string_view match) {
-  if (deferWhileOverridesUnsettled([this, barName = std::string(barName), match = std::string(match)] {
-        createMonitorOverride(barName, match);
-      })) {
-    return true;
-  }
-  if (m_overridesPath.empty() || barName.empty() || match.empty()) {
-    return false;
-  }
-
-  const auto barIt = std::ranges::find(m_config.bars, barName, &BarConfig::name);
-  if (barIt == m_config.bars.end()) {
-    return false;
-  }
-  const auto monitorIt = std::find_if(
-      barIt->monitorOverrides.begin(), barIt->monitorOverrides.end(),
-      [match](const BarMonitorOverride& ovr) { return ovr.match == match; }
-  );
-  if (monitorIt != barIt->monitorOverrides.end()) {
-    return false;
-  }
-
-  auto* barRoot = ensureTable(m_overridesTable, "bar");
-  if (barRoot == nullptr) {
-    return false;
-  }
-  auto* barTbl = ensureTable(*barRoot, barName);
-  if (barTbl == nullptr) {
-    return false;
-  }
-  auto* monitorRoot = ensureTable(*barTbl, "monitor");
-  if (monitorRoot == nullptr || monitorRoot->get(match) != nullptr) {
-    return false;
-  }
-  if (ensureTable(*monitorRoot, match) == nullptr) {
-    return false;
-  }
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return false;
-  }
-  loadAll();
-  fireReloadCallbacks();
-  return true;
-}
-
-bool ConfigService::renameMonitorOverride(
-    std::string_view barName, std::string_view oldMatch, std::string_view newMatch
-) {
-  if (deferWhileOverridesUnsettled([this, barName = std::string(barName), oldMatch = std::string(oldMatch),
-                                    newMatch = std::string(newMatch)] {
-        renameMonitorOverride(barName, oldMatch, newMatch);
-      })) {
-    return true;
-  }
-  if (barName.empty()
-      || oldMatch.empty()
-      || newMatch.empty()
-      || oldMatch == newMatch
-      || !isOverrideOnlyMonitorOverride(barName, oldMatch)) {
-    return false;
-  }
-
-  const auto barIt = std::ranges::find(m_config.bars, barName, &BarConfig::name);
-  if (barIt == m_config.bars.end()) {
-    return false;
-  }
-  const auto monitorIt = std::find_if(
-      barIt->monitorOverrides.begin(), barIt->monitorOverrides.end(),
-      [newMatch](const BarMonitorOverride& ovr) { return ovr.match == newMatch; }
-  );
-  if (monitorIt != barIt->monitorOverrides.end()) {
-    return false;
-  }
-
-  return renameOverrideTable(
-      {"bar", std::string(barName), "monitor", std::string(oldMatch)},
-      {"bar", std::string(barName), "monitor", std::string(newMatch)}
-  );
-}
-
-bool ConfigService::deleteMonitorOverride(std::string_view barName, std::string_view match) {
-  if (deferWhileOverridesUnsettled([this, barName = std::string(barName), match = std::string(match)] {
-        deleteMonitorOverride(barName, match);
-      })) {
-    return true;
-  }
-  if (!isOverrideOnlyMonitorOverride(barName, match)) {
-    return false;
-  }
-  return clearOverride({"bar", std::string(barName), "monitor", std::string(match)});
+bool ConfigService::filesHoldTableUnder(const std::vector<std::string>& path) const {
+  return std::ranges::any_of(m_configFileTables, [&path](const std::vector<std::string>& table) {
+    return table.size() > path.size() && std::equal(path.begin(), path.end(), table.begin());
+  });
 }
 
 bool ConfigService::createOverrideTable(const std::vector<std::string>& path) {
-  if (deferWhileOverridesUnsettled([this, path] { createOverrideTable(path); })) {
-    return true;
-  }
-  if (m_overridesPath.empty() || path.empty()) {
-    return false;
-  }
-
-  toml::table* parent = &m_overridesTable;
-  for (std::size_t i = 0; parent != nullptr && i + 1 < path.size(); ++i) {
-    parent = ensureTable(*parent, path[i]);
-  }
-  if (parent == nullptr || parent->get(path.back()) != nullptr || ensureTable(*parent, path.back()) == nullptr) {
-    return false;
-  }
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return false;
-  }
-  loadAll();
-  fireReloadCallbacks();
-  return true;
+  return editOverrides(
+      [path](OverrideDraft& next) {
+        if (path.empty() || next.find(path) != nullptr) {
+          return false;
+        }
+        next.ensure(path);
+        return true;
+      },
+      nullptr
+  );
 }
 
 bool ConfigService::deleteCalendarAccountOverride(std::string_view id) {
@@ -1946,7 +1519,13 @@ bool ConfigService::mutateOverrides(
   }
 
   if (anyCleared) {
-    reconcileCapsuleGroupOverrides(next);
+    OverrideDraft tidied(*this, std::move(next));
+    for (const andromeda::config::OverrideHooks* hooks : andromeda::config::overrideHooks()) {
+      if (hooks->tidyOverrides != nullptr) {
+        hooks->tidyOverrides(tidied);
+      }
+    }
+    next = std::move(tidied.m_table);
   }
 
   if (!commitOverrideTable(std::move(next), changed)) {
@@ -2129,26 +1708,21 @@ void ConfigService::loadThemeOverridesTable() {
 }
 
 std::vector<SettingChange> ConfigService::overrideChanges() const {
-  // A bar, a monitor override or a feature's named row that only the overrides file holds comes and goes as one value:
-  // its last key back at the default would leave an empty one behind.
+  // A listed table or a feature's named row that only the overrides file holds comes and goes as one value: its last
+  // key back at the default would leave an empty one behind.
   return changedValues(m_persistedOverridesTable, m_overridesTable, {}, [this](const std::vector<std::string>& path) {
-    const auto named = [&path](std::initializer_list<std::string_view> table) {
-      return path.size() == table.size() + 1
-          && std::ranges::equal(table, path | std::views::take(table.size()), [](std::string_view want, const auto& is) {
-               return want == "*" || want == is;
-             });
-    };
-    if (named({"bar"})) {
-      return !m_configFileBarNames.contains(path[1])
-          && (m_persistedOverridesTable.at_path("bar")[path[1]].is_table()
-              || !std::ranges::contains(m_config.bars, path[1], &BarConfig::name));
-    }
-    if (named({"bar", "*", "monitor"})) {
-      const auto held = m_configFileMonitorOverrideNames.find(path[1]);
-      return held == m_configFileMonitorOverrideNames.end() || !held->second.contains(path[3]);
-    }
-    if (isNamedTablePath(path)) {
-      return !m_configFileTables.contains(path);
+    using andromeda::config::ListedTable;
+    for (const andromeda::config::OverrideHooks* hooks : andromeda::config::overrideHooks()) {
+      const ListedTable listed =
+          hooks->listedTable != nullptr ? hooks->listedTable(m_config, path) : ListedTable::No;
+      if (listed == ListedTable::No) {
+        continue;
+      }
+      if (m_configFileTables.contains(path)) {
+        return false;
+      }
+      const toml::node* persisted = findOverrideNode(m_persistedOverridesTable, path);
+      return listed == ListedTable::Yes || (persisted != nullptr && persisted->is_table());
     }
     return path.size() > 1 && rowOrderPath({path.begin(), std::prev(path.end())}).has_value();
   });
@@ -2488,147 +2062,12 @@ void ConfigService::seedScalesFromCompositor(const std::function<std::string(std
   }
 }
 
-bool ConfigService::resetBarLaneOverride(const std::vector<std::string>& lanePath, bool* changed) {
-  if (changed != nullptr) {
-    *changed = false;
-  }
-  if (deferWhileOverridesUnsettled([this, lanePath] { resetBarLaneOverride(lanePath, nullptr); })) {
-    return true;
-  }
-  if (m_overridesPath.empty() || !isBarLanePath(lanePath)) {
-    return false;
-  }
-
-  toml::table next = m_overridesTable;
-  bool anyChanged = eraseOverridePath(next, lanePath, overridePreserveDepthForPath(lanePath));
-
-  // Restore the groups this lane holds. The scope's capsule_group array is shared with the other
-  // lanes, so it is rewritten rather than cleared: only ids this lane references go back to their
-  // config-file style, and GUI-created ones disappear with it.
-  const std::vector<std::string> groupPath = capsuleGroupPathForBarLanePath(lanePath);
-  if (findOverrideNode(next, groupPath) != nullptr) {
-    toml::table baselineTable = next;
-    eraseOverridePath(baselineTable, groupPath, overridePreserveDepthForPath(groupPath));
-    const auto baseline = configForOverrides(baselineTable);
-    if (!baseline.has_value()) {
-      return false;
-    }
-    const std::vector<BarCapsuleGroupStyle>* baseGroups = barLaneCapsuleGroups(*baseline, lanePath);
-    // Current state comes from the live config: `next` already dropped the lane override, so its
-    // lane no longer names the groups that exist only because of it.
-    const std::vector<BarCapsuleGroupStyle>* currentGroups = barLaneCapsuleGroups(m_config, lanePath);
-    const std::vector<std::string>* baseLane = barLaneWidgets(*baseline, lanePath);
-    const std::vector<std::string>* currentLane = barLaneWidgets(m_config, lanePath);
-    if (baseGroups != nullptr && currentGroups != nullptr && baseLane != nullptr && currentLane != nullptr) {
-      std::set<std::string> owned;
-      collectLaneGroupIds(*baseLane, owned);
-      collectLaneGroupIds(*currentLane, owned);
-
-      std::vector<BarCapsuleGroupStyle> restored;
-      restored.reserve(currentGroups->size());
-      for (const auto& group : *currentGroups) {
-        if (!owned.contains(group.id)) {
-          restored.push_back(group);
-          continue;
-        }
-        const auto it = std::ranges::find(*baseGroups, group.id, &BarCapsuleGroupStyle::id);
-        if (it != baseGroups->end()) {
-          restored.push_back(*it);
-        }
-      }
-      for (const auto& group : *baseGroups) {
-        if (owned.contains(group.id) && !std::ranges::contains(restored, group.id, &BarCapsuleGroupStyle::id)) {
-          restored.push_back(group);
-        }
-      }
-
-      if (restored != *currentGroups) {
-        toml::table* scope = &next;
-        for (std::size_t i = 0; i + 1 < groupPath.size() && scope != nullptr; ++i) {
-          scope = scope->get_as<toml::table>(groupPath[i]);
-        }
-        if (scope != nullptr) {
-          insertOverrideValue(*scope, groupPath.back(), overrideRows(restored));
-          anyChanged = true;
-        }
-      }
-    }
-  }
-
-  if (!anyChanged) {
-    m_lastMutationError.clear();
-    return true;
-  }
-
-  reconcileCapsuleGroupOverrides(next);
-  return commitOverrideTable(std::move(next), changed);
-}
-
 bool ConfigService::renameOverrideTable(
     const std::vector<std::string>& oldPath, const std::vector<std::string>& newPath
 ) {
-  if (deferWhileOverridesUnsettled([this, oldPath, newPath] { renameOverrideTable(oldPath, newPath); })) {
-    return true;
-  }
-  if (m_overridesPath.empty() || oldPath.empty() || newPath.empty() || oldPath == newPath) {
-    return false;
-  }
-
-  toml::table* oldParent = &m_overridesTable;
-  for (std::size_t i = 0; i + 1 < oldPath.size(); ++i) {
-    auto* next = oldParent->get_as<toml::table>(oldPath[i]);
-    if (next == nullptr) {
-      return false;
-    }
-    oldParent = next;
-  }
-
-  toml::node* oldNode = oldParent->get(oldPath.back());
-  if (oldNode == nullptr || oldNode->as_table() == nullptr) {
-    return false;
-  }
-
-  toml::table* newParent = &m_overridesTable;
-  for (std::size_t i = 0; i + 1 < newPath.size(); ++i) {
-    newParent = ensureTable(*newParent, newPath[i]);
-    if (newParent == nullptr) {
-      return false;
-    }
-  }
-
-  if (newParent->get(newPath.back()) != nullptr) {
-    return false;
-  }
-
-  if (oldParent == newParent) {
-    std::vector<std::pair<std::string, const toml::node*>> entries;
-    entries.reserve(oldParent->size());
-    for (const auto& [key, node] : *oldParent) {
-      std::string entryKey(key.str());
-      if (entryKey == oldPath.back()) {
-        entryKey = newPath.back();
-      }
-      entries.emplace_back(std::move(entryKey), &node);
-    }
-
-    toml::table renamed;
-    for (const auto& [key, node] : entries) {
-      renamed.insert_or_assign(key, *node);
-    }
-    *oldParent = std::move(renamed);
-  } else {
-    newParent->insert_or_assign(newPath.back(), *oldNode);
-    oldParent->erase(oldPath.back());
-    pruneEmptyOverrideTables(m_overridesTable, oldPath);
-  }
-
-  if (!writeOverridesToFile()) {
-    kLog.warn("failed to write {}", m_overridesPath);
-    return false;
-  }
-  loadAll();
-  fireReloadCallbacks();
-  return true;
+  return editOverrides(
+      [oldPath, newPath](OverrideDraft& next) { return next.rename(oldPath, newPath); }, nullptr
+  );
 }
 
 bool ConfigService::hasConfiguredWallpaper() const {

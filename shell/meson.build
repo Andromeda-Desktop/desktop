@@ -1085,6 +1085,7 @@ _noctalia_source_paths = [
   'src/countdown/countdown.cpp',
   'src/countdown/countdown_service.cpp',
   'src/dock/dock_settings.cpp',
+  'src/bar/bar_overrides.cpp',
   'src/util/checksum.cpp',
   'src/util/qr_image.cpp',
   'src/clipboard/clipboard_service.cpp',

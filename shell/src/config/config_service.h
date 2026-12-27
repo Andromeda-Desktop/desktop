@@ -3,6 +3,7 @@
 #include "config/change_journal.h"
 #include "config/config_migrations.h"
 #include "config/config_types.h"
+#include "config/override_draft.h"
 #include "config/schema/diagnostics.h"
 #include "config/state_store.h"
 #include "core/files/directory_watcher.h"
@@ -182,28 +183,20 @@ public:
   [[nodiscard]] std::optional<Config> configWithoutOverride(const std::vector<std::string>& path) const;
   // The config as the files alone make it.
   [[nodiscard]] std::optional<Config> configWithoutOverrides() const;
-  // Lane content as the settings GUI presents it: the widget list plus the capsule groups it
-  // references, so moving a widget into a lane's group still reports the lane as overridden.
-  [[nodiscard]] bool hasEffectiveBarLaneOverride(const std::vector<std::string>& lanePath) const;
-  // Reverts a lane to the config file: drops the lane-list override and restores the capsule groups
-  // that lane references, leaving groups owned by other lanes alone.
-  bool resetBarLaneOverride(const std::vector<std::string>& lanePath, bool* changed = nullptr);
-  [[nodiscard]] bool isOverrideOnlyBar(std::string_view name) const;
   [[nodiscard]] bool isOverrideOnlyCalendarAccount(std::string_view id) const;
-  [[nodiscard]] bool canMoveBarOverride(std::string_view name, int direction) const;
-  [[nodiscard]] bool canDeleteBarOverride(std::string_view name) const;
-  [[nodiscard]] bool isOverrideOnlyMonitorOverride(std::string_view barName, std::string_view match) const;
-  // A table under a FeatureSettings::namedTables that the overrides hold and no file of the user does.
+  // A table of an OverrideHooks::tablesInFiles kind that the overrides hold and no file of the user does.
   [[nodiscard]] bool isOverrideOnlyTable(const std::vector<std::string>& path) const;
+  // Whether the user's files hold such a table below `path`.
+  [[nodiscard]] bool filesHoldTableUnder(const std::vector<std::string>& path) const;
   // An empty table at `path` in the overrides; false when they hold something there.
   bool createOverrideTable(const std::vector<std::string>& path);
-  bool createBarOverride(std::string_view name);
-  bool moveBarOverride(std::string_view name, int direction);
-  bool renameBarOverride(std::string_view oldName, std::string_view newName);
-  bool deleteBarOverride(std::string_view name);
-  bool createMonitorOverride(std::string_view barName, std::string_view match);
-  bool renameMonitorOverride(std::string_view barName, std::string_view oldMatch, std::string_view newMatch);
-  bool deleteMonitorOverride(std::string_view barName, std::string_view match);
+  // One edit of the overrides: `edit` changes a copy, and nothing is written when it returns false. While the file is
+  // unsettled the edit waits (deferWhileOverridesUnsettled) and this returns true. `changed`: whether anything moved.
+  bool editOverrides(std::function<bool(OverrideDraft&)> edit, bool* changed);
+  // A copy of the overrides to read from; only editOverrides writes one.
+  [[nodiscard]] OverrideDraft draft() const;
+  // `answer` about the overrides, asked once per load for `key`.
+  [[nodiscard]] bool cachedOverrideAnswer(const std::string& key, const std::function<bool()>& answer) const;
   bool deleteCalendarAccountOverride(std::string_view id);
   // A path that starts with kThemeOverridesRoot addresses [values] of theme-overrides.toml: {root, "font.ui"},
   // {root, "dark", "accent"}. setOverride(s), validateOverride, mutateOverrides, clearOverride(s) and hasOverride
@@ -305,6 +298,8 @@ public:
   static bool insertValue(toml::table& table, const std::vector<std::string>& path, const ConfigOverrideValue& value);
 
 private:
+  friend class OverrideDraft;
+
   void loadAll();
   void loadConfigFiles();
   void applyPendingWatchReload();
@@ -320,10 +315,6 @@ private:
       const std::vector<std::string>& path, const toml::table& overrides, const Config* parsedWith = nullptr
   ) const;
   [[nodiscard]] std::size_t overridePreserveDepthForPath(const std::vector<std::string>& path) const;
-  // A capsule_group override replaces the whole array, so clearing a lane override can restore a
-  // config-file lane whose group token the override no longer defines. Rewrites the affected
-  // arrays in `candidate` so every referenced group resolves again.
-  void reconcileCapsuleGroupOverrides(toml::table& candidate) const;
   struct ThemeOverridesEdit {
     std::filesystem::path path;
     std::string text;
@@ -408,9 +399,7 @@ private:
   [[nodiscard]] const std::optional<std::string>& themeOverridesInEffect() const; // none in safe mode
   std::vector<std::string> m_savedPlugins;
   toml::table m_persistedOverridesTable;
-  std::unordered_set<std::string> m_configFileBarNames;
-  std::unordered_map<std::string, std::unordered_set<std::string>> m_configFileMonitorOverrideNames;
-  std::set<std::vector<std::string>> m_configFileTables; // those under a FeatureSettings::namedTables, by path
+  std::set<std::vector<std::string>> m_configFileTables; // what the OverrideHooks::tablesInFiles list
   std::unordered_set<std::string> m_configFileCalendarAccountNames;
   std::string m_defaultWallpaperPath;
   std::string m_lastWallpaperPath;

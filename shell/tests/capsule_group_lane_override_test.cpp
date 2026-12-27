@@ -3,6 +3,7 @@
 // overridden, otherwise the lane loses its [Override] badge while overrides.toml still changes it.
 
 #include "async_file_wait.h"
+#include "bar/bar_overrides.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "tests/async_file_wait.h"
@@ -101,7 +102,7 @@ members = [ "network", "bluetooth" ]
         "add widget writes (file group)"
     );
     expect(config.hasEffectiveOverride(lanePath), "lane override effective after add (file group)");
-    expect(config.hasEffectiveBarLaneOverride(lanePath), "lane content overridden after add (file group)");
+    expect(hasEffectiveBarLaneOverride(config, lanePath), "lane content overridden after add (file group)");
 
     BarCapsuleGroupStyle group;
     group.id = "g1";
@@ -115,10 +116,10 @@ members = [ "network", "bluetooth" ]
     // content. The lane must keep reporting as overridden.
     expect(!config.hasEffectiveOverride(lanePath), "lane list override dropped once it matches the file");
     expect(config.hasEffectiveOverride(groupPath), "group override effective after grouping (file group)");
-    expect(config.hasEffectiveBarLaneOverride(lanePath), "lane content overridden through its group");
+    expect(hasEffectiveBarLaneOverride(config, lanePath), "lane content overridden through its group");
 
     // A lane whose groups and list both match the file is not overridden.
-    expect(!config.hasEffectiveBarLaneOverride({"bar", "default", "end"}), "untouched lane is not overridden");
+    expect(!hasEffectiveBarLaneOverride(config, {"bar", "default", "end"}), "untouched lane is not overridden");
   }
 
   // Resetting a lane reverts its list and the groups it holds, leaving another lane's group edit
@@ -156,14 +157,14 @@ members = [ "battery", "clock" ]
     edits.emplace_back(lanePath, std::vector<std::string>{"clock", "group:g1", "group:g3"});
     edits.emplace_back(groupPath, overrideRows(std::vector<BarCapsuleGroupStyle>{first, second, third}));
     expect(config.setOverrides(std::move(edits)), "lane and groups overridden");
-    expect(config.hasEffectiveBarLaneOverride(lanePath), "start lane overridden through its groups");
-    expect(config.hasEffectiveBarLaneOverride({"bar", "default", "end"}), "end lane overridden through g2");
+    expect(hasEffectiveBarLaneOverride(config, lanePath), "start lane overridden through its groups");
+    expect(hasEffectiveBarLaneOverride(config, {"bar", "default", "end"}), "end lane overridden through g2");
 
     bool changed = false;
-    expect(config.resetBarLaneOverride(lanePath, &changed) && changed, "resetting start writes");
+    expect(resetBarLaneOverride(config, lanePath, &changed) && changed, "resetting start writes");
     expect(!config.hasEffectiveOverride(lanePath), "start lane list clean after reset");
-    expect(!config.hasEffectiveBarLaneOverride(lanePath), "start lane content clean after reset");
-    expect(config.hasEffectiveBarLaneOverride({"bar", "default", "end"}), "end lane keeps its group override");
+    expect(!hasEffectiveBarLaneOverride(config, lanePath), "start lane content clean after reset");
+    expect(hasEffectiveBarLaneOverride(config, {"bar", "default", "end"}), "end lane keeps its group override");
 
     const auto& groups = config.config().bars.at(0).widgetCapsuleGroups;
     const auto g1 = std::ranges::find(groups, "g1", &BarCapsuleGroupStyle::id);

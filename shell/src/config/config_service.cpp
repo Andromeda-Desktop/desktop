@@ -1505,52 +1505,11 @@ void ConfigService::loadConfigFiles() {
     origins.record(std::filesystem::path(m_overridesPath), m_overridesTable);
   }
 
-  decltype(m_configFileBarNames) configFileBarNames;
-  decltype(m_configFileMonitorOverrideNames) configFileMonitorOverrideNames;
   decltype(m_configFileTables) configFileTables;
   decltype(m_configFileCalendarAccountNames) configFileCalendarAccountNames;
-  if (auto* barTblMap = merged["bar"].as_table()) {
-    for (const auto& [barName, barNode] : *barTblMap) {
-      auto* barTbl = barNode.as_table();
-      if (barTbl == nullptr) {
-        continue;
-      }
-      const std::string barNameStr(barName.str());
-      configFileBarNames.insert(barNameStr);
-      if (auto* monTblMap = (*barTbl)["monitor"].as_table()) {
-        auto& monitorNames = configFileMonitorOverrideNames[barNameStr];
-        for (const auto& [monName, monNode] : *monTblMap) {
-          auto* monTbl = monNode.as_table();
-          if (monTbl == nullptr) {
-            continue;
-          }
-          if (auto match = (*monTbl)["match"].value<std::string>()) {
-            monitorNames.insert(*match);
-          } else {
-            monitorNames.insert(std::string(monName.str()));
-          }
-        }
-      }
-    }
-  }
-  for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
-    if (feature->namedTables.empty()) {
-      continue;
-    }
-    std::vector<std::string> path = andromeda::config::tablePath(*feature, feature->namedTables);
-    const toml::table* tables = &merged;
-    for (const std::string& key : path) {
-      tables = tables != nullptr ? tables->get_as<toml::table>(key) : nullptr;
-    }
-    if (tables == nullptr) {
-      continue;
-    }
-    for (const auto& [name, node] : *tables) {
-      if (node.is_table()) {
-        path.emplace_back(name.str());
-        configFileTables.insert(path);
-        path.pop_back();
-      }
+  for (const andromeda::config::OverrideHooks* hooks : andromeda::config::overrideHooks()) {
+    if (hooks->tablesInFiles != nullptr) {
+      hooks->tablesInFiles(merged, configFileTables);
     }
   }
   if (auto* calendarTbl = merged["calendar"].as_table()) {
@@ -1630,8 +1589,6 @@ void ConfigService::loadConfigFiles() {
     kLog.info("no config files found, using defaults");
     m_lastChange = ConfigChangeSet{};
     m_config = makeDefaultConfig();
-    m_configFileBarNames.clear();
-    m_configFileMonitorOverrideNames.clear();
     m_configFileTables.clear();
     m_configFileCalendarAccountNames.clear();
     m_defaultWallpaperPath.clear();
@@ -1690,8 +1647,6 @@ void ConfigService::loadConfigFiles() {
   if (semanticError.empty()) {
     m_lastChange = computeConfigChangeSet(m_config, nextConfig);
     m_config = std::move(nextConfig);
-    m_configFileBarNames = std::move(configFileBarNames);
-    m_configFileMonitorOverrideNames = std::move(configFileMonitorOverrideNames);
     m_configFileTables = std::move(configFileTables);
     m_configFileCalendarAccountNames = std::move(configFileCalendarAccountNames);
     extractWallpaperFromTable(merged);
@@ -1709,8 +1664,6 @@ void ConfigService::loadConfigFiles() {
   } else if (m_config.bars.empty()) {
     m_lastChange = ConfigChangeSet{};
     m_config = makeDefaultConfig();
-    m_configFileBarNames.clear();
-    m_configFileMonitorOverrideNames.clear();
     m_configFileTables.clear();
     m_configFileCalendarAccountNames.clear();
     m_defaultWallpaperPath.clear();
