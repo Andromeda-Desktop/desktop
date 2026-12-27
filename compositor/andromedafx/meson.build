@@ -236,10 +236,10 @@ if build_tests
     'andromedafx-sdr-pq-picture-test',
     'tests/sdr_pq_picture.c',
     'tests/picture_compose_shim.cpp',
-    files('../../libdesk-ui/src/render/core/picture_compose.cpp'),
+    files('../../andromeda-ui/src/render/core/picture_compose.cpp'),
     c_args: andromedafx_c_args,
     dependencies: andromedafx_deps,
-    include_directories: [andromedafx_inc, andromedafx_internal_inc, include_directories('../../libdesk-ui/src')],
+    include_directories: [andromedafx_inc, andromedafx_internal_inc, include_directories('../../andromeda-ui/src')],
     link_with: andromedafx_lib,
     build_by_default: false,
   )

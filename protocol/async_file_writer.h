@@ -71,7 +71,7 @@ namespace andromeda {
   // must see its own write reads this before the disk.
   [[nodiscard]] std::optional<std::string> pendingFileText(const std::filesystem::path& path);
 
-  // Defined by each binary's platform layer (libdesk-ui core/sys, the compositor's core/log_wlr.cpp).
+  // Defined by each binary's platform layer (andromeda-ui core/sys, the compositor's core/log_wlr.cpp).
   namespace file_writer_platform {
     // Runs first on the writer thread: name it, give it the crash handler's stack.
     void writerThreadStarted();

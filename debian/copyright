@@ -19,13 +19,13 @@ Files: compositor/andromedafx/*
 Copyright: Drew DeVault, Jari Vetoniemi
 License: Expat
 
-Files: libdesk-ui/third_party/fzy/* libdesk-ui/src/util/fuzzy_match.cpp
+Files: andromeda-ui/third_party/fzy/* andromeda-ui/src/util/fuzzy_match.cpp
 Copyright: John Hawthorn
            2026 The Andromeda authors
 License: GPL-3.0+ and Expat
 Comment: fuzzy_match.cpp ports the fzy scorer to UTF-8 codepoints; fzy's notice is third_party/fzy/LICENSE.
 
-Files: libdesk-ui/third_party/wuffs/*
+Files: andromeda-ui/third_party/wuffs/*
 Copyright: The Wuffs Authors
 License: Apache-2.0 or Expat
 
@@ -68,7 +68,7 @@ License: GPL-3.0
 Comment: andromeda-greetd is greetd, which the build downloads from https://git.sr.ht/~kennylevinsen/greetd at the
  commit pinned in pkg/PKGBUILD, with these patches.
 
-Files: libdesk-term/libghostty-patches/* apps/terminal/data/andromeda.terminfo apps/terminal/ptyd-proto/src/status.rs
+Files: andromeda-term/libghostty-patches/* apps/terminal/data/andromeda.terminfo apps/terminal/ptyd-proto/src/status.rs
 Copyright: 2024 Mitchell Hashimoto, Ghostty contributors
            2026 The Andromeda authors
 License: GPL-3.0+ and Expat
@@ -81,13 +81,13 @@ Copyright: 2026 Haruki Tosa, Kyle Kestell
 License: Expat
 Comment: A fork of https://github.com/kkestell/claude-code-acp.
 
-Files: libdesk-ui/src/util/fuzzy_match.h
+Files: andromeda-ui/src/util/fuzzy_match.h
 Copyright: 2026 Rach Pradhan
            2026 The Andromeda authors
 License: GPL-3.0+ and Expat
 Comment: The typo distance follows https://github.com/justrach/nanolight.
 
-Files: libdesk-ui/src/render/galaxy/*
+Files: andromeda-ui/src/render/galaxy/*
 Copyright: Ingo Berg
            2026 The Andromeda authors
 License: GPL-3.0+ and BSD-2-Clause
@@ -104,11 +104,11 @@ Files: system/data/picture-text/keys/*
 Copyright: PaddlePaddle Authors
 License: Apache-2.0
 
-Files: libdesk-ui/assets/fonts/noctalia-tabler.ttf
+Files: andromeda-ui/assets/fonts/noctalia-tabler.ttf
 Copyright: 2020-2025 Paweł Kuna
 License: Expat
 
-Files: libdesk-ui/assets/fonts/Outfit-Black.ttf libdesk-ui/assets/fonts/lock/*
+Files: andromeda-ui/assets/fonts/Outfit-Black.ttf andromeda-ui/assets/fonts/lock/*
 Copyright: 2021 The Outfit Project Authors
            The authors that the OFL file beside each font names
 License: OFL-1.1
@@ -120,7 +120,7 @@ License: OFL-1.1
 Comment: Made from Noto Serif Devanagari by andromeda-preview/fonts/make.py. andromeda-preview installs them with their
  licence in /usr/share/fonts/andromeda.
 
-Files: libdesk-ui/assets/emoji.json libdesk-ui/assets/unicode.json
+Files: andromeda-ui/assets/emoji.json andromeda-ui/assets/unicode.json
 Copyright: 1991-2026 Unicode, Inc.
 License: Unicode-3.0
 
@@ -129,17 +129,17 @@ Copyright: 2002-2019 Adobe (http://www.adobe.com/)
 License: BSD-3-Clause
 Comment: The Adobe Glyph List 2.0, from https://github.com/adobe-type-tools/agl-aglfn, with other separators.
 
-Files: libdesk-ui/assets/geo/places.tsv
+Files: andromeda-ui/assets/geo/places.tsv
 Copyright: GeoNames
 License: CC-BY-4.0
 Comment: Only place, name and country are kept, from https://www.geonames.org/.
 
-Files: libdesk-ui/assets/geo/land.txt libdesk-ui/assets/geo/borders.txt
+Files: andromeda-ui/assets/geo/land.txt andromeda-ui/assets/geo/borders.txt
 Copyright: Natural Earth
 License: public-domain
  Natural Earth, https://www.naturalearthdata.com/, puts its map data in the public domain.
 
-Files: protocol/*.xml compositor/protocols/*.xml shell/protocols/*.xml libdesk-ui/protocols/*.xml
+Files: protocol/*.xml compositor/protocols/*.xml shell/protocols/*.xml andromeda-ui/protocols/*.xml
 Copyright: 2008-2024 the authors that each file names
            2026 The Andromeda authors
 License: Expat and HPND-sell-variant and BSD-3-Clause
@@ -153,7 +153,7 @@ Copyright: 2016, 2017 Red Hat, Inc.
            The GTK authors (gtk-shell.xml)
 License: LGPL-2.1+
 
-Files: libdesk-ui/assets/andromeda-wallpaper.png
+Files: andromeda-ui/assets/andromeda-wallpaper.png
 Copyright: Adam Evans
 License: CC-BY-2.0
 Comment: Made from "Andromeda Galaxy (with h-alpha)", rebuilt in 3D with drawn stars. Original:

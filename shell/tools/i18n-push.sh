@@ -12,7 +12,7 @@ set -e
 
 # Parse arguments
 OVERWRITE=false
-TRANSLATIONS_DIR="../libdesk-ui/assets/translations"
+TRANSLATIONS_DIR="../andromeda-ui/assets/translations"
 SINGLE_LANG=""
 
 while [[ $# -gt 0 ]]; do

@@ -1,6 +1,6 @@
 #pragma once
 
-// Rulebook §4.3 pure black, shared by libdesk-ui (shell and app palettes) and the compositor (its own chrome): in a
+// Rulebook §4.3 pure black, shared by andromeda-ui (shell and app palettes) and the compositor (its own chrome): in a
 // dark scheme each opaque plane and glass tint keeps its CIE L* distance from `view`, and `view` sits on black.
 
 #include <algorithm>

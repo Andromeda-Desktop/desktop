@@ -42,7 +42,7 @@ case ${1:-} in
     [[ -n ${ANDROMEDA_CORE:-} ]] || ! _needs_libghostty || desktop/tools/build-libghostty.sh
     if [[ -n ${ANDROMEDA_APP:-} ]]; then
       for dir in "${app_dirs[@]}"; do
-        arch-meson "desktop/apps/$dir" "build-$dir" -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false
+        arch-meson "desktop/apps/$dir" "build-$dir" -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false
         meson compile -C "build-$dir"
         _app_crates "$dir"
       done
@@ -54,12 +54,12 @@ case ${1:-} in
     want compositor && arch-meson desktop/compositor build-compositor -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true \
       --force-fallback-for=wlroots-0.20,libliftoff \
       -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=shared -Dlibliftoff:werror=false
-    { want shell || want greeter; } && arch-meson desktop/shell build-shell -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dlibdesk-ui:dev_tokens=false
+    { want shell || want greeter; } && arch-meson desktop/shell build-shell -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dandromeda-ui:dev_tokens=false
     want portal && arch-meson desktop/portal build-portal -Dcpp_std=c++23
     [[ -n ${ANDROMEDA_ONLY:-} ]] || arch-meson desktop/indexer build-indexer -Db_lto=true
-    want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false
+    want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false
     for app in "${apps[@]}"; do
-      arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false
+      arch-meson desktop/apps/$app build-$app -Dcpp_std=c++23 -Db_lto=true -Dandromeda-ui:dev_tokens=false
     done
     for dir in compositor shell portal preview; do want $dir && meson compile -C build-$dir; done
     want shell || ! want greeter || meson compile -C build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
@@ -106,13 +106,14 @@ case ${1:-} in
       [andromeda-notes-git]=andromeda-notes
       [andromeda-markup-git]=andromeda-markup
       [andromeda-terminal-git]=andromeda-terminal
+      [andromeda-kit-git]=andromeda-kit
       [andromeda-libdesk-git]=andromeda-libdesk
     )
     if [[ -n ${ANDROMEDA_APP:-} ]]; then
       declare -A debs=()
       for fn in "${pkgname[@]}"; do debs[$fn]=${fn%-git}; done
     fi
-    [[ -z ${ANDROMEDA_CORE:-} ]] || unset 'debs[andromeda-files-git]' 'debs[andromeda-player-git]' 'debs[andromeda-viewer-git]' 'debs[andromeda-calculator-git]' 'debs[andromeda-editor-git]' 'debs[andromeda-time-git]' 'debs[andromeda-store-git]' 'debs[andromeda-notes-git]' 'debs[andromeda-markup-git]' 'debs[andromeda-terminal-git]' 'debs[andromeda-libdesk-git]'
+    [[ -z ${ANDROMEDA_CORE:-} ]] || unset 'debs[andromeda-files-git]' 'debs[andromeda-player-git]' 'debs[andromeda-viewer-git]' 'debs[andromeda-calculator-git]' 'debs[andromeda-editor-git]' 'debs[andromeda-time-git]' 'debs[andromeda-store-git]' 'debs[andromeda-notes-git]' 'debs[andromeda-markup-git]' 'debs[andromeda-terminal-git]' 'debs[andromeda-kit-git]' 'debs[andromeda-libdesk-git]'
     if [[ -n ${ANDROMEDA_ONLY:-} ]]; then
       declare -A wanted=()
       for fn in "${pkgname[@]}"; do wanted[$fn]=${debs[$fn]}; done

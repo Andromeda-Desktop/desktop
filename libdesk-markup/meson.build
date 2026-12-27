@@ -10,7 +10,7 @@ project('desk-markup', ['c', 'cpp'],
 )
 
 # Marks on a picture (arrows, shapes, text, numbers, blur, crop) and what goes around it: the document that is edited,
-# and drawing it with cairo at the picture's full resolution. No window and no libdesk-ui, so the shell and any app can
+# and drawing it with cairo at the picture's full resolution. No window and no andromeda-ui, so the shell and any app can
 # link it.
 cpp = meson.get_compiler('cpp')
 if cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''

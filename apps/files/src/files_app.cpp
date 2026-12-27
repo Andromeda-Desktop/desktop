@@ -121,7 +121,7 @@ FilesApp::FilesApp(bool picker)
         }
       }) {
   i18n::Service::instance().addDomain("files", ANDROMEDA_TRANSLATIONS_DIR);
-  i18n::Service::instance().addDomain("terminal", ANDROMEDA_TERMINAL_TRANSLATIONS_DIR); // the terminal pane (libdesk-term)
+  i18n::Service::instance().addDomain("terminal", ANDROMEDA_TERMINAL_TRANSLATIONS_DIR); // the terminal pane (andromeda-term)
 }
 
 void FilesApp::showFromFileManager(FileManager1::Show show, const std::vector<std::string>& uris,

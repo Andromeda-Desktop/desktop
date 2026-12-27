@@ -152,7 +152,7 @@ void setConsoleLogging(bool enabled);
 using LogSink = void (*)(LogLevel level, const char* section, std::string_view message);
 void setLogSink(LogSink sink);
 
-// Defined by each binary's platform layer (libdesk-ui core/sys, the compositor's core/log_wlr.cpp).
+// Defined by each binary's platform layer (andromeda-ui core/sys, the compositor's core/log_wlr.cpp).
 namespace log_platform {
   // Runs first on the writer thread: name it, give it the crash handler's stack.
   void writerThreadStarted();

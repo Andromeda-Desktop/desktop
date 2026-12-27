@@ -50,7 +50,7 @@ namespace noctalia::theme {
       };
     }
 
-    // The Andromeda Terminal's palette for the same scheme (libdesk-term themePalette): one derivation, not a copy.
+    // The Andromeda Terminal's palette for the same scheme (andromeda-term themePalette): one derivation, not a copy.
     template <typename Scheme> TerminalPalette tokenTerminalPalette(const Scheme& t) {
       const ThemePalette p = deriveThemePalette(
           {.surface = opaque(t.view), .text = over(t.label1, t.view), .accent = over(t.accent, t.view)}

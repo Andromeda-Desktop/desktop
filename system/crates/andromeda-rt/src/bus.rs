@@ -1,4 +1,4 @@
-//! D-Bus callers: the Rust side of `libdesk-system/src/dbus/caller.h`.
+//! D-Bus callers: the Rust side of `andromeda-services/src/dbus/caller.h`.
 
 use std::os::fd::{AsFd, OwnedFd};
 

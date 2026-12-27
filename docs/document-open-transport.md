@@ -4,7 +4,7 @@ This fixture exercises the existing `org.freedesktop.Application.Open(as, a{sv})
 receiver on a disposable session bus, including D-Bus service activation before
 the selected app starts. It checks URI order, byte preservation, one call per
 batch, and precedence and non-inheritance of startup data. Build and run
-`meson test -C <libdesk-app-build> single_instance document_open_bus` on Linux.
+`meson test -C <andromeda-app-kit-build> single_instance document_open_bus` on Linux.
 
 No sender, default handler, compositor focus, workspace, app window behavior, or
 fallback rules change here. A native receipt means the handler got the request,

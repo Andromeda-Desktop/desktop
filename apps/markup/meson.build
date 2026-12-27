@@ -22,7 +22,7 @@ if get_option('buildtype') != 'release'
   endif
 endif
 
-_desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
+_desk_app_sp = subproject('andromeda-app-kit', default_options: ['shared_app_lib=true'])
 _desk_markup_dep = subproject('libdesk-markup').get_variable('desk_markup_dep')
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 

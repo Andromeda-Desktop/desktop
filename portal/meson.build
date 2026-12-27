@@ -107,7 +107,7 @@ executable(
     tomlplusplus_dep,
     nlohmann_json_dep,
     dependency('libei-1.0', version: '>=1.3'),
-    subproject('libdesk-system').get_variable('desk_system_dep'),
+    subproject('andromeda-services').get_variable('desk_system_dep'),
     dependency('xkbcommon'),
   ],
   install: true,
@@ -151,7 +151,7 @@ if get_option('tests')
       wayland_client_dep,
       libdrm_dep,
       gbm_dep,
-      subproject('libdesk-system').get_variable('desk_system_dep'),
+      subproject('andromeda-services').get_variable('desk_system_dep'),
     ],
     # The test includes pipewire.cpp, so GCC treats its anonymous-namespace types as header types.
     cpp_args: ['-ffunction-sections', '-fdata-sections', '-Wno-subobject-linkage'],
@@ -173,14 +173,14 @@ endif
 
 # --- picker ------------------------------------------------------------------
 
-# The source sheet (src/share_picker): a libdesk-app window over the asking app, started per Start request.
+# The source sheet (src/share_picker): a andromeda-app-kit window over the asking app, started per Start request.
 executable(
   'andromeda-share-picker',
   ['src/share_picker/main.cpp', 'src/share_picker/thumbnails.cpp', 'src/wayland/wayland.cpp']
     + protocol_sources,
   include_directories: include_directories('src'),
   dependencies: [
-    subproject('libdesk-app').get_variable('desk_app_dep'),
+    subproject('andromeda-app-kit').get_variable('desk_app_dep'),
     wayland_client_dep,
     libdrm_dep,
     nlohmann_json_dep,

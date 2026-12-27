@@ -21,7 +21,7 @@ namespace andromeda {
 
   namespace {
 
-    // As in libdesk-ui/src/render/scene/input_area.cpp.
+    // As in andromeda-ui/src/render/scene/input_area.cpp.
     constexpr double kOwnPixelsPerUnit = 2.5;
     // ui/ozone/platform/wayland/host/wayland_pointer.cc: value / 10 * 120. On X11, Xwayland divides by 10 and
     // ui/events/x/events_x_utils.cc multiplies by 120.

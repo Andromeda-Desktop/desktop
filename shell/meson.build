@@ -140,13 +140,13 @@ if not gles2_dep.found()
 endif
 
 
-# ── libdesk-ui: the toolkit (ui, render, wayland) shared with the greeter ────────────────────────
-_desk_ui_sp = subproject('libdesk-ui', default_options: ['install_toolkit_themes=true'])
+# ── andromeda-ui: the toolkit (ui, render, wayland) shared with the greeter ────────────────────────
+_desk_ui_sp = subproject('andromeda-ui', default_options: ['install_toolkit_themes=true'])
 desk_ui_dep = _desk_ui_sp.get_variable('desk_ui_dep')
 _assets_dir = _desk_ui_sp.get_variable('desk_ui_assets_dir')
 
-# ── libdesk-system: D-Bus clients shared with the greeter and apps (M7) ───────────────────────────
-_desk_system = subproject('libdesk-system', default_options: ['calculator=enabled'])
+# ── andromeda-services: D-Bus clients shared with the greeter and apps (M7) ───────────────────────────
+_desk_system = subproject('andromeda-services', default_options: ['calculator=enabled'])
 desk_system_dep = _desk_system.get_variable('desk_system_dep')
 noctalia_calc_module = _desk_system.get_variable('noctalia_calc_module')
 
@@ -1227,7 +1227,7 @@ _noctalia_inc = [
 
 # ── Application library and executable ────────────────────────────────────────
 # Rarely used libraries take only their compile flags: they load on first use (core/lazy_library.h). Each gets
-# LAZY_SONAME_<macro>, the soname of the library this build links against (the list as in libdesk-ui/meson.build).
+# LAZY_SONAME_<macro>, the soname of the library this build links against (the list as in andromeda-ui/meson.build).
 _lazy_args = []
 _lazy_sonames = []
 foreach _l : [
@@ -1372,7 +1372,7 @@ noctalia_core_dep = declare_dependency(
 )
 
 # The shell and its library tree; `andromeda-shell` loads it with dlopen except in greeter mode. -Bsymbolic binds the
-# module to its own libdesk-ui copy, never the launcher's; -z defs keeps an undefined symbol a link error, as it was
+# module to its own andromeda-ui copy, never the launcher's; -z defs keeps an undefined symbol a link error, as it was
 # for the executable, instead of a dlopen failure at start. The version script exports only the entry point.
 noctalia_shell_module = shared_module('andromeda-shell',
   sources: files('src/app/shell_main.cpp') + _protocol_headers,

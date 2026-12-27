@@ -22,7 +22,7 @@ if get_option('buildtype') != 'release'
   endif
 endif
 
-_desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
+_desk_app_sp = subproject('andromeda-app-kit', default_options: ['shared_app_lib=true'])
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'

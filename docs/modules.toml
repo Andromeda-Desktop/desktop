@@ -6,17 +6,17 @@
 [modules]
 protocol = { deps = [] }
 motion = { deps = [] }
-libdesk-ui = { deps = ["protocol", "motion"] }
-libdesk-system = { deps = ["libdesk-ui", "protocol"] }
+andromeda-ui = { deps = ["protocol", "motion"] }
+andromeda-services = { deps = ["andromeda-ui", "protocol"] }
 libdesk-markup = { deps = [] }
-libdesk-app = { deps = ["libdesk-ui", "libdesk-system"] }
-andromeda-preview = { deps = ["libdesk-app", "libdesk-ui", "libdesk-system", "system", "protocol"] }
-libdesk-term = { deps = ["libdesk-ui"] }
-apps = { deps = ["libdesk-app", "libdesk-ui", "libdesk-system", "libdesk-term", "libdesk-markup", "andromeda-preview"] }
-shell = { deps = ["libdesk-ui", "libdesk-system", "protocol", "motion"] }
+andromeda-app-kit = { deps = ["andromeda-ui", "andromeda-services"] }
+andromeda-preview = { deps = ["andromeda-app-kit", "andromeda-ui", "andromeda-services", "system", "protocol"] }
+andromeda-term = { deps = ["andromeda-ui"] }
+apps = { deps = ["andromeda-app-kit", "andromeda-ui", "andromeda-services", "andromeda-term", "libdesk-markup", "andromeda-preview"] }
+shell = { deps = ["andromeda-ui", "andromeda-services", "protocol", "motion"] }
 # tools: the action IDL generator (tools/idl/gen.py).
 compositor = { deps = ["protocol", "motion", "tools"] }
-portal = { deps = ["protocol", "libdesk-app", "libdesk-ui", "libdesk-system"] }
+portal = { deps = ["protocol", "andromeda-app-kit", "andromeda-ui", "andromeda-services"] }
 system = { deps = [] }
 indexer = { deps = ["protocol", "system"] }
 session = { deps = [] }

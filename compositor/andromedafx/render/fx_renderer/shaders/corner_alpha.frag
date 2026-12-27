@@ -11,7 +11,7 @@ float rounded_rect_distance_at(
     radius = centered_pos.y < 0.0 ? radius_tr : radius_br;
   }
 
-  // Continuous-curvature corner, the same formula as libdesk-ui smooth_corner_glsl.h (radius.smoothing token).
+  // Continuous-curvature corner, the same formula as andromeda-ui smooth_corner_glsl.h (radius.smoothing token).
   vec2 half_size = size * 0.5;
   float max_r = min(half_size.x, half_size.y);
   float s = radius > 0.0 ? clamp((max_r / radius - 1.0) / 0.88, 0.0, TOKEN_RADIUS_SMOOTHING) : 0.0;
