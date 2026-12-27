@@ -3,6 +3,39 @@
 #include <algorithm>
 
 namespace andromeda {
+  namespace {
+
+    // Whether some key types a plain "a" in `group`. Every Latin layout has one, wherever it puts it.
+    bool typesLatin(xkb_keymap* keymap, xkb_layout_index_t group) {
+      const xkb_keycode_t last = xkb_keymap_max_keycode(keymap);
+      for (xkb_keycode_t key = xkb_keymap_min_keycode(keymap); key <= last; ++key) {
+        // A key with fewer groups answers for another one.
+        if (group >= xkb_keymap_num_layouts_for_key(keymap, key)) {
+          continue;
+        }
+        const xkb_keysym_t* keysyms = nullptr;
+        if (xkb_keymap_key_get_syms_by_level(keymap, key, group, 0, &keysyms) == 1 && keysyms[0] == XKB_KEY_a) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+  } // namespace
+
+  xkb_layout_index_t passwordLayoutGroup(xkb_keymap* keymap, xkb_layout_index_t preferred) {
+    if (keymap == nullptr || typesLatin(keymap, preferred)) {
+      return preferred;
+    }
+    const xkb_layout_index_t count = xkb_keymap_num_layouts(keymap);
+    for (xkb_layout_index_t group = 0; group < count; ++group) {
+      if (typesLatin(keymap, group)) {
+        return group;
+      }
+    }
+    return preferred;
+  }
+
   std::optional<xkb_layout_index_t> layoutGroupNamed(xkb_keymap* keymap, std::string_view name) {
     if (keymap == nullptr || name.empty()) {
       return std::nullopt;

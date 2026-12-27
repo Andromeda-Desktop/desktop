@@ -302,14 +302,31 @@ namespace andromeda {
     sendPointerModifiers(client, clear);
   }
 
+  bool Seat::cancelPointerDrag() {
+    wlr_drag* drag = pointerDrag(m_seat);
+    if (drag == nullptr || m_server->sessionLocked()) {
+      return false;
+    }
+    // Either way wlroots frees the drag and gives the pointer and the keyboard back.
+    if (drag->source != nullptr) {
+      wlr_data_source_destroy(drag->source);
+    } else {
+      wlr_seat_pointer_end_grab(m_seat);
+    }
+    return true;
+  }
+
   void Seat::sendPointerModifiers(wlr_seat_client* client, bool clear) {
     const bool capturing = m_server->inputCapture() != nullptr && (m_server->inputCapture()->capabilities() & 1U) != 0;
     if (capturing && !clear) {
       return;
     }
     wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_seat);
+    // wlroots sends the keyboard-focused client its modifiers, except during a drag, when it drops them all.
+    const bool alreadySent =
+        client == m_seat->keyboard_state.focused_client && (clear || pointerDrag(m_seat) == nullptr);
     if (client == nullptr
-        || client == m_seat->keyboard_state.focused_client
+        || alreadySent
         || (!clear && (keyboard == nullptr || keyboard->keymap == nullptr))) {
       return;
     }

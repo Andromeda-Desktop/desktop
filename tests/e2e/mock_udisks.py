@@ -2,7 +2,8 @@
 """Mock org.freedesktop.UDisks2 on DBUS_SYSTEM_BUS_ADDRESS.
 
 dsk.test.UDisks.Plug(name, hint_auto, hint_system) announces a block device with a filesystem through
-InterfacesAdded, the way UDisks does on hotplug. Mount, Unmount, and PowerOff calls are appended to argv[1].
+InterfacesAdded, the way UDisks does on hotplug. Mount, Unmount, and PowerOff calls are appended to argv[1]. A drive
+named BROKEN does not mount. PowerOff also answers where the shell asks for it, on org.andromeda.System1.
 """
 import os
 import sys
@@ -31,6 +32,8 @@ class Block(dbus.service.Object):
     @dbus.service.method(FS, in_signature="a{sv}", out_signature="s")
     def Mount(self, options):
         record(f"Mount {self.name}")
+        if self.name == "BROKEN":
+            raise dbus.DBusException("wrong fs type", name="org.freedesktop.UDisks2.Error.Failed")
         return f"/run/media/test/{self.name}"
 
     @dbus.service.method(FS, in_signature="a{sv}")
@@ -42,6 +45,12 @@ class Drive(dbus.service.Object):
     @dbus.service.method(DRIVE, in_signature="a{sv}")
     def PowerOff(self, options):
         record("PowerOff")
+
+
+class System1Drives(dbus.service.Object):
+    @dbus.service.method("org.andromeda.System1.Drives", in_signature="oa{sv}")
+    def PowerOff(self, drive, options):
+        record(f"PowerOff {drive.rsplit('/', 1)[1]}")
 
 
 class Root(dbus.service.Object):
@@ -77,5 +86,7 @@ dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
 bus = dbus.bus.BusConnection(os.environ["DBUS_SYSTEM_BUS_ADDRESS"])
 name = dbus.service.BusName("org.freedesktop.UDisks2", bus)
 root = Root(bus)
+system1 = dbus.service.BusName("org.andromeda.System1", bus)
+drives = System1Drives(bus, "/org/andromeda/System1/Storage")
 print("ready", flush=True)
 GLib.MainLoop().run()

@@ -30,6 +30,8 @@ namespace andromeda {
     void updateCapabilities(bool hasTouch);
     void updateShelfDrag();
     void notifyPointerModifiers(bool clear = false);
+    // Ends a pointer data drag without a drop; the source client hears it was cancelled. False when there is none.
+    bool cancelPointerDrag();
 
   private:
     static void onRequestCursor(wl_listener* listener, void* data);

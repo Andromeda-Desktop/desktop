@@ -14,6 +14,7 @@ use zbus::object_server::InterfaceRef;
 use zbus::{Connection, ObjectPath, OwnedObjectPath, interface};
 
 use crate::archive;
+use crate::drive;
 use crate::info;
 use crate::ops::{self, Control, OpError, Resolution, UndoStep};
 use crate::storage;
@@ -406,6 +407,11 @@ fn paths(raw: Vec<Vec<u8>>) -> zbus::fdo::Result<Vec<PathBuf>> {
         .collect()
 }
 
+/// `outcome` once the drive of `dir` holds what a job wrote there, when that drive can be pulled out.
+fn settled((undo, result): (Vec<UndoStep>, ops::OpResult<()>), dir: &Path) -> (Vec<UndoStep>, ops::OpResult<()>) {
+    (undo, result.and_then(|()| drive::settle(dir).map_err(|e| OpError::Io(dir.into(), e))))
+}
+
 fn run(request: Request, shared: &Shared) {
     let (undo, result) = match request {
         Request::Copy(sources, dir) => ops::copy(&sources, &dir, shared),
@@ -433,10 +439,11 @@ fn run(request: Request, shared: &Shared) {
             shared.total_files.store(files, Ordering::Relaxed);
             shared.total_bytes.store(bytes, Ordering::Relaxed);
             shared.changed.notify_one();
-            archive::extract(&path, &inner, &dir, &password, shared)
+            settled(archive::extract(&path, &inner, &dir, &password, shared), &dir)
         }
         Request::Compress(sources, path, format, password, volume) => {
-            archive::compress(&sources, &path, format, &password, volume, shared)
+            let result = archive::compress(&sources, &path, format, &password, volume, shared);
+            settled(result, path.parent().unwrap_or(&path))
         }
         Request::SetPermissions(paths, mode, mask, recursive) => {
             info::set_permissions(&paths, mode, mask, recursive, shared)

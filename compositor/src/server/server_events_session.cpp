@@ -317,6 +317,8 @@ namespace andromeda {
       m_cursor->resetMode();
       m_cursor->clearConstraint();
       clearNormalFocus();
+      // After the focus is gone: per-window layouts remember the window's own.
+      usePasswordLayout();
       updateIdleInhibit();
       scheduleSuspensionSync();
     } else {
@@ -393,6 +395,10 @@ namespace andromeda {
     updateIdleInhibit();
     scheduleSuspensionSync();
     setLockBlankEnabled(false);
+    // Before the focus returns, so the window gets its layout with it.
+    if (!m_layoutBeforeLock.empty()) {
+      setKeyboardLayout(std::exchange(m_layoutBeforeLock, {}));
+    }
     // The cursor need not sit on the output that had focus, so restore the
     // remembered one. refocus() then keeps that output's active workspace, which
     // is what makes unlocking on an empty workspace stay there.

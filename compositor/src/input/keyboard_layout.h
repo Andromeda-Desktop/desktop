@@ -16,6 +16,10 @@ namespace andromeda {
   [[nodiscard]] std::optional<xkb_layout_index_t>
   matchingLayoutGroup(xkb_keymap* target, xkb_keymap* source, xkb_layout_index_t sourceGroup);
 
+  // The group a lock screen starts with: `preferred`, or the first one that types Latin letters when it types none, so
+  // a password goes in as it was set. `preferred` again when no group types them.
+  [[nodiscard]] xkb_layout_index_t passwordLayoutGroup(xkb_keymap* keymap, xkb_layout_index_t preferred);
+
   // XKB rule names a keymap is compiled from. An empty field leaves it to libxkbcommon's default.
   struct XkbNames {
     std::string layout;

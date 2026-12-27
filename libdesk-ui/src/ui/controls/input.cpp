@@ -2641,6 +2641,7 @@ void Input::revealCursor() {
 
 void Input::restartCursorBlink() {
   m_cursorBlinkVisible = true;
+  m_cursorBlinkSince = std::chrono::steady_clock::now();
   updateCursorVisibility();
   markPaintDirty();
   if (m_caretShown && m_windowActive && m_inputArea != nullptr && m_inputArea->focused()) {
@@ -2676,6 +2677,12 @@ void Input::startCursorBlink() {
     m_cursorBlinkVisible = !m_cursorBlinkVisible;
     updateCursorVisibility();
     markPaintDirty();
+    // Each blink wakes the panel out of self refresh, so a field left alone keeps a steady caret, as the terminal does.
+    // The next key, click or focus blinks it again.
+    const auto timeout = std::chrono::milliseconds(static_cast<int>(Tokens::componentTerminalCursorBlinkTimeoutMs));
+    if (m_cursorBlinkVisible && std::chrono::steady_clock::now() - m_cursorBlinkSince >= timeout) {
+      m_cursorBlinkTimer.stop();
+    }
   });
 }
 
