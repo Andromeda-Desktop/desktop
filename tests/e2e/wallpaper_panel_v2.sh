@@ -18,14 +18,9 @@ for i, (a, b) in enumerate([((20, 40, 90), (200, 120, 60)), ((10, 90, 80), (230,
     img.putdata([tuple(int(a[c] + (b[c] - a[c]) * (x + y) / 1040) for c in range(3)) for y in range(400) for x in range(640)])
     img.save(f"{sys.argv[1]}/wall-{i}.png")
 PY
-WALLPAPER=${WALLPAPER:-$ROOT/apps/wallpaper/build/andromeda-wallpaper}
-[[ -x $WALLPAPER ]] || { echo "build the Wallpaper app first: just build wallpaper" >&2; exit 1; }
 boot_headless 1
+install_wallpaper_app
 printf '\n[wallpaper]\ndirectory = "%s"\n' "$RUNTIME/walls" >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
-# The shell starts the app its desktop entry names: this build's.
-mkdir -p "$RUNTIME/home/.local/share/applications"
-sed "s|^Exec=.*|Exec=$WALLPAPER|" "$ROOT/apps/wallpaper/data/dev.andromeda.Wallpaper.desktop" \
-  > "$RUNTIME/home/.local/share/applications/dev.andromeda.Wallpaper.desktop"
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }

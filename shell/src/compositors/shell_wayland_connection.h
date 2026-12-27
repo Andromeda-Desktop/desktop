@@ -60,11 +60,6 @@ public:
     m_activityShortcut = std::move(callback);
   }
   void onActivityShortcut(std::uint32_t serial);
-  void registerWallpaper(wl_surface* surface);
-  void setWallpaperShortcutCallback(std::function<wl_surface*()> callback) {
-    m_wallpaperShortcut = std::move(callback);
-  }
-  void onWallpaperShortcut(std::uint32_t serial);
   void setShellBellCallback(std::function<void(const std::string& appId)> callback);
   // nullptr unless the compositor serves dsk_shell_v1 version 5.
   std::unique_ptr<GlobalShortcutsSession> open(const std::string& appId, GlobalShortcutsEvents events) override;
@@ -306,7 +301,6 @@ private:
   std::vector<std::string> m_earlyShellActions;
   std::function<wl_surface*()> m_settingsShortcut;
   std::function<wl_surface*()> m_activityShortcut;
-  std::function<wl_surface*()> m_wallpaperShortcut;
   std::function<void(const std::string&)> m_shellBellCallback;
   std::function<void(const TextInputState&)> m_textInputStateCallback;
   ChangeCallback m_textInputTappedCallback;

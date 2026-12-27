@@ -141,6 +141,27 @@ export -f start_andromeda_system
 
 source "$ROOT/tests/e2e/wait.sh"
 
+# install_wallpaper_app: the shell opens Wallpaper, a process of its own, through its desktop entry; this one starts
+# this tree's build. Call after boot_headless and before the shell starts.
+install_wallpaper_app() {
+  local app=${WALLPAPER:-$ROOT/apps/wallpaper/build/andromeda-wallpaper}
+  [[ -x $app ]] || { echo "build the Wallpaper app first: just build wallpaper" >&2; exit 1; }
+  mkdir -p "$RUNTIME/home/.local/share/applications"
+  sed "s|^Exec=.*|Exec=$app|" "$ROOT/apps/wallpaper/data/dev.andromeda.Wallpaper.desktop" \
+    > "$RUNTIME/home/.local/share/applications/dev.andromeda.Wallpaper.desktop"
+}
+
+# settle_wallpaper: the app has handled what reached it before (a ping is answered in order), then as settle_shell.
+settle_wallpaper() {
+  settle_shell
+  busctl --address="$DBUS_SESSION_BUS_ADDRESS" call dev.andromeda.Wallpaper /dev/andromeda/Wallpaper \
+    org.freedesktop.DBus.Peer Ping > /dev/null 2>&1 || true
+  settle_shell
+}
+# wallpaper_exited: the app's process has left the bus, so the next open starts a new one.
+wallpaper_exited() { ! busctl --address="$DBUS_SESSION_BUS_ADDRESS" status dev.andromeda.Wallpaper > /dev/null 2>&1; }
+export -f settle_wallpaper wallpaper_exited
+
 # with_noctalia SCRIPT: run a bash script while Noctalia runs on the session's private bus, used as both session and
 # system bus so the test shell never reaches the real BlueZ, NetworkManager, or logind. The script sees $NOCTALIA, $OUT,
 # $ANDROMEDA, $DESKTOP_CLIENT, and $RUNTIME, and Noctalia is answering IPC when it starts. $BEFORE_NOCTALIA runs on
