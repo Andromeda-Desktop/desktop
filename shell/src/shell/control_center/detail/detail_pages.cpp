@@ -3410,17 +3410,6 @@ namespace control_center {
 
   // ---- Screen Time ----
 
-  namespace {
-    std::string formatScreenTime(std::chrono::seconds total) {
-      const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(total).count();
-      if (minutes < 60) {
-        return i18n::tr("control-center.detail.screen-time.minutes", "minutes", static_cast<int>(minutes));
-      }
-      return i18n::tr("control-center.detail.screen-time.hours", "hours", static_cast<int>(minutes / 60), "minutes",
-                      static_cast<int>(minutes % 60));
-    }
-  } // namespace
-
   void ScreenTimeDetailPage::setActive(bool active) {
     if (active) {
       // The service records once a minute; the page follows while shown.
@@ -3465,12 +3454,13 @@ namespace control_center {
     Flex* card = addGroup();
     auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * s, .padding = Tokens::spaceP12 * s});
     auto top = ui::row({.align = FlexAlign::End, .justify = FlexJustify::SpaceBetween});
-    top->addChild(ui::label({.text = formatScreenTime(today), .fontSize = Tokens::typeHero.size * s,
+    top->addChild(ui::label({.text = formatShortDuration(today), .fontSize = Tokens::typeHero.size * s,
                              .fontWeight = FontWeight::Light, .color = colorSpecFromRole(ColorRole::Label1)}));
     top->addChild(ui::label({.text = tr("control-center.detail.screen-time.today"), .fontSize = Tokens::typeFootnote.size * s,
                              .color = colorSpecFromRole(ColorRole::Label2)}));
     body->addChild(std::move(top));
-    std::string average = i18n::tr("control-center.detail.screen-time.average", "time", formatScreenTime(thisWeek / 7));
+    std::string average =
+        i18n::tr("control-center.detail.screen-time.average", "time", formatShortDuration(thisWeek / 7));
     if (lastWeek.count() > 0) {
       const long change = std::lround(100.0 * static_cast<double>(thisWeek.count() - lastWeek.count())
                                       / static_cast<double>(lastWeek.count()));
@@ -3504,7 +3494,7 @@ namespace control_center {
       Flex* apps = addGroup(tr("control-center.detail.screen-time.most-used"));
       for (std::size_t i = 0; i < std::min<std::size_t>(day.apps.size(), 3); ++i) {
         const ScreenTimeAppUsage& app = day.apps[i];
-        addRow(*apps, {.title = app.displayName, .trailing = formatScreenTime(app.total), .avatarIcons = {app.appKey}});
+        addRow(*apps, {.title = app.displayName, .trailing = formatShortDuration(app.total), .avatarIcons = {app.appKey}});
       }
     }
   }

@@ -739,8 +739,13 @@ namespace settings {
 
       std::vector<std::pair<std::string, std::string>> figures;
       if (const auto screen = power_use::screenSinceUnplugged(ctx, battery); screen.has_value()) {
-        figures.emplace_back(power_use::hoursMinutes(screen->on), i18n::tr("settings.power.screen-on"));
-        figures.emplace_back(power_use::hoursMinutes(screen->idle), i18n::tr("settings.power.sot-screen-idle"));
+        // Five figures share the card's width: the short form, not the spelled-out one.
+        figures.emplace_back(
+            formatShortDuration(std::chrono::seconds{screen->on}), i18n::tr("settings.power.screen-on")
+        );
+        figures.emplace_back(
+            formatShortDuration(std::chrono::seconds{screen->idle}), i18n::tr("settings.power.sot-screen-idle")
+        );
       }
       if (std::string draw = power_use::averageDraw(); !draw.empty()) {
         figures.emplace_back(std::move(draw), i18n::tr("settings.power.average-draw"));
