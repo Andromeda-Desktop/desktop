@@ -59,9 +59,3 @@ compositor 13
 compositor 2
   core
   qos
-libdesk-ui 5
-  a11y
-  platform
-  render
-  ui
-  wayland

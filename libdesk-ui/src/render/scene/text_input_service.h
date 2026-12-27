@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ui/text_input_client.h"
+#include "render/scene/text_input_client.h"
 
 class Surface;
 

@@ -21,10 +21,10 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/terminal_grid_node.h"
 #include "design_tokens.h"
-#include "ui/text_input_client.h"
+#include "render/scene/text_input_client.h"
 #include "ui/controls/multi_click.h"
 #include "ui/controls/wheel_gain.h"
-#include "ui/tooltip_content.h"
+#include "render/scene/tooltip_content.h"
 
 #include <array>
 #include <mutex>

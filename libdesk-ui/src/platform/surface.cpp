@@ -1,15 +1,15 @@
 #include "platform/surface.h"
 
-#include "a11y/a11y_roots.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
+#include "platform/a11y_roots.h"
 #include "platform/frame_stats_sink.h"
 #include "render/animation/animation_manager.h"
+#include "render/animation/token_spring.h"
 #include "render/backend/native_egl_window.h"
 #include "render/core/startup_metrics.h"
 #include "render/render_context.h"
 #include "render/scene/node.h"
-#include "ui/style.h"
 #include "util/sys_utils.h"
 
 #include <algorithm>

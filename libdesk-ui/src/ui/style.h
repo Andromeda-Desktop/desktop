@@ -5,6 +5,7 @@
 #include "motion/desk_motion.h"
 #include "protocols/glass_material.h"
 #include "protocols/glass_role.h"
+#include "render/animation/token_spring.h"
 
 #include <cstdint>
 #include <optional>
@@ -14,10 +15,6 @@ enum class PaletteTone : std::uint8_t;
 struct ColorSpec;
 
 namespace Style {
-
-  [[nodiscard]] inline desk::motion::SpringConfig spring(const Tokens::Spring& token) {
-    return {.damping = token.damping, .stiffness = token.stiffness};
-  }
 
   TOKENS_LIVE(barThicknessDefault, Tokens::componentIslandHeight);
 

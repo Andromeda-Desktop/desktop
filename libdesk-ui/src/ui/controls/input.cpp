@@ -25,7 +25,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
-#include "platform/text_input_service.h"
+#include "render/scene/text_input_service.h"
 #include "render/scene/accessible.h"
 
 #include "core/input/input_codes.h"

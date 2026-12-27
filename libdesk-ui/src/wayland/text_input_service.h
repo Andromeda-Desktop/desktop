@@ -1,6 +1,6 @@
 #pragma once
 
-#include "platform/text_input_service.h"
+#include "render/scene/text_input_service.h"
 
 #include <cstdint>
 #include <optional>

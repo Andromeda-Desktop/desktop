@@ -8,7 +8,7 @@
 #include "ui/controls/scroll_motion.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "ui/text_input_client.h"
+#include "render/scene/text_input_client.h"
 
 #include <chrono>
 #include <cstddef>

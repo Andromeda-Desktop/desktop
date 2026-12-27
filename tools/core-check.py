@@ -73,7 +73,7 @@ RULES = {
     "const-frame-tick": ("needsFrameTick states a fact, never a constant true (C5)", ("shell/src/",), CPP,
                          r"needsFrameTick\(\)[^{;]*\{\s*return\s+true;", ()),
     "hand-spring": ("springs from tokens via Style::spring, motionSpring in the compositor (C11)", CPP_DIRS, CPP,
-                    r"\.damping\s*=\s*[\w.:>-]+\.damping\b", ("libdesk-ui/src/ui/style.h", "compositor/src/config/config.h")),
+                    r"\.damping\s*=\s*[\w.:>-]+\.damping\b", ("libdesk-ui/src/render/animation/token_spring.h", "compositor/src/config/config.h")),
     "radius-scale": ("radii through Style::scaledRadius, windowCornerRadius in the compositor (C11)", CPP_DIRS, CPP,
                      r"Tokens::\w*[Rr]adius\w*\s*\*|appearance\.cornerRadius\s*\*",
                      ("libdesk-ui/src/ui/style.cpp", "compositor/src/config/config.h")),
