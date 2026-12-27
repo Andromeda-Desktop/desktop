@@ -303,10 +303,6 @@ bool LockScreen::startLock(LockLifecycle::Relock reason, bool relock) {
 bool LockScreen::startLock(const LockLifecycle::Request& request) {
   const LockLifecycle::Relock reason = request.reason;
   const bool relock = request.relock;
-  // Enters Deferred or Starting with the request's facts; a plain request opens its grace here, once.
-  const auto enter = [this, &request](LockLifecycle::Event event) {
-    (void)m_lifecycle.begin(event, request, bootTimeMillis());
-  };
   if (remote()) {
     m_remote->lock(relock ? "relock" : "user");
     return true;
@@ -340,17 +336,7 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
     notifyLockAborted();
     return false;
   }
-  if (!hasUsableOutput(*m_wayland)) {
-    enter(LockLifecycle::Event::Defer);
-    kLog.warn("no outputs available for lock screen; lock deferred until an output is connected");
-    // No output can ever show a lock surface, so run any pending post-lock action (e.g. suspend)
-    // immediately instead of holding it until a monitor reconnects.
-    dispatchPendingAfterLocked();
-    flushPendingOutputPowerOff();
-    return true;
-  }
-
-  enter(LockLifecycle::Event::Start);
+  (void)m_lifecycle.begin(LockLifecycle::Event::Start, request, bootTimeMillis());
   if (const auto graceFrom = m_lifecycle.graceOpenedAt()) {
     kLog.debug("lock requested, grace starts at {}", *graceFrom);
   }
@@ -386,6 +372,8 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   wl_display_flush(m_wayland->display());
   kLog.info("session lock requested");
   const auto lockRequest = m_lockRequest.begin();
+  // Making a surface can also throw, out of this function.
+  armSurfaceCheck();
 
   if (!primed && shouldCaptureDesktop()) {
     // Dispatches events, so the answer to the request can come in here.
@@ -406,12 +394,18 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
   chooseTransition();
 
   if (!hasUsableOutput(*m_wayland)) {
-    // onOutputChange() adds the surfaces when an output comes back.
-    kLog.warn("outputs disappeared while preparing lock screen; locking without them");
+    // The session locks all the same: while this user is away on another VT there is no output, and the desktop must
+    // not show when the outputs return. onOutputChange() adds the surfaces then.
+    suppressEntryTransition();
+    kLog.info("no output for the lock screen; locking without one");
     return true;
   }
   syncInstances();
   if (m_instances.empty()) {
+    if (m_lifecycle.relockMode()) {
+      kLog.error("no surface for the lock screen; the session stays locked behind the blank");
+      return true;
+    }
     // The compositor still answers this request; endLock() fires the abort hook then.
     kLog.warn("no outputs available for lock screen");
     abortLockStart();
@@ -425,9 +419,6 @@ bool LockScreen::startLock(const LockLifecycle::Request& request) {
 void LockScreen::unlock() {
   if (remote()) {
     return;
-  }
-  if (deferred()) {
-    (void)m_lifecycle.on(LockLifecycle::Event::Unlock);
   }
   cancelPendingAfterLocked();
   cancelOutputPowerOff();
@@ -496,6 +487,7 @@ void LockScreen::endLock(LockLifecycle::Event event) {
   }
 
   m_unlockTransitionTimer.stop();
+  m_surfaceCheckTimer.stop();
   m_unlockFinishQueued = false;
   m_lockRequest.cancel();
   releaseLockObject(step.wire);
@@ -535,9 +527,6 @@ void LockScreen::endLock(LockLifecycle::Event event) {
                                                                       : lock(queued.relock);
   if (!relocked) {
     cancelPendingAfterLocked();
-  } else if (deferred() && m_onReadyForSleep) {
-    // No output can show the relock: a suspend must not wait for it.
-    m_onReadyForSleep();
   }
 }
 
@@ -571,23 +560,15 @@ void LockScreen::onOutputChange() {
   if (!isActive()) {
     invalidateDesktopCaptures();
   }
-  if (deferred()) {
-    if (m_wayland != nullptr && !m_wayland->outputs().empty()) {
-      // The deferred request resumes as itself: a relock stays a relock, and a grace revoked while it waited (sleep,
-      // resume) stays revoked instead of opening a fresh passwordless window.
-      const LockLifecycle::Request request = m_lifecycle.request();
-      (void)m_lifecycle.on(LockLifecycle::Event::Fail);
-      (void)startLock(request);
-    }
-    return;
-  }
   // While the lock process holds the lock, this instance has no ext_session_lock_v1 object and so no lock surfaces to
   // sync: every output event would build a LockSurface that fails on the missing lock (incident 2026-12-17: dozens of
   // "failed to create lock surface" warnings as outputs came back after resume).
   if (remote() || !isActive()) {
     return;
   }
+  armSurfaceCheck();
   syncInstances();
+  updatePromptOnSurfaces();
   applyWallpaperStyleToSurfaces();
   handleSleepReady();
   if (m_lifecycle.locked() && !allSurfacesReady()) {
@@ -884,7 +865,7 @@ void LockScreen::markOutputsWoke() {
 
 bool LockScreen::remote() const noexcept {
   return m_remote != nullptr && m_remote->delegating() && (m_remote->owned() || m_remote->locked())
-      && (m_lifecycle.phase() == LockLifecycle::Phase::Idle || deferred());
+      && m_lifecycle.phase() == LockLifecycle::Phase::Idle;
 }
 
 void LockScreen::setRemote(LockClient* client) {
@@ -1143,6 +1124,11 @@ void LockScreen::dropAuthentication() {
   if (!m_lifecycle.locked() || unlocking()) {
     return;
   }
+  if (m_authenticating) {
+    // "Checking" goes with the check; both callers redraw the prompt next.
+    m_status.clear();
+    m_statusKind = StatusKind::Info;
+  }
   invalidatePendingAuthentication();
   m_password.clear();
 }
@@ -1196,7 +1182,7 @@ void LockScreen::onOutputPowerChanged() {
     }
     return;
   }
-  if (isActive() || starting() || deferred()) {
+  if (isActive() || starting()) {
     suppressEntryTransition();
   } else {
     invalidateDesktopCaptures();
@@ -1217,9 +1203,6 @@ void LockScreen::prepareForOutputPowerOff(std::function<void(bool)> done) {
     return;
   }
   if (!isActive() && !starting()) {
-    if (deferred()) {
-      suppressEntryTransition();
-    }
     invalidateDesktopCaptures();
     done(true);
     return;
@@ -1248,7 +1231,17 @@ void LockScreen::armOutputPowerOffTimeout() {
   if (m_outputPowerOffTimer.active() || !m_pendingOutputPowerOff) {
     return;
   }
-  m_outputPowerOffTimer.start(std::chrono::seconds(3), [this] {
+  // Longer than the compositor waits before it calls a session locked that has an output without a frame.
+  m_outputPowerOffTimer.start(std::chrono::seconds(4), [this] {
+    // Locked, every screen shows the lock or the compositor's blank: one surface that draws no frame (its output is
+    // off already, or the GPU hangs) must not keep all screens lit.
+    if (m_lifecycle.locked() && !unlocking() && m_pendingOutputPowerOff) {
+      kLog.warn("a lock surface drew no frame before the deadline; the outputs power off without it");
+      m_outputPowerOffEpoch.advance();
+      m_outputPowerOffQueued = false;
+      std::exchange(m_pendingOutputPowerOff, {})(true);
+      return;
+    }
     kLog.warn("output power-off cancelled: safe lock frame was not acknowledged before the deadline");
     cancelOutputPowerOff();
   });
@@ -1392,7 +1385,7 @@ void LockScreen::dispatchPendingAfterLocked(bool timedOut) {
     m_suspendTimeoutTimer.stop();
     const auto epoch = m_afterLockedEpoch.ticket();
     DeferredCall::callLaterIfAlive(m_aliveGuard, [this, epoch, timedOut, pending = std::move(pending)] mutable {
-      if (!m_afterLockedEpoch.current(epoch) || unlocking() || (!isActive() && !deferred())) {
+      if (!m_afterLockedEpoch.current(epoch) || unlocking() || !isActive()) {
         return;
       }
       if (!timedOut && isActive() && !isReadyForSleep()) {
@@ -1558,6 +1551,33 @@ void LockScreen::syncInstances() {
   }
 
   applyOutputRestriction();
+}
+
+void LockScreen::armSurfaceCheck() {
+  m_surfaceCheckTimer.start(std::chrono::seconds(1), [this] { checkSurfaces(); });
+}
+
+void LockScreen::checkSurfaces() {
+  constexpr int kTries = 3;
+  if (!m_lifecycle.active() || m_lifecycle.tearingDown() || !m_instances.empty() || !hasUsableOutput(*m_wayland)) {
+    m_failedSurfaceChecks = 0;
+    return;
+  }
+  try {
+    syncInstances();
+  } catch (const std::exception& e) {
+    kLog.error("cannot make a lock surface: {}", e.what());
+  }
+  if (!m_instances.empty()) {
+    m_failedSurfaceChecks = 0;
+    updatePromptOnSurfaces();
+    return;
+  }
+  if (++m_failedSurfaceChecks == kTries && m_onNoSurface) {
+    m_onNoSurface();
+    return;
+  }
+  armSurfaceCheck();
 }
 
 bool LockScreen::shouldCaptureDesktop() const {

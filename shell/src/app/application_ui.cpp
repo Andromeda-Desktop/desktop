@@ -583,29 +583,46 @@ void Application::initLockScreenAndSession() {
   }
 
   SessionActionHooks sessionActionHooks;
-  // Update lock: logout, restart and power-off wait for a running system update, and say so.
-  auto afterUpdate = [this](HookKind kind, std::string_view waitKey, std::function<void(bool)> done) {
+  // Update lock: logout, restart and power-off wait for a running system update, and say so. The session goes on
+  // meanwhile, so the end starts anew after the wait and asks for the windows opened since.
+  sessionActionHooks.onWait = [this](const SessionPanelActionConfig& run, std::function<void(bool)> done) {
     SoftwareUpdateService* update = softwareUpdateService();
-    auto run = [this, kind, done = std::move(done)](bool /*waited*/) mutable {
-      m_hookManager.fireAsync(kind, std::move(done));
-    };
     if (update == nullptr) {
-      run(false);
+      done(false);
       return;
     }
-    update->afterSystemUpdate(std::move(run), [this, waitKey = std::string(waitKey)] {
-      m_notificationManager.addInternal("Andromeda", i18n::tr("settings.update.lock-title"), i18n::tr(waitKey),
-                                        Urgency::Normal);
-    });
+    update->afterSystemUpdate(
+        [this, run, done](bool waited) {
+          if (waited) {
+            // The end of the update frees a refused idle sleep too: this choice goes first.
+            m_refusedSleep.drop();
+            m_powerOverlay.endAfterWait(run);
+          } else {
+            done(false);
+          }
+        },
+        [this, action = run.action, done] {
+          done(true);
+          m_notificationManager.addInternal(
+              "Andromeda", i18n::tr("settings.update.lock-title"),
+              i18n::tr(
+                  action == "logout"         ? "settings.update.lock-logout"
+                      : action == "shutdown" ? "settings.update.lock-shutdown"
+                                             : "settings.update.lock-restart"
+              ),
+              Urgency::Normal
+          );
+        }
+    );
   };
-  sessionActionHooks.onLogout = [afterUpdate](std::function<void(bool)> done) {
-    afterUpdate(HookKind::LoggingOut, "settings.update.lock-logout", std::move(done));
+  sessionActionHooks.onLogout = [this](std::function<void(bool)> done) {
+    m_hookManager.fireAsync(HookKind::LoggingOut, std::move(done));
   };
-  sessionActionHooks.onReboot = [afterUpdate](std::function<void(bool)> done) {
-    afterUpdate(HookKind::Rebooting, "settings.update.lock-restart", std::move(done));
+  sessionActionHooks.onReboot = [this](std::function<void(bool)> done) {
+    m_hookManager.fireAsync(HookKind::Rebooting, std::move(done));
   };
-  sessionActionHooks.onShutdown = [afterUpdate](std::function<void(bool)> done) {
-    afterUpdate(HookKind::ShuttingDown, "settings.update.lock-shutdown", std::move(done));
+  sessionActionHooks.onShutdown = [this](std::function<void(bool)> done) {
+    m_hookManager.fireAsync(HookKind::ShuttingDown, std::move(done));
   };
   sessionActionHooks.onBeforeUnlockedSuspend = [this] {
     m_lockBeforeSleep.setSkipNextLock(true);
@@ -1911,6 +1928,7 @@ void Application::initNotificationAndOsd() {
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
       m_sleepAfterTimers.reset();
+      m_refusedSleep.drop();
       m_screenOnForAlarm = false;
       applyPresence(m_presenceWatch.activity());
     }
@@ -2593,6 +2611,11 @@ void Application::refreshSleepInhibitors() {
         if (pids != m_sleepInhibitorPids) {
           m_sleepInhibitorPids = std::move(pids);
           syncAppActivity();
+        }
+        if (const auto sleep = m_refusedSleep.onBlocked(!m_sleepInhibitorPids.empty());
+            sleep.has_value() && m_idleManager.liveIdleSeconds() > 0) {
+          kLog.info("nothing blocks the idle sleep any more, and nobody came");
+          (void)runIdleAction(*sleep);
         }
       });
 }

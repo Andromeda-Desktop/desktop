@@ -10,66 +10,68 @@ namespace andromeda {
 
     struct SurfaceWatch {
       wlr_surface* surface = nullptr;
-      // Set while the client's last buffer is unmapped and its release point is still pending.
+      // The buffer applied last and its release point; `buffer` is null once the compositor has dropped it.
       wlr_buffer* buffer = nullptr;
       wlr_drm_syncobj_timeline* timeline = nullptr;
       uint64_t point = 0;
-      wl_listener clientCommit{};
+      // A NULL buffer has replaced it since, so nothing but this watch signals the point.
+      bool unmapped = false;
+      wl_listener commit{};
       wl_listener destroy{};
-      wl_listener bufferRelease{};
       wl_listener bufferDestroy{};
 
-      void disarm() {
-        if (buffer == nullptr) {
-          return;
+      void dropBuffer() {
+        if (buffer != nullptr) {
+          wl_list_remove(&bufferDestroy.link);
+          buffer = nullptr;
         }
-        wl_list_remove(&bufferRelease.link);
-        wl_list_remove(&bufferDestroy.link);
-        wlr_drm_syncobj_timeline_unref(timeline);
-        buffer = nullptr;
-        timeline = nullptr;
       }
 
-      void signal() {
-        wlr_drm_syncobj_timeline_signal(timeline, point);
-        disarm();
+      void forget() {
+        dropBuffer();
+        wlr_drm_syncobj_timeline_unref(timeline);
+        timeline = nullptr;
+        unmapped = false;
+      }
+
+      void signalIfDone() {
+        if (timeline != nullptr && unmapped && buffer == nullptr) {
+          wlr_drm_syncobj_timeline_signal(timeline, point);
+          forget();
+        }
       }
     };
 
-    void onBufferRelease(wl_listener* listener, void* /*data*/) {
-      SurfaceWatch* watch;
-      watch = wl_container_of(listener, watch, bufferRelease);
-      watch->signal();
-    }
-
+    // A surface's client buffer goes with its last lock: the surface's own, a closing animation's or a capture's.
     void onBufferDestroy(wl_listener* listener, void* /*data*/) {
       SurfaceWatch* watch;
       watch = wl_container_of(listener, watch, bufferDestroy);
-      watch->signal();
+      watch->dropBuffer();
+      watch->signalIfDone();
     }
 
-    void onClientCommit(wl_listener* listener, void* /*data*/) {
+    // Looks at commits as they apply, not as the client sends them: a buffer that waits for its fence is still behind
+    // the one on screen when the client attaches NULL.
+    void onCommit(wl_listener* listener, void* /*data*/) {
       SurfaceWatch* watch;
-      watch = wl_container_of(listener, watch, clientCommit);
+      watch = wl_container_of(listener, watch, commit);
       wlr_surface* surface = watch->surface;
-      if ((surface->pending.committed & WLR_SURFACE_STATE_BUFFER) == 0) {
+      if ((surface->current.committed & WLR_SURFACE_STATE_BUFFER) == 0) {
         return;
       }
-      // A new buffer replaces the synced state, and wlroots then signals the previous release point itself.
-      watch->disarm();
-      if (surface->pending.buffer != nullptr || surface->buffer == nullptr) {
+      if (surface->buffer == nullptr) {
+        watch->unmapped = true;
+        watch->signalIfDone();
         return;
       }
-      uint64_t point = 0;
-      wlr_drm_syncobj_timeline* timeline = andromedafx_linux_drm_syncobj_release_point(surface, &point);
+      // A new buffer replaces the synced state, and wlroots signals the previous release point itself.
+      watch->forget();
+      wlr_drm_syncobj_timeline* timeline = andromedafx_linux_drm_syncobj_release_point(surface, &watch->point);
       if (timeline == nullptr) {
         return;
       }
-      watch->buffer = &surface->buffer->base;
       watch->timeline = wlr_drm_syncobj_timeline_ref(timeline);
-      watch->point = point;
-      watch->bufferRelease.notify = onBufferRelease;
-      wl_signal_add(&watch->buffer->events.release, &watch->bufferRelease);
+      watch->buffer = &surface->buffer->base;
       watch->bufferDestroy.notify = onBufferDestroy;
       wl_signal_add(&watch->buffer->events.destroy, &watch->bufferDestroy);
     }
@@ -78,8 +80,8 @@ namespace andromeda {
       SurfaceWatch* watch;
       watch = wl_container_of(listener, watch, destroy);
       // Destroying the surface finishes the synced state, which signals the pending point.
-      watch->disarm();
-      wl_list_remove(&watch->clientCommit.link);
+      watch->forget();
+      wl_list_remove(&watch->commit.link);
       wl_list_remove(&watch->destroy.link);
       delete watch;
     }
@@ -96,8 +98,8 @@ namespace andromeda {
   void SyncobjUnmapRelease::onNewSurface(wl_listener* /*listener*/, void* data) {
     auto* watch = new SurfaceWatch();
     watch->surface = static_cast<wlr_surface*>(data);
-    watch->clientCommit.notify = onClientCommit;
-    wl_signal_add(&watch->surface->events.client_commit, &watch->clientCommit);
+    watch->commit.notify = onCommit;
+    wl_signal_add(&watch->surface->events.commit, &watch->commit);
     watch->destroy.notify = onSurfaceDestroy;
     wl_signal_add(&watch->surface->events.destroy, &watch->destroy);
   }

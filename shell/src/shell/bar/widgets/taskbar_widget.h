@@ -236,7 +236,6 @@ private:
     Box* activeIndicator = nullptr;
     // Running-bar mode: the fill_1 cell behind the focused app's button.
     Box* activeCell = nullptr;
-    Box* minimizeIndicator = nullptr;
     // Running-bar mode: how far the app's work is, in place of the running bar.
     ProgressBar* progress = nullptr;
     Box* hoverBox = nullptr;

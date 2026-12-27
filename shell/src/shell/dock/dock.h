@@ -181,7 +181,6 @@ private:
   Timer m_previewCloseTimer;
   Signal<>::ScopedConnection m_appIconColorizeConn;
   bool m_overlayDisplaySuppressed = false;
-  bool m_hadInstancesBeforeOverlaySuppress = false;
   bool m_smartAutoHideReevalQueued = false;
   shelf::Store* m_shelf = nullptr;
   std::function<void()> m_visibilityChanged;

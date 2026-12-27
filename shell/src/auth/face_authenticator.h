@@ -45,7 +45,8 @@ public:
   [[nodiscard]] bool exhausted() const noexcept { return m_machine.phase() == face_auth::Phase::Exhausted; }
   [[nodiscard]] bool unavailable() const noexcept { return m_machine.phase() == face_auth::Phase::Unavailable; }
 
-  // start() begins a new lock and resets the miss count; resume() re-arms after a wrong password without it.
+  // Neither clears the misses: start() also tries a camera again that could not be used, resume() (after a wrong
+  // password) does not.
   void start();
   void resume();
   void stop();

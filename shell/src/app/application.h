@@ -33,6 +33,7 @@
 #include "idle/idle_inhibitor.h"
 #include "idle/idle_manager.h"
 #include "idle/presence_watch.h"
+#include "idle/refused_sleep.h"
 #include "idle/screen_off_lock.h"
 #include "idle/plugin_idle_watches.h"
 #include "shell/polkit/askpass_broker.h"
@@ -448,6 +449,7 @@ private:
   Timer m_pausedInBarEnd;
   AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
+  RefusedSleep m_refusedSleep;
   std::optional<std::chrono::steady_clock::time_point> m_resumedAt;
   Timer m_othersRingEnd; // runs while another person's timer or alarm rings here
   bool m_screenOnForAlarm = false;
@@ -544,12 +546,14 @@ private:
   void onAway(bool away);
   // To another person's session; asks first while an app of this one uses the microphone.
   void switchUser(const std::string& login, const std::string& name);
-  // Reads the trigger inputs, starts or ends the trigger Focus, and arms the timer for the next schedule edge.
+  // Reads the trigger inputs, starts or ends the trigger Focus, and arms the timer for the next schedule edge. Not the
+  // filters: a Focus that changes here calls scheduleFocusUpdate().
   void applyFocusTriggers();
   // Applies the [notification.focus.<id>] filters of the Focus on now, or drops them; the user's settings stay.
   void applyFocusFilters();
   // Triggers and filters on the next loop turn: after startup (the saved Focus is restored in the constructor), and
-  // after startFocus ends the old Focus first, an interim change that must not read as a dismissal.
+  // after startFocus ends the old Focus first, an interim change that must not read as a dismissal. Also at a schedule
+  // edge and after a sleep, which can jump over one.
   void scheduleFocusUpdate();
   // After an unlock: the wrong passwords typed while locked, with their times (docs/system-health.md §12.4).
   void notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedAtMs);
@@ -785,7 +789,8 @@ private:
   Timer m_polkitInitTimer;
   std::vector<focus::Trigger> m_focusTriggers;
   focus::TriggerState m_focusTriggerState;
-  Timer m_focusTriggerTimer;
+  Timer m_focusUpdateTimer;
+  Timer m_focusScheduleTimer;
   FocusFilterConfig m_appliedFocusFilter;
   // The notifications.dnd rule hold. Held keeps DND on while the hold lasts, also when a trigger or lock-screen Focus
   // that covered it ends; UserCleared: the user ended DND during the hold, so it stays off until the next hold.

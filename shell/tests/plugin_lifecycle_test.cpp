@@ -1256,7 +1256,8 @@ int main() {
     std::string wallpaperPath;
   };
   std::vector<WallpaperMaskRequest> wallpaperMaskRequests;
-  std::vector<std::uint64_t> clearedWallpaperMaskOwners;
+  std::uint64_t wallpaperDisabledBy = 0;
+  std::vector<std::uint64_t> releasedWallpaperOwners;
   api.setWallpaperPaths({{"DP-1", "/wallpapers/current.png"}});
   api.setConfigSnapshot(std::make_shared<const toml::table>(toml::parse("[shell]\noffline_mode = true")));
   api.setWallpaperMaskHook([&](std::uint64_t ownerId, const std::string& outputName, const std::string& path,
@@ -1268,7 +1269,12 @@ int main() {
         .wallpaperPath = wallpaperPath,
     });
   });
-  api.setClearWallpaperMasksHook([&](std::uint64_t ownerId) { clearedWallpaperMaskOwners.push_back(ownerId); });
+  api.setWallpaperEnabledHook([&](std::uint64_t ownerId, const std::string& connector, bool enabled) {
+    if (connector == "DP-1" && !enabled) {
+      wallpaperDisabledBy = ownerId;
+    }
+  });
+  api.setReleaseWallpaperHook([&](std::uint64_t ownerId) { releasedWallpaperOwners.push_back(ownerId); });
   const auto maskPluginDir = root / "wallpaper-mask-plugin";
   {
     scripting::ScriptRuntime runtime("test/wallpaper-mask:service", {}, api, maskPluginDir);
@@ -1277,6 +1283,7 @@ int main() {
         "assert(andromeda.getSetting('shell.offline_mode'))\n"
         "assert(andromeda.wallpaperPath('DP-1') == '/wallpapers/current.png')\n"
         "assert(andromeda.wallpaperPath('missing') == nil)\n"
+        "andromeda.setWallpaperEnabled('DP-1', false)\n"
         "andromeda.setWallpaperMask('DP-1', {\n"
         "  path = 'cache/mask.png',\n"
         "  wallpaperPath = '/wallpapers/current.png',\n"
@@ -1311,14 +1318,19 @@ int main() {
     }
   }
   ok = expect(
-           drainUntil([&] { return clearedWallpaperMaskOwners.size() == 1; }),
-           "wallpaper mask runtime did not clear its owned masks"
+           drainUntil([&] { return releasedWallpaperOwners.size() == 1; }),
+           "a runtime that is gone did not release the wallpaper"
        )
       && ok;
-  if (!wallpaperMaskRequests.empty() && !clearedWallpaperMaskOwners.empty()) {
+  if (!wallpaperMaskRequests.empty() && !releasedWallpaperOwners.empty()) {
     ok = expect(
-             clearedWallpaperMaskOwners.front() == wallpaperMaskRequests.front().ownerId,
+             releasedWallpaperOwners.front() == wallpaperMaskRequests.front().ownerId,
              "wallpaper mask cleanup used the wrong runtime owner"
+         )
+        && ok;
+    ok = expect(
+             wallpaperDisabledBy == releasedWallpaperOwners.front(),
+             "a disabled wallpaper was not released by the runtime that disabled it"
          )
         && ok;
   }

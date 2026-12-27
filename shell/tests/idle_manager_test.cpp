@@ -327,6 +327,72 @@ namespace {
     TEST_CHECK(live(60000) == 1);
   }
 
+  // A charger that comes and goes must not keep the session from locking.
+  void checkPowerSourceKeepsOtherCountdowns() {
+    Fixture fixture({
+        {.name = "lock", .timeoutSeconds = 300, .action = "lock"},
+        {.name = "dim", .timeoutSeconds = 60, .action = "command", .command = "dim", .resumeCommand = "undim"},
+        {.name = "screen-off", .timeoutSeconds = 180, .action = "screen_off", .power = "battery"},
+    });
+    const auto lock = fixture.server.notification(300000);
+    const auto dim = fixture.server.notification(60000);
+    fixture.send(dim);
+    fixture.idle.setOnBattery(true);
+    fixture.sync();
+    fixture.send(fixture.server.notification(180000));
+    fixture.idle.setOnBattery(false);
+    fixture.sync();
+    TEST_CHECK(fixture.server.notification(300000) == lock);
+    TEST_CHECK(fixture.server.notification(60000) == dim);
+    // Only the behavior of the old source is undone.
+    TEST_CHECK(
+        fixture.actions
+        == std::vector<Action>({
+            {"dim", IdleActionKind::Command, "dim"},
+            {"screen-off", IdleActionKind::ScreenOff, ""},
+            {"screen-off", IdleActionKind::ScreenOn, ""},
+        })
+    );
+  }
+
+  void checkPowerSourceEndsSharedFade() {
+    Fixture fixture(
+        {
+            {.name = "screen-off", .timeoutSeconds = 60, .action = "screen_off", .power = "ac"},
+            {.name = "lock", .timeoutSeconds = 65, .action = "lock"},
+        },
+        Fade::Held
+    );
+    fixture.send(fixture.server.notification(60000));
+    const auto lock = fixture.server.notification(65000);
+    fixture.send(lock);
+    fixture.idle.setOnBattery(true);
+    fixture.sync();
+    TEST_CHECK(fixture.fadesEnded == 1);
+    TEST_CHECK(fixture.actions.empty());
+    // The old lock countdown has run out already: only a new one can still lock the session.
+    const auto restarted = fixture.server.notification(65000);
+    TEST_CHECK(restarted != lock);
+    fixture.send(restarted);
+    fixture.finishFade();
+    TEST_CHECK(fixture.actions == std::vector<Action>({{"lock", IdleActionKind::Lock, ""}}));
+  }
+
+  void checkReloadUndoesIdledActions() {
+    const std::vector<IdleBehaviorConfig> behaviors{
+        {.name = "dim", .timeoutSeconds = 60, .action = "command", .command = "dim", .resumeCommand = "undim"},
+        {.name = "lock", .timeoutSeconds = 300, .action = "command", .command = "lock", .resumeCommand = "unlock"},
+    };
+    Fixture fixture(behaviors);
+    fixture.send(fixture.server.notification(60000));
+    fixture.idle.reload(IdleConfig{.behaviors = {behaviors.back()}});
+    fixture.sync();
+    TEST_CHECK(
+        fixture.actions
+        == std::vector<Action>({{"dim", IdleActionKind::Command, "dim"}, {"dim", IdleActionKind::Command, "undim"}})
+    );
+  }
+
   // Switch user: the session of somebody who is away may not turn the other person's screen off or suspend the computer.
   void checkAwaySessionNeverIdles() {
     Fixture fixture({
@@ -496,6 +562,9 @@ int main() {
   checkLockPreservesIdleActionsAndTimers();
   checkLockedTimeouts();
   checkPowerSource();
+  checkPowerSourceKeepsOtherCountdowns();
+  checkPowerSourceEndsSharedFade();
+  checkReloadUndoesIdledActions();
   checkAwaySessionNeverIdles();
   checkAlreadyIdledUsesLockedTimeoutAfterResume();
   checkLockDuringFade();

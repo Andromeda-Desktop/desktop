@@ -629,7 +629,6 @@ void Dock::suppressDisplay() {
   }
   m_overlayDisplaySuppressed = true;
   cancelLaunches();
-  m_hadInstancesBeforeOverlaySuppress = !m_instances.empty();
   closeAllInstances();
 }
 
@@ -638,9 +637,8 @@ void Dock::unsuppressDisplay() {
     return;
   }
   m_overlayDisplaySuppressed = false;
-  if (m_hadInstancesBeforeOverlaySuppress) {
-    show();
-  }
+  // The setting, the displays and the open apps may all have changed meanwhile.
+  show();
   // The overview may have opened or closed while suppressed.
   scheduleSmartAutoHideReevaluation();
 }

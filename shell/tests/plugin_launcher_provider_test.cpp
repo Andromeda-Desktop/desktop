@@ -3,6 +3,8 @@
 #include "core/deferred_call.h"
 #include "i18n/i18n_service.h"
 #include "launcher/plugin_launcher_provider.h"
+#include "notification/notification_manager.h"
+#include "notification/notifications.h"
 #include "scripting/plugin_runtime_context.h"
 #include "scripting/script_api_context.h"
 #include "tests/test_check.h"
@@ -11,8 +13,10 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <string>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 
@@ -39,6 +43,17 @@ function onAction(id, action)
     done[id] = true
     publish(last)
   end
+end
+)";
+
+  constexpr const char* kSlowScript = R"(
+function onQuery(text)
+  if text ~= "rows" then
+    while true do end
+  end
+  launcher.setResults(text, { { id = "one", title = "One" } })
+end
+function onActivate(id)
 end
 )";
 
@@ -88,6 +103,54 @@ int main() {
     TEST_CHECK(provider.runAction(rows[0], actions[2].id) == LauncherActionOutcome::Close);
     TEST_CHECK(provider.runAction(rows[0], "nobody") == LauncherActionOutcome::Ignored);
     TEST_CHECK(provider.runAction(rows[1], actions[1].id) == LauncherActionOutcome::Ignored);
+  }
+  {
+    // A plugin that stopped responding is disabled: Enter on a row it left says so and the launcher stays open.
+    std::ofstream(dir / "slow.luau") << kSlowScript;
+    NotificationManager notifications;
+    notify::setInstance(&notifications);
+    std::vector<std::string> told;
+    notifications.addEventCallback([&told](const Notification& n, NotificationEvent event) {
+      if (event == NotificationEvent::Added) {
+        told.push_back(n.body);
+      }
+    });
+    scripting::ScriptApiContext api;
+    PluginLauncherProvider provider(
+        scripting::PluginRuntimeContext{.entryId = "test/slow:rows", .sourcePath = dir / "slow.luau", .pluginDir = dir,
+                                        .settings = {}, .scriptApi = api},
+        PluginLauncherProviderOptions{.displayName = "Slow", .prefix = "slow", .glyph = "list", .categories = {}}
+    );
+    int closes = 0;
+    int answers = 0;
+    provider.setActivationDoneCallback([&closes](const std::string&, bool) { ++closes; });
+    provider.setResultsChangedCallback([&answers] { ++answers; });
+    provider.initialize();
+    const auto settle = [](const auto& done) {
+      for (int i = 0; i < 1000 && !done(); ++i) {
+        for (const auto& call : DeferredCall::takePending()) {
+          call();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+      TEST_CHECK(done());
+    };
+    (void)provider.query("rows");
+    settle([&answers] { return answers == 1; });
+    const auto rows = provider.query("rows");
+    TEST_CHECK(rows.size() == 1);
+    int asked = 0;
+    settle([&] {
+      (void)provider.query(std::format("hang {}", ++asked));
+      return !told.empty();
+    });
+    while (!notifications.all().empty()) {
+      (void)notifications.close(notifications.all().front().id);
+    }
+    told.clear();
+    TEST_CHECK(!provider.activate(rows[0]));
+    TEST_CHECK(told.size() == 1 && closes == 0);
+    notify::setInstance(nullptr);
   }
   std::filesystem::remove_all(dir);
   return 0;

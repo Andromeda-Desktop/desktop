@@ -821,6 +821,8 @@ namespace andromeda {
     // Point the compositor at the new renderer so clients' shm/dma-buf textures get
     // re-imported on next attach.
     wlr_compositor_set_renderer(m_compositor, newRenderer);
+    // A window that is not drawing sends no buffer again, so what it shows comes along now.
+    wlr_scene_node_import_client_buffers(&m_scene->tree.node, newRenderer);
 
     // Re-init every output's render pipeline with the new renderer/allocator, and force
     // a fresh frame so damage tracking rebuilds from scratch.
@@ -828,7 +830,8 @@ namespace andromeda {
       output->dropFrameTimers();
       wlr_output* wlrOutput = output->wlr();
       wlr_output_init_render(wlrOutput, newAllocator, newRenderer);
-      output->requestFrame();
+      // All of it: a reset can take what is on screen too, and an idle desktop has no damage of its own.
+      output->scheduleFullFrame();
     }
     for (const auto& view : m_registry.all()) {
       if (view->m_captureSource != nullptr
@@ -849,6 +852,14 @@ namespace andromeda {
     kLog.info("renderer recreated");
   }
 
+  void Server::clientResponds(const wl_client* client) {
+    for (const auto& view : m_registry.all()) {
+      if (view->toplevel() != nullptr && wl_resource_get_client(view->toplevel()->resource) == client) {
+        view->setNotResponding(false);
+      }
+    }
+  }
+
   void
   Server::onProtocolMessage(void* data, wl_protocol_logger_type direction, const wl_protocol_logger_message* message) {
     if (direction != WL_PROTOCOL_LOGGER_REQUEST
@@ -860,6 +871,14 @@ namespace andromeda {
       return;
     }
     const char* resourceClass = wl_resource_get_class(message->resource);
+    if (resourceClass != nullptr
+        && std::string_view(resourceClass) == "xdg_wm_base"
+        && std::string_view(message->message->name) == "pong") {
+      // wlroots drops a pong that comes after its timeout. It still says that the client answers again, for each of its
+      // windows: one that has nothing to draw never commits.
+      static_cast<Server*>(data)->clientResponds(wl_resource_get_client(message->resource));
+      return;
+    }
     if (resourceClass == nullptr
         || std::string_view(resourceClass) != "xdg_toplevel"
         || std::string_view(message->message->name) != "set_parent") {

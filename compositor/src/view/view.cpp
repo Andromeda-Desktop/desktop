@@ -491,6 +491,11 @@ namespace andromeda {
         m_workspace != nullptr && m_workspace->group() != nullptr ? m_workspace->group()->output() : nullptr;
     if (m_workspace != nullptr) {
       Workspace* previous = m_workspace;
+      if (Cursor* cursor = m_server->cursor();
+          cursor != nullptr && cursor->isResizingView(this) && cursor->isResizingWorkspace(previous)) {
+        // The resize works on the columns this window is about to leave.
+        cursor->resetMode();
+      }
       const bool sameGroup = workspace != nullptr && workspace->group() == previous->group();
       releaseColumnWideAloneEffect();
       m_workspace = nullptr;

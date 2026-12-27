@@ -102,9 +102,9 @@ namespace desktop_layout {
     }};
 
     // Windows: Start and the window buttons centred; tray, one hover cell for Wi-Fi + volume + battery, the two-line
-    // clock, the notifications bell, the Show Desktop sliver. macOS: brand menu and the bold app name leading, the
-    // same status cell and the clock trailing. Insets and gaps: Windows lanes 4 apart with Show Desktop flush right;
-    // macOS 12 from the leading edge, 16 from the trailing edge and between items.
+    // clock, the notifications bell, Show Desktop, the eye of the logo. macOS: brand menu and the bold app name
+    // leading, the same status cell and the clock trailing. Insets and gaps: Windows lanes 4 apart with Show Desktop at
+    // the right end; macOS 12 from the leading edge, 16 from the trailing edge and between items.
     const BarRow* rowFor(std::string_view preset) {
       static const BarRow windows{
           {"stats", "live_places"}, {"start", "search_pill", "task_view", "windows_taskbar"},

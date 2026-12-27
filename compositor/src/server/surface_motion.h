@@ -32,6 +32,7 @@ namespace andromeda {
       uint32_t seed = 0;
     };
     static constexpr std::size_t kPropertyCount = static_cast<std::size_t>(Property::Group) + 1;
+    static constexpr std::size_t kCurveCount = static_cast<std::size_t>(Curve::SpringAdapt) + 1;
 
     using Value = std::array<double, 4>;
 

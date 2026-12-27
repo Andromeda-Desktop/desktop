@@ -1106,8 +1106,8 @@ void Application::initStyleThemeAndWayland() {
   m_syncScriptApiOutputs();
 
   // Let a plugin (e.g. mpvpaper) take over an output's wallpaper surface.
-  m_scriptApi.setWallpaperEnabledHook([this](const std::string& connector, bool enabled) {
-    m_wallpaper.setOutputExternallyManaged(connector, !enabled);
+  m_scriptApi.setWallpaperEnabledHook([this](std::uint64_t ownerId, const std::string& connector, bool enabled) {
+    m_wallpaper.setOutputExternallyManaged(ownerId, connector, !enabled);
   });
 
   // Let a plugin apply a wallpaper image (e.g. wallhaven)
@@ -1130,8 +1130,9 @@ void Application::initStyleThemeAndWayland() {
         ownerId, outputName, OutputWallpaperMask{.ownerId = ownerId, .path = path, .wallpaperPath = wallpaperPath}
     );
   });
-  m_scriptApi.setClearWallpaperMasksHook([this](std::uint64_t ownerId) {
+  m_scriptApi.setReleaseWallpaperHook([this](std::uint64_t ownerId) {
     m_desktopWidgetsController.clearWallpaperMasks(ownerId);
+    m_wallpaper.releaseExternallyManagedOutputs(ownerId);
   });
 
   // Let a plugin toggle one of its own panels.
@@ -1809,6 +1810,7 @@ void Application::onSessionSleep(bool sleeping) {
   m_calendarService.requestRefresh();
   m_gammaService.reevaluateSchedule();
   m_notificationManager.onSystemResumed();
+  scheduleFocusUpdate();
   m_countdownService.onSystemResumed();
   m_alarmService.onSystemResumed();
   wakeForAlarms();
@@ -2534,7 +2536,7 @@ void Application::applyFocusTriggers() {
     m_notificationManager.setScreenShared(screencast);
     syncLiveActivity(); // names go before anyone reads them
   }
-  m_focusTriggerTimer.stop();
+  m_focusScheduleTimer.stop();
   if (m_focusTriggers.empty() && !m_focusTriggerState.applied.has_value()) {
     return;
   }
@@ -2563,12 +2565,16 @@ void Application::applyFocusTriggers() {
     endAutomaticFocus();
   }
   if (const auto minutes = focus::minutesToScheduleChange(m_focusTriggers, in); minutes.has_value()) {
-    m_focusTriggerTimer.start(std::chrono::seconds(*minutes * 60 - local.tm_sec), [this] { applyFocusTriggers(); });
+    // The timer does not see a clock that is set, so it looks at the real one at least this often.
+    constexpr std::chrono::seconds kLongestWait = std::chrono::minutes(10);
+    m_focusScheduleTimer.start(std::min(std::chrono::seconds(*minutes * 60 - local.tm_sec), kLongestWait), [this] {
+      scheduleFocusUpdate();
+    });
   }
 }
 
 void Application::scheduleFocusUpdate() {
-  m_focusTriggerTimer.start(std::chrono::milliseconds(0), [this] {
+  m_focusUpdateTimer.start(std::chrono::milliseconds(0), [this] {
     applyFocusTriggers();
     applyFocusFilters();
   });
@@ -2633,6 +2639,7 @@ void Application::endAutomaticFocus() {
 void Application::onAway(bool away) {
   m_lockScreen.setAway(away); // the lock process follows it by itself; this is for a lock without one
   m_idleManager.setAway(away);
+  m_refusedSleep.drop();
   if (PipeWireService* pipewire = this->pipewire(); pipewire != nullptr) {
     pipewire->setAway(away);
   }

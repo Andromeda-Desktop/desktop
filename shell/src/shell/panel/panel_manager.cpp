@@ -2185,6 +2185,7 @@ void PanelManager::onOutputRemoved(wl_output* output) {
   if (output != nullptr && output == m_output) {
     destroyPanelNow();
   }
+  m_persistentHost.onOutputRemoved(output);
 }
 
 bool PanelManager::sameBar(const PanelSheet& a, const PanelSheet& b) {

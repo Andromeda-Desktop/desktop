@@ -22,10 +22,12 @@
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/plugin_widget.h"
+#include "shell/bar/widgets/show_desktop_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/launcher_widget.h"
 #include "shell/bar/widgets/stats_widget.h"
 #include "shell/bar/widgets/live_places_widget.h"
+#include "shell/bar/widgets/notification_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
@@ -690,8 +692,15 @@ namespace {
 
     auto layoutWidgets = [&](std::vector<std::unique_ptr<Widget>>& widgets) {
       for (auto& widget : widgets) {
+        if (auto* bell = dynamic_cast<NotificationWidget*>(widget.get())) {
+          bell->setCapsuleCross(capsuleCross);
+        }
         if (auto* tray = dynamic_cast<TrayWidget*>(widget.get())) {
           tray->setCapsuleCross(capsuleCross);
+        }
+        if (auto* desktop = dynamic_cast<ShowDesktopWidget*>(widget.get())) {
+          const bool last = !instance.endWidgets.empty() && widget == instance.endWidgets.back();
+          desktop->setRoomAfter(last ? std::optional(barMainPaddingEnd(instance.barConfig)) : std::nullopt);
         }
         if (widget->root() != nullptr) {
           widget->layout(renderer, barAreaW, barAreaH);

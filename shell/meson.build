@@ -1653,6 +1653,7 @@ if build_tests
     'input_readline_shortcuts',
     'multi_click',
     'dmenu_exec',
+    'dmenu_ipc',
     'emoji_provider',
     'ipc_service',
     'askpass_request',
@@ -1701,6 +1702,7 @@ if build_tests
     'lock_lifecycle',
     'lock_before_sleep',
     'screen_off_lock',
+    'refused_sleep',
     'password_requirement',
     'safe_mode',
     'session_action_runner',
@@ -1846,6 +1848,7 @@ if build_tests
     'virtual_list_view',
     'wallpaper_scan_symlink',
     'wallpaper_day',
+    'wallpaper_external_outputs',
     'wallpaper_shuffle_state',
     'wayland_output_scale',
     'wayland_toplevels_identity',
@@ -2262,7 +2265,7 @@ if build_tests
       args: ['--', name_owner_watch_integration_exe.full_path()],
       depends: name_owner_watch_integration_exe,
     )
-    foreach mode : ['registration', 'discovery', 'vanished', 'connections']
+    foreach mode : ['registration', 'discovery', 'vanished', 'connections', 'takeover']
       test('tray_' + mode + '_integration',
         dbus_run_session,
         args: ['--', tray_registration_integration_exe.full_path(), mode],

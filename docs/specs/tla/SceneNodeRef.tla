@@ -1,9 +1,9 @@
 ---------------------------- MODULE SceneNodeRef ----------------------------
 (* L6: an object keeps a raw pointer to a wlr_scene node that a parent tree it does not own can free recursively.
    Models: compositor/src/scene/surface_blur.cpp SurfaceBlur (m_node, hide/show/destroy check only m_node != nullptr),
-           compositor/src/shell/popup.cpp (blur node created under the popup's xdg scene tree; onUnmap -> m_blur.hide();
+           compositor/src/view/popup.cpp (blur node created under the popup's xdg scene tree; onUnmap -> m_blur.hide();
            the Popup lives until the xdg popup's destroy),
-           compositor/src/shell/view.cpp View::~View -> wlr_scene_node_destroy(m_sceneTree) (frees the popup tree),
+           compositor/src/view/view.cpp View::~View -> wlr_scene_node_destroy(m_sceneTree) (frees the popup tree),
            server teardown: clearRegistry/clearLayerSurfaces run before wl_display_destroy_clients (unmap, destroy).
    Track = "None": the shipped SurfaceBlur (must fail). Track = "DestroyListener": SurfaceBlur listens to its node's
    destroy event and forgets the node (the fix). *)
