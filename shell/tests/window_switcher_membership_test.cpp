@@ -1,4 +1,4 @@
-#include "shell/switcher/window_switcher_membership.h"
+#include "compositors/window_switcher_membership.h"
 #include "tests/test_check.h"
 
 #include <cstdint>

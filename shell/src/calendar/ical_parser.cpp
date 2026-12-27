@@ -1,10 +1,10 @@
 #include "calendar/ical_parser.h"
 
 #include "calendar/calendar_reminders.h"
-#include "calendar/event_link.h"
 #include "calendar/ical_library.h"
 #include "core/log.h"
 #include "render/core/color.h"
+#include "util/event_link.h"
 
 #include <algorithm>
 #include <cctype>
@@ -364,7 +364,7 @@ namespace calendar {
           urlProperty = value;
         }
       }
-      event.url = resolveEventLink(event.location, description, urlProperty);
+      event.url = event_link::resolveEventLink(event.location, description, urlProperty);
 
       const icaltimetype start = libical().icalcomponent_get_dtstart(component);
       const icaltimetype end = libical().icalcomponent_get_dtend(component);

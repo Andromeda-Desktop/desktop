@@ -8,7 +8,6 @@
 #include "net/uri.h"
 #include "notification/notification_link.h"
 #include "notification/notification_manager.h"
-#include "shell/settings/settings_pages.h"
 #include "util/string_utils.h"
 
 #include <cerrno>
@@ -90,8 +89,10 @@ namespace notification_dbus {
 
 } // namespace notification_dbus
 
-NotificationService::NotificationService(SessionBus& bus, NotificationManager& manager)
-    : m_bus(bus), m_manager(manager) {
+NotificationService::NotificationService(
+    SessionBus& bus, NotificationManager& manager, notification_dbus::SettingsPageExists settingsPageExists
+)
+    : m_bus(bus), m_manager(manager), m_settingsPageExists(std::move(settingsPageExists)) {
   try {
     m_object = sdbus::createObject(m_bus.connection(), kObjectPath);
 
@@ -303,9 +304,11 @@ namespace notification_dbus {
   }
 
   // Only a known Settings page id is kept; anything else is dropped.
-  std::optional<std::string> notifySettingsPageFromHints(const std::map<std::string, sdbus::Variant>& hints) {
+  std::optional<std::string> notifySettingsPageFromHints(
+      const std::map<std::string, sdbus::Variant>& hints, const SettingsPageExists& settingsPageExists
+  ) {
     if (auto page = hintValue<std::string>(hints, "x-andromeda-settings-page");
-        page.has_value() && settings::settingsPageFromId(*page) != nullptr) {
+        page.has_value() && settingsPageExists(*page)) {
       return page;
     }
     return std::nullopt;
@@ -426,10 +429,10 @@ namespace notification_dbus {
   }
 
   uint32_t ingestNotify(
-      NotificationManager& manager, const std::string& app_name, uint32_t replaces_id, const std::string& app_icon,
-      const std::string& summary, const std::string& body, const std::vector<std::string>& actions,
-      const std::map<std::string, sdbus::Variant>& hints, int32_t expire_timeout, NotificationOwner owner,
-      const std::string& sender
+      NotificationManager& manager, const SettingsPageExists& settingsPageExists, const std::string& app_name,
+      uint32_t replaces_id, const std::string& app_icon, const std::string& summary, const std::string& body,
+      const std::vector<std::string>& actions, const std::map<std::string, sdbus::Variant>& hints,
+      int32_t expire_timeout, NotificationOwner owner, const std::string& sender
   ) {
     const Urgency urgency = notifyUrgencyFromHints(hints);
     const int32_t timeout = normalizeNotifyExpireTimeout(expire_timeout, urgency);
@@ -458,7 +461,7 @@ namespace notification_dbus {
             .category = notifyCategoryFromHints(hints),
             .desktopEntry = notifyDesktopEntryFromHints(hints),
             .group = notifyGroupFromHints(hints),
-            .settingsPage = notifySettingsPageFromHints(hints),
+            .settingsPage = notifySettingsPageFromHints(hints, settingsPageExists),
             .resident = notifyBoolHint(hints, "x-andromeda-resident"),
             .progress = notifyProgressFromHints(hints),
         }
@@ -477,8 +480,8 @@ uint32_t NotificationService::onNotify(
     const std::map<std::string, sdbus::Variant>& hints, int32_t expire_timeout
 ) {
   return notification_dbus::ingestNotify(
-      m_manager, app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout, callerOwner(),
-      m_object->getCurrentlyProcessedMessage().getSender()
+      m_manager, m_settingsPageExists, app_name, replaces_id, app_icon, summary, body, actions, hints, expire_timeout,
+      callerOwner(), m_object->getCurrentlyProcessedMessage().getSender()
   );
 }
 

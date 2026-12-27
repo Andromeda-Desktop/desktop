@@ -1,7 +1,6 @@
 #pragma once
 
 #include "compositors/area_scroller.h"
-#include "capture/still_request.h"
 #include "compositors/ext_foreign_toplevels.h"
 #include "compositors/wayland_toplevels.h"
 #include "dbus/portal/global_shortcuts_backend.h"
@@ -23,6 +22,7 @@ struct ext_output_image_capture_source_manager_v1;
 struct ext_session_lock_manager_v1;
 struct ext_workspace_manager_v1;
 struct dsk_shell_v1;
+struct dsk_still_v1;
 struct wl_surface;
 struct zwlr_foreign_toplevel_handle_v1;
 struct zwlr_gamma_control_manager_v1;
@@ -102,9 +102,8 @@ public:
   bool peekWindow(const std::string& identifier);
   void endPeek();
   // dsk_shell_v1 version 18: holds every screen and hands over its picture, `pointer` with the cursor, as shared memory
-  // when `sharedMemory` and else as dmabufs. Null on an older compositor.
-  std::unique_ptr<StillRequest>
-  captureStill(capture_session::SessionId session, bool pointer, bool sharedMemory, StillRequest::Callback onResult);
+  // when `sharedMemory` and else as dmabufs. The caller owns the object; null on an older compositor.
+  [[nodiscard]] dsk_still_v1* captureStill(bool pointer, bool sharedMemory);
   // dsk_shell_v1 version 19: wheel steps to the window under a point of `output`, in its logical coordinates. Null on
   // an older compositor.
   [[nodiscard]] bool canScrollAreas() const;

@@ -5,7 +5,6 @@
 #include "calendar/calendar_cache.h"
 #include "calendar/calendar_discovery_state.h"
 #include "calendar/calendar_reminders.h"
-#include "calendar/event_link.h"
 #include "calendar/event_merge.h"
 #include "calendar/ical_parser.h"
 #include "calendar/sync_failure.h"
@@ -23,6 +22,7 @@
 #include "protocols/xdg_dirs.h"
 #include "security/secret_store.h"
 #include "time/time_format.h"
+#include "util/event_link.h"
 #include "util/json_text.h"
 
 #include <algorithm>
@@ -1848,8 +1848,8 @@ std::optional<CalendarService::EventsByAccount> CalendarService::decodeCache(std
       event.calendarName = item.value("calendar", std::string{});
       event.colorHex = item.value("color", std::string{});
       event.location = item.value("location", std::string{});
-      event.url = calendar::resolveEventLink(event.location, {}, item.value("url", std::string{}));
-      event.webUrl = calendar::resolveEventLink({}, {}, item.value("web_url", std::string{}));
+      event.url = event_link::resolveEventLink(event.location, {}, item.value("url", std::string{}));
+      event.webUrl = event_link::resolveEventLink({}, {}, item.value("web_url", std::string{}));
       event.start = fromUnix(item.value("start", std::int64_t{0}));
       event.end = fromUnix(item.value("end", std::int64_t{0}));
       event.allDay = item.value("all_day", false);

@@ -5,7 +5,7 @@
 #include <memory>
 #include "calculator/calculation_wire.h"
 #include "dbus/name_owner_watch.h"
-#include "shell/lockscreen/lock_notice_groups.h"
+#include "lock_notice/lock_notice_groups.h"
 
 #include <sdbus-c++/sdbus-c++.h>
 #include <string>

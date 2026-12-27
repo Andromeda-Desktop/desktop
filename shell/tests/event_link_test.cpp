@@ -1,4 +1,4 @@
-#include "calendar/event_link.h"
+#include "util/event_link.h"
 
 #include <print>
 #include <string>
@@ -9,7 +9,7 @@ namespace {
   bool expectLink(
       std::string_view location, std::string_view preferredLink, std::string_view urlProperty, std::string_view expected
   ) {
-    const std::string actual = calendar::resolveEventLink(location, preferredLink, urlProperty);
+    const std::string actual = event_link::resolveEventLink(location, preferredLink, urlProperty);
     if (actual == expected) {
       return true;
     }

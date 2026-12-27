@@ -1,4 +1,4 @@
-#include "calendar/event_link.h"
+#include "util/event_link.h"
 
 #include "util/string_utils.h"
 
@@ -6,7 +6,7 @@
 #include <array>
 #include <cctype>
 #include <cstddef>
-namespace calendar {
+namespace event_link {
   namespace {
     constexpr std::size_t kMaxLinkLength = 2048;
     constexpr std::string_view kLinkTerminators = " \t\r\n\v\f<>\"'";
@@ -106,4 +106,4 @@ namespace calendar {
     return isValidLink(trimmed) ? std::string(trimmed) : std::string{};
   }
 
-} // namespace calendar
+} // namespace event_link

@@ -1,4 +1,4 @@
-#include "system/background_activity_monitor.h"
+#include "alerts/background_activity_monitor.h"
 
 #include "core/log.h"
 #include "core/shared_worker.h"

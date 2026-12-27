@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shell/lockscreen/lock_timers.h"
+#include "lock_notice/lock_timers.h"
 
 #include <chrono>
 #include <cstdint>

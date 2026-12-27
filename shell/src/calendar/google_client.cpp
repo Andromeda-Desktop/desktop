@@ -1,12 +1,12 @@
 #include "calendar/google_client.h"
 
-#include "calendar/event_link.h"
 #include "calendar/google_calendar_list.h"
 #include "calendar/google_reminders.h"
 #include "core/log.h"
 #include "net/http_client.h"
 #include "net/uri.h"
 #include "time/time_format.h"
+#include "util/event_link.h"
 
 #include <stdexcept>
 #include <charconv>
@@ -119,11 +119,11 @@ namespace calendar {
         event.id = item.value("id", std::string{});
         event.title = item.value("summary", std::string{});
         event.location = item.value("location", std::string{});
-        event.url = resolveEventLink(event.location, item.value("hangoutLink", std::string{}), {});
+        event.url = event_link::resolveEventLink(event.location, item.value("hangoutLink", std::string{}), {});
         if (event.url.empty()) {
-          event.url = resolveEventLink({}, item.value("description", std::string{}), {});
+          event.url = event_link::resolveEventLink({}, item.value("description", std::string{}), {});
         }
-        event.webUrl = resolveEventLink({}, {}, item.value("htmlLink", std::string{}));
+        event.webUrl = event_link::resolveEventLink({}, {}, item.value("htmlLink", std::string{}));
         event.calendarId = meta.id;
         event.calendarName = meta.name;
         const std::string colorId = item.value("colorId", std::string{});

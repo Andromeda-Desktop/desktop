@@ -1,6 +1,6 @@
 #pragma once
 
-#include "system/window_state.h"
+#include "compositors/window_state.h"
 
 #include <array>
 #include <cstdint>

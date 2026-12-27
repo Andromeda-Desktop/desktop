@@ -71,9 +71,15 @@ public:
     bool operator==(const OutputOptions&) const = default;
   };
 
+  // The shell's render context at this moment, or null.
+  using RenderContextSource = std::function<RenderContext*()>;
+  // Opens Settings at the row of this config key.
+  using OpenSettingsEntry = std::function<void(const std::string& key)>;
+
   ScreenshotService(
       ShellWaylandConnection& wayland, CompositorPlatform& platform, ConfigService& configService,
-      NotificationManager& notifications, ClipboardService* clipboard = nullptr
+      NotificationManager& notifications, RenderContextSource renderContext, OpenSettingsEntry openSettingsEntry,
+      ClipboardService* clipboard = nullptr
   );
   ~ScreenshotService();
 
@@ -231,6 +237,8 @@ private:
   CompositorPlatform& m_platform;
   NotificationManager& m_notifications;
   ConfigService& m_configService;
+  RenderContextSource m_renderContextSource;
+  OpenSettingsEntry m_openSettingsEntry;
   ClipboardService* m_clipboard = nullptr;
   std::unique_ptr<FileManager1> m_fileManager;
   // Saved files by the id of their live "Screenshot saved" notification.

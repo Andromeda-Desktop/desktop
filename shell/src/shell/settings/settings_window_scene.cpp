@@ -1,3 +1,4 @@
+#include "alerts/battery_warning_monitor.h"
 #include "auth/biometric_enrollment.h"
 #include "calendar/calendar_service.h"
 #include "clipboard/clipboard_service.h"
@@ -58,7 +59,6 @@
 #include "shell/tooltip/tooltip_manager.h"
 #include "picture_text/picture_text_models.h"
 #include "speech/speech_models.h"
-#include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
 #include "system/distro_info.h"
 #include "ui/builders.h"

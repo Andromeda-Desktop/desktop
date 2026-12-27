@@ -119,6 +119,7 @@
 #include "shell/polkit/polkit_panel.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/session/session_ipc.h"
+#include "shell/settings/settings_pages.h"
 #include "shell/setup/setup_keep_prompt.h"
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
@@ -655,7 +656,10 @@ void Application::syncNotificationDaemon() {
   }
 
   try {
-    m_notificationDbus = std::make_unique<NotificationService>(*m_bus, m_notificationManager);
+    m_notificationDbus =
+        std::make_unique<NotificationService>(*m_bus, m_notificationManager, [](std::string_view page) {
+          return settings::settingsPageFromId(page) != nullptr;
+        });
     m_poll.notification.setDbusService(m_notificationDbus.get());
     m_notificationDaemonMode = NotificationDaemonMode::Owner;
     kLog.info("listening on org.freedesktop.Notifications");

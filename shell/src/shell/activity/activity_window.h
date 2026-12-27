@@ -1,5 +1,6 @@
 #pragma once
 
+#include "alerts/background_activity_monitor.h"
 #include "dbus/systemd/systemd_units_service.h"
 #include "system/container_service.h"
 
@@ -11,7 +12,6 @@
 #include "system/activity_details.h"
 #include "system/activity_monitor.h"
 #include "system/activity_sample.h"
-#include "system/background_activity_monitor.h"
 #include "system/battery_impact.h"
 #include "system/icon_resolver.h"
 #include "ui/controls/scroll_view.h"

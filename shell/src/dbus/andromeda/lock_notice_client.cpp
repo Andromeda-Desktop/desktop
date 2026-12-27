@@ -2,9 +2,9 @@
 
 #include "core/log.h"
 #include "dbus/session_bus.h"
-#include "shell/lockscreen/lock_alarm_wire.h"
-#include "shell/lockscreen/lock_notice_wire.h"
-#include "shell/lockscreen/lock_timer_wire.h"
+#include "lock_notice/lock_alarm_wire.h"
+#include "lock_notice/lock_notice_wire.h"
+#include "lock_notice/lock_timer_wire.h"
 
 #include <algorithm>
 #include <array>
