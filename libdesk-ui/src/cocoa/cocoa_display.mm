@@ -9,7 +9,7 @@
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "core/sys/sys.h"
-#include "platform/text_input_service.h"
+#include "render/scene/text_input_service.h"
 
 #include <algorithm>
 #include <cstdlib>

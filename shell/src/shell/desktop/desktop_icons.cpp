@@ -2,7 +2,7 @@
 #include "shell/desktop/desktop_icons.h"
 #include "core/input/cursor_shape.h"
 
-#include "a11y/a11y_roots.h"
+#include "platform/a11y_roots.h"
 #include "config/atomic_file.h"
 #include "config/config_service.h"
 #include "config/safe_layer.h"

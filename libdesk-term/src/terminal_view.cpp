@@ -5,7 +5,7 @@
 #include "platform/input_events.h"
 #include "core/input/pointer_axis.h"
 
-#include "a11y/a11y_roots.h"
+#include "platform/a11y_roots.h"
 #include "render/scene/accessible.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -31,7 +31,7 @@
 #include "motion/desk_motion.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
-#include "platform/text_input_service.h"
+#include "render/scene/text_input_service.h"
 
 #include "core/input/cursor_shape.h"
 

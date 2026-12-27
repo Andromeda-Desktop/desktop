@@ -1,7 +1,7 @@
 #pragma once
 
 #include "shell/bar/widget.h"
-#include "ui/tooltip_content.h"
+#include "render/scene/tooltip_content.h"
 #include "ui/palette.h"
 
 #include <string>

@@ -7,7 +7,7 @@
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "platform/text_input_service.h"
+#include "render/scene/text_input_service.h"
 
 #include <algorithm>
 #include <cmath>

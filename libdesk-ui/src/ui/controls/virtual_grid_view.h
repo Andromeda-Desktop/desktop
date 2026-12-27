@@ -2,7 +2,7 @@
 
 #include "core/input/cursor_shape.h"
 #include "render/scene/node.h"
-#include "ui/tooltip_content.h"
+#include "render/scene/tooltip_content.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/slot_layout_inputs.h"
 

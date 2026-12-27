@@ -9,6 +9,7 @@
 #include "i18n/i18n.h"
 #include "core/input/cursor_shape.h"
 #include "motion/desk_motion.h"
+#include "platform/input_events.h"
 #include "render/animation/animation_manager.h"
 #include "render/animation/motion_service.h"
 #include "render/core/renderer.h"
@@ -39,7 +40,6 @@
 #include "ui/files/tab_strip.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "wayland/wayland_seat.h"
 
 #include <algorithm>
 #include <cctype>

@@ -1,8 +1,8 @@
 #include "render/animation/animation_manager.h"
 
-#include "ui/style.h"
 #include "core/log.h"
 #include "render/animation/motion_service.h"
+#include "render/animation/token_spring.h"
 
 #include <algorithm>
 #include <chrono>

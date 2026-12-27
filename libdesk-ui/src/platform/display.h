@@ -4,6 +4,7 @@
 #include "platform/input_events.h"
 #include "platform/output_id.h"
 #include "core/sys/poll.h"
+#include "render/native_display.h"
 
 #include <chrono>
 #include <cstddef>
@@ -37,16 +38,12 @@ struct PollPrep {
 
 // The connection to the window system: creates windows and popups and answers seat and output queries.
 // Wayland: WaylandConnection.
-class Display {
+class Display : public NativeDisplaySource {
 public:
-  virtual ~Display() = default;
-
   // With a deadline, a window system that accepts but never answers makes it throw at the deadline.
   virtual bool connect(std::optional<std::chrono::steady_clock::time_point> deadline) = 0;
   // Safe on a dead connection; connect() starts over.
   virtual void disconnect() = 0;
-  // The EGL native display (GlSharedContext::initialize converts it).
-  [[nodiscard]] virtual void* nativeDisplay() const noexcept = 0;
 
   // One pass of a poll loop: preparePoll(); if Ok, wait() on pollFd() for its events with the app's fds; then
   // finishPoll(revents), or cancelPoll() when wait() fails. Every Ok preparePoll() needs exactly one of the two.

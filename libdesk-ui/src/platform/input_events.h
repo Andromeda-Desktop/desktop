@@ -1,14 +1,10 @@
 #pragma once
 
+#include "render/scene/input_clock.h"
+
 #include <cstdint>
 
 class Surface;
-
-// The time of the pointer or touch event in delivery, ms on the window system's clock. A gesture measures its speed on
-// it: events read late in one batch still carry the times at which the finger moved.
-struct InputClock {
-  static inline std::uint32_t now = 0;
-};
 
 struct PointerEvent {
   enum class Type : std::uint8_t { Enter, Leave, Motion, Button, Axis };

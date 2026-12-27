@@ -8,9 +8,10 @@
 #include "core/text_clipboard.h"
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
-#include "platform/text_input_service.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/input_area.h"
+#include "render/scene/text_input_client.h"
+#include "render/scene/text_input_service.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/button.h"
@@ -21,7 +22,6 @@
 #include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "ui/text_input_client.h"
 
 #include <algorithm>
 #include <array>

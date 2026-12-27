@@ -14,7 +14,7 @@
 #include "core/input/cursor_shape.h"
 #include "render/scene/hover_tracker.h"
 #include "render/scene/input_area.h"
-#include "ui/text_input_client.h"
+#include "render/scene/text_input_client.h"
 
 class InputArea;
 class Node;
