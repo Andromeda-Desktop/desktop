@@ -268,7 +268,7 @@ namespace settings {
         }
       }
       art.art([mode] {
-        const std::string line = picture::fill(picture::brightColor(), 0.9F);
+        const std::string line = picture::fill(picture::brightColor(), 0.9F) + picture::paleEdge();
         if (mode == "stretch") {
           // Pulled to the edges.
           return picture::rect({8, 24, 18, 2}, 1.0F, line)
@@ -381,6 +381,9 @@ namespace settings {
            .participatesInLayout = false}
       );
       bar->setPosition(kInset * scale, (kHeight - kBar - kInset) * scale);
+      if (isResolvedLightTheme()) {
+        bar->setBorder(colorSpecFromRole(ColorRole::Label3), scale);
+      }
       const std::filesystem::path file(current);
       bar->addChild(ui::label({
           .text = file.is_absolute() ? file.stem().string() : std::string{},

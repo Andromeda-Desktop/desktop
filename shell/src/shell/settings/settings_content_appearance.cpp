@@ -42,7 +42,7 @@ namespace settings {
     std::string modeArt(bool dark) {
       const auto paint = [](std::uint32_t rgb, float alpha = 1.0F) { return picture::fill(rgbHex(rgb), alpha); };
       std::string out = dark ? rect({0, 0, 80, 50}, 0.0F, paint(0x0B0D1A, 0.55F)) : std::string{};
-      out += rect({16, 10, 56, 52}, 4.5F, paint(dark ? 0x212126 : 0xFBFBFC));
+      out += rect({16, 10, 56, 52}, 4.5F, paint(dark ? 0x212126 : 0xFBFBFC) + (dark ? std::string{} : picture::paleEdge()));
       out += rect({22, 17, 22, 3.6F}, 1.8F, paint(dark ? 0x5A5A66 : 0xC9CAD2));
       out += rect({22, 25, 34, 3.6F}, 1.8F, paint(dark ? 0x44444E : 0xDFE0E6));
       return out + rect({22, 35.5F, 16, 6.5F}, 3.25F, picture::fill(ColorRole::Accent));
