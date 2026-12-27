@@ -2493,7 +2493,10 @@ void Application::initWidgetControllersAndCallbacks() {
       m_largeText->setPointerSize(compositor.value("input.cursor.size"));
       m_largeText->setEnabled(m_bus->connection(), compositor.value("input.accessibility.large_text") == "true");
     }
-    m_configService.seedScalesFromCompositor([&compositor](std::string_view key) { return compositor.value(key); });
+    m_configService.seedScalesFromCompositor(
+        [&compositor](std::string_view key) { return compositor.value(key); },
+        [&compositor](std::string_view key) { return compositor.customized(key); }
+    );
     m_configService.moveLegacyCompositorSettings(
         [&compositor](std::string_view key) { return compositor.value(key); }, compositor.lastFailure(),
         [this](const std::string& key, const std::string& value) { m_liveAppearance.set(key, value); }
