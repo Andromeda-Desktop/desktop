@@ -55,7 +55,6 @@
 
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -546,8 +545,12 @@ private:
   void applyDisplays(std::vector<OutputHeadConfig> config);
   void finishDisplayConfirm(bool keep);
   void startDisplayConfirm();
-  // A change the compositor saves itself (mirror, HDR): the same question, and `revert` puts it back.
-  void askAboutDisplayChange(std::string key, std::function<void()> revert);
+  void showOnDisplay(const std::string& target, const std::string& source);
+  // Mirroring or HDR: writes the way back, makes the change and asks the same question as an Apply.
+  void changeAndAsk(
+      const std::string& target, std::optional<std::string> mirrorBefore, std::optional<std::string> hdrBefore,
+      const std::function<void()>& change
+  );
   // Puts back the displays of m_displayUndo that are connected; tries again when that fails or a display comes.
   void undoDisplays();
   void retryUndoDisplays();
@@ -766,8 +769,6 @@ private:
   // The displays from before an Apply that was not kept; each stays until it is back.
   std::vector<settings::DisplayBefore> m_displayUndo;
   std::vector<OutputHeadConfig> m_displayTried;
-  // How to take back what was not an OutputHeadConfig, by what it changed; the first value stands.
-  std::map<std::string, std::function<void()>> m_displayRevertExtra;
   settings::DisplaysPageState m_displaysPage;
   Timer m_displayUndoTimer;
   int m_displayUndoTries = 0;

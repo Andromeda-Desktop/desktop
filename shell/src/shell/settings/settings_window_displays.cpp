@@ -117,19 +117,10 @@ void SettingsWindow::addDisplaysContent(
           .setMirror =
               [this](std::string target, std::string source) {
                 const auto mirrored = m_mirrorControl->mirrors().find(target);
-                const std::string before = mirrored != m_mirrorControl->mirrors().end() ? mirrored->second : "";
-                const auto set = [this](const std::string& name, const std::string& from) {
-                  if (m_mirrorControl == nullptr) {
-                    return;
-                  }
-                  if (from.empty()) {
-                    m_mirrorControl->clearMirror(name);
-                  } else {
-                    m_mirrorControl->setMirror(name, from);
-                  }
-                };
-                set(target, source);
-                askAboutDisplayChange("mirror:" + target, [set, target, before] { set(target, before); });
+                std::string before = mirrored != m_mirrorControl->mirrors().end() ? mirrored->second : "";
+                changeAndAsk(target, std::move(before), std::nullopt, [this, target, source] {
+                  showOnDisplay(target, source);
+                });
               },
           .setProperty =
               [this](std::string target, std::string key, std::string value) {
@@ -137,14 +128,12 @@ void SettingsWindow::addDisplaysContent(
                   return;
                 }
                 const std::string before = m_mirrorControl->property(target, key);
-                m_mirrorControl->setProperty(target, key, value);
+                const auto set = [this, target, key, value] { m_mirrorControl->setProperty(target, key, value); };
                 // HDR can leave a screen black; the other properties cannot.
                 if (key == "hdr" && !before.empty()) {
-                  askAboutDisplayChange("hdr:" + target, [this, target, before] {
-                    if (m_mirrorControl != nullptr) {
-                      m_mirrorControl->setProperty(target, "hdr", before);
-                    }
-                  });
+                  changeAndAsk(target, std::nullopt, before, set);
+                } else {
+                  set();
                 }
               },
           .lidKeepAwake = m_idleInhibitor != nullptr && m_idleInhibitor->lidKeepAwake(),
@@ -371,8 +360,38 @@ void SettingsWindow::startDisplayConfirm() {
   });
 }
 
-void SettingsWindow::askAboutDisplayChange(std::string key, std::function<void()> revert) {
-  m_displayRevertExtra.try_emplace(std::move(key), std::move(revert));
+void SettingsWindow::showOnDisplay(const std::string& target, const std::string& source) {
+  if (source.empty()) {
+    m_mirrorControl->clearMirror(target);
+  } else {
+    m_mirrorControl->setMirror(target, source);
+  }
+}
+
+// The compositor saves mirroring and HDR itself, so their way back goes to the state file first, as an Apply's does.
+void SettingsWindow::changeAndAsk(
+    const std::string& target, std::optional<std::string> mirrorBefore, std::optional<std::string> hdrBefore,
+    const std::function<void()>& change
+) {
+  if (m_outputManagement == nullptr || m_outputManagement->busy()) {
+    requestContentRebuild();
+    return;
+  }
+  const auto& heads = m_outputManagement->heads();
+  const auto head = std::ranges::find(heads, target, &OutputHead::name);
+  if (head == heads.end()) {
+    return;
+  }
+  settings::DisplayBefore before = settings::displayBefore(*head);
+  before.mirrorOf = std::move(mirrorBefore);
+  before.hdr = std::move(hdrBefore);
+  m_displayUndo = settings::joinedDisplays(std::move(m_displayUndo), {std::move(before)});
+  saveDisplayUndo();
+  // "Keep" forgets what the question was about.
+  if (!std::ranges::contains(m_displayTried, target, &OutputHeadConfig::name)) {
+    m_displayTried.push_back(OutputManagement::currentConfig(*head));
+  }
+  change();
   m_displayError.clear();
   m_displayNote.clear();
   startDisplayConfirm();
@@ -388,14 +407,7 @@ void SettingsWindow::finishDisplayConfirm(bool keep) {
     });
     m_displayTried.clear();
     saveDisplayUndo();
-    m_displayRevertExtra.clear();
   } else {
-    for (const auto& [key, revert] : std::exchange(m_displayRevertExtra, {})) {
-      revert();
-    }
-    if (m_displayUndo.empty()) {
-      m_displayNote = i18n::tr("settings.displays.reverted");
-    }
     m_displayUndoTries = 0;
     undoDisplays();
   }
@@ -417,6 +429,21 @@ void SettingsWindow::undoDisplays() {
   std::vector<OutputHeadConfig> due = settings::connectedDisplays(m_displayUndo, m_outputManagement->heads());
   if (due.empty()) {
     return;
+  }
+  for (const settings::DisplayBefore& display : settings::connectedEntries(m_displayUndo, m_outputManagement->heads())) {
+    if ((!display.mirrorOf && !display.hdr) || m_mirrorControl == nullptr) {
+      continue;
+    }
+    if (!m_mirrorControl->ready()) {
+      retryUndoDisplays();
+      return;
+    }
+    if (display.mirrorOf) {
+      showOnDisplay(display.config.name, *display.mirrorOf);
+    }
+    if (display.hdr) {
+      m_mirrorControl->setProperty(display.config.name, "hdr", *display.hdr);
+    }
   }
   due = settings::revertedDisplays(std::move(due), m_displayTried, currentDisplayConfigs(*m_outputManagement));
   const bool sent = m_outputManagement->apply(due, /*testOnly=*/false, [this, due](OutputApplyResult result) {
