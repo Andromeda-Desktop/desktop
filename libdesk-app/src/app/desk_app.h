@@ -136,6 +136,11 @@ protected:
   [[nodiscard]] bool quitting() const { return m_lifecycle == Lifecycle::Quitting; }
   // org.freedesktop.Application.ActivateAction: runs the command with that id unless a subclass takes it first.
   virtual void action(const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken);
+  // Objects on the app's own bus name go here: a call that started the app is read before startup(). Their methods
+  // hold what needs the app up with whenStarted().
+  virtual void exportObjects(SessionBus& /*bus*/) {}
+  // Runs a request now, or after startup() when it arrives before (a D-Bus call queued at activation).
+  void whenStarted(std::function<void()> request);
   // Called once before the first activate/open, with the loop and bus up.
   virtual void startup() {}
   // After the loop ends (any quit), before the state is flushed.
@@ -172,8 +177,6 @@ private:
   bool reconnect();
   // Rebuilds GL after a context reset and every window's scene, so textures upload again.
   void recoverGraphics();
-  // Runs a launch request now, or after startup() when it arrives before (a D-Bus call queued at activation).
-  void whenStarted(std::function<void()> request);
 
   enum class Phase { Starting, Started };
   Phase m_phase = Phase::Starting;
