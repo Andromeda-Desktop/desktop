@@ -195,7 +195,7 @@ namespace settings {
       content.addChild(std::move(grid));
     }
 
-    std::unique_ptr<Flex> phoneTile(const android::PhoneApp& app, const SettingsAndroidContext& ctx) {
+    std::unique_ptr<Flex> phoneTile(const android::PhoneApp& app, const SettingsAndroidContext& ctx, bool grouped) {
       const float scale = ctx.scale;
       AndroidModel* model = ctx.model;
       auto icon = iconOr(ctx.phoneIcon(app.package, Tokens::spaceP32 * scale), "apps", Tokens::spaceP32 * scale);
@@ -232,7 +232,7 @@ namespace settings {
       }
       const std::string* error = model->error(app.package);
       return tile(
-          std::move(icon), app.name, error != nullptr ? *error : text("can-run"),
+          std::move(icon), app.name, error != nullptr ? *error : text(grouped ? "from-phone" : "can-run"),
           small(
               text(error != nullptr ? "try-again" : "bring"), scale,
               [model, package = app.package] { model->bring(package); }
@@ -315,7 +315,7 @@ namespace settings {
       shown.resize(std::min(shown.size(), kPhoneAppsShown));
       auto grid = pieces::thirds(scale);
       for (const auto* app : shown) {
-        grid->addChild(phoneTile(*app, ctx));
+        grid->addChild(phoneTile(*app, ctx, false));
       }
       for (std::size_t i = shown.size(); i < kPhoneAppsShown; ++i) {
         grid->addChild(ui::column({}));
@@ -375,12 +375,18 @@ namespace settings {
       content.addChild(std::move(grid));
 
       std::vector<pieces::Chip> folders;
-      for (const char* folder : {"downloads", "pictures", "music", "videos", "documents"}) {
+      for (const char* folder : {"download", "pictures", "music", "movies", "documents"}) {
         if (const auto it = every.folders.find(folder); it != every.folders.end()) {
           folders.push_back({
               .label = text(std::string("folder-") + folder),
               .on = it->second,
-              .press = [set = flip(std::string("folder.") + folder), on = it->second] { set(!on); },
+              .press =
+                  [model, folder = std::string(folder), on = !it->second] {
+                    model->set({}, "folder." + folder, on ? "yes" : "no");
+                    if (folder == "pictures") { // the camera's photos are kept among them
+                      model->set({}, "folder.dcim", on ? "yes" : "no");
+                    }
+                  },
           });
         }
       }
@@ -770,7 +776,7 @@ namespace settings {
           continue;
         }
         const bool here = ctx.model->runner().find(app.package) != nullptr;
-        (here || android::runsHere(app, phoneOnly) ? can : stay)->addChild(phoneTile(app, ctx));
+        (here || android::runsHere(app, phoneOnly) ? can : stay)->addChild(phoneTile(app, ctx, true));
       }
       const auto group = [&](std::unique_ptr<pieces::Grid> grid, std::string_view key) {
         if (grid->children().empty()) {
@@ -843,6 +849,12 @@ namespace settings {
 
     // Problems.
 
+    // The checks the page says in its own words (settings.android.problem-<kind>).
+    constexpr std::array<std::string_view, 14> kProblemsInWords = {
+        "pipewire",      "fdk-aac",    "libpulse",     "ffmpeg",        "keyring",        "sandbox",     "wayland",
+        "cef-libraries", "disk-space", "stale-caches", "orphaned-data", "orphan-entries", "app-entries", "app-files"
+    };
+
     void addProblems(Flex& content, const SettingsAndroidContext& ctx) {
       const float scale = ctx.scale;
       AndroidModel* model = ctx.model;
@@ -863,8 +875,10 @@ namespace settings {
       if (problems && !problems->empty()) {
         auto grid = pieces::pairs(scale);
         for (const auto& problem : *problems) {
+          const bool known = std::ranges::contains(kProblemsInWords, problem.kind);
+          const std::string words = "problem-" + (known ? problem.kind : "other");
           grid->addChild(tile(
-              symbol("alert-circle", Tokens::sizeSymbol * scale, ColorRole::Label2), problem.title, problem.detail,
+              symbol("alert-circle", Tokens::sizeSymbol * scale, ColorRole::Label2), text(words), text(words + "-hint"),
               nullptr, scale
           ));
         }

@@ -21,7 +21,7 @@ namespace {
       "nothing"
     ],
     "every_app": {"first_answer": "ask", "place": "Kathmandu", "places": ["Kathmandu", "Paris"], "keep_size": true,
-      "keep_running": false, "folders": {"music": true, "videos": false, "odd": 3}, "back_swipe": true,
+      "keep_running": false, "folders": {"music": true, "movies": false, "odd": 3}, "back_swipe": true,
       "password_app": null, "password_apps": [{"id": "a.b/a.b.Fill", "name": "Vault"}],
       "blocked": ["ads.example.com"], "full_logs": false},
     "parts": [{"key": "web", "added": true, "download_bytes": 1000}, {"key": "google", "added": false, "download_bytes": null}]
@@ -42,7 +42,7 @@ namespace {
     TEST_CHECK(plain != nullptr && plain->name == "org.example.plain" && plain->internet == false);
     TEST_CHECK(!plain->trouble.has_value() && !plain->size.has_value());
     TEST_CHECK(runner->every.place == "Kathmandu" && !runner->every.keepRunning && runner->every.backSwipe);
-    TEST_CHECK(runner->every.folders.size() == 2 && !runner->every.folders.at("videos"));
+    TEST_CHECK(runner->every.folders.size() == 2 && !runner->every.folders.at("movies"));
     TEST_CHECK(runner->every.passwordApp.empty() && runner->every.passwordApps.size() == 1);
     TEST_CHECK(runner->hasPart("web") && !runner->hasPart("google") && !runner->hasPart("voices"));
     TEST_CHECK(!android::parseRunner("droiduin: no").has_value());
@@ -79,21 +79,21 @@ namespace {
         "installed-version-name 2.0\nsignature unsigned\n"
     );
     TEST_CHECK(app.package == "org.example.chat" && app.label == "Chat with spaces" && app.version == "2.1");
-    TEST_CHECK(app.installedVersion == "2.0" && app.unsignedFile && !app.otherSigner && app.refused.empty());
-    TEST_CHECK(
-        android::parseInspected("package a.b\nrefused made only for phones\n").refused == "made only for phones"
-    );
+    TEST_CHECK(app.installedVersion == "2.0" && app.unsignedFile && !app.otherSigner && !app.refused);
+    const auto refused = android::parseInspected("package a.b\nrefused no code\nnative-code needs-arm-translation\n");
+    TEST_CHECK(refused.refused && refused.phoneOnly);
     TEST_CHECK(android::parseInspected("package a.b\n").label == "a.b");
   }
 
   void problemsAreFound() {
     const auto problems = android::parseDoctor(R"({"checks": [
-      {"title": "Java", "status": "ok", "detail": "fine", "fixable": false},
-      {"title": "PipeWire", "status": "warn", "detail": "no sound", "fixable": false},
-      {"title": "WebView", "status": "info", "detail": "not installed", "fixable": false},
-      {"title": "Old caches", "status": "info", "detail": "1 GB", "fixable": true}]})");
+      {"id": "java", "title": "Java", "status": "ok", "detail": "fine", "fixable": false},
+      {"id": "pipewire", "title": "PipeWire", "status": "warn", "detail": "no sound", "fixable": false},
+      {"id": "webview", "title": "WebView", "status": "info", "detail": "not installed", "fixable": false},
+      {"id": "hub", "title": "Hub", "status": "warn", "detail": "missing", "fixable": false},
+      {"id": "stale-caches", "title": "Old caches", "status": "info", "detail": "1 GB", "fixable": true}]})");
     TEST_CHECK(problems.has_value() && problems->size() == 2);
-    TEST_CHECK((*problems)[0].title == "PipeWire" && (*problems)[1].fixable);
+    TEST_CHECK((*problems)[0].kind == "pipewire" && (*problems)[1].fixable);
     TEST_CHECK(!android::parseDoctor("x").has_value());
   }
 

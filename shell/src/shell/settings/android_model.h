@@ -4,6 +4,7 @@
 #include "shell/settings/android_info.h"
 
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -101,6 +102,7 @@ private:
   void run(std::vector<std::string> args, std::function<void(Answer)> done);
   // Runs it as the thing being done `about`, notes a failure there, then reads everything again.
   void act(const std::string& about, std::vector<std::string> args, std::function<void()> done = {});
+  void actNext();
   void refresh();
   void readPhone();
   void readIndex(std::uint64_t offset, std::string text);
@@ -115,8 +117,15 @@ private:
   State m_state = State::Loading;
   bool m_updated = false; // looked for a newer web engine this session
   android::Runner m_runner;
+  std::uint64_t m_entries = 0; // the desktop entries at the last refresh
   std::map<std::string, std::string> m_errors;
   std::map<std::string, int> m_busy;
+  struct Action {
+    std::string about;
+    std::vector<std::string> args;
+    std::function<void()> done;
+  };
+  std::deque<Action> m_actions; // the first one runs
   std::map<std::string, float> m_partProgress;
   std::optional<std::vector<android::Problem>> m_problems;
   std::optional<Phone> m_phone;

@@ -249,7 +249,9 @@ namespace android {
       } else if (key == "installed-version-name") {
         out.installedVersion = value;
       } else if (key == "refused") {
-        out.refused = value;
+        out.refused = true;
+      } else if (key == "native-code") {
+        out.phoneOnly = value == "needs-arm-translation";
       } else if (key == "signature") {
         out.unsignedFile = true;
       } else if (key == "signers-differ") {
@@ -273,10 +275,13 @@ namespace android {
         continue;
       }
       const std::string status = text(check, "status");
+      const std::string kind = text(check, "id");
+      if (kind == "hub" || kind == "path") {
+        continue; // the runner's own window and its use in a terminal: Settings needs neither
+      }
       if (status == "warn" || status == "error" || flag(check, "fixable", false)) {
         problems.push_back({
-            .title = text(check, "title"),
-            .detail = text(check, "detail"),
+            .kind = kind,
             .fixable = flag(check, "fixable", false),
         });
       }

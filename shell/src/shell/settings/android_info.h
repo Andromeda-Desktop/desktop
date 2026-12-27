@@ -122,7 +122,8 @@ namespace android {
     std::string label;
     std::string version;
     std::string installedVersion; // empty: it is not here yet
-    std::string refused;          // why it can't be installed; empty: it can
+    bool refused = false;         // it can't be installed
+    bool phoneOnly = false;       // refused, but not with the part for apps made only for phones
     bool unsignedFile = false;    // nobody signed it, or it was changed after that
     bool otherSigner = false;     // the installed one is by someone else
 
@@ -132,8 +133,7 @@ namespace android {
 
   // A check of `droiduin doctor --json` that isn't fine.
   struct Problem {
-    std::string title;
-    std::string detail;
+    std::string kind; // the check's id, such as "pipewire"
     bool fixable = false;
 
     bool operator==(const Problem&) const = default;

@@ -15,6 +15,7 @@
 #include "ui/dialogs/file_dialog.h"
 
 #include <filesystem>
+#include <glib.h>
 #include <memory>
 #include <optional>
 #include <string>
@@ -164,8 +165,11 @@ void SettingsWindow::addAndroidContent(float scale) {
 }
 
 void SettingsWindow::chooseAndroidFile() {
+  const char* downloads = g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
   (void)FileDialog::open(
-      {.extensions = {".apk", ".apkm", ".apks", ".xapk"}, .title = text("install-file")},
+      {.startDirectory = downloads != nullptr ? downloads : std::filesystem::path(g_get_home_dir()) / "Downloads",
+       .extensions = {".apk", ".apkm", ".apks", ".xapk"},
+       .title = text("install-file")},
       [this](const std::optional<std::filesystem::path>& chosen) {
         if (!chosen || !isOpen()) {
           return;
@@ -179,16 +183,17 @@ void SettingsWindow::chooseAndroidFile() {
               .buttons = {{.text = i18n::tr("common.actions.cancel")}},
               .scale = uiScale(),
           };
-          if (!app->refused.empty()) {
+          if (app->refused) {
             ask.title = i18n::tr("settings.android.install-refused", "name", app->label);
-            ask.body = app->refused;
+            ask.buttons.front().text = text("close");
+            ask.body = text(app->phoneOnly ? "install-phone-only" : "install-not-whole");
           } else {
             // Who made it matters more than that it is here already.
             ask.body = app->otherSigner ? text("install-other-signer")
                 : app->unsignedFile     ? text("install-unsigned")
                 : !app->installedVersion.empty()
                 ? i18n::tr("settings.android.install-update", "version", app->installedVersion)
-                : text("install-body");
+                : text("install-body-" + androidModel().runner().every.firstAnswer);
             ask.buttons.push_back(
                 {.text = text("install"),
                  .variant = ButtonVariant::Primary,

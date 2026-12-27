@@ -2,10 +2,12 @@
 
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
+#include "core/log.h"
 #include "core/process/process.h"
 #include "dbus/link/link_service.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
+#include "system/desktop_entry.h"
 
 #include <algorithm>
 #include <chrono>
@@ -27,7 +29,19 @@ namespace {
   constexpr std::size_t kMaxIndex = 8 * 1024 * 1024;
   constexpr std::uint64_t kMaxApp = 8ULL * 1024 * 1024 * 1024;
 
+  constexpr Logger kLog("android");
+
   std::string words(const char* key) { return i18n::tr(std::string("settings.android.") + key); }
+
+  // What went wrong, for a person; the runner's own words go to the log.
+  std::string failure(std::string_view command) {
+    return words(
+        command == "install"         ? "install-failed"
+            : command == "inspect"   ? "file-failed"
+            : command == "component" ? "part-failed"
+                                     : "failed"
+    );
+  }
 
   void removeFolder(const fs::path& folder) {
     BlockingPool::instance().run([folder] {
@@ -89,15 +103,19 @@ const std::string* AndroidModel::error(const std::string& about) const {
 }
 
 void AndroidModel::run(std::vector<std::string> args, std::function<void(Answer)> done) {
+  std::string failed = failure(args.front());
   args.insert(args.begin(), kRunner);
   BlockingPool::instance().run<Answer>(
       m_alive,
-      [args = std::move(args)] {
+      [args = std::move(args), failed = std::move(failed)] {
         const auto result = process::runSync(args);
         // `doctor` leaves with 1 when it found something, and says what all the same.
-        const bool found = args.size() > 1 && args[1] == "doctor" && !result.out.empty();
-        return result || found ? Answer{.ok = true, .text = result.out}
-                               : Answer{.ok = false, .text = android::reason(result.err)};
+        const bool found = args[1] == "doctor" && !result.out.empty();
+        if (result || found) {
+          return Answer{.ok = true, .text = result.out};
+        }
+        kLog.warn("{} failed: {}", args[1], android::reason(result.err));
+        return Answer{.ok = false, .text = failed};
       },
       std::move(done)
   );
@@ -139,7 +157,9 @@ void AndroidModel::refresh() {
     } else {
       m_errors[""] = answer.text;
     }
-    if (changed) {
+    // An app's icon comes with its desktop entry, which the desktop can see a moment after the runner lists the app.
+    const auto entries = desktopEntriesVersion();
+    if (std::exchange(m_entries, entries) != entries || changed) {
       m_changed();
     }
     if (again) {
@@ -150,17 +170,30 @@ void AndroidModel::refresh() {
 
 void AndroidModel::act(const std::string& about, std::vector<std::string> args, std::function<void()> done) {
   ++m_busy[about];
-  run(std::move(args), [this, about, done = std::move(done)](const Answer& answer) {
-    if (--m_busy[about] <= 0) {
-      m_busy.erase(about);
+  m_actions.push_back({.about = about, .args = std::move(args), .done = std::move(done)});
+  if (m_actions.size() == 1) {
+    actNext();
+  }
+}
+
+// One at a time, in the order they were asked for: two quick presses of a switch must not change places.
+void AndroidModel::actNext() {
+  run(m_actions.front().args, [this](const Answer& answer) {
+    const Action action = std::move(m_actions.front());
+    m_actions.pop_front();
+    if (!m_actions.empty()) {
+      actNext();
+    }
+    if (--m_busy[action.about] <= 0) {
+      m_busy.erase(action.about);
     }
     if (answer.ok) {
-      m_errors.erase(about);
-      if (done) {
-        done();
+      m_errors.erase(action.about);
+      if (action.done) {
+        action.done();
       }
     } else {
-      m_errors[about] = answer.text;
+      m_errors[action.about] = answer.text;
     }
     m_changed();
     refresh();
@@ -258,7 +291,9 @@ std::optional<float> AndroidModel::partProgress(const std::string& key) const {
 void AndroidModel::inspect(fs::path file, std::function<void(std::optional<android::Inspected>)> done) {
   run({"inspect", file.string()}, [this, done = std::move(done)](const Answer& answer) {
     if (answer.ok) {
-      m_errors.erase("");
+      if (m_errors.erase("") != 0) {
+        m_changed();
+      }
       done(android::parseInspected(answer.text));
       return;
     }
