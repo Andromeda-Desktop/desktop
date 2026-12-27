@@ -135,7 +135,7 @@ namespace viewer {
             m_textPixels = {};
           }
         }
-      } else if (m_mode == Mode::Pdf && !m_signing && m_scroll != nullptr && m_helper && !m_pageText.empty()) {
+      } else if (m_mode == Mode::Pdf && m_scroll != nullptr && m_helper && !m_pageText.empty()) {
         const float top = m_scroll->scrollOffset();
         const auto [first, last] = m_model.visiblePages(top, top + m_scroll->height());
         const std::size_t current = currentPage();
@@ -243,9 +243,9 @@ namespace viewer {
       }
     }
     refreshSelection(page);
-    if (m_highlightOnSelect && !m_selecting) {
-      m_highlightOnSelect = false;
-      highlightSelection();
+    if (m_markOnSelect && !m_selecting) {
+      m_markOnSelect = false;
+      markSelection(markKind(m_tool));
     }
   }
 
@@ -494,7 +494,7 @@ namespace viewer {
     }
     const float s = m_window.uiScale();
     const float pad = Tokens::spaceP16 * s;
-    m_textButton->setPosition(m_areaWidth - m_textButtonWidth - pad, m_areaHeight - Tokens::sizeControlM * s - pad);
+    m_textButton->setPosition(m_areaWidth - m_textButtonWidth - pad, m_areaHeight - barSpace() - Tokens::sizeControlM * s - pad);
   }
 
   // Shown while something on screen has text.

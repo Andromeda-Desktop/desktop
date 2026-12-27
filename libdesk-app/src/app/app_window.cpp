@@ -436,6 +436,8 @@ std::string AppWindow::activationToken(const std::string& appId) {
   return m_surface != nullptr ? m_loop.display().requestActivationToken(*m_surface, appId) : std::string();
 }
 
+std::uint32_t AppWindow::keyboardModifiers() const noexcept { return m_loop.display().keyboardModifiers(); }
+
 void AppWindow::exportHandle(std::function<void(const std::string& handle)> ready) {
   if (m_surface == nullptr) {
     ready({});
@@ -1799,6 +1801,10 @@ void AppWindow::invalidate() {
     // An animation an input event started ticks only on frame callbacks.
     m_surface->requestRedraw();
   }
+}
+
+float AppWindow::pixelScale() const {
+  return m_surface != nullptr ? m_surface->renderTarget().renderer().renderScale() : 1.0F;
 }
 
 void AppWindow::updateInPlace(const std::function<void(Renderer&)>& change) {

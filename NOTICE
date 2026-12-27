@@ -14,6 +14,47 @@ Third-party code keeps its own license: compositor/andromedafx (MIT, from scenef
 (fzy MIT; wuffs Apache-2.0 OR MIT), shell/third_party (luau MIT; material_color_utilities
 Apache-2.0), and the LGPL-2.1-or-later interface files in portal/data/interfaces and compositor/protocols/kde-appmenu.xml.
 
+The compositor builds wlroots (MIT) and libliftoff (MIT) with the patches in compositor/subprojects/packagefiles. The Text
+Editor builds the tree-sitter grammars in apps/editor/subprojects (MIT; the INI grammar Apache-2.0) and its queries
+started from theirs. Terminal and Files link libghostty-vt (MIT) and its parts, with the patches in
+libdesk-term/libghostty-patches. The login manager is greetd by Kenny Levinsen (GPL-3.0-only) with the patches in
+session/greetd/patches.
+
+These files hold or follow code of other projects:
+- apps/terminal/agentd: a fork of claude-code-acp (https://github.com/kkestell/claude-code-acp), MIT, Copyright (c) 2026
+  Haruki Tosa, Kyle Kestell. Its notice is apps/terminal/agentd/LICENSE.
+- apps/terminal/data/andromeda.terminfo and apps/terminal/ptyd-proto/src/status.rs: after Ghostty
+  (https://github.com/ghostty-org/ghostty), MIT, Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors.
+- compositor/andromedafx/types/scene/capture.c and card_bake.c: after wlroots, MIT.
+- libdesk-ui/src/util/fuzzy_match.cpp: a port of fzy, MIT, Copyright (c) 2014 John Hawthorn; its typo distance follows
+  nanolight (https://github.com/justrach/nanolight), MIT, Copyright (c) 2026 Rach Pradhan.
+- libdesk-ui/src/render/galaxy: the model follows Galaxy-Renderer (https://github.com/beltoforion/Galaxy-Renderer),
+  BSD-2-Clause, Copyright Ingo Berg.
+- system/crates/andromeda-sound/src/dax2.rs, sonitude.rs and surface.rs: ports from speaker-tuning-to-easyeffects
+  (https://github.com/antoinecellerier/speaker-tuning-to-easyeffects), MIT, Copyright (c) 2026 Antoine Cellerier.
+- compositor/protocols/server-decoration.xml (KDE) and gtk-shell.xml (GTK): LGPL-2.1-or-later. The other Wayland protocols
+  keep the notice in their file; licenses/wayland-protocols.txt has them all.
+
+Data and fonts:
+- libdesk-ui/assets/geo/places.tsv: cities and countries of GeoNames (https://www.geonames.org/), CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Changed by Andromeda: only place, name and country are kept.
+- libdesk-ui/assets/geo/land.txt and borders.txt: Natural Earth (https://www.naturalearthdata.com/), public domain.
+- libdesk-ui/assets/emoji.json and unicode.json: made from the Unicode Character Database and CLDR, Unicode License v3,
+  Copyright (c) Unicode, Inc. (licenses/unicode.txt).
+- andromeda-preview/pdf/data/glyphs.txt: the Adobe Glyph List 2.0 (https://github.com/adobe-type-tools/agl-aglfn),
+  BSD-3-Clause, Copyright 2002-2019 Adobe (licenses/adobe-glyph-list.txt). Changed by Andromeda: only the separators.
+- libdesk-ui/assets/fonts: Outfit and the clock fonts in lock/ are under the SIL Open Font License 1.1, each with its text
+  beside it. noctalia-tabler.ttf is made from Tabler Icons, MIT, Copyright (c) 2020-2025 Paweł Kuna.
+- andromeda-preview/fonts: made from Noto Serif Devanagari (https://github.com/notofonts/devanagari), SIL Open Font License
+  1.1, Copyright 2019 Google Inc., with its text beside them. Changed by Andromeda: other widths, keys and names.
+
+licenses/ holds the licence texts that stand in no other folder. A package lists the Rust crates it links, with their
+licences, in rust-crates.txt (tools/rust-notices.py). CREDITS.md names every project Andromeda builds on.
+
+The depth model of andromeda-depth-model is Depth Anything V2 Small by the Depth Anything team
+(https://huggingface.co/depth-anything/Depth-Anything-V2-Small), Apache-2.0. Changed by Andromeda: the weights are quantized
+to 7 bits (pkg/depth-model/quantize.py).
+
 The speech models that andromeda-speech downloads keep their own licences (system/data/speech-models.toml).
 
 English listening model: NVIDIA stt_en_fastconformer_hybrid_large_streaming_multi, revision

@@ -312,6 +312,8 @@ public:
   void beginMove(std::uint32_t serial);
   // The edit menu of a text field in this window; false when the field is not in it.
   bool openTextMenu(class Input& input, float sceneX, float sceneY);
+  // The keys held right now (KeyMod), for a drag that Shift keeps even.
+  [[nodiscard]] std::uint32_t keyboardModifiers() const noexcept;
   // A click on the header title (Files: type a location, as Dolphin's editable path). Applies from the next rebuild.
   void setTitleClick(std::function<void()> click) { m_titleClick = std::move(click); }
   // Search mode (Files): the header hides back / forward, the title and More; the accessory takes the row.
@@ -384,6 +386,8 @@ public:
   [[nodiscard]] float uiScale() const noexcept { return m_uiScale; }
   // The desktop's ui scale; the caller rebuilds the window after a change.
   void setUiScale(float scale) noexcept { m_uiScale = scale; }
+  // Device px per logical px of the screen it is on; 1 before it shows. A picture drawn for the scene needs that many.
+  [[nodiscard]] float pixelScale() const;
   [[nodiscard]] InputDispatcher& input() noexcept { return m_input; }
   [[nodiscard]] Toplevel* surface() noexcept { return m_surface.get(); }
   // Content ticks (clocks, elapsed times) start through ShownTimer on this, so they stop while the window is not shown.

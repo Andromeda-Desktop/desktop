@@ -12,7 +12,9 @@ mkdir -p "$OUT"
 rm -rf "$OUT/src"
 CACHE=$OUT/cache
 mkdir -p "$OUT/src" "$CACHE/ccache" "$CACHE/cargo" "$CACHE/target"
-git -C "$ROOT" archive HEAD | tar -x -C "$OUT/src"
+# Cargo rebuilds what is newer than its last output. An archive carries the commit's date, which can be older than a cache
+# that another branch left, and cargo would then link that branch's code: -m dates every file now.
+git -C "$ROOT" archive HEAD | tar -x -m -C "$OUT/src"
 for f in "$@"; do
   mkdir -p "$OUT/src/$(dirname "$f")"
   cp "$ROOT/$f" "$OUT/src/$f"
@@ -35,7 +37,7 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get install -y -qq --no-install-
   libgtk-4-dev libsdbus-c++-dev libpipewire-0.3-dev libwireplumber-0.5-dev libgstreamer1.0-dev \
   libgstreamer-plugins-base1.0-dev libavformat-dev libavutil-dev libcurl4-gnutls-dev libstb-dev libical-dev libjxl-dev \
   libqalculate-dev libqrencode-dev libsodium-dev libwebp-dev libxml2-dev libcups2-dev libmd4c-dev \
-  libmpv-dev nlohmann-json3-dev libpolkit-agent-1-dev libpolkit-gobject-1-dev libpoppler-glib-dev libsndfile1-dev \
+  libmpv-dev nlohmann-json3-dev libpolkit-agent-1-dev libpolkit-gobject-1-dev libpoppler-glib-dev libqpdf-dev libgnutls28-dev libsndfile1-dev \
   libsqlite3-dev libtomlplusplus-dev libcrypt-dev libglycin-2-dev libpam0g-dev \
   libalpm-dev libdbus-1-dev libssl-dev libtree-sitter-dev libflatpak-dev mold
 EOF
