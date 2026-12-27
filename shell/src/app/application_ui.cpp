@@ -1,6 +1,11 @@
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/andromeda/store_service.h"
 #include "app/main_loop.h"
+#include "app/modules/brightness_module.h"
+#include "app/modules/hooks_module.h"
+#include "app/modules/night_light_module.h"
+#include "app/modules/notes_module.h"
+#include "app/modules/screen_time_module.h"
 #include "app/picture_text_features.h"
 #include "app/safe_mode.h"
 #include "app/speech_features.h"
@@ -324,7 +329,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setSessionBus(m_bus.get());
   m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
-  m_settingsWindow.setBrightnessProvider([this] { return m_brightnessService.get(); });
+  m_settingsWindow.setBrightnessProvider([this] { return brightness(); });
   m_settingsWindow.setSpeechModels([this] { return m_speech ? &m_speech->models() : nullptr; });
   m_settingsWindow.setPictureTextModels([this] { return m_pictureText ? &m_pictureText->models() : nullptr; });
   m_settingsWindow.setMprisProvider([this] { return mpris(); });
@@ -341,7 +346,7 @@ void Application::initUiRenderSurfacesAndSettings() {
       [this] { return softwareUpdateService(); },
       [this] {
         std::vector<std::pair<std::string, std::string>> failures;
-        for (const auto& failure : m_hookManager.dirHookFailures()) {
+        for (const auto& failure : m_hooksModule->service().dirHookFailures()) {
           failures.emplace_back(failure.event, failure.script);
         }
         return failures;
@@ -349,7 +354,7 @@ void Application::initUiRenderSurfacesAndSettings() {
       [this] { m_sessionActionRunner.requestReboot(); }
   );
   m_settingsWindow.setBatteryAppsSources(
-      [this] { return ensureActivityMonitor(); }, &m_activityDetails, &m_screenTimeService,
+      [this] { return ensureActivityMonitor(); }, &m_activityDetails, &m_screenTimeModule->service(),
       [this](const std::string& key) { openActivityWindow(key, true); }
   );
   m_settingsWindow.setFileWatcher(&m_fileWatcher);
@@ -539,9 +544,9 @@ void Application::initLockScreenAndSession() {
         m_gameView.hide();
         if (m_shelf) m_shelf->lock(true);
         applyPresence(m_presenceWatch.setLocked(true));
-        m_screenTimeService.setPaused(ScreenTimeService::Locked, true);
+        m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, true);
         if (m_speech) m_speech->setLocked(true);
-        m_hookManager.fire(HookKind::SessionLocked);
+        m_hooksModule->service().fire(HookKind::SessionLocked);
         syncLockScreenDoNotDisturb();
         if (m_logindService != nullptr) {
           m_logindService->setSessionLockedHint(true);
@@ -560,9 +565,9 @@ void Application::initLockScreenAndSession() {
         applyPresence(m_presenceWatch.setLocked(false));
         m_screenOffLock.onUnlocked();
         syncScreenOffLock();
-        m_screenTimeService.setPaused(ScreenTimeService::Locked, false);
+        m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, false);
         if (m_speech) m_speech->setLocked(false);
-        m_hookManager.fire(HookKind::SessionUnlocked);
+        m_hooksModule->service().fire(HookKind::SessionUnlocked);
         syncLockScreenDoNotDisturb();
         notifyFailedUnlocks(m_lockScreen.takeRejectedWhileLocked());
         showSafeModeCard();
@@ -593,7 +598,7 @@ void Application::initLockScreenAndSession() {
     m_lockScreen.onOutputPowerChanged();
     syncLockStreamPause();
     syncBarUnseen();
-    syncAmbientPause();
+    m_brightnessModule->syncAmbientPause();
     const bool screenOn = !m_compositorPlatform.allOutputsOff();
     applyPresence(m_presenceWatch.setScreenOn(screenOn));
     m_screenOffLock.setScreenOn(screenOn);
@@ -602,7 +607,7 @@ void Application::initLockScreenAndSession() {
       m_andromedaShellService->screenPowerChanged();
     }
     if (screenOn) {
-      m_gammaService.onOutputsChanged();
+      m_nightLightModule->service().onOutputsChanged();
     }
   });
   if (m_logindService != nullptr) {
@@ -656,13 +661,13 @@ void Application::initLockScreenAndSession() {
     );
   };
   sessionActionHooks.onLogout = [this](std::function<void(bool)> done) {
-    m_hookManager.fireAsync(HookKind::LoggingOut, std::move(done));
+    m_hooksModule->service().fireAsync(HookKind::LoggingOut, std::move(done));
   };
   sessionActionHooks.onReboot = [this](std::function<void(bool)> done) {
-    m_hookManager.fireAsync(HookKind::Rebooting, std::move(done));
+    m_hooksModule->service().fireAsync(HookKind::Rebooting, std::move(done));
   };
   sessionActionHooks.onShutdown = [this](std::function<void(bool)> done) {
-    m_hookManager.fireAsync(HookKind::ShuttingDown, std::move(done));
+    m_hooksModule->service().fireAsync(HookKind::ShuttingDown, std::move(done));
   };
   sessionActionHooks.onBeforeUnlockedSuspend = [this] {
     m_lockBeforeSleep.setSkipNextLock(true);
@@ -1084,7 +1089,7 @@ void Application::initPanelManagerAndPanels() {
   m_shelf = shelfPanel.get();
   m_panelManager.registerPanel("shelf", std::move(shelfPanel));
   m_panelManager.registerPanel("quick-capture", [this] {
-    return std::make_unique<QuickCapturePanel>(m_notes, m_configService);
+    return std::make_unique<QuickCapturePanel>(m_notesModule->service(), m_configService);
   });
   // The Spotlight launcher owns clipboard history as a mode (DESIGN.md "Launcher media modes").
   if (launcherSettings(m_configService.config()).layout == LauncherLayout::Full) {
@@ -1131,10 +1136,10 @@ void Application::initPanelManagerAndPanels() {
       .networkSecrets = networkSecretAgent(),
       .bluetooth = bluetooth(),
       .bluetoothAgent = bluetoothAgent(),
-      .brightness = m_brightnessService.get(),
+      .brightness = brightness(),
       .sysmon = m_systemMonitor.get(),
-      .screenTime = &m_screenTimeService,
-      .nightLight = &m_gammaService,
+      .screenTime = &m_screenTimeModule->service(),
+      .nightLight = &m_nightLightModule->service(),
       .theme = &m_themeService,
       .idleInhibitor = &m_idleInhibitor,
       .rotationLock = &m_rotationLock,
@@ -1198,8 +1203,8 @@ void Application::initPanelManagerAndPanels() {
             },
         .level = [this](std::string_view level) -> std::optional<CommandProvider::Level> {
           if (level == "brightness") {
-            const auto* display = m_brightnessService != nullptr
-                ? m_brightnessService->findByOutput(m_compositorPlatform.preferredInteractiveOutput()) : nullptr;
+            const auto* display = brightness() != nullptr
+                ? brightness()->findByOutput(m_compositorPlatform.preferredInteractiveOutput()) : nullptr;
             return display != nullptr && display->controllable
                 ? std::optional(CommandProvider::Level{.value = display->brightness * 100.0}) : std::nullopt;
           }
@@ -1634,7 +1639,7 @@ void Application::initPanelManagerAndPanels() {
     );
   });
   m_settingsWindow.setResetScreenTime([this] {
-    m_screenTimeService.clearAll();
+    m_screenTimeModule->service().clearAll();
     notify::info(
         kShellNotificationAppName, i18n::tr("notifications.internal.screen-time-reset"),
         i18n::tr("notifications.internal.screen-time-reset-success")
@@ -2132,8 +2137,8 @@ void Application::initNotificationAndOsd() {
     };
   });
   m_brightnessOsd.bindOverlay(m_osdOverlay);
-  if (m_brightnessService != nullptr) {
-    m_brightnessOsd.primeFromService(*m_brightnessService);
+  if (BrightnessService* service = brightness(); service != nullptr) {
+    m_brightnessOsd.primeFromService(*service);
   }
   m_keyboardBacklightOsd.bindOverlay(m_osdOverlay);
   if constexpr (kLockKeysEnabled) {
@@ -2184,11 +2189,11 @@ void Application::initBarDockAndLayout() {
       .calendar = &m_calendarService,
       .liveActivities = &m_liveActivities,
       .renderContext = &m_renderContext,
-      .nightLight = &m_gammaService,
+      .nightLight = &m_nightLightModule->service(),
       .theme = &m_themeService,
       .bluetooth = bluetooth(),
       .link = m_linkService.get(),
-      .brightness = m_brightnessService.get(),
+      .brightness = brightness(),
       .lockKeys = kLockKeysEnabled ? &m_lockKeysService : nullptr,
       .clipboard = &m_clipboardService,
       .fileWatcher = &m_fileWatcher,

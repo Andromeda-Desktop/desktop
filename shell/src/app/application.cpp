@@ -10,6 +10,8 @@
 #include "widgets/plugin_setting_specs.h"
 
 #include "app/main_loop.h"
+#include "app/modules/brightness_module.h"
+#include "app/modules/hooks_module.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
 #include "compositors/andromeda/andromeda_games.h"
@@ -241,7 +243,7 @@ Application::Application()
       m_lockKeysService(m_wayland),
       m_calendarService(m_configService, m_httpClient, m_secretStore, m_storageKeyProvider, m_dirWatcher,
                         &m_notificationManager),
-      m_gammaService(m_wayland), m_locationService(m_configService, m_httpClient),
+      m_locationService(m_configService, m_httpClient),
       m_weatherService(m_configService, m_httpClient),
       m_hotCorners({
           .runCommand = [this](const std::string& command) { (void)runShellCommand(command); },
@@ -453,8 +455,8 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   runStartupPhase("buildPollSources", [this] { (void)buildPollSources(); });
 
   runStartupPhase("startup hooks", [this] {
-    m_hookManager.reload(m_configService.config().hooks);
-    m_hookManager.fire(HookKind::Started);
+    m_hooksModule->service().reload(m_configService.config().hooks);
+    m_hooksModule->service().fire(HookKind::Started);
   });
 
   runStartupPhase("allocator_trim", [] { trimAllocator(); });
@@ -497,7 +499,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     }
   });
   m_mainLoop->run();
-  giveBackLevelsAtExit();
+  m_brightnessModule->giveBackLevelsAtExit();
   if (s_displayLost) {
     writeShellHandoff();
   }
