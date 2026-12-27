@@ -77,7 +77,7 @@ struct TaskbarFit {
 );
 
 // icon_scale counts from Style::baseGlyphSize; unset, an app icon draws at the bar's icon size.
-inline constexpr float kTaskbarBarIconScale = Tokens::componentBarIcon / Style::baseGlyphSize;
+[[nodiscard]] inline float taskbarBarIconScale() noexcept { return Tokens::componentBarIcon / Style::baseGlyphSize; }
 
 struct TaskbarWidgetOptions {
   bool groupByWorkspace = false;
@@ -98,7 +98,7 @@ struct TaskbarWidgetOptions {
   ColorSpec activeIndicatorColor = colorSpecFromRole(ColorRole::Accent);
   float activeOpacity = 1.0F;
   float inactiveOpacity = 1.0F;
-  float iconScale = kTaskbarBarIconScale;
+  float iconScale = taskbarBarIconScale();
   bool preferSymbolicIcons = false;
   int itemSpacing = 4;
   std::vector<std::string> pinned;
