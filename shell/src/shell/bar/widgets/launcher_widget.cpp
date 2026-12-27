@@ -1,6 +1,7 @@
 #include "shell/bar/widgets/launcher_widget.h"
 
 #include "compositors/compositor_platform.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
@@ -21,6 +22,14 @@ LauncherWidget::LauncherWidget(const CompositorPlatform& platform, Target target
 
 void LauncherWidget::create() {
   auto area = ui::inputArea({});
+  area->setAccessible({
+      .role = AccessibleRole::Button,
+      .name = i18n::tr(
+          m_target == Target::Overview ? "settings.schema.andromeda.hot-corner-actions.overview"
+                                       : "settings.schema.andromeda.hot-corner-actions.launcher"
+      ),
+      .actionName = "press",
+  });
   area->addChild(ui::box({.out = &m_lens, .fill = colorSpecFromRole(ColorRole::Fill3), .visible = false}));
 
   if (m_customImage.enabled()) {
