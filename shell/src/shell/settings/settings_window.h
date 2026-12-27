@@ -772,6 +772,7 @@ private:
   std::vector<OutputHeadConfig> m_displayTried;
   settings::DisplaysPageState m_displaysPage;
   settings::DockPageState m_dockPage;
+  bool m_barMore = false; // the System bar page shows its rare rows
   Timer m_displayUndoTimer;
   int m_displayUndoTries = 0;
   std::vector<std::uint64_t> m_displayHeads; // connected at the last change, by OutputHead::id

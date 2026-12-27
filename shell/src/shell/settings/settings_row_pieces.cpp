@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_picture.h"
@@ -126,6 +127,27 @@ namespace settings {
     if (row != nullptr) {
       add(group, pieces::line(glyph, std::move(title), m_factory.makeEntryControl(*row), m_scale), {row});
     }
+  }
+
+  void RowPieces::words(
+      Flex& card, const SettingEntry* row, std::string title, std::initializer_list<std::string_view> order,
+      const Name& word
+  ) const {
+    if (row == nullptr) {
+      return;
+    }
+    SelectSetting choices = std::get<SelectSetting>(row->control);
+    std::ranges::stable_sort(choices.options, {}, [order](const SelectOption& option) {
+      return std::ranges::find(order, option.value) - order.begin();
+    });
+    if (word) {
+      for (SelectOption& option : choices.options) {
+        option.label = word(option);
+      }
+    }
+    choices.segmented = true;
+    choices.tiles = false;
+    add(card, group::row(std::move(title), m_factory.makeSelect(choices, row->path), m_scale), {row});
   }
 
   void RowPieces::amount(

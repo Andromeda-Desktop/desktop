@@ -277,32 +277,6 @@ namespace settings {
       });
     }
 
-    // A choice as words side by side, those in `order` first and in that order; `word` renames them.
-    void choiceRow(
-        Flex& card, const RowPieces& page, const SettingEntry* row, std::string name,
-        std::initializer_list<std::string_view> order,
-        const std::function<std::string(const SelectOption&)>& word = {}
-    ) {
-      if (row == nullptr) {
-        return;
-      }
-      SelectSetting choices = std::get<SelectSetting>(row->control);
-      const auto rank = [order](const SelectOption& option) {
-        return std::ranges::find(order, option.value) - order.begin();
-      };
-      std::ranges::stable_sort(choices.options, {}, rank);
-      if (word) {
-        for (SelectOption& option : choices.options) {
-          option.label = word(option);
-        }
-      }
-      choices.segmented = true;
-      choices.tiles = false;
-      page.add(
-          card, group::row(std::move(name), page.factory().makeSelect(choices, row->path), page.scale()), {row}
-      );
-    }
-
     void controlRow(Flex& card, const RowPieces& page, const SettingEntry* row, std::string name) {
       if (row != nullptr) {
         page.add(card, group::row(std::move(name), page.factory().makeEntryControl(*row), page.scale()), {row});
@@ -511,8 +485,8 @@ namespace settings {
         ));
       }
       controlRow(card, page, page.row("dock.show_running"), text("open-apps"));
-      choiceRow(
-          card, page, page.row("dock.show_dots"), text("mark"), {"bar", "dots", "none"},
+      page.words(
+          card, page.row("dock.show_dots"), text("mark"), {"bar", "dots", "none"},
           [](const SelectOption& option) { return text("mark-" + option.value); }
       );
       if (state->more) {
@@ -590,8 +564,8 @@ namespace settings {
     content.addChild(ctx.inPanel ? panelStrip(ctx, scale) : dockStrip(ctx, scale));
 
     auto card = group::card(scale);
-    choiceRow(*card, page, page.row("dock.position"), text("place"), {"bottom", "left", "right", "top", "panel"});
-    choiceRow(*card, page, page.row("dock.hide"), text("hide"), {"never", "covered", "always"});
+    page.words(*card, page.row("dock.position"), text("place"), {"bottom", "left", "right", "top", "panel"});
+    page.words(*card, page.row("dock.hide"), text("hide"), {"never", "covered", "always"});
     if (const auto* size = page.row({"theme-overrides.dock.icon", "dock.icon_size"}); size != nullptr) {
       pieces::Amount amount = page.slider(*size, text("size"));
       amount.low = pieces::amountWord(text("size-small"), scale);

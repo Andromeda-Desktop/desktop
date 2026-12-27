@@ -64,6 +64,12 @@ namespace settings {
         float width = pieces::kChoiceWidth
     ) const;
 
+    // A select row of a card as words side by side, those of `order` first; nothing for a row the page has not.
+    void words(
+        Flex& card, const SettingEntry* row, std::string title, std::initializer_list<std::string_view> order = {},
+        const Name& word = {}
+    ) const;
+
     // The section's rows that only press something, with what that does under their name.
     void buttons(Flex& group, SettingsSection section) const;
 

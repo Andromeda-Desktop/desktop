@@ -70,19 +70,6 @@ namespace settings {
       });
     }
 
-    // A select row as a row of its choices side by side.
-    void choiceRow(Flex& card, const RowPieces& page, const SettingEntry* row, std::string name) {
-      if (row == nullptr) {
-        return;
-      }
-      SelectSetting choices = std::get<SelectSetting>(row->control);
-      choices.segmented = true;
-      choices.tiles = false;
-      page.add(
-          card, group::row(std::move(name), page.factory().makeSelect(choices, row->path), page.scale()), {row}
-      );
-    }
-
     void controlRow(Flex& card, const RowPieces& page, const SettingEntry* row, std::string name) {
       if (row != nullptr) {
         page.add(card, group::row(std::move(name), page.factory().makeEntryControl(*row), page.scale()), {row});
@@ -157,8 +144,8 @@ namespace settings {
     };
 
     addPart(*stack, ctx, "bar", scale, [&](Flex& card) {
-      choiceRow(card, page, page.row("bar.position"), label("settings.bar-page.place"));
-      choiceRow(card, page, page.row("bar.hide"), label("settings.bar-page.hide"));
+      page.words(card, page.row("bar.position"), label("settings.bar-page.place"));
+      page.words(card, page.row("bar.hide"), label("settings.bar-page.hide"));
       if (const auto* lanes = page.row("bar.start"); lanes != nullptr) {
         page.add(
             card,
@@ -172,8 +159,8 @@ namespace settings {
     });
 
     addPart(*stack, ctx, "desktop-dock", scale, [&](Flex& card) {
-      choiceRow(card, page, page.row("dock.position"), label("settings.dock-page.place"));
-      choiceRow(card, page, page.row("dock.hide"), label("settings.dock-page.hide"));
+      page.words(card, page.row("dock.position"), label("settings.dock-page.place"));
+      page.words(card, page.row("dock.hide"), label("settings.dock-page.hide"));
       sliderRow(
           card, page, page.row({"theme-overrides.dock.icon", "dock.icon_size"}), label("settings.dock-page.size")
       );
@@ -190,7 +177,7 @@ namespace settings {
     });
 
     addPart(*stack, ctx, "windows", scale, [&](Flex& card) {
-      choiceRow(card, page, page.row("andromeda.layout.mode"), label("settings.windows-page.arrangement"));
+      page.words(card, page.row("andromeda.layout.mode"), label("settings.windows-page.arrangement"));
       sliderRow(card, page, page.row("andromeda.layout.gap"), label("settings.windows-page.gaps"), kWideGap);
       if (const auto* each = page.row("andromeda.workspaces.per-workspace"); each != nullptr) {
         page.add(

@@ -1237,9 +1237,9 @@ void SettingsWindow::addBarContent(
       settings::SettingsBarContext{
           .rows = shownRows(),
           .factory = &factory,
-          .renderer = &m_surface->renderTarget().renderer(),
-          .wallpaper = pictureWallpaper(),
           .management = std::move(management),
+          .more = &m_barMore,
+          .rebuild = [this] { requestContentRebuild(); },
       }
   );
 }

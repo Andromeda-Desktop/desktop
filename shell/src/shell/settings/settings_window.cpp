@@ -790,6 +790,7 @@ void SettingsWindow::destroyWindow() {
   m_soundPage.reset();
   m_displaysPage = {};
   m_dockPage = {};
+  m_barMore = false;
   releaseHostedContent(false);
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
     models->setWatched(false);
