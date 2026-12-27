@@ -33,7 +33,7 @@ namespace {
   constexpr const char* kId = "stats";
   const float& kPadding = Tokens::spaceP20;
   constexpr float kLineWidth = Style::borderWidth * 2.0F;
-  constexpr float kAreaOpacity = 0.2F;
+  constexpr float kAreaOpacity = 0.35F;
   constexpr std::chrono::seconds kSpan{60}; // what the line shows
   constexpr std::size_t kPoints = 60;
 
