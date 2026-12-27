@@ -215,7 +215,7 @@ namespace settings {
       const bool long24 = ctx.config == nullptr || formatIs24Hour(ctx.config->shell.timeFormat);
       auto now = group::card(scale);
       auto face = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
-      face->setPadding(Tokens::spaceP16 * scale, Tokens::spaceP20 * scale);
+      face->setPadding(Tokens::spaceP16 * scale, 0.0F);
       face->addChild(std::make_unique<LiveClock>(long24 ? kClock24 : kClock12, ctx.relayout, scale));
       face->addChild(ui::row({.flexGrow = 1.0F}));
       if (ctx.config != nullptr && ctx.setOverride) {

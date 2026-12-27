@@ -232,7 +232,7 @@ namespace settings {
     system += (system.empty() ? "" : " · ") + std::string("Andromeda ") + noctalia::build_info::displayVersion();
 
     auto grid = std::make_unique<pieces::Grid>(3, Tokens::spaceP16 * scale, 160.0F * scale);
-    grid->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
+    grid->setPadding(Tokens::spaceP12 * scale, 0.0F);
     addFact(*grid, clip, i18n::tr("settings.about.name"), name, scale);
     addFact(*grid, clip, i18n::tr("settings.about.model"), model, scale);
     if (ctx.facts != nullptr && ctx.facts->hardware.has_value()) {

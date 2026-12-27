@@ -39,7 +39,6 @@ namespace settings {
           .wrap = true,
           .gap = Tokens::spaceP8 * scale,
           .paddingV = Tokens::spaceP12 * scale,
-          .paddingH = Tokens::spaceP16 * scale,
           .fillWidth = true,
       });
       const auto add = [&](const std::string& id, std::string name, std::string glyph) {

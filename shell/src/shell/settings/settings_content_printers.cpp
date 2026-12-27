@@ -116,7 +116,6 @@ namespace settings {
       const float scale = ctx.scale;
       auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale, .fillWidth = true});
       line->setMinHeight(Tokens::sizeRow * scale);
-      line->setPadding(0.0F, Tokens::spaceP16 * scale);
       line->addChild(
           ui::label({
               .text = job.title,
