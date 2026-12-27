@@ -205,9 +205,9 @@ namespace viewer {
     // The pane is now `width` px wide: its pages lay out once for it and spring from where they were.
     void resizePane(float width);
     void retainNoteEditor();
-    [[nodiscard]] bool unsaved() const { return m_changing > 0 || m_savedDepth != m_depth || typed(); }
+    [[nodiscard]] bool unsaved() const { return m_changing > 0 || m_savedDepth != m_depth || typed() || noted(); }
     // Closing now would lose changes: they are in no file, not even a copy.
-    [[nodiscard]] bool losesWork() const { return unsaved() && (m_changing > 0 || m_copiedDepth != m_depth || typed()); }
+    [[nodiscard]] bool losesWork() const { return unsaved() && (m_changing > 0 || m_copiedDepth != m_depth || typed() || noted()); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
     // The parts of the window a document draws; a change builds again only the ones it touches.
@@ -344,7 +344,7 @@ namespace viewer {
 
     [[nodiscard]] std::unique_ptr<Node> buildPages(Renderer& renderer);
     [[nodiscard]] std::unique_ptr<Node> buildThumbs(Renderer& renderer, float width);
-    [[nodiscard]] std::unique_ptr<Node> buildNoteField(std::size_t page, annot::Point at, float pageWidth);
+    [[nodiscard]] std::unique_ptr<Node> buildNoteField(annot::Point at, float pageWidth);
     [[nodiscard]] float pageAreaWidth() const;
     [[nodiscard]] float pagesWidth(float paneWidth) const; // without the padding beside the pages
     float m_areaWidth = 0.0F; // the width of the last build: the window's content or this document's pane
@@ -693,6 +693,7 @@ namespace viewer {
     void finishTyping();
     void cancelTyping();
     void removeTyping();
+    [[nodiscard]] bool noted() const { return m_pendingNote && !m_pendingNote->text.empty(); }
     [[nodiscard]] bool typed() const { return m_typing && (m_typing->text != m_typing->was || restyled()); }
     // Words that were there get another look.
     [[nodiscard]] bool restyled() const { return m_typing && m_typing->mark != 0 && m_typing->look != m_typing->before; }
@@ -964,6 +965,7 @@ namespace viewer {
     struct PendingNote {
       std::size_t page;
       annot::Point at;
+      std::string text = {}; // as typed so far
       bool focus = true;
       Input* field = nullptr;
       std::unique_ptr<Node> editor = nullptr;
@@ -972,7 +974,7 @@ namespace viewer {
     Node* m_noteCard = nullptr; // the note field on its page
     // The note's pin and field join its page, or leave it, in place.
     void showNote();
-    void endNote();
+    void endNote(bool keep = true); // with words in it, it becomes a mark
     // The card with what a mark on a page says and the answers, beside it until the next press.
     struct Comment {
       std::uint32_t id = 0;
