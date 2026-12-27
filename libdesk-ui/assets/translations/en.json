@@ -2792,7 +2792,7 @@
       "count": "{count} plugin and more",
       "count-plural": "{count} plugins and more",
       "plugins": "Plugins to use when you go back",
-      "others": "Also off for now: desktop widgets, changes to your bar, your own commands, clipboard and notification history."
+      "others": "Also off for now: desktop widgets, changes to your system bar, your own commands, clipboard and notification history."
     }
   },
   "session": {
@@ -3230,7 +3230,7 @@
       "shortcuts-remove-all-title": "Remove All Apps?",
       "shortcuts-remove-all-body": "{count} apps lose their global shortcuts at once. An app can ask again the next time it starts.",
       "shortcuts-remove-all-button": "Remove All",
-      "microphone-note": "Desktop apps use the microphone without asking. The privacy dot in the bar shows when one does.",
+      "microphone-note": "Desktop apps use the microphone without asking. The privacy dot in the system bar shows when one does.",
       "password": "Password",
       "password-use": "For the screen and admin prompts",
       "password-current": "Current password",
@@ -3374,13 +3374,13 @@
       "bar": {
         "create": "Create",
         "delete": "Delete",
-        "delete-confirm-desc": "The bar and its settings are removed.",
+        "delete-confirm-desc": "The system bar and its settings are removed.",
         "delete-confirm-title": "Delete \"{name}\"?",
         "id-placeholder": "Name",
-        "label": "Bar: {name}",
+        "label": "System Bar: {name}",
         "move-down": "Move Down",
         "move-up": "Move Up",
-        "new": "New Bar",
+        "new": "New System Bar",
         "rename": "Rename",
         "rename-save": "Save"
       },
@@ -3422,7 +3422,7 @@
           "drawer-columns": "Drawer Columns",
           "drawer-columns-description": "Number of widgets per row in the drawer panel",
           "drawer-detached": "Detached Panel",
-          "drawer-detached-description": "Open the drawer as a floating panel with its own background instead of merging with the bar",
+          "drawer-detached-description": "Open the drawer as a floating panel with its own background instead of merging with the system bar",
           "drawer-enabled": "Drawer",
           "drawer-enabled-description": "Move group widgets into a drawer panel toggled by a button",
           "drawer-glyph-closed": "Closed Icon",
@@ -3442,15 +3442,15 @@
           "padding": "Padding",
           "padding-description": "Inner padding between the capsule edge and its widgets, in pixels",
           "radius": "Radius",
-          "radius-description": "Capsule corner radius in pixels; Auto inherits the bar's capsule radius",
+          "radius-description": "Capsule corner radius in pixels; Auto inherits the system bar's capsule radius",
           "remove-from-group": "Remove from group",
           "remove-orphan": "Remove unknown group",
-          "remove-widget": "Remove from bar",
+          "remove-widget": "Remove from system bar",
           "style": "Style",
           "title": "Capsule Group",
           "ungroup": "Ungroup",
           "widget-spacing": "Spacing",
-          "widget-spacing-description": "Gap between widgets in this group, in pixels; Auto inherits the bar's widget spacing"
+          "widget-spacing-description": "Gap between widgets in this group, in pixels; Auto inherits the system bar's widget spacing"
         },
         "inspector": {
           "add-instance-title": "Add new named {widget} widget to {lane}",
@@ -3460,7 +3460,7 @@
         "instance": {
           "create-save": "Create",
           "delete": "Delete",
-          "delete-confirm-desc": "This named widget will be removed from every bar and its settings discarded.",
+          "delete-confirm-desc": "This named widget will be removed from every system bar and its settings discarded.",
           "delete-confirm-title": "Delete \"{name}\"?",
           "id-description": "Use letters, numbers, underscores, or hyphens only. No spaces; must be unique.",
           "id-placeholder": "Widget ID",
@@ -3505,10 +3505,10 @@
       "avatar-load": "Could not load the selected image. Use PNG, JPEG, WebP, GIF, BMP, or SVG.",
       "avatar-write": "Could not prepare the avatar image for saving.",
       "bar": {
-        "create": "Could not create bar.",
-        "delete": "Could not delete bar.",
-        "move": "Could not move bar.",
-        "rename": "Could not rename bar."
+        "create": "Could not create system bar.",
+        "delete": "Could not delete system bar.",
+        "move": "Could not move system bar.",
+        "rename": "Could not rename system bar."
       },
       "batch-write": "Some settings could not be saved.",
       "brightness-schedule-location": "Scheduled brightness needs a city, Find My Location, or your own Night Light hours.",
@@ -3666,7 +3666,7 @@
       "fast-why": "Each frame shows at once, so lines can cross the picture. Turn V-Sync off in the game as well.",
       "feel": "How games feel",
       "forget": "Remove {game}",
-      "in-bar": "In the bar while a game is open",
+      "in-bar": "In the system bar while a game is open",
       "like-all": "Like all games",
       "no-limit": "No limit",
       "none-yet": "Games show here once you have played them.",
@@ -4059,7 +4059,7 @@
       "appearance": "Appearance",
       "wallpaper": "Wallpaper and icons",
       "desktop-dock": "Dock",
-      "bar": "Bar",
+      "bar": "System Bar",
       "lock-screen": "Lock screen",
       "displays": "Displays",
       "sound": "Sound",
@@ -4129,7 +4129,7 @@
     "appearance-page": {
       "animations": "Animations",
       "apps-follow": "Apps follow the main color",
-      "bar-and-menus": "Bar and menus",
+      "bar-and-menus": "System bar and menus",
       "bending": "Bending",
       "blur": "Blur",
       "button-lines": "Lines around buttons",
@@ -4302,9 +4302,9 @@
     },
     "bar-page": {
       "all-screens": "All",
-      "another": "Another bar",
+      "another": "Another system bar",
       "hide": "Hide",
-      "in-bar": "Show in the bar",
+      "in-bar": "Show in the system bar",
       "large": "Large",
       "more": "More",
       "own": "Different on one screen",
@@ -4317,7 +4317,7 @@
       "size": "Size",
       "small": "Small",
       "tooltips": "Names when you point",
-      "which": "Which bar"
+      "which": "Which system bar"
     },
     "lock-page": {
       "before-sleep": "Before the computer sleeps",
@@ -4472,12 +4472,12 @@
         "clipboard": "Clipboard",
         "community": "Community",
         "control-center": "Control Center",
-        "dead-zone": "Empty bar area",
+        "dead-zone": "Empty system bar area",
         "position-spacing": "Position and spacing",
         "corners": "Corners",
         "border-shadow": "Border and shadow",
-        "empty-clicks": "Clicks on empty bar",
-        "empty-scroll": "Scroll on empty bar",
+        "empty-clicks": "Clicks on empty system bar",
+        "empty-scroll": "Scroll on empty system bar",
         "panel-look": "Panel look",
         "panel-placement": "Where panels open",
         "dock-indicators": "Running indicators",
@@ -4570,7 +4570,7 @@
         "user": "User",
         "wallpaper": "Wallpaper",
         "weather": "Weather",
-        "widget-list": "Widgets on the Bar",
+        "widget-list": "Widgets on the System Bar",
         "widgets": "Widgets",
         "window-switcher": "Window Switcher",
         "window-layout": "Window Layout",
@@ -4596,7 +4596,7 @@
       "sections": {
         "accessibility": "Accessibility",
         "appearance": "Style",
-        "bar": "Bar",
+        "bar": "System Bar",
         "calendar": "Calendar",
         "control-center": "Control Center",
         "desktop": "Desktop Widgets",
@@ -4741,7 +4741,7 @@
         "normal": "Normal"
       },
       "panel-position": {
-        "auto": "Follow Bar"
+        "auto": "Follow System Bar"
       },
       "plugins": {
         "auto-update": {
@@ -4889,15 +4889,15 @@
           "label": "Layer"
         },
         "open-near-click": {
-          "description": "When opened by clicking its bar widget, open the panel next to the widget instead of at its Position",
+          "description": "When opened by clicking its system bar widget, open the panel next to the widget instead of at its Position",
           "label": "Open Near Clicked Widget"
         },
         "placement": {
-          "description": "Attach the panel to the bar or float it near the bar edge",
+          "description": "Attach the panel to the system bar or float it near the bar edge",
           "label": "Placement"
         },
         "position": {
-          "description": "Floating: where the panel sits on screen; Follow Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
+          "description": "Floating: where the panel sits on screen; Follow System Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
           "label": "Position"
         }
       },
@@ -5025,7 +5025,7 @@
           "label": "Tint Color"
         },
         "app-icon-colorize": {
-          "description": "App icons in the dock, bar and launcher take one color",
+          "description": "App icons in the dock, system bar and launcher take one color",
           "label": "Tint App Icons"
         },
         "borders": {
@@ -5044,7 +5044,7 @@
           "label": "Card Borders"
         },
         "corner-roundness": {
-          "description": "How round panels, the bar, the dock, cards and buttons are",
+          "description": "How round panels, the system bar, the dock, cards and buttons are",
           "label": "Interface Corners"
         },
         "from-wallpaper": {
@@ -5092,7 +5092,7 @@
         },
         "shell-theme-mode": {
           "description": "Follow uses the mode above; Dark or Light keeps the desktop in that mode",
-          "label": "Bar and Panels"
+          "label": "System Bar and Panels"
         },
         "sync-color-scheme": {
           "description": "Browsers and other apps use the same light or dark mode",
@@ -5109,11 +5109,11 @@
       },
       "bar": {
         "border": {
-          "description": "Color role for the bar outline; fixed hex colors are also supported",
+          "description": "Color role for the system bar outline; fixed hex colors are also supported",
           "label": "Border"
         },
         "border-width": {
-          "description": "Inside outline width for the bar",
+          "description": "Inside outline width for the system bar",
           "label": "Border Width"
         },
         "capsule-border": {
@@ -5145,38 +5145,38 @@
           "label": "Capsule Radius"
         },
         "capsule-thickness": {
-          "description": "Capsule size across the bar as a fraction of the bar thickness (1.0 fills the bar)",
+          "description": "Capsule size across the system bar as a fraction of the bar thickness (1.0 fills the bar)",
           "label": "Capsule Thickness"
         },
         "center-widgets": {
-          "description": "Widgets in the center of the bar",
+          "description": "Widgets in the center of the system bar",
           "label": "Center Widgets"
         },
         "compositor-blur": {
-          "description": "Allow the compositor to blur behind this bar when the background effect protocol is available",
+          "description": "Allow the compositor to blur behind this system bar when the background effect protocol is available",
           "label": "Background Blur"
         },
         "concave-edge-corners": {
-          "description": "Carve concave notches into two of the bar's corners (requires Edge Margin to be 0); with Ends Margin at 0, the corners on the bar's inner edge are carved, otherwise the corners touching the screen edge are carved",
+          "description": "Carve concave notches into two of the system bar's corners (requires Edge Margin to be 0); with Ends Margin at 0, the corners on the bar's inner edge are carved, otherwise the corners touching the screen edge are carved",
           "label": "Concave Edge Corners"
         },
         "contact-shadow": {
-          "description": "Dark gradient between an attached panel and the bar to suggest depth at the seam"
+          "description": "Dark gradient between an attached panel and the system bar to suggest depth at the seam"
         },
         "content-scale": {
-          "description": "Scale factor for bar content",
+          "description": "Scale factor for system bar content",
           "label": "Content Scale"
         },
         "enabled": {
-          "description": "Turn the bar on or off",
-          "label": "Show Bar"
+          "description": "Turn the system bar on or off",
+          "label": "Show System Bar"
         },
         "end-widgets": {
-          "description": "Widgets on the end (right/bottom) side of the bar",
+          "description": "Widgets on the end (right/bottom) side of the system bar",
           "label": "End Widgets"
         },
         "font-scale": {
-          "description": "Scale factor for text across all widgets on this bar; per-widget font_scale multiplies this",
+          "description": "Scale factor for text across all widgets on this system bar; per-widget font_scale multiplies this",
           "label": "Font Scale"
         },
         "hide": {
@@ -5191,33 +5191,33 @@
           "label": "Split Into Islands"
         },
         "layer": {
-          "description": "Overlay shows the bar above fullscreen apps; Auto does so only while a panel attached to the bar is open",
+          "description": "Overlay shows the system bar above fullscreen apps; Auto does so only while a panel attached to the bar is open",
           "label": "Wayland Layer"
         },
         "panel-overlap": {
-          "description": "Pixels an attached panel overlaps the bar edge to hide the seam (adjust if you see a line or gap)",
+          "description": "Pixels an attached panel overlaps the system bar edge to hide the seam (adjust if you see a line or gap)",
           "label": "Panel Overlap"
         },
         "position": {
-          "description": "Which screen edge the bar sits on"
+          "description": "Which screen edge the system bar sits on"
         },
         "shadow": {
-          "description": "Cast the global surface shadow from the bar"
+          "description": "Cast the global surface shadow from the system bar"
         },
         "show-tooltip": {
           "description": "Rest the pointer on a widget to see its name and details",
           "label": "Show Tooltips"
         },
         "start-widgets": {
-          "description": "Widgets on the start (left/top) side of the bar",
+          "description": "Widgets on the start (left/top) side of the system bar",
           "label": "Start Widgets"
         },
         "thickness": {
-          "description": "Icons and text grow with the bar",
+          "description": "Icons and text grow with the system bar",
           "label": "Size"
         },
         "widget-spacing": {
-          "description": "Space between bar widgets",
+          "description": "Space between system bar widgets",
           "label": "Widget Spacing"
         }
       },
@@ -5795,11 +5795,11 @@
           "label": "Monitors"
         },
         "offset-x": {
-          "description": "Absolute horizontal margin from the screen or bar edge",
+          "description": "Absolute horizontal margin from the screen or system bar edge",
           "label": "Horizontal Margin"
         },
         "offset-y": {
-          "description": "Absolute vertical margin from the screen or bar edge",
+          "description": "Absolute vertical margin from the screen or system bar edge",
           "label": "Vertical Margin"
         },
         "position": {
@@ -5835,7 +5835,7 @@
           "pocket": "Pocket"
         },
         "enabled": {
-          "description": "Shows its button on the lock and login screens and in the bar",
+          "description": "Shows its button on the lock and login screens and in the system bar",
           "label": "On-Screen Keyboard"
         },
         "look": {
@@ -5886,7 +5886,7 @@
           "label": "Floating Panel Layer"
         },
         "floating-offset": {
-          "description": "Gap in pixels between a floating or detached panel and the bar edge",
+          "description": "Gap in pixels between a floating or detached panel and the system bar edge",
           "label": "Floating Offset"
         },
         "home-avatar-border": {
@@ -6035,15 +6035,15 @@
           "label": "List Item Background"
         },
         "open-near-click-session": {
-          "description": "When opened by clicking its bar widget, open the session panel next to the widget instead of at its Position",
+          "description": "When opened by clicking its system bar widget, open the session panel next to the widget instead of at its Position",
           "label": "Open Near Clicked Widget"
         },
         "placement-session": {
-          "description": "Choose whether the session panel attaches to the bar or floats at a chosen screen position",
+          "description": "Choose whether the session panel attaches to the system bar or floats at a chosen screen position",
           "label": "Placement"
         },
         "position-session": {
-          "description": "Floating: where the session panel sits on screen; Follow Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
+          "description": "Floating: where the session panel sits on screen; Follow System Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
           "label": "Position"
         },
         "shadow": {
@@ -6321,7 +6321,7 @@
         },
         "date-format": {
           "description": "How the date reads",
-          "label": "Date in the Bar"
+          "label": "Date in the System Bar"
         },
         "greeter-sync-auto": {
           "description": "Copies again when the wallpaper, colors or font change. It can ask for the administrator password",
@@ -6652,7 +6652,7 @@
         },
         "appearance-glass-tint": {
           "label": "Tint",
-          "description": "How frosted the bar, dock, menus and panels are, from Clear to Frosted"
+          "description": "How frosted the system bar, dock, menus and panels are, from Clear to Frosted"
         },
         "appearance-glass-blur": {
           "label": "Blur",
@@ -7289,28 +7289,28 @@
             "label": "Annotate screen"
           },
           "bar-auto-hide-set": {
-            "description": "Set auto-hide state for a bar",
-            "label": "Set bar auto-hide"
+            "description": "Set auto-hide state for a system bar",
+            "label": "Set system bar auto-hide"
           },
           "bar-hide": {
-            "description": "Hide one or all bars and release their layout gaps",
-            "label": "Hide bar"
+            "description": "Hide one or all system bars and release their layout gaps",
+            "label": "Hide system bar"
           },
           "bar-layer-set": {
-            "description": "Set one or all bar layers",
-            "label": "Set bar layer"
+            "description": "Set one or all system bar layers",
+            "label": "Set system bar layer"
           },
           "bar-reserve-toggle": {
-            "description": "Toggle reserve space for one or all bars",
-            "label": "Toggle bar reserved space"
+            "description": "Toggle reserve space for one or all system bars",
+            "label": "Toggle system bar reserved space"
           },
           "bar-show": {
-            "description": "Show one or all bars",
-            "label": "Show bar"
+            "description": "Show one or all system bars",
+            "label": "Show system bar"
           },
           "bar-toggle": {
-            "description": "Toggle visibility for one or all bars",
-            "label": "Toggle bar"
+            "description": "Toggle visibility for one or all system bars",
+            "label": "Toggle system bar"
           },
           "bluetooth-disable": {
             "description": "Disable Bluetooth",
@@ -7649,7 +7649,7 @@
             "label": "Open plugin settings"
           },
           "settings-open-widget": {
-            "description": "Open the settings window at a bar widget; from a widget gesture, targets that widget",
+            "description": "Open the settings window at a system bar widget; from a widget gesture, targets that widget",
             "label": "Open widget settings"
           },
           "settings-toggle": {
@@ -7844,7 +7844,7 @@
         },
         "bar-slots": {
           "description": "Icons beyond this number move into the drawer.",
-          "label": "Icons in Bar"
+          "label": "Icons in System Bar"
         },
         "capsule": {
           "label": "Background"
@@ -7860,7 +7860,7 @@
           "label": "Device"
         },
         "display": {
-          "active-window-description": "Vertical bars show only the icon.",
+          "active-window-description": "Vertical system bars show only the icon.",
           "label": "Display"
         },
         "display-mode": {
@@ -7951,7 +7951,7 @@
           "label": "Only Active Workspace"
         },
         "pinned": {
-          "description": "Tray item IDs that stay in the bar when the drawer is on.",
+          "description": "Tray item IDs that stay in the system bar when the drawer is on.",
           "label": "Pinned Items",
           "taskbar-label": "Pinned Apps"
         },
@@ -8413,7 +8413,7 @@
       "weather-unit": "Units",
       "weather-note": "From open-meteo.com, for the place on the Privacy page.",
       "other-system": "Beside another system",
-      "bar-date": "Date in the bar",
+      "bar-date": "Date in the system bar",
       "calendar": "Calendar",
       "first-weekday": "First day of the week",
       "week-numbers": "Week numbers",
@@ -8489,9 +8489,9 @@
     },
     "changes": {
       "added": "Added",
-      "bar": "Bar {name}",
-      "bar-on-screen": "Bar on {name}",
-      "bar-widgets": "Bar widgets",
+      "bar": "System bar {name}",
+      "bar-on-screen": "System bar on {name}",
+      "bar-widgets": "System bar widgets",
       "default": "Default",
       "dock-on-screen": "Dock on {name}",
       "empty": "No changes yet",
@@ -8513,7 +8513,7 @@
     },
     "problems": {
       "desktop": "Desktop",
-      "shell": "Bar and panels",
+      "shell": "System bar and panels",
       "stopped": "Stopped unexpectedly, {when}",
       "stopped-times": "Stopped unexpectedly {count} times, last {when}",
       "froze": "Stopped responding, {when}",
@@ -8775,7 +8775,7 @@
         "action": "Export…",
         "saved": "Saved as {name}.",
         "theme": "theme",
-        "bar": "bar",
+        "bar": "system bar",
         "dock": "dock",
         "nothing": "Nothing changed",
         "wallpapers": "{count} wallpaper",
@@ -9178,7 +9178,7 @@
     "skip": "Skip",
     "subtitle": "A few quick choices to get you started.",
     "tip-control-center": "Control Center",
-    "tip-control-center-how": "Click this icon in the bar",
+    "tip-control-center-how": "Click this icon in the system bar",
     "tip-search": "Search apps and files",
     "tip-workspaces": "Switch workspaces",
     "tip-workspaces-how": "Three-finger swipe",
@@ -9237,7 +9237,7 @@
     "memory": "Memory",
     "menu": {
       "full": "Three show. Switch one off first",
-      "pick": "Show in the bar",
+      "pick": "Show in the system bar",
       "pick-game": "Show while a game is open"
     },
     "names": {
