@@ -64,7 +64,8 @@ reduced motion.
 
 - **The shape leads, content follows.** Content opacity starts on `fade` when the shape passes 35 % of its travel. A
   panel does not wait: its content starts on the same frame as its glass (user, 2026-12-27).
-  Until it settles, content scales with the shape (uniform fit to the current bounds); then it shows at 1:1.
+  While the shape travels, the content covers its current bounds (uniform scale, at most 1:1, pinned to the edge that
+  faces the bar); the compositor derives it from the clip of the same frame.
 - **Exits overlap.** On Return, content `fade_out` and the shape's `close` start on the same frame. Nothing waits. A card
   of the center island fades and shrinks its content along the travel, until 70 % of it: no empty glass moves (user, 2026-12-27).
 - **Cross the faces.** In a Morph the outgoing face fades out (fade_out), scales to 0.92 and blurs to 8 px; the
