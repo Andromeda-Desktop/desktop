@@ -30,6 +30,8 @@ namespace settings {
     Renderer* renderer = nullptr;
     std::optional<GameFeel> feel; // none until the displays have said
     std::function<void(GameFeel)> setFeel;
+    std::string onNow;   // what the compositor reports is in force, not what was asked for; empty: it says nothing
+    std::string refused; // why the displays turned a choice down
     std::optional<StatsValueRows> values; // none without the stats in a bar
     std::string toolsChord;               // of the game tools; empty: no key
     std::function<void()> openShortcuts;

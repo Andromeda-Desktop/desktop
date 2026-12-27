@@ -129,6 +129,25 @@ namespace settings {
       }
       content.addChild(pieces::heading(text("feel"), scale));
       content.addChild(std::move(cards));
+      const auto say = [&](const char* glyph, std::string words, ColorRole role) {
+        if (words.empty()) {
+          return;
+        }
+        auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+        line->addChild(page_rows::symbol(glyph, Tokens::sizeSymbolInline * scale, role));
+        line->addChild(
+            ui::label({
+                .text = std::move(words),
+                .fontSize = Style::fontSizeCaption * scale,
+                .color = colorSpecFromRole(ColorRole::Label2),
+                .maxLines = 2,
+                .flexGrow = 1.0F,
+            })
+        );
+        content.addChild(std::move(line));
+      };
+      say("alert-triangle", ctx.refused, ColorRole::Danger);
+      say("check", ctx.onNow, ColorRole::Success);
     }
 
     std::unique_ptr<Node> limitSelect(const SettingsGamesContext& ctx, const SettingsGamesContext::Game& game) {
