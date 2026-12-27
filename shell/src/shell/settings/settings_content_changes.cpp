@@ -404,20 +404,27 @@ namespace settings {
       ));
       content.addChild(std::move(card));
     }
-    if (ctx.records.empty()) {
-      page_rows::addEmptyState(
-          content, "history", i18n::tr("settings.changes.empty"), ctx.scale, i18n::tr("settings.changes.empty-hint")
-      );
-      return;
-    }
-
+    // A value written as the one it already had by default moved nothing the person sees.
+    std::vector<ChangeText> texts(ctx.records.size());
     std::vector<Day> days;
+    std::size_t listed = 0;
     for (std::size_t i = ctx.records.size(); i-- > 0;) {
+      texts[i] = describeChange(ctx.records[i], ctx.registry, ctx.defaults);
+      if (!texts[i].before.empty() && texts[i].before == texts[i].after && texts[i].others == 0) {
+        continue;
+      }
+      ++listed;
       std::string caption = dayCaption(static_cast<std::time_t>(ctx.records[i].time), ctx.now);
       if (days.empty() || days.back().caption != caption) {
         days.push_back({.caption = std::move(caption)});
       }
       days.back().records.push_back(i);
+    }
+    if (days.empty()) {
+      page_rows::addEmptyState(
+          content, "history", i18n::tr("settings.changes.empty"), ctx.scale, i18n::tr("settings.changes.empty-hint")
+      );
+      return;
     }
 
     for (const Day& day : days) {
@@ -431,7 +438,7 @@ namespace settings {
       Flex& card = group::add(content, day.caption, ctx.scale, std::move(undoDay));
       for (const std::size_t index : day.records) {
         const ChangeRecord& record = ctx.records[index];
-        const ChangeText text = describeChange(record, ctx.registry, ctx.defaults);
+        const ChangeText& text = texts[index];
         const SettingsPage* page = settingsPageFromId(text.page);
         std::string place = page != nullptr ? i18n::tr(settingsPageLabelKey(*page)) : std::string{};
         if (text.others > 0) {
@@ -477,7 +484,7 @@ namespace settings {
       auto end = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .fillWidth = true});
       end->addChild(group::button(
           i18n::tr("settings.changes.undo-all"), ButtonVariant::Default, ctx.scale,
-          [ask = ctx.undoAll, count = ctx.records.size()] { ask(count); }
+          [ask = ctx.undoAll, count = listed] { ask(count); }
       ));
       content.addChild(std::move(end));
     }
