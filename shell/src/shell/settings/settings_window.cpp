@@ -34,6 +34,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_places.h"
 #include "shell/settings/settings_selection_style.h"
+#include "shell/settings/speaker_tuning.h"
 #include "shell/settings/vpn_page.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "picture_text/picture_text_models.h"
@@ -810,8 +811,8 @@ void SettingsWindow::destroyWindow() {
   }
   // The next open reads the update service again.
   m_softwareUpdateRead = false;
-  if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {
-    m_speakerPhase = *next;
+  if (m_speakerTuning != nullptr) {
+    m_speakerTuning->leave();
   }
   // Closing the window answers the display question with "Go back".
   if (m_displayConfirmSecondsLeft > 0) {

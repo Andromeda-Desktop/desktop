@@ -58,6 +58,7 @@
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sidebar.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/speaker_tuning.h"
 #include "shell/settings/vpn_page.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "picture_text/picture_text_models.h"
@@ -1070,10 +1071,8 @@ void SettingsWindow::releaseHiddenParts() {
     m_softwareUpdateRead = false;
     m_softwareUpdateDetails.clear();
   }
-  if (!pageHasPart("sound")) {
-    if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {
-      m_speakerPhase = *next;
-    }
+  if (!pageHasPart("sound") && m_speakerTuning != nullptr) {
+    m_speakerTuning->leave();
   }
   if (!pageHasPart("about")) {
     m_hostnameProxy.reset();

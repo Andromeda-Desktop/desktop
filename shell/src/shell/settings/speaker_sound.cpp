@@ -88,7 +88,7 @@ namespace settings {
     case E::Apply:
       return from == P::Ready || from == P::ImportFailed || from == P::ApplyFailed ? std::optional(P::Applying) : std::nullopt;
     case E::Import:
-      return from == P::Ready || from == P::ImportFailed || from == P::ApplyFailed ? std::optional(P::Importing) : std::nullopt;
+      return speakerBusy(from) ? std::nullopt : std::optional(P::Importing);
     case E::CommandDone:
       return from == P::Applying || from == P::Importing ? std::optional(P::Loading) : std::nullopt;
     case E::ImportFailed:

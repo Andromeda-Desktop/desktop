@@ -145,6 +145,7 @@ namespace settings {
   struct SettingsPage;
   struct SettingsPart;
   class SetupController;
+  class SpeakerTuning;
 } // namespace settings
 
 // Standalone xdg-toplevel settings UI (same binary as the shell; shares RenderContext).
@@ -162,8 +163,6 @@ public:
   // one an open window only routes to the page and stays where it is.
   void open(std::string context = "", const std::string& activationToken = {});
   void toggle(std::string context, wl_output* output, const std::string& activationToken = {});
-  // Another caller changed the speaker sound: read the status again on the Sound page.
-  void reloadSpeakerStatus();
   void openToBarWidget(std::string barName, std::string widgetName);
   // Opens the window on the plugins section with the plugin's settings editor.
   // Returns false when the plugin is unknown, disabled, or exposes no settings.
@@ -286,6 +285,8 @@ public:
   void setIdleInhibitor(IdleInhibitor* inhibitor) { m_idleInhibitor = inhibitor; }
   // For the apps' own rules on the Windows page; null where the compositor has none to change.
   void setWindowRules(WindowRulesService* rules);
+  // The Sound page's speakers; `tuning` outlives the window.
+  void setSpeakerTuning(settings::SpeakerTuning* tuning);
   // Battery page Apps card: the Activity monitor (created on demand), its details, screen time, and opening Activity.
   void setBatteryAppsSources(std::function<ActivityMonitor*()> activity, const ActivityDetails* details,
                              ScreenTimeService* screenTime, std::function<void(const std::string&)> openActivity) {
@@ -530,12 +531,6 @@ private:
   // How the windows of the app with this id open.
   void openWindowRuleSheet(std::string appId);
   void addSoundContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
-  [[nodiscard]] const std::optional<settings::SpeakerStatus>& shownSpeakers() const;
-  void changeSpeakers(const std::function<void(settings::SpeakerStatus&)>& edit);
-  void runSpeaker(std::vector<std::string> args, settings::SpeakerEvent start);
-  void startSpeakerCommand(std::vector<std::string> args);
-  void onSpeakerCommandDone(bool status, bool import, bool ok, std::optional<settings::SpeakerStatus> parsed,
-                            const std::string& err);
   void addUsersContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addPrivacyContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   // Asks polkit (org.andromeda.biometrics.manage) before a fingerprint change; `then` runs only when allowed.
@@ -897,13 +892,8 @@ private:
   ScreenTimeService* m_screenTime = nullptr;
   std::function<void(const std::string&)> m_openActivityApp;
   std::string m_soundSignature;
-  // Speaker Sound card (andromeda-sound).
-  settings::SpeakerPhase m_speakerPhase = settings::SpeakerPhase::Unloaded;
-  std::optional<settings::SpeakerStatus> m_speakerStatus;
-  std::string m_speakerError;
-  // What the user chose, shown until a command has applied it.
-  std::optional<settings::SpeakerStatus> m_speakersWanted;
-  bool m_speakersChanged = false; // m_speakersWanted changed while a command ran
+  settings::SpeakerTuning* m_speakerTuning = nullptr;
+  Signal<>::ScopedConnection m_speakerTuningChanged;
   Slider* m_soundOutputSlider = nullptr;
   Slider* m_soundInputSlider = nullptr;
   // The Wi-Fi network whose password row is open, and the text typed so far.
