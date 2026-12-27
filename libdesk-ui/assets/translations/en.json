@@ -3751,7 +3751,7 @@
     "printers": {
       "add": "Add",
       "add-busy": "Another printer is still being added. Try again when it finishes.",
-      "add-by-address": "Add by address…",
+      "add-by-address": "Add a printer by its address",
       "add-named": "Add {name}",
       "adding": "Adding…",
       "address": "Address",
@@ -3795,7 +3795,10 @@
       "sides-short": "Short edge",
       "test-page": "Test page",
       "two-sided": "Two-sided",
-      "unavailable": "Printing is off: the print service (CUPS) is not running."
+      "unavailable": "Printing is off: the print service (CUPS) is not running.",
+      "add-printer": "Add a printer",
+      "found": "Found on this network",
+      "waiting": "{count} waiting"
     },
     "bluetooth": {
       "add": "Add a device",
@@ -8666,7 +8669,8 @@
     },
     "devices": {
       "none": "No phone is paired yet",
-      "open": "Open Link"
+      "open": "Open Link",
+      "pair": "Pair a phone"
     },
     "changes": {
       "added": "Added",
