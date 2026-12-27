@@ -29,8 +29,8 @@ namespace scripting {
   std::string PluginTranslationCatalog::translate(
       std::string_view key, const std::unordered_map<std::string, std::string>& subst
   ) const {
-    const auto it = m_values.find(key);
-    if (it == m_values.end()) {
+    const auto text = m_values.find(key);
+    if (!text.has_value()) {
       kLog.warn("plugin translation key '{}' not found", key);
       return std::string(key);
     }
@@ -39,7 +39,7 @@ namespace scripting {
     for (const auto& [name, value] : subst) {
       pairs.emplace_back(name, value);
     }
-    return i18n::detail::interpolate(it->second, pairs);
+    return i18n::detail::interpolate(*text, pairs);
   }
 
 } // namespace scripting

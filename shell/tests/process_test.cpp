@@ -1,5 +1,7 @@
 #include "core/process/async_process_manager.h"
 #include "core/process/process.h"
+#include "protocols/heap.h"
+#include "system/launch_context.h"
 
 #include <array>
 #include <chrono>
@@ -16,6 +18,8 @@
 #include <string_view>
 #include <thread>
 #include <fcntl.h>
+#include <gio/gio.h>
+#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <utility>
@@ -461,6 +465,49 @@ namespace {
                   "spawn maps crossed fds to their targets and applies env");
   }
 
+  // The shell runs with huge pages off; the games and browsers it starts must not.
+  bool startedProgramsKeepHugePages() {
+    if (::prctl(PR_GET_THP_DISABLE, 0, 0, 0, 0) != 0) {
+      return true; // off for the whole session: nothing to hand back
+    }
+    heap::refuseHugePages();
+    heap::adoptSmallPages();
+    const std::vector<std::string> readsItself{"/usr/bin/grep", "THP_enabled", "/proc/self/status"};
+    bool ok = expect(::prctl(PR_GET_THP_DISABLE, 0, 0, 0, 0) == 1, "huge pages should be off in the parent");
+    ok = expect(std::getenv(heap::SmallPages::kEnv) == nullptr, "the hand-over variable should not stay") && ok;
+    ok = expect(process::runSync(readsItself).out == "THP_enabled:\t1", "a forked program should have huge pages") && ok;
+
+    std::array<int, 2> out{};
+    if (::pipe2(out.data(), O_CLOEXEC) != 0) {
+      return expect(false, "huge page test could not set up its pipe");
+    }
+    auto child = process::spawn({.argv = readsItself, .fds = {{out[1], 1}}});
+    ::close(out[1]);
+    ok = expect(readAllFrom(out[0]) == "THP_enabled:\t1\n", "a spawned program should have huge pages") && ok;
+    ::close(out[0]);
+    siginfo_t info{};
+    ok = expect(child && ::waitid(P_PIDFD, static_cast<id_t>(child->pidfd.get()), &info, WEXITED) == 0,
+                "the spawned program should exit") && ok;
+
+    const auto file = std::filesystem::temp_directory_path() / std::format("andromeda-thp-{}", ::getpid());
+    const std::string command = std::format("sh -c \"cat /proc/self/status > {0}.new; mv {0}.new {0}\"", file.string());
+    GAppInfo* app = g_app_info_create_from_commandline(command.c_str(), "thp", G_APP_INFO_CREATE_NONE, nullptr);
+    {
+      const app_launch::Context context = app_launch::context({}, nullptr);
+      ok = expect(app != nullptr && g_app_info_launch(app, nullptr, context.get(), nullptr) == TRUE,
+                  "GIO should launch the program") && ok;
+    }
+    g_clear_object(&app);
+    for (int i = 0; i < 500 && !std::filesystem::exists(file); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::ifstream status(file);
+    const std::string text{std::istreambuf_iterator<char>(status), {}};
+    ok = expect(text.contains("THP_enabled:\t1\n"), "a program GIO starts should have huge pages") && ok;
+    std::filesystem::remove(file);
+    return expect(::prctl(PR_GET_THP_DISABLE, 0, 0, 0, 0) == 1, "huge pages should be off again after a start") && ok;
+  }
+
 } // namespace
 
 int main() {
@@ -478,5 +525,6 @@ int main() {
   ok = commandExistsRejectsDirectories() && ok;
   ok = cgroupDetectsSystemdUserManager() && ok;
   ok = spawnMapsCrossedFdsAndEnv() && ok;
+  ok = startedProgramsKeepHugePages() && ok;
   return ok ? 0 : 1;
 }

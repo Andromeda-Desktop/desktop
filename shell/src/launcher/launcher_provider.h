@@ -197,6 +197,9 @@ public:
   // Called each time the launcher panel opens, before the first query.
   virtual void onLauncherOpened() {}
 
+  // The panel opens on this provider's results alone: load now what the first frame needs.
+  virtual void loadBeforeFirstResults() {}
+
   // Called when the launcher panel closes. Async providers should drop any cached
   // result set so a later session doesn't briefly show the previous query's results.
   virtual void reset() {}

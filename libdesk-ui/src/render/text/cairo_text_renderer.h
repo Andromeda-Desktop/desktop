@@ -370,9 +370,9 @@ private:
   float m_textScale = 1.0F;
   bool m_caching = true;
   std::list<CacheEntry> m_transient;
-  TextGlyphAtlas m_atlas{TextureDataFormat::Alpha, 2048};
+  TextGlyphAtlas m_atlas{TextureDataFormat::Alpha, 1024, 2048};
   // Colour-only text (emoji): its glyphs outlive the 15 s idle expiry of cache entries, so a reopen only places quads.
-  TextGlyphAtlas m_colorAtlas{TextureDataFormat::Rgba, 1024};
+  TextGlyphAtlas m_colorAtlas{TextureDataFormat::Rgba, 1024, 1024};
   std::vector<float> m_runPositions; // draw() scratch: atlas quads in surface pixels
   // Layouts measure() shaped, so a draw miss of the same key takes one instead of shaping again. Owned. Each
   // releaseTransient() (frame start) drops m_shapedOld and moves m_shaped there: a layout lives about one frame.

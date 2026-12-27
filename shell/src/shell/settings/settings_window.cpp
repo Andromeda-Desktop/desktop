@@ -879,7 +879,9 @@ void SettingsWindow::destroyWindow() {
   m_minHeightHint = 0;
   m_lastSceneWidth = 0;
   m_lastSceneHeight = 0;
-  m_settingsRegistry.clear();
+  // clear() would keep the buffers.
+  m_settingsRegistry = std::vector<settings::SettingEntry>();
+  m_defaultsRegistry = std::vector<settings::SettingEntry>();
   m_rebuildRequested = false;
   m_contentRebuildRequested = false;
   m_settingsRegistryRefreshRequested = false;

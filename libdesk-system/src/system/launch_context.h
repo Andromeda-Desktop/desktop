@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocols/heap.h"
+
 #include <gio/gio.h>
 
 #include <functional>
@@ -11,6 +13,7 @@
 namespace app_launch {
 
   struct ContextUnref {
+    heap::HugePagesForChild hugePages; // GIO starts the app while the context lives
     void operator()(GAppLaunchContext* context) const noexcept { g_object_unref(context); }
   };
   using Context = std::unique_ptr<GAppLaunchContext, ContextUnref>;

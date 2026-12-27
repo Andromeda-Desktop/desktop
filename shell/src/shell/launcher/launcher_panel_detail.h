@@ -131,6 +131,12 @@ namespace launcher_detail {
     return Tokens::componentLauncherSearch + Tokens::componentLauncherResultsPadding + Tokens::componentLauncherTabs
         + 3.0F * Tokens::componentLauncherSectionHeader + 8.0F * Tokens::componentLauncherRow;
   }
+  // The emoji grid under its tabs and group strip, before its rows are there: Recent and the first group.
+  [[nodiscard]] inline float launcherEmojiGridHeight(bool hasRecent) {
+    const float cell = cellRowHeight(CellGrid::Emoji);
+    return 2.0F * Tokens::componentLauncherSectionHeader + (hasRecent ? 0.0F : Tokens::componentLauncherRow)
+        + std::floor(8.0F * Tokens::componentLauncherRow / cell) * cell;
+  }
   constexpr std::string_view kAppsContext = "apps";
   [[nodiscard]] inline bool isAppsQuery(std::string_view query) { return query == kAppsContext; }
   [[nodiscard]] inline bool isTwoLineRow(const LauncherResult& result) { return result.presentation.starts_with("clipboard"); }

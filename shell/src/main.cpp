@@ -1,6 +1,7 @@
 #include "core/sys/sys.h"
 #include "dbus/network/openvpn_import.h"
 #include "greeter/greeter_host.h"
+#include "protocols/heap.h"
 #include "time/time_locale.h"
 
 #include <cerrno>
@@ -20,14 +21,6 @@
 
 namespace {
 
-#ifdef NOCTALIA_USE_JEMALLOC
-  // The long-running shell runs on jemalloc (lower fragmentation over days). Greeter mode and CLI calls stay on glibc
-  // malloc and save jemalloc's ~8 MB of fixed metadata. jemalloc must replace malloc before the first allocation, so a
-  // shell run re-execs once with it preloaded; shell_main.cpp removes the preload so launched apps never inherit it.
-  // thp:never keeps khugepaged from backing the sparse heap with 2 MiB pages when transparent huge pages are `always`.
-  constexpr const char* kJemallocConf =
-      "background_thread:true,narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:5000,lg_tcache_max:12,thp:never";
-
   bool isShellRun(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) {
       if (std::strcmp(argv[i], "-d") != 0 && std::strcmp(argv[i], "--daemon") != 0
@@ -37,6 +30,15 @@ namespace {
     }
     return true;
   }
+
+#ifdef NOCTALIA_USE_JEMALLOC
+  // The long-running shell runs on jemalloc (lower fragmentation over days). Greeter mode and CLI calls stay on glibc
+  // malloc and save jemalloc's ~8 MB of fixed metadata. jemalloc must replace malloc before the first allocation, so a
+  // shell run re-execs once with it preloaded; shell_main.cpp removes the preload so launched apps never inherit it.
+  // thp:never keeps khugepaged from backing the sparse heap with 2 MiB pages when transparent huge pages are `always`;
+  // it does not cover jemalloc's own tables, which heap::refuseHugePages does.
+  constexpr const char* kJemallocConf =
+      "background_thread:true,narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:5000,lg_tcache_max:12,thp:never";
 
   void execWithJemalloc(char* argv[]) {
     if ((std::getenv("ANDROMEDA_JEMALLOC") ? std::getenv("ANDROMEDA_JEMALLOC") : std::getenv("NOCTALIA_JEMALLOC")) != nullptr || access(NOCTALIA_JEMALLOC_PATH, R_OK) != 0) {
@@ -105,11 +107,12 @@ namespace {
 } // namespace
 
 int main(int argc, char* argv[]) {
-#ifdef NOCTALIA_USE_JEMALLOC
   if (isShellRun(argc, argv)) {
+    heap::refuseHugePages();
+#ifdef NOCTALIA_USE_JEMALLOC
     execWithJemalloc(argv);
-  }
 #endif
+  }
   sys::ignoreSigpipe();
 #ifdef __GLIBC__
   mallopt(M_ARENA_MAX, 2);

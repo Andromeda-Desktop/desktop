@@ -73,6 +73,11 @@ float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*conten
         + 2.0F * Tokens::spaceP24 + Tokens::componentLauncherRowIcon + 2.0F * Tokens::spaceP8
         + Tokens::typeBody.line + Tokens::typeFootnote.line) * scale;
   }
+  if (emojiGridLoading()) {
+    const bool recent = (m_config == nullptr || launcherSettings(m_config->config()).trackUsage)
+        && m_usageTracker.getRecentlyUsedCount("Emoji") > 0;
+    return field + edge + (2.0F * Tokens::componentLauncherTabs + launcherEmojiGridHeight(recent)) * scale;
+  }
   if (!shouldUseLauncherSections() || m_launcherSectionsAdapter == nullptr || m_results.empty()) {
     return usesBrowserLayout() ? scaled(launcherSheetHeight()) : preferredHeight();
   }
@@ -921,6 +926,12 @@ void LauncherPanel::onOpen(std::string_view context) {
   } else if (isAppsQuery(initialValue)) {
     initialValue.clear(); // the Start and plain layouts open on their app list
   }
+  for (const auto& provider : m_providers) {
+    if (modeProviderId() == provider->id()
+        || (!provider->prefix().empty() && initialValue.starts_with(provider->prefix()))) {
+      provider->loadBeforeFirstResults();
+    }
+  }
   if (m_ui.input != nullptr) {
     m_ui.input->setPlaceholder(launcherPlaceholder());
     m_ui.input->setValue(singleLinePreview(initialValue));
@@ -960,8 +971,9 @@ void LauncherPanel::onClose() {
 
   m_query.clear();
   m_recalled.clear();
-  m_results.clear();
-  m_allResults.clear();
+  // clear() would keep the buffers: megabytes after the emoji grid.
+  m_results = std::vector<LauncherResult>();
+  m_allResults = std::vector<LauncherResult>();
   m_scopedProviderId.clear();
   m_scopedPlaceholder.clear();
   m_view.set(launcher_view::Default{});
@@ -1313,7 +1325,9 @@ void LauncherPanel::applyEmptyState() {
     std::string hint;
     const auto mode = modeProviderId();
     std::string title = i18n::tr(m_query.empty() ? "launcher.empty.type-to-search" : "launcher.empty.no-results");
-    if (m_anyProviderLoading) {
+    if (emojiGridLoading()) {
+      title.clear(); // the grid is there within two frames: a text would only flash
+    } else if (m_anyProviderLoading) {
       title = i18n::tr("launcher.empty.loading");
     } else if (mode == "Clipboard" && m_query.empty()) {
       glyph = "clipboard";

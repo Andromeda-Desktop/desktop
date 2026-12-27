@@ -20,6 +20,7 @@
 #include "ipc/cli.h"
 #include "launcher/dmenu_cli.h"
 #include "protocols/crash_capture.h"
+#include "protocols/heap.h"
 #include "scripting/plugin_lint.h"
 
 #include <librsvg/rsvg.h>
@@ -282,6 +283,7 @@ namespace {
 // The shell behind the `andromeda-shell` launcher (src/main.cpp), which has already set the allocator and the locale.
 extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int argc, char* argv[]) {
   sys::takeServiceNotifySocket();
+  heap::adoptSmallPages();
   // Undo the launcher's jemalloc preload in the environment: apps the shell starts must not inherit it. The check on
   // LD_PRELOAD itself keeps a stale inherited ANDROMEDA_JEMALLOC from deleting the user's own preload.
 #ifdef NOCTALIA_JEMALLOC_PATH
