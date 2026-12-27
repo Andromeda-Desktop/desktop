@@ -355,6 +355,7 @@ void SettingsWindow::addSoundContent(
           .appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); },
           .effects = m_effectsProvider ? m_effectsProvider() : nullptr,
           .page = &m_soundPage,
+          .animations = &m_animations,
           .highlight = m_highlightKey,
           .rebuild = [this] { requestContentRebuild(); },
           .testSound = m_testSound,

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "core/timer_manager.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/speaker_sound.h"
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -11,8 +11,8 @@
 #include <utility>
 #include <vector>
 
+class AnimationManager;
 class EasyEffectsService;
-class Box;
 class Flex;
 class Node;
 class PipeWireService;
@@ -33,10 +33,10 @@ namespace settings {
     std::uint32_t routing = 0; // the app whose output list is open
     // "Speak to check": the microphone is captured only while this is set. Nothing is recorded.
     std::unique_ptr<PipeWireSpectrum> microphone;
-    std::vector<Box*> meter; // the bars on the page now; empty when the page does not show them
-    Timer meterTimer;
-    int meterTicks = 0;
+    std::chrono::steady_clock::time_point micUntil; // the check ends by itself
     int meterLit = 0;
+    std::uint64_t meterRow = 0; // the newest row of level bars; an older one that goes changes nothing
+    std::shared_ptr<const void> alive = std::make_shared<char>();
 
     SoundPageState();
     ~SoundPageState();
@@ -65,6 +65,8 @@ namespace settings {
     std::function<std::unique_ptr<Node>(const DesktopEntry& entry, float size)> appIcon;
     EasyEffectsService* effects = nullptr;
     SoundPageState* page = nullptr;
+    // The window's, which steps only while it is drawn.
+    AnimationManager* animations = nullptr;
     // A search result's row, which may stand in a closed part.
     std::string highlight;
     std::function<void()> rebuild;

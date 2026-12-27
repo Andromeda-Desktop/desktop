@@ -1495,7 +1495,6 @@ void SettingsWindow::rebuildSettingsContent() {
   m_soundOutputSlider = nullptr;
   m_soundInputSlider = nullptr;
   m_soundProgramSliders.clear();
-  m_soundPage.meter.clear();
   m_sessionActionSummaryLabels.clear();
   m_sessionActionsEditState.reset();
   ControlMotion controlMotion;

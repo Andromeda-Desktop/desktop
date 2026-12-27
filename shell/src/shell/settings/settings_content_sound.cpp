@@ -1,10 +1,12 @@
 #include "shell/settings/settings_content_sound.h"
 
+#include "core/deferred_call.h"
 #include "i18n/i18n.h"
 #include "pipewire/audio_glyphs.h"
 #include "pipewire/audio_route_selection.h"
 #include "pipewire/pipewire_service.h"
 #include "pipewire/pipewire_spectrum.h"
+#include "render/animation/animation_manager.h"
 #include "render/scene/accessible.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
@@ -38,15 +40,12 @@ namespace settings {
   SoundPageState::~SoundPageState() = default;
 
   void SoundPageState::stopMicrophone() {
-    meterTimer.stop();
     microphone.reset();
     meterLit = 0;
-    meterTicks = 0;
   }
 
   void SoundPageState::reset() {
     stopMicrophone();
-    meter.clear();
     moreOutput = false;
     moreInput = false;
     speakers = false;
@@ -65,7 +64,7 @@ namespace settings {
     constexpr float kMeterFloorDb = -50.0F;
     constexpr std::chrono::milliseconds kMeterInterval{60};
     // A forgotten check ends by itself.
-    constexpr int kMeterMostTicks = std::chrono::seconds(60) / kMeterInterval;
+    constexpr std::chrono::seconds kMeterLongest{60};
 
     std::string text(std::string_view key) { return i18n::tr("settings.sound." + std::string(key)); }
 
@@ -294,33 +293,80 @@ namespace settings {
       }
     }
 
-    void paintMeter(const SoundPageState& page) {
-      for (std::size_t i = 0; i < page.meter.size(); ++i) {
-        page.meter[i]->setFill(
-            colorSpecFromRole(static_cast<int>(i) < page.meterLit ? ColorRole::Success : ColorRole::Fill2)
+    // The level bars. The capture lives only as long as a row of them stands: one that goes, and that no rebuild
+    // replaces in the same pass, ends it.
+    class MeterRow final : public Flex {
+    public:
+      MeterRow(SoundPageState& page, float scale)
+          : m_page(&page), m_alive(page.alive), m_row(++page.meterRow), m_bars(kMeterBars) {
+        setDirection(FlexDirection::Horizontal);
+        setAlign(FlexAlign::Center);
+        setGap(kMeterBarGap * scale);
+        for (Box*& bar : m_bars) {
+          addChild(ui::box({
+              .out = &bar,
+              .radius = 2.0F * scale,
+              .width = kMeterBarWidth * scale,
+              .height = kMeterBarHeight * scale,
+          }));
+        }
+        paint();
+      }
+
+      ~MeterRow() override {
+        DeferredCall::callLaterIfAlive(m_alive, [page = m_page, row = m_row] {
+          if (page->meterRow == row) {
+            page->stopMicrophone();
+          }
+        });
+      }
+
+      void paint() {
+        for (int i = 0; i < kMeterBars; ++i) {
+          m_bars[static_cast<std::size_t>(i)]->setFill(
+              colorSpecFromRole(i < m_page->meterLit ? ColorRole::Success : ColorRole::Fill2)
+          );
+        }
+      }
+
+      // Follows the microphone for what is left of the check, on the window's frames.
+      void listen(AnimationManager& animations, PipeWireService& audio, const std::function<void()>& rebuild) {
+        const auto left = std::chrono::duration<float, std::milli>(m_page->micUntil - std::chrono::steady_clock::now());
+        const auto end = [this, rebuild] {
+          m_page->stopMicrophone();
+          rebuild();
+        };
+        animations.animateTimer(
+            0.0F, 1.0F, std::max(left.count(), 0.0F), Easing::Linear,
+            [this, &audio, end, next = std::chrono::steady_clock::time_point{}](float /*progress*/) mutable {
+              const auto now = std::chrono::steady_clock::now();
+              if (m_page->microphone == nullptr || now < next) {
+                return;
+              }
+              next = now + kMeterInterval;
+              // Frames count a stall short, so the clock ends the check too.
+              if (audio.state().defaultSourceId == 0 || now >= m_page->micUntil) {
+                end();
+                return;
+              }
+              const float peak = m_page->microphone->takePeak();
+              const float db = peak > 0.0F ? 20.0F * std::log10(peak) : kMeterFloorDb;
+              const float part = std::clamp((db - kMeterFloorDb) / -kMeterFloorDb, 0.0F, 1.0F);
+              const int lit = static_cast<int>(std::lround(part * kMeterBars));
+              // Falls slower than it rises, so a word can be seen.
+              m_page->meterLit = std::max(lit, m_page->meterLit - 2);
+              paint();
+            },
+            end, this
         );
       }
-    }
 
-    void tickMeter(SoundPageState& page, const std::function<void()>& rebuild) {
-      // No bars: something else stands where the page was.
-      if (page.microphone == nullptr || page.meter.empty()) {
-        page.stopMicrophone();
-        return;
-      }
-      if (++page.meterTicks >= kMeterMostTicks) {
-        page.stopMicrophone();
-        rebuild();
-        return;
-      }
-      const float peak = page.microphone->takePeak();
-      const float db = peak > 0.0F ? 20.0F * std::log10(peak) : kMeterFloorDb;
-      const float part = std::clamp((db - kMeterFloorDb) / -kMeterFloorDb, 0.0F, 1.0F);
-      const int lit = static_cast<int>(std::lround(part * kMeterBars));
-      // Falls slower than it rises, so a word can be seen.
-      page.meterLit = std::max(lit, page.meterLit - 2);
-      paintMeter(page);
-    }
+    private:
+      SoundPageState* m_page;
+      std::weak_ptr<const void> m_alive;
+      std::uint64_t m_row;
+      std::vector<Box*> m_bars;
+    };
 
     // Listens to the microphone in use while pressed and shows how loud it hears.
     void addMicrophoneCheck(Flex& line, const SettingsSoundContext& ctx) {
@@ -328,7 +374,6 @@ namespace settings {
       SoundPageState* page = ctx.page;
       PipeWireService* audio = ctx.audio;
       const std::uint32_t source = audio->state().defaultSourceId;
-      page->meter.clear();
       if (source == 0) {
         page->stopMicrophone(); // the capture would fall back to what the speakers play
         return;
@@ -347,24 +392,16 @@ namespace settings {
               page->microphone = std::make_unique<PipeWireSpectrum>(*audio);
               page->microphone->setTargetNodeId(id);
               (void)page->microphone->addChangeListener(1, [] {});
-              page->meterTimer.startRepeating(kMeterInterval, [page, rebuild] { tickMeter(*page, rebuild); });
+              page->micUntil = std::chrono::steady_clock::now() + kMeterLongest;
             }
             rebuild();
           }
       ));
-      auto bars = ui::row({.align = FlexAlign::Center, .gap = kMeterBarGap * scale});
-      for (int i = 0; i < kMeterBars; ++i) {
-        Box* bar = nullptr;
-        bars->addChild(ui::box({
-            .out = &bar,
-            .radius = 2.0F * scale,
-            .width = kMeterBarWidth * scale,
-            .height = kMeterBarHeight * scale,
-        }));
-        page->meter.push_back(bar);
+      auto bars = std::make_unique<MeterRow>(*page, scale);
+      if (page->microphone != nullptr && ctx.animations != nullptr) {
+        bars->listen(*ctx.animations, *audio, ctx.rebuild);
       }
       control->addChild(std::move(bars));
-      paintMeter(*page);
       line.addChild(words(text("mic-check"), Style::fontSizeBody * scale, ColorRole::Label2));
       line.addChild(std::move(control));
     }
