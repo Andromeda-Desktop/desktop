@@ -1,7 +1,7 @@
 #include "server/shm_residency_barrier.h"
 
 #include "core/log.h"
-#include "core/main_loop_worker.h"
+#include "util/main_loop_worker.h"
 #include "wlr.h"
 
 #include <chrono>

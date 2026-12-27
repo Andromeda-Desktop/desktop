@@ -35,7 +35,9 @@ with_noctalia '
   lid() { [[ $(tail -n1 "$OUT/login1.log.lid" 2> /dev/null) == "$1" ]]; }
   suspends() { grep -c SuspendWithFlags "$OUT/login1.log" || true; }
   slept_again() { [[ $(suspends) == 1 ]]; }
-  until_minute() { echo $(($(date -d "$1" +%s) - $(date +%s))); }
+  # The seconds until a clock time: tomorrow when it has passed today, as "+3 hours" has from nine in the evening on. Up
+  # to an hour ago is still today: the near alarm rings while it is asked for.
+  until_minute() { local s=$(($(date -d "$1" +%s) - $(date +%s))); echo $((s < -3600 ? s + 86400 : s)); }
 
   wait_for "alarms do not wake this computer" wakes
   no_timer || fail "a wake timer without an alarm"

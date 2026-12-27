@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use andromeda_speech::proto::{Reply, Request, read_frame, write_frame};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -126,4 +126,75 @@ fn a_loaded_model_takes_any_sound_and_text_and_ends_on_a_broken_request() {
     let replies = replies(&refused("voice", voice.path(), &input));
     assert!(matches!(replies[0], Reply::Ready { rate: 22_050 }));
     assert_eq!(replies.len(), 4, "a sentence without sounds and an odd one are answered");
+}
+
+/// What the child says of `text` in `language`: its words with the sample each begins at, and how many samples there are.
+/// None when `espeak-ng` is not installed. From the second piece on it speaks at the rate `then`.
+fn plain(language: &str, text: &str, then: f32) -> Option<(Vec<(String, usize)>, usize)> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_andromeda-speech"))
+        .args(["child", "plain", language])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut output = child.stdout.take().unwrap();
+    let Some(ready) = read_frame(&mut output).unwrap() else {
+        let mut why = String::new();
+        child.stderr.take().unwrap().read_to_string(&mut why).unwrap();
+        child.wait().unwrap();
+        assert!(why.contains("is not installed"), "{language}: {why}");
+        return None;
+    };
+    assert_eq!(Reply::decode(&ready).unwrap(), Reply::Ready { rate: 22_050 });
+    let mut input = child.stdin.take().unwrap();
+    let (mut words, mut total) = (Vec::new(), 0);
+    let mut request = Request::Say { rate: 1.0, text: text.into() };
+    loop {
+        write_frame(&mut input, &request.encode()).unwrap();
+        let Reply::Chunk { last, words: found, samples } =
+            Reply::decode(&read_frame(&mut output).unwrap().unwrap()).unwrap()
+        else {
+            panic!("not a chunk")
+        };
+        words.extend(found.iter().map(|w| (text[w.start as usize..w.end as usize].to_owned(), total + w.at as usize)));
+        total += samples.len();
+        if last {
+            break;
+        }
+        request = Request::Next { rate: then };
+    }
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    Some((words, total))
+}
+
+#[test]
+fn nepali_is_said_with_the_place_of_each_word() {
+    let text = "यो पुस्तकालय बिहान १० बजे खुल्छ, र Asha Rai ले 25.5% ल्याइन्।";
+    let Some((words, length)) = plain("ne", text, 1.0) else {
+        eprintln!("skipped: espeak-ng is not installed");
+        return;
+    };
+    let said: Vec<_> = words.iter().map(|(word, _)| word.as_str()).collect();
+    assert_eq!(said, ["यो", "पुस्तकालय", "बिहान", "१०", "बजे", "खुल्छ", "र", "Asha", "Rai", "ले", "25.5%", "ल्याइन्"]);
+    assert!(words.is_sorted_by(|a, b| a.1 < b.1) && words.last().unwrap().1 < length, "{words:?} of {length}");
+    assert!((3 * 22_050..9 * 22_050).contains(&length), "{length} samples");
+    // Twice as fast from the second piece on: each word is still said once.
+    let (fast, short) = plain("ne", text, 2.0).unwrap();
+    assert_eq!(fast.iter().map(|(word, _)| word.as_str()).collect::<Vec<_>>(), said);
+    assert!(short * 3 < length * 2, "{short} of {length}");
+}
+
+#[test]
+fn every_language_of_the_list_has_its_voice() {
+    let list = include_str!("../../../data/speech-models.toml");
+    let models: Vec<andromeda_speech::models::Model> = andromeda_models::parse(list).unwrap();
+    let plain_voice = models.iter().find(|m| m.included()).unwrap();
+    for tag in plain_voice.about.language.split_whitespace() {
+        if plain(tag, "1 2 3", 1.0).is_none_or(|(words, length)| words.len() == 3 && length > 10_000) {
+            continue;
+        }
+        panic!("{tag} says nothing");
+    }
 }

@@ -83,6 +83,8 @@ int main(int argc, char** argv) {
            Case{"hostname", "place:about/settings.about.rename"},
            Case{"magnification", "dock.magnification"},
            Case{"dock position", "dock.position"},
+           Case{"bar", "place:bar"},
+           Case{"top bar", "place:bar"},
        }) {
     if (first(text) != id) {
       std::fprintf(

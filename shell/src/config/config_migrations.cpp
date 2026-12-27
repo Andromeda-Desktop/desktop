@@ -13,7 +13,7 @@
 #include <string_view>
 #include <utility>
 
-namespace noctalia::config {
+namespace andromeda::config {
   namespace {
 
     // Versions 1-16 upgraded upstream Noctalia schemas and are retired; numbering continues so stored files stay valid.
@@ -1342,4 +1342,4 @@ namespace noctalia::config {
         || nowEpochSeconds - previousEpochSeconds >= kLegacyConfigReminderIntervalSeconds;
   }
 
-} // namespace noctalia::config
+} // namespace andromeda::config

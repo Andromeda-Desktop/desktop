@@ -320,7 +320,7 @@ namespace settings {
         const auto verify = [&](const std::vector<std::string>& path, std::string_view what) {
           const bool known = !path.empty() && path.front() == ConfigService::kThemeOverridesRoot
               ? knownThemePath(path)
-              : noctalia::config::schema::isKnownConfigPath(path);
+              : andromeda::config::schema::isKnownConfigPath(path);
           if (!path.empty() && !known) {
             std::string dotted;
             for (const auto& seg : path) {

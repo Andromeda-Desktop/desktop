@@ -49,6 +49,32 @@ namespace {
     return queue;
   }
 
+  // The lists being drained: a callback may destroy a surface that is still to come in one.
+  std::vector<std::vector<Surface*>*>& activeDrains() {
+    static std::vector<std::vector<Surface*>*> lists;
+    return lists;
+  }
+
+  struct ActiveDrain {
+    explicit ActiveDrain(std::vector<Surface*>& list) { activeDrains().push_back(&list); }
+    ~ActiveDrain() { activeDrains().pop_back(); }
+    ActiveDrain(const ActiveDrain&) = delete;
+    ActiveDrain& operator=(const ActiveDrain&) = delete;
+  };
+
+  template <typename Run> void drainQueue(std::vector<Surface*>& queue, Run run) {
+    std::vector<Surface*> pending = std::exchange(queue, {});
+    if (pending.empty()) {
+      return;
+    }
+    const ActiveDrain active(pending);
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+      if (pending[i] != nullptr) {
+        run(*pending[i]);
+      }
+    }
+  }
+
   std::vector<Surface*>& pendingFrameWorkQueue() {
     static std::vector<Surface*> queue;
     return queue;
@@ -227,6 +253,9 @@ namespace {
 } // namespace
 
 Surface::~Surface() {
+  for (auto* list : activeDrains()) {
+    std::ranges::replace(*list, this, nullptr);
+  }
   cancelQueuedFrameWork();
   cancelQueuedRender();
   cancelQueuedStateCommit();
@@ -288,7 +317,11 @@ void Surface::updateOutputScale(std::int32_t bufferScale, std::uint32_t configur
   const float previousScale = effectiveBufferScale();
   m_bufferScale = nextBufferScale;
   m_configuredScaleNumerator = nextConfiguredScaleNumerator;
-  m_preferredScaleNumerator = 0;
+  // A compositor that sends the scale itself does so only when it changes: a window that touches a second monitor and
+  // comes back gets no new one.
+  if (!scalesByViewport()) {
+    m_preferredScaleNumerator = 0;
+  }
   m_renderTarget.setContentScale(effectiveBufferScale());
 
   if (m_configured && std::abs(effectiveBufferScale() - previousScale) > 0.0001F) {
@@ -1133,6 +1166,11 @@ void Surface::requestFrameTick() {
   queueFrameWork(true, deltaMs);
 }
 
+bool Surface::redrawPending() const noexcept {
+  const bool invalidated = m_sceneRoot != nullptr && (m_sceneRoot->paintDirty() || m_sceneRoot->layoutDirty());
+  return m_redrawRequested || invalidated || m_retryTimer.active();
+}
+
 void Surface::renderNow() {
   if (m_running && m_configured) {
     cancelQueuedFrameWork();
@@ -1184,6 +1222,13 @@ bool Surface::holdFirstFrame() {
   return now < m_firstFrameDeadline;
 }
 
+void Surface::retryRender() {
+  // The driver refused the frame or its target, as it does when memory is short; nothing else asks for it again.
+  constexpr std::chrono::milliseconds kLongestRetryDelay{5000};
+  m_retryTimer.start(m_retryDelay, [this] { requestRedraw(); });
+  m_retryDelay = std::min(m_retryDelay * 2, kLongestRetryDelay);
+}
+
 void Surface::render() {
   if (m_awaitsLanding) {
     // The acked configure still applies: it commits without a buffer.
@@ -1192,8 +1237,13 @@ void Surface::render() {
     }
     return;
   }
-  if (m_renderHeld || !hasNativeSurface() || m_renderContext == nullptr
-      || (!m_renderTarget.isReady() && !ensureRenderTargetReady())) {
+  if (m_renderHeld || !hasNativeSurface() || m_renderContext == nullptr) {
+    return;
+  }
+  if (!m_renderTarget.isReady() && !ensureRenderTargetReady()) {
+    if (m_width > 0 && m_height > 0) {
+      retryRender();
+    }
     return;
   }
   if (holdFirstFrame()) {
@@ -1265,10 +1315,7 @@ void Surface::render() {
       setSuspended(true);
     }
   } else if (refused) {
-    // The driver refused the frame, as it does when memory is short; nothing else asks for this one again.
-    constexpr std::chrono::milliseconds kLongestRetryDelay{5000};
-    m_retryTimer.start(m_retryDelay, [this] { requestRedraw(); });
-    m_retryDelay = std::min(m_retryDelay * 2, kLongestRetryDelay);
+    retryRender();
   }
   if (presented && !m_presentedOnce) {
     m_presentedOnce = true;
@@ -1651,41 +1698,23 @@ SurfaceIdleProfileSnapshot Surface::takeIdleProfileSnapshot(bool reset) {
 }
 
 void Surface::drainPendingFrameWork() {
-  auto& queue = pendingFrameWorkQueue();
-  if (queue.empty()) {
-    return;
-  }
-
-  auto pending = std::move(queue);
-  queue.clear();
-  for (auto* surface : pending) {
-    if (surface == nullptr || !surface->m_frameWorkQueued) {
-      continue;
+  drainQueue(pendingFrameWorkQueue(), [](Surface& surface) {
+    if (surface.m_frameWorkQueued) {
+      surface.processQueuedFrameWork();
     }
-    surface->processQueuedFrameWork();
-  }
+  });
 }
 
 void Surface::drainPendingRenders() {
-  auto& queue = pendingRenderQueue();
-  if (!queue.empty()) {
-    auto pending = std::move(queue);
-    queue.clear();
-    for (auto* surface : pending) {
-      if (surface == nullptr || !surface->m_renderQueued) {
-        continue;
-      }
-      surface->renderQueuedFrame();
+  drainQueue(pendingRenderQueue(), [](Surface& surface) {
+    if (surface.m_renderQueued) {
+      surface.renderQueuedFrame();
     }
-  }
-
+  });
   // After the renders: a frame's commit already carried its surface's state, and a present callback may queue more.
-  auto& commits = pendingStateCommitQueue();
-  auto pendingCommits = std::move(commits);
-  commits.clear();
-  for (auto* surface : pendingCommits) {
-    if (surface != nullptr && surface->m_stateCommitQueued) {
-      surface->commitQueuedState();
+  drainQueue(pendingStateCommitQueue(), [](Surface& surface) {
+    if (surface.m_stateCommitQueued) {
+      surface.commitQueuedState();
     }
-  }
+  });
 }

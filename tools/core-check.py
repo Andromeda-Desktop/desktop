@@ -45,7 +45,7 @@ RULES = {
                       "app_loop ends the process on its GL-init timeout", CPP_DIRS, CPP,
                       r"^\s*\}\)\.detach\(\);|std::thread\(.*\)\.detach\(\)", ("libdesk-app/src/app/app_loop.cpp",)),
     "wake-fd": ("a thread wakes a loop through sys::WakeFd (libdesk-ui core/sys/sys.h) or DeferredCall; in the compositor "
-                "through MainLoopWorker (core/main_loop_worker.h); a binary without either through protocol/event_fd.h "
+                "through MainLoopWorker (util/main_loop_worker.h); a binary without either through protocol/event_fd.h "
                 "(AR3)", CPP_DIRS, CPP, r"\beventfd\s*\(", ()),
     "event-loop": ("a process without its own loop runs on libdesk-ui PollLoop: GLib work through GlibSource, an fd "
                    "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3); "

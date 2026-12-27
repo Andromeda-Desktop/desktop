@@ -5,11 +5,11 @@
 #include "launcher/dmenu_socket_path.h"
 #include "launcher/dmenu_stdin_provider.h"
 #include "protocols/ipc_channel.h"
-#include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -22,6 +22,8 @@ namespace {
   // Each session holds its whole input until end of file.
   constexpr std::size_t kMaxSessions = 8;
   constexpr std::size_t kMaxInputBytes = 16 * 1024 * 1024;
+  // An open may first ask the compositor for the focused output, which takes at most 250 ms.
+  constexpr auto kOpenDeadline = std::chrono::seconds(1);
 
 } // namespace
 
@@ -42,7 +44,7 @@ DmenuIpcService::~DmenuIpcService() {
 }
 
 bool DmenuIpcService::start() {
-  const auto socketPath = noctalia::launcher::resolveDmenuSocketPath();
+  const auto socketPath = andromeda::launcher::resolveDmenuSocketPath();
   m_socketPath = socketPath.path;
   if (m_socketPath.empty()) {
     kLog.warn("disabled: {}", socketPath.error);
@@ -60,7 +62,7 @@ bool DmenuIpcService::start() {
   return true;
 }
 
-void DmenuIpcService::setLauncherPanel(LauncherPanel* panel) { m_launcherPanel = panel; }
+void DmenuIpcService::setLauncher(LauncherHooks hooks) { m_launcher = std::move(hooks); }
 
 void DmenuIpcService::setPanelManager(PanelManager* panelManager) { m_panelManager = panelManager; }
 
@@ -194,7 +196,8 @@ void DmenuIpcService::flushSessionResponse(Session& session) {
 }
 
 void DmenuIpcService::finalizeSession(Session& session) {
-  if (m_launcherPanel == nullptr || m_panelManager == nullptr) {
+  if (!m_launcher.addProvider || !m_launcher.setScopedProvider || !m_launcher.clearProvidersWithIdPrefix
+      || m_panelManager == nullptr) {
     discardSession(session.connFd);
     return;
   }
@@ -242,8 +245,15 @@ void DmenuIpcService::finalizeSession(Session& session) {
       std::move(lines), providerId,
       [this, connFd](std::optional<std::string> selection) { completeSession(connFd, std::move(selection)); }
   );
-  m_launcherPanel->addProvider(std::move(provider));
-  m_launcherPanel->setScopedProvider(providerId, prompt);
+  m_launcher.addProvider(std::move(provider));
+  m_launcher.setScopedProvider(providerId, prompt);
+  // The panel says nothing when it cannot open (no usable screen): the client then gets its answer here.
+  session.openCheck.start(kOpenDeadline, [this, connFd] {
+    if (!m_panelManager->isOpenPanel("launcher")) {
+      kLog.warn("dmenu: the launcher did not open; closing the session");
+      completeSession(connFd, std::nullopt);
+    }
+  });
   m_panelManager->openPanel("launcher", PanelOpenRequest{});
 }
 
@@ -267,9 +277,11 @@ void DmenuIpcService::completeSession(int connFd, std::optional<std::string> sel
   // The provider is being iterated by LauncherPanel during activate()/reset(); mutate
   // the panel after this event completes.
   DeferredCall::callLaterIfAlive(m_alive, [this] {
-    if (m_launcherPanel != nullptr) {
-      m_launcherPanel->clearProvidersWithIdPrefix("dmenu.stdin.");
-      m_launcherPanel->setScopedProvider({});
+    if (m_launcher.clearProvidersWithIdPrefix) {
+      m_launcher.clearProvidersWithIdPrefix("dmenu.stdin.");
+    }
+    if (m_launcher.setScopedProvider) {
+      m_launcher.setScopedProvider({}, {});
     }
   });
 }

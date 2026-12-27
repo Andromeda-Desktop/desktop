@@ -15,16 +15,14 @@
 #include "core/ui_phase.h"
 #include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
-#include "launcher/app_provider.h"
-#include "launcher/clipboard_provider.h"
-#include "launcher/files_provider.h"
+#include "launcher/provider_roles.h"
 #include "launcher/search_ranker.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/async_texture_cache.h"
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "shell/dock/pinned_apps.h"
+#include "system/pinned_apps.h"
 #include "core/log.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/controls/glyph.h"
@@ -276,7 +274,7 @@ namespace launcher_detail {
         .scale = scale, .pill = pill || start, .start = start, .sheet = pill && !start, .appIconColorizeTint = std::nullopt
     };
     if (config != nullptr) {
-      const auto& launcher = config->config().shell.launcher;
+      const auto& launcher = launcherSettings(config->config());
       style.showIcons = launcher.showIcons;
       style.appIconColorizeTint = effectiveShellAppIconColorizationTint(config->config().shell);
     }

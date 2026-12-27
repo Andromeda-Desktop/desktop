@@ -139,6 +139,8 @@ fn apply(mut args: impl Iterator<Item = String>) -> Result<()> {
     let vol = sink_volume(chain::SINK_NAME).or_else(|| sink_volume(&target)).unwrap_or_else(|| "50%".to_owned());
     // Move the default only when the speakers play: never take it from headphones or HDMI.
     let before = default_sink();
+    // While the chain restarts, or when it does not come back, apps play straight to the speaker.
+    pactl(&["set-sink-volume", &target, &vol])?;
     fs::write(&path, conf)?;
     let _ = fs::remove_file(path.with_extension("conf.off"));
     systemctl(&["enable", "filter-chain.service"])?;
@@ -152,6 +154,7 @@ fn apply(mut args: impl Iterator<Item = String>) -> Result<()> {
     }
     // `off` restores this when the chain sink is gone and cannot report the volume.
     fs::write(volume_path()?, &vol)?;
+    wait_moved(&target);
     pactl(&["set-sink-volume", &target, "100%"])?;
     println!("{}", path.display());
     Ok(())
@@ -164,7 +167,24 @@ fn may_select_speaker_filter(before: Option<&str>, after: Option<&str>, target: 
 
 #[cfg(test)]
 mod speaker_filter_selection_tests {
-    use super::{chain, may_select_speaker_filter};
+    use super::{chain, may_select_speaker_filter, plays_to};
+
+    #[test]
+    fn only_an_app_on_the_speaker_counts() {
+        let sinks = "41\talsa_output.speaker\tPipeWire\ts16le 2ch\tRUNNING\n47\talsa_output.speaker2\tPipeWire\n";
+        let stream = |sink: u32, name: &str| {
+            format!(
+                "Sink Input #{sink}7\n\tDriver: PipeWire\n\tSink: {sink}\n\tProperties:\n\t\tnode.name = \"{name}\"\n\n"
+            )
+        };
+        let own = stream(41, &format!("{}.out", chain::SINK_NAME));
+        let speaker = "alsa_output.speaker";
+        assert!(!plays_to("", sinks, speaker));
+        assert!(!plays_to(&own, sinks, speaker));
+        assert!(!plays_to(&(own.clone() + &stream(47, "Firefox")), sinks, speaker));
+        assert!(plays_to(&(own + &stream(41, "Firefox")), sinks, speaker));
+        assert!(!plays_to(&stream(41, "Firefox"), "", speaker));
+    }
 
     #[test]
     fn refresh_stays_in_the_speaker_family() {
@@ -323,6 +343,35 @@ fn wait_sink(sink: &str) -> Result<()> {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     bail!("{sink} did not appear within 5 s; see journalctl --user -u filter-chain.service")
+}
+
+/// Waits until the apps play to the chain: one that still plays straight to the speaker would be heard at full volume.
+/// One that asked for the speaker by name never moves, so not for long.
+fn wait_moved(speaker: &str) {
+    let list = |args: &[&str]| {
+        let out = Command::new("pactl").arg("list").args(args).env("LC_ALL", "C").output();
+        out.map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default()
+    };
+    for _ in 0..30 {
+        if !plays_to(&list(&["sink-inputs"]), &list(&["short", "sinks"]), speaker) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// Whether a stream other than the chain's own plays to `sink`.
+fn plays_to(streams: &str, sinks: &str, sink: &str) -> bool {
+    let Some(id) =
+        sinks.lines().find_map(|l| l.split_once('\t').filter(|(_, rest)| rest.starts_with(&format!("{sink}\t"))))
+    else {
+        return false;
+    };
+    let (on, own) = (format!("Sink: {}", id.0), format!("node.name = \"{}.out\"", chain::SINK_NAME));
+    streams.split("Sink Input #").skip(1).any(|stream| {
+        let has = |line: &str| stream.lines().any(|l| l.trim() == line);
+        has(&on) && !has(&own)
+    })
 }
 
 fn pactl(args: &[&str]) -> Result<()> {

@@ -62,6 +62,9 @@ namespace andromeda {
     static int onSetFreezeHidden(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onRelease(sd_bus_message* message, void* data, sd_bus_error* error);
     static int onList(sd_bus_message* message, void* data, sd_bus_error* error);
+    // What is left of the app in a unit that lost a process: its app id, whether the unit still runs, its windows, and
+    // for how long it has had none (ms). An unknown unit, one that never had a window, answers an empty app id.
+    static int onApp(sd_bus_message* message, void* data, sd_bus_error* error);
     // The focused window's process (0: none) and the process of each Wayland client and mapped window: the memory
     // job guard never freezes them.
     static int onWindows(sd_bus_message* message, void* data, sd_bus_error* error);

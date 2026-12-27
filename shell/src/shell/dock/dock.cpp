@@ -19,10 +19,11 @@
 #include "shell/dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
 #include "shell/dock/dock_items.h"
-#include "shell/dock/dock_in_panel.h"
+#include "shell/dock_in_panel.h"
+#include "shell/chrome_edges.h"
 #include "shell/dock/dock_model.h"
 #include "shell/dock/dock_preview.h"
-#include "shell/dock/pinned_apps.h"
+#include "system/pinned_apps.h"
 #include "shell/focus/pressables.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
@@ -628,7 +629,6 @@ void Dock::suppressDisplay() {
   }
   m_overlayDisplaySuppressed = true;
   cancelLaunches();
-  m_hadInstancesBeforeOverlaySuppress = !m_instances.empty();
   closeAllInstances();
 }
 
@@ -637,9 +637,8 @@ void Dock::unsuppressDisplay() {
     return;
   }
   m_overlayDisplaySuppressed = false;
-  if (m_hadInstancesBeforeOverlaySuppress) {
-    show();
-  }
+  // The setting, the displays and the open apps may all have changed meanwhile.
+  show();
   // The overview may have opened or closed while suppressed.
   scheduleSmartAutoHideReevaluation();
 }
@@ -717,7 +716,7 @@ bool Dock::visibleOn(wl_output* output) const {
 int Dock::reservedBottom(wl_output* output) const {
   for (const auto& inst : m_instances) {
     if (inst->output == output && inst->surface && inst->config.position == DockEdge::Bottom) {
-      return std::max(0, inst->surface->exclusiveZone());
+      return std::max(0, inst->surface->exclusiveZone()) + inst->barDepth;
     }
   }
   return 0;
@@ -798,6 +797,18 @@ void Dock::toggleVisibility() {
     show();
   } else {
     closeAllInstances();
+  }
+}
+
+void Dock::onTimeTick() {
+  for (auto& inst : m_instances) {
+    bool moved = false;
+    for (const auto& item : inst->items) {
+      moved = shell::syncClockHands(item.clock) || moved;
+    }
+    if (moved && inst->surface != nullptr) {
+      inst->surface->requestRedraw();
+    }
   }
 }
 
@@ -1222,6 +1233,8 @@ void Dock::createInstance(const WaylandOutput& output) {
       instance->fractionalScale, instance->outputLogicalWidth, instance->outputLogicalHeight, instance->separatorCount(),
       shell::dock::dockGlyphCells(cfg, instance->trashCells())
   );
+  instance->barDepth = shell::hidingBarDepth(m_config->config(), output, cfg.position);
+  shell::dock::raiseFromEdge(lsCfg, cfg.position, instance->barDepth);
 
   {
     const auto edge = instance->config.position;
@@ -1529,13 +1542,14 @@ void Dock::rebuildItems(shell::dock::DockInstance& instance) {
                   Node::absolutePosition(source, x, y);
                   const float w = source->width();
                   const float h = source->height();
-                  const auto geometry = shell::dock::computeSurfaceGeometry(
+                  auto geometry = shell::dock::computeSurfaceGeometry(
                       inst.config, m_config->config().shell.shadow,
                       inst.items.size() + shell::dock::dockLauncherButtonCount(inst.config) + inst.trashCells(),
                       inst.fractionalScale, inst.outputLogicalWidth, inst.outputLogicalHeight,
                       inst.separatorCount(), shell::dock::dockGlyphCells(inst.config, inst.trashCells())
                   );
                   const auto edge = inst.config.position;
+                  shell::dock::raiseFromEdge(geometry, edge, inst.barDepth);
                   const auto outW = static_cast<float>(inst.outputLogicalWidth);
                   const auto outH = static_cast<float>(inst.outputLogicalHeight);
                   const auto surfW = static_cast<float>(inst.surface->width());

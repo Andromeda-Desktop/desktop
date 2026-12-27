@@ -49,11 +49,15 @@ namespace photo_marks {
   // What a blur shows, as a small picture to stretch over it. It is made from the photo around the part, never from the
   // part itself, from another hidden part or from what the crop leaves out: nothing hidden can be worked out from it.
   [[nodiscard]] photo_edit::Picture blurred(const std::uint8_t* rgba, photo_edit::Size photo, const photo_edit::Recipe& recipe, const Mark& mark);
+  // The light of the whole photo and of its parts on such a picture. A part covers all of it alike, by its mean there: a
+  // part's edge in a blur would tell the shape of what is hidden.
+  void lightBlurred(photo_edit::Picture& blurred, const photo_edit::Recipe& recipe, const Mark& mark);
 
   // The whole photo out of focus, for a tile that stands for a blur.
   [[nodiscard]] photo_edit::Picture softened(const photo_edit::Picture& photo);
 
   // photo_edit::render with the marks on it. Empty when a mark cannot be drawn: never a picture without it.
-  [[nodiscard]] photo_edit::Picture finished(const std::uint8_t* rgba, photo_edit::Size photo, const photo_edit::Recipe& recipe);
+  [[nodiscard]] photo_edit::Picture finished(const std::uint8_t* rgba, photo_edit::Size photo, const photo_edit::Recipe& recipe,
+                                             photo_edit::Beyond beyond = {});
 
 } // namespace photo_marks

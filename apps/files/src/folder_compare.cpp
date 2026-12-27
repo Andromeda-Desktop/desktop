@@ -98,7 +98,7 @@ namespace folder_compare {
   } // namespace
 
   Result compare(const fs::path& left, const fs::path& right, bool hidden) {
-    Result r;
+    Result r{.leftRoot = left, .rightRoot = right};
     Walk walk{.left = left, .right = right, .hidden = hidden, .budget = kEntryLimit, .result = &r};
     const auto a = scan(left, walk);
     const auto b = scan(right, walk);
@@ -141,6 +141,15 @@ namespace folder_compare {
       }
     }
     return r;
+  }
+
+  std::map<fs::path, std::vector<fs::path>> syncPlan(const Result& result, bool fromLeft) {
+    std::map<fs::path, std::vector<fs::path>> plan;
+    for (const fs::path& rel : fromLeft ? result.sendLeft : result.sendRight) {
+      plan[(fromLeft ? result.rightRoot : result.leftRoot) / rel.parent_path()].push_back(
+          (fromLeft ? result.leftRoot : result.rightRoot) / rel);
+    }
+    return plan;
   }
 
 } // namespace folder_compare

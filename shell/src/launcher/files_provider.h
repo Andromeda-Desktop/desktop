@@ -5,6 +5,7 @@
 #include "core/timer_manager.h"
 #include "dbus/file_manager1.h"
 #include "launcher/launcher_provider.h"
+#include "launcher/provider_roles.h"
 #include "system/index_client.h"
 
 #include <chrono>
@@ -27,7 +28,7 @@ class SessionBus;
 
 // Files from the andromeda-index daemon ($XDG_RUNTIME_DIR/andromeda-index.sock). Queries go out on one socket that
 // the main loop polls; answers arrive in request order, and only the answer to the newest query is shown.
-class FilesProvider final : public LauncherProvider, public PollSource {
+class FilesProvider final : public LauncherProvider, public PollSource, public LauncherFilesRole {
 public:
   static constexpr std::size_t kMinQuery = 3;
   static constexpr int kLimit = 8;
@@ -35,8 +36,6 @@ public:
   static constexpr int kScopedLimit = 50;
   using RecentEntry = std::pair<std::int64_t, std::string>;
   static std::shared_ptr<const std::vector<RecentEntry>> recentEntries();
-  // Id of the "Show all files" row after the section's files.
-  static constexpr std::string_view kShowAllId = "files:show-all";
 
   FilesProvider(ClipboardService* clipboard, SessionBus* bus);
   ~FilesProvider() override;
@@ -69,9 +68,7 @@ public:
   void setQueryRequestedCallback(std::function<void(std::string)> callback) override {
     m_onQueryRequested = std::move(callback);
   }
-  // Kind filter of the Files scope: a daemon kind word (pdf, image, ...) or empty for all. With a kind, an empty
-  // query lists the newest files of that kind.
-  void setScopeKind(std::string kind) { m_scopeKind = std::move(kind); }
+  void setScopeKind(std::string kind) override { m_scopeKind = std::move(kind); }
   // What the shell does for a file outside this provider. An unset one hides its actions.
   struct Hooks {
     std::function<void(const std::filesystem::path&)> trash;

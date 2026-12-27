@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The Stats in Settings > Bar: a press on their row opens one row per value with a switch. Fails when the row or a switch
-# is missing, a switch does not change the numbers in the bar at once, a fourth value can be switched on, or the last
-# one can be switched off. The presses go through the accessibility tree, so they need no places on the screen.
+# The Stats in Settings > System Bar: a press on their row opens one row per value with a switch. Fails when the row
+# or a switch is missing, a switch does not change the numbers in the bar at once, a fourth value can be switched on,
+# or the last one can be switched off. The presses go through the accessibility tree, so they need no places on the
+# screen.
 # Pictures go to $OUT (default ./artifacts/stats-settings).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/stats-settings}

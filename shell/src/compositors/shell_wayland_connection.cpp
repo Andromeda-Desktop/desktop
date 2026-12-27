@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 18;
+  constexpr std::uint32_t kDesktopShellVersion = 19;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -322,6 +322,11 @@ void ShellWaylandConnection::setShellActionCallback(
     std::function<void(const std::string& command, std::uint32_t grant)> callback
 ) {
   m_shellActionCallback = std::move(callback);
+  if (m_shellActionCallback) {
+    for (const std::string& command : std::exchange(m_earlyShellActions, {})) {
+      m_shellActionCallback(command, 0);
+    }
+  }
 }
 
 void ShellWaylandConnection::setShellBellCallback(std::function<void(const std::string& appId)> callback) {
@@ -484,6 +489,21 @@ std::unique_ptr<StillRequest> ShellWaylandConnection::captureStill(
   );
 }
 
+bool ShellWaylandConnection::canScrollAreas() const {
+  return m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_GET_AREA_SCROLLER_SINCE_VERSION;
+}
+
+std::unique_ptr<capture::AreaScroller>
+ShellWaylandConnection::areaScroller(wl_output* output, int x, int y, std::function<void()> gone) {
+  if (!canScrollAreas()) {
+    return nullptr;
+  }
+  return std::make_unique<capture::AreaScroller>(
+      dsk_shell_v1_get_area_scroller(m_desktopShell, output, x, y), std::move(gone)
+  );
+}
+
 std::string ShellWaylandConnection::identifierForExtHandle(ext_foreign_toplevel_handle_v1* handle) const {
   return m_extForeignToplevels.identifierForExtHandle(handle);
 }
@@ -628,6 +648,8 @@ void ShellWaylandConnection::onShellRecovered() {
 void ShellWaylandConnection::onShellAction(const std::string& command, std::uint32_t grant) {
   if (m_shellActionCallback) {
     m_shellActionCallback(command, grant);
+  } else if (grant == 0 && m_earlyShellActions.size() < kEarlyShellActions) {
+    m_earlyShellActions.push_back(command);
   }
 }
 

@@ -90,7 +90,7 @@ namespace {
     SettingsMap settings;
     if (table != nullptr) {
       for (const auto& [key, node] : *table) {
-        if (auto value = noctalia::config::readWidgetSettingValue(node); value.has_value()) {
+        if (auto value = andromeda::config::readWidgetSettingValue(node); value.has_value()) {
           settings.emplace(std::string(key.str()), std::move(*value));
         }
       }

@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace noctalia::config {
+namespace andromeda::config {
 
   // Result of merging all config-dir files, including any pulled in via [include].
   struct MergeResult {
@@ -47,4 +47,4 @@ namespace noctalia::config {
   // The andromeda/shell dirs in $XDG_CONFIG_DIRS (default /etc/xdg), lowest precedence first, without `configDir`.
   [[nodiscard]] std::vector<std::filesystem::path> systemConfigDirs(std::string_view configDir);
 
-} // namespace noctalia::config
+} // namespace andromeda::config

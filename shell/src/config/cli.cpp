@@ -28,7 +28,9 @@
 #include <unistd.h>
 #include <vector>
 
-namespace noctalia::config {
+namespace andromeda::config {
+  namespace cli = noctalia::cli;
+
   namespace {
 
     struct ReplayOptions {
@@ -436,4 +438,4 @@ namespace noctalia::config {
     return 1;
   }
 
-} // namespace noctalia::config
+} // namespace andromeda::config

@@ -2,7 +2,6 @@
 
 #include "core/log.h"
 #include "core/sys/sys.h"
-#include "security/secret_store.h"
 #include "util/secure_wipe.h"
 
 #include <algorithm>
@@ -265,11 +264,11 @@ namespace password_change {
 
   } // namespace
 
-  Result change(std::string& current, std::string& next) {
+  Result change(std::string& current, std::string& next, const KeyringChange& changeKeyring) {
     Result result = runPasswd(current, next);
     if (result.ok) {
       // With pam_gnome_keyring in the passwd stack, PAM has already changed the keyring; a second change would fail.
-      result.keyringFailed = !pamChangesKeyring("passwd", 0) && !security::changeLoginKeyringPassword(
+      result.keyringFailed = !pamChangesKeyring("passwd", 0) && !changeKeyring(
           std::span(reinterpret_cast<const std::uint8_t*>(current.data()), current.size()),
           std::span(reinterpret_cast<const std::uint8_t*>(next.data()), next.size()));
       kLog.info("password changed (keyring {})", result.keyringFailed ? "kept the old password" : "follows");

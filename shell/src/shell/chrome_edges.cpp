@@ -3,48 +3,112 @@
 #include "config/config_service.h"
 #include "shell/bar/bar_reserved_zone.h"
 #include "shell/dock/dock_geometry.h"
+#include "shell/dock_in_panel.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
 
 namespace shell {
 
-  ChromeEdges chromeEdges(const Config& config, const WaylandOutput& output) {
-    ChromeEdges edges;
-    const float uiScale = config.accessibility.uiScale;
-    for (const auto& base : config.bars) {
-      const BarConfig bar = ConfigService::resolveForOutput(base, output, uiScale);
-      if (!bar.enabled || !chromeReservesEdge(bar.hide)) {
-        continue;
+  namespace {
+
+    std::int32_t& edgeOf(ChromeEdges& edges, DockEdge edge) {
+      switch (edge) {
+      case DockEdge::Top:
+        return edges.top;
+      case DockEdge::Bottom:
+        return edges.bottom;
+      case DockEdge::Left:
+        return edges.left;
+      case DockEdge::Right:
+        return edges.right;
       }
-      std::int32_t& edge = bar.position == "bottom" ? edges.bottom
-          : bar.position == "left"                  ? edges.left
-          : bar.position == "right"                 ? edges.right
-                                                    : edges.top;
-      edge += reservedBarEdgeDistance(bar, config.shell.shadow);
+      return edges.bottom;
     }
-    const DockConfig dock = ConfigService::resolveForOutput(config.dock, output, uiScale);
-    if (dock.enabled) {
-      const auto geometry = dock::computeSurfaceGeometry(
-          dock, config.shell.shadow, 0, false, output.effectiveLogicalWidth(), output.effectiveLogicalHeight()
-      );
-      if (geometry.exclusiveZone > 0) {
-        switch (dock.position) {
-        case DockEdge::Top:
-          edges.top += geometry.exclusiveZone + std::max(0, geometry.marginTop);
-          break;
-        case DockEdge::Bottom:
-          edges.bottom += geometry.exclusiveZone + std::max(0, geometry.marginBottom);
-          break;
-        case DockEdge::Left:
-          edges.left += geometry.exclusiveZone + std::max(0, geometry.marginLeft);
-          break;
-        case DockEdge::Right:
-          edges.right += geometry.exclusiveZone + std::max(0, geometry.marginRight);
-          break;
+
+    DockEdge edgeOf(const BarConfig& bar) {
+      return bar.position == "bottom" ? DockEdge::Bottom
+          : bar.position == "left"    ? DockEdge::Left
+          : bar.position == "right"   ? DockEdge::Right
+                                      : DockEdge::Top;
+    }
+
+    template <typename Use> void forEachBar(const Config& config, const WaylandOutput& output, const Use& use) {
+      for (const auto& base : config.bars) {
+        const BarConfig bar = ConfigService::resolveForOutput(base, output, config.accessibility.uiScale);
+        if (bar.enabled) {
+          use(bar, reservedBarEdgeDistance(bar, config.shell.shadow));
         }
       }
     }
+
+    // The edges taken by what `stands` holds for.
+    template <typename Stands>
+    ChromeEdges edgesOf(const Config& config, const WaylandOutput& output, const Stands& stands) {
+      ChromeEdges edges;
+      forEachBar(config, output, [&](const BarConfig& bar, std::int32_t depth) {
+        if (stands(bar.hide)) {
+          edgeOf(edges, edgeOf(bar)) += depth;
+        }
+      });
+      DockConfig dock = ConfigService::resolveForOutput(config.dock, output, config.accessibility.uiScale);
+      if (!dock.enabled || !stands(dock.hide) || dock::panelHolding(config, output, std::nullopt).has_value()) {
+        return edges;
+      }
+      // Measured as a dock that stays: a hiding one says it reserves nothing.
+      dock.hide = ChromeHiding::Never;
+      const auto geometry = dock::computeSurfaceGeometry(
+          dock, config.shell.shadow, 0, false, output.effectiveLogicalWidth(), output.effectiveLogicalHeight()
+      );
+      const std::int32_t margin = dock.position == DockEdge::Top ? geometry.marginTop
+          : dock.position == DockEdge::Bottom                    ? geometry.marginBottom
+          : dock.position == DockEdge::Left                      ? geometry.marginLeft
+                                                                 : geometry.marginRight;
+      std::int32_t& edge = edgeOf(edges, dock.position);
+      edge += geometry.exclusiveZone + std::max(0, margin);
+      forEachBar(config, output, [&](const BarConfig& bar, std::int32_t depth) {
+        if (!stands(bar.hide) && edgeOf(bar) == dock.position) {
+          edge += depth; // the dock stands past it (hidingBarDepth)
+        }
+      });
+      return edges;
+    }
+
+  } // namespace
+
+  ChromeEdges chromeEdges(const Config& config, const WaylandOutput& output) {
+    return edgesOf(config, output, chromeReservesEdge);
+  }
+
+  ChromeEdges unreservedRestingEdges(const Config& config, const WaylandOutput& output) {
+    const ChromeEdges resting =
+        edgesOf(config, output, [](ChromeHiding hiding) { return hiding != ChromeHiding::Always; });
+    const ChromeEdges reserved = chromeEdges(config, output);
+    return {
+        .left = std::max(0, resting.left - reserved.left),
+        .top = std::max(0, resting.top - reserved.top),
+        .right = std::max(0, resting.right - reserved.right),
+        .bottom = std::max(0, resting.bottom - reserved.bottom),
+    };
+  }
+
+  std::int32_t hidingBarDepth(const Config& config, const WaylandOutput& output, DockEdge edge) {
+    std::int32_t total = 0;
+    forEachBar(config, output, [&](const BarConfig& bar, std::int32_t depth) {
+      if (!chromeReservesEdge(bar.hide) && edgeOf(bar) == edge) {
+        total += depth;
+      }
+    });
+    return total;
+  }
+
+  ChromeEdges otherBarEdges(const Config& config, const WaylandOutput& output, const BarConfig& bar) {
+    ChromeEdges edges;
+    forEachBar(config, output, [&](const BarConfig& other, std::int32_t depth) {
+      if (other.name != bar.name && chromeReservesEdge(other.hide)) {
+        edgeOf(edges, edgeOf(other)) += depth;
+      }
+    });
     return edges;
   }
 

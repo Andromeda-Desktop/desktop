@@ -51,7 +51,7 @@
 #include <utility>
 
 namespace settings {
-  namespace schema = noctalia::config::schema;
+  namespace schema = andromeda::config::schema;
 
   // File/Folder/Glyph carry a String value; Select an Enum; ColorSpec a Color; the rest map 1:1.
   schema::WidgetSettingType schemaTypeForControl(WidgetControlKind control) {
@@ -1241,20 +1241,20 @@ namespace settings {
 
   } // namespace
 
-  noctalia::config::schema::WidgetSettingSchema widgetSettingSchema(std::string_view type) {
+  andromeda::config::schema::WidgetSettingSchema widgetSettingSchema(std::string_view type) {
     if (auto fields = typedWidgetSettingSchema(type)) {
       return std::move(*fields);
     }
-    noctalia::config::schema::WidgetSettingSchema out;
+    andromeda::config::schema::WidgetSettingSchema out;
     for (const auto& spec : widgetSettingSpecs(type, nullptr)) {
       out.push_back(spec.schema);
     }
     return out;
   }
 
-  noctalia::config::schema::WidgetSettingSchema
+  andromeda::config::schema::WidgetSettingSchema
   widgetSettingSchema(std::string_view type, const WidgetConfig* config, scripting::PluginRegistry* pluginRegistry) {
-    noctalia::config::schema::WidgetSettingSchema out;
+    andromeda::config::schema::WidgetSettingSchema out;
     if (auto pluginEntry = resolvePluginWidget(type, pluginRegistry)) {
       for (const auto& spec : manifestSettingSpecs(pluginEntry->entry->settings)) {
         out.push_back(spec.schema);
@@ -1283,7 +1283,7 @@ namespace settings {
     return out;
   }
 
-  std::optional<noctalia::config::schema::WidgetSettingField>
+  std::optional<andromeda::config::schema::WidgetSettingField>
   findWidgetSettingField(std::string_view widgetType, std::string_view settingKey) {
     if (auto fields = typedWidgetSettingSchema(widgetType)) {
       const auto field = std::ranges::find(*fields, settingKey, &schema::WidgetSettingField::key);

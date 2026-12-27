@@ -272,6 +272,10 @@ private:
   std::optional<std::size_t> m_dropCaret;
   void publishPrimary();
   void pastePrimaryAt(std::size_t offset);
+  // False without text, else the text replaced the selection.
+  bool insertPaste(const std::optional<std::string>& text);
+  // What a key does after its edit, for text that arrives later.
+  void applyLateEdit();
   enum class EditCoalesceKind : std::uint8_t {
     None = 0,
     Typing = 1,
@@ -445,6 +449,7 @@ private:
   bool m_caretShown = true;
   bool m_windowActive = true;
   Timer m_cursorBlinkTimer;
+  std::chrono::steady_clock::time_point m_cursorBlinkSince; // the last key, click or focus gain
 
   std::function<void(const std::string&)> m_onChange;
   std::function<void(const std::string&)> m_onSubmit;

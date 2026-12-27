@@ -1,7 +1,7 @@
 // "Always for <app>" in the window menu and the sizes in Settings: what each writes, when it is chosen, and what it
 // lets go of.
 
-#include "shell/window_menu/window_rule_choices.h"
+#include "system/window_rule_choices.h"
 #include "tests/test_check.h"
 
 int main() {

@@ -16,9 +16,9 @@ build = "compositor"
 
 [[feature]]
 name = "input: pointer and cursor"
-keywords = ["pointer", "cursor", "mouse", "hotspot", "shake", "find"]
+keywords = ["pointer", "cursor", "mouse", "hotspot", "shake", "find", "scroll speed", "touchpad scroll"]
 module = "compositor"
-entry = ["compositor/src/input/cursor.cpp", "compositor/src/input/cursor_grab.cpp", "compositor/src/input/cursor_constraint.cpp", "compositor/src/input/pointer_shake.cpp", "compositor/src/input/large_pointer.cpp"]
+entry = ["compositor/src/input/cursor.cpp", "compositor/src/input/finger_scroll.cpp", "compositor/src/input/cursor_grab.cpp", "compositor/src/input/cursor_constraint.cpp", "compositor/src/input/pointer_shake.cpp", "compositor/src/input/large_pointer.cpp"]
 test = "compositor/tests/harness"
 build = "compositor"
 
@@ -42,7 +42,7 @@ build = "compositor"
 name = "accessibility: read aloud, live captions, voice typing"
 keywords = ["read aloud", "speech", "captions", "subtitles", "dictation", "voice typing", "tts"]
 module = "shell"
-entry = ["shell/src/app/speech_features.cpp", "shell/src/speech/read_aloud.cpp", "shell/src/speech/live_captions.cpp", "shell/src/speech/voice_typing.cpp", "shell/src/shell/captions/captions_panel.cpp"]
+entry = ["libdesk-system/src/dbus/speech/speech_client.h", "shell/src/app/speech_features.cpp", "shell/src/speech/read_aloud.cpp", "shell/src/speech/live_captions.cpp", "shell/src/speech/voice_typing.cpp", "shell/src/shell/captions/captions_panel.cpp"]
 test = "shell/tests/read_aloud_test.cpp"
 build = "shell"
 
@@ -130,7 +130,7 @@ build = "compositor"
 name = "rendering: frame loop and renderer"
 keywords = ["render", "rendering", "frame", "frame loop", "renderer", "gpu", "egl", "andromedafx"]
 module = "compositor"
-entry = ["compositor/andromedafx/render/egl.c", "compositor/andromedafx/render/fx_renderer", "compositor/src/core/main_loop_worker.cpp"]
+entry = ["compositor/andromedafx/render/egl.c", "compositor/andromedafx/render/fx_renderer", "compositor/src/util/main_loop_worker.cpp"]
 test = "tests/glass-live.sh"
 build = "compositor"
 notes = "andromedafx is the effect renderer; fx_renderer is a directory."
@@ -425,9 +425,9 @@ build = "shell"
 
 [[feature]]
 name = "dock"
-keywords = ["dock", "taskbar", "task bar", "app dock", "pinned apps"]
+keywords = ["dock", "taskbar", "task bar", "app dock", "pinned apps", "live clock icon"]
 module = "shell"
-entry = ["shell/src/shell/dock/dock.cpp", "shell/src/shell/dock/dock_model.cpp", "shell/src/shell/dock/pinned_apps.cpp"]
+entry = ["shell/src/shell/dock/dock.cpp", "shell/src/shell/dock/dock_model.cpp", "shell/src/system/pinned_apps.cpp", "shell/src/shell/clock_icon.cpp"]
 test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
@@ -575,7 +575,7 @@ notes = "quick_setting decides which rows change outside the window and what the
 name = "timers"
 keywords = ["timer", "countdown", "alarm", "10 min", "egg timer"]
 module = "shell"
-entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/calendar_panel/timer_card.cpp", "shell/src/shell/calendar_panel/timer_panel.cpp", "shell/src/shell/bar/widgets/live_running_face.h"]
+entry = ["shell/src/countdown/countdown.h", "shell/src/countdown/countdown_service.cpp", "shell/src/launcher/timer_provider.cpp", "shell/src/shell/timer_card.cpp", "shell/src/shell/calendar_panel/timer_panel.cpp", "shell/src/shell/bar/widgets/live_running_face.h"]
 test = "tests/e2e/timer.sh"
 build = "shell"
 notes = "countdown.h has the rules without drawing or sound (countdown_test); the service saves, rings and notifies. core/timer_manager.h is the shell's own Timer, not this. In the bar all timers are one LiveActivity (Application::syncLiveActivity); tests/e2e/timer_pill.sh."
@@ -593,7 +593,7 @@ notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); th
 name = "launcher: commands"
 keywords = ["launcher commands", "volume 40", "typed value", "quick toggle", "wifi off", "snap left"]
 module = "shell"
-entry = ["shell/src/launcher/command_provider.cpp", "shell/src/launcher/panel_provider.cpp", "shell/src/shell/settings/shortcut_actions.h"]
+entry = ["shell/src/launcher/command_provider.cpp", "shell/src/launcher/panel_provider.cpp", "shell/src/compositors/shortcut_actions.h"]
 test = "tests/e2e/launcher_commands.sh"
 build = "shell"
 notes = "shortcut_actions holds the action list and names that Settings > Shortcuts also shows. The Control Center's switches come from PanelProvider."
@@ -723,6 +723,14 @@ keywords = ["lock helper", "lock process", "lock crash", "helper"]
 module = "shell"
 entry = ["shell/src/shell/lockscreen/lock_helper_process.cpp", "shell/src/shell/lockscreen/lock_helper.cpp"]
 test = "tests/e2e/lock_helper_crash.sh"
+build = "shell"
+
+[[feature]]
+name = "lock screen after crashes"
+keywords = ["plain lock", "simple lock screen", "lock keeps crashing", "lock recovery"]
+module = "shell"
+entry = ["shell/src/shell/lockscreen/lock_recovery.cpp", "session/andromeda-lock.service"]
+test = "tests/e2e/lock_plain.sh"
 build = "shell"
 
 [[feature]]
@@ -1350,6 +1358,15 @@ build = "compositor"
 notes = "Every release carries andromeda-symbols-TAG[-ubuntu|-debian]-x86_64.tar and fails without it. tools/trace-report.py REPORT names functions and lines."
 
 [[feature]]
+name = "plain start of the compositor after repeated crashes"
+keywords = ["plain start", "compositor crash", "crash loop", "start limit", "session ends", "without effects"]
+module = "compositor"
+entry = ["compositor/src/config/plain_start.cpp", "compositor/data/andromeda.service.in", "protocol/crash_times.h", "shell/src/app/application_ipc.cpp"]
+test = "tests/e2e/plain_start.sh"
+build = "compositor"
+notes = "Unit test: plain-start; harness check: session/restart_plain. The config-reload action ends it. Notes in compositor/docs/design/configuration-reload.md."
+
+[[feature]]
 name = "one report file"
 keywords = ["report", "save a report", "report-save", "problems", "debug report", "bug report"]
 module = "shell"
@@ -1357,6 +1374,15 @@ entry = ["shell/src/system/crash_report.cpp", "shell/src/shell/settings/settings
 test = "tests/e2e/report_save.sh"
 build = "shell"
 notes = "Super+Alt+B, Settings > Problems and andromeda debug report write the same file. Unit tests: crash_records_test, cli-debug."
+
+[[feature]]
+name = "safe mode (the desktop after repeated crashes)"
+keywords = ["safe mode", "keeps crashing", "crash loop", "plain desktop", "without plugins", "try normal again", "desktop isn't running"]
+module = "shell"
+entry = ["shell/src/app/safe_mode.cpp", "shell/src/app/application_safe_mode.cpp", "shell/src/shell/safe_mode/safe_mode_panel.cpp", "shell/src/shell/bar/widgets/safe_mode_widget.cpp", "session/andromeda-shell.service", "compositor/src/scene/shell_notice.cpp"]
+test = "tests/e2e/safe_mode.sh"
+build = "shell"
+notes = "The unit counts the crashes; config/safe_layer.h is what ConfigService asks. Unit test: safe_mode_test."
 
 [[feature]]
 name = "crash watcher"
@@ -1376,6 +1402,15 @@ build = "compositor"
 notes = "Reports go to ~/.local/state/andromeda/crashes and /var/lib/andromeda-system/crashes, for andromeda debug crashes. Unit tests: run-record, stall-watch; system/tests/boot_report_bus.sh."
 
 [[feature]]
+name = "a frozen shell or lock screen starts again"
+keywords = ["frozen", "freeze", "hang", "hung", "not responding", "shell restart", "watchdog"]
+module = "shell"
+entry = ["shell/src/app/frozen_end.cpp", "protocol/loop_state.h", "protocol/stall_watch.h", "shell/src/app/main_loop.cpp"]
+test = "tests/e2e/frozen_restart.sh"
+build = "shell"
+notes = "loop_state.h tells a hang from a wait for the kernel, memory or a debugger, for the compositor's hang_watch.cpp too. Unit tests: frozen_end_test, stall-watch, hang-watch."
+
+[[feature]]
 name = "sleep and wake"
 keywords = ["sleep", "suspend", "resume", "wake", "stuck wake", "sleep report", "secondary card"]
 module = "system"
@@ -1391,6 +1426,15 @@ module = "system"
 entry = ["system/crates/andromeda-system/src/memory.rs", "system/crates/andromeda-system/src/procs.rs"]
 test = "system/tests"
 build = "system"
+
+[[feature]]
+name = "small computers: compressed swap"
+keywords = ["swap", "zram", "zswap", "low memory", "4 GB", "oom", "freeze", "old laptop"]
+module = "system"
+entry = ["system/data/andromeda-memory", "system/data/andromeda-memory.service", "protocol/oom_score.h", "session/memory"]
+test = "system/tests/memory_service.sh"
+build = "system"
+notes = "The head of andromeda-memory says which computer gets what, and how to have none of it."
 
 [[feature]]
 name = "storage and drives (system)"
@@ -1464,6 +1508,15 @@ entry = ["system/crates/andromeda-store/src/service.rs", "system/crates/andromed
 test = "system/tests/store_bus.py"
 build = "system"
 notes = "Apps from other places: packages.rs (apt and pacman, through UpdateHelper1.Apps) and snap.rs (snapd). Which package is which app is in the andromeda-packages crate, which the helper reads too, so it takes an app's id and never a package's name. Apps tried for a day: trials.rs, woken every hour by andromeda-store-trials.timer while there is one."
+
+[[feature]]
+name = "Store1: downloaded .deb and AppImage files"
+keywords = ["deb", "appimage", "app file", "downloaded app", "install file", "open once", "double-click install"]
+module = "system"
+entry = ["system/crates/andromeda-store/src/service/from_file.rs", "system/crates/andromeda-store/src/appimages.rs", "system/crates/andromeda-store/src/debs.rs", "system/crates/andromeda-app-file/src", "system/crates/andromeda-update-helper/src/transaction_apt_file.rs"]
+test = "system/tests/app_files_bus.py"
+build = "system"
+notes = "andromeda-app-file reads a file nobody trusts yet: no network, no files but its input, nothing in it runs. An AppImage is unpacked into ~/.local/share/andromeda/apps, so it needs no FUSE. A package goes through UpdateHelper1.Apps.InstallFile, which undoes everything when it fails and keeps a record, so that a removal takes what came along. The test changes the packages of its machine: containers only."
 
 [[feature]]
 name = "UpdateHelper1.Apps (installs and removes one app of the distribution)"
@@ -1742,12 +1795,30 @@ test = "tests/e2e/files_search.sh"
 build = "shell"
 
 [[feature]]
-name = "apps: Photos, photo edits"
-keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "highlights", "shadows", "black and white", "warmth", "original photo", "back to original", "draw on photo", "arrow", "text on photo", "marker", "blur a face", "hide", "redact"]
+name = "apps: every song, video or photo on this computer"
+keywords = ["all songs", "all videos", "all photos", "whole computer", "find media", "without adding folders", "own files", "ringtones", "game sounds"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/files/photo_editor.cpp", "libdesk-ui/src/ui/files/photo_dial.cpp", "libdesk-ui/src/ui/files/photo_edit.cpp", "libdesk-ui/src/ui/files/photo_shader.cpp", "libdesk-ui/src/ui/files/photo_ink.cpp", "libdesk-ui/src/ui/files/photo_marks.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
+entry = ["libdesk-system/src/system/index_files.h", "indexer/src/query_server.h", "indexer/src/skip_rules.cpp"]
+test = "libdesk-system/tests/index_files_test.cpp"
+build = "shell"
+notes = "An app starts an IndexFiles with a kind and gets the files, then again whenever they change. What belongs to a program, a game or a project is left out in the index (programFile, programFolder)."
+
+[[feature]]
+name = "apps: Photos, photo edits"
+keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "highlights", "shadows", "black and white", "warmth", "original photo", "back to original", "draw on photo", "arrow", "text on photo", "marker", "blur a face", "hide", "redact", "part of a photo", "select sky", "select person", "mask"]
+module = "shell"
+entry = ["libdesk-ui/src/ui/files/photo_editor.cpp", "libdesk-ui/src/ui/files/photo_dial.cpp", "libdesk-ui/src/ui/files/photo_edit.cpp", "libdesk-ui/src/ui/files/photo_shader.cpp", "libdesk-ui/src/ui/files/photo_ink.cpp", "libdesk-ui/src/ui/files/photo_marks.cpp", "libdesk-ui/src/ui/files/photo_parts.cpp", "libdesk-ui/src/ui/files/photo_editor_parts.cpp", "libdesk-ui/src/ui/files/photo_parts_bar.cpp", "system/crates/andromeda-photo-parts/src/lib.rs", "apps/files/src/photo_finder.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
 test = "tests/e2e/files_photo_edit.sh"
 build = "shell"
+
+[[feature]]
+name = "apps: Photos, photo library"
+keywords = ["all photos", "photos by day", "timeline", "photo places", "starred photos", "videos", "search photos", "photo grid", "years", "pick photos", "live photo", "date taken", "find photos", "photos in downloads", "what is a photo"]
+module = "shell"
+entry = ["apps/files/src/photos_page.cpp", "apps/files/src/photo_library.cpp", "apps/files/src/photo_rule.cpp", "apps/files/src/media_facts.cpp", "libdesk-ui/src/ui/files/photo_grid.cpp", "libdesk-ui/src/ui/files/photo_rows.cpp"]
+test = "tests/e2e/photos_library.sh"
+build = "shell"
+notes = "Photos outside Pictures come from the file index (libdesk-system/src/system/index_files.h) and count when photo_rule.cpp says so: tests/e2e/photos_finds.sh."
 
 [[feature]]
 name = "apps: Files tabs and Open In"
@@ -1783,26 +1854,26 @@ build = "shell"
 
 [[feature]]
 name = "apps: Files FileManager1 and pickers"
-keywords = ["filemanager1", "file manager dbus", "file picker", "open file dialog", "picker", "email portal", "compose email"]
+keywords = ["filemanager1", "file manager dbus", "file picker", "open file dialog", "picker", "email portal", "compose email", "save dialog", "open now", "open folders"]
 module = "shell"
-entry = ["apps/files/src/file_manager1.cpp", "apps/files/src/picker_portal.cpp", "apps/files/src/email_portal.cpp"]
+entry = ["apps/files/src/file_manager1.cpp", "apps/files/src/picker_portal.cpp", "apps/files/src/open_folders.cpp", "apps/files/src/email_portal.cpp"]
 test = "tests/e2e/files_filemanager1.sh"
 build = "shell"
 
 [[feature]]
 name = "apps: Player"
-keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist"]
+keywords = ["player", "video", "music", "media player", "player library", "up next", "video queue", "search music", "playlist", "playing bar", "queue", "play next", "play last", "shuffle", "repeat", "lyrics", "lrc", "karaoke", "keep watching", "watch history", "videos page", "home page", "cut a video", "trim", "crop a video", "turn a video", "rotate a video", "split a video", "join clips", "mini player", "small window", "subtitle timing", "subtitle delay"]
 module = "shell"
 entry = ["apps/player/src", "apps/player/meson.build"]
 test = "tests/e2e/player_library.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh."
+notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without a sound server: tests/e2e/player_no_sound_server.sh. Up next and the playing bar: tests/e2e/player_queue.sh. Lyrics: tests/e2e/player_lyrics.sh. The window of a video (its shape, Back and the buttons on it): tests/e2e/player_video_window.sh. Home, Videos and Keep watching: src/player_home.cpp, tests/e2e/player_home.sh. Songs and videos from the whole computer: src/found_media.cpp, tests/e2e/player_finds.sh. Cutting and joining videos: src/video_cut.cpp writes, src/player_cut.cpp and src/cut_panel.cpp show, tests/e2e/player_cut.sh, tests/video_cut.sh. Cropping and turning: src/crop_frame.cpp and src/cut_view.h, tests/e2e/player_crop_turn.sh. The small window for music: src/player_mini.cpp and src/mini_player.cpp, tests/e2e/player_small_window.sh. When the subtitles show: src/subtitle_timing.cpp, tests/e2e/player_subtitles.sh. Play on the cover of an album: tests/e2e/player_cover_play.sh."
 
 [[feature]]
 name = "apps: Viewer"
-keywords = ["viewer", "image viewer", "pdf", "document viewer", "photo", "print a document", "recent documents", "keep reading", "highlight color", "remove highlight", "rotate a page", "turn a page", "read a note", "comment"]
+keywords = ["viewer", "image viewer", "pdf", "document viewer", "photo", "print a document", "recent documents", "keep reading", "highlight color", "remove highlight", "rotate a page", "turn a page", "read a note", "comment", "fill in a form", "sign a pdf", "save a copy", "compress pdf", "pdf password", "merge pdf", "split pdf", "reorder pages", "page numbers", "watermark", "crop pages", "read a pdf aloud", "fit the text to the window", "reading view"]
 module = "shell"
-entry = ["apps/viewer/src", "apps/viewer/meson.build", "libdesk-app/src/app/print_dialog.cpp", "andromeda-preview/helper/src/annotate.rs"]
+entry = ["apps/viewer/src", "apps/viewer/meson.build", "libdesk-app/src/app/print_dialog.cpp", "andromeda-preview/helper/src/edit.rs", "andromeda-preview/helper/src/copy.rs", "andromeda-preview/pdf/src"]
 test = "tests/e2e/viewer_pdf.sh"
 build = "shell"
 notes = "Entry is a directory. Own meson tree (apps/viewer/meson.build)."
@@ -1827,12 +1898,12 @@ notes = "Entry is a directory. Own meson tree (apps/time/meson.build). A window 
 
 [[feature]]
 name = "apps: App Store"
-keywords = ["app store", "store window", "compare apps", "app page", "app permissions", "screenshots", "appstream", "app updates", "go back to a version", "your apps", "unused apps", "undo removal", "bring apps", "app source", "try for a day", "app sets"]
+keywords = ["app store", "store window", "compare apps", "app page", "app permissions", "screenshots", "appstream", "app updates", "go back to a version", "your apps", "unused apps", "undo removal", "bring apps", "app source", "try for a day", "app sets", "install a downloaded file"]
 module = "shell"
 entry = ["apps/store/src", "apps/store/meson.build", "system/crates/andromeda-store/src/shelves.rs"]
 test = "tests/e2e/store_window.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (libdesk-system store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); ratings, reviews and download counts: store_reviews.cpp over opinions.rs, asked only after a yes on an app's page and never for a list (test: tests/e2e/store_reviews.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
+notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (libdesk-system store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); ratings, reviews and download counts: store_reviews.cpp over opinions.rs, asked only after a yes on an app's page and never for a list (test: tests/e2e/store_reviews.sh); the window for a downloaded .deb or AppImage: file_window.cpp (test: tests/e2e/store_files.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
 
 [[feature]]
 name = "apps: Notes"

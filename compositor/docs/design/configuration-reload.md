@@ -42,12 +42,18 @@ Output state and workspace inventory are independent effects.
 - Changing an output's direct scanout policy damages and schedules only outputs whose resolved policy changed. It does not reapply output state or invalidate the overview.
 - Changing `[effects]`, any `[effects.preset.*]` table or its shader file, an output's `screen_effect`, an animation event's `effect`, `[animation.windows_drag]`, or any window rule while a rule sets `border_effect` or `window_effect` sets the `effects` flag. The registry re-prepares, compiling only presets whose kind or source changed; every mapped window re-resolves its effects; outputs reapply screen and cursor effects, and each output with an eligible instance schedules an effect frame. The flag refreshes nothing else.
 - A `[colors]` change reaches palette uniforms without recompiling any program: `viewChrome` rebinds border and window slots and reapplies every output's screen and cursor effects, and animation slots take it at their next update.
-- `general.autostart` commands run only during startup, never during reload.
+- `general.autostart` commands run only during startup, never during reload. The one exception is the `config-reload` action that ends a plain start.
 - `general.xwayland` changes require a compositor restart.
 - `[drm]` changes require a restart because GPU selection happens before backend creation.
 - `[environment]` values are applied and synchronized to the systemd user manager only during startup. A reload does not mutate the compositor, user manager, or existing process environments. Traditional D-Bus activation sees only the graphical connection variables. Removing a key does not unset a value already held by the user manager.
 
 A section can affect more than one runtime consumer. Keep those dependencies explicit when adding configuration fields, rather than falling back to a full session refresh.
+
+## Plain start
+
+`andromeda.service` counts crashes in `$XDG_RUNTIME_DIR/andromeda-compositor-crashes`, and its start limit ends the session at the third one within a minute. The start after two of them is plain (`src/config/plain_start.h`): `[effects]`, window and layer rules, `general.autostart`, glass and animations are left out of `config()`. Screens, input, shortcuts and layout stay. No file changes, and `ConfigStore::resolved()` keeps the user's values, so a save from Settings loses none.
+
+Automatic reloads stay plain. The `config-reload` action commits the user's settings in full, runs the start commands that were left out and tells the shell to take its notice away. If those settings fail to load, the plain configuration stays.
 
 ## Verification
 
@@ -65,3 +71,4 @@ The relevant regression coverage is in:
 - [`tests/harness/checks/output/scratchpad_reposition.sh`](../../tests/harness/checks/output/scratchpad_reposition.sh), which checks scratchpad geometry, backdrop, and focus across live output changes.
 - [`tests/harness/checks/output/enable_actions.sh`](../../tests/harness/checks/output/enable_actions.sh), which checks config override boundaries, output object recreation, and restoration after no output objects remain.
 - [`tests/harness/checks/session/environment.sh`](../../tests/harness/checks/session/environment.sh), which checks that environment changes remain unapplied until restart.
+- [`tests/harness/checks/session/restart_plain.sh`](../../tests/harness/checks/session/restart_plain.sh), which checks that the third start within a minute is plain and that `config-reload` brings the rest back.

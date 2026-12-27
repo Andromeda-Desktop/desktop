@@ -6,7 +6,7 @@
 
 #include "dbus/accounts/accounts_service.h"
 #include "i18n/i18n.h"
-#include "shell/dock/pinned_apps.h"
+#include "system/pinned_apps.h"
 #include "ui/builders.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/virtual_grid_view.h"
@@ -18,12 +18,12 @@
 
 namespace {
 
-  using StartView = ShellConfig::LauncherStartView;
+  using StartView = LauncherStartView;
 
   constexpr std::array<StartView, 3> kStartViews{StartView::Category, StartView::Grid, StartView::List};
 
   const EnumOption<StartView>& startViewOption(StartView view) {
-    return *std::ranges::find(ShellConfig::kLauncherStartViews, view, &EnumOption<StartView>::value);
+    return *std::ranges::find(kLauncherStartViews, view, &EnumOption<StartView>::value);
   }
 
   std::string startViewLabel(StartView view) { return i18n::tr(std::string(startViewOption(view).labelKey)); }
@@ -66,7 +66,7 @@ namespace {
 
 bool LauncherPanel::usesStartLayout() const {
   return m_scopedProviderId.empty() && m_config != nullptr
-      && m_config->config().shell.launcher.layout == ShellConfig::LauncherLayout::Start;
+      && launcherSettings(m_config->config()).layout == LauncherLayout::Start;
 }
 
 std::string LauncherPanel::launcherPlaceholder() const {
@@ -76,8 +76,8 @@ std::string LauncherPanel::launcherPlaceholder() const {
   return i18n::tr(usesStartLayout() ? "launcher.start.search-placeholder" : "launcher.search-placeholder");
 }
 
-ShellConfig::LauncherStartView LauncherPanel::startView() const {
-  return m_config != nullptr ? m_config->config().shell.launcher.startView : StartView::Category;
+LauncherStartView LauncherPanel::startView() const {
+  return m_config != nullptr ? launcherSettings(m_config->config()).startView : StartView::Category;
 }
 
 float LauncherPanel::startHomeHeight() const {
@@ -329,7 +329,8 @@ void LauncherPanel::createStartSheet(std::unique_ptr<Input> input, std::unique_p
 void LauncherPanel::rebuildStartHome() {
   m_startPinned.clear();
   if (m_config != nullptr) {
-    for (const DesktopEntry& entry : shell::dock::pinned_apps::resolveEntries(m_config->config().shell.launcher.pinned)) {
+    for (const DesktopEntry& entry :
+         shell::dock::pinned_apps::resolveEntries(launcherSettings(m_config->config()).pinned)) {
       const auto it = std::ranges::find_if(m_allResults, [&entry](const LauncherResult& r) {
         return r.providerId == kApplicationsProviderId && r.desktopActionId.empty() && r.desktopEntryPath == entry.path;
       });
@@ -403,7 +404,7 @@ void LauncherPanel::syncStartSheet() {
   show(m_ui.body, !cards);
 }
 
-void LauncherPanel::setStartView(ShellConfig::LauncherStartView view) {
+void LauncherPanel::setStartView(LauncherStartView view) {
   if (m_config == nullptr || view == startView()) {
     return;
   }

@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "dbus/file_manager1.h"
 #include "launcher/launcher_provider.h"
+#include "launcher/provider_roles.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -16,7 +17,7 @@ class ClipboardService;
 class SessionBus;
 
 // Clipboard history as a launcher mode (DESIGN.md "Launcher media modes"): newest first, pinned on top.
-class ClipboardProvider : public LauncherProvider {
+class ClipboardProvider : public LauncherProvider, public LauncherClipboardRole {
 public:
   ClipboardProvider(ClipboardService* clipboard, SessionBus* bus) : m_clipboard(clipboard), m_fileManager(bus) {}
 
@@ -45,17 +46,13 @@ public:
   // A copied-files entry: copies its paths as text, one per line; shows the first one in its folder.
   void copyPaths(const LauncherResult& result);
   void reveal(const LauncherResult& result);
-  // The stored text preview of a text entry (the row title is only its first line).
-  [[nodiscard]] std::string text(const LauncherResult& result) const;
-  // Runs `use` with the whole text of a text entry, once its payload is read.
-  void withText(const LauncherResult& result, std::function<void(const std::string&)> use);
-  // Loads the result's image data URI next (front of the queue); the results refresh when it lands.
-  void requestThumbnail(const LauncherResult& result);
+  [[nodiscard]] std::string text(const LauncherResult& result) const override;
+  void withText(const LauncherResult& result, std::function<void(const std::string&)> use) override;
+  void requestThumbnail(const LauncherResult& result) override;
   // Loads the thumbnails of the newest image entries in the background, so the next open lists them in its first
   // frame. Call it when the history changes.
   void warmThumbnails() const;
-  // Payload size in bytes, for the preview details.
-  [[nodiscard]] std::size_t byteSize(const LauncherResult& result) const;
+  [[nodiscard]] std::size_t byteSize(const LauncherResult& result) const override;
 
 private:
   [[nodiscard]] std::size_t indexOf(const LauncherResult& result) const;

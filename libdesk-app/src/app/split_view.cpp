@@ -241,6 +241,13 @@ void SplitView::buildCards(Renderer& renderer, const std::vector<std::uint64_t>&
         m_callbacks.drag(id, Callbacks::DragPhase::Move, data.sceneX, data.sceneY);
       }
     });
+    // The pointer was taken away (a lock, a grab): no release follows.
+    area->setOnCancel([this, press, id = card.id] {
+      press->down = false;
+      if (isPaneDrag(id)) {
+        cancelPaneDrag();
+      }
+    });
     Caption parts = m_callbacks.caption(card.id);
     // The window's header is gone in a split: the top left card holds its sidebar button, and the window buttons when
     // the desktop puts them on the left.

@@ -1,6 +1,5 @@
 #include "shell/hot_corners/hot_corners.h"
 
-#include "app/application.h"
 #include "compositors/compositor_detect.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
@@ -42,7 +41,7 @@ namespace {
   }
 } // namespace
 
-HotCorners::HotCorners(Application* app) : m_app(app) {}
+HotCorners::HotCorners(Hooks hooks) : m_hooks(std::move(hooks)) {}
 
 HotCorners::~HotCorners() { destroySurfaces(); }
 
@@ -170,10 +169,10 @@ void HotCorners::destroySurfaces() { m_instances.clear(); }
 void HotCorners::triggerAction(const std::string& action, const std::string& command, wl_output* output) {
   if (action == "command") {
     if (!command.empty()) {
-      m_app->runShellCommand(command);
+      m_hooks.runCommand(command);
     }
   } else if (action != "none" && !action.empty()) {
-    m_app->triggerShellAction(action, output);
+    m_hooks.triggerAction(action, output);
   }
 }
 
@@ -210,7 +209,7 @@ void HotCorners::buildCorner(Corner& corner, int position, wl_output* output) {
   // Tracking the bar's layer rather than always Overlay keeps the corners out of
   // the way of fullscreen/gaming surfaces when the bar is only on Top. Transient
   // surfaces opened later (panels, popups, the lock screen) still stack above.
-  const LayerShellLayer layer = m_app->hotCornerLayerForOutput(output);
+  const LayerShellLayer layer = m_hooks.layerForOutput(output);
   constexpr std::int32_t size = kTriggerZoneSize;
 
   std::uint32_t anchor = 0;

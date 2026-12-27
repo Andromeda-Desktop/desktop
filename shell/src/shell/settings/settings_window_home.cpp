@@ -7,6 +7,7 @@
 #include "dbus/network/inetwork_service.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
+#include "launcher/launcher_settings.h"
 #include "notification/notification_manager.h"
 #include "pipewire/pipewire_service.h"
 #include "render/core/renderer.h"
@@ -195,10 +196,10 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return mode.empty() ? std::string{} : homeText("windows-" + mode);
   }
   if (page == "launcher") {
-    const auto layout = cfg.shell.launcher.layout;
+    const auto layout = launcherSettings(cfg).layout;
     return homeText(
-        layout == ShellConfig::LauncherLayout::Start        ? "launcher-start"
-            : layout == ShellConfig::LauncherLayout::Simple ? "launcher-simple"
+        layout == LauncherLayout::Start        ? "launcher-start"
+            : layout == LauncherLayout::Simple ? "launcher-simple"
                                                             : "launcher-full"
     );
   }

@@ -38,12 +38,14 @@ namespace andromeda::index {
     int start();
     // Follows mounts and unmounts, after start(). A new root is filled by flush(), and a folder that was mounted inside a
     // root by a sweep. An opened drive is found by name only: reading its files for their text would keep it busy, and a
-    // busy drive cannot be ejected.
-    void setRoots(const SearchRoots& roots);
+    // busy drive cannot be ejected. False when that could not be written: call it again later.
+    bool setRoots(const SearchRoots& roots);
     // Reads pending inotify events (non-blocking) and marks their folders dirty.
     void readEvents();
     // Rescans dirty folders, those on opened drives last, until none is left (true) or the budget is spent.
     bool flush(std::chrono::milliseconds budget = std::chrono::milliseconds::max());
+    // The last flush() could not write to the index: its folders are still dirty, and it is worth a pause.
+    [[nodiscard]] bool writeFailed() const { return m_writeFailed; }
     // What flush() would read next is on an opened drive.
     [[nodiscard]] bool readsOpenedDrive() const { return !m_dirty.empty() && m_dirty.begin()->first.first; }
 
@@ -113,7 +115,7 @@ namespace andromeda::index {
     [[nodiscard]] bool changed(const Child& file, const DiskState& now) const;
     void apply(const Change& change);
     void apply(const std::vector<Change>& changes);
-    void commit();
+    bool commit();
 
     IndexDb& m_db;
     std::vector<Root> m_roots;
@@ -144,6 +146,7 @@ namespace andromeda::index {
     std::int64_t m_seen;             // changes on disk up to this time are in the index
     std::int64_t m_sweepSeen = 0;    // what m_seen becomes when this sweep ends well; 0 = it stays
     bool m_wrote = true;             // the index changed since m_seenFile was written
+    bool m_writeFailed = false;
   };
 
 } // namespace andromeda::index

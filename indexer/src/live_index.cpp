@@ -88,7 +88,7 @@ namespace andromeda::index {
     m_roots.push_back({.path = path.string(), .device = read ? st.st_dev : 0, .opened = opened});
   }
 
-  void LiveIndex::setRoots(const SearchRoots& roots) {
+  bool LiveIndex::setRoots(const SearchRoots& roots) {
     // The kernel drops the watches of an unmounted drive: an opened drive whose root lost its watch was taken out, and
     // the one there now may be another.
     readEvents();
@@ -107,11 +107,14 @@ namespace andromeda::index {
       m_db.removeTree(root.path);
       removed = true;
     }
-    commit();
+    const bool firstWritten = commit();
     std::vector<std::filesystem::path> all = roots.kept;
     all.insert(all.end(), roots.opened.begin(), roots.opened.end());
-    m_db.setRoots(all);
-    if (removed) {
+    const bool rootsWritten = m_db.setRoots(all);
+    m_wrote = true;
+    m_missed = !rootsWritten || m_missed;
+    const bool written = rootsWritten && firstWritten;
+    if (removed && firstWritten) {
       dropLostWatches();
     }
     m_roots.clear();
@@ -130,6 +133,7 @@ namespace andromeda::index {
     if (followMounts()) {
       beginSweep(true);
     }
+    return written;
   }
 
   bool LiveIndex::followMounts() {
@@ -240,6 +244,12 @@ namespace andromeda::index {
         offset += static_cast<ssize_t>(sizeof(inotify_event) + event->len);
         if ((event->mask & IN_Q_OVERFLOW) != 0) {
           beginSweep(true);
+          // A file written in place does not change its folder's time, and flush() runs even on battery.
+          for (const auto& [wd, id] : m_byWatch) {
+            if (const std::string path = m_db.pathOf(id); !path.empty()) {
+              markDirty(id, path);
+            }
+          }
           continue;
         }
         const auto it = m_byWatch.find(event->wd);
@@ -309,22 +319,33 @@ namespace andromeda::index {
       return true;
     }
     const auto until = deadline(budget);
+    std::vector<DirtyFolders::node_type> read;
     m_db.begin();
-    do {
-      const auto next = m_dirty.extract(m_dirty.begin());
-      rescan(next.key().second, next.mapped());
-    } while (!m_dirty.empty() && std::chrono::steady_clock::now() < until);
-    commit();
+    while (!m_dirty.empty() && !m_db.failed() && (read.empty() || std::chrono::steady_clock::now() < until)) {
+      read.push_back(m_dirty.extract(m_dirty.begin()));
+      rescan(read.back().key().second, read.back().mapped());
+    }
+    m_writeFailed = !commit();
+    if (m_writeFailed) {
+      for (auto& folder : read) {
+        m_dirty.insert(std::move(folder));
+      }
+    }
     return m_dirty.empty();
   }
 
-  void LiveIndex::commit() {
+  bool LiveIndex::commit() {
     m_wrote = true;
-    m_missed = !m_db.commit() || m_missed;
+    const bool ok = m_db.commit();
+    m_missed = !ok || m_missed;
+    return ok;
   }
 
   void LiveIndex::sweep() {
     m_sweep = SweepState::Idle;
+    m_files.clear();
+    m_fileNext = 0;
+    m_filesEnd.clear();
     beginSweep(true);
     while (!sweepSlice(std::chrono::milliseconds::max())) {
     }

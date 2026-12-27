@@ -98,6 +98,15 @@ int main() {
     ++g_failures;
   }
 
+  const int beforeStyle = changes;
+  portal->setButtonStyle(Style::WindowButtonStyle::Macos);
+  portal->publish();
+  if (!pumpUntil(shellBus, appBus, [] { return Style::windowButtonStyle() == Style::WindowButtonStyle::Macos; })
+      || changes == beforeStyle) {
+    std::println(stderr, "appearance_portal_test: the window button style did not reach the app or rebuild it");
+    ++g_failures;
+  }
+
   const int beforeClock = changes;
   portal->setClock(false);
   portal->publish();
@@ -218,6 +227,16 @@ int main() {
     ++g_failures;
   }
   expectPureBlack("pure black after a shell restart");
+  if (Style::windowButtonStyle() != Style::WindowButtonStyle::Macos) {
+    std::println(stderr, "appearance_portal_test: a shell restart lost the window button style");
+    ++g_failures;
+  }
+  restarted.setButtonStyle(Style::WindowButtonStyle::Windows);
+  restarted.publish();
+  if (!pumpUntil(restartBus, appBus, [] { return Style::windowButtonStyle() == Style::WindowButtonStyle::Windows; })) {
+    std::println(stderr, "appearance_portal_test: the restarted shell's window button style did not reach the app");
+    ++g_failures;
+  }
 
   // The shell's sliders reach apps, and the old keys an installed older app reads follow them.
   const glass::Settings sliders{.tint = 0.6F, .blur = 0.75F, .lens = 0.9F, .windowTint = 0.8F, .windowBlur = 0.5F};
@@ -330,6 +349,18 @@ int main() {
       })) {
     std::println(stderr, "appearance_portal_test: an older shell's glass keys did not convert");
     ++g_failures;
+  }
+
+  for (const auto& [name, style] : {std::pair{"windows", Style::WindowButtonStyle::Windows},
+                                    std::pair{"gtk", Style::WindowButtonStyle::Andromeda}}) {
+    frontend->emitSignal("SettingChanged")
+        .onInterface("org.freedesktop.portal.Settings")
+        .withArguments(std::string("org.andromeda.appearance"), std::string("window-button-style"),
+                       sdbus::Variant{std::string(name)});
+    if (!pumpUntil(frontendBus, oldAppBus, [style] { return Style::windowButtonStyle() == style; })) {
+      std::println(stderr, "appearance_portal_test: window button style '{}' was not read", name);
+      ++g_failures;
+    }
   }
   return g_failures == 0 ? 0 : 1;
 }

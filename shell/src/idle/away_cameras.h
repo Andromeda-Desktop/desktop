@@ -34,3 +34,8 @@ private:
 
 // The processes that have a /dev/video* open, of those whose files this user can read in `proc`.
 [[nodiscard]] std::vector<std::uint32_t> cameraHolders(const std::filesystem::path& proc);
+
+// `units` and those that `state` lists already: a shell that starts while its person is away adds to the list of the
+// one before it, whose units may not show up as camera holders again.
+[[nodiscard]] std::vector<std::string>
+withListedUnits(std::vector<std::string> units, const std::filesystem::path& state);

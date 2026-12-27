@@ -6,15 +6,20 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/inotify.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <thread>
 
 namespace fs = std::filesystem;
 using namespace andromeda::index;
@@ -60,6 +65,11 @@ namespace {
       live.readEvents();
     }
     live.flush();
+  }
+
+  std::int64_t sizeOf(const IndexDb& db, const std::string& name) {
+    const auto rows = db.queryNames(name, 1);
+    return rows.empty() ? -1 : rows.front().size;
   }
 
   void makeOld(const fs::path& p) {
@@ -117,6 +127,59 @@ int main() {
   check(!found(db, "late-file", "late-file.txt"), "an old folder is not watched");
   live.sweep();
   check(found(db, "late-file", "late-file.txt"), "sweep finds a change in an unwatched folder");
+
+  // A file written in place leaves its folder's time as it was; the sweep's file phase finds it.
+  std::ofstream(root / "Archive/2001/old-notes.txt") << "more text";
+  live.beginSweep(true);
+  while (!live.sweepSlice(std::chrono::milliseconds::max())) {
+  }
+  live.flush();
+  check(sizeOf(db, "old-notes.txt") == 9, "a sweep that checks files finds a file written in place");
+
+  // A file added while its folder is read: the folder's stored time must not hide it from the next sweep.
+  for (int i = 0; i < 3000; ++i) {
+    std::ofstream(root / "Archive/2001" / ("filler-" + std::to_string(i))) << "x";
+  }
+  const int reads = inotify_init1(IN_CLOEXEC);
+  inotify_add_watch(reads, (root / "Archive/2001").c_str(), IN_CLOSE_NOWRITE);
+  std::thread racer([&] {
+    std::array<char, 4096> event{};
+    if (read(reads, event.data(), event.size()) > 0) {
+      std::ofstream(root / "Archive/2001/raced.txt") << "x";
+    }
+  });
+  live.sweep();
+  racer.join();
+  close(reads);
+  live.sweep();
+  check(found(db, "raced", "raced.txt"), "a file added while its folder is read is found by the next sweep");
+
+  // The disk is full while a folder is rescanned.
+  write(root / "Documents/while-full.txt");
+  std::signal(SIGXFSZ, SIG_IGN);
+  rlimit before{};
+  getrlimit(RLIMIT_FSIZE, &before);
+  const rlimit none{.rlim_cur = 0, .rlim_max = before.rlim_max};
+  setrlimit(RLIMIT_FSIZE, &none);
+  settle(live, fd);
+  check(live.writeFailed() && live.dirty(), "a folder that could not be written stays dirty");
+  setrlimit(RLIMIT_FSIZE, &before);
+  live.flush();
+  check(!live.writeFailed() && !live.dirty() && found(db, "while-full", "while-full.txt"), "and is written later");
+
+  // More events than the kernel keeps: the ones it dropped may be of any watched folder.
+  write(root / "Downloads/in-place.txt");
+  write(root / "Documents/noise-a.txt");
+  write(root / "Documents/noise-b.txt");
+  settle(live, fd);
+  int queued = 16384;
+  std::ifstream("/proc/sys/fs/inotify/max_queued_events") >> queued;
+  for (int i = 0; i <= queued; ++i) {
+    close(open((root / (i % 2 == 0 ? "Documents/noise-a.txt" : "Documents/noise-b.txt")).c_str(), O_WRONLY | O_CLOEXEC));
+  }
+  std::ofstream(root / "Downloads/in-place.txt") << "more text";
+  settle(live, fd);
+  check(sizeOf(db, "in-place.txt") == 9, "a file written in place while events were dropped is read again");
 
   fs::create_directories(root / "Documents/repo");
   write(root / "Documents/repo/code-file.c");

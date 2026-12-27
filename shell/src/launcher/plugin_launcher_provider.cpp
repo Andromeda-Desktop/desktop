@@ -182,12 +182,29 @@ bool PluginLauncherProvider::activate(const LauncherResult& result) {
   // when the plugin actually defines onActivate, otherwise no result comes back
   // and the panel would hang open.
   if (m_runtime != nullptr && m_runtime->hasOnActivate()) {
-    m_pendingActivate = true;
-    m_pendingActivateId = result.id;
-    (void)m_runtime->enqueueCallStrings("onActivate", result.id, std::string(), {}, /*coalesce=*/false);
+    if (callScript("onActivate", result.id, {})) {
+      m_pendingActivate = true;
+      m_pendingActivateId = result.id;
+    }
     return false;
   }
   return true; // No onActivate handler — nothing to run, close immediately.
+}
+
+bool PluginLauncherProvider::callScript(std::string handler, const std::string& id, const std::string& action) {
+  if (m_runtime->enqueueCallStrings(std::move(handler), id, action, {}, /*coalesce=*/false)) {
+    return true;
+  }
+  // The launcher stays open, so another row can be picked.
+  kLog.warn("launcher provider '{}': the script takes no calls", m_entryId);
+  if (m_runtime->unhealthy()) {
+    // Not an error notice: that one stays on screen, and the runtime sent it when it disabled the plugin.
+    notify::info(
+        kShellNotificationAppName, i18n::tr("plugins.auto-disabled.title"),
+        i18n::tr("plugins.auto-disabled.body-timeouts", "plugin", displayName())
+    );
+  }
+  return false;
 }
 
 const scripting::ScriptLauncherResult* PluginLauncherProvider::published(const std::string& id) const {
@@ -225,7 +242,7 @@ LauncherActionOutcome PluginLauncherProvider::runAction(const LauncherResult& re
   }
   const std::string id(actionId.substr(kActionPrefix.size()));
   const auto action = std::ranges::find(row->actions, id, &scripting::ScriptLauncherAction::id);
-  if (action == row->actions.end() || !m_runtime->enqueueCallStrings("onAction", result.id, id, {}, /*coalesce=*/false)) {
+  if (action == row->actions.end() || !callScript("onAction", result.id, id)) {
     return LauncherActionOutcome::Ignored;
   }
   return action->keepOpen ? LauncherActionOutcome::Stay : LauncherActionOutcome::Close;

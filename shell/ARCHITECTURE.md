@@ -40,6 +40,17 @@ Guarded entry points: override the hook, not the public wrapper.
 
 Inside a hook, call the parent hook (for example `Flex::doLayout()`), not the public wrapper.
 
+## Component Layers
+
+Each folder of `src/` (and of `src/shell/`) is a component in one layer. A component includes its own layer and the ones below it:
+
+1. **Services**: config, system, notifications, audio, network and the like. No UI.
+2. **Chrome**: UI and small models that several features share (panel, tooltip, auth look).
+3. **Features**: bar, dock, launcher, lock screen, shelf. A feature never includes another feature: move what both need into chrome, or let the app pass it in.
+4. **App**: Settings, setup and `Application`, which join the features.
+
+Services and chrome hold no include loops. The list is the `[shell]` table of `docs/modules.toml`; `just shell-layers` fails on a new violation and holds today's ones in `tools/shell-layers-allow.txt`, where a count only falls.
+
 ## Layer Boundaries
 
 **Shell and widget code** (`src/shell/`) uses only controls from `src/ui/controls/` (`Label`, `Button`, `Glyph`, `Box`, `Separator`, ...). It never creates raw scene nodes such as `TextNode`, `RectNode`, or `IconNode`. `InputArea` is the only exception. Use `Box` for backgrounds, `Separator` for dividers, and `Label` for text.
@@ -125,7 +136,8 @@ Desktop widgets live under `src/shell/desktop/` and do not use the bar `Widget` 
 
 ## Configuration and State
 
-- Schema structs and enums live in `src/config/config_types.*`. `ConfigService` owns lifecycle and hot reload. Override persistence lives in `src/config/config_overrides.cpp`.
+- A feature owns its settings: the type in `<feature>/<feature>_settings.h`, the schema, limits, rows and checks beside it, declared with `declareSettings` (`src/config/feature_settings.h`) and named once in `src/app/feature_list.cpp`. `src/launcher/launcher_settings.*` is the example. Code reads them through the feature's accessor (`launcherSettings(config)`); `src/config` never includes a feature.
+- The structs and enums not yet moved to their feature live in `src/config/config_types.*`; add no new feature's settings there. `ConfigService` owns lifecycle and hot reload. Override persistence lives in `src/config/config_overrides.cpp`.
 - The settings GUI writes config overrides to `settings.toml`. Internal app and UI state lives in `state.toml` under owner tables (for example `[wallpaper_panel]`), accessed through `StateStore` or the `ConfigService` state APIs. Do not add ad hoc state files or hide internal state under config sections.
 - Settings controls: `SearchPickerSetting` for large catalogs, `SelectSetting` for short dropdowns.
 - Settings entries carry a `group`. Rendering routes through `coalesceByGroupKey()` (`settings_registry.h`), so each group renders once in first-appearance order. Still declare related entries together.

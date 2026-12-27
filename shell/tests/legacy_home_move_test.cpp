@@ -11,8 +11,8 @@
 namespace {
 
   namespace fs = std::filesystem;
-  using noctalia::config::LegacyHomeMove;
-  using noctalia::config::moveLegacyHome;
+  using andromeda::config::LegacyHomeMove;
+  using andromeda::config::moveLegacyHome;
 
   fs::path makeTempRoot(const char* label) {
     auto path = fs::temp_directory_path() / (std::string("legacy-home-") + label + "-" + std::to_string(getpid()));
@@ -97,7 +97,7 @@ namespace {
     writeFile(root / "noctalia" / "thumb", "old\n");
     writeFile(root / "andromeda" / "shell" / "thumb", "new\n");
     bool ok = expect(
-        moveLegacyHome(root / "noctalia", root / "andromeda" / "shell", noctalia::config::LegacyContent::Disposable)
+        moveLegacyHome(root / "noctalia", root / "andromeda" / "shell", andromeda::config::LegacyContent::Disposable)
             == LegacyHomeMove::DroppedLegacy,
         "cache both: dropped old"
     );
@@ -116,7 +116,7 @@ namespace {
     for (const char* base : {"config", "state", "data", "cache"}) {
       writeFile(root / base / "noctalia" / "file", base);
     }
-    noctalia::config::moveLegacyHomes();
+    andromeda::config::moveLegacyHomes();
     bool ok = true;
     for (const char* base : {"config", "state", "data", "cache"}) {
       ok = expect(readFile(root / base / "andromeda" / "shell" / "file") == base, "roots: file at the new path") && ok;

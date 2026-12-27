@@ -236,7 +236,7 @@ int main() {
     refuse = false;
 
     // A nickname: the field asks for it, Enter keeps it, and typing it finds the setting first.
-    const auto nicknames = [&config] { return config.config().shell.launcher.nicknames; };
+    const auto nicknames = [&config] { return launcherSettings(config.config()).nicknames; };
     const auto pick = [&](const std::string& action) {
       TEST_CHECK(key(XKB_KEY_k, KeyMod::Ctrl));
       Access::filter(panel, action);
@@ -321,7 +321,7 @@ int main() {
     Access::select(panel, "entry:dock.position");
     TEST_CHECK(key(XKB_KEY_period, KeyMod::Ctrl));
     turn();
-    TEST_CHECK(config.config().shell.launcher.favorites == std::vector<std::string>{"Settings:entry:dock.position"});
+    TEST_CHECK(launcherSettings(config.config()).favorites == std::vector<std::string>{"Settings:entry:dock.position"});
     Access::type(panel, "");
     TEST_CHECK(key(XKB_KEY_Down) && Access::firstId(panel) == "entry:dock.position" && Access::results(panel) == 3);
     draw("31-pinned");

@@ -1,15 +1,21 @@
 #include "files_window.h"
 
-#include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "files_app.h"
 #include "i18n/i18n.h"
+#include "off_thread.h"
 #include "photo_codec.h"
+#include "photo_finder.h"
 #include "photo_save.h"
+#include "render/core/color_profile.h"
+#include "render/core/raw_preview.h"
 #include "render/core/thumbnail_service.h"
+#include "ui/controls/alert.h"
+#include "ui/controls/button.h"
 
 #include <glib.h>
+#include <mutex>
 #include <utility>
 
 namespace fs = std::filesystem;
@@ -21,23 +27,44 @@ namespace {
 
   using Session = std::shared_ptr<PhotoEditor::Session>;
 
-  fs::path picturesFolder() {
-    const char* pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
-    return pictures != nullptr ? fs::path(pictures) : fs::path(g_get_home_dir()) / "Pictures";
+  // A photo as it was read, with what the editor shows of it.
+  struct Read {
+    std::shared_ptr<const photo_save::Opened> photo;
+    photo_edit::Picture preview;
+    photo_edit::Picture beyond;
+  };
+  Read readyToShow(photo_save::Opened opened) {
+    const auto small = [&](const photo_edit::Picture& p) {
+      return p.rgba.empty() ? photo_edit::Picture{} : photo_edit::preview(p.rgba.data(), opened.size(), PhotoEditor::kPreviewPx);
+    };
+    Read out{.photo = nullptr, .preview = small(opened.photo), .beyond = small(opened.beyond)};
+    if (!opened.raw) { // the camera's own picture is sRGB already
+      // The photo keeps the colours of its own range, and the saved file its profile; the screen gets them as sRGB.
+      convertToSrgb(reinterpret_cast<const std::uint8_t*>(opened.bytes.data()), opened.bytes.size(), out.preview.rgba, 4);
+    }
+    out.photo = std::make_shared<const photo_save::Opened>(std::move(opened));
+    return out;
   }
 
-  // Runs `work` off the UI thread and hands its result to `done` on it, unless the window is gone by then.
-  template <typename Work, typename Done> void offThread(const std::shared_ptr<bool>& window, Work work, Done done) {
-    BlockingPool::instance().run([alive = std::weak_ptr<bool>(window), work = std::move(work), done = std::move(done)]() mutable {
-      auto result = std::make_shared<decltype(work())>(work());
-      DeferredCall::callLater([alive = std::move(alive), done = std::move(done), result = std::move(result)]() mutable {
-        if (!alive.expired()) {
-          done(*result);
-        }
-      });
-    });
+  void takePixels(PhotoEditor::Session& session, Read read) {
+    const auto& from = read.photo;
+    session.preview = std::move(read.preview);
+    session.pixels = from->photo.rgba.data();
+    session.beyond = std::move(read.beyond);
+    session.pixelsBeyond = from->beyond.rgba.empty() ? nullptr : from->beyond.rgba.data();
+    session.top = from->top;
+    session.mended = nullptr;
+    session.mendedBeyond = nullptr;
+    session.mendedWith.clear();
+    session.edges = nullptr;
+    session.source = from;
   }
 } // namespace
+
+fs::path FilesWindow::picturesFolder() {
+  const char* pictures = g_get_user_special_dir(G_USER_DIRECTORY_PICTURES);
+  return pictures != nullptr ? fs::path(pictures) : fs::path(g_get_home_dir()) / "Pictures";
+}
 
 void FilesWindow::showPhotoProblem(photo_save::Problem problem, const fs::path& photo) {
   const char* key = "files.photo.failed";
@@ -64,31 +91,26 @@ void FilesWindow::editPhoto(const fs::path& photo, std::shared_ptr<const PhotoEd
   }
   const Session session = std::make_shared<PhotoEditor::Session>();
   session->path = photo;
+  session->raw = raw_preview::isRaw(photo.native());
+  session->goes = session->raw ? PhotoEditor::Goes::Beside : PhotoEditor::Goes::Here;
+  session->finder = std::make_shared<PhotoFinder>();
   if (!m_browser->editPhoto(session)) {
     return;
   }
-  struct Read {
-    std::expected<std::shared_ptr<const photo_save::Opened>, photo_save::Problem> photo;
-    photo_edit::Picture preview;
-  };
-  offThread(m_alive, [photo]() -> Read {
-    auto opened = photo_save::open(photo, photoCodec());
-    if (!opened) {
-      return {.photo = std::unexpected(opened.error()), .preview = {}};
-    }
-    auto preview = photo_edit::preview(opened->photo.rgba.data(), opened->size(), PhotoEditor::kPreviewPx);
-    return {.photo = std::make_shared<const photo_save::Opened>(std::move(*opened)), .preview = std::move(preview)};
-  }, [this, session, photo, left = std::move(left)](Read& read) {
-    if (!read.photo) {
+  offThread(m_alive, [photo] { return photo_save::open(photo, photoCodec()).transform(readyToShow); },
+            [this, session, photo, left = std::move(left)](std::expected<Read, photo_save::Problem>& read) {
+    if (!read) {
       if (m_browser->photoEdit() == session) {
         m_browser->endPhotoEdit();
-        showPhotoProblem(read.photo.error(), photo);
+        showPhotoProblem(read.error(), photo);
       }
       return;
     }
-    const photo_save::Opened& opened = **read.photo;
+    const std::shared_ptr<const photo_save::Opened> held = read->photo;
+    const photo_save::Opened& opened = *held;
     session->size = opened.size();
-    session->preview = std::move(read.preview);
+    session->developing = opened.developing;
+    takePixels(*session, std::move(*read));
     session->opened = opened.recipe;
     session->now = {.recipe = opened.recipe, .framed = opened.recipe};
     if (left != nullptr && left->opened == opened.recipe && left->size.width == session->size.width && left->size.height == session->size.height) {
@@ -99,9 +121,33 @@ void FilesWindow::editPhoto(const fs::path& photo, std::shared_ptr<const PhotoEd
     session->goes = opened.place == photo_save::Place::Here     ? PhotoEditor::Goes::Here
                     : opened.place == photo_save::Place::Beside ? PhotoEditor::Goes::Beside
                                                                 : PhotoEditor::Goes::Pictures;
-    session->source = *read.photo;
     session->ready = true;
     kLog.debug("photo edit ready {}x{} edited {}", session->size.width, session->size.height, opened.kept ? 1 : 0); // tests/e2e/files_photo_edit.sh
+    m_browser->syncPhotoEdit();
+    if (session->developing) {
+      developPhoto(session);
+    }
+  });
+}
+
+// A raw photo opened on the camera's own picture gets the one made from its raw data, with every edit made meanwhile.
+void FilesWindow::developPhoto(const Session& session) {
+  const auto opened = std::static_pointer_cast<const photo_save::Opened>(session->source);
+  offThread(m_alive, [opened, wanted = std::weak_ptr(session)]() -> std::optional<Read> {
+    static std::mutex one; // it takes a lot of memory
+    const std::scoped_lock lock(one);
+    auto photo = wanted.expired() ? std::nullopt : photo_save::developed(*opened, photoCodec());
+    return photo ? std::optional(readyToShow(std::move(*photo))) : std::nullopt;
+  }, [this, held = std::weak_ptr(session)](std::optional<Read>& made) {
+    const Session open = held.lock();
+    if (open == nullptr || m_browser->photoEdit() != open) {
+      return;
+    }
+    open->developing = false;
+    if (made) {
+      takePixels(*open, std::move(*made));
+    }
+    kLog.debug("raw photo developed {}", made ? 1 : 0); // tests/e2e/files_photo_raw.sh
     m_browser->syncPhotoEdit();
   });
 }
@@ -112,7 +158,7 @@ void FilesWindow::photoEditAsks(FileBrowser& browser, Session session, PhotoEdit
     return;
   }
   if (ask != PhotoEditor::Ask::Cancel) {
-    if (session->ready && (ask == PhotoEditor::Ask::SaveCopy || session->changed())) {
+    if (session->ready && (ask == PhotoEditor::Ask::SaveCopy || session->raw || session->changed())) {
       savePhoto(browser, session, ask == PhotoEditor::Ask::SaveCopy);
     }
     return;
@@ -139,22 +185,86 @@ void FilesWindow::photoEditAsks(FileBrowser& browser, Session session, PhotoEdit
   });
 }
 
+FileBrowser* FilesWindow::unsavedPhoto() const {
+  for (FileBrowser* pane : browsers()) {
+    if (const Session session = pane->photoEdit();
+        session != nullptr && (session->busy || (session->ready && session->changed()))) {
+      return pane;
+    }
+  }
+  return nullptr;
+}
+
+// The message with the way back closes with the window, so here an edit does ask.
+void FilesWindow::closeAfterPhotos() {
+  FileBrowser* pane = unsavedPhoto();
+  if (pane == nullptr) {
+    m_window.finishClose();
+    return;
+  }
+  const Session session = pane->photoEdit();
+  if (session->busy) {
+    m_closeOnceSaved = true;
+    return;
+  }
+  const auto answer = [this, session](bool save) {
+    m_window.dismissSheet();
+    for (FileBrowser* at : browsers()) {
+      if (at->photoEdit() != session) {
+        continue;
+      }
+      if (save) {
+        m_closeOnceSaved = true;
+        savePhoto(*at, session, false);
+        return;
+      }
+      at->endPhotoEdit();
+    }
+    closeAfterPhotos();
+  };
+  kLog.debug("photo edit asks before the window closes"); // tests/e2e/files_photo_edit.sh
+  const auto stay = [this] {
+    kLog.debug("photo edit stays"); // tests/e2e/files_photo_edit.sh
+    m_window.dismissSheet();
+  };
+  m_window.presentAlert(
+      {.title = i18n::tr("files.photo.close-title", "name", session->path.filename().string()),
+       .titleEllipsize = TextEllipsize::Middle,
+       .body = i18n::tr("files.photo.close-body"),
+       .buttons = {{.text = i18n::tr("files.picker.save"), .variant = ButtonVariant::Primary,
+                    .onClick = [answer] { answer(true); }},
+                   {.text = i18n::tr("files.photo.discard"), .variant = ButtonVariant::Destructive,
+                    .onClick = [answer] { answer(false); }},
+                   {.text = i18n::tr("common.actions.cancel"), .onClick = stay}}},
+      stay);
+}
+
 void FilesWindow::savePhoto(FileBrowser& browser, const Session& session, bool copy) {
   session->busy = true;
   browser.syncPhotoEdit();
   const auto opened = std::static_pointer_cast<const photo_save::Opened>(session->source);
   const photo_edit::Recipe recipe = session->now.recipe;
   offThread(m_alive, [opened, recipe, copy] { return photo_save::save(*opened, recipe, copy, picturesFolder(), photoCodec()); },
-            [this, session](const std::expected<photo_save::Saved, photo_save::Problem>& saved) {
+            [this, session, recipe](const std::expected<photo_save::Saved, photo_save::Problem>& saved) {
     session->busy = false;
+    const bool closes = std::exchange(m_closeOnceSaved, false);
     if (!saved) {
       m_browser->syncPhotoEdit(); // the edit stays open: nothing is lost
       showPhotoProblem(saved.error(), session->path);
       return;
     }
     kLog.debug("photo edit saved {} original {}", Private{saved->path.filename().string()}, saved->original ? 1 : 0); // tests/e2e/files_photo_edit.sh
-    if (m_browser->photoEdit() == session) {
-      m_browser->endPhotoEdit();
+    for (FileBrowser* pane : browsers()) {
+      if (pane->photoEdit() == session) {
+        pane->endPhotoEdit();
+      }
+    }
+    if (closes) {
+      closeAfterPhotos();
+      return;
+    }
+    if (recipe.grade != photo_edit::Grade{}) {
+      m_app.setCopiedEdit({.photo = saved->path, .grade = recipe.grade}); // ready to go on other photos
     }
     const std::string name = saved->path.filename().string();
     if (saved->place != photo_save::Place::Here) {

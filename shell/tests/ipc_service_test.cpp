@@ -240,6 +240,7 @@ int main() {
     };
     TEST_CHECK(sendRaw(ipc, socketPath, "subscribe bogus").starts_with("error: unknown topic 'bogus'"));
     TEST_CHECK(nlohmann::json::parse(sendRaw(ipc, socketPath, "--json subscribe bogus"))["ok"] == false);
+    TEST_CHECK(nlohmann::json::parse(sendRaw(ipc, socketPath, "--json subscribe bogus\xff"))["ok"] == false);
     const int fd = connectTo(socketPath);
     writeAll(fd, "subscribe media");
     TEST_CHECK(::shutdown(fd, SHUT_WR) == 0);

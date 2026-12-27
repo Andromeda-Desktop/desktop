@@ -38,7 +38,15 @@ namespace capture_session {
   struct EachScreenTarget {
     bool operator==(const EachScreenTarget&) const = default;
   };
-  using Target = std::variant<AreaTarget, WindowTarget, ScreenTarget, AllScreensTarget, EachScreenTarget>;
+  // The area of one screen whose page grows into one picture while it is scrolled; in global logical coordinates.
+  struct PageTarget {
+    std::string output;
+    LogicalRect rect;
+    bool operator==(const PageTarget& other) const {
+      return output == other.output && AreaTarget{rect} == AreaTarget{other.rect};
+    }
+  };
+  using Target = std::variant<AreaTarget, WindowTarget, ScreenTarget, AllScreensTarget, EachScreenTarget, PageTarget>;
 
   // The overlay's capture bar, or one kind of pick without it.
   enum class PickMode : std::uint8_t { Bar, Area, Screen, Text };
@@ -95,6 +103,13 @@ namespace capture_session {
     SessionId session;
     std::string reason;
   };
+  struct PageDone {
+    SessionId session;
+  };
+  struct PageFailed {
+    SessionId session;
+    std::string reason;
+  };
   struct ClipboardOffered {
     SessionId session;
   };
@@ -120,8 +135,8 @@ namespace capture_session {
 
   using Event = std::variant<
       Print, ScreenRemoved, ScreenLocked, Deliver, StillReady, StillFailed, SelectionMade, Cancelled, CountdownDone,
-      ReadBackDone, ReadBackFailed, ClipboardOffered, ClipboardFailed, EncodeDone, EncodeFailed, FileWritten,
-      FileFailed>;
+      ReadBackDone, ReadBackFailed, PageDone, PageFailed, ClipboardOffered, ClipboardFailed, EncodeDone, EncodeFailed,
+      FileWritten, FileFailed>;
 
   // Effects: what the caller does.
   struct AskStill {
@@ -157,6 +172,19 @@ namespace capture_session {
     Target target;
     // Where this picture goes, as the choice left it.
     Outputs outputs;
+  };
+  struct StartPage {
+    SessionId session;
+    PageTarget target;
+    Outputs outputs;
+  };
+  // The page takes what is on the screen now and answers with PageDone.
+  struct FinishPage {
+    SessionId session;
+  };
+  // Releasing a page that is already gone does nothing.
+  struct StopPage {
+    SessionId session;
   };
   struct OfferClipboard {
     SessionId session;
@@ -199,7 +227,8 @@ namespace capture_session {
 
   using Effect = std::variant<
       AskStill, ReleaseStill, PrepareOverlay, ShowOverlay, CloseOverlay, FocusOverlay, StartCountdown, StopCountdown,
-      ReadBack, OfferClipboard, EndOffer, StartEncode, OpenEditor, Publish, WriteFile, Saved, TellUser>;
+      ReadBack, StartPage, FinishPage, StopPage, OfferClipboard, EndOffer, StartEncode, OpenEditor, Publish, WriteFile,
+      Saved, TellUser>;
 
   // States.
   struct Idle {
@@ -227,6 +256,12 @@ namespace capture_session {
     SessionId session;
     Outputs outputs;
     bool operator==(const Reading&) const = default;
+  };
+  // The user scrolls the chosen area and its page grows; no still is held.
+  struct Growing {
+    SessionId session;
+    Outputs outputs;
+    bool operator==(const Growing&) const = default;
   };
 
   struct CopyNotWanted {
@@ -272,7 +307,7 @@ namespace capture_session {
     bool operator==(const Delivering&) const = default;
   };
 
-  using Phase = std::variant<Idle, Stilling, Selecting, Counting, Reading, Delivering>;
+  using Phase = std::variant<Idle, Stilling, Selecting, Counting, Reading, Growing, Delivering>;
 
   struct State {
     Phase phase;

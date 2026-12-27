@@ -6,6 +6,7 @@
 #include "async_file_wait.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "launcher/launcher_settings.h"
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/settings/settings_registry.h"
 #include "util/file_utils.h"
@@ -14,7 +15,9 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <array>
 #include <map>
+#include <ranges>
 #include <print>
 #include <string>
 #include <unistd.h>
@@ -84,7 +87,7 @@ namespace {
         bar.solidOpacity ? std::format("{}", *bar.solidOpacity) : std::string("-"), bar.widgetCapsuleGroups.size(),
         bar.capsuleThickness, bar.widgetCapsuleRadius ? std::format("{}", *bar.widgetCapsuleRadius) : std::string("-"),
         widgetSetting(cfg, "status_battery", "show_label"), widgetSetting(cfg, "launcher_button", "glyph"),
-        widgetSetting(cfg, "tray", "bar_slots"), static_cast<int>(cfg.shell.launcher.layout),
+        widgetSetting(cfg, "tray", "bar_slots"), static_cast<int>(launcherSettings(cfg).layout),
         cfg.shell.panel.launcherPosition, cfg.shell.panel.floatingOffset
     );
   }
@@ -100,7 +103,8 @@ namespace {
   // Settings › Desktop Layout: compositor keys go over IPC, so only the shell's own keys reach the config here.
   void pick(ConfigService& config, std::string_view preset, std::map<std::string, std::string>& compositor) {
     desktop_layout::Snapshot now =
-        desktop_layout::snapshot(config.config(), nullptr, config.hasStash(desktop_layout::kGlassStash));
+        desktop_layout::snapshot(config.config(), nullptr, config.hasStash(desktop_layout::kGlassStash),
+                                 config.hasStash(desktop_layout::kBarStash));
     for (const std::string_view key : {"appearance.glass_tint", "appearance.window_glass_tint"}) {
       if (const auto it = compositor.find(std::string(key)); it != compositor.end()) {
         now.glass.emplace_back(it->first, it->second);
@@ -176,9 +180,10 @@ int main() {
   }
 
   const auto& presets = desktop_layout::kPresets;
+  // `edits`: every macOS or Windows bar is changed by the user before the next pick, and still gives way whole.
   for (const std::string_view a : presets) {
     for (const std::string_view b : presets) {
-      for (const std::string_view c : presets) {
+      for (const auto& [c, edits] : std::views::cartesian_product(presets, std::array{false, true})) {
         resetState(root);
         ConfigService config;
         std::map<std::string, std::string> compositor{
@@ -196,6 +201,17 @@ int main() {
               std::format("after {}\n  got  {}\n  want {}", history, got, expected[std::string(preset)])
           );
           const std::string wantGlass = preset == "windows" ? "0.92/0.84" : "0.3/0.35";
+          if (edits && (preset == "macos" || preset == "windows")) {
+            expect(
+                config.setOverrides({
+                    {{"bar", "default", "start"}, std::vector<std::string>{"workspaces"}},
+                    {{"bar", "default", "end"}, std::vector<std::string>{"tray", "clock"}},
+                    {{"bar", "default", "thickness"}, std::int64_t{40}},
+                }),
+                "changed row"
+            );
+            history += " (changed)";
+          }
           const std::string gotGlass = glassState(compositor);
           expect(
               gotGlass == wantGlass,

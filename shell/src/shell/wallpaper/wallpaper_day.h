@@ -2,6 +2,7 @@
 
 #include "system/day_night_schedule.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -34,5 +35,12 @@ namespace wallpaper {
   [[nodiscard]] std::string keepShown(DayPart part, std::int64_t until, std::string_view picture);
   // Whether `kept` says that `picture` was shown for `part`, which has not ended since.
   [[nodiscard]] bool wasShown(std::string_view kept, DayPart part, std::int64_t now, std::string_view picture);
+
+  // Whether pictures that change every `interval` seconds change at `now`; `last` is the wall clock second of the last
+  // change, negative before the first. A clock set back to before `last` starts the interval again.
+  [[nodiscard]] constexpr bool rotationDue(std::int64_t& last, std::int64_t now, std::int64_t interval) {
+    last = std::min(last, now);
+    return last < 0 || now - last >= interval;
+  }
 
 } // namespace wallpaper

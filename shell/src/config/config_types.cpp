@@ -170,6 +170,136 @@ std::vector<IdleBehaviorConfig> defaultIdleBehaviors() {
   };
 }
 
+OverrideRows overrideRows(const std::vector<SessionPanelActionConfig>& actions) {
+  OverrideRows out;
+  for (const auto& item : actions) {
+    if (item.action.empty()) {
+      continue;
+    }
+    OverrideRow row{.name = {}, .values = {{"action", item.action}, {"enabled", item.enabled}}};
+    if (item.command.has_value() && !item.command->empty()) {
+      row.values.emplace_back("command", *item.command);
+    }
+    if (item.label.has_value() && !item.label->empty()) {
+      row.values.emplace_back("label", *item.label);
+    }
+    if (item.glyph.has_value() && !item.glyph->empty()) {
+      row.values.emplace_back("glyph", *item.glyph);
+    }
+    row.values.emplace_back("variant", std::string(enumToKey(kSessionActionButtonVariants, item.variant)));
+    if (item.shortcut.has_value()) {
+      row.values.emplace_back("shortcut", keyChordToString(*item.shortcut));
+    }
+    if (item.lockscreenShortcut.has_value()) {
+      row.values.emplace_back("lockscreen_shortcut", keyChordToString(*item.lockscreenShortcut));
+    }
+    out.rows.push_back(std::move(row));
+  }
+  return out;
+}
+
+OverrideRows overrideRows(const std::vector<IdleBehaviorConfig>& behaviors) {
+  // The list order is kept beside the tables: their own order does not survive a round trip.
+  OverrideRows out{.rows = {}, .orderKey = "behavior_order"};
+  for (const auto& item : behaviors) {
+    if (item.name.empty()) {
+      continue;
+    }
+    OverrideRow row{.name = item.name, .values = {{"enabled", item.enabled}, {"timeout", item.timeoutSeconds}}};
+    if (item.lockedTimeoutSeconds > 0.0) {
+      row.values.emplace_back("locked_timeout", item.lockedTimeoutSeconds);
+    }
+    if (item.power != "any") {
+      row.values.emplace_back("power", item.power);
+    }
+    if (!item.action.empty()) {
+      row.values.emplace_back("action", item.action);
+    }
+    if (!item.command.empty()) {
+      row.values.emplace_back("command", item.command);
+    }
+    if (!item.resumeCommand.empty()) {
+      row.values.emplace_back("resume_command", item.resumeCommand);
+    }
+    if (item.action == "suspend" && !item.lockBeforeSuspend) {
+      row.values.emplace_back("lock_before_suspend", false);
+    }
+    out.rows.push_back(std::move(row));
+  }
+  return out;
+}
+
+OverrideRows overrideRows(const std::vector<NotificationFilterConfig>& filters) {
+  OverrideRows out{.rows = {}, .orderKey = "filter_order"};
+  for (const auto& item : filters) {
+    if (item.name.empty()) {
+      continue;
+    }
+    OverrideRow row{.name = item.name, .values = {{"enabled", item.enabled}}};
+    if (!item.match.empty()) {
+      row.values.emplace_back("match", item.match);
+    }
+    if (!item.matchContent.empty()) {
+      row.values.emplace_back("match_content", item.matchContent);
+    }
+    row.values.emplace_back("show_toast", item.showToast);
+    row.values.emplace_back("save_history", item.saveHistory);
+    row.values.emplace_back("play_sound", item.playSound);
+    row.values.emplace_back("bypass_dnd", item.bypassDnd);
+    row.values.emplace_back("allow_permanent", item.allowPermanent);
+    if (item.overrideDuration.has_value()) {
+      row.values.emplace_back("override_duration", static_cast<std::int64_t>(*item.overrideDuration));
+    }
+    if (!item.allowedUrgencies.empty()) {
+      row.values.emplace_back("allowed_urgencies", item.allowedUrgencies);
+    }
+    out.rows.push_back(std::move(row));
+  }
+  return out;
+}
+
+OverrideRows overrideRows(const std::vector<BarCapsuleGroupStyle>& groups) {
+  OverrideRows out;
+  for (const auto& item : groups) {
+    if (item.id.empty()) {
+      continue;
+    }
+    OverrideRow row{
+        .name = {},
+        .values = {
+            {"id", item.id},
+            {"enabled", item.enabled},
+            {"members", item.members},
+            {"fill", colorSpecToConfigString(item.fill)}
+        },
+    };
+    if (item.borderSpecified) {
+      row.values.emplace_back("border", item.border ? colorSpecToConfigString(*item.border) : std::string{});
+    }
+    row.values.emplace_back("border_width", static_cast<double>(item.borderWidth));
+    if (item.foreground.has_value()) {
+      row.values.emplace_back("foreground", colorSpecToConfigString(*item.foreground));
+    }
+    row.values.emplace_back("padding", static_cast<double>(item.padding));
+    if (item.radius.has_value()) {
+      row.values.emplace_back("radius", static_cast<double>(*item.radius));
+    }
+    row.values.emplace_back("opacity", static_cast<double>(item.opacity));
+    row.values.emplace_back("accordion", item.accordion);
+    row.values.emplace_back(
+        "accordion_direction", std::string(enumToKey(kBarAccordionDirections, item.accordionDirection))
+    );
+    if (item.accordionDelayMs.has_value()) {
+      row.values.emplace_back("accordion_delay_ms", static_cast<std::int64_t>(*item.accordionDelayMs));
+    }
+    if (item.widgetSpacing.has_value()) {
+      row.values.emplace_back("widget_spacing", static_cast<std::int64_t>(*item.widgetSpacing));
+    }
+    out.rows.push_back(std::move(row));
+  }
+  return out;
+}
+
 std::vector<KeyChord> defaultKeybindSet(KeybindAction action) {
   switch (action) {
   case KeybindAction::Validate:
@@ -275,7 +405,7 @@ const WidgetSettingValue* WidgetConfig::findSetting(const std::string& key) cons
 
 std::string WidgetConfig::getString(const std::string& key, const std::string& fallback) const {
   const auto* value = findSetting(key);
-  const auto decoded = value != nullptr ? noctalia::config::widgetSettingValueAs<std::string>(*value) : std::nullopt;
+  const auto decoded = value != nullptr ? andromeda::config::widgetSettingValueAs<std::string>(*value) : std::nullopt;
   return decoded.value_or(fallback);
 }
 
@@ -283,25 +413,25 @@ std::vector<std::string>
 WidgetConfig::getStringList(const std::string& key, const std::vector<std::string>& fallback) const {
   const auto* value = findSetting(key);
   const auto decoded =
-      value != nullptr ? noctalia::config::widgetSettingValueAs<std::vector<std::string>>(*value) : std::nullopt;
+      value != nullptr ? andromeda::config::widgetSettingValueAs<std::vector<std::string>>(*value) : std::nullopt;
   return decoded.value_or(fallback);
 }
 
 std::int64_t WidgetConfig::getInt(const std::string& key, std::int64_t fallback) const {
   const auto* value = findSetting(key);
-  const auto decoded = value != nullptr ? noctalia::config::widgetSettingValueAs<std::int64_t>(*value) : std::nullopt;
+  const auto decoded = value != nullptr ? andromeda::config::widgetSettingValueAs<std::int64_t>(*value) : std::nullopt;
   return decoded.value_or(fallback);
 }
 
 double WidgetConfig::getDouble(const std::string& key, double fallback) const {
   const auto* value = findSetting(key);
-  const auto decoded = value != nullptr ? noctalia::config::widgetSettingValueAs<double>(*value) : std::nullopt;
+  const auto decoded = value != nullptr ? andromeda::config::widgetSettingValueAs<double>(*value) : std::nullopt;
   return decoded.value_or(fallback);
 }
 
 bool WidgetConfig::getBool(const std::string& key, bool fallback) const {
   const auto* value = findSetting(key);
-  const auto decoded = value != nullptr ? noctalia::config::widgetSettingValueAs<bool>(*value) : std::nullopt;
+  const auto decoded = value != nullptr ? andromeda::config::widgetSettingValueAs<bool>(*value) : std::nullopt;
   return decoded.value_or(fallback);
 }
 
@@ -309,7 +439,7 @@ ColorSpec
 WidgetConfig::getColorSpec(const std::string& key, const ColorSpec& fallback, std::string_view context) const {
   const auto* value = findSetting(key);
   const auto decoded = value != nullptr
-      ? noctalia::config::widgetSettingValueAs<ColorSpec>(*value, context.empty() ? std::string_view(key) : context)
+      ? andromeda::config::widgetSettingValueAs<ColorSpec>(*value, context.empty() ? std::string_view(key) : context)
       : std::nullopt;
   return decoded.value_or(fallback);
 }
@@ -324,7 +454,7 @@ std::optional<ColorSpec> WidgetConfig::getOptionalColorSpec(const std::string& k
       return std::nullopt;
     }
   }
-  return noctalia::config::widgetSettingValueAs<ColorSpec>(*value, context.empty() ? std::string_view(key) : context);
+  return andromeda::config::widgetSettingValueAs<ColorSpec>(*value, context.empty() ? std::string_view(key) : context);
 }
 
 std::unordered_map<std::string, std::string>

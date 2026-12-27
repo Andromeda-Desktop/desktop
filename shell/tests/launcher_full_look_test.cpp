@@ -25,15 +25,15 @@ public:
     panel.m_hasPinnedApplications = pinned;
     panel.updateCategoryFilterModel({{"Internet", "world"}, {"Development", "code"}});
   }
-  static bool shows(const LauncherPanel& panel, ShellConfig::LauncherDefaultView view) {
+  static bool shows(const LauncherPanel& panel, LauncherDefaultView view) {
     switch (view) {
-    case ShellConfig::LauncherDefaultView::Recent:
+    case LauncherDefaultView::Recent:
       return panel.m_activeCategoryType == LauncherPanel::RecentlyUsed;
-    case ShellConfig::LauncherDefaultView::Pinned:
+    case LauncherDefaultView::Pinned:
       return panel.m_activeCategoryType == LauncherPanel::Pinned;
-    case ShellConfig::LauncherDefaultView::All:
+    case LauncherDefaultView::All:
       return panel.m_activeCategoryType == LauncherPanel::All;
-    case ShellConfig::LauncherDefaultView::Categories:
+    case LauncherDefaultView::Categories:
       return panel.m_activeCategoryType == LauncherPanel::Category && panel.m_activeCategory == "Development";
     }
     return false;
@@ -49,7 +49,7 @@ namespace {
 } // namespace
 
 int main() {
-  using View = ShellConfig::LauncherDefaultView;
+  using View = LauncherDefaultView;
   using Access = LauncherPanelTestAccess;
   const auto home = std::filesystem::temp_directory_path() / ("launcher-full-look-" + std::to_string(::getpid()));
   std::filesystem::create_directories(home);

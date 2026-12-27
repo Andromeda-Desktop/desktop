@@ -1,6 +1,9 @@
 #include "app/main_loop.h"
 #include "net/uri.h"
+#include "protocols/async_file_writer.h"
 #include "protocols/bus_names.h"
+#include "protocols/shell_socket.h"
+#include "protocols/xdg_dirs.h"
 #include "config/app_icon_settings.h"
 #include "application.h"
 #include "a11y/atspi_bridge.h"
@@ -109,7 +112,7 @@
 #include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
-#include "shell/launcher/launcher_panel.h"
+#include "shell/launcher/launcher.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/network/vpn_prompt_panel.h"
 #include "shell/polkit/polkit_panel.h"
@@ -154,6 +157,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <ranges>
 #include <vector>
 #include <gio/gio.h>
@@ -166,6 +170,24 @@
 
 namespace {
   constexpr Logger kLog("app");
+
+  constexpr auto kUndimFade = std::chrono::milliseconds(400);
+
+  // Kept for the shell that starts after a crash, one file per session of this user.
+  std::filesystem::path dimmedLevelsPath() {
+    const std::string runtime = xdg::runtimeDir();
+    const char* display = std::getenv("WAYLAND_DISPLAY");
+    if (runtime.empty() || display == nullptr || display[0] == '\0') {
+      return {};
+    }
+    return shell_runtime::path(runtime, "andromeda/dimmed-", display, "");
+  }
+
+  // False for a display that is unplugged, and for one whose control is not found yet.
+  bool brightnessReachable(const BrightnessService& brightness, const std::string& id) {
+    const BrightnessDisplay* display = brightness.findDisplay(id);
+    return display != nullptr && display->controllable;
+  }
 
   void signal_handler(int signum) {
     if (signum == SIGTERM || signum == SIGINT) {
@@ -715,11 +737,25 @@ void Application::syncAuthPanel() {
       m_panelManager.close();
     }
     syncVpnPrompt();
+    returnSetupWizard();
   } else if (!open) {
-    wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
-    m_panelManager.openPanel("polkit", PanelOpenRequest{.output = output});
+    openPromptPanel("polkit");
   } else {
     m_panelManager.refresh();
+  }
+}
+
+void Application::openPromptPanel(const char* panelId) {
+  if (m_setupWizard != nullptr && m_panelManager.isOpenPanel("setup-wizard") && !m_panelManager.isClosing()) {
+    m_setupWizard->onPromptShown();
+  }
+  wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
+  m_panelManager.openPanel(panelId, PanelOpenRequest{.output = output});
+}
+
+void Application::returnSetupWizard() {
+  if (m_setupWizard != nullptr && m_authDialog.mode() == AuthDialogMode::Closed && !m_panelManager.isOpen()) {
+    m_setupWizard->onPromptGone();
   }
 }
 
@@ -733,9 +769,14 @@ void Application::syncVpnPrompt() {
     }
   } else if (request != nullptr && m_authDialog.mode() == AuthDialogMode::Closed) {
     // An open administrator prompt goes first; syncAuthPanel comes back here when it closes.
-    wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
-    m_panelManager.openPanel(VpnPromptPanel::kPanelId, PanelOpenRequest{.output = output});
+    openPromptPanel(VpnPromptPanel::kPanelId);
   }
+}
+
+// The control center page that answers a pairing question.
+void Application::openBluetoothPage() {
+  wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
+  m_panelManager.openPanel("control-center", PanelOpenRequest{.output = output, .context = "detail-bluetooth"});
 }
 
 void Application::dropPolkitAgent() {
@@ -1065,8 +1106,8 @@ void Application::initStyleThemeAndWayland() {
   m_syncScriptApiOutputs();
 
   // Let a plugin (e.g. mpvpaper) take over an output's wallpaper surface.
-  m_scriptApi.setWallpaperEnabledHook([this](const std::string& connector, bool enabled) {
-    m_wallpaper.setOutputExternallyManaged(connector, !enabled);
+  m_scriptApi.setWallpaperEnabledHook([this](std::uint64_t ownerId, const std::string& connector, bool enabled) {
+    m_wallpaper.setOutputExternallyManaged(ownerId, connector, !enabled);
   });
 
   // Let a plugin apply a wallpaper image (e.g. wallhaven)
@@ -1089,8 +1130,9 @@ void Application::initStyleThemeAndWayland() {
         ownerId, outputName, OutputWallpaperMask{.ownerId = ownerId, .path = path, .wallpaperPath = wallpaperPath}
     );
   });
-  m_scriptApi.setClearWallpaperMasksHook([this](std::uint64_t ownerId) {
+  m_scriptApi.setReleaseWallpaperHook([this](std::uint64_t ownerId) {
     m_desktopWidgetsController.clearWallpaperMasks(ownerId);
+    m_wallpaper.releaseExternallyManagedOutputs(ownerId);
   });
 
   // Let a plugin toggle one of its own panels.
@@ -1512,12 +1554,6 @@ void Application::initWaylandCallbacks() {
     }
     m_windowSwitcher.onToplevelChange();
   });
-  m_wayland.setShellActionCallback([this](const std::string& command, std::uint32_t grant) {
-    const IpcService::InvocationScope scope(
-        m_ipcService, grant != 0 ? std::optional(IpcInvocationContext{.actionGrant = grant}) : std::nullopt
-    );
-    (void)m_ipcService.execute(command);
-  });
   m_wayland.setShellBellCallback([this](const std::string& appId) {
     kLog.debug("system bell from '{}'", appId);
     if (m_soundPlayer != nullptr) {
@@ -1771,8 +1807,10 @@ void Application::onSessionSleep(bool sleeping) {
     m_lockScreen.onSystemResumed();
   }
   m_weatherService.requestRefresh();
+  m_calendarService.requestRefresh();
   m_gammaService.reevaluateSchedule();
   m_notificationManager.onSystemResumed();
+  scheduleFocusUpdate();
   m_countdownService.onSystemResumed();
   m_alarmService.onSystemResumed();
   wakeForAlarms();
@@ -2081,19 +2119,34 @@ void Application::initSystemBusServices() {
                 [refreshBluetoothUi](const std::vector<BluetoothDeviceInfo>& /*devices*/) { refreshBluetoothUi(); },
             .pairingRequest =
                 [this, shouldRefreshControlCenter](const BluetoothPairingRequest& request) {
-                  const auto show = [this, shouldRefreshControlCenter]() {
+                  const auto show = [this, shouldRefreshControlCenter, request] {
                     if (shouldRefreshControlCenter()) {
                       m_panelManager.refresh();
                     }
+                    std::string device = request.devicePath;
+                    if (const auto it = std::ranges::find(bluetooth()->devices(), device, &BluetoothDeviceInfo::path);
+                        it != bluetooth()->devices().end() && !it->alias.empty()) {
+                      device = it->alias;
+                    }
+                    m_bluetoothPairingNotice.show(request, device, bluetooth()->isPairing(request.devicePath));
                   };
+                  if (request.kind == BluetoothPairingKind::None) {
+                    show();
+                    return;
+                  }
                   kLog.info(
                       "bluetooth pairing request: kind {} for {}", static_cast<int>(request.kind), request.devicePath
                   );
                   // A phone that reported this code over its Link session is confirmed without asking.
                   if (request.kind == BluetoothPairingKind::Confirm && m_linkService != nullptr) {
-                    m_linkService->confirmBluetoothPairing(request.passkey, [this, show](bool confirmed) {
-                      if (confirmed && bluetoothAgent() != nullptr) {
-                        bluetoothAgent()->acceptConfirm();
+                    const std::uint64_t id = request.id;
+                    m_linkService->confirmBluetoothPairing(request.passkey, [this, show, id](bool confirmed) {
+                      // The question may have ended, and another one come, while the phone was asked.
+                      if (bluetoothAgent() == nullptr || bluetoothAgent()->pendingRequest().id != id) {
+                        return;
+                      }
+                      if (confirmed) {
+                        bluetoothAgent()->acceptConfirm(id);
                       } else {
                         show();
                       }
@@ -2179,6 +2232,7 @@ void Application::initBrightnessAndPipewire() {
         m_systemBus.get(), m_compositorPlatform, m_configService.config().brightness, m_dirWatcher
     );
     m_brightnessService->setChangeCallback([this, shouldRefreshControlCenter] {
+      giveBackOwedLevels();
       applyBrightnessStep();
       m_brightnessOsd.onBrightnessChanged(*m_brightnessService);
       m_settingsWindow.onBrightnessChanged();
@@ -2205,6 +2259,11 @@ void Application::initBrightnessAndPipewire() {
   } catch (const std::exception& e) {
     kLog.warn("brightness service disabled: {}", e.what());
     m_brightnessService.reset();
+  }
+  if (std::ifstream file(dimmedLevelsPath()); file) {
+    m_savedDimmedLevels.assign(std::istreambuf_iterator<char>(file), {});
+    m_owedLevels.read(m_savedDimmedLevels);
+    giveBackOwedLevels();
   }
   syncAmbientLight();
   applyBrightnessSchedule();
@@ -2347,7 +2406,6 @@ void Application::applyBrightnessStep() {
   if (m_systemHealthService == nullptr || m_brightnessService == nullptr) {
     return;
   }
-  constexpr float kStep = 0.1F;
   const bool dim = m_systemHealthService->knob("display.brightness_step").value_or(0.0) < 0.0;
   if (!dim && !m_brightnessStep.has_value()) {
     return;
@@ -2362,17 +2420,17 @@ void Application::applyBrightnessStep() {
       continue;
     }
     const auto idle = m_idleDimmed.find(d.id);
-    const float current = idle != m_idleDimmed.end() ? idle->second.from : d.brightness;
+    const float current = idle != m_idleDimmed.end() ? idle->second.from : m_brightnessService->settledBrightness(d);
     float target = current;
     if (dim) {
-      if (!d.controllable || current <= kStep) {
+      if (!d.controllable || current <= DimmedLevels::kLowPowerStep) {
         continue;
       }
       m_dimmedFrom[d.id] = current;
-      target = std::max(kStep, current - kStep);
+      target = lowPowerLevel(current);
     } else {
       const auto it = m_dimmedFrom.find(d.id);
-      if (it == m_dimmedFrom.end() || std::abs(current - std::max(kStep, it->second - kStep)) >= 0.02F) {
+      if (it == m_dimmedFrom.end() || !DimmedLevels::untouched(current, lowPowerLevel(it->second))) {
         continue;
       }
       target = it->second;
@@ -2385,9 +2443,84 @@ void Application::applyBrightnessStep() {
     }
   }
   if (!dim) {
+    for (const auto& [id, from] : m_dimmedFrom) {
+      if (!brightnessReachable(*m_brightnessService, id)) {
+        m_owedLevels.add(id, {.from = from, .to = lowPowerLevel(from)});
+      }
+    }
     m_dimmedFrom.clear();
     m_brightnessStep.reset();
   }
+  saveDimmedLevels(dimmedLevels());
+}
+
+float Application::lowPowerLevel(float from) const {
+  return DimmedLevels::lowPower(from, m_configService.config().brightness.minimumBrightness);
+}
+
+DimmedLevels Application::dimmedLevels() const {
+  DimmedLevels levels = m_owedLevels;
+  for (const auto& [id, dim] : m_idleDimmed) {
+    levels.add(id, {.from = dim.from, .to = dim.to});
+  }
+  for (const auto& [id, from] : m_dimmedFrom) {
+    levels.add(id, {.from = from, .to = lowPowerLevel(from)});
+  }
+  return levels;
+}
+
+void Application::saveDimmedLevels(const DimmedLevels& levels) {
+  const std::filesystem::path path = dimmedLevelsPath();
+  std::string text = levels.text();
+  if (path.empty() || text == m_savedDimmedLevels) {
+    return;
+  }
+  m_savedDimmedLevels = std::move(text);
+  std::error_code ec;
+  if (levels.empty()) {
+    std::filesystem::remove(path, ec);
+  } else if (!andromeda::writeFileReplacing(path, m_savedDimmedLevels)) {
+    kLog.warn("cannot save the brightness of the dimmed displays");
+  }
+}
+
+// A display that is not there now, or that a dim holds, waits.
+void Application::giveBackOwedLevels() {
+  if (m_brightnessService == nullptr || m_owedLevels.empty() || idleDimHeld()) {
+    return;
+  }
+  // A copy: a DDC display reports its new level while it is set, which comes back here.
+  const std::vector<BrightnessDisplay> displays = m_brightnessService->displays();
+  for (const auto& d : displays) {
+    if (!d.controllable) {
+      continue;
+    }
+    if (const auto level = m_owedLevels.take(d.id, m_brightnessService->settledBrightness(d)); level.has_value()) {
+      m_brightnessOsd.suppressFor(std::chrono::seconds(2));
+      m_brightnessService->fadeBrightness(d.id, *level, kUndimFade);
+    }
+  }
+  saveDimmedLevels(dimmedLevels());
+}
+
+// The login screen and the next session start from the user's own levels, not from dimmed ones. What cannot be given
+// back now stays saved for the next shell.
+void Application::giveBackLevelsAtExit() {
+  DimmedLevels levels = dimmedLevels();
+  if (m_brightnessService == nullptr || levels.empty()) {
+    return;
+  }
+  for (const auto& d : m_brightnessService->displays()) {
+    if (!d.controllable) {
+      continue;
+    }
+    const float left = m_brightnessService->settledBrightness(d);
+    if (const auto level = levels.take(d.id, left);
+        level.has_value() && !m_brightnessService->setBacklightNow(d.id, *level)) {
+      levels.add(d.id, {.from = *level, .to = left});
+    }
+  }
+  saveDimmedLevels(levels);
 }
 
 void Application::applyFocusTriggers() {
@@ -2403,7 +2536,7 @@ void Application::applyFocusTriggers() {
     m_notificationManager.setScreenShared(screencast);
     syncLiveActivity(); // names go before anyone reads them
   }
-  m_focusTriggerTimer.stop();
+  m_focusScheduleTimer.stop();
   if (m_focusTriggers.empty() && !m_focusTriggerState.applied.has_value()) {
     return;
   }
@@ -2432,12 +2565,16 @@ void Application::applyFocusTriggers() {
     endAutomaticFocus();
   }
   if (const auto minutes = focus::minutesToScheduleChange(m_focusTriggers, in); minutes.has_value()) {
-    m_focusTriggerTimer.start(std::chrono::seconds(*minutes * 60 - local.tm_sec), [this] { applyFocusTriggers(); });
+    // The timer does not see a clock that is set, so it looks at the real one at least this often.
+    constexpr std::chrono::seconds kLongestWait = std::chrono::minutes(10);
+    m_focusScheduleTimer.start(std::min(std::chrono::seconds(*minutes * 60 - local.tm_sec), kLongestWait), [this] {
+      scheduleFocusUpdate();
+    });
   }
 }
 
 void Application::scheduleFocusUpdate() {
-  m_focusTriggerTimer.start(std::chrono::milliseconds(0), [this] {
+  m_focusUpdateTimer.start(std::chrono::milliseconds(0), [this] {
     applyFocusTriggers();
     applyFocusFilters();
   });
@@ -2502,6 +2639,7 @@ void Application::endAutomaticFocus() {
 void Application::onAway(bool away) {
   m_lockScreen.setAway(away); // the lock process follows it by itself; this is for a lock without one
   m_idleManager.setAway(away);
+  m_refusedSleep.drop();
   if (PipeWireService* pipewire = this->pipewire(); pipewire != nullptr) {
     pipewire->setAway(away);
   }
@@ -2660,6 +2798,11 @@ void Application::notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedA
 }
 
 void Application::syncAmbientLight() {
+  if (!m_configService.config().brightness.automatic) {
+    // The schedule or the user moves the panels now; automatic brightness must not learn from that when it is back.
+    m_ambientSet.clear();
+    m_ambientLux = -1.0;
+  }
   const bool want = m_systemBus != nullptr
       && ((m_brightnessService != nullptr && m_configService.config().brightness.automatic)
           || m_configService.config().nightlight.adaptive);
@@ -2674,32 +2817,35 @@ void Application::syncAmbientLight() {
     return;
   }
   try {
-    m_ambientLight = std::make_unique<AmbientLightService>(*m_systemBus, [this](double lux, int kelvin) {
+    const auto onReading = [this](double lux, int kelvin) {
       if (m_configService.config().brightness.automatic) {
         applyAmbientLight(lux);
       }
       m_gammaService.setAmbientKelvin(kelvin);
-    });
+    };
+    m_ambientLight =
+        std::make_unique<AmbientLightService>(*m_systemBus, onReading, [this] { applyBrightnessSchedule(); });
+    syncAmbientPause();
   } catch (const std::exception& e) {
     kLog.warn("automatic brightness disabled: {}", e.what());
   }
 }
 
-// Only built-in panels follow the sensor: it sits in the lid, away from an external monitor's room light.
-// While the idle dim holds, the levels stay; the low-power step stays 0.1 below the ambient level.
+// While the idle dim holds, the levels stay; the low-power step stays 0.1 below the ambient level. The first reading
+// after the dim comes while the display still fades back: the level it fades to counts, not the one on the way.
 void Application::applyAmbientLight(double lux) {
   if (m_brightnessService == nullptr || idleDimHeld()) {
     return;
   }
-  constexpr float kStep = 0.1F;
   const float floor = m_configService.config().brightness.minimumBrightness;
   const std::vector<BrightnessDisplay> displays = m_brightnessService->displays();
   for (const auto& d : displays) {
-    if (!d.controllable || !(d.id.starts_with("eDP") || d.id.starts_with("LVDS") || d.id.starts_with("DSI"))) {
+    if (!d.controllable || !ambientSetsBrightness(d.id, true, true)) {
       continue;
     }
     const bool stepped = m_dimmedFrom.contains(d.id);
-    const float level = stepped ? d.brightness + kStep : d.brightness;
+    const float settled = m_brightnessService->settledBrightness(d);
+    const float level = stepped ? settled + DimmedLevels::kLowPowerStep : settled;
     const auto set = m_ambientSet.find(d.id);
     if (set != m_ambientSet.end() && m_ambientLux >= 0.0 && std::abs(level - set->second) >= 0.02F) {
       m_ambientModel.learn(m_ambientLux, level);
@@ -2715,13 +2861,15 @@ void Application::applyAmbientLight(double lux) {
       m_dimmedFrom[d.id] = target;
     }
     m_brightnessService->fadeBrightness(
-        d.id, stepped ? std::max(kStep, target - kStep) : target, std::chrono::milliseconds(2000)
+        d.id, stepped ? lowPowerLevel(target) : target, std::chrono::milliseconds(2000)
     );
   }
   m_ambientLux = lux;
+  saveDimmedLevels(dimmedLevels());
 }
 
-// Built-in panels stay with the ambient light while it runs, and no level changes under the idle dim or low-power step.
+// Built-in panels stay with the ambient light while it sets their brightness, and no level changes under the idle dim
+// or low-power step.
 void Application::applyBrightnessSchedule() {
   const auto& config = m_configService.config();
   const LocationConfig& location = config.location;
@@ -2737,16 +2885,18 @@ void Application::applyBrightnessSchedule() {
   const auto at = day_night_schedule::evaluate(location, lat, lon);
   auto delay = brightness_schedule::nextDelay(at, config.brightness.scheduledDay, config.brightness.scheduledNight);
   if (!idleDimHeld()) {
+    const bool sensor = m_ambientLight != nullptr && !m_ambientLight->noSensor();
     const std::vector<BrightnessDisplay> displays = m_brightnessService->displays();
     for (const auto& d : displays) {
-      const bool builtIn = d.id.starts_with("eDP") || d.id.starts_with("LVDS") || d.id.starts_with("DSI");
-      if (!d.controllable || (builtIn && m_ambientLight != nullptr) || m_dimmedFrom.contains(d.id)) {
+      if (!d.controllable
+          || ambientSetsBrightness(d.id, sensor, config.brightness.automatic)
+          || m_dimmedFrom.contains(d.id)) {
         continue;
       }
       const auto [day, night] = m_brightnessService->scheduledLevels(d.id);
       delay = std::min(delay, brightness_schedule::nextDelay(at, day, night));
       const float target = brightness_schedule::level(at, day, night);
-      if (std::abs(target - d.brightness) > 0.005F) {
+      if (std::abs(target - m_brightnessService->settledBrightness(d)) > 0.005F) {
         m_brightnessOsd.suppressFor(std::chrono::seconds(2));
         m_brightnessService->setBrightness(d.id, target);
       }
@@ -2821,13 +2971,14 @@ void Application::applyIdleDim(IdleDimSource source, bool dim) {
   }
   const idle_dim::Level previous = std::exchange(m_idleDimLevel, next);
   constexpr auto kDimFade = std::chrono::milliseconds(1500);
-  constexpr auto kUndimFade = std::chrono::milliseconds(400);
+  const float minimum = m_configService.config().brightness.minimumBrightness;
   m_brightnessOsd.suppressFor(std::chrono::seconds(2));
   for (const auto& d : m_brightnessService->displays()) {
     if (previous == idle_dim::Level::None) {
-      if (d.controllable && d.brightness > idle_dim::kFloor) {
-        const float to = idle_dim::target(next, d.brightness);
-        m_idleDimmed[d.id] = {.from = d.brightness, .to = to};
+      const float from = m_brightnessService->settledBrightness(d);
+      if (d.controllable && from > idle_dim::kFloor) {
+        const float to = idle_dim::target(next, from, minimum);
+        m_idleDimmed[d.id] = {.from = from, .to = to};
         m_brightnessService->fadeBrightness(d.id, to, kDimFade);
       }
       continue;
@@ -2838,16 +2989,27 @@ void Application::applyIdleDim(IdleDimSource source, bool dim) {
         || !(m_brightnessService->fading(d.id) || std::abs(d.brightness - it->second.to) < 0.02F)) {
       continue;
     }
-    it->second.to = idle_dim::target(next, it->second.from);
+    it->second.to = idle_dim::target(next, it->second.from, minimum);
     const bool deeper = next == idle_dim::Level::Deep;
     m_brightnessService->fadeBrightness(d.id, it->second.to, deeper ? kDimFade : kUndimFade);
   }
   if (next == idle_dim::Level::None) {
+    for (const auto& [id, dimmed] : m_idleDimmed) {
+      if (!brightnessReachable(*m_brightnessService, id)) {
+        m_owedLevels.add(id, {.from = dimmed.from, .to = dimmed.to});
+      }
+    }
     m_idleDimmed.clear();
+    giveBackOwedLevels();
   }
-  // applyAmbientLight ignores readings while dimmed, so the sensor sleeps too.
+  saveDimmedLevels(dimmedLevels());
+  syncAmbientPause();
+}
+
+// applyAmbientLight ignores readings while dimmed, and nobody sees a screen that is off, so the sensor sleeps too.
+void Application::syncAmbientPause() {
   if (m_ambientLight != nullptr) {
-    m_ambientLight->setPaused(next != idle_dim::Level::None);
+    m_ambientLight->setPaused(idleDimHeld() || m_compositorPlatform.allOutputsOff());
   }
 }
 

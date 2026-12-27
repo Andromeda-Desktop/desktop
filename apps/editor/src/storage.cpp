@@ -285,6 +285,11 @@ namespace editor {
         return std::unexpected(reason(error));
       }
     }
+    // The swap may reach the disk before the bytes: a power cut would then leave an empty file under the name.
+    if (!andromeda::syncPublishedPath(staging)) {
+      clean();
+      return std::unexpected(Failure::IO);
+    }
     const auto stageError=[&]() -> Result<Version> {
       if (retained) *retained=staging;
       return std::unexpected(Failure::Retained);
@@ -293,6 +298,8 @@ namespace editor {
     if (!staged || staged->digest!=checksum(text)) return stageError();
     const auto result=publish(path,staging,*staged,expected);
     if (!result && result.error()==Failure::Retained) return stageError();
+    // The caller drops its draft after this, and the original goes below: the new name must be safe first.
+    if (result && !andromeda::syncPublishedPath(path.parent_path())) return stageError();
     // After a successful exchange the sibling is the displaced original. After a
     // failed exchange or successful link it is our own staged file. Never knowingly
     // unlink a later writer's data if the sibling changed in the meantime.
@@ -324,7 +331,7 @@ namespace editor {
         {"peerAnchor",draft.other.anchor},{"peerCaret",draft.other.caret},{"bom", draft.bom}, {"ending", draft.ending}, {"sha256", checksum(body)}};
     const std::string header = fields.dump() + "\n";
     if (header.size() > kHeaderLimit) return false;
-    return andromeda::writeFileReplacing(path, {header, body}, 0600, 0700);
+    return andromeda::writeFileReplacing(path, {header, body}, 0600, 0700, true);
   }
 
   Result<Draft> recover(const Path& path) {

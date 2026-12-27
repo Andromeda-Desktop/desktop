@@ -2,12 +2,13 @@
 #include "core/log.h"
 #include "launcher/dmenu_provider.h"
 #include "launcher/launcher_provider.h"
+#include "launcher/launcher_settings.h"
 #include "launcher/plugin_launcher_provider.h"
 #include "scripting/plugin_manifest.h"
 #include "scripting/plugin_panel_shell.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_runtime_context.h"
-#include "shell/launcher/launcher_panel.h"
+#include "shell/launcher/launcher.h"
 #include "shell/panel/plugin_panel.h"
 
 namespace {
@@ -71,7 +72,7 @@ void Application::reloadDmenuProviders() {
     return;
   }
   m_launcherPanel->clearProvidersWithIdPrefix("dmenu.");
-  for (const auto& entry : m_configService.config().shell.launcher.dmenu.entries) {
+  for (const auto& entry : launcherSettings(m_configService.config()).dmenu.entries) {
     if (entry.command.empty() && !entry.freeform) {
       kLog.warn("[{}] missing command, skipping", entry.id);
       continue;

@@ -73,7 +73,7 @@ namespace setup {
 
   [[nodiscard]] std::string partName(Part part);
   [[nodiscard]] std::string_view partGlyph(Part part);
-  // What an export of this part holds ("Bar, dock, 6 widgets").
+  // What an export of this part holds ("System bar, dock, 6 widgets").
   [[nodiscard]] std::string exportValue(Part part, const ExportPreview& preview);
   // Why something is left out or was not applied.
   [[nodiscard]] std::string reasonText(std::string_view reason);

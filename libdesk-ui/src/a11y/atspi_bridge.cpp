@@ -256,12 +256,22 @@ void AtspiBridge::start(sdbus::IConnection& sessionBus, std::string appName) {
         }
         setEnabled(m_isEnabled || m_screenReaderEnabled);
       });
+  queryStatus();
+}
+
+void AtspiBridge::queryStatus() {
   const std::weak_ptr<int> alive = m_alive;
   m_busProxy->callMethodAsync("GetAll")
       .onInterface("org.freedesktop.DBus.Properties")
       .withArguments(std::string("org.a11y.Status"))
       .uponReplyInvoke([this, alive](std::optional<sdbus::Error> error, std::map<std::string, sdbus::Variant> props) {
-        if (alive.expired() || error.has_value()) {
+        if (alive.expired()) {
+          return;
+        }
+        if (error.has_value()) {
+          if (m_reconnects > 0) {
+            reconnectLater();
+          }
           return;
         }
         if (const auto it = props.find("IsEnabled"); it != props.end()) {
@@ -275,6 +285,7 @@ void AtspiBridge::start(sdbus::IConnection& sessionBus, std::string appName) {
 }
 
 void AtspiBridge::stop() {
+  m_reconnectTimer.stop();
   disconnect();
   m_busProxy.reset();
 }
@@ -327,6 +338,9 @@ void AtspiBridge::setEnabled(bool enabled) {
         m_connecting = false;
         if (error.has_value()) {
           kLog.warn("accessibility bus unavailable: {}", error->getMessage());
+          if (m_reconnects > 0) {
+            reconnectLater();
+          }
           return;
         }
         if (m_wanted && !active()) {
@@ -338,6 +352,21 @@ void AtspiBridge::setEnabled(bool enabled) {
 void AtspiBridge::failed(const char* what, const std::exception& error) {
   kLog.warn("{}: {}", what, error.what());
   disconnect();
+}
+
+void AtspiBridge::reconnectLater() {
+  // The accessibility bus ended under a running screen reader. Its launcher starts a new one when asked for the
+  // address, and does not always announce the status again.
+  constexpr int kMostReconnects = 6;
+  if (!m_wanted || m_reconnects >= kMostReconnects) {
+    return;
+  }
+  const auto delay = std::chrono::milliseconds(500) * (1 << m_reconnects++);
+  m_reconnectTimer.start(delay, [this] {
+    if (m_busProxy != nullptr) {
+      queryStatus();
+    }
+  });
 }
 
 void AtspiBridge::connect(const std::string& address) {
@@ -363,11 +392,15 @@ void AtspiBridge::connect(const std::string& address) {
           }
           m_desktopBus = std::get<0>(desktop);
           m_desktopPath = std::get<1>(desktop);
+          m_reconnects = 0;
           kLog.info("accessibility tree published");
         });
     update();
   } catch (const std::exception& e) {
     failed("cannot publish the accessibility tree", e);
+    if (m_reconnects > 0) {
+      reconnectLater(); // the address may still be the ended bus's
+    }
   }
 }
 
@@ -406,6 +439,7 @@ void AtspiBridge::dispatch() {
     }
   } catch (const std::exception& e) {
     failed("accessibility bus failed", e);
+    reconnectLater();
   }
 }
 

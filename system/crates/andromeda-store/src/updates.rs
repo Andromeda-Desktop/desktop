@@ -133,6 +133,28 @@ impl Notes {
         }
     }
 
+    /// The patterns `held` are off while the app at `commit` gets its update.
+    fn free(&self, id: &str, held: &[String], commit: &str) {
+        self.notes.set_string(id, "held", &held.join(";"));
+        self.notes.set_string(id, "held-at", commit);
+    }
+
+    fn free_ended(&self, id: &str) {
+        for key in ["held", "held-at"] {
+            let _ = self.notes.remove_key(id, key);
+        }
+    }
+
+    /// The updates that nobody saw end: (app, the patterns, the commit).
+    fn freed(&self) -> Vec<(String, Vec<String>, String)> {
+        let row = |id: &str| {
+            let held = self.get(id, "held");
+            let held: Vec<String> = held.split(';').filter(|p| !p.is_empty()).map(ToOwned::to_owned).collect();
+            (!held.is_empty()).then(|| (id.to_owned(), held, self.get(id, "held-at")))
+        };
+        self.notes.groups().iter().filter_map(|g| row(g.as_str())).collect()
+    }
+
     fn past(&self, now: i64) -> Vec<Past> {
         let row = |id: &str| {
             let at = self.notes.int64(id, "at").ok().filter(|at| now - at < RECENT)?;
@@ -407,14 +429,52 @@ pub fn update(
     let refused = access::refused(&flatpak::overrides()?, id).unwrap_or_default();
     let accepted = accepted.to_vec();
     let beyond = move |old: &[String], new: &[String]| wanted(&[old, &accepted].concat(), new, &refused);
+    if !held.is_empty() {
+        // On disk first: the next run of the daemon keeps the app back again when this one does not get to it.
+        let notes = Notes::open(notes);
+        notes.free(id, &held, &app.commit().unwrap_or_default());
+        notes.save()?;
+    }
     mask(&installation, &app, false)?;
     let done = flatpak::update(&installation, &[whole], None, Some(Box::new(beyond)), cancel, progress);
     if done.is_err() && !held.is_empty() {
         put_back(&installation, &held)?;
     }
-    done?;
     let notes = Notes::open(notes);
-    notes.keep(id, "");
+    if done.is_ok() {
+        notes.keep(id, "");
+    }
+    // One of an earlier run that could not be put back stays noted when this update fails too.
+    if done.is_ok() || !held.is_empty() {
+        notes.free_ended(id);
+    }
+    let saved = notes.save();
+    done.and(saved)
+}
+
+/// Ends the updates of kept apps that were cut off: an app that is still at its version is kept back as before, one that
+/// got the new version is not.
+pub fn finish(notes: &Path) -> Result<()> {
+    let notes = Notes::open(notes);
+    let freed = notes.freed();
+    if freed.is_empty() {
+        return Ok(());
+    }
+    for (id, held, commit) in freed {
+        if let Ok((installation, app)) = here(&id) {
+            if app.commit().unwrap_or_default() == commit {
+                // Nobody is there for a password; an app of the whole computer may need one.
+                installation.set_no_interaction(true);
+                if let Err(e) = put_back(&installation, &held) {
+                    log::warn!("{id} is not kept back: {e:#}");
+                    continue;
+                }
+            } else {
+                notes.keep(&id, "");
+            }
+        }
+        notes.free_ended(&id);
+    }
     notes.save()
 }
 
@@ -576,6 +636,23 @@ mod tests {
         assert_eq!(beyond(&["files:host:ro", "devices:all"], &[]), ["files:host"], "writing was not accepted");
         assert_eq!(beyond(&["files:host"], &[]), ["devices:all"]);
         assert!(beyond(&["devices:all"], &["files:host"]).is_empty(), "taken from it, so nothing to ask");
+    }
+
+    #[test]
+    fn an_update_that_nobody_saw_end_is_noted() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let file = tmp.path().join("updates");
+        let notes = Notes::open(&file);
+        notes.keep("org.a.A", "c2");
+        let held = list(&["app/org.a.A/x86_64/stable", "org.a.A"]);
+        notes.free("org.a.A", &held, "c1");
+        notes.save()?;
+        let notes = Notes::open(&file);
+        assert_eq!(notes.freed(), [("org.a.A".to_owned(), held, "c1".to_owned())]);
+        notes.free_ended("org.a.A");
+        assert!(notes.freed().is_empty());
+        assert_eq!(notes.get("org.a.A", "kept-from"), "c2");
+        Ok(())
     }
 
     #[test]

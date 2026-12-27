@@ -26,7 +26,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md), [ARCHITECTURE.md](ARCHITECTURE.md) and 
 ## Origin
 
 This shell began from [Noctalia](https://github.com/noctalia-dev/noctalia) and still contains its code. Thank you to
-its authors. See [CREDITS.md](CREDITS.md).
+its authors. See [CREDITS.md](../CREDITS.md).
 
 ## License
 

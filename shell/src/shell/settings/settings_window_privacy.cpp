@@ -8,6 +8,7 @@
 #include "core/shared_worker.h"
 #include "dbus/system_interactive_call.h"
 #include "i18n/i18n.h"
+#include "security/secret_store.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_control_factory.h"
@@ -239,7 +240,9 @@ void SettingsWindow::changePassword() {
   requestContentRebuild();
   SharedWorker::instance().post<password_change::Result>(
       m_aliveGuard,
-      [current = draft.current, next = draft.next]() mutable { return password_change::change(current, next); },
+      [current = draft.current, next = draft.next]() mutable {
+        return password_change::change(current, next, security::changeLoginKeyringPassword);
+      },
       [this](password_change::Result result) {
         settings::PasswordDraft& d = m_passwordDraft;
         d.busy = false;

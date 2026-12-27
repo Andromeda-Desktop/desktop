@@ -2,6 +2,7 @@
 
 #include "index_db.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -34,6 +35,8 @@ namespace andromeda::index {
     void wakeLive();
     // Reads these files before all others.
     void readFirst(const std::vector<std::int64_t>& ids);
+    // A lane found the index damaged and ended.
+    [[nodiscard]] bool damaged() const { return m_damaged; }
 
   private:
     struct Lane {
@@ -56,6 +59,7 @@ namespace andromeda::index {
     std::vector<std::int64_t> m_first; // readFirst(), for the live lane
     std::unordered_map<std::int64_t, bool> m_claimed; // the files being read; true: the other lane wanted it meanwhile
     bool m_stop = false;
+    std::atomic<bool> m_damaged = false;
     std::thread m_bulkThread;
     std::thread m_liveThread;
   };

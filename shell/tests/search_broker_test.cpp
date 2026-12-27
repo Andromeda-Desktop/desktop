@@ -66,7 +66,7 @@ namespace {
 
 int main() {
   // Keep the usage files out of the real state directory.
-  const auto state = std::filesystem::temp_directory_path() / ("noctalia-search-broker-" + std::to_string(getpid()));
+  const auto state = std::filesystem::temp_directory_path() / ("andromeda-search-broker-" + std::to_string(getpid()));
   setenv("ANDROMEDA_STATE_HOME", state.c_str(), 1);
 
   std::vector<std::unique_ptr<LauncherProvider>> providers;
@@ -175,6 +175,11 @@ int main() {
   again.forget("Apps", "a");
   TEST_CHECK(again.getCount("Apps", "a") == 0 && !again.hasPicks("text 300"));
   TEST_CHECK(std::ranges::none_of(again.recent(), [](const UsageTracker::Use& use) { return use.resultId == "a"; }));
+  // A file name need not be UTF-8; such a result counts, and the rest is still saved.
+  again.record("Files", "/tmp/caf\xE9.txt");
+  again.recordPick("cafe", "Files", "/tmp/caf\xE9.txt");
+  again.recordSearch("caf\xE9");
+  TEST_CHECK(again.getCount("Files", "/tmp/caf\xE9.txt") == 1);
   again.clear();
   TEST_CHECK(again.searches().empty() && again.recent().empty());
 

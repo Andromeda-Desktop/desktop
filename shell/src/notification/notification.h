@@ -74,6 +74,7 @@ struct Notification {
   // already kept; internal ones are toast-only unless they set this.
   bool persistInHistory = false;
   bool hideContent = false; // the screen was shared when it arrived: the banner shows no summary, body or image
+  bool announced = false;   // its Added event went out; one that is held or muted has had none
   std::string appName;
   std::string summary;
   std::string body;

@@ -696,15 +696,28 @@ void TimeWindow::undo() {
   });
 }
 
-void TimeWindow::failed(const std::string& why, bool changed) {
+void TimeWindow::failed(const std::string& why, bool changed, std::function<void()> again) {
   kLog.warn("{} an event: {}", changed ? "change" : "add", why);
   if (m_window == nullptr) {
     return;
   }
+  alert(tr(changed ? "change-failed" : "add-failed"), tr(changed ? "change-failed-hint" : "add-failed-hint"),
+        std::move(again));
+}
+
+void TimeWindow::alert(std::string title, std::string body, std::function<void()> again) {
   m_window->presentAlert(
-      {.title = tr(changed ? "change-failed" : "add-failed"),
-       .body = tr(changed ? "change-failed-hint" : "add-failed-hint"),
-       .buttons = {{.text = tr("ok"), .variant = ButtonVariant::Primary, .onClick = [this] { closeSheet(); }}},
+      {.title = std::move(title),
+       .body = std::move(body),
+       .buttons =
+           {{.text = tr("ok"),
+             .variant = ButtonVariant::Primary,
+             .onClick = later([this, again = std::move(again)] {
+               closeSheet();
+               if (again) {
+                 again();
+               }
+             })}},
        .scale = m_window->uiScale()},
       [] {}
   );
@@ -802,7 +815,7 @@ void TimeWindow::showEvent(std::shared_ptr<time_event::Draft> draft) {
           },
       .redraw = later([this] { m_window->requestRebuild(); }),
       .cancel = later([this] { closeSheet(); }),
-      .save = later([this, draft] { saveEvent(*draft); }),
+      .save = later([this, draft] { saveEvent(draft); }),
       .remove = later([this, draft] {
         closeSheet();
         removeEvent(*draft->event, draft->scope);
@@ -815,7 +828,8 @@ void TimeWindow::showEvent(std::shared_ptr<time_event::Draft> draft) {
   );
 }
 
-void TimeWindow::saveEvent(const time_event::Draft& draft) {
+void TimeWindow::saveEvent(const std::shared_ptr<time_event::Draft>& kept) {
+  const time_event::Draft& draft = *kept;
   closeSheet();
   EventForm form = draft.form;
   form.title = StringUtils::trim(form.title);
@@ -826,7 +840,7 @@ void TimeWindow::saveEvent(const time_event::Draft& draft) {
           form.allDay ? tr("all-day") : range({}, {.from = instant({}, form.start), .to = instant({}, form.end)})
       )
   );
-  auto done = ended(says, draft.event.has_value());
+  auto done = ended(says, draft.event.has_value(), [this, kept] { showEvent(kept); });
   if (!draft.event.has_value()) {
     m_data->add(form, draft.folder, std::move(done));
   } else if (form == draft.before) {
@@ -860,12 +874,12 @@ void TimeWindow::removeEvent(const TimeEvent& event, Scope scope) {
   );
 }
 
-TimeData::Done TimeWindow::ended(const std::string& says, bool changed) {
-  return [this, says, changed](const std::string& failure) {
+TimeData::Done TimeWindow::ended(const std::string& says, bool changed, std::function<void()> again) {
+  return [this, says, changed, again = std::move(again)](const std::string& failure) {
     if (failure.empty()) {
       m_says = {.typed = m_says.typed, .says = says, .undo = true};
     } else {
-      failed(failure, changed);
+      failed(failure, changed, again);
     }
     rebuild();
   };
@@ -897,7 +911,8 @@ void TimeWindow::showAlarm(std::shared_ptr<alarm_form::Draft> draft) {
             "time.alarm.added", "name", form.name.empty() ? tr("alarm.unnamed") : form.name, "time",
             std::format("{:02}:{:02}", form.minute / 60, form.minute % 60)
         );
-        saveAlarm(draft->id, form, draft->id.has_value() ? std::optional(draft->before) : std::nullopt, says);
+        saveAlarm(draft->id, form, draft->id.has_value() ? std::optional(draft->before) : std::nullopt, says,
+                  [this, draft] { showAlarm(draft); });
       }),
       .remove = later([this, draft] {
         closeSheet();
@@ -912,17 +927,22 @@ void TimeWindow::showAlarm(std::shared_ptr<alarm_form::Draft> draft) {
 }
 
 void TimeWindow::saveAlarm(
-    std::optional<std::uint32_t> id, const AlarmForm& alarm, std::optional<AlarmForm> before, const std::string& says
+    std::optional<std::uint32_t> id, const AlarmForm& alarm, std::optional<AlarmForm> before, const std::string& says,
+    std::function<void()> again
 ) {
   if (!id.has_value()) {
-    m_alarms->add(alarm, alarmEnded(says, [this](std::uint32_t made) { m_alarms->remove(made, alarmEnded({}, {})); }));
+    m_alarms->add(
+        alarm, alarmEnded(
+                   says, [this](std::uint32_t made) { m_alarms->remove(made, alarmEnded({}, {})); }, std::move(again)
+               )
+    );
     return;
   }
   std::function<void(std::uint32_t)> undo;
   if (!says.empty() && before.has_value()) {
     undo = [this, before = *before](std::uint32_t changed) { m_alarms->change(changed, before, alarmEnded({}, {})); };
   }
-  m_alarms->change(*id, alarm, alarmEnded(says, std::move(undo)));
+  m_alarms->change(*id, alarm, alarmEnded(says, std::move(undo), std::move(again)));
 }
 
 void TimeWindow::removeAlarm(std::uint32_t id) {
@@ -936,8 +956,10 @@ void TimeWindow::removeAlarm(std::uint32_t id) {
                    }));
 }
 
-AlarmData::Done TimeWindow::alarmEnded(const std::string& says, std::function<void(std::uint32_t id)> undo) {
-  return [this, says, undo = std::move(undo)](const std::string& failure, std::uint32_t id) {
+AlarmData::Done TimeWindow::alarmEnded(
+    const std::string& says, std::function<void(std::uint32_t id)> undo, std::function<void()> again
+) {
+  return [this, says, undo = std::move(undo), again = std::move(again)](const std::string& failure, std::uint32_t id) {
     m_alarmUndo = {};
     m_says = {.typed = m_says.typed};
     if (failure.empty()) {
@@ -949,13 +971,7 @@ AlarmData::Done TimeWindow::alarmEnded(const std::string& says, std::function<vo
     } else {
       kLog.warn("change an alarm: {}", failure);
       if (m_window != nullptr) {
-        m_window->presentAlert(
-            {.title = tr("alarm.failed-set"),
-             .body = tr("alarm.failed-set-hint"),
-             .buttons = {{.text = tr("ok"), .variant = ButtonVariant::Primary, .onClick = [this] { closeSheet(); }}},
-             .scale = m_window->uiScale()},
-            [] {}
-        );
+        alert(tr("alarm.failed-set"), tr("alarm.failed-set-hint"), again);
       }
     }
     rebuild();

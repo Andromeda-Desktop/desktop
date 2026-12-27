@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace noctalia::config {
+namespace andromeda::config {
 
   // One stored value that moved. A value is the text of a table {v = value}; empty: the setting was not stored, so its
   // default applied.
@@ -86,4 +86,4 @@ namespace noctalia::config {
   // accounts and plugins. They stay out of the journal.
   [[nodiscard]] bool journalKeeps(std::span<const std::string> path);
 
-} // namespace noctalia::config
+} // namespace andromeda::config

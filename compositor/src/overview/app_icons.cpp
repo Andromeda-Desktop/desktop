@@ -1,6 +1,6 @@
 #include "overview/app_icons.h"
 
-#include "core/main_loop_worker.h"
+#include "util/main_loop_worker.h"
 #include "protocols/xdg_dirs.h"
 #include "scene/text_buffer.h"
 

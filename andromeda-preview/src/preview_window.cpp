@@ -5,6 +5,7 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/input/key_modifiers.h"
+#include "office_file.h"
 #include "preview_service.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
@@ -460,64 +461,24 @@ namespace preview {
     }
   }
 
-  // LibreOffice converts the file to a PDF once per path, size and mtime; the PDF renderer shows it. Without
-  // LibreOffice the window shows the file card with Open With.
+  // Without LibreOffice the window shows the file card with Open With.
   void PreviewWindow::loadOffice() {
-    namespace fs = std::filesystem;
-    struct stat st{};
-    gchar* soffice = g_find_program_in_path("soffice");
-    if (soffice == nullptr || ::stat(m_path.c_str(), &st) != 0) {
-      g_free(soffice);
+    if (officeProgram().empty()) {
       m_loading = false;
       m_shownNote = "shown unsupported";
       return;
     }
-    const fs::path dir = fs::path(g_get_user_cache_dir()) / "andromeda" / "preview-office";
-    const std::string key = std::format("{:016x}", std::hash<std::string>{}(
-                                                       std::format("{}\n{}\n{}", m_path, st.st_size, st.st_mtim.tv_sec)));
-    const fs::path pdf = dir / (key + ".pdf");
-    std::error_code ec;
-    if (fs::exists(pdf, ec)) {
-      g_free(soffice);
-      kLog.info("office {} from cache", m_path);
-      loadPdf(pdf.string());
-      return;
-    }
-    const auto generation = m_generation;
-    BlockingPool::instance().run([this, alive = std::weak_ptr<const void>(m_alive), generation, source = m_path, dir, key, pdf,
-                                  program = std::string(soffice)] {
-      std::error_code err;
-      const fs::path work = dir / (key + ".d");
-      fs::create_directories(work, err);
-      const auto start = std::chrono::steady_clock::now();
-      // Own profile: a running LibreOffice with the user's profile would take the job and never write the file.
-      const std::string profile = "-env:UserInstallation=file://" + (dir / "profile").string();
-      const std::string outdir = work.string();
-      const char* argv[] = {"timeout",     "60",          program.c_str(), profile.c_str(), "--headless",
-                            "--norestore", "--convert-to", "pdf",          "--outdir",      outdir.c_str(),
-                            source.c_str(), nullptr};
-      gint status = -1;
-      g_spawn_sync(nullptr, const_cast<gchar**>(argv), nullptr,
-                   static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL),
-                   nullptr, nullptr, nullptr, nullptr, &status, nullptr);
-      const fs::path made = work / fs::path(source).filename().replace_extension(".pdf");
-      const bool ok = fs::exists(made, err) && (fs::rename(made, pdf, err), !err);
-      fs::remove_all(work, err);
-      const auto ms =
-          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-      DeferredCall::callLaterIfAlive(alive, [this, generation, ok, ms, pdf, source] {
-        kLog.info("office {} converted {} in {} ms", source, ok ? "ok" : "failed", ms);
-        if (generation != m_generation) {
-          return;
-        }
-        if (!ok) {
-          helperFailed();
-          return;
-        }
-        loadPdf(pdf.string());
-      });
-    });
-    g_free(soffice);
+    BlockingPool::instance().run<OfficePdf>(m_alive, [source = m_path] { return officePdf(source); },
+                                            [this, generation = m_generation](const OfficePdf& made) {
+                                              if (generation != m_generation) {
+                                                return;
+                                              }
+                                              if (made.path.empty()) {
+                                                helperFailed();
+                                                return;
+                                              }
+                                              loadPdf(made.path.string());
+                                            });
   }
 
   void PreviewWindow::loadPdf(const std::string& path) {

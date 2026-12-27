@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 
-namespace noctalia::config {
+namespace andromeda::config {
 
   enum class LegacyHomeMove : std::uint8_t { Nothing, Moved, DroppedLegacy, KeptTarget, Failed };
 
@@ -21,4 +21,4 @@ namespace noctalia::config {
   // The one-time move of the shell's config, state, data and cache roots from <base>/noctalia to <base>/andromeda/shell.
   void moveLegacyHomes();
 
-} // namespace noctalia::config
+} // namespace andromeda::config

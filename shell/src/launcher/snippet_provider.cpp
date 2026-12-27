@@ -19,7 +19,6 @@ namespace {
 
   constexpr Logger kLog("snippets");
   constexpr std::size_t kMaxSnippets = 1000;
-  constexpr std::size_t kMaxName = 80;
   constexpr std::size_t kMaxBytes = 256UL * 1024;
   constexpr std::string_view kSuffix = ".txt";
   constexpr std::string_view kClipboard = "{clipboard}";
@@ -96,13 +95,6 @@ std::string launcher::fillSnippet(std::string_view text, const SnippetValues& va
     }
   }
   return out;
-}
-
-std::string launcher::snippetName(std::string_view typed) {
-  std::string name = StringUtils::trim(typed);
-  const bool usable = !name.empty() && name.size() <= kMaxName && !name.starts_with('.')
-      && std::ranges::none_of(name, [](unsigned char c) { return c < 0x20 || c == 0x7F || c == '/'; });
-  return usable ? name : std::string();
 }
 
 std::string SnippetProvider::displayName() const { return i18n::tr("launcher.snippets.title"); }

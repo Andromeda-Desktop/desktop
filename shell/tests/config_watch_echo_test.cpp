@@ -81,9 +81,42 @@ namespace {
     }
   }
 
+  // A desktop set up in Settings alone has no config.toml: a damaged overrides.toml keeps the last good settings.
+  void damagedOverridesKeepTheLastGoodSettings() {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / ("noctalia-watch-damaged-" + std::to_string(::getpid()));
+    removeTree(root);
+    ::setenv("ANDROMEDA_CONFIG_HOME", (root / "config").c_str(), 1);
+    ::setenv("XDG_STATE_HOME", (root / "state").c_str(), 1);
+    const std::filesystem::path overrides = root / "state" / "andromeda" / "shell" / "overrides.toml";
+    const std::string good = "[plugins]\nenabled = [\"me/own\"]\n[wallpaper.default]\npath = \"/pictures/own.png\"\n";
+    writeFile(overrides, good);
+
+    DirectoryWatcher dirs;
+    ConfigService config(&dirs);
+    int reloads = 0;
+    config.addReloadCallback([&reloads] { ++reloads; });
+    const auto kept = [&] {
+      return enabled(config, "me/own") && config.getDefaultWallpaperPath() == "/pictures/own.png";
+    };
+    expect(waitWritesLanded(), "the stamped overrides file lands");
+    expect(kept(), "the overrides file alone is loaded");
+
+    writeFileAtomic(overrides, good + "[bar\n");
+    expect(waitFor(dirs, [&] { return reloads == 1; }), "a damaged overrides file is read");
+    expect(kept(), "the last good settings stay while the overrides file is damaged");
+
+    std::filesystem::remove(overrides);
+    expect(waitFor(dirs, [&] { return reloads == 2; }), "the removed overrides file is noticed");
+    expect(!enabled(config, "me/own"), "the settings of a removed overrides file are gone");
+    removeTree(root);
+  }
+
 } // namespace
 
 int main() {
+  damagedOverridesKeepTheLastGoodSettings();
+
   const std::filesystem::path root =
       std::filesystem::temp_directory_path() / ("noctalia-watch-echo-" + std::to_string(::getpid()));
   removeTree(root);

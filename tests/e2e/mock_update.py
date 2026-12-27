@@ -6,6 +6,7 @@ argv[1]. Upgrade emits Progress at 0/40/80 % then Finished(ok); MOCK_UPGRADE=fai
 MOCK_SYSTEM=failed makes the package source fail; Check then answers after 1 s with every source working.
 MOCK_ANDROMEDA=1 adds Andromeda rows; UpgradeAndromeda ends with the needs-system refusal.
 dsk.test.Update.Progress(s stage, i percent, s package) emits one Progress signal for a still screenshot.
+MOCK_RUNNING=1 starts in the middle of an upgrade; dsk.test.Update.EndRun() ends it.
 """
 import os
 import sys
@@ -112,10 +113,17 @@ class Helper(dbus.service.Object):
     def __init__(self, bus):
         super().__init__(bus, "/org/andromeda/UpdateHelper1")
         self.tonight = False
+        self.running = os.environ.get("MOCK_RUNNING", "0") == "1"
 
     @dbus.service.method(PROPS, in_signature="s", out_signature="a{sv}")
     def GetAll(self, interface):
-        return {"Running": dbus.Boolean(False), "Tonight": dbus.Boolean(self.tonight)} if interface == HELPER else {}
+        if interface != HELPER:
+            return {}
+        return {"Running": dbus.Boolean(self.running), "Tonight": dbus.Boolean(self.tonight)}
+
+    @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
+    def Get(self, interface, name):
+        return self.GetAll(interface)[name]
 
     @dbus.service.method(HELPER, in_signature="b")
     def ScheduleTonight(self, enable):
@@ -155,6 +163,11 @@ class Helper(dbus.service.Object):
     @dbus.service.method("dsk.test.Update", in_signature="sis")
     def EmitProgress(self, stage, percent, package):
         self.Progress(stage, percent, package)
+
+    @dbus.service.method("dsk.test.Update")
+    def EndRun(self):
+        self.running = False
+        self.Finished(True, "updated", ["mesa 1:26.1.2-1"], [], False)
 
 
 def main():

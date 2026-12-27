@@ -12,7 +12,7 @@
 #include "render/scene/input_area.h"
 #include "shell/dock/dock_drop.h"
 #include "shell/dock/dock_model.h"
-#include "shell/dock/pinned_apps.h"
+#include "system/pinned_apps.h"
 #include "shell/live_activity/live_activity.h"
 #include "shell/bar/widgets/app_menu_rows.h"
 #include "shell/bar/widgets/dock_more_popup.h"
@@ -1578,6 +1578,9 @@ void TaskbarWidget::doUpdate(Renderer& renderer) {
   }
   updateModels();
   syncProgress();
+  for (const auto& clock : m_clocks) {
+    shell::syncClockHands(clock);
+  }
   if (isDock() && !m_rebuildPending) {
     syncDockTiles(renderer);
   }
@@ -1600,6 +1603,7 @@ void TaskbarWidget::rebuild(Renderer& renderer) {
   }
   m_menuTile = nullptr;
   m_menuCell = nullptr;
+  m_clocks.clear();
   m_taskTiles.clear();
   m_taskTiles.reserve(m_tasks.size());
   // The strip's children are about to be destroyed; drop the gesture and its visuals so nothing
@@ -2040,10 +2044,20 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
           requestRedraw();
         }
       });
+      const std::string clockFace = task.icon.symbolic ? std::string() : shell::clockFacePath(task.icon.path);
+      const int decodeSize = static_cast<int>(std::round(iconSize));
       const bool shown =
-          image->load(renderer, task.icon.path, {.targetSize = static_cast<int>(std::round(iconSize)), .mipmap = true})
+          image->load(
+              renderer, clockFace.empty() ? task.icon.path : clockFace, {.targetSize = decodeSize, .mipmap = true}
+          )
           != ImageLoad::Failed;
       if (shown) {
+        if (!clockFace.empty()) {
+          m_clocks.push_back(shell::addClockHands(
+              renderer, *image, iconSize, decodeSize,
+              effectiveShellAppIconColorizationTint(m_configService.config().shell), [this] { requestRedraw(); }
+          ));
+        }
         iconHost->addChild(std::move(image));
       } else {
         auto glyph = ui::glyph({

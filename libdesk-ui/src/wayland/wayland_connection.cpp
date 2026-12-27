@@ -860,6 +860,27 @@ void WaylandConnection::notifySurfaceOutputEnter(wl_surface* surface, wl_output*
   m_surfaceOutputMap[surface] = output;
 }
 
+void WaylandConnection::forgetOutput(wl_output* output) {
+  // The leave events of a removed output arrive without it. Its address may come back as another output's.
+  std::vector<wl_surface*> surfaces;
+  for (const auto& [surface, current] : m_surfaceOutputMap) {
+    if (current == output) {
+      surfaces.push_back(surface);
+    }
+  }
+  for (const auto& [surface, outputs] : m_surfaceOutputs) {
+    if (std::ranges::contains(outputs, output) && !std::ranges::contains(surfaces, surface)) {
+      surfaces.push_back(surface);
+    }
+  }
+  for (wl_surface* surface : surfaces) {
+    notifySurfaceOutputLeave(surface, output);
+  }
+  if (m_lastPointerOutput == output) {
+    m_lastPointerOutput = nullptr;
+  }
+}
+
 void WaylandConnection::notifySurfaceOutputLeave(wl_surface* surface, wl_output* output) {
   if (surface == nullptr || output == nullptr) {
     return;
@@ -1597,6 +1618,7 @@ void WaylandConnection::handleGlobalRemove(void* data, wl_registry* /*registry*/
   if (self->m_outputRemovedCallback && output.output != nullptr) {
     self->m_outputRemovedCallback(output.output);
   }
+  self->forgetOutput(output.output);
   if (output.xdgOutput != nullptr) {
     zxdg_output_v1_destroy(output.xdgOutput);
   }

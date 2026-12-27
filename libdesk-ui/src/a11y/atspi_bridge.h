@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "render/scene/accessible.h"
 
 #include <sdbus-c++/IConnection.h>
@@ -83,6 +84,8 @@ private:
   };
 
   void setEnabled(bool enabled);
+  void queryStatus();
+  void reconnectLater();
   void failed(const char* what, const std::exception& error);
   void connect(const std::string& address);
   void disconnect();
@@ -119,6 +122,8 @@ private:
   bool m_screenReaderEnabled = false;
   bool m_wanted = false;
   bool m_connecting = false;
+  Timer m_reconnectTimer;
+  int m_reconnects = 0; // on end without an answer from the registry
   std::uint32_t m_activeWindow = 0;
   std::string m_desktopBus;
   std::string m_desktopPath = "/org/a11y/atspi/null";

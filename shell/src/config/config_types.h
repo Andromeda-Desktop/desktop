@@ -2,6 +2,9 @@
 
 #include "config/color_spec.h"
 #include "config/config_limits.h"
+#include "config/enum_option.h"
+#include "config/feature_values.h"
+#include "config/override_value.h"
 #include "config/widget_setting_value.h"
 #include "core/input/key_chord.h"
 #include "core/input/keybind_matcher.h"
@@ -57,6 +60,8 @@ struct BarCapsuleGroupStyle {
 
   bool operator==(const BarCapsuleGroupStyle&) const = default;
 };
+
+[[nodiscard]] OverrideRows overrideRows(const std::vector<BarCapsuleGroupStyle>& groups);
 
 // A lane entry referencing a capsule group is the literal "group:" prefix + the group id. The colon
 // cannot appear in a widget instance id, so group tokens never collide with widget references.
@@ -163,12 +168,14 @@ struct SessionPanelActionConfig {
   bool operator==(const SessionPanelActionConfig&) const = default;
 };
 
+[[nodiscard]] OverrideRows overrideRows(const std::vector<SessionPanelActionConfig>& actions);
+
 struct ShellSessionConfig {
   std::vector<SessionPanelActionConfig> actions;
   // Optional overrides for built-in session power commands. Empty = auto-detect at runtime.
   struct ShellSessionPowerConfig {
     // Shell strings run with `/bin/sh -lc` (shell=True).
-    // When unset, Noctalia tries a prioritized backend list (systemd/logind/privileged helpers).
+    // When unset, Andromeda tries a prioritized backend list (systemd/logind/privileged helpers).
     std::optional<std::string> suspend;
     std::optional<std::string> reboot;
     std::optional<std::string> shutdown;
@@ -210,6 +217,8 @@ struct IdleBehaviorConfig {
   bool operator==(const IdleBehaviorConfig&) const = default;
 };
 
+[[nodiscard]] OverrideRows overrideRows(const std::vector<IdleBehaviorConfig>& behaviors);
+
 struct NotificationFilterConfig {
   std::string name;
   bool enabled = true;
@@ -228,6 +237,8 @@ struct NotificationFilterConfig {
 
   bool operator==(const NotificationFilterConfig&) const = default;
 };
+
+[[nodiscard]] OverrideRows overrideRows(const std::vector<NotificationFilterConfig>& filters);
 
 // [notification.focus_trigger.<name>] (docs/focus.md §1): what turns a Focus on without the user. Without `focus` a
 // table named after a Focus turns on that one.
@@ -308,11 +319,6 @@ void normalizeIdleBehaviorAction(IdleBehaviorConfig& behavior);
 [[nodiscard]] ResolvedIdleBehavior resolveIdleBehaviorActions(const IdleBehaviorConfig& behavior);
 
 [[nodiscard]] std::vector<KeyChord> defaultKeybindSet(KeybindAction action);
-
-using ConfigOverrideValue = std::variant<
-    bool, std::int64_t, double, std::string, std::vector<std::string>,
-    std::vector<SessionPanelActionConfig>, std::vector<IdleBehaviorConfig>, std::vector<NotificationFilterConfig>,
-    std::vector<BarCapsuleGroupStyle>>;
 
 // Keeps the user's own override values at `paths` and outside values at `outside` across grouped commits (a Desktop
 // Layout row): Save copies them to the state file once the commit lands, Restore puts `paths` back inside the commit
@@ -582,31 +588,6 @@ struct LockscreenConfig {
   return lockscreen.enabled && lockscreen.lockAfterScreenOff;
 }
 
-template <typename T> struct EnumOption {
-  T value;
-  std::string_view key;
-  std::string_view labelKey;
-};
-
-template <typename T, std::size_t N>
-constexpr std::optional<T> enumFromKey(const EnumOption<T> (&options)[N], std::string_view key) {
-  for (const auto& opt : options) {
-    if (opt.key == key) {
-      return opt.value;
-    }
-  }
-  return std::nullopt;
-}
-
-template <typename T, std::size_t N> constexpr std::string_view enumToKey(const EnumOption<T> (&options)[N], T value) {
-  for (const auto& opt : options) {
-    if (opt.value == value) {
-      return opt.key;
-    }
-  }
-  return {};
-}
-
 constexpr EnumOption<BarAccordionDirection> kBarAccordionDirections[] = {
     {BarAccordionDirection::End, "end", "settings.options.accordion-direction.end"},
     {BarAccordionDirection::Start, "start", "settings.options.accordion-direction.start"},
@@ -830,25 +811,6 @@ constexpr EnumOption<ClipboardAutoPasteMode> kClipboardAutoPasteModes[] = {
     {ClipboardAutoPasteMode::ShiftInsert, "shift_insert", "settings.options.clipboard.auto-paste.shift-insert"},
 };
 
-// Default skin tone of emoji that have tones (Fitzpatrick 1-2 .. 6); None keeps the yellow default.
-enum class EmojiSkinTone : std::uint8_t {
-  None = 0,
-  Light = 1,
-  MediumLight = 2,
-  Medium = 3,
-  MediumDark = 4,
-  Dark = 5,
-};
-
-constexpr EnumOption<EmojiSkinTone> kEmojiSkinTones[] = {
-    {EmojiSkinTone::None, "none", "settings.options.emoji-tone.none"},
-    {EmojiSkinTone::Light, "light", "settings.options.emoji-tone.light"},
-    {EmojiSkinTone::MediumLight, "medium_light", "settings.options.emoji-tone.medium-light"},
-    {EmojiSkinTone::Medium, "medium", "settings.options.emoji-tone.medium"},
-    {EmojiSkinTone::MediumDark, "medium_dark", "settings.options.emoji-tone.medium-dark"},
-    {EmojiSkinTone::Dark, "dark", "settings.options.emoji-tone.dark"},
-};
-
 enum class StorageKeySource : std::uint8_t {
   SecretService = 0,
   File = 1,
@@ -925,69 +887,6 @@ constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
     {LockscreenTransition::Zoom, "zoom", "settings.options.lockscreen.transition.zoom"},
 };
 
-// One config-driven dmenu-style launcher entry. The provider runs `command`, splits
-// its stdout into newline-separated candidates, and on activation either runs `exec`
-// (with {selection}/{query} substituted) or copies the selection to the clipboard.
-struct DmenuEntryConfig {
-  // Canonical flat identifier; the [shell.launcher.dmenu.entry.<id>] table key. Used as
-  // the provider id suffix (dmenu.<id>) and the usage-tracking key.
-  std::string id;
-  // Shell string run via /bin/sh -lc; stdout lines become candidates. A tab in a line
-  // splits it into title \t description (the raw line is still the selection value).
-  std::string command;
-  // When set, the activated line is substituted into {selection} and run detached.
-  // When unset, the selection is copied to the clipboard.
-  std::optional<std::string> exec;
-  // Launcher trigger word (e.g. "ssh"), combined with the "/" prefix like
-  // the built-in providers (-> "/ssh"). Empty leaves the entry reachable only via
-  // global = true, otherwise it is unreachable (surfaced as a config warning).
-  std::optional<std::string> prefix;
-  std::optional<std::string> label; // Provider overview title; defaults to the id.
-  std::optional<std::string> glyph; // Tabler glyph name; defaults to "terminal".
-  bool global = false;              // Include results in non-prefixed search.
-  bool freeform = false;            // Let typed query text become an activatable result.
-
-  bool operator==(const DmenuEntryConfig&) const = default;
-};
-
-struct LauncherProviderConfig {
-  std::string name;
-  std::string prefix;
-  std::optional<bool> global;
-
-  bool operator==(const LauncherProviderConfig&) const = default;
-};
-
-// How long the capture bar waits, with the screens moving, before it takes the picture. The values are seconds.
-enum class ScreenshotTimer : std::uint8_t {
-  Off = 0,
-  Seconds3 = 3,
-  Seconds5 = 5,
-  Seconds10 = 10,
-};
-
-constexpr EnumOption<ScreenshotTimer> kScreenshotTimers[] = {
-    {ScreenshotTimer::Off, "off", "settings.options.screenshot.timer.off"},
-    {ScreenshotTimer::Seconds3, "3", "settings.options.screenshot.timer.3"},
-    {ScreenshotTimer::Seconds5, "5", "settings.options.screenshot.timer.5"},
-    {ScreenshotTimer::Seconds10, "10", "settings.options.screenshot.timer.10"},
-};
-
-// File format for saved screenshots; clipboard copies and pipe commands always receive PNG.
-enum class ScreenshotFormat : std::uint8_t {
-  Png = 0,
-  Jpeg = 1,
-  Webp = 2,
-  Jxl = 3,
-};
-
-constexpr EnumOption<ScreenshotFormat> kScreenshotFormats[] = {
-    {ScreenshotFormat::Png, "png", "settings.options.screenshot.format.png"},
-    {ScreenshotFormat::Jpeg, "jpeg", "settings.options.screenshot.format.jpeg"},
-    {ScreenshotFormat::Webp, "webp", "settings.options.screenshot.format.webp"},
-    {ScreenshotFormat::Jxl, "jxl", "settings.options.screenshot.format.jxl"},
-};
-
 struct ShellConfig {
   using ShadowConfig = ShadowStyle;
 
@@ -1000,127 +899,10 @@ struct ShellConfig {
     bool operator==(const PanelConfig&) const = default;
   };
 
-  // Launcher behavior/appearance. Panel placement for the launcher surface stays
-  // under [shell.panel] (launcher_placement/position/open_near_click_launcher),
-  // parallel to every other surface.
-  enum class LauncherLayout : std::uint8_t {
-    Full = 0,
-    Simple = 1,
-    Start = 2,
-  };
-
-  static constexpr EnumOption<LauncherLayout> kLauncherLayouts[] = {
-      {LauncherLayout::Full, "full", "settings.options.shell.launcher-layout.full"},
-      {LauncherLayout::Simple, "simple", "settings.options.shell.launcher-layout.simple"},
-      {LauncherLayout::Start, "start", "settings.options.shell.launcher-layout.start"},
-  };
-
-  // How the Start layout shows all apps.
-  enum class LauncherStartView : std::uint8_t {
-    Category = 0,
-    Grid = 1,
-    List = 2,
-  };
-
-  static constexpr EnumOption<LauncherStartView> kLauncherStartViews[] = {
-      {LauncherStartView::Category, "category", "settings.options.shell.launcher-start-view.category"},
-      {LauncherStartView::Grid, "grid", "settings.options.shell.launcher-start-view.grid"},
-      {LauncherStartView::List, "list", "settings.options.shell.launcher-start-view.list"},
-  };
-
-  enum class LauncherDefaultView : std::uint8_t {
-    Recent = 0,
-    Pinned = 1,
-    All = 2,
-    Categories = 3,
-  };
-
-  static constexpr EnumOption<LauncherDefaultView> kLauncherDefaultViews[] = {
-      {LauncherDefaultView::Recent, "recent", "settings.options.shell.launcher-default-view.recent"},
-      {LauncherDefaultView::Pinned, "pinned", "settings.options.shell.launcher-default-view.pinned"},
-      {LauncherDefaultView::All, "all", "settings.options.shell.launcher-default-view.all"},
-      {LauncherDefaultView::Categories, "categories", "settings.options.shell.launcher-default-view.categories"},
-  };
-
-  struct LauncherConfig {
-    static constexpr std::int32_t kDefaultWidth = 780; // the sheet of the Full look
-
-    LauncherLayout layout = LauncherLayout::Full;
-    std::int32_t width = kDefaultWidth;
-    // Full layout only: what its list of apps shows first.
-    LauncherDefaultView defaultView = LauncherDefaultView::All;
-    LauncherStartView startView = LauncherStartView::Category;
-    // Simple layout only: show the category chip row under the search field.
-    bool categories = true;
-    bool categoryIconsOnly = false;
-    bool showIcons = true;
-    bool appGrid = false;
-    bool trackUsage = true;
-    bool sortByUsage = true;
-    // Desktop entry IDs shown in manual order in the Pinned view.
-    std::vector<std::string> pinned;
-    // The other results shown before the ones used last: "provider:id" in the user's order.
-    std::vector<std::string> favorites;
-    // Short names for web addresses: name -> URL, with {query} where a typed value goes; an empty URL turns off a
-    // built-in one.
-    std::unordered_map<std::string, std::string> quicklinks;
-    // What the user calls a result: nickname -> "provider:id"; an empty target is none.
-    std::unordered_map<std::string, std::string> nicknames;
-    EmojiSkinTone emojiSkinTone = EmojiSkinTone::None;
-
-    struct DmenuConfig {
-      std::vector<DmenuEntryConfig> entries;
-
-      bool operator==(const DmenuConfig&) const = default;
-    } dmenu;
-
-    std::vector<LauncherProviderConfig> providers;
-
-    bool operator==(const LauncherConfig&) const = default;
-  };
-
   struct MprisConfig {
     std::vector<std::string> blacklist;
 
     bool operator==(const MprisConfig&) const = default;
-  };
-
-  struct ScreenshotConfig {
-    bool saveToFile = true;
-    bool copyToClipboard = true;
-    bool rememberLastRegion = false;
-    bool showCursor = false;
-    ScreenshotTimer timer = ScreenshotTimer::Off;
-    bool annotate = false;
-    bool showPreview = true;
-    bool pipeToCommand = false;
-    // Adds the capture mode (region, window, ...) to saved filenames.
-    bool appendModeSuffix = true;
-    std::string pipeCommand;
-    std::string directory;       // empty = XDG Pictures directory
-    std::string filenamePattern; // empty = screenshot_%Y%m%d_%H%M%S
-    ScreenshotFormat format = ScreenshotFormat::Png;
-
-    bool operator==(const ScreenshotConfig&) const = default;
-  };
-
-  enum class WindowSwitcherStyle : std::uint8_t {
-    Carousel = 0,
-    Compact = 1,
-  };
-
-  static constexpr EnumOption<WindowSwitcherStyle> kWindowSwitcherStyles[] = {
-      {WindowSwitcherStyle::Carousel, "carousel", "settings.options.shell.window-switcher-style.carousel"},
-      {WindowSwitcherStyle::Compact, "compact", "settings.options.shell.window-switcher-style.compact"},
-  };
-
-  struct WindowSwitcherConfig {
-    WindowSwitcherStyle style = WindowSwitcherStyle::Carousel;
-    bool mru = false;
-    bool showAllOutputs = true;
-    bool currentWorkspaceOnly = false;
-
-    bool operator==(const WindowSwitcherConfig&) const = default;
   };
 
   // Text copied from pictures (docs/copy-text.md); the apps read both through the Settings portal.
@@ -1154,7 +936,7 @@ struct ShellConfig {
   /// When false, disables Wayland clipboard integration (history panel, data-control binding, Input paste/copy hooks).
   bool clipboardEnabled = true;
   /// Maximum unpinned clipboard history entries retained (pinned entries are exempt).
-  int clipboardHistoryMaxEntries = static_cast<int>(noctalia::config::kClipboardHistoryDefaultEntries);
+  int clipboardHistoryMaxEntries = static_cast<int>(andromeda::config::kClipboardHistoryDefaultEntries);
   /// Disables per-app tracking and Control Center usage UI.
   bool screenTimeEnabled = false;
   bool sharedGlContext = true;
@@ -1163,10 +945,9 @@ struct ShellConfig {
   std::string clipboardImageActionCommand;
   ShadowConfig shadow;
   PanelConfig panel;
-  LauncherConfig launcher;
-  WindowSwitcherConfig windowSwitcher;
+  // The [shell.<name>] tables whose types belong to a feature.
+  andromeda::config::FeatureValues features{"shell"};
   MprisConfig mpris;
-  ScreenshotConfig screenshot;
   PictureTextConfig pictureText;
   ShellSessionConfig session;
   ShellGreeterSyncConfig greeterSync;
@@ -1440,7 +1221,7 @@ constexpr EnumOption<AccentSource> kAccentSources[] = {
     {AccentSource::Custom, "custom", "settings.options.theme.accent-source.custom"},
 };
 
-// Noctalia's own light/dark mode. `follow` tracks [theme].mode, which always drives apps
+// Andromeda's own light/dark mode. `follow` tracks [theme].mode, which always drives apps
 // (the GTK color scheme); the other values pin the shell independently.
 enum class ShellThemeMode : std::uint8_t {
   Follow = 0,
@@ -1476,7 +1257,7 @@ struct ThemeConfig {
   bool operator==(const ThemeConfig&) const = default;
 };
 
-// The theme mode Noctalia's own surfaces run in, still expressed as a ThemeMode so `auto`
+// The theme mode Andromeda's own surfaces run in, still expressed as a ThemeMode so `auto`
 // keeps resolving against the day/night schedule.
 [[nodiscard]] constexpr ThemeMode shellThemeMode(const ThemeConfig& theme) noexcept {
   switch (theme.shellMode) {

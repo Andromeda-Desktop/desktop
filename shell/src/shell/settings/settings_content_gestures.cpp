@@ -9,7 +9,7 @@
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_selection_style.h"
-#include "shell/settings/shortcut_actions.h"
+#include "compositors/shortcut_actions.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/select.h"

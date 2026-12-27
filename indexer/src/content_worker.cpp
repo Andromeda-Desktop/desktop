@@ -39,12 +39,11 @@ namespace andromeda::index {
       }
     }
 
-    enum class Read { Done, Skipped, NoHelper };
+    enum class Read { Done, Skipped, NoHelper, NotStored };
 
     Read readOne(IndexDb& db, std::optional<Extractor>& extractor, const ContentTask& task) {
       if (!needsHelper(documentKind(task.path))) {
-        db.storeContent(task.id, task.mtime, extractPlain(task.path));
-        return Read::Done;
+        return db.storeContent(task.id, task.mtime, extractPlain(task.path)) ? Read::Done : Read::NotStored;
       }
       if (!extractor || !extractor->ok()) {
         extractor.emplace();
@@ -54,17 +53,16 @@ namespace andromeda::index {
       }
       // The helper reads one path per line.
       if (task.path.find('\n') != std::string::npos) {
-        db.storeContent(task.id, task.mtime, std::nullopt);
-        return Read::Skipped;
+        return db.storeContent(task.id, task.mtime, std::nullopt) ? Read::Skipped : Read::NotStored;
       }
       db.markExtracting(task.id, task.mtime);
       const auto text = extractor->extract(documentKind(task.path), task.path);
       // A crash or a hang: the file is recorded as unreadable and the next file gets a new helper.
-      db.storeContent(task.id, task.mtime, text ? *text : std::nullopt);
+      const bool stored = db.storeContent(task.id, task.mtime, text ? *text : std::nullopt);
       if (!text) {
         extractor.reset();
       }
-      return Read::Done;
+      return stored ? Read::Done : Read::NotStored;
     }
 
     std::string firstLine(const std::filesystem::path& file) {
@@ -191,6 +189,7 @@ namespace andromeda::index {
     lowerPriority(live);
     IndexDb db(m_dbFile);
     if (!db.ok()) {
+      m_damaged = m_damaged || db.damaged();
       return;
     }
     Lane& lane = live ? m_live : m_bulk;
@@ -213,8 +212,8 @@ namespace andromeda::index {
       const auto start = std::chrono::steady_clock::now();
       std::size_t done = 0;
       std::optional<Extractor> extractor;
-      bool helper = true;
-      for (auto tasks = nextTasks(db, live, nullptr); helper && !tasks.empty(); tasks = nextTasks(db, live, &tasks.back())) {
+      bool goOn = true;
+      for (auto tasks = nextTasks(db, live, nullptr); goOn && !tasks.empty(); tasks = nextTasks(db, live, &tasks.back())) {
         for (const ContentTask& task : tasks) {
           if (!mayWork(lane)) {
             return;
@@ -227,13 +226,21 @@ namespace andromeda::index {
           release(task.id);
           if (read == Read::NoHelper) {
             std::fprintf(stderr, "content: andromeda-index-extract did not start\n");
-            helper = false;
+            goOn = false;
+            break;
+          }
+          if (read == Read::NotStored) {
+            goOn = false; // a full disk or a damaged index: no use in reading more now
             break;
           }
           done += read == Read::Done ? 1 : 0;
         }
       }
       extractor.reset();
+      if (db.damaged()) {
+        m_damaged = true;
+        return;
+      }
       db.releaseMemory();
       heap::releaseFree();
       if (done > 0) {

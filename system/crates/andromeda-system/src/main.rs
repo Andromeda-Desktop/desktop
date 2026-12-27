@@ -2,8 +2,10 @@
 //! system bus; `DBUS_SYSTEM_BUS_ADDRESS` points it at a test bus.
 
 mod battery;
+mod before;
 mod boot_report;
 mod bus;
+mod closed;
 mod crashes;
 mod diagnostics;
 mod display;
@@ -42,6 +44,7 @@ mod sleep_stats;
 mod startup;
 mod state;
 mod storage;
+mod store;
 mod thermal;
 mod units;
 mod wake;
@@ -85,8 +88,8 @@ fn main() -> Result<()> {
 async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
     // systemd sets STATE_DIRECTORY from StateDirectory=; tests point it at a temp dir.
     let state = std::env::var_os("STATE_DIRECTORY").map_or_else(|| STATE.into(), PathBuf::from);
-    let policy = policy::new(state.join("explain.jsonl"), state.join("knobs.toml"));
-    plugs::init(state.join("plugs.jsonl"), policy::now_ms() / 1000);
+    let policy = policy::new(state.join("explain.jsonl"), state.join("knobs.toml"), state.join("before-holds.toml"));
+    plugs::init(state.join("plugs.jsonl"));
     sleep_stats::forget(&sleep_stats::phases_path());
     let (sleep_tx, sleep_rx) = tokio::sync::mpsc::unbounded_channel();
     let network = network::Network::new(state.join("hotspot-interfaces"));
@@ -116,7 +119,7 @@ async fn serve(shutdown: andromeda_rt::Shutdown) -> Result<()> {
         Err(e) => log::warn!("{}: {e}", memory::LMM_NAME),
     }
     tokio::spawn(knobs::release_on_exit(conn.clone(), policy.clone()));
-    tokio::spawn(power::run(conn.clone()));
+    tokio::spawn(power::run(conn.clone(), policy.clone()));
     tokio::spawn(battery::run(conn.clone(), policy));
     tokio::spawn(kbd_backlight::run(conn.clone()));
     tokio::spawn(power::sample_rapl(conn.clone()));

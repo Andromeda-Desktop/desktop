@@ -2,6 +2,8 @@
 
 #include "file_kind.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -36,6 +38,12 @@ namespace andromeda::index {
     std::string path;
   };
 
+  // Part of the answer of IndexDb::filesOf.
+  struct FilePage {
+    std::vector<FileRow> rows;
+    std::int64_t next = 0; // the id to ask on from; 0: that was all
+  };
+
   struct Folder {
     std::int64_t id = 0;
     std::string path;
@@ -58,21 +66,26 @@ namespace andromeda::index {
     IndexDb& operator=(const IndexDb&) = delete;
 
     [[nodiscard]] bool ok() const { return m_db != nullptr; }
+    // SQLite found the file malformed: only building it again helps. A full disk or a lock is not that.
+    [[nodiscard]] bool damaged() const { return m_damaged; }
 
     void begin();
-    // False when a write since begin() failed (a full disk, another connection that held the file too long): the index
-    // is then as it was before begin().
+    // Keeps all writes since begin(), or none of them (false) when one failed (a full disk, another connection that
+    // held the file too long); the index is then as it was before begin().
     bool commit();
+    // commit() will return false.
+    [[nodiscard]] bool failed() const { return m_failed; }
     // Inserts a row with a known id into a bulk database.
     void insert(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size,
                 EntryType type);
-    // Ends a bulk build: switches the file to WAL for normal use.
-    void finishBulk();
+    // Ends a bulk build: switches the file to WAL for normal use. False when a row was not written.
+    bool finishBulk();
     // Live updates: add a new entry and return its id; change size and time of an entry.
     std::int64_t add(std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size, EntryType type);
     void update(std::int64_t id, std::int64_t mtime, std::int64_t size);
     // Drops the roots not in the list with all below them, and adds the new ones empty: the next sweep fills them.
-    void setRoots(const std::vector<std::filesystem::path>& roots);
+    // False when nothing was changed.
+    bool setRoots(const std::vector<std::filesystem::path>& roots);
     [[nodiscard]] bool hasChildren(std::int64_t id) const;
     // Makes a folder a Repo or a plain Folder again.
     void setType(std::int64_t id, EntryType type);
@@ -105,6 +118,15 @@ namespace andromeda::index {
     void loadNames() const;
     [[nodiscard]] std::int64_t count() const;
 
+    // Every file of a kind that is the user's own, in pages of about maxBytes of paths, by id from the one behind
+    // `after`. Left out: empty files, and all below a repository or a folder of a program or a project
+    // (programFile, programFolder). A folder set with setOwnFolders() is never one of a program.
+    [[nodiscard]] FilePage filesOf(FileKind kind, std::int64_t after, std::size_t maxBytes) const;
+    // Folders where the user drops anything, such as Downloads: one library in them says nothing about the rest.
+    void setOwnFolders(std::vector<std::string> folders);
+    // Another number whenever filesOf(kind) may have another answer, and in each run of the program.
+    [[nodiscard]] std::uint64_t changes(FileKind kind) const { return m_changes.at(static_cast<std::size_t>(kind)); }
+
     // Content index (FTS5, unicode61 without diacritics): words in file text, prefix match on the last word.
     // Files whose text is missing or older than the file, extractable by name and at most kMaxContentFile bytes;
     // newest first, at most limit, only files changed at or after minMtime (nanoseconds), from the one behind `after`.
@@ -123,11 +145,13 @@ namespace andromeda::index {
     void readAgain(std::int64_t id);
     // Keeps the text of a file out of the index: it is found by name only.
     void keepNameOnly(std::int64_t id);
-    // Marks a file as being read before extraction starts, so a crash in an extractor skips the file next time.
+    // Marks a file as being read before extraction starts, so one that takes this program down is skipped in the end.
     void markExtracting(std::int64_t id, std::int64_t mtime);
-    // Replaces the text of a file; nullopt records a file that could not be read.
-    void storeContent(std::int64_t id, std::int64_t mtime, const std::optional<std::string>& text);
-    // Files left marked by a crashed extraction are recorded as unreadable.
+    // Replaces the text of a file; nullopt records a file that could not be read. False when that could not be written:
+    // the file is still to be read.
+    bool storeContent(std::int64_t id, std::int64_t mtime, const std::optional<std::string>& text);
+    // Files this program left marked as being read, by a crash or because it was stopped, are read once more; a file
+    // left marked for the second time is recorded as unreadable.
     void failInterrupted();
     // Gives back the names and the page cache of this connection; the next search loads the names again.
     void releaseMemory();
@@ -161,20 +185,32 @@ namespace andromeda::index {
     // Starts reading the pages of all names in large pieces and returns their number. A scan reads them one by one, and
     // they lie scattered.
     std::size_t fetchNames() const;
-    bool run(const std::string& sql); // reports an error and rolls back
+    bool run(const std::string& sql); // rolls back after an error
+    // Every result goes through here: reports an error, and lets it fail the transaction it is in.
+    int checked(int result) const;
+    int step(sqlite3_stmt* stmt) const;
+    // Not done once the transaction failed: SQLite may have ended it, and the write would be kept alone.
+    void write(sqlite3_stmt* stmt);
+    bool write(const char* sql);
     [[nodiscard]] std::int64_t number(const char* sql) const; // the first column of the first row, else 0
-    void write(sqlite3_stmt* stmt); // runs it; commit() reports a failure
     [[nodiscard]] NameEntry* entryOf(std::int64_t id) const;
     void appendName(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, EntryType type) const;
     [[nodiscard]] bool belowRepo(std::size_t position) const;
+    void changed(FileKind kind, std::string_view folded, bool isRoot); // for changes()
+    void changed(std::size_t position);
+    void findProgramFolders() const;
+    [[nodiscard]] bool belowProgram(std::size_t position) const;
 
     sqlite3* m_db = nullptr;
+    mutable bool m_damaged = false;
+    mutable bool m_lost = false;   // something was not written since the file was opened
+    mutable bool m_failed = false; // in the transaction that is open now
+    bool m_writing = false;        // between begin() and commit()
     sqlite3_stmt* m_insert = nullptr;
     sqlite3_stmt* m_row = nullptr;
     sqlite3_stmt* m_parentOf = nullptr;
     sqlite3_stmt* m_child = nullptr;
     sqlite3_stmt* m_files = nullptr;
-    bool m_writeFailed = false; // since begin()
     // The largest id seen or given out: LiveIndex and the content lanes may still hold the id of a removed entry.
     std::int64_t m_lastId = 0;
     // Folded names (foldName), each followed by a NUL (names never hold one), so a match never spans two names.
@@ -185,6 +221,10 @@ namespace andromeda::index {
     mutable std::vector<NameMasks> m_masks;
     mutable std::size_t m_removed = 0;
     mutable bool m_loaded = false;
+    std::array<std::uint64_t, static_cast<std::size_t>(FileKind::Other) + 1> m_changes{};
+    std::vector<std::string> m_ownFolders;
+    mutable std::vector<bool> m_programs; // by position: a folder of a program; found when it is asked for
+    mutable bool m_programsKnown = false;
   };
 
 } // namespace andromeda::index

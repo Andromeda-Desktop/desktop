@@ -9,7 +9,6 @@
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
-#include "config/schema/ranges.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/input/key_chord.h"
@@ -62,6 +61,8 @@ namespace {
   constexpr Logger kLog("screenshot");
   constexpr const char* kScreenshotPathEnv = "ANDROMEDA_SCREENSHOT_PATH";
   constexpr const char* kStateOwner = "screenshot";
+  constexpr std::int32_t kMinQuality = 1;
+  constexpr std::int32_t kMaxQuality = 100;
   constexpr const char* kLastRegionKey = "last_region";
 
   [[nodiscard]] std::string_view screenshotExtension(ScreenshotFormat format) {
@@ -97,8 +98,7 @@ namespace {
     std::int32_t value = 0;
     const auto* end = text.data() + text.size();
     const auto result = std::from_chars(text.data(), end, value);
-    const auto& range = noctalia::config::schema::kScreenshotQualityRange;
-    if (result.ec != std::errc{} || result.ptr != end || value < *range.min || value > *range.max) {
+    if (result.ec != std::errc{} || result.ptr != end || value < kMinQuality || value > kMaxQuality) {
       return std::nullopt;
     }
     return value;
@@ -458,6 +458,7 @@ ScreenshotService::ScreenshotService(
       m_stillPort(wayland, [] { return PanelManager::instance().renderContext(); }), m_capture(
                                                                                          capture::CapturePorts{
                                                                                              .still = m_stillPort,
+                                                                                             .page = *this,
                                                                                              .overlay = *this,
                                                                                              .clipboard = *this,
                                                                                              .encoder = *this,
@@ -549,6 +550,9 @@ void ScreenshotService::onOutputChange() {
   if (m_countdown != nullptr) {
     m_countdown->onOutputChange();
   }
+  if (m_page != nullptr) {
+    m_page->outputsChanged();
+  }
 }
 
 void ScreenshotService::onSessionLocked() {
@@ -619,12 +623,16 @@ bool ScreenshotService::onPointerEvent(const PointerEvent& event) {
   if (m_overlay != nullptr && m_overlay->onPointerEvent(event)) {
     return true;
   }
+  if (m_page != nullptr && m_page->view() != nullptr && m_page->view()->onPointerEvent(event)) {
+    return true;
+  }
   return m_preview.onPointerEvent(event);
 }
 
 bool ScreenshotService::ownsSurface(const wl_surface* surface) const noexcept {
   return (m_overlay != nullptr && m_overlay->ownsSurface(surface))
       || (m_countdown != nullptr && m_countdown->ownsSurface(surface))
+      || (m_page != nullptr && m_page->view() != nullptr && m_page->view()->ownsSurface(surface))
       || m_preview.ownsSurface(surface);
 }
 
@@ -637,6 +645,9 @@ bool ScreenshotService::onKeyboardEvent(const KeyboardEvent& event) {
   }
   if (m_countdown != nullptr) {
     return m_countdown->onKeyboardEvent(event);
+  }
+  if (m_page != nullptr && m_page->view() != nullptr && m_page->view()->onKeyboardEvent(event)) {
+    return true;
   }
   if (m_preview.onKeyboardEvent(event)) {
     return true;
@@ -652,7 +663,7 @@ bool ScreenshotService::onKeyboardEvent(const KeyboardEvent& event) {
 bool ScreenshotService::overlayBusy() const noexcept { return m_overlay != nullptr || unpickedSession().has_value(); }
 
 ScreenshotService::OutputOptions ScreenshotService::outputOptionsFromConfig(const Config& config) {
-  const auto& screenshot = config.shell.screenshot;
+  const auto& screenshot = screenshotSettings(config);
   OutputOptions options;
   options.saveToFile = screenshot.saveToFile;
   options.copyToClipboard = screenshot.copyToClipboard;
@@ -1088,7 +1099,7 @@ void ScreenshotService::openOverlay(
 
 capture::BarSettings ScreenshotService::barSettings(const OutputOptions& options) const {
   return {
-      .timer = static_cast<std::uint8_t>(m_configService.config().shell.screenshot.timer),
+      .timer = static_cast<std::uint8_t>(screenshotSettings(m_configService.config()).timer),
       .pointer = options.showCursor,
       .copy = options.copyToClipboard,
       // With no other place for the picture, there is no choice to copy it.
@@ -1229,6 +1240,25 @@ void ScreenshotService::countDown(capture_session::SessionId session, std::uint8
 }
 
 void ScreenshotService::stopCountdown(capture_session::SessionId /*session*/) { m_countdown.reset(); }
+
+std::unique_ptr<capture::GrowingPage>
+ScreenshotService::grow(const capture_session::PageTarget& target, std::function<void(capture::PageResult)> done) {
+  return std::make_unique<capture::PageCapture>(
+      m_wayland, target,
+      capture::PageCapture::Surfaces{
+          .renderContext = m_renderContext,
+          .uiScale = m_configService.config().accessibility.uiScale,
+          .bottomTaken = m_bottomTaken,
+      },
+      [this](bool scrolling) {
+        m_pageScrolling = scrolling;
+        if (m_pageScrollingChanged) {
+          m_pageScrollingChanged();
+        }
+      },
+      m_page, std::move(done)
+  );
+}
 
 void ScreenshotService::picked(
     capture_session::SessionId session, const capture_session::Target& target, capture::ConfirmAction action,
@@ -1391,6 +1421,8 @@ ScreenshotService::filePath(const capture::CaptureJob& job, const capture_sessio
   std::string label = "screenshot";
   if (std::holds_alternative<capture_session::AreaTarget>(target)) {
     label = "region";
+  } else if (std::holds_alternative<capture_session::PageTarget>(target)) {
+    label = "page";
   } else if (std::holds_alternative<capture_session::WindowTarget>(target)) {
     label = "window";
   } else if (std::holds_alternative<capture_session::AllScreensTarget>(target)) {

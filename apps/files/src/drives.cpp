@@ -96,6 +96,70 @@ namespace {
     return crypto;
   }
 
+  GVariant* properties(GDBusConnection* bus, const std::string& object, const char* iface) {
+    GVariant* reply = g_dbus_connection_call_sync(bus, kUdisks, object.c_str(), "org.freedesktop.DBus.Properties",
+                                                  "GetAll", g_variant_new("(s)", iface), G_VARIANT_TYPE("(a{sv})"),
+                                                  G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, nullptr);
+    if (reply == nullptr) {
+      return nullptr;
+    }
+    GVariant* all = g_variant_get_child_value(reply, 0);
+    g_variant_unref(reply);
+    return all;
+  }
+
+  // A string or an object path.
+  std::string textIn(GVariant* all, const char* name) {
+    GVariant* value = g_variant_lookup_value(all, name, nullptr);
+    if (value == nullptr) {
+      return {};
+    }
+    std::string text = g_variant_get_string(value, nullptr);
+    g_variant_unref(value);
+    return text;
+  }
+
+  std::uint64_t numberIn(GVariant* all, const char* name) {
+    guint64 number = 0;
+    g_variant_lookup(all, name, "t", &number);
+    return number;
+  }
+
+  // Reads the block device itself, not what it backs.
+  std::optional<Drives::Identity> identityOf(GDBusConnection* bus, const std::string& object) {
+    GVariant* block = properties(bus, object, "org.freedesktop.UDisks2.Block");
+    if (block == nullptr) {
+      return std::nullopt;
+    }
+    Drives::Identity id{.object = object,
+                        .drive = textIn(block, "Drive"),
+                        .uuid = textIn(block, "IdUUID"),
+                        .size = numberIn(block, "Size")};
+    g_variant_unref(block);
+    if (id.drive.empty() || id.drive == "/") {
+      return id;
+    }
+    GVariant* drive = properties(bus, id.drive, "org.freedesktop.UDisks2.Drive");
+    if (drive == nullptr) {
+      return std::nullopt;
+    }
+    id.serial = textIn(drive, "Serial");
+    id.detected = numberIn(drive, "TimeDetected");
+    id.mediaDetected = numberIn(drive, "TimeMediaDetected");
+    g_variant_unref(drive);
+    return id;
+  }
+
+  // The encrypted block device under an unlocked one; empty for any other.
+  std::string cryptoBacking(GDBusConnection* bus, const std::string& object) {
+    std::string backing;
+    if (GVariant* block = properties(bus, object, "org.freedesktop.UDisks2.Block")) {
+      backing = textIn(block, "CryptoBackingDevice");
+      g_variant_unref(block);
+    }
+    return backing == "/" ? std::string() : backing;
+  }
+
   // Owns the mount operation until the mount ends: GIO's proxy volume does not keep it alive for later signals.
   struct MountCall {
     Drives::AskPassword ask;
@@ -365,13 +429,28 @@ std::vector<std::string> Drives::formats() {
   return out;
 }
 
-void Drives::format(const std::string& device, const std::string& type, const std::string& label,
-                    std::function<void(const std::string& error)> done) {
+std::optional<Drives::Identity> Drives::identify(const std::string& device) {
+  GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, nullptr, nullptr);
+  if (bus == nullptr) {
+    return std::nullopt;
+  }
+  std::optional<Identity> id;
+  if (const std::string object = udisksObject(bus, device); !object.empty()) {
+    const std::string backing = cryptoBacking(bus, object);
+    id = identityOf(bus, backing.empty() ? object : backing);
+  }
+  g_object_unref(bus);
+  return id;
+}
+
+void Drives::format(const std::string& device, const Identity& wanted, const std::string& type,
+                    const std::string& label, Formatted done) {
   kLog.debug("drive format {} as {} \"{}\"", device, type, Private{label});
   // Sync D-Bus calls on a worker. Unmount and lock come first, done here: udisks's tear-down option also edits
   // fstab/crypttab and so asks for the admin password (modify-system-configuration).
-  BlockingPool::instance().run([device, type, label, done = std::move(done)] {
+  BlockingPool::instance().run([device, wanted, type, label, done = std::move(done)] {
     std::string error;
+    bool changed = false;
     GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, nullptr, nullptr);
     const auto call = [&](const std::string& object, const char* iface, const char* method, GVariant* args) {
       GError* err = nullptr;
@@ -390,42 +469,36 @@ void Drives::format(const std::string& device, const std::string& type, const st
       g_variant_builder_init(&b, G_VARIANT_TYPE_VARDICT);
       return g_variant_builder_end(&b);
     };
-    const auto property = [&](const std::string& object, const char* name) {
-      std::string out;
-      if (GVariant* reply = g_dbus_connection_call_sync(
-              bus, kUdisks, object.c_str(), "org.freedesktop.DBus.Properties", "Get",
-              g_variant_new("(ss)", "org.freedesktop.UDisks2.Block", name), G_VARIANT_TYPE("(v)"),
-              G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, nullptr)) {
-        GVariant* value = nullptr;
-        g_variant_get(reply, "(v)", &value);
-        out = g_variant_get_string(value, nullptr);
-        g_variant_unref(value);
-        g_variant_unref(reply);
-      }
-      return out;
-    };
-    std::string object = bus != nullptr ? udisksObject(bus, device) : std::string();
-    if (bus == nullptr || object.empty()) {
+    const std::string object = bus != nullptr ? udisksObject(bus, device) : std::string();
+    if (bus == nullptr) {
       error = i18n::tr("files.drive.unknown");
+    } else if (object.empty()) {
+      changed = true;
     } else {
-      const std::string backing = property(object, "CryptoBackingDevice");
-      if (call(object, "org.freedesktop.UDisks2.Filesystem", "Unmount", g_variant_new("(@a{sv})", noOptions())) &&
-          !backing.empty() && backing != "/" &&
-          call(backing, "org.freedesktop.UDisks2.Encrypted", "Lock", g_variant_new("(@a{sv})", noOptions()))) {
-        object = backing; // the whole drive is erased, its encryption with it
-      }
-      if (error.empty()) {
+      const std::string backing = cryptoBacking(bus, object);
+      // The whole drive is erased, its encryption with it.
+      const std::string& target = backing.empty() ? object : backing;
+      changed = identityOf(bus, target) != wanted;
+      const bool freed = !changed &&
+                         call(object, "org.freedesktop.UDisks2.Filesystem", "Unmount",
+                              g_variant_new("(@a{sv})", noOptions())) &&
+                         (backing.empty() || call(backing, "org.freedesktop.UDisks2.Encrypted", "Lock",
+                                                  g_variant_new("(@a{sv})", noOptions())));
+      // The unmount writes what is left and can take long: the drive may be gone or swapped by now.
+      changed = changed || identityOf(bus, target) != wanted;
+      if (freed && !changed) {
         GVariantBuilder options;
         g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
         g_variant_builder_add(&options, "{sv}", "label", g_variant_new_string(label.c_str()));
         g_variant_builder_add(&options, "{sv}", "update-partition-type", g_variant_new_boolean(TRUE));
-        call(object, "org.freedesktop.UDisks2.Block", "Format", g_variant_new("(sa{sv})", type.c_str(), &options));
+        call(target, "org.freedesktop.UDisks2.Block", "Format", g_variant_new("(sa{sv})", type.c_str(), &options));
       }
     }
     g_clear_object(&bus);
-    DeferredCall::callLater([error, done] {
-      kLog.debug("drive format {}", error.empty() ? std::string("done") : "failed: " + error);
-      done(error);
+    DeferredCall::callLater([error, changed, done] {
+      kLog.debug("drive format {}", changed ? std::string("refused: another drive")
+                                            : (error.empty() ? std::string("done") : "failed: " + error));
+      done(error, changed);
     });
   });
 }
@@ -501,7 +574,7 @@ void PhotoImport::remember(const std::vector<fs::path>& files) {
 
 void PhotoImport::save() const {
   const fs::path file = fs::path(g_get_user_data_dir()) / "andromeda" / "files" / m_file;
-  writeStateFile(file, nlohmann::json(m_done).dump());
+  writeStateJson(file, nlohmann::json(m_done));
 }
 
 fs::path PhotoImport::destination() {

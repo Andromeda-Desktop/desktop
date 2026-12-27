@@ -11,6 +11,7 @@
 #include "render/core/image_file_loader.h"
 #include "security/encrypted_file_store.h"
 #include "util/file_utils.h"
+#include "util/json_text.h"
 #include "util/secure_wipe.h"
 #include "wayland/pipe_io.h"
 #include "wayland/primary_selection.h"
@@ -41,8 +42,10 @@
 
 namespace {
 
-  constexpr std::size_t kMinHistoryMaxEntries = static_cast<std::size_t>(noctalia::config::kClipboardHistoryMinEntries);
-  constexpr std::size_t kMaxHistoryMaxEntries = static_cast<std::size_t>(noctalia::config::kClipboardHistoryMaxEntries);
+  constexpr std::size_t kMinHistoryMaxEntries =
+      static_cast<std::size_t>(andromeda::config::kClipboardHistoryMinEntries);
+  constexpr std::size_t kMaxHistoryMaxEntries =
+      static_cast<std::size_t>(andromeda::config::kClipboardHistoryMaxEntries);
   // Sized against the per-entry image limit rather than against text: at 64 MiB,
   // two full-screen screenshots filled the entire budget and evicted every text
   // entry behind them.
@@ -798,21 +801,48 @@ void ClipboardService::applyOpen(OpenResult result) {
     return;
   }
   const bool sessionEntries = !m_history.empty();
+  const bool cleared = applySavedClear(result.entries);
   setPersistenceState(ClipboardPersistenceState::Ready, result.migrationPending);
   if (result.source == OpenResult::Source::Legacy) {
     migrateLegacyHistory(std::move(result.entries));
     return;
   }
-  if (m_historyRetention && !result.entries.empty()) {
+  if (!m_historyRetention) {
+    if (cleared) {
+      (void)persistEntries(result.entries);
+    }
+    return;
+  }
+  if (!result.entries.empty()) {
     mergePersistedHistory(std::move(result.entries));
     trimHistoryToBudget();
     ++m_changeVersion;
     notifyChanged();
   }
-  // Captures made while Opening are not on disk yet.
-  if (sessionEntries) {
+  // Captures and a clear made while Opening are not on disk yet.
+  if (sessionEntries || cleared) {
     (void)persistHistory();
   }
+}
+
+void ClipboardService::clearSavedHistory(SavedClear clear) {
+  if (m_historyRetention && m_persistenceState == ClipboardPersistenceState::Ready) {
+    return; // all of it is in m_history
+  }
+  m_savedClear = std::max(m_savedClear, clear);
+  if (m_dataKey != nullptr && m_persistenceState != ClipboardPersistenceState::Opening) {
+    openPersistence();
+  }
+}
+
+bool ClipboardService::applySavedClear(std::deque<ClipboardEntry>& entries) {
+  const SavedClear clear = std::exchange(m_savedClear, SavedClear::None);
+  if (clear == SavedClear::None) {
+    return false;
+  }
+  return std::erase_if(entries, [this, clear](const ClipboardEntry& entry) {
+    return (clear == SavedClear::All || !entry.pinned) && findEntry(entry.storageId) == nullptr;
+  }) > 0;
 }
 
 ClipboardService::OpenResult ClipboardService::readStorage(const security::SecureKey& key) {
@@ -1306,6 +1336,7 @@ bool ClipboardService::removeHistoryEntry(std::size_t index) {
 void ClipboardService::clearUnpinnedHistory() {
   const std::size_t firstUnpinned = pinnedCount();
   if (firstUnpinned >= m_history.size()) {
+    clearSavedHistory(SavedClear::Unpinned);
     return;
   }
 
@@ -1320,18 +1351,23 @@ void ClipboardService::clearUnpinnedHistory() {
     m_historyBytes = 0;
   }
   ++m_changeVersion;
-  persistHistory();
+  if (!persistHistory()) {
+    clearSavedHistory(SavedClear::Unpinned);
+  }
   notifyChanged();
 }
 
 void ClipboardService::clearHistory() {
   if (m_history.empty()) {
+    clearSavedHistory(SavedClear::All);
     return;
   }
   m_history.clear();
   m_historyBytes = 0;
   ++m_changeVersion;
-  persistHistory();
+  if (!persistHistory()) {
+    clearSavedHistory(SavedClear::All);
+  }
   notifyChanged();
 }
 
@@ -2176,6 +2212,8 @@ bool ClipboardService::persistHistory() {
   if (!m_historyRetention || m_dataKey == nullptr || m_persistenceState == ClipboardPersistenceState::Opening) {
     return false;
   }
+  // The write replaces everything that is saved, so a clear has nothing left to take.
+  m_savedClear = SavedClear::None;
   return persistEntries(m_history);
 }
 
@@ -2275,7 +2313,7 @@ bool ClipboardService::persistEntries(std::deque<ClipboardEntry>& entries) {
             {"hash", row.hash},
         });
       }
-      const std::string manifestContent = nlohmann::json{{"entries", manifestEntries}}.dump(2);
+      const std::string manifestContent = jsonText(nlohmann::json{{"entries", manifestEntries}}, 2);
       ensurePrivateDirectory(stateDir);
       ensurePrivateDirectory(entriesDir);
       for (const auto& payload : payloads) {

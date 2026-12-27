@@ -1505,7 +1505,7 @@ namespace control_center {
                                   m_showAllPaired, m_error);
     if (m_agent != nullptr && m_agent->hasPendingRequest()) {
       const BluetoothPairingRequest req = m_agent->pendingRequest();
-      key += std::format("|pair:{}:{}:{}:{}", static_cast<int>(req.kind), req.devicePath, req.passkey, req.pin);
+      key += std::format("|pair:{}:{}:{}:{}:{}", req.id, static_cast<int>(req.kind), req.devicePath, req.passkey, req.pin);
     }
     for (const BluetoothDeviceInfo& d : m_bluetooth->devices()) {
       key += std::format("|{}:{}:{}:{}:{}:{}:{}", d.path, d.alias, d.paired, d.connected, d.connecting, d.hasBattery,
@@ -1562,13 +1562,13 @@ namespace control_center {
       body->addChild(ui::label({.text = code, .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
                                 .color = colorSpecFromRole(ColorRole::Label1)}));
     }
-    const auto submit = [this, kind = req.kind](const std::string& value) {
+    const auto submit = [this, kind = req.kind, id = req.id](const std::string& value) {
       if (kind == BluetoothPairingKind::PinCode) {
-        m_agent->submitPin(value);
+        m_agent->submitPin(id, value);
       } else if (const auto passkey = parseNumber<std::uint32_t>(StringUtils::trim(value)); passkey.has_value() && *passkey <= 999999) {
-        m_agent->submitPasskey(*passkey);
+        m_agent->submitPasskey(id, *passkey);
       } else {
-        m_agent->cancelPending();
+        m_agent->cancel(id);
       }
       m_code = nullptr;
       requestRebuild();
@@ -1596,17 +1596,13 @@ namespace control_center {
     };
     const bool yesNo = req.kind == BluetoothPairingKind::Confirm || req.kind == BluetoothPairingKind::Authorize
         || req.kind == BluetoothPairingKind::AuthorizeService;
-    buttons->addChild(button(tr("control-center.detail.bluetooth.cancel"), false, [this, yesNo] {
-      if (yesNo) {
-        m_agent->rejectConfirm();
-      } else {
-        m_agent->cancelPending();
-      }
+    buttons->addChild(button(tr("control-center.detail.bluetooth.cancel"), false, [this, id = req.id] {
+      m_agent->cancel(id);
       requestRebuild();
     }));
     if (yesNo || req.kind == BluetoothPairingKind::DisplayPinCode) {
-      buttons->addChild(button(tr("control-center.detail.bluetooth.pair"), true, [this] {
-        m_agent->acceptConfirm();
+      buttons->addChild(button(tr("control-center.detail.bluetooth.pair"), true, [this, id = req.id] {
+        m_agent->acceptConfirm(id);
         requestRebuild();
       }));
     } else if (needsInput) {

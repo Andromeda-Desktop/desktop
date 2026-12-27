@@ -1,7 +1,7 @@
 #include "input/large_pointer.h"
 
 #include "config/config.h"
-#include "core/main_loop_worker.h"
+#include "util/main_loop_worker.h"
 #include "input/event_time.h"
 #include "output/output.h"
 #include "scene/text_buffer.h"
