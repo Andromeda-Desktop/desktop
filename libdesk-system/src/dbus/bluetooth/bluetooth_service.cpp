@@ -741,6 +741,7 @@ void BluetoothService::stopDiscovery() {
 }
 
 bool BluetoothService::connect(const std::string& devicePath) {
+  m_failed.erase(devicePath);
   m_localDeviceRequests[devicePath] = true;
   if (!dispatchConnect(devicePath, {})) {
     m_localDeviceRequests.erase(devicePath);
@@ -767,6 +768,7 @@ bool BluetoothService::dispatchConnect(const std::string& devicePath, std::funct
             const bool local = m_localDeviceRequests.erase(devicePath) > 0;
             if (local) {
               kLog.warn("Device.Connect failed {}: {}", devicePath, err->what());
+              m_failed.insert(devicePath);
             } else {
               kLog.debug("connect pass: {} not reachable: {}", devicePath, err->what());
             }
@@ -833,6 +835,7 @@ bool BluetoothService::pair(const std::string& devicePath) {
     dev->connecting = true;
     emitDevices();
   }
+  m_failed.erase(devicePath);
   m_localDeviceRequests[devicePath] = true;
   m_pairing.insert(devicePath);
   try {
@@ -848,6 +851,10 @@ bool BluetoothService::pair(const std::string& devicePath) {
             return;
           }
           kLog.warn("Device.Pair failed {}: {}", devicePath, err->what());
+          // A pairing the user stopped is not a failure.
+          if (err->getName() != "org.bluez.Error.AuthenticationCanceled") {
+            m_failed.insert(devicePath);
+          }
           if (auto* dev = findDevice(devicePath)) {
             dev->connecting = false;
             emitDevices();

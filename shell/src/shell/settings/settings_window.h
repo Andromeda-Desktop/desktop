@@ -35,6 +35,11 @@
 #include "shell/settings/settings_sheet_modal.h"
 #include "shell/settings/speaker_sound.h"
 #include "shell/settings/widget_add_popup.h"
+#include "shell/control_center/detail/detail_page.h"
+#include "shell/settings/settings_content_bluetooth.h"
+#include "shell/settings/settings_content_displays.h"
+#include "shell/settings/settings_content_sound.h"
+#include "shell/settings/settings_content_wifi.h"
 #include "shell/settings/wifi_join_form.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/wallpaper_selection.h"
@@ -51,6 +56,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -64,8 +70,10 @@
 
 class AppPermissions;
 class BiometricEnrollment;
+class BluetoothAgent;
 class SessionBus;
 class Box;
+class EasyEffectsService;
 class BluetoothService;
 class AndroidModel;
 class PrintersModel;
@@ -79,6 +87,7 @@ template <typename Client> class ModelList;
 class SpeechModels;
 class Slider;
 class INetworkService;
+class NmHotspot;
 class AsyncTextureCache;
 class Button;
 class AccountsService;
@@ -233,6 +242,13 @@ public:
   void setConnectivityProviders(std::function<INetworkService*()> network, std::function<BluetoothService*()> bluetooth) {
     m_networkProvider = std::move(network);
     m_bluetoothProvider = std::move(bluetooth);
+  }
+  void setHotspotProvider(std::function<NmHotspot*()> hotspot) { m_hotspotProvider = std::move(hotspot); }
+  void setBluetoothAgentProvider(std::function<BluetoothAgent*()> agent) { m_bluetoothAgentProvider = std::move(agent); }
+  // EasyEffects profiles (null without it) and a short sound on the output in use, for the Sound page.
+  void setSoundExtras(std::function<EasyEffectsService*()> effects, std::function<void()> testSound) {
+    m_effectsProvider = std::move(effects);
+    m_testSound = std::move(testSound);
   }
   // Wallpaper, focus or anything else the first screen names changed.
   void onHomeValuesChanged();
@@ -474,6 +490,11 @@ private:
   void addWifiContent(float scale);
   [[nodiscard]] network_sign_in::EnterpriseSignIn& signInFor(INetworkService* network);
   void closeSignIn();
+  // Draws `m_hosted` for the view m_detail; the page is made by `make` when the view is new.
+  void addHostedContent(float scale, const std::function<std::unique_ptr<control_center::DetailPage>()>& make);
+  // Before the content goes: the hosted page keeps its state only while its view stays.
+  void releaseHostedContent(bool viewStays);
+  void openSignInPage();
   void addBluetoothContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addNetworkContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] settings::VpnPage& vpnPage();
@@ -525,6 +546,9 @@ private:
   void addColorProfile(std::string target);
   void applyDisplays(std::vector<OutputHeadConfig> config);
   void finishDisplayConfirm(bool keep);
+  void startDisplayConfirm();
+  // A change the compositor saves itself (mirror, HDR): the same question, and `revert` puts it back.
+  void askAboutDisplayChange(std::string key, std::function<void()> revert);
   // Puts back the displays of m_displayUndo that are connected; tries again when that fails or a display comes.
   void undoDisplays();
   void retryUndoDisplays();
@@ -743,6 +767,9 @@ private:
   // The displays from before an Apply that was not kept; each stays until it is back.
   std::vector<settings::DisplayBefore> m_displayUndo;
   std::vector<OutputHeadConfig> m_displayTried;
+  // How to take back what was not an OutputHeadConfig, by what it changed; the first value stands.
+  std::map<std::string, std::function<void()>> m_displayRevertExtra;
+  settings::DisplaysPageState m_displaysPage;
   Timer m_displayUndoTimer;
   int m_displayUndoTries = 0;
   std::vector<std::uint64_t> m_displayHeads; // connected at the last change, by OutputHead::id
@@ -806,6 +833,7 @@ private:
   std::size_t m_navIndex = 0;
   std::string m_detail;
   std::function<INetworkService*()> m_networkProvider;
+  std::function<NmHotspot*()> m_hotspotProvider;
   std::function<BluetoothService*()> m_bluetoothProvider;
   // Created when the Printers page first shows.
   std::unique_ptr<PrintersModel> m_printers;
@@ -847,6 +875,16 @@ private:
   Slider* m_soundInputSlider = nullptr;
   // The Wi-Fi network whose password row is open, and the text typed so far.
   settings::WifiJoinForm m_wifiJoin;
+  settings::WifiPageState m_wifiPage;
+  std::function<BluetoothAgent*()> m_bluetoothAgentProvider;
+  settings::BluetoothPageState m_bluetoothPage;
+  std::function<EasyEffectsService*()> m_effectsProvider;
+  std::function<void()> m_testSound;
+  settings::SoundPageState m_soundPage;
+  std::unique_ptr<sdbus::IProxy> m_portalProxy;
+  // The Control Center page a view of this window draws (hotspot, join with a code), and its view's name.
+  std::unique_ptr<control_center::DetailPage> m_hosted;
+  std::string m_hostedId;
   WifiSearch m_wifiSearch;
   BluetoothSearch m_bluetoothSearch;
   // The 802.1X sign-in sheet of one network; made when the first enterprise network is opened.

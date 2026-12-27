@@ -4,24 +4,45 @@
 #include "pipewire/audio_glyphs.h"
 #include "pipewire/audio_route_selection.h"
 #include "pipewire/pipewire_service.h"
+#include "render/scene/accessible.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_places.h"
 #include "shell/settings/settings_row_pieces.h"
+#include "shell/settings/settings_selection_style.h"
 #include "system/app_identity.h"
 #include "system/desktop_entry.h"
+#include "system/easyeffects_service.h"
 #include "ui/builders.h"
+#include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/style.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <utility>
 
 namespace settings {
+
+  void SoundPageState::reset() {
+    moreOutput = false;
+    moreInput = false;
+    speakers = false;
+    desktop = false;
+    routing = 0;
+  }
+
   namespace {
+
+    constexpr float kTileHeight = 96.0F;
+    constexpr float kPercentWidth = 48.0F;
 
     std::string text(std::string_view key) { return i18n::tr("settings.sound." + std::string(key)); }
 
@@ -37,99 +58,297 @@ namespace settings {
                                                      : "volume";
     }
 
-    std::string_view inputGlyph(const SinkChoice& choice) {
-      const auto& type = choice.port != nullptr ? choice.port->type : choice.node->portType;
-      return (choice.node != nullptr && choice.node->name.starts_with("bluez_input.")) || type == "headset"
-          ? "headphones"
-          : "microphone";
+    std::unique_ptr<Label> words(std::string value, float size, ColorRole role, int lines = 1) {
+      return ui::label({
+          .text = std::move(value),
+          .fontSize = size,
+          .color = colorSpecFromRole(role),
+          .maxLines = lines,
+          .ellipsize = TextEllipsize::End,
+      });
     }
 
-    // The devices, one press each, over the volume of the one in use; the symbol at the slider mutes it.
-    std::unique_ptr<Flex> devices(bool output, const SettingsSoundContext& ctx) {
-      const float scale = ctx.scale;
-      PipeWireService* audio = ctx.audio;
-      const AudioState& state = audio->state();
-      std::vector<SinkChoice> choices;
-      if (output) {
-        choices = sinkChoices(state);
-      } else {
-        for (const AudioNode& node : state.sources) {
-          if (node.available || node.id == state.defaultSourceId) {
-            choices.push_back({.node = &node, .pickId = node.id, .current = node.id == state.defaultSourceId});
-          }
-        }
-        for (const AudioPort& port : state.otherProfileInputs) {
-          choices.push_back({.port = &port});
-        }
-      }
-      std::vector<pieces::ListRow> rows;
-      for (const SinkChoice& choice : choices) {
-        rows.push_back({
-            .glyph = output ? outputGlyph(choice) : inputGlyph(choice),
-            .label = choice.label(),
-            .detail = {},
-            .chosen = choice.current,
-            .press = [audio, output, current = choice.current, id = choice.pickId, port = choice.portId()] {
-              if (current) {
-                return;
-              }
-              if (output || id == 0) {
-                (void)audio->requestDefaultDevice(id, port);
-              } else {
-                audio->setDefaultSource(id);
-              }
-            },
-        });
-      }
-      if (rows.empty()) {
-        rows.push_back({.glyph = {}, .label = text("no-devices"), .detail = {}, .press = {}});
-      }
-      std::unique_ptr<Node> volume;
-      if (const AudioNode* node = output ? audio->defaultSink() : audio->defaultSource(); node != nullptr) {
-        volume = pieces::amount(
-            {.value = node->volume,
-             .min = 0.0,
-             .max = 1.0,
-             .step = 0.01,
-             .name = text(output ? "output-volume" : "input-volume"),
-             .low = page_rows::iconButton(
-                 audioVolumeGlyph(node->volume, node->muted, !output), text(node->muted ? "unmute" : "mute"), scale,
-                 [audio, output, id = node->id, muted = node->muted] {
-                   if (output) {
-                     audio->setSinkMuted(id, !muted);
-                   } else {
-                     audio->setSourceMuted(id, !muted);
-                   }
-                 }
-             ),
-             .high = nullptr,
-             .moved =
-                 [audio, output, id = node->id](double value) {
-                   if (output) {
-                     audio->setSinkVolume(id, static_cast<float>(value));
-                   } else {
-                     audio->setSourceVolume(id, static_cast<float>(value));
-                   }
-                 },
-             .out = output ? ctx.outputSlider : ctx.inputSlider},
-            scale
-        );
-      }
-      return pieces::listed(text(output ? "output" : "input"), std::move(rows), std::move(volume), scale);
+    std::string percent(double value, bool muted) {
+      return muted ? text("muted") : std::format("{}%", static_cast<int>(std::lround(value * 100.0)));
     }
 
-    // Each app that plays: its picture and name, its own volume, and a mute button.
-    void addPrograms(Flex& content, const SettingsSoundContext& ctx) {
+    // Mute, the slider, the figure, and whatever stands after it.
+    struct Volume {
+      double value = 0.0;
+      bool muted = false;
+      std::string name;
+      std::string glyph;
+      std::function<void()> mute;
+      std::function<void(double)> moved;
+      Slider** out = nullptr;
+      std::unique_ptr<Node> action;
+    };
+
+    std::unique_ptr<Flex> volumeRow(Volume volume, float scale) {
+      auto figure = words(percent(volume.value, volume.muted), Style::fontSizeBody * scale, ColorRole::Label2);
+      figure->setMinWidth(kPercentWidth * scale);
+      figure->setTextAlign(TextAlign::End);
+      Label* shown = figure.get();
+      auto line = pieces::amount(
+          {.value = volume.value,
+           .min = 0.0,
+           .max = 1.0,
+           .step = 0.01,
+           .name = std::move(volume.name),
+           .low = page_rows::iconButton(
+               volume.glyph, text(volume.muted ? "unmute" : "mute"), scale, std::move(volume.mute)
+           ),
+           .high = std::move(figure),
+           .moved =
+               [moved = std::move(volume.moved), shown, muted = volume.muted](double value) {
+                 shown->setText(percent(value, muted));
+                 moved(value);
+               },
+           .out = volume.out},
+          scale
+      );
+      line->setMinHeight(metrics::kGroupRowHeight * scale);
+      if (volume.action != nullptr) {
+        line->addChild(std::move(volume.action));
+      }
+      return line;
+    }
+
+    Volume deviceVolume(const SettingsSoundContext& ctx, const AudioNode& node, bool output) {
+      PipeWireService* audio = ctx.audio;
+      return {
+          .value = node.volume,
+          .muted = node.muted,
+          .name = text(output ? "output-volume" : "input-volume"),
+          .glyph = std::string(audioVolumeGlyph(node.volume, node.muted, !output)),
+          .mute =
+              [audio, output, id = node.id, muted = node.muted] {
+                if (output) {
+                  audio->setSinkMuted(id, !muted);
+                } else {
+                  audio->setSourceMuted(id, !muted);
+                }
+              },
+          .moved =
+              [audio, output, id = node.id](double value) {
+                if (output) {
+                  audio->setSinkVolume(id, static_cast<float>(value));
+                } else {
+                  audio->setSourceVolume(id, static_cast<float>(value));
+                }
+              },
+          .out = output ? ctx.outputSlider : ctx.inputSlider,
+          .action = nullptr,
+      };
+    }
+
+    // One output as a picture; a press sends the sound there.
+    std::unique_ptr<Node> tile(const SettingsSoundContext& ctx, const SinkChoice& choice) {
       const float scale = ctx.scale;
       PipeWireService* audio = ctx.audio;
-      const auto& programs = audio->state().programOutputs;
-      if (programs.empty()) {
+      const std::string label = choice.label();
+      const bool chosen = choice.current;
+      const ColorSpec ink = colorSpecFromRole(ColorRole::Label1);
+      return ui::button({
+          .enabled = choice.available(),
+          .variant = ButtonVariant::Default,
+          .customPalette = chosen
+              ? std::optional(selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::AccentText)))
+              : std::nullopt,
+          .tooltip = label,
+          .minHeight = kTileHeight * scale,
+          .paddingV = Tokens::spaceP8 * scale,
+          .paddingH = Tokens::spaceP12 * scale,
+          .radius = Style::scaledRadius(Tokens::radiusR12, scale),
+          .onClick =
+              [audio, chosen, id = choice.pickId, port = choice.portId()] {
+                if (!chosen) {
+                  (void)audio->requestDefaultDevice(id, port);
+                }
+              },
+          .configure =
+              [&](Button& button) {
+                button.setDirection(FlexDirection::Vertical);
+                button.setAlign(FlexAlign::Center);
+                button.setJustify(FlexJustify::Center);
+                button.setGap(Tokens::spaceP8 * scale);
+                button.setAccessible({.role = AccessibleRole::Button, .name = label, .actionName = "press"});
+                button.addChild(page_rows::symbol(
+                    outputGlyph(choice), Tokens::spaceP24 * scale, chosen ? ColorRole::AccentText : ColorRole::Label2
+                ));
+                auto name = words(label, Tokens::typeFootnote.size * scale, ColorRole::Label1);
+                name->setColor(ink);
+                name->setFontWeight(chosen ? FontWeight::SemiBold : FontWeight::Normal);
+                name->setTextAlign(TextAlign::Center);
+                auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale});
+                if (chosen) {
+                  line->addChild(
+                      page_rows::symbol("check", Tokens::sizeSymbolInline * scale, ColorRole::AccentText)
+                  );
+                }
+                line->addChild(std::move(name));
+                button.addChild(std::move(line));
+              },
+      });
+    }
+
+    std::unique_ptr<Flex> nothing(std::string glyph, std::string title, std::string body, float scale) {
+      auto line = ui::row({.align = FlexAlign::Center,
+                           .gap = Tokens::spaceP12 * scale,
+                           .minHeight = 56.0F * scale,
+                           .fillWidth = true});
+      line->addChild(page_rows::symbol(glyph, Tokens::sizeSymbol * scale, ColorRole::Label2));
+      auto about = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
+      about->addChild(words(std::move(title), Style::fontSizeBody * scale, ColorRole::Label1));
+      about->addChild(words(std::move(body), Tokens::typeFootnote.size * scale, ColorRole::Label2, 2));
+      line->addChild(std::move(about));
+      return line;
+    }
+
+    // The EasyEffects profile of one side; nothing without profiles.
+    void addEffects(Flex& card, const SettingsSoundContext& ctx, AudioEffectsProfileKind kind, std::string title) {
+      EasyEffectsService* effects = ctx.effects;
+      if (effects == nullptr || effects->effectsProfiles(kind).empty()) {
         return;
       }
-      content.addChild(pieces::heading(text("apps"), scale));
+      const std::vector<std::string> profiles = effects->effectsProfiles(kind);
+      const auto active = std::ranges::find(profiles, effects->activeEffectsProfile(kind));
+      card.addChild(group::row(
+          std::move(title),
+          ui::select({
+              .options = profiles,
+              .selectedIndex = active == profiles.end()
+                  ? std::nullopt
+                  : std::optional(static_cast<std::size_t>(active - profiles.begin())),
+              .onSelectionChanged =
+                  [effects, kind](std::size_t, std::string_view profile) {
+                    if (effects->loadEffectsProfile(kind, profile)) {
+                      effects->refreshAsync();
+                    }
+                  },
+          }),
+          ctx.scale
+      ));
+    }
+
+    void addSwitch(Flex& card, const RowPieces& page, std::string_view key, std::string title, float scale) {
+      if (const auto* entry = page.row(key); entry != nullptr) {
+        page.add(card, group::row(std::move(title), page.factory().makeEntryControl(*entry), scale), {entry});
+      }
+    }
+
+    void addOutput(Flex& content, const SettingsSoundContext& ctx, const RowPieces& page) {
+      const float scale = ctx.scale;
+      SoundPageState* state = ctx.page;
+      Flex& card = group::add(
+          content, text("output"), scale,
+          group::more(text("more"), text("more-output"), scale, [state, rebuild = ctx.rebuild] {
+            state->moreOutput = !state->moreOutput;
+            rebuild();
+          })
+      );
+      const std::vector<SinkChoice> choices = sinkChoices(ctx.audio->state());
+      if (choices.empty()) {
+        card.addChild(nothing("volume-off", text("no-output"), text("no-output-body"), scale));
+      } else {
+        auto tiles = pieces::quarters(scale);
+        tiles->setGap(Tokens::spaceP12 * scale);
+        for (const SinkChoice& choice : choices) {
+          tiles->addChild(tile(ctx, choice));
+        }
+        auto room = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
+        room->setPadding(Tokens::spaceP16 * scale, 0.0F, Tokens::spaceP8 * scale, 0.0F);
+        room->addChild(std::move(tiles));
+        card.addChild(std::move(room));
+      }
+      if (const AudioNode* node = ctx.audio->defaultSink(); node != nullptr) {
+        Volume volume = deviceVolume(ctx, *node, true);
+        volume.action = group::button(text("test"), ButtonVariant::Default, scale, ctx.testSound);
+        card.addChild(volumeRow(std::move(volume), scale));
+      }
+      if (state->moreOutput) {
+        addSwitch(card, page, "audio.auto_switch_hdmi", text("switch-new"), scale);
+        addSwitch(card, page, "audio.enable_overdrive", text("louder"), scale);
+        addEffects(card, ctx, AudioEffectsProfileKind::Output, text("effects-profile"));
+      }
+    }
+
+    void addInput(Flex& content, const SettingsSoundContext& ctx) {
+      const float scale = ctx.scale;
+      SoundPageState* page = ctx.page;
+      PipeWireService* audio = ctx.audio;
+      const AudioState& state = audio->state();
+      std::unique_ptr<Node> more;
+      if (ctx.effects != nullptr && !ctx.effects->effectsProfiles(AudioEffectsProfileKind::Input).empty()) {
+        more = group::more(text("more"), text("more-input"), scale, [page, rebuild = ctx.rebuild] {
+          page->moreInput = !page->moreInput;
+          rebuild();
+        });
+      }
+      Flex& card = group::add(content, text("input"), scale, std::move(more));
+
+      std::vector<std::string> names;
+      std::vector<std::pair<std::uint32_t, AudioPortId>> picks;
+      std::optional<std::size_t> current;
+      for (const AudioNode& node : state.sources) {
+        if (node.available || node.id == state.defaultSourceId) {
+          if (node.id == state.defaultSourceId) {
+            current = names.size();
+          }
+          names.push_back(audioDeviceLabel(node));
+          picks.emplace_back(node.id, AudioPortId{});
+        }
+      }
+      for (const AudioPort& port : state.otherProfileInputs) {
+        names.push_back(port.label);
+        picks.emplace_back(0, port.id);
+      }
+      if (names.empty()) {
+        card.addChild(nothing("microphone-off", text("no-input"), text("no-input-body"), scale));
+        return;
+      }
+      card.addChild(group::row(
+          text("input-device"),
+          ui::select({
+              .options = std::move(names),
+              .selectedIndex = current,
+              .width = 280.0F * scale,
+              .onSelectionChanged =
+                  [audio, picks](std::size_t index, std::string_view) {
+                    if (index >= picks.size()) {
+                      return;
+                    }
+                    const auto& [id, port] = picks[index];
+                    if (id == 0) {
+                      (void)audio->requestDefaultDevice(0, port);
+                    } else {
+                      audio->setDefaultSource(id);
+                    }
+                  },
+          }),
+          scale
+      ));
+      if (const AudioNode* node = audio->defaultSource(); node != nullptr) {
+        card.addChild(volumeRow(deviceVolume(ctx, *node, false), scale));
+      }
+      if (page->moreInput) {
+        addEffects(card, ctx, AudioEffectsProfileKind::Input, text("mic-effects"));
+      }
+    }
+
+    // Each app that plays: its picture and name, where it plays, its own volume and mute.
+    void addPrograms(Flex& content, const SettingsSoundContext& ctx) {
+      const float scale = ctx.scale;
+      SoundPageState* page = ctx.page;
+      PipeWireService* audio = ctx.audio;
+      const AudioState& state = audio->state();
+      if (state.programOutputs.empty()) {
+        return;
+      }
+      Flex& card = group::add(content, text("apps"), scale);
       const auto entries = desktopEntriesSnapshot();
-      auto grid = pieces::thirds(scale);
-      for (const auto& program : programs) {
+      const std::vector<SinkChoice> sinks = sinkChoices(state);
+      for (const auto& program : state.programOutputs) {
         std::unique_ptr<Node> icon;
         for (const std::string& key :
              {program.applicationId, program.applicationBinary, program.iconName, program.applicationName}) {
@@ -141,55 +360,94 @@ namespace settings {
         if (icon == nullptr) {
           icon = page_rows::symbol("music", Tokens::sizeSymbol * scale, ColorRole::Label2);
         }
-        std::string name = !program.applicationName.empty() ? program.applicationName
-            : !program.streamTitle.empty()                  ? program.streamTitle
-                                                             : program.description;
-        auto mute = page_rows::iconButton(
-            program.muted ? "volume-off" : "volume", text(program.muted ? "unmute" : "mute"), scale,
-            [audio, id = program.id, muted = program.muted] { audio->setProgramOutputMuted(id, !muted); }
-        );
+        const std::string name = !program.applicationName.empty() ? program.applicationName
+            : !program.streamTitle.empty()                        ? program.streamTitle
+                                                                   : program.description;
+        const std::uint32_t id = program.id;
+        auto block = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
+        auto line = ui::row({.align = FlexAlign::Center,
+                             .gap = Tokens::spaceP12 * scale,
+                             .minHeight = metrics::kGroupRowHeight * scale,
+                             .fillWidth = true});
+        line->addChild(std::move(icon));
+        auto about = ui::column({.align = FlexAlign::Start, .width = 200.0F * scale});
+        about->addChild(ui::button({
+            .text = name,
+            .glyph = "chevron-down",
+            .fontSize = Style::fontSizeBody * scale,
+            .glyphSize = Tokens::sizeSymbolInline * scale,
+            .contentAlign = ButtonContentAlign::Start,
+            .variant = ButtonVariant::Ghost,
+            .tooltip = i18n::tr("settings.sound.play-on", "app", name),
+            .minHeight = Tokens::sizeControlS * scale,
+            .maxWidth = 200.0F * scale,
+            .paddingV = 0.0F,
+            .paddingH = 0.0F,
+            .gap = Tokens::spaceP4 * scale,
+            .onClick =
+                [page, id, rebuild = ctx.rebuild] {
+                  page->routing = page->routing == id ? 0 : id;
+                  rebuild();
+                },
+            .configure = [](Button& button) { button.setGlyphTrailing(true); },
+        }));
+        if (program.routePinned) {
+          const auto it = std::ranges::find(state.sinks, program.routeSinkId, &AudioNode::id);
+          about->addChild(words(
+              i18n::tr(
+                  "settings.sound.on-device", "device",
+                  it != state.sinks.end() ? audioDeviceLabel(*it) : text("device-missing")
+              ),
+              Tokens::typeFootnote.size * scale, ColorRole::Label2
+          ));
+        }
+        line->addChild(std::move(about));
         Slider* slider = nullptr;
-        auto volume = pieces::amount(
+        auto volume = volumeRow(
             {.value = program.volume,
-             .min = 0.0,
-             .max = 1.0,
-             .step = 0.01,
+             .muted = program.muted,
              .name = name,
-             .low = nullptr,
-             .high = nullptr,
-             .moved = [audio,
-                       id = program.id](double value) { audio->setProgramOutputVolume(id, static_cast<float>(value)); },
-             .out = &slider},
+             .glyph = program.muted ? "volume-off" : "volume",
+             .mute = [audio, id, muted = program.muted] { audio->setProgramOutputMuted(id, !muted); },
+             .moved = [audio, id](double value) { audio->setProgramOutputVolume(id, static_cast<float>(value)); },
+             .out = &slider,
+             .action = nullptr},
             scale
         );
+        volume->setFillWidth(false);
+        volume->setFlexGrow(1.0F);
+        line->addChild(std::move(volume));
         if (ctx.programSliders != nullptr) {
-          ctx.programSliders->emplace_back(program.id, slider);
+          ctx.programSliders->emplace_back(id, slider);
         }
-        grid->addChild(pieces::app(std::move(icon), std::move(name), std::move(mute), std::move(volume), scale));
+        block->addChild(std::move(line));
+        if (page->routing == id) {
+          const auto choose = [&](std::string label, bool on, std::uint32_t sink) {
+            block->addChild(pieces::listRow(
+                {.glyph = {},
+                 .label = std::move(label),
+                 .detail = {},
+                 .chosen = on,
+                 .press =
+                     [audio, page, id, sink, rebuild = ctx.rebuild] {
+                       page->routing = 0;
+                       audio->moveProgramOutput(id, sink);
+                       rebuild();
+                     }},
+                scale
+            ));
+          };
+          choose(text("follow-desktop"), !program.routePinned, 0);
+          for (const SinkChoice& sink : sinks) {
+            // Another card profile's port has no node to move a stream to.
+            if (sink.node != nullptr && sink.available() && sink.port == nullptr) {
+              choose(sink.label(), program.routePinned && program.routeSinkId == sink.node->id, sink.node->id);
+            }
+          }
+        }
+        card.addChild(std::move(block));
       }
-      content.addChild(std::move(grid));
-    }
-
-    void addDesktopSounds(Flex& content, const SettingsSoundContext& ctx, const RowPieces& page) {
-      const auto* all = page.row("audio.enable_sounds");
-      if (all == nullptr) {
-        return;
-      }
-      const float scale = ctx.scale;
-      page.add(content, pieces::heading(text("effects"), scale, page.factory().makeEntryControl(*all)), {all});
-      auto grid = pieces::quarters(scale);
-      page.line(*grid, page.row("audio.enable_notification_sounds"), text("effects-alerts"), "bell");
-      page.line(*grid, page.row("audio.enable_volume_sounds"), text("effects-volume-keys"), "keyboard");
-      page.line(*grid, page.row("audio.enable_screenshot_sounds"), text("effects-screenshots"), "screenshot");
-      if (const auto* loud = page.row("audio.sound_volume"); loud != nullptr) {
-        page.add(
-            *grid, pieces::line("volume", {}, pieces::amount(page.slider(*loud, text("effects-volume")), scale), scale),
-            {loud}
-        );
-      }
-      if (!grid->children().empty()) {
-        content.addChild(std::move(grid));
-      }
+      group::rule(card, scale);
     }
 
     // The values side by side; picking one sets `field` to it.
@@ -217,109 +475,171 @@ namespace settings {
       });
     }
 
-    // The laptop's own speakers: the switch at the heading, what they are made for, their tone, and the fine amounts.
-    void addSpeakers(Flex& content, const SettingsSoundContext& ctx) {
-      const SpeakerStatus* status = ctx.speakerStatus;
-      if (status == nullptr || !status->speakers || ctx.speakerPhase == SpeakerPhase::Unavailable) {
-        return;
+    bool hasSpeakers(const SettingsSoundContext& ctx) {
+      return ctx.audio != nullptr && ctx.speakerStatus != nullptr && ctx.speakerStatus->speakers
+          && ctx.speakerPhase != SpeakerPhase::Unavailable;
+    }
+
+    std::string speakerSummary(const SpeakerStatus& s) {
+      if (!s.enabled) {
+        return text("off");
       }
+      if (s.basic()) {
+        return text("basic");
+      }
+      return text("style-" + s.profile) + " · " + text("tone-" + s.ieq);
+    }
+
+    // The laptop's own speakers, under their row once opened.
+    void addSpeakers(Flex& card, const SettingsSoundContext& ctx) {
       const float scale = ctx.scale;
       const auto change = ctx.changeSpeakers;
-      const SpeakerStatus s = *status;
+      const SpeakerStatus s = *ctx.speakerStatus;
       const bool ready = ctx.speakerPhase != SpeakerPhase::Importing;
       const bool on = ready && s.enabled;
 
-      auto fuller = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-      fuller->addChild(pieces::amountWord(text("enhance-speakers"), scale));
-      fuller->addChild(
+      card.addChild(group::row(
+          text("enhance-speakers"),
           ui::toggle({
               .checked = s.enabled,
               .enabled = ready,
               .scale = scale,
               .onChange =
                   [change](bool checked) { change([&](SpeakerStatus& wanted) { wanted.enabled = checked; }); },
-          })
-      );
-      content.addChild(pieces::heading(text("speakers"), scale, std::move(fuller)));
-
-      auto choices = pieces::pairs(scale);
+          }),
+          scale
+      ));
       if (!s.basic() && s.profiles.size() > 1) {
-        choices->addChild(
-            pieces::titled(text("style"), pick(s.profiles, &SpeakerStatus::profile, "style-", on, ctx, s), scale)
-        );
+        card.addChild(group::row(text("style"), pick(s.profiles, &SpeakerStatus::profile, "style-", on, ctx, s), scale));
       }
       if (!s.basic() && s.ieqs.size() > 1) {
-        choices->addChild(pieces::titled(text("tone"), pick(s.ieqs, &SpeakerStatus::ieq, "tone-", on, ctx, s), scale));
+        card.addChild(group::row(text("tone"), pick(s.ieqs, &SpeakerStatus::ieq, "tone-", on, ctx, s), scale));
       }
-      if (!choices->children().empty()) {
-        content.addChild(std::move(choices));
-      }
-
-      auto amounts = pieces::thirds(scale);
       // Apply once it rests: each apply restarts the filter chain.
       const auto add = [&](std::string_view label, double max, double step, double SpeakerStatus::* field) {
-        amounts->addChild(
-            pieces::titled(
-                text(label),
-                pieces::amount(
-                    {.value = s.*field,
-                     .min = 0.0,
-                     .max = max,
-                     .step = step,
-                     .name = text(label),
-                     .low = nullptr,
-                     .high = nullptr,
-                     .moved = {},
-                     .commit =
-                         [change, field](double value) {
-                           change([&](SpeakerStatus& wanted) { wanted.*field = value; });
-                         },
-                     .enabled = on},
-                    scale
-                ),
-                scale, pieces::Room::Tight
-            )
+        auto slider = pieces::amount(
+            {.value = s.*field,
+             .min = 0.0,
+             .max = max,
+             .step = step,
+             .name = text(label),
+             .low = nullptr,
+             .high = nullptr,
+             .moved = {},
+             .commit =
+                 [change, field](double value) { change([&](SpeakerStatus& wanted) { wanted.*field = value; }); },
+             .enabled = on},
+            scale
         );
+        slider->setFillWidth(false);
+        slider->setMinWidth(240.0F * scale);
+        card.addChild(group::row(text(label), std::move(slider), scale));
       };
       add("bass", 10.0, 1.0, &SpeakerStatus::bass);
       add("loudness", 12.0, 1.0, &SpeakerStatus::loudnessDb);
       if (!s.basic()) {
         add("width", 1.0, 0.1, &SpeakerStatus::width);
       }
-      content.addChild(std::move(amounts));
 
       if (s.basic() && s.windows) {
         const bool importing = ctx.speakerPhase == SpeakerPhase::Importing;
         const bool failed = ctx.speakerPhase == SpeakerPhase::ImportFailed;
-        content.addChild(
-            pieces::line(
-                "brand-windows",
-                importing    ? text("windows-reading")
-                    : failed ? ctx.speakerError
-                             : text("windows-found"),
-                importing ? std::unique_ptr<Node>(
-                                ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true})
-                            )
-                          : page_rows::plainButton(
-                                text(failed ? "try-again" : "use-tuning"), ButtonVariant::Default, scale,
-                                ctx.importSpeakers
-                            ),
-                scale
-            )
-        );
+        card.addChild(group::row(
+            importing    ? text("windows-reading")
+                : failed ? ctx.speakerError
+                         : text("windows-found"),
+            importing ? std::unique_ptr<Node>(
+                            ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true})
+                        )
+                      : group::button(
+                            text(failed ? "try-again" : "use-tuning"), ButtonVariant::Default, scale, ctx.importSpeakers
+                        ),
+            scale
+        ));
       }
-      if (ctx.speakerPhase == SpeakerPhase::ApplyFailed) {
-        content.addChild(pieces::note(ctx.speakerError, scale, ColorRole::DangerText));
-      } else {
-        content.addChild(
-            pieces::note(
-                (s.basic() ? text("basic-tuning") : i18n::tr("settings.sound.tuned-from-windows", "vendor", s.source))
-                    + " · "
-                    + text("speaker-note"),
-                scale
-            )
-        );
+      const bool applyFailed = ctx.speakerPhase == SpeakerPhase::ApplyFailed;
+      auto note = words(
+          applyFailed
+              ? ctx.speakerError
+              : (s.basic() ? text("basic-tuning") : i18n::tr("settings.sound.tuned-from-windows", "vendor", s.source))
+                  + " · " + text("speaker-note"),
+          Tokens::typeFootnote.size * scale, applyFailed ? ColorRole::DangerText : ColorRole::Label2, 3
+      );
+      card.addChild(std::move(note));
+    }
+
+    // Whether the search result being shown is one of these registry rows or place labels.
+    bool searched(
+        const SettingsSoundContext& ctx, const RowPieces& page, std::initializer_list<std::string_view> rows,
+        std::initializer_list<std::string_view> labels
+    ) {
+      if (ctx.highlight.empty()) {
+        return false;
       }
+      for (const std::string_view key : rows) {
+        if (const auto* entry = page.row(key); entry != nullptr && settingEntryKey(*entry) == ctx.highlight) {
+          return true;
+        }
+      }
+      const auto* place = settingsPlaceFromId(ctx.highlight);
+      return place != nullptr && std::ranges::find(labels, place->label) != labels.end();
+    }
+
+    void addSpeakersAndAlerts(Flex& content, const SettingsSoundContext& ctx, const RowPieces& page) {
+      const float scale = ctx.scale;
+      SoundPageState* state = ctx.page;
+      const auto* sounds = page.row("audio.enable_sounds");
+      const bool speakers = hasSpeakers(ctx);
+      if (sounds == nullptr && !speakers) {
+        return;
+      }
+      if (searched(ctx, page, {}, {"settings.sound.enhance-speakers", "settings.sound.style"})) {
+        state->speakers = true;
+      }
+      if (searched(
+              ctx, page,
+              {"audio.enable_sounds", "audio.enable_notification_sounds", "audio.enable_volume_sounds",
+               "audio.enable_screenshot_sounds", "audio.sound_volume"},
+              {}
+          )) {
+        state->desktop = true;
+      }
+      Flex& card = group::add(content, text("speakers-and-alerts"), scale);
+      if (speakers) {
+        card.addChild(group::link(
+            text("speakers"), speakerSummary(*ctx.speakerStatus), scale,
+            [state, rebuild = ctx.rebuild] {
+              state->speakers = !state->speakers;
+              rebuild();
+            }
+        ));
+        if (state->speakers) {
+          addSpeakers(card, ctx);
+        }
+      }
+      if (sounds != nullptr) {
+        const auto* value = std::get_if<ToggleSetting>(&sounds->control);
+        card.addChild(group::link(
+            text("effects"), value == nullptr ? std::string{} : text(value->checked ? "on" : "off"), scale,
+            [state, rebuild = ctx.rebuild] {
+              state->desktop = !state->desktop;
+              rebuild();
+            }
+        ));
+        if (state->desktop) {
+          addSwitch(card, page, "audio.enable_sounds", text("effects-play"), scale);
+          if (const auto* loud = page.row("audio.sound_volume"); loud != nullptr) {
+            auto slider = pieces::amount(page.slider(*loud, text("effects-volume")), scale);
+            slider->setFillWidth(false);
+            slider->setMinWidth(240.0F * scale);
+            page.add(card, group::row(text("effects-volume"), std::move(slider), scale), {loud});
+          }
+          addSwitch(card, page, "audio.enable_notification_sounds", text("effects-alerts"), scale);
+          addSwitch(card, page, "audio.enable_volume_sounds", text("effects-volume-keys"), scale);
+          addSwitch(card, page, "audio.enable_screenshot_sounds", text("effects-screenshots"), scale);
+        }
+      }
+      group::rule(card, scale);
     }
 
   } // namespace
@@ -327,26 +647,20 @@ namespace settings {
   void addSettingsSound(Flex& content, const SettingsSoundContext& ctx) {
     const float scale = ctx.scale;
     const RowPieces page(*ctx.factory, ctx.rows);
+    if (searched(ctx, page, {"audio.auto_switch_hdmi", "audio.enable_overdrive"}, {})) {
+      ctx.page->moreOutput = true;
+    }
     if (ctx.audio == nullptr) {
-      page_rows::addEmptyState(content, "volume-off", text("unavailable"), scale);
+      group::feature(
+          content, {.glyph = "volume-off", .on = false, .title = text("unavailable"), .status = text("unavailable-body")},
+          scale
+      );
     } else {
-      auto both = pieces::pairs(scale);
-      both->addChild(devices(true, ctx));
-      both->addChild(devices(false, ctx));
-      content.addChild(std::move(both));
+      addOutput(content, ctx, page);
+      addInput(content, ctx);
       addPrograms(content, ctx);
     }
-    addDesktopSounds(content, ctx, page);
-    if (ctx.audio != nullptr) {
-      addSpeakers(content, ctx);
-    }
-    auto more = pieces::pairs(scale);
-    page.line(*more, page.row("audio.auto_switch_hdmi"), text("switch-new"));
-    page.line(*more, page.row("audio.enable_overdrive"), text("louder"));
-    if (!more->children().empty()) {
-      content.addChild(pieces::heading(text("more"), scale));
-      content.addChild(std::move(more));
-    }
+    addSpeakersAndAlerts(content, ctx, page);
   }
 
   std::string soundDeviceSignature(const PipeWireService* audio) {
@@ -362,12 +676,12 @@ namespace settings {
     }
     out += '|';
     for (const auto& node : state.sources) {
-      out += std::format("{}{},", node.id, node.muted ? "m" : "");
+      out += std::format("{}{}:{},", node.id, node.muted ? "m" : "", node.available);
     }
     out += otherProfileSignature(state);
     out += '|';
     for (const auto& node : state.programOutputs) {
-      out += std::format("{}{},", node.id, node.muted ? "m" : "");
+      out += std::format("{}{}:{}:{},", node.id, node.muted ? "m" : "", node.routePinned, node.routeSinkId);
     }
     return out;
   }

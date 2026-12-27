@@ -1,5 +1,6 @@
 #include "shell/control_center/detail/detail_pages.h"
 #include "shell/control_center/detail/wifi_other_form.h"
+#include "shell/network/wifi_share.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/control_center/clock_time.h"
 #include "shell/control_center/shortcut_services.h"
@@ -41,6 +42,7 @@
 #include "notification/notification_manager.h"
 #include "pipewire/audio_route_selection.h"
 #include "pipewire/pipewire_service.h"
+#include "shell/bluetooth/pairing_prompt.h"
 #include "shell/control_center/bluetooth_glyph.h"
 #include "shell/panel/panel_button_style.h"
 #include "render/core/color.h"
@@ -103,28 +105,15 @@ namespace control_center {
       );
     }
 
-    bool wirelessConnected(const NetworkState& state) {
-      return state.kind == NetworkConnectivity::Wireless && state.connected && !state.ssid.empty();
-    }
-
-    const AccessPointInfo* activeAccessPoint(const INetworkService& network) {
-      const std::string& ssid = network.state().ssid;
-      for (const AccessPointInfo& ap : network.accessPoints()) {
-        if (ap.active && (ssid.empty() || ap.ssid == ssid)) {
-          return &ap;
-        }
-      }
-      return nullptr;
-    }
-
-    // A code can carry an open or a personal network; an enterprise one has no key to share.
-    bool canShare(const INetworkService* network) {
-      if (network == nullptr || !network->available() || !wirelessConnected(network->state())) {
-        return false;
-      }
-      const AccessPointInfo* active = activeAccessPoint(*network);
-      return active == nullptr || !active->isEnterprise();
-    }
+    using wifi_share::activeAccessPoint;
+    using wifi_share::addressText;
+    using wifi_share::canShare;
+    using wifi_share::joinList;
+    using wifi_share::paperCard;
+    using wifi_share::qrImage;
+    using wifi_share::qrPixels;
+    using wifi_share::securityLabel;
+    using wifi_share::wirelessConnected;
 
     bool enterpriseSecurity(const std::string& security) {
       return security == "wpa-eap" || security == "wpa-eap-suite-b-192" || security == "ieee8021x";
@@ -173,37 +162,6 @@ namespace control_center {
         return tr("control-center.detail.hotspot.status-on-beside-wifi");
       }
       return tr("control-center.detail.hotspot.status-on");
-    }
-
-    std::shared_ptr<const NotificationImageData> qrPixels(const qr_image::Image& image) {
-      auto data = std::make_shared<NotificationImageData>();
-      data->width = image.side;
-      data->height = image.side;
-      data->rowStride = image.side * 4;
-      data->bitsPerSample = 8;
-      data->channels = 4;
-      data->data = image.rgba;
-      return data;
-    }
-
-    // The white card a join code sits on.
-    std::unique_ptr<Flex> paperCard(FlexDirection direction, float padding, float scale) {
-      auto card = std::make_unique<Flex>();
-      card->setDirection(direction);
-      card->setAlign(FlexAlign::Center);
-      card->setPadding(padding * scale);
-      card->setRadius(Style::scaledRadius(Tokens::componentShareQrRadius, scale));
-      card->setFill(fixedColorSpec(rgbHex(qr_image::kPaperRgb)));
-      return card;
-    }
-
-    // `side` is the code's drawn size before the content scale.
-    std::unique_ptr<Image> qrImage(Image*& out, float side, float scale) {
-      auto image = std::make_unique<Image>();
-      image->setFit(ImageFit::Contain);
-      image->setSize(side * scale, side * scale);
-      out = image.get();
-      return image;
     }
 
     void copyWithToast(ClipboardService* clipboard, const std::function<void(std::string)>& showToast,
@@ -741,46 +699,6 @@ namespace control_center {
 
   // ---- Wi-Fi network details ----
 
-  namespace {
-
-    std::string securityLabel(const std::string& security) {
-      static constexpr std::array<std::pair<std::string_view, const char*>, 10> kLabels{{
-          {"open", "control-center.detail.wifi.security-open"},
-          {"wep", "control-center.detail.wifi.security-wep"},
-          {"none", "control-center.detail.wifi.security-wep"},
-          {"wpa-psk", "control-center.detail.wifi.security-wpa-psk"},
-          {"psk", "control-center.detail.wifi.security-psk"},
-          {"sae", "control-center.detail.wifi.security-sae"},
-          {"owe", "control-center.detail.wifi.security-owe"},
-          {"wpa-eap", "control-center.detail.wifi.security-wpa-eap"},
-          {"wpa-eap-suite-b-192", "control-center.detail.wifi.security-wpa-eap-suite-b-192"},
-          {"ieee8021x", "control-center.detail.wifi.security-802-1x"},
-      }};
-      for (const auto& [value, key] : kLabels) {
-        if (security == value) {
-          return tr(key);
-        }
-      }
-      return security;
-    }
-
-    std::string joinList(const std::vector<std::string>& items) {
-      std::string out;
-      for (const std::string& item : items) {
-        if (!out.empty()) {
-          out += ", ";
-        }
-        out += item;
-      }
-      return out;
-    }
-
-    std::string addressText(const IpAddressInfo& address) {
-      return address.prefix > 0 ? std::format("{}/{}", address.address, address.prefix) : address.address;
-    }
-
-  } // namespace
-
   bool WifiNetworkDetailPage::available() const { return m_network != nullptr && m_network->available(); }
 
   std::string WifiNetworkDetailPage::headerTitle() const {
@@ -984,54 +902,8 @@ namespace control_center {
 
   // ---- Share network ----
 
-  struct WifiSharePage::View {
-    enum class Kind : std::uint8_t { NotConnected, Reading, Unsupported, Open, Saved, Typing };
-    Kind kind = Kind::NotConnected;
-    std::string ssid;
-    std::string psk;     // Saved: the saved password; Typing: the typed one
-    std::string payload; // empty: no code to show
-  };
-
-  WifiSharePage::View WifiSharePage::view() const {
-    using Kind = View::Kind;
-    View result;
-    if (m_network == nullptr || !m_network->available() || !wirelessConnected(m_network->state())) {
-      return result;
-    }
-    result.ssid = m_network->state().ssid;
-    const AccessPointInfo* active = activeAccessPoint(*m_network);
-    if (active != nullptr && active->isEnterprise()) {
-      result.kind = Kind::Unsupported;
-      return result;
-    }
-    const bool sae = active != nullptr && active->keyManagement == network_manager_security::KeyManagement::Sae;
-    const bool openAccessPoint =
-        active != nullptr && (!active->secured || active->keyManagement == network_manager_security::KeyManagement::Owe);
-    network_qr::Security security = openAccessPoint ? network_qr::Security::Open : m_security;
-    const bool profileRead = m_secretReady && m_secretSsid == result.ssid;
-    const bool hidden = profileRead && m_hidden;
-    if (!openAccessPoint && !profileRead) {
-      result.kind = Kind::Reading;
-      return result;
-    }
-    if (security == network_qr::Security::Unsupported) {
-      result.kind = Kind::Unsupported;
-      return result;
-    }
-    if (security == network_qr::Security::Open) {
-      result.kind = Kind::Open;
-      result.payload = network_qr::wifiPayload(result.ssid, security, {}, hidden);
-      return result;
-    }
-    if (sae) {
-      security = network_qr::Security::Sae;
-    }
-    result.kind = m_psk.has_value() ? Kind::Saved : Kind::Typing;
-    result.psk = m_psk.has_value() ? *m_psk : m_typed;
-    if (!result.psk.empty()) {
-      result.payload = network_qr::wifiPayload(result.ssid, security, result.psk, hidden);
-    }
-    return result;
+  wifi_share::Code WifiSharePage::view() const {
+    return wifi_share::code(m_network, {m_secretSsid, m_secretReady, m_psk, m_security, m_hidden}, m_typed);
   }
 
   std::string WifiSharePage::headerTitle() const {
@@ -1226,7 +1098,7 @@ namespace control_center {
     return headerToggle(m_toggle, m_hotspot != nullptr && m_hotspot->active(), contentScale(), [this](bool on) {
       if (m_hotspot != nullptr) {
         m_hotspot->setEnabled(on);
-        PanelManager::instance().refresh();
+        requestFrame();
       }
     });
   }
@@ -1511,37 +1383,15 @@ namespace control_center {
     body->addChild(ui::label({.text = i18n::tr("control-center.bluetooth.pair-title", "device", alias),
                               .fontSize = Tokens::typeHeadline.size * s, .fontWeight = FontWeight::SemiBold,
                               .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .ellipsize = TextEllipsize::End}));
-    std::string detail;
-    switch (req.kind) {
-    case BluetoothPairingKind::Confirm: detail = tr("control-center.bluetooth.pairing-detail.confirm"); break;
-    case BluetoothPairingKind::Authorize: detail = tr("control-center.bluetooth.pairing-detail.authorize"); break;
-    case BluetoothPairingKind::AuthorizeService:
-      detail = i18n::tr("control-center.bluetooth.pairing-detail.authorize-service", "uuid", bluetoothServiceLabel(req.uuid));
-      break;
-    case BluetoothPairingKind::DisplayPinCode: detail = tr("control-center.bluetooth.pairing-detail.display-pin"); break;
-    case BluetoothPairingKind::DisplayPasskey: detail = tr("control-center.bluetooth.pairing-detail.display-passkey"); break;
-    case BluetoothPairingKind::PinCode: detail = tr("control-center.bluetooth.pairing-detail.pin-code"); break;
-    case BluetoothPairingKind::Passkey: detail = tr("control-center.bluetooth.pairing-detail.passkey"); break;
-    case BluetoothPairingKind::None: break;
-    }
-    body->addChild(ui::label({.text = detail, .fontSize = Tokens::typeFootnote.size * s, .color = colorSpecFromRole(ColorRole::Label2),
-                              .maxLines = 3}));
-    const bool needsInput = req.kind == BluetoothPairingKind::PinCode || req.kind == BluetoothPairingKind::Passkey;
-    const bool showsCode = req.kind == BluetoothPairingKind::Confirm || req.kind == BluetoothPairingKind::DisplayPasskey
-        || req.kind == BluetoothPairingKind::DisplayPinCode;
-    if (showsCode) {
-      const std::string code = req.kind == BluetoothPairingKind::DisplayPinCode ? req.pin : std::format("{:06}", req.passkey);
+    body->addChild(ui::label({.text = pairing_prompt::detail(req), .fontSize = Tokens::typeFootnote.size * s,
+                              .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 3}));
+    const bool needsInput = pairing_prompt::needsInput(req.kind);
+    if (const std::string code = pairing_prompt::shownCode(req); !code.empty()) {
       body->addChild(ui::label({.text = code, .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
                                 .color = colorSpecFromRole(ColorRole::Label1)}));
     }
     const auto submit = [this, kind = req.kind, id = req.id](const std::string& value) {
-      if (kind == BluetoothPairingKind::PinCode) {
-        m_agent->submitPin(id, value);
-      } else if (const auto passkey = parseNumber<std::uint32_t>(StringUtils::trim(value)); passkey.has_value() && *passkey <= 999999) {
-        m_agent->submitPasskey(id, *passkey);
-      } else {
-        m_agent->cancel(id);
-      }
+      pairing_prompt::submit(*m_agent, kind, id, value);
       m_code = nullptr;
       requestRebuild();
     };
@@ -1566,13 +1416,11 @@ namespace control_center {
       b->setOnClick(std::move(onClick));
       return b;
     };
-    const bool yesNo = req.kind == BluetoothPairingKind::Confirm || req.kind == BluetoothPairingKind::Authorize
-        || req.kind == BluetoothPairingKind::AuthorizeService;
     buttons->addChild(button(tr("control-center.detail.bluetooth.cancel"), false, [this, id = req.id] {
       m_agent->cancel(id);
       requestRebuild();
     }));
-    if (yesNo || req.kind == BluetoothPairingKind::DisplayPinCode) {
+    if (pairing_prompt::isYesNo(req.kind)) {
       buttons->addChild(button(tr("control-center.detail.bluetooth.pair"), true, [this, id = req.id] {
         m_agent->acceptConfirm(id);
         requestRebuild();

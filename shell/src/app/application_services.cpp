@@ -2123,6 +2123,7 @@ void Application::initSystemBusServices() {
                     if (shouldRefreshControlCenter()) {
                       m_panelManager.refresh();
                     }
+                    m_settingsWindow.onConnectivityChanged();
                     std::string device = request.devicePath;
                     if (const auto it = std::ranges::find(bluetooth()->devices(), device, &BluetoothDeviceInfo::path);
                         it != bluetooth()->devices().end() && !it->alias.empty()) {
@@ -3142,6 +3143,7 @@ void Application::initSessionBusServices() {
       if (m_systemBus != nullptr) {
         m_hotspot = std::make_unique<NmHotspot>(*m_systemBus);
         m_hotspot->setChangeCallback([this, shouldRefreshControlCenter] {
+          m_settingsWindow.onConnectivityChanged();
           if (shouldRefreshControlCenter()) {
             m_panelManager.refresh();
           }

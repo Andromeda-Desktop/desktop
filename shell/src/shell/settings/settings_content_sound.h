@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+class EasyEffectsService;
 class Flex;
 class Node;
 class PipeWireService;
@@ -19,6 +20,17 @@ struct DesktopEntry;
 namespace settings {
 
   class SettingsControlFactory;
+
+  // What the page holds open; the window clears it on leaving.
+  struct SoundPageState {
+    bool moreOutput = false;
+    bool moreInput = false;
+    bool speakers = false;
+    bool desktop = false;
+    std::uint32_t routing = 0; // the app whose output list is open
+
+    void reset();
+  };
 
   struct SettingsSoundContext {
     float scale = 1.0F;
@@ -39,10 +51,15 @@ namespace settings {
     std::vector<const SettingEntry*> rows;
     SettingsControlFactory* factory = nullptr;
     std::function<std::unique_ptr<Node>(const DesktopEntry& entry, float size)> appIcon;
+    EasyEffectsService* effects = nullptr;
+    SoundPageState* page = nullptr;
+    // A search result's row, which may stand in a closed part.
+    std::string highlight;
+    std::function<void()> rebuild;
+    std::function<void()> testSound;
   };
 
-  // The Sound page: what plays and what listens side by side, the apps playing now, the desktop's own sounds, the
-  // laptop's speakers, then the rare ones.
+  // The Sound page: what plays, what listens, the apps playing now, then the laptop's speakers and the desktop's sounds.
   void addSettingsSound(Flex& content, const SettingsSoundContext& ctx);
 
   // Device ids and the defaults; the page rebuilds only when this changes, not on each volume step.

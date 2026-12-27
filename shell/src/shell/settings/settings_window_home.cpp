@@ -364,6 +364,12 @@ std::string SettingsWindow::pageTitle() const {
   if (m_detail == settings::VpnPage::kAddDetail) {
     return i18n::tr("settings.vpn.add-title");
   }
+  if (m_detail == "hotspot") {
+    return i18n::tr("settings.wifi.hotspot");
+  }
+  if (m_detail == "wifi-scan") {
+    return i18n::tr("control-center.detail.wifi.join-with-qr");
+  }
   // "kind:name" or "kind:name<TAB>id"; the title is the name only.
   const auto colon = m_detail.find(':');
   std::string name = colon == std::string::npos ? m_detail : m_detail.substr(colon + 1);

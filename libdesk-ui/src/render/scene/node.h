@@ -222,6 +222,10 @@ public:
   // Insert at a specific vector position to control Flex layout order (not rendering order — use zIndex for that).
   virtual Node* insertChildAt(std::size_t index, std::unique_ptr<Node> child);
   virtual std::unique_ptr<Node> removeChild(Node* child);
+  // Changes the order for Tab and the screen reader, and lays out nothing: for children placed by their owner.
+  void moveChildToEnd(Node* child);
+  // The keyboard moved the focus to `focused`, somewhere under this node: a view that scrolls brings it into view.
+  virtual void keyboardFocusEntered(const Node& /*focused*/) {}
 
   virtual void setAnimationManager(AnimationManager* mgr);
   [[nodiscard]] AnimationManager* animationManager() const noexcept { return m_animationManager; }

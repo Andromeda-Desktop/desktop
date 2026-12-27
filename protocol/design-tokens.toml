@@ -757,7 +757,7 @@ danger_wash = 0.22   # failure card among list cards (Wi-Fi sign-in): danger at 
 [component.sidebar]
 width = 240.0
 width_wide = 280.0  # Settings: beside a two-column page
-padding = 8.0
+padding = 12.0
 row = 32.0
 row_tall = 36.0  # Settings: beside a two-column page, in a window at least tall_from high (every row still fits)
 tall_from = 1240.0

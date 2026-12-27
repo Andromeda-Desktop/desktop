@@ -68,7 +68,8 @@ int main() {
   };
 
   SessionBus bus;
-  StoreData data(bus, {.changed = [] {}, .jobs = [] {}, .stayed = [](const std::string&, bool) {}});
+  StoreData data(bus, {.changed = [] {}, .answered = [](const std::string&) {}, .jobs = [] {},
+                       .stayed = [](const std::string&, bool) {}});
   const auto kind = [&] { return data.state(kApp).kind; };
 
   data.install(kApp);

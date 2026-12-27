@@ -34,11 +34,11 @@ namespace notes {
     const float s = scale;
     setDirection(FlexDirection::Vertical);
     setAlign(FlexAlign::Stretch);
-    setPadding(Tokens::spaceP12 * s, Tokens::componentSidebarPadding * s, Tokens::spaceP16 * s,
+    setPadding(Tokens::componentSidebarPadding * s, Tokens::componentSidebarPadding * s, Tokens::spaceP16 * s,
                Tokens::componentSidebarPadding * s);
 
     if (m_actions.search.has_value()) {
-      addChild(searchRow(s, Tokens::spaceP4 * s, query, *m_actions.search, &m_search));
+      addChild(searchRow(s, 0.0F, query, *m_actions.search, &m_search));
       addChild(ui::box({.height = Tokens::spaceP16 * s}));
     }
 
