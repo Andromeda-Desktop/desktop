@@ -1,6 +1,6 @@
 // The dock as a pill of the panel: when it goes there by itself, when only by choice, and what stands in the lanes then.
 
-#include "config/dock_panel.h"
+#include "dock/dock_panel.h"
 
 #include "tests/test_check.h"
 
@@ -13,12 +13,12 @@ int main() {
     island_lanes::apply(out);
     return out;
   };
-  const DockConfig unset;
+  const DockSettings unset;
 
   // By itself: at the bottom only, from the dock's own default place, in lanes the user never touched.
   TEST_CHECK(dock_panel::shown(unset, bar("bottom")));
   TEST_CHECK(!dock_panel::shown(unset, bar("top")));
-  DockConfig left;
+  DockSettings left;
   left.position = DockEdge::Left;
   TEST_CHECK(!dock_panel::shown(left, bar("bottom")));
   BarConfig mine = bar("bottom");
@@ -26,10 +26,10 @@ int main() {
   TEST_CHECK(!dock_panel::shown(unset, mine));
 
   // By choice: also at the top and in a bar of the user's own. A dock placed at an edge stays there.
-  DockConfig chosen;
+  DockSettings chosen;
   chosen.place = DockPlace::Panel;
   TEST_CHECK(dock_panel::shown(chosen, bar("top")) && dock_panel::shown(chosen, mine));
-  DockConfig placed;
+  DockSettings placed;
   placed.place = DockPlace::Edge;
   TEST_CHECK(!dock_panel::shown(placed, bar("bottom")));
 
@@ -37,7 +37,7 @@ int main() {
   BarConfig full = bar("bottom");
   full.islands = false;
   TEST_CHECK(!dock_panel::shown(chosen, bar("left")) && !dock_panel::shown(chosen, full));
-  DockConfig off = chosen;
+  DockSettings off = chosen;
   off.enabled = false;
   TEST_CHECK(!dock_panel::shown(off, bar("bottom")));
 
@@ -61,7 +61,7 @@ int main() {
   dock_panel::apply(mine, chosen);
   TEST_CHECK((mine.startWidgets == Lane{"launcher", "island_break", dock_panel::kApps, "island_break", "media"}));
 
-  DockConfig bare = chosen;
+  DockSettings bare = chosen;
   bare.showTrash = false;
   BarConfig noTrash = bar("top");
   dock_panel::apply(noTrash, bare);

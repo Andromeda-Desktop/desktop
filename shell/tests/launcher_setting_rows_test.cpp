@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n_service.h"
 #include "launcher/command_provider.h"
 #include "launcher/quicklink_provider.h"
@@ -150,7 +151,7 @@ int main() {
       (void)panel.handleGlobalKey(sym, modifiers, false, false);
       return handled;
     };
-    const auto dock = [&config]() -> const DockConfig& { return config.config().dock; };
+    const auto dock = [&config]() -> const DockSettings& { return dockSettings(config.config()); };
     const auto enter = [&] {
       if (!key(XKB_KEY_Return)) {
         Access::enter(panel);

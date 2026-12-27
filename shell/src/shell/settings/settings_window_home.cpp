@@ -2,6 +2,7 @@
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
+#include "dock/dock_settings.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/network/inetwork_service.h"
@@ -105,11 +106,12 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return name;
   }
   if (page == "desktop-dock") {
-    const std::string_view edge = cfg.dock.position == DockEdge::Left ? "dock-left"
-        : cfg.dock.position == DockEdge::Right                        ? "dock-right"
-        : cfg.dock.position == DockEdge::Top                          ? "dock-top"
-                                                                      : "dock-bottom";
-    return homeText(cfg.dock.enabled ? edge : "off");
+    const DockSettings& dock = dockSettings(cfg);
+    const std::string_view edge = dock.position == DockEdge::Left ? "dock-left"
+        : dock.position == DockEdge::Right                        ? "dock-right"
+        : dock.position == DockEdge::Top                          ? "dock-top"
+                                                                  : "dock-bottom";
+    return homeText(dock.enabled ? edge : "off");
   }
   if (page == "bar") {
     std::size_t widgets = 0;
@@ -269,8 +271,8 @@ void SettingsWindow::addHomeContent(float scale) {
               settings::HomePictureContext{
                   .renderer = &m_surface->renderTarget().renderer(),
                   .wallpaper = std::move(wallpaper),
-                  .dockEdge = cfg.dock.position,
-                  .dockShown = cfg.dock.enabled,
+                  .dockEdge = dockSettings(cfg).position,
+                  .dockShown = dockSettings(cfg).enabled,
                   .open = {},
                   .avatar = shell::avatarDisplayPath(m_accounts, cfg),
                   .initial = StringUtils::truncateUtf8CodePoints(sessionDisplayName(), 1),

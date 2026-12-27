@@ -3,6 +3,7 @@
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "design_tokens.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/settings/settings_alert.h"

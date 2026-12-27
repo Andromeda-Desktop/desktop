@@ -12,9 +12,11 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 // How a feature hands its settings to the store. The feature owns the type, its defaults, its schema (keys, limits,
 // retired keys, settings rows) and the two checks a schema cannot express; the store reads, writes, compares and
@@ -45,7 +47,23 @@ namespace andromeda::config {
     // Merges `overlay` onto `base` for this table before the plain table merge handles the rest. Empty: plain merge.
     void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr;
     NamedRows namedRows; // empty: none
+    // The key of a table of named tables in the feature's own, [dock.monitor.<name>]: the store keeps which of them the
+    // user's files hold, for ConfigService::isOverrideOnlyTable. Empty: none.
+    std::string_view namedTables;
+    // Copies what the settings give to another part of `config`, once the sections are read. Empty: nothing.
+    std::function<void(Config& config)> amendConfig;
   };
+
+  // The path of the table `key` in the feature's table.
+  [[nodiscard]] inline std::vector<std::string> tablePath(const FeatureSettings& feature, std::string_view key) {
+    std::vector<std::string> path;
+    if (!feature.section.empty()) {
+      path.emplace_back(feature.section);
+    }
+    path.emplace_back(feature.table.key);
+    path.emplace_back(key);
+    return path;
+  }
 
   template <typename Settings>
   FeatureSettings declareSettings(
@@ -70,6 +88,8 @@ namespace andromeda::config {
         .validate = validate,
         .merge = merge,
         .namedRows = namedRows,
+        .namedTables = {},
+        .amendConfig = nullptr,
     };
     if (section.empty()) {
       feature.rootRow = schema::makeSection(
@@ -87,6 +107,15 @@ namespace andromeda::config {
   // Every feature that owns its settings, in the order their tables are read. Defined in app/feature_list.cpp: without
   // the list a program does not link, so no store can take a feature's keys for unknown ones.
   [[nodiscard]] std::span<const FeatureSettings* const> featureSettings();
+
+  // Each feature's amendConfig.
+  inline void amendForFeatures(Config& config) {
+    for (const FeatureSettings* feature : featureSettings()) {
+      if (feature->amendConfig) {
+        feature->amendConfig(config);
+      }
+    }
+  }
 
   // What every load ends with, also a load of no file (`root` empty): each feature's resolve hook.
   inline void resolveFeatures(Config& config, const toml::table& root, schema::Diagnostics& diag) {

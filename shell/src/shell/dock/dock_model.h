@@ -8,7 +8,7 @@
 #include <vector>
 
 class CompositorPlatform;
-struct DockConfig;
+struct DockSettings;
 class NotificationManager;
 struct ToplevelInfo;
 struct wl_output;
@@ -46,7 +46,7 @@ namespace shell::dock {
 
   struct DockModelDependencies {
     CompositorPlatform& platform;
-    const DockConfig& config;
+    const DockSettings& config;
     wl_output* output = nullptr;
     const std::string& globalActiveIdLower;
     const std::vector<DesktopEntry>& pinnedEntries;
@@ -54,10 +54,10 @@ namespace shell::dock {
     const NotificationManager* notifications = nullptr;
   };
 
-  [[nodiscard]] wl_output* dockFilterOutput(const DockConfig& cfg, wl_output* instanceOutput);
+  [[nodiscard]] wl_output* dockFilterOutput(const DockSettings& cfg, wl_output* instanceOutput);
   [[nodiscard]] std::string currentActiveEntryIdLower(const CompositorPlatform& platform);
   [[nodiscard]] bool refreshPinnedAppsIfNeeded(
-      const DockConfig& cfg, std::vector<std::string>& lastPinnedConfig, std::vector<DesktopEntry>& pinnedEntries,
+      const DockSettings& cfg, std::vector<std::string>& lastPinnedConfig, std::vector<DesktopEntry>& pinnedEntries,
       std::uint64_t& modelSerial, std::uint64_t& entriesVersion
   );
   // Notifications of an app that the user has neither seen nor closed.

@@ -4,6 +4,7 @@
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
 #include "render/render_context.h"
 #include "system/pinned_apps.h"
@@ -95,7 +96,7 @@ namespace shell::dock {
 
   std::unique_ptr<DockPopup> createItemMenu(
       CompositorPlatform& platform, ConfigService& config, RenderContext& renderContext,
-      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockConfig& dockConfig,
+      Surface* parent, wl_output* output, const DockMenuPlace& place, const DockSettings& dockConfig,
       const DesktopEntry& entry, const std::vector<ToplevelInfo>& windows, const DockMenuCallbacks& callbacks
   ) {
     auto menu = std::make_unique<DockPopup>();

@@ -33,7 +33,7 @@ docs = { meta = true }
 [shell]
 services = [
   "alarm", "auth", "calculator", "calendar", "cli", "clipboard", "compositors", "config", "core", "countdown", "dbus",
-  "hooks", "idle", "ipc", "models", "net", "notes", "notification", "picture_text", "pipewire", "scripting", "security",
+  "dock", "hooks", "idle", "ipc", "models", "net", "notes", "notification", "picture_text", "pipewire", "scripting", "security",
   "session", "speech", "system", "theme", "time", "util",
 ]
 # UI and small models that several features share.

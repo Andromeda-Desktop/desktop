@@ -4,6 +4,7 @@
 #include "core/signal.h"
 #include "core/timer_manager.h"
 #include "design_tokens.h"
+#include "dock/dock_settings.h"
 #include "motion/desk_motion.h"
 #include "ui/controls/lens_track.h"
 #include "shell/chrome_transition.h"
@@ -67,7 +68,7 @@ namespace shell::dock {
     std::int32_t outputLogicalWidth = 0;
     std::int32_t outputLogicalHeight = 0;
     std::int32_t barDepth = 0; // of the bars on its edge that reserve nothing (hidingBarDepth): it stands past them
-    DockConfig config;
+    DockSettings config;
     std::string monitorOverrideTable;
     bool pinnedOverridden = false;
     bool trashOverridden = false; // the monitor override table sets show_trash
@@ -214,12 +215,12 @@ namespace shell::dock {
       bool needsLayout
   );
   void buildScene(DockInstance& instance, DockInstanceDependencies deps, const DockInstanceCallbacks& callbacks);
-  void resizeSurface(DockInstance& instance, const DockConfig& cfg, const ShellConfig::ShadowConfig& shadowConfig);
-  void applyPanelPalette(DockInstance& instance, const DockConfig& cfg);
-  void syncDockSlideLayerTransform(DockInstance& instance, const DockConfig& cfg);
-  void applyDockCompositorBlur(DockInstance& instance, const DockConfig& cfg);
+  void resizeSurface(DockInstance& instance, const DockSettings& cfg, const ShellConfig::ShadowConfig& shadowConfig);
+  void applyPanelPalette(DockInstance& instance, const DockSettings& cfg);
+  void syncDockSlideLayerTransform(DockInstance& instance, const DockSettings& cfg);
+  void applyDockCompositorBlur(DockInstance& instance, const DockSettings& cfg);
   // Grows the pill, its glass, viewport and input region `start` and `end` px past its rest ends on the main axis.
-  void applyDockZoomGrow(DockInstance& instance, const DockConfig& cfg, float start, float end);
+  void applyDockZoomGrow(DockInstance& instance, const DockSettings& cfg, float start, float end);
   // Slides the dock toward `target` (0 hidden, 1 shown); a running slide keeps its velocity. The value stays in 0..1.
   void animateDockHide(DockInstance& instance, float target);
   void startHideFadeOut(DockInstance& instance);

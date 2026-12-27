@@ -61,18 +61,26 @@ namespace {
       if (feature->namedRows.key.empty()) {
         continue;
       }
-      std::vector<std::string> rows;
-      if (!feature->section.empty()) {
-        rows.emplace_back(feature->section);
-      }
-      rows.emplace_back(feature->table.key);
-      rows.emplace_back(feature->namedRows.key);
-      if (path == rows) {
+      if (path == andromeda::config::tablePath(*feature, feature->namedRows.key)) {
         path.back() = feature->namedRows.orderKey;
         return path;
       }
     }
     return std::nullopt;
+  }
+
+  // Whether `path` is one of a feature's named tables (FeatureSettings::namedTables).
+  bool isNamedTablePath(const std::vector<std::string>& path) {
+    return std::ranges::any_of(
+        andromeda::config::featureSettings(), [&path](const andromeda::config::FeatureSettings* feature) {
+          if (feature->namedTables.empty()) {
+            return false;
+          }
+          const auto tables = andromeda::config::tablePath(*feature, feature->namedTables);
+          return path.size() == tables.size() + 1
+              && std::ranges::equal(tables, path | std::views::take(tables.size()));
+        }
+    );
   }
 
   template <typename T, typename Equal>
@@ -246,7 +254,6 @@ namespace {
         && lockscreenWidgetsConfigEqual(a.lockscreenWidgets, b.lockscreenWidgets)
         && a.wallpaper == b.wallpaper
         && a.lockscreen == b.lockscreen
-        && a.dock == b.dock
         && a.desktopIcons == b.desktopIcons
         && a.storage == b.storage
         && a.shell == b.shell
@@ -638,7 +645,6 @@ ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
       .lockscreenWidgets = !lockscreenWidgetsConfigEqual(prev.lockscreenWidgets, next.lockscreenWidgets),
       .wallpaper = !(prev.wallpaper == next.wallpaper),
       .lockscreen = !(prev.lockscreen == next.lockscreen),
-      .dock = !(prev.dock == next.dock),
       .shell = !(prev.shell == next.shell),
       .osd = !(prev.osd == next.osd),
       .weather = !(prev.weather == next.weather),
@@ -855,21 +861,21 @@ void ConfigService::setThemeMode(ThemeMode mode) {
 }
 
 
-void ConfigService::setDockEnabled(bool enabled) {
-  if (deferWhileOverridesUnsettled([this, enabled] { setDockEnabled(enabled); })) {
+void ConfigService::setStandingOverride(
+    const std::vector<std::string>& path, ConfigOverrideValue value, bool inEffect
+) {
+  if (deferWhileOverridesUnsettled([this, path, value, inEffect] { setStandingOverride(path, value, inEffect); })) {
     return;
   }
   if (m_overridesPath.empty()) {
     return;
   }
 
-  auto* dockTbl = ensureTable(m_overridesTable, "dock");
-  const auto existing = (*dockTbl)["enabled"].value<bool>();
-  if (existing.has_value() && *existing == enabled && m_config.dock.enabled == enabled) {
+  toml::table next = m_overridesTable;
+  if (!insertValue(next, path, value) || (inEffect && next == m_overridesTable)) {
     return;
   }
-
-  dockTbl->insert_or_assign("enabled", enabled);
+  m_overridesTable = std::move(next);
 
   if (!writeOverridesToFile()) {
     kLog.warn("failed to write {}", m_overridesPath);
@@ -1422,10 +1428,8 @@ bool ConfigService::isOverrideOnlyMonitorOverride(std::string_view barName, std:
   return !barIt->second.contains(std::string(match));
 }
 
-bool ConfigService::isOverrideOnlyDockMonitorOverride(std::string_view tableName) const {
-  return !tableName.empty()
-      && hasOverride({"dock", "monitor", std::string(tableName)})
-      && !m_configFileDockMonitorOverrideNames.contains(std::string(tableName));
+bool ConfigService::isOverrideOnlyTable(const std::vector<std::string>& path) const {
+  return hasOverride(path) && !m_configFileTables.contains(path);
 }
 
 bool ConfigService::createBarOverride(std::string_view name) {
@@ -1665,28 +1669,19 @@ bool ConfigService::deleteMonitorOverride(std::string_view barName, std::string_
   return clearOverride({"bar", std::string(barName), "monitor", std::string(match)});
 }
 
-bool ConfigService::createDockMonitorOverride(std::string_view match) {
-  if (deferWhileOverridesUnsettled([this, match = std::string(match)] { createDockMonitorOverride(match); })) {
+bool ConfigService::createOverrideTable(const std::vector<std::string>& path) {
+  if (deferWhileOverridesUnsettled([this, path] { createOverrideTable(path); })) {
     return true;
   }
-  if (m_overridesPath.empty() || match.empty()) {
-    return false;
-  }
-  if (std::ranges::any_of(m_config.dock.monitorOverrides, [match](const DockMonitorOverride& override) {
-        return override.tableName == match || override.match == match;
-      })) {
+  if (m_overridesPath.empty() || path.empty()) {
     return false;
   }
 
-  auto* dockRoot = ensureTable(m_overridesTable, "dock");
-  if (dockRoot == nullptr) {
-    return false;
+  toml::table* parent = &m_overridesTable;
+  for (std::size_t i = 0; parent != nullptr && i + 1 < path.size(); ++i) {
+    parent = ensureTable(*parent, path[i]);
   }
-  auto* monitorRoot = ensureTable(*dockRoot, "monitor");
-  if (monitorRoot == nullptr || monitorRoot->get(match) != nullptr) {
-    return false;
-  }
-  if (ensureTable(*monitorRoot, match) == nullptr) {
+  if (parent == nullptr || parent->get(path.back()) != nullptr || ensureTable(*parent, path.back()) == nullptr) {
     return false;
   }
 
@@ -1697,42 +1692,6 @@ bool ConfigService::createDockMonitorOverride(std::string_view match) {
   loadAll();
   fireReloadCallbacks();
   return true;
-}
-
-bool ConfigService::renameDockMonitorOverride(std::string_view oldTableName, std::string_view newMatch) {
-  if (deferWhileOverridesUnsettled([this, oldTableName = std::string(oldTableName), newMatch = std::string(newMatch)] {
-        renameDockMonitorOverride(oldTableName, newMatch);
-      })) {
-    return true;
-  }
-  if (oldTableName.empty()
-      || newMatch.empty()
-      || oldTableName == newMatch
-      || !isOverrideOnlyDockMonitorOverride(oldTableName)) {
-    return false;
-  }
-  if (std::ranges::any_of(
-          m_config.dock.monitorOverrides, [oldTableName, newMatch](const DockMonitorOverride& override) {
-            return override.tableName != oldTableName && (override.tableName == newMatch || override.match == newMatch);
-          }
-      )) {
-    return false;
-  }
-  return renameOverrideTable(
-      {"dock", "monitor", std::string(oldTableName)}, {"dock", "monitor", std::string(newMatch)}
-  );
-}
-
-bool ConfigService::deleteDockMonitorOverride(std::string_view tableName) {
-  if (deferWhileOverridesUnsettled([this, tableName = std::string(tableName)] {
-        deleteDockMonitorOverride(tableName);
-      })) {
-    return true;
-  }
-  if (!isOverrideOnlyDockMonitorOverride(tableName)) {
-    return false;
-  }
-  return clearOverride({"dock", "monitor", std::string(tableName)});
 }
 
 bool ConfigService::deleteCalendarAccountOverride(std::string_view id) {
@@ -2188,8 +2147,8 @@ std::vector<SettingChange> ConfigService::overrideChanges() const {
       const auto held = m_configFileMonitorOverrideNames.find(path[1]);
       return held == m_configFileMonitorOverrideNames.end() || !held->second.contains(path[3]);
     }
-    if (named({"dock", "monitor"})) {
-      return !m_configFileDockMonitorOverrideNames.contains(path[2]);
+    if (isNamedTablePath(path)) {
+      return !m_configFileTables.contains(path);
     }
     return path.size() > 1 && rowOrderPath({path.begin(), std::prev(path.end())}).has_value();
   });

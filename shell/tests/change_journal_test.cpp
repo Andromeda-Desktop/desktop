@@ -2,6 +2,7 @@
 
 #include "config/change_journal.h"
 #include "config/config_service.h"
+#include "dock/dock_settings.h"
 #include "protocols/async_file_writer.h"
 #include "shell/settings/settings_content_changes.h"
 
@@ -137,20 +138,22 @@ namespace {
   void testConfig() {
     ConfigService config;
     const std::vector<std::string> trash{"dock", "show_trash"};
-    const bool before = config.config().dock.showTrash;
+    const bool before = dockSettings(config.config()).showTrash;
     expect(config.changeJournal().records().empty(), "a fresh start has no changes");
 
     expect(config.setOverride(trash, !before), "a setting writes");
     expect(config.changeJournal().records().size() == 1, "a write is a change");
-    expect(config.config().dock.showTrash != before, "the setting applies");
+    expect(dockSettings(config.config()).showTrash != before, "the setting applies");
     auto compositor = config.undoChange(0);
     expect(compositor && compositor->empty(), "undo works, nothing for the compositor");
     expect(
-        config.config().dock.showTrash == before && !config.hasOverride(trash),
+        dockSettings(config.config()).showTrash == before && !config.hasOverride(trash),
         "undo clears a value that was not stored"
     );
     expect(config.changeJournal().records().empty(), "undo is no change of its own");
-    expect(config.redoChange().has_value() && config.config().dock.showTrash != before, "redo applies it again");
+    expect(
+        config.redoChange().has_value() && dockSettings(config.config()).showTrash != before, "redo applies it again"
+    );
 
     const std::size_t kept = config.changeJournal().records().size();
     LockscreenWidgetsConfig layout = config.config().lockscreenWidgets;

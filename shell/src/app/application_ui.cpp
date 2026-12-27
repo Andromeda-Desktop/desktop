@@ -20,6 +20,7 @@
 #include "config/config_types.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
+#include "dock/dock_settings.h"
 #include "core/files/resource_paths.h"
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
@@ -410,7 +411,7 @@ void Application::initSpeech() {
       .activityChanged = [this] { syncLiveActivity(); },
       .levels = [this](const auto& levels) { m_liveActivity.setLevels(levels); },
       .dockReserves = [this](wl_output* output) {
-        const DockConfig& dock = m_configService.config().dock;
+        const DockSettings& dock = dockSettings(m_configService.config());
         return dock.enabled && dock.position == DockEdge::Bottom && dock.hide == shell::ChromeHiding::Never
             && m_dock.visibleOn(output);
       },

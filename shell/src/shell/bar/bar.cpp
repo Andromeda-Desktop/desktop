@@ -9,6 +9,7 @@
 #include "core/scoped_timer.h"
 #include "core/timer_manager.h"
 #include "core/ui_phase.h"
+#include "dock/dock_in_panel.h"
 #include "idle/idle_inhibitor.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
@@ -27,7 +28,6 @@
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
-#include "shell/dock_in_panel.h"
 #include "shell/panel/panel_manager.h"
 #include "wayland/dsk_surface_client.h"
 #include "ui/surface_shadow.h"
@@ -207,7 +207,7 @@ bool Bar::initialize(const BarServices& services) {
   m_lastShadow = m_config->config().shell.shadow;
   m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
   m_lastUiScale = m_config->config().accessibility.uiScale;
-  m_lastDock = m_config->config().dock;
+  m_lastDock = dockSettings(m_config->config());
   m_lastPlugins = m_config->config().plugins;
   m_config->addReloadCallback(
       [this] {
@@ -217,7 +217,7 @@ bool Bar::initialize(const BarServices& services) {
             && cfg.shell.shadow == m_lastShadow
             && std::tie(cfg.shell.timeFormat, cfg.shell.dateFormat) == std::tie(m_lastClockFormats.first, m_lastClockFormats.second)
             && cfg.plugins == m_lastPlugins
-            && cfg.dock == m_lastDock
+            && dockSettings(cfg) == m_lastDock
             && cfg.accessibility.uiScale == m_lastUiScale) {
           return;
         }
@@ -250,7 +250,7 @@ BarConfig Bar::resolveBar(const BarConfig& base, const WaylandOutput& output) co
   const Config& config = m_config->config();
   BarConfig resolved = ConfigService::resolveForOutput(base, output, config.accessibility.uiScale);
   if (shell::dock::panelHolding(config, output, m_focusBars) == base.name) {
-    dock_panel::apply(resolved, ConfigService::resolveForOutput(config.dock, output, config.accessibility.uiScale));
+    dock_panel::apply(resolved, dockForOutput(dockSettings(config), output, config.accessibility.uiScale));
   }
   if (m_focusBars.has_value() && !std::ranges::contains(*m_focusBars, base.name)) {
     resolved.enabled = false;
@@ -277,7 +277,7 @@ void Bar::reload() {
   m_lastShadow = m_config->config().shell.shadow;
   m_lastClockFormats = {m_config->config().shell.timeFormat, m_config->config().shell.dateFormat};
   m_lastUiScale = m_config->config().accessibility.uiScale;
-  m_lastDock = m_config->config().dock;
+  m_lastDock = dockSettings(m_config->config());
   m_lastPlugins = m_config->config().plugins;
   m_widgetFactory = std::make_unique<WidgetFactory>(*m_services);
 

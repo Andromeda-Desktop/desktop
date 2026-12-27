@@ -16,7 +16,6 @@ namespace andromeda::config::schema {
   const Schema<SystemConfig>& systemSchema();
   const Schema<NightLightConfig>& nightlightSchema();
   const Schema<LocationConfig>& locationSchema();
-  const Schema<DockConfig>& dockSchema();
   const Schema<DesktopIconsConfig>& desktopIconsSchema();
   const Schema<DesktopWidgetsConfig>& desktopWidgetsSchema();
   const Schema<LockscreenWidgetsConfig>& lockscreenWidgetsSchema();

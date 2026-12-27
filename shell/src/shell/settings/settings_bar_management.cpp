@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
@@ -315,7 +316,7 @@ namespace settings {
           || ctx.part != "desktop-dock"
           || ctx.selectedDockMonitorOverride == nullptr
           || ctx.configService == nullptr
-          || !ctx.configService->isOverrideOnlyDockMonitorOverride(ctx.selectedDockMonitorOverride->tableName)) {
+          || !isOverrideOnlyDockMonitorOverride(*ctx.configService, ctx.selectedDockMonitorOverride->tableName)) {
         return;
       }
 
@@ -339,8 +340,9 @@ namespace settings {
         });
 
         std::vector<std::string> existingMatches;
-        existingMatches.reserve(ctx.config.dock.monitorOverrides.size());
-        for (const auto& override : ctx.config.dock.monitorOverrides) {
+        const DockSettings& dock = dockSettings(ctx.config);
+        existingMatches.reserve(dock.monitorOverrides.size());
+        for (const auto& override : dock.monitorOverrides) {
           if (override.tableName != tableName) {
             existingMatches.push_back(override.match);
           }

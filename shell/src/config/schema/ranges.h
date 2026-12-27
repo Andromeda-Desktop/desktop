@@ -38,18 +38,7 @@ namespace andromeda::config::schema {
   inline constexpr Range<float> kWallpaperTransitionDurationRange{100.0F, 30000.0F, 100.0F};
   inline constexpr Range<std::int64_t> kWallpaperAutomationIntervalRange{1, 86400, 1};
 
-  // Dock.
-  inline constexpr Range<std::int64_t> kDockIconSizeRange{16, 128, 1};
-  inline constexpr Range<std::int64_t> kDockPaddingRange{0, 100, 1};
-  inline constexpr Range<std::int64_t> kDockItemSpacingRange{0, 100, 1};
-  inline constexpr Range<std::int64_t> kDockMarginEndsRange{0, 500, 1};
-  inline constexpr Range<std::int64_t> kDockMarginEdgeRange{0, 100, 1};
-  inline constexpr Range<std::int64_t> kDockRadiusRange{0, 80, 1}; // radius + each corner
-  inline constexpr Range<float> kDockBorderWidthRange{0.0F, 20.0F, 0.5F};
   inline constexpr Range<float> kPanelBorderWidthRange{0.0F, 20.0F, 0.5F};
   inline constexpr Range<float> kOsdBorderWidthRange{0.0F, 6.0F, 0.5F};
-  inline constexpr Range<float> kDockActiveScaleRange{0.1F, 1.75F, 0.05F};
-  inline constexpr Range<float> kDockInactiveScaleRange{0.1F, 1.0F, 0.05F};
-  inline constexpr Range<float> kDockMagnificationScaleRange{1.0F, 2.0F, 0.05F};
 
 } // namespace andromeda::config::schema

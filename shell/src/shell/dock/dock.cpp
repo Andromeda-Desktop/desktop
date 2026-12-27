@@ -6,6 +6,8 @@
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/log.h"
+#include "dock/dock_in_panel.h"
+#include "dock/dock_settings.h"
 #include "ipc/ipc_service.h"
 #include "i18n/i18n.h"
 #include "notification/notifications.h"
@@ -19,7 +21,6 @@
 #include "shell/dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
 #include "shell/dock/dock_items.h"
-#include "shell/dock_in_panel.h"
 #include "shell/chrome_edges.h"
 #include "shell/dock/dock_model.h"
 #include "shell/dock/dock_preview.h"
@@ -345,14 +346,14 @@ namespace {
   }
 
   [[nodiscard]] const DockMonitorOverride*
-  matchingDockMonitorOverride(const DockConfig& cfg, const WaylandOutput& output) {
+  matchingDockMonitorOverride(const DockSettings& cfg, const WaylandOutput& output) {
     const auto it = std::ranges::find_if(cfg.monitorOverrides, [&output](const DockMonitorOverride& override) {
       return outputMatchesSelector(override.match, output);
     });
     return it != cfg.monitorOverrides.end() ? &*it : nullptr;
   }
 
-  [[nodiscard]] bool dockMayBeEnabled(const DockConfig& cfg) {
+  [[nodiscard]] bool dockMayBeEnabled(const DockSettings& cfg) {
     return cfg.enabled || std::ranges::any_of(cfg.monitorOverrides, [](const DockMonitorOverride& override) {
              return override.enabled.value_or(false);
            });
@@ -365,7 +366,7 @@ namespace {
     return {"dock", "pinned"};
   }
 
-  [[nodiscard]] std::vector<std::string> dockPinnedAt(const DockConfig& cfg, const std::vector<std::string>& path) {
+  [[nodiscard]] std::vector<std::string> dockPinnedAt(const DockSettings& cfg, const std::vector<std::string>& path) {
     if (path.size() == 4) {
       for (const DockMonitorOverride& override : cfg.monitorOverrides) {
         if (override.tableName == path[2] && override.pinned.has_value()) {
@@ -440,10 +441,10 @@ bool Dock::initialize(
   m_renderContext = renderContext;
   m_notifications = notifications;
 
-  const auto& cfg = m_config->config().dock;
+  const auto& cfg = dockSettings(m_config->config());
   m_config->addReloadCallback(
       [this] {
-        const auto& newCfg = m_config->config().dock;
+        const auto& newCfg = dockSettings(m_config->config());
         const auto& newShadow = m_config->config().shell.shadow;
         const auto newBarLayerStack = barLayerStackSignature(m_config->config());
         const float newUiScale = m_config->config().accessibility.uiScale;
@@ -488,7 +489,7 @@ bool Dock::initialize(
 
 void Dock::reload() {
   kLog.info("reloading config");
-  const auto& cfg = m_config->config().dock;
+  const auto& cfg = dockSettings(m_config->config());
   const auto barLayerStack = barLayerStackSignature(m_config->config());
   const float uiScale = m_config->config().accessibility.uiScale;
   const bool globalChange = m_config->config().shell.shadow != m_lastShadow || barLayerStack != m_lastBarLayerStack
@@ -516,9 +517,8 @@ void Dock::reload() {
     const auto output = std::ranges::find(outputs, instance->outputName, &WaylandOutput::name);
     Fate fate = Fate::DestroyNow;
     if (output != outputs.end()) {
-      const DockConfig resolved =
-          ConfigService::resolveForOutput(cfg, *output, m_config->config().accessibility.uiScale);
-      DockConfig current = instance->config;
+      const DockSettings resolved = dockForOutput(cfg, *output, m_config->config().accessibility.uiScale);
+      DockSettings current = instance->config;
       current.iconSize = instance->restIconSize;
       if (!outputAllowed(*output) || globalChange || !shell::dock::dockSurfaceFieldsEqual(current, resolved)) {
         fate = Fate::Retire;
@@ -579,7 +579,7 @@ void Dock::show() {
   if (m_overlayDisplaySuppressed) {
     return;
   }
-  if (m_config == nullptr || !dockMayBeEnabled(m_config->config().dock)) {
+  if (m_config == nullptr || !dockMayBeEnabled(dockSettings(m_config->config()))) {
     return;
   }
 
@@ -685,7 +685,7 @@ void Dock::detachInstanceState(shell::dock::DockInstance& inst) {
 }
 
 void Dock::onOutputChange() {
-  if (m_config == nullptr || !dockMayBeEnabled(m_config->config().dock)) {
+  if (m_config == nullptr || !dockMayBeEnabled(dockSettings(m_config->config()))) {
     return;
   }
   syncInstances();
@@ -766,7 +766,7 @@ void Dock::shelfChanged() {
 
 void Dock::refresh() {
   if (m_visibilityChanged) m_visibilityChanged();
-  if (m_config == nullptr || m_platform == nullptr || !dockMayBeEnabled(m_config->config().dock)) {
+  if (m_config == nullptr || m_platform == nullptr || !dockMayBeEnabled(dockSettings(m_config->config()))) {
     return;
   }
 
@@ -1066,8 +1066,8 @@ bool Dock::outputAllowed(const WaylandOutput& output) const {
   if (!output.done || !output.hasUsableGeometry()) {
     return false;
   }
-  const DockConfig cfg =
-      ConfigService::resolveForOutput(m_config->config().dock, output, m_config->config().accessibility.uiScale);
+  const DockSettings cfg =
+      dockForOutput(dockSettings(m_config->config()), output, m_config->config().accessibility.uiScale);
   if (!cfg.enabled || shell::dock::panelHolding(m_config->config(), output, m_focusBars)) {
     return false;
   }
@@ -1110,7 +1110,7 @@ void Dock::reevaluateSmartAutoHide() {
     return;
   }
 
-  if (!dockMayBeEnabled(m_config->config().dock)) {
+  if (!dockMayBeEnabled(dockSettings(m_config->config()))) {
     return;
   }
 
@@ -1196,8 +1196,8 @@ void Dock::reevaluateSmartAutoHide() {
 void Dock::createInstance(const WaylandOutput& output) {
   assertDockInitialized(m_platform, m_config, m_renderContext);
 
-  const auto& baseConfig = m_config->config().dock;
-  const DockConfig cfg = ConfigService::resolveForOutput(baseConfig, output, m_config->config().accessibility.uiScale);
+  const auto& baseConfig = dockSettings(m_config->config());
+  const DockSettings cfg = dockForOutput(baseConfig, output, m_config->config().accessibility.uiScale);
   kLog.info(
       "creating dock on {} ({}) icon_size={} position={}", output.connectorName, output.description, cfg.iconSize,
       enumToKey(kDockEdges, cfg.position)
@@ -2077,7 +2077,7 @@ void Dock::openItemMenu(shell::dock::DockInstance& instance, const shell::dock::
             if (m_config == nullptr) {
               return;
             }
-            std::vector<std::string> pinnedList = dockPinnedAt(m_config->config().dock, pinnedPath);
+            std::vector<std::string> pinnedList = dockPinnedAt(dockSettings(m_config->config()), pinnedPath);
             if (shell::dock::pinned_apps::setEntryPinned(pinnedList, entryForPin, pinned)) {
               (void)m_config->setOverride(pinnedPath, std::move(pinnedList));
             }
@@ -2211,19 +2211,19 @@ void Dock::openTrash(wl_output* output) {
 void Dock::registerIpc(IpcService& ipc) {
   ipc.bind(noctalia::cli::msg::dockShow, [this](const std::string&) -> std::string {
     if (m_config)
-      m_config->setDockEnabled(true);
+      setDockEnabled(*m_config, true);
     return "ok\n";
   });
 
   ipc.bind(noctalia::cli::msg::dockHide, [this](const std::string&) -> std::string {
     if (m_config)
-      m_config->setDockEnabled(false);
+      setDockEnabled(*m_config, false);
     return "ok\n";
   });
 
   ipc.bind(noctalia::cli::msg::dockToggle, [this](const std::string&) -> std::string {
     if (m_config)
-      m_config->setDockEnabled(!m_config->config().dock.enabled);
+      setDockEnabled(*m_config, !dockSettings(m_config->config()).enabled);
     return "ok\n";
   });
 

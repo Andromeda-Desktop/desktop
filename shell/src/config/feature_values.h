@@ -55,7 +55,6 @@ namespace andromeda::config {
 
     // Throws std::logic_error when no feature of either section declares `Settings`.
     template <typename Settings> [[nodiscard]] bool changed() const { return changed(typeid(Settings)); }
-    [[nodiscard]] bool any() const noexcept;
     // The table keys of the changed features.
     [[nodiscard]] std::vector<std::string_view> changedKeys() const;
 

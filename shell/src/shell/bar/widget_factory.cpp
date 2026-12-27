@@ -3,6 +3,7 @@
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/log.h"
+#include "dock/dock_settings.h"
 #include "shell/bar/widgets/active_window_widget.h"
 #include "shell/bar/widgets/active_window_widget_definition.h"
 #include "shell/bar/widgets/battery_widget.h"
@@ -105,7 +106,7 @@ namespace {
 
   // The dock as set for one display, and where a change made in its pill is saved.
   struct DockHere {
-    DockConfig config;
+    DockSettings config;
     std::string table; // the display's own table, if it has one
     bool pinnedHere = false;
     bool trashHere = false;
@@ -116,12 +117,13 @@ namespace {
   };
 
   DockHere dockHere(const Config& config, const WaylandOutput* output) {
-    DockHere here{.config = config.dock};
+    const DockSettings& dock = dockSettings(config);
+    DockHere here{.config = dock};
     if (output == nullptr) {
       return here;
     }
-    here.config = ConfigService::resolveForOutput(config.dock, *output, config.accessibility.uiScale);
-    for (const auto& override : config.dock.monitorOverrides) {
+    here.config = dockForOutput(dock, *output, config.accessibility.uiScale);
+    for (const auto& override : dock.monitorOverrides) {
       if (!override.tableName.empty() && outputMatchesSelector(override.match, *output)) {
         here.table = override.tableName;
         here.pinnedHere = override.pinned.has_value();

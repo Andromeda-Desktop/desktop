@@ -601,12 +601,6 @@ namespace andromeda::config::schema {
   }
 
   namespace {
-    template <typename Struct>
-    Field<Struct>
-    optionalFloatField(
-        std::optional<float> Struct::* member, std::string_view key, std::optional<Range<float>> range = std::nullopt
-    );
-
     const Schema<BrightnessMonitorOverride>& brightnessMonitorSchema() {
       static const Schema<BrightnessMonitorOverride> s = {
           field(&BrightnessMonitorOverride::match, "match"),
@@ -2003,77 +1997,6 @@ namespace andromeda::config::schema {
     }
 
     template <typename Struct>
-    Field<Struct>
-    optionalStringVectorField(std::optional<std::vector<std::string>> Struct::* member, std::string_view key) {
-      return custom<Struct>(
-          key,
-          [member, key](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
-            if (const auto* arr = tbl[key].as_array()) {
-              out.*member = readStringArray(*arr, joinPath(parentPath, key), diag);
-            } else {
-              warnWrongType(tbl, key, parentPath, diag, "an array of strings");
-            }
-          },
-          [member, key](toml::table& tbl, const Struct& in) {
-            if ((in.*member).has_value()) {
-              toml::array arr;
-              for (const auto& v : *(in.*member)) {
-                arr.push_back(v);
-              }
-              tbl.insert_or_assign(key, std::move(arr));
-            }
-          }
-      );
-    }
-
-    template <typename Struct>
-    Field<Struct> optionalIntField(
-        std::optional<std::int32_t> Struct::* member, std::string_view key,
-        std::optional<Range<std::int64_t>> range = std::nullopt
-    ) {
-      return custom<Struct>(
-          key,
-          [member, key, range](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
-            if (auto v = tbl[key].value<std::int64_t>()) {
-              const std::int64_t value = range ? applyRange(*v, *range) : *v;
-              out.*member = static_cast<std::int32_t>(value);
-            } else {
-              warnWrongType(tbl, key, parentPath, diag, "an integer");
-            }
-          },
-          [member, key](toml::table& tbl, const Struct& in) {
-            if ((in.*member).has_value()) {
-              tbl.insert_or_assign(key, static_cast<std::int64_t>(*(in.*member)));
-            }
-          }
-      );
-    }
-
-    template <typename Struct>
-    Field<Struct>
-    optionalFloatField(std::optional<float> Struct::* member, std::string_view key, std::optional<Range<float>> range) {
-      return custom<Struct>(
-          key,
-          [member, key, range](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
-            if (auto v = finiteDouble(tbl[key])) {
-              auto value = static_cast<float>(*v);
-              if (range) {
-                value = applyRange(value, *range);
-              }
-              out.*member = value;
-            } else {
-              warnUnusableNumber(tbl, key, parentPath, diag);
-            }
-          },
-          [member, key](toml::table& tbl, const Struct& in) {
-            if ((in.*member).has_value()) {
-              tbl.insert_or_assign(key, static_cast<double>(*(in.*member)));
-            }
-          }
-      );
-    }
-
-    template <typename Struct>
     Field<Struct> optionalDoubleField(
         std::optional<double> Struct::* member, std::string_view key, std::optional<Range<double>> range = std::nullopt,
         std::optional<RowSpec> row = std::nullopt
@@ -2131,33 +2054,6 @@ namespace andromeda::config::schema {
       };
       return s;
     }
-
-    const Schema<DockMonitorOverride>& dockMonitorOverrideSchema() {
-      static const Schema<DockMonitorOverride> s = {
-          field(&DockMonitorOverride::match, "match"),
-          optionalBoolField(&DockMonitorOverride::enabled, "enabled"),
-          optionalEnumField(&DockMonitorOverride::place, "place", kDockPlaces),
-          optionalEnumField(&DockMonitorOverride::position, "position", kDockEdges),
-          optionalBoolField(&DockMonitorOverride::activeMonitorOnly, "active_monitor_only"),
-          optionalIntField(&DockMonitorOverride::iconSize, "icon_size", kDockIconSizeRange),
-          optionalBoolField(&DockMonitorOverride::compositorBlur, "compositor_blur"),
-          optionalIntField(&DockMonitorOverride::radius, "radius", kDockRadiusRange),
-          optionalBoolField(&DockMonitorOverride::showRunning, "show_running"),
-          optionalEnumField(&DockMonitorOverride::hide, "hide", kChromeHidings),
-          optionalBoolField(&DockMonitorOverride::magnification, "magnification"),
-          optionalFloatField(
-              &DockMonitorOverride::magnificationScale, "magnification_scale", kDockMagnificationScaleRange
-          ),
-          optionalBoolField(&DockMonitorOverride::showDots, "show_dots"),
-          optionalBoolField(&DockMonitorOverride::runningBar, "running_bar"),
-          optionalBoolField(&DockMonitorOverride::showTrash, "show_trash"),
-          optionalBoolField(&DockMonitorOverride::showStacks, "show_stacks"),
-          optionalEnumField(&DockMonitorOverride::launcherPosition, "launcher_position", kDockLauncherPositions),
-          field(&DockMonitorOverride::launcherIcon, "launcher_icon"),
-          optionalStringVectorField(&DockMonitorOverride::pinned, "pinned"),
-      };
-      return s;
-    }
   } // namespace
 
   const Schema<DesktopIconsConfig>& desktopIconsSchema() {
@@ -2187,96 +2083,6 @@ namespace andromeda::config::schema {
             &DesktopIconsConfig::snapToGrid, "snap_to_grid",
             RowSpec{.section = "desktop", .group = "icons", .label = "desktop.icons-snap-to-grid",
                     .tags = "desktop icons grid align free position"}
-        ),
-    };
-    return s;
-  }
-
-  const Schema<DockConfig>& dockSchema() {
-    static const Schema<DockConfig> s = {
-        field(
-            &DockConfig::enabled, "enabled",
-            RowSpec{.section = "dock", .group = "general", .tags = "launcher apps"}
-        ),
-        enumField(&DockConfig::place, "place", kDockPlaces),
-        enumField(
-            &DockConfig::position, "position", kDockEdges,
-            RowSpec{
-                .kind = RowSpec::Kind::Select,
-                .section = "dock",
-                .group = "layout",
-                .title = "shared.position",
-                .tags = "edge",
-                .segmented = true,
-            }
-        ),
-        field(
-            &DockConfig::activeMonitorOnly, "active_monitor_only",
-            RowSpec{.section = "dock", .group = "position-spacing", .tags = "monitor"}
-        ),
-        field(
-            &DockConfig::compositorBlur, "compositor_blur",
-            RowSpec{.section = "dock", .group = "effects", .tags = "blur background effect"}
-        ),
-        field(
-            &DockConfig::showRunning, "show_running", RowSpec{.section = "dock", .group = "behavior", .tags = "windows"}
-        ),
-        enumField(
-            &DockConfig::hide, "hide", kChromeHidings,
-            RowSpec{
-                .kind = RowSpec::Kind::Select,
-                .section = "dock",
-                .group = "behavior",
-                .title = "shared.hide",
-                .tags = "autohide auto hide covered overlap window",
-                .segmented = true,
-            }
-        ),
-        field(
-            &DockConfig::magnification, "magnification",
-            RowSpec{.section = "dock", .group = "focus-styling", .tags = "magnify zoom mac"}
-        ),
-        field(
-            &DockConfig::magnificationScale, "magnification_scale", kDockMagnificationScaleRange,
-            RowSpec{.kind = RowSpec::Kind::Slider, .section = "dock", .group = "focus-styling", .tags = "magnify zoom"}
-        ),
-        field(&DockConfig::showDots, "show_dots"),
-        field(&DockConfig::runningBar, "running_bar"),
-        field(
-            &DockConfig::showTrash, "show_trash", RowSpec{.section = "dock", .group = "behavior", .tags = "trash bin"}
-        ),
-        field(
-            &DockConfig::showStacks, "show_stacks",
-            RowSpec{.section = "dock", .group = "behavior", .tags = "downloads shelf stacks"}
-        ),
-        enumField(
-            &DockConfig::launcherPosition, "launcher_position", kDockLauncherPositions,
-            RowSpec{
-                .kind = RowSpec::Kind::Select,
-                .section = "dock",
-                .group = "layout",
-                .tags = "launcher apps grid",
-                .segmented = true,
-            }
-        ),
-        field(
-            &DockConfig::launcherIcon, "launcher_icon",
-            RowSpec{
-                .kind = RowSpec::Kind::Text,
-                .section = "dock",
-                .group = "dock-launcher",
-                .tags = "launcher apps icon glyph",
-                .placeholder = "grain",
-            }
-        ),
-        field(&DockConfig::pinned, "pinned"),
-        namedMap<DockConfig, DockMonitorOverride>(
-            &DockConfig::monitorOverrides, "monitor", dockMonitorOverrideSchema(),
-            [](DockMonitorOverride& out, std::string_view name) {
-              out.tableName = name;
-              out.match = name;
-            },
-            [](const DockMonitorOverride& in) { return in.tableName; }
         ),
     };
     return s;

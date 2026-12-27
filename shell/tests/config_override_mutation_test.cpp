@@ -6,6 +6,7 @@
 #include "capture/screenshot_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "dock/dock_settings.h"
 #include "idle/idle_settings.h"
 #include "notification/notification_settings.h"
 #include "protocols/async_file_writer.h"
@@ -45,8 +46,9 @@ namespace {
   }
 
   const DockMonitorOverride* findDockMonitorOverride(const Config& config, std::string_view tableName) {
-    const auto it = std::ranges::find(config.dock.monitorOverrides, tableName, &DockMonitorOverride::tableName);
-    return it == config.dock.monitorOverrides.end() ? nullptr : &*it;
+    const DockSettings& dock = dockSettings(config);
+    const auto it = std::ranges::find(dock.monitorOverrides, tableName, &DockMonitorOverride::tableName);
+    return it == dock.monitorOverrides.end() ? nullptr : &*it;
   }
 
 } // namespace
@@ -101,8 +103,8 @@ int main() {
     expect(config.mutateOverrides({}, {serverUrlPath}, nullptr), "clearing an absent key succeeds");
     expect(reloads == 1, "no-op mutation does not reach the config");
 
-    expect(config.createDockMonitorOverride("eDP-1"), "dock monitor override is created");
-    expect(config.isOverrideOnlyDockMonitorOverride("eDP-1"), "created dock monitor override is GUI-owned");
+    expect(createDockMonitorOverride(config, "eDP-1"), "dock monitor override is created");
+    expect(isOverrideOnlyDockMonitorOverride(config, "eDP-1"), "created dock monitor override is GUI-owned");
     const DockMonitorOverride* dockOverride = findDockMonitorOverride(config.config(), "eDP-1");
     expect(dockOverride != nullptr, "created dock monitor override is loaded");
     if (dockOverride != nullptr) {
@@ -111,7 +113,7 @@ int main() {
 
     const std::vector<std::string> dockIconSizePath{"dock", "monitor", "eDP-1", "icon_size"};
     expect(config.setOverride(dockIconSizePath, std::int64_t{42}), "dock monitor setting is written");
-    expect(config.renameDockMonitorOverride("eDP-1", "laptop"), "dock monitor override is renamed");
+    expect(renameDockMonitorOverride(config, "eDP-1", "laptop"), "dock monitor override is renamed");
     expect(!config.hasOverride(dockIconSizePath), "renamed dock monitor override removes the old table");
     expect(
         config.hasOverride({"dock", "monitor", "laptop", "icon_size"}),
@@ -122,8 +124,38 @@ int main() {
         dockOverride != nullptr && dockOverride->match == "laptop", "renamed dock monitor override updates its match"
     );
 
-    expect(config.deleteDockMonitorOverride("laptop"), "dock monitor override is deleted");
+    expect(deleteDockMonitorOverride(config, "laptop"), "dock monitor override is deleted");
     expect(findDockMonitorOverride(config.config(), "laptop") == nullptr, "deleted dock monitor override is unloaded");
+  }
+
+  // A display's table that the user's file holds keeps its name and stays, also with Settings values on it.
+  const std::filesystem::path fileDisplayRoot = root / "file-display-case";
+  writeFile(
+      fileDisplayRoot / "config" / "andromeda" / "shell" / "config.toml", "[dock.monitor.desk]\nmatch = \"DP-1\"\n"
+  );
+  ::setenv("ANDROMEDA_CONFIG_HOME", (fileDisplayRoot / "config").c_str(), 1);
+  ::setenv("XDG_STATE_HOME", (fileDisplayRoot / "state").c_str(), 1);
+  {
+    ConfigService config;
+    expect(
+        config.setOverride({"dock", "monitor", "desk", "icon_size"}, std::int64_t{42}),
+        "a setting of a display from the config file is written"
+    );
+    expect(!isOverrideOnlyDockMonitorOverride(config, "desk"), "the config file's display table is not GUI-owned");
+    expect(!renameDockMonitorOverride(config, "desk", "office"), "the config file's display table is not renamed");
+    expect(!deleteDockMonitorOverride(config, "desk"), "the config file's display table is not deleted");
+    const DockMonitorOverride* desk = findDockMonitorOverride(config.config(), "desk");
+    expect(
+        desk != nullptr && desk->match == "DP-1" && desk->iconSize == 42,
+        "a refused rename and delete leave the display table as it was"
+    );
+
+    expect(!createDockMonitorOverride(config, "DP-1"), "a display with a table gets no second one");
+    expect(createDockMonitorOverride(config, "HDMI-A-1"), "a second display gets a table");
+    expect(!renameDockMonitorOverride(config, "HDMI-A-1", "DP-1"), "no rename onto another table's display");
+    expect(renameDockMonitorOverride(config, "HDMI-A-1", "tv"), "a table from the overrides is renamed");
+    expect(deleteDockMonitorOverride(config, "tv"), "a table from the overrides is deleted");
+    expect(findDockMonitorOverride(config.config(), "tv") == nullptr, "the deleted display table is unloaded");
   }
 
   const std::filesystem::path overlayRoot = root / "overlay-case";
