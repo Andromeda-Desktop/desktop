@@ -77,6 +77,12 @@ S1 | shell/src/shell/auth/auth_column.cpp | kInitialFontSize = | avatar initial 
 S1 | shell/src/shell/auth/auth_layout.cpp | kClockWidthPerSize = | a ratio (clock width per font px), not a length
 S1 | shell/src/shell/auth/flip_clock.cpp | kDigitFontSize = | flip clock digit 40 on its card (clock styles, Lock screen v2)
 S1 | shell/src/shell/auth/logo_mark.cpp | kArtSize = | the logo's own 512-unit artwork, scaled to its box
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kEyeWidth = | the eye of the logo drawn 28 x 14 beside symbols of 16
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kEyeHeight = | the eye of the logo drawn 28 x 14 beside symbols of 16
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kSmileSize = | the eye's two smiles, scaled with it
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kPupilWidth = | an open pupil in the 28 x 14 eye
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kPupilHeight = | an open pupil in the 28 x 14 eye
+S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kPupilOffset = | an open pupil in the 28 x 14 eye
 S1 | shell/src/shell/auth/logo_motion.cpp | kHalfHeight = | the logo's own 512-unit artwork, scaled to its box
 S1 | libdesk-ui/src/ui/controls/button.cpp | kBadgeSize = | button count badge 20: a symbol_l-sized circle
 S1 | libdesk-ui/src/ui/controls/button.cpp | width() + 2.0F * out | the ring offset on both sides, not a size
