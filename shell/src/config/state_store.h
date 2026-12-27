@@ -3,6 +3,7 @@
 #include "protocols/toml.h"
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,6 +15,8 @@ public:
   explicit StateStore(std::filesystem::path path);
 
   void setPath(std::filesystem::path path);
+  // Gets the result of each write, on the main loop: the setters return before the file is written.
+  void setSavedCallback(std::function<void(bool ok)> callback);
   void load();
 
   [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
@@ -39,4 +42,5 @@ private:
   std::filesystem::path m_path;
   toml::table m_state;
   std::string m_parseError;
+  std::function<void(bool ok)> m_saved;
 };

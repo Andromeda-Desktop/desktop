@@ -129,6 +129,7 @@
 #include "ui/dialogs/search_picker_popup.h"
 #include "ui/style.h"
 #include "util/file_utils.h"
+#include "util/json_text.h"
 #include "util/string_utils.h"
 
 #include <charconv>
@@ -201,7 +202,7 @@ void Application::writeShellHandoff() const {
       {"version", 1}, {"panel", panel}, {"context", m_panelManager.activePanel()->handoffContext()}
   };
   // Synchronous: the shell exits right after, and the next shell must find the file.
-  if (!andromeda::writeFileReplacing(path, handoff.dump())) {
+  if (!andromeda::writeFileReplacing(path, jsonText(handoff))) {
     kLog.warn("cannot save the open panel '{}' for the next shell", panel);
     return;
   }
@@ -489,6 +490,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     }
   });
   m_mainLoop->run();
+  giveBackLevelsAtExit();
   if (s_displayLost) {
     writeShellHandoff();
   }

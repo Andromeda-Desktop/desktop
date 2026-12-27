@@ -3,7 +3,9 @@
 # written after start within 1 s, and find words inside text, Office, EPUB, HTML and PDF files and in photo and audio
 # metadata within 5 s.
 import os
+import resource
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -184,6 +186,59 @@ try:
     conn.close()
 finally:
     daemon.terminate()
+    daemon.wait()
+    shutil.rmtree(base)
+
+
+# An index that is damaged behind its first pages is built again, once, and what is in it is found. The helper programs
+# are not needed for that.
+base = tempfile.mkdtemp(prefix="serve-test-")
+home = os.path.join(base, "home")
+env = dict(os.environ, HOME=home, XDG_STATE_HOME=os.path.join(base, "state"),
+           XDG_RUNTIME_DIR=os.path.join(base, "run"))
+os.makedirs(os.path.join(home, "Documents"))
+os.makedirs(env["XDG_RUNTIME_DIR"])
+for i in range(3000):
+    open(os.path.join(home, "Documents", f"filler-{i}.bin"), "w").close()
+quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+db = os.path.join(base, "state", "andromeda", "index.db")
+kept = os.path.join(base, "state", "andromeda", "other.txt")
+try:
+    subprocess.run([exe, "crawl", home], env=env, check=True, **quiet)
+    open(kept, "w").close()
+
+    # A crawl on a full disk leaves the index that is there, and nothing half done.
+    def no_space():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (65536, 65536))
+
+    before = open(db, "rb").read()
+    full = subprocess.run([exe, "crawl", home], env=env, preexec_fn=no_space, restore_signals=False, **quiet)
+    check(full.returncode == 1, "a crawl on a full disk fails")
+    check(open(db, "rb").read() == before and not os.path.exists(db + ".new"), "and leaves the index as it was")
+
+    size = os.path.getsize(db)
+    with open(db, "r+b") as f:
+        f.seek(size // 4)
+        f.write(b"\xff" * (size // 2))
+    log = open(os.path.join(base, "log"), "w+")
+    daemon = subprocess.Popen([exe, "serve", home], env=env, stdout=subprocess.PIPE, stderr=log, text=True)
+    sock_path = os.path.join(env["XDG_RUNTIME_DIR"], "andromeda-index.sock")
+    deadline = time.monotonic() + 10
+    while not os.path.exists(sock_path) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    conn.settimeout(10)
+    conn.connect(sock_path)
+    check(all(ask(conn, f"query 5 filler-{i}.bin") for i in range(0, 3000, 100)), "every file is found again")
+    check(daemon.poll() is None, "the daemon goes on")
+    conn.close()
+    daemon.terminate()
+    out = daemon.communicate()[0]
+    check(out.count(" files, ") == 1, "the index was built again once")
+    check(os.path.exists(kept), "a file beside the index is left alone")
+finally:
+    daemon.kill()
     daemon.wait()
     shutil.rmtree(base)
 

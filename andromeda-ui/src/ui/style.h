@@ -179,6 +179,14 @@ namespace Style {
   // left of the ':'.
   [[nodiscard]] bool buttonLayoutLeft(std::string_view layout) noexcept;
 
+  // How they look: the compositor's appearance.title_bar.style.
+  enum class WindowButtonStyle : std::uint8_t { Andromeda, Macos, Windows };
+  [[nodiscard]] WindowButtonStyle windowButtonStyle() noexcept;
+  void setWindowButtonStyle(WindowButtonStyle style) noexcept;
+  // "andromeda", "macos" or "windows"; anything else is Andromeda.
+  [[nodiscard]] WindowButtonStyle parseWindowButtonStyle(std::string_view name) noexcept;
+  [[nodiscard]] std::string_view windowButtonStyleName(WindowButtonStyle style) noexcept;
+
   [[nodiscard]] float scaledRadius(float radius, float localScale = 1.0F) noexcept;
   // Rulebook R7: the radius of a shape `padding` inside a shape of the already scaled radius `outer`. At least 4, but
   // never rounder than `outer`, so square corners stay square.

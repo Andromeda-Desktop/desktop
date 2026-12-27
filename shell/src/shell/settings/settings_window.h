@@ -18,6 +18,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/biometric_enroll_sheet.h"
 #include "shell/settings/config_export_dialog_modal.h"
+#include "shell/settings/display_undo.h"
 #include "shell/settings/settings_color_profiles.h"
 #include "shell/settings/settings_content_about.h"
 #include "shell/settings/settings_content_privacy.h"
@@ -43,6 +44,7 @@
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "ui/dialogs/search_picker_popup.h"
+#include "ui/signal.h"
 #include "wayland/toplevel_surface.h"
 
 #include <cstdint>
@@ -173,7 +175,7 @@ public:
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   void onThemeChanged();
-  // Title bar button position changed (Style::windowButtonsLeft): the header moves its window buttons.
+  // Title bar button side or style changed (Style::windowButtonsLeft, windowButtonStyle): the header rebuilds them.
   void onWindowButtonsChanged();
   // Settings › Glass or Reduce Transparency changed: the window glass follows at once.
   void onGlassChanged();
@@ -514,9 +516,17 @@ private:
   void pushNavEntry(NavEntry entry);
   void editDisplay(OutputHeadConfig config);
   void addColorProfile(std::string target);
-  void applyDisplays(std::vector<OutputHeadConfig> config, bool confirm);
+  void applyDisplays(std::vector<OutputHeadConfig> config);
   void finishDisplayConfirm(bool keep);
-  // A confirmation outlives the window only until it and its revert are over; then the Displays binding goes.
+  // Puts back the displays of m_displayUndo that are connected; tries again when that fails or a display comes.
+  void undoDisplays();
+  void retryUndoDisplays();
+  // Keeps the displays that still have to go back in the state file.
+  void saveDisplayUndo();
+  [[nodiscard]] bool displaysInUse() const noexcept {
+    return m_displayConfirmSecondsLeft != 0 || !m_displayUndo.empty();
+  }
+  // The binding outlives the window while a confirmation runs or a display still has to go back.
   void releaseDisplaysAfterClose();
   void maybeOpenPendingEditor();
   void applyPendingContentScrollTarget(float margin);
@@ -624,6 +634,7 @@ private:
   // m_sceneRoot must be destroyed before m_animations — ~Node() calls cancelForOwner().
   AnimationManager m_animations;
   std::unique_ptr<ToplevelSurface> m_surface;
+  Signal<bool> m_activeChanged; // for window buttons that dim with the window
   std::unique_ptr<Node> m_sceneRoot;
   Flex* m_mainContainer = nullptr; // Outer Flex inside m_sceneRoot, sized to the window
   Box* m_panelBackground = nullptr;
@@ -725,11 +736,12 @@ private:
   std::vector<OutputHeadConfig> m_displayEdits;
   // The server state m_displayEdits was last reconciled with.
   std::vector<OutputHeadConfig> m_displayBaseline;
-  // Without mode handles: a display can change its mode or reconnect before the revert.
-  std::vector<OutputHeadConfig> m_displayRevertTo;
+  // The displays from before an Apply that was not kept; each stays until it is back.
+  std::vector<settings::DisplayBefore> m_displayUndo;
   std::vector<OutputHeadConfig> m_displayTried;
-  // Heads a closed lid held off when the revert was taken: their "off" was the hold, so a revert leaves them as they are.
-  std::vector<std::string> m_displayRevertHeld;
+  Timer m_displayUndoTimer;
+  int m_displayUndoTries = 0;
+  std::vector<std::uint64_t> m_displayHeads; // connected at the last change, by OutputHead::id
   Timer m_displayConfirmTimer;
   int m_displayConfirmSecondsLeft = 0;
   // The countdown text of the Keep/Revert bar, updated in place: a content rebuild would drop a Keep press in progress.

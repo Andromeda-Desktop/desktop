@@ -2409,7 +2409,7 @@ namespace andromeda {
     if (it == m_outputs.end()) {
       return;
     }
-    if (m_drop.workspace != nullptr && stateForWorkspace(m_drop.workspace) == it->get()) {
+    if (m_drop.workspace != nullptr && stateForWorkspace(m_drop.workspace.get()) == it->get()) {
       hideDropHint();
       m_drop = {};
     }

@@ -3,7 +3,8 @@
 # The compositor holds each sleep through System1 (a mock on a private system bus) until the session may sleep.
 # Unlocked, the shell's sleep_ready ends the hold at once. A lock client that locks during the sleep ends it once its
 # frames are presented ("session is locked" before "ready for sleep" in the compositor log). With neither, the
-# compositor locks behind the blank 1 s before the budget (1.2 s) ends, then sends SleepReady. Locked, the hold
+# compositor locks behind the blank 1 s before the budget (1.2 s) ends, asks for a lock screen (relock), then sends
+# SleepReady. Locked, the hold
 # ends at once. Each SleepReady comes with Activity "sleeping-locked", except after the shell's sleep_ready. The
 # output powers off before each SleepReady, since the sleep hooks may hold the frozen session, and on at each resume.
 # DriversAwake is false from the start of a sleep until logind's end of it.
@@ -142,6 +143,8 @@ sleep_signal true
 ms=$(ready_ms 3)
 ((ms >= 150)) || fail "SleepReady came ${ms} ms into an unlocked sleep without sleep_ready, before the late lock"
 [[ $(activity) == 's "sleeping-locked"' ]] || fail "SleepReady while Activity is '$(activity)'"
+# Nobody holds that lock, so the shell hears that it has to put a lock screen on it.
+await 1 grep -c '^relock$' "$RUNTIME_DIR/shell.log"
 sleep_signal false
 await_on
 await 's "locked"' activity

@@ -9,6 +9,7 @@ use zbus::{Connection, OwnedVariant, interface};
 
 use crate::bus::{self, Remote};
 use crate::manager;
+use crate::policy::Shared;
 use andromeda_rt::logged::Logged;
 
 pub const PATH: &str = "/org/andromeda/System1/Power";
@@ -207,21 +208,22 @@ fn profile_fields(props: &bus::Props, data: &mut PowerData) {
 }
 
 /// Follows power-profiles-daemon for the life of the daemon.
-pub async fn run(conn: Connection) {
+pub async fn run(conn: Connection, policy: Shared) {
     let clear = |d: &mut PowerData| {
         d.profile.clear();
         d.profile_choices.clear();
         d.performance_degraded.clear();
     };
-    let conn = &conn;
-    bus::supervise(conn, PPD, AREA, move || follow(conn), move || update(conn, clear)).await;
+    let (conn, policy) = (&conn, &policy);
+    bus::supervise(conn, PPD, AREA, move || follow(conn, policy), move || update(conn, clear)).await;
 }
 
-async fn follow(conn: &Connection) -> Result<()> {
+async fn follow(conn: &Connection, policy: &Shared) -> Result<()> {
     let gone = bus::vanished(conn, PPD);
     let mut remote = Remote::new(conn, PPD, PPD_PATH.to_owned(), PPD).await?;
     update(conn, |d| profile_fields(&remote.props, d)).await?;
     manager::set_area(conn, AREA, true, "").await?;
+    policy.lock().await.profiles_back(conn).await.logged("place the power profile hold again");
     tokio::pin!(gone);
     loop {
         tokio::select! {
@@ -298,15 +300,25 @@ pub async fn sample_rapl(conn: Connection) {
     }
 }
 
-/// Places a power-profiles-daemon hold; it ends with [`release_profile`] or when this daemon leaves the bus.
-pub async fn hold_profile(conn: &Connection, profile: &str, reason: &str) -> Result<u32> {
-    let reply =
-        conn.call_method(Some(PPD), PPD_PATH, Some(PPD), "HoldProfile", &(profile, reason, crate::NAME)).await?;
-    Ok(reply.body().deserialize()?)
+/// A hold in power-profiles-daemon.
+pub struct ProfileHold {
+    /// The daemon's unique bus name: a later daemon does not know this hold, and may give its cookie to another.
+    daemon: String,
+    cookie: u32,
+    pub profile: String,
 }
 
-pub async fn release_profile(conn: &Connection, cookie: u32) -> Result<()> {
-    conn.call_method(Some(PPD), PPD_PATH, Some(PPD), "ReleaseProfile", &(cookie,)).await?;
+/// Places a power-profiles-daemon hold; it ends with [`release_profile`] or when this daemon leaves the bus.
+pub async fn hold_profile(conn: &Connection, profile: String, reason: &str) -> Result<ProfileHold> {
+    let reply = conn
+        .call_method(Some(PPD), PPD_PATH, Some(PPD), "HoldProfile", &(profile.as_str(), reason, crate::NAME))
+        .await?;
+    let daemon = reply.header().sender().map(ToString::to_string).ok_or_else(|| anyhow!("no sender"))?;
+    Ok(ProfileHold { daemon, cookie: reply.body().deserialize()?, profile })
+}
+
+pub async fn release_profile(conn: &Connection, hold: &ProfileHold) -> Result<()> {
+    conn.call_method(Some(hold.daemon.as_str()), PPD_PATH, Some(PPD), "ReleaseProfile", &(hold.cookie,)).await?;
     Ok(())
 }
 

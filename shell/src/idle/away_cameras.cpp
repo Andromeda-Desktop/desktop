@@ -61,6 +61,16 @@ std::vector<std::uint32_t> cameraHolders(const std::filesystem::path& proc) {
   return holders;
 }
 
+std::vector<std::string> withListedUnits(std::vector<std::string> units, const std::filesystem::path& state) {
+  std::ifstream listed(state);
+  for (std::string unit; std::getline(listed, unit);) {
+    if (!std::ranges::contains(units, unit)) {
+      units.push_back(std::move(unit));
+    }
+  }
+  return units;
+}
+
 AwayCameras::AwayCameras(sdbus::IConnection& userBus)
     : m_systemd(sdbus::createProxy(
           userBus, sdbus::ServiceName{"org.freedesktop.systemd1"}, sdbus::ObjectPath{"/org/freedesktop/systemd1"}
@@ -95,7 +105,7 @@ void AwayCameras::setAway(bool away, std::vector<std::uint32_t> clients) {
           return;
         }
         std::string text;
-        for (const std::string& unit : units) {
+        for (const std::string& unit : withListedUnits(units, path)) {
           text += unit + '\n';
         }
         // Written first: an app that nothing would free again must not be stopped.

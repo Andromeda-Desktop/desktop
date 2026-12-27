@@ -9,6 +9,7 @@ use crate::models::Model;
 use crate::proto::{Reply, Request};
 use crate::text;
 use anyhow::{Context, Result, bail};
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
@@ -42,6 +43,33 @@ struct Reading {
     /// A sentence that was already announced by the skip that went to it.
     announced: Option<usize>,
     reply: Option<oneshot::Receiver<Result<Reply>>>,
+}
+
+/// What the caller tells the reading, in its order.
+struct Orders {
+    from: mpsc::UnboundedReceiver<Control>,
+    /// Came while the voice loaded.
+    early: VecDeque<Control>,
+}
+
+impl Orders {
+    async fn next(&mut self) -> Option<Control> {
+        match self.early.pop_front() {
+            Some(control) => Some(control),
+            None => self.from.recv().await,
+        }
+    }
+
+    /// Returns when the reading ends before it began, with the reason; none when its caller is gone.
+    async fn ended_early(&mut self) -> Option<Reason> {
+        loop {
+            match self.from.recv().await {
+                None | Some(Control::Gone) => return None,
+                Some(Control::End(reason)) => return Some(reason),
+                Some(control) => self.early.push_back(control),
+            }
+        }
+    }
 }
 
 enum Event {
@@ -120,7 +148,7 @@ impl Reading {
     }
 
     /// The reason the reading ended; none when its caller is gone.
-    async fn read(&mut self, control: &mut mpsc::UnboundedReceiver<Control>) -> Result<Option<Reason>> {
+    async fn read(&mut self, orders: &mut Orders) -> Result<Option<Reason>> {
         let piece = (self.engine.rate / PIECES_PER_SECOND) as usize * 2;
         let mut sound = Vec::with_capacity(piece);
         loop {
@@ -144,7 +172,7 @@ impl Reading {
             }
             let event = tokio::select! {
                 biased;
-                control = control.recv() => Event::Control(control),
+                control = orders.next() => Event::Control(control),
                 reply = answer(&mut self.reply) => Event::Chunk(reply),
                 event = play(&mut self.player, self.draining, &sound) => event,
             };
@@ -208,12 +236,19 @@ async fn play(player: &mut Option<Player>, draining: bool, sound: &[u8]) -> Even
     }
 }
 
-async fn reading(shared: &Shared, job: Job, control: &mut mpsc::UnboundedReceiver<Control>) -> Result<Option<Reason>> {
+async fn reading(shared: &Arc<Shared>, job: Job, mut orders: Orders) -> Result<Option<Reason>> {
     let sentences = text::sentences(&job.text);
     if sentences.is_empty() {
         return Ok(Some(Reason::Done));
     }
-    let engine = shared.voice(&job.voice, &job.language).await?;
+    // A task of its own: the voice goes on loading for the next text when this one ends meanwhile.
+    let (loader, voice, language) = (shared.clone(), job.voice.clone(), job.language.clone());
+    let loading = tokio::spawn(async move { loader.voice(&voice, &language).await });
+    let engine = tokio::select! {
+        biased;
+        reason = orders.ended_early() => return Ok(reason),
+        engine = loading => engine??,
+    };
     let line = Timeline::new(audio::play_lag(engine.rate));
     Reading {
         job,
@@ -228,16 +263,17 @@ async fn reading(shared: &Shared, job: Job, control: &mut mpsc::UnboundedReceive
         announced: None,
         reply: None,
     }
-    .read(control)
+    .read(&mut orders)
     .await
 }
 
-pub async fn run(shared: Arc<Shared>, job: Job, mut control: mpsc::UnboundedReceiver<Control>) {
+pub async fn run(shared: Arc<Shared>, job: Job, control: mpsc::UnboundedReceiver<Control>) {
     let (id, client) = (job.id, job.client.clone());
-    let reason = reading(&shared, job, &mut control).await.unwrap_or_else(|error| {
-        log::warn!("reading {id} failed: {error:#}");
-        Some(Reason::Failed)
-    });
+    let reason =
+        reading(&shared, job, Orders { from: control, early: VecDeque::new() }).await.unwrap_or_else(|error| {
+            log::warn!("reading {id} failed: {error:#}");
+            Some(Reason::Failed)
+        });
     shared.speak_ended(id);
     if let Some(reason) = reason {
         client.ended(id, reason).await;

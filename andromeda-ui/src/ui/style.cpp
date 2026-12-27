@@ -18,6 +18,7 @@ namespace {
   bool g_cardBordersEnabled = true;
   bool g_closeButtonsEnabled = true;
   bool g_windowButtonsLeft = false;
+  Style::WindowButtonStyle g_windowButtonStyle = Style::WindowButtonStyle::Andromeda;
   glass::Settings g_glass;
   bool g_compositorBlur = false;
 
@@ -131,6 +132,30 @@ namespace Style {
 
   bool windowButtonsLeft() noexcept { return g_windowButtonsLeft; }
   void setWindowButtonsLeft(bool left) noexcept { g_windowButtonsLeft = left; }
+
+  WindowButtonStyle windowButtonStyle() noexcept { return g_windowButtonStyle; }
+  void setWindowButtonStyle(WindowButtonStyle style) noexcept { g_windowButtonStyle = style; }
+
+  WindowButtonStyle parseWindowButtonStyle(std::string_view name) noexcept {
+    for (const auto style : {WindowButtonStyle::Macos, WindowButtonStyle::Windows}) {
+      if (name == windowButtonStyleName(style)) {
+        return style;
+      }
+    }
+    return WindowButtonStyle::Andromeda;
+  }
+
+  std::string_view windowButtonStyleName(WindowButtonStyle style) noexcept {
+    switch (style) {
+    case WindowButtonStyle::Macos:
+      return "macos";
+    case WindowButtonStyle::Windows:
+      return "windows";
+    case WindowButtonStyle::Andromeda:
+      break;
+    }
+    return "andromeda";
+  }
 
   bool buttonLayoutLeft(std::string_view layout) noexcept {
     const std::string_view left = layout.substr(0, layout.find(':'));

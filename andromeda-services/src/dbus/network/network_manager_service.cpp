@@ -74,6 +74,9 @@ namespace {
   constexpr std::uint32_t kNmDeviceStateActivated = 100;
   constexpr std::uint32_t kNmDeviceStateFailed = 120;
 
+  // NMDeviceStateReason
+  constexpr std::uint32_t kNmDeviceReasonUnknown = 1;
+
   // NMActiveConnectionState
   constexpr std::uint32_t kNmActiveConnectionStateActivating = 1;
   constexpr std::uint32_t kNmActiveConnectionStateActivated = 2;
@@ -82,6 +85,14 @@ namespace {
   // NMSettingsConnectionFlags / NMSettingsUpdate2Flags.
   constexpr std::uint32_t kNmSettingsConnectionFlagUnsaved = 0x01;
   constexpr std::uint32_t k_nmSettingsUpdate2FlagToDisk = 0x01;
+
+  // NetworkManager answered that it has no such object (any more); a reply that did not come says nothing.
+  bool objectGone(const sdbus::Error& error) {
+    const std::string_view name{error.getName()};
+    return name == "org.freedesktop.DBus.Error.UnknownObject"
+        || name == "org.freedesktop.DBus.Error.UnknownMethod"
+        || name == "org.freedesktop.DBus.Error.UnknownInterface";
+  }
 
   void wirelessFailed(std::string_view name = {}) {
     service_notice::actionFailed(i18n::tr("notifications.internal.network"),
@@ -357,6 +368,7 @@ void NetworkManagerService::attach() {
                        m_vpnFailures.erase(path);
                        m_vpnKeeper.cameUp(path);
                      },
+                 .unwanted = [this](const std::string& path) { deactivateConnectionsByProfilePaths({path}, "vpn"); },
                  .ended =
                      [this](const std::string& path, std::optional<VpnFailureKind> kind) {
                        if (kind.has_value()) {
@@ -953,7 +965,18 @@ void NetworkManagerService::watchPendingAccessPointActivation(
                              std::optional<sdbus::Error> err, // NOLINT(performance-unnecessary-value-param)
                              const sdbus::Variant& value
                          ) {
-          if (lifetimeToken.expired() || err.has_value()) {
+          if (lifetimeToken.expired()) {
+            return;
+          }
+          if (err.has_value()) {
+            // It ended before the watch above was there, so neither its end nor the reason was heard.
+            if (objectGone(*err)) {
+              if (const auto it = m_pendingApActivations.find(activePath);
+                  it != m_pendingApActivations.end() && !it->second->failureReason.has_value()) {
+                it->second->failureReason = kNmDeviceReasonUnknown;
+              }
+              handlePendingAccessPointActivationState(activePath, kNmActiveConnectionStateDeactivated);
+            }
             return;
           }
           try {
@@ -1210,6 +1233,9 @@ bool NetworkManagerService::deactivateVpnConnection(const VpnConnectionInfo& vpn
     return false;
   }
   m_vpnKeeper.userOff(vpn.path);
+  if (m_vpnActivation != nullptr) {
+    m_vpnActivation->turnOff(vpn.path);
+  }
   return deactivateConnectionsByProfilePaths({vpn.path}, "vpn");
 }
 

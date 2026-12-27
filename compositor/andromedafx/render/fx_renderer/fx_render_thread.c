@@ -152,7 +152,7 @@ static bool run_op(struct fx_renderer* renderer, struct queued_op* queued) {
   struct wlr_egl* egl = renderer->egl;
   switch (queued->op.kind) {
   case FX_SUBMIT_PROBE_FENCE:
-    queued->probe_sync = egl->procs.eglCreateSyncKHR(egl->display, EGL_SYNC_FENCE_KHR, NULL);
+    queued->probe_sync = wlr_egl_create_fence(egl);
     return true;
   case FX_SUBMIT_FLUSH:
     glFlush();

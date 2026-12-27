@@ -1240,6 +1240,8 @@ namespace andromeda {
   void Server::onOutputLayoutChange(wl_listener* listener, void* /*data*/) {
     Server* self;
     self = wl_container_of(listener, self, m_outputLayoutChange);
+    // Before the next frame: a commit that lands late can grow the layout while the session is locked.
+    self->updateLockBlank();
     self->markDirty(Dirty::Backdrop);
     self->remapTouches();
     // A neighbour appearing, moving, or resizing changes where every output's content clip has to sit, and the clip is

@@ -512,7 +512,7 @@ private:
   ProgressBar* m_pipProgress = nullptr;
   std::optional<TransportProgress::Key> m_shownPipProgress;
   std::unique_ptr<desk::FileChooser> m_chooser;
-  bool m_choosingSubtitle = false;
+  int m_choosingSubtitle = 0; // open subtitle dialogs: a second one cancels the first after it has opened
   std::unique_ptr<CutSession> m_cut;
   bool m_cutOpening = false;
   bool m_immersive = false;

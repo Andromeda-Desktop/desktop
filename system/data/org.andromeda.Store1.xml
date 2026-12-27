@@ -287,7 +287,7 @@
       <arg name="ids" type="as" direction="in" />
       <arg name="bytes" type="at" direction="out" />
     </method>
-    <!-- A waiting job leaves the line, the running one stops. -->
+    <!-- A waiting job leaves the line, the running one stops. A running job of the source system and a running removal of the source file cannot be stopped: Failed. -->
     <method name="Cancel">
       <arg name="job" type="u" direction="in" />
     </method>

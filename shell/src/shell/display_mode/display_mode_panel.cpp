@@ -151,7 +151,8 @@ void DisplayModePanel::onOpen(std::string_view context) {
   });
   if (const auto [mirrorName, mirrorVersion] = m_wayland.desktopOutputGlobal(); mirrorName != 0) {
     m_mirrors = std::make_unique<MirrorControl>(m_wayland.registry(), mirrorName, mirrorVersion, [this]() {
-      if (!m_mirrors->lastFailure().empty() && m_pending) {
+      // Kept until the next mirror request: without one of its own, a failure is not the pending mode's.
+      if (!m_mirrors->lastFailure().empty() && m_pending && m_mirrorRequested) {
         fail(m_mirrors->lastFailure());
         return;
       }
@@ -188,6 +189,7 @@ void DisplayModePanel::choose(Mode mode) {
     return;
   }
   m_pending = mode;
+  ++m_choice;
   m_applyAttempts = 0;
   m_mirrorRequested = false;
   step();
@@ -204,7 +206,7 @@ void DisplayModePanel::step() {
   const OutputHead* internal = internalHead();
   const OutputHead* external = externalHead();
   if (internal == nullptr || external == nullptr) {
-    fail(i18n::tr("display-mode.no-external"));
+    fail({}); // refreshVisuals() says that there is no external display
     return;
   }
   const Mode mode = *m_pending;
@@ -254,11 +256,16 @@ void DisplayModePanel::step() {
       return;
     }
     const std::vector<OutputHeadConfig> config = {in, ex};
-    (void)m_outputs->apply(config, /*testOnly=*/false, [this](OutputApplyResult result) {
-      if (result == OutputApplyResult::Failed) {
-        fail(i18n::tr("display-mode.failed"));
-      }
+    (void)m_outputs->apply(config, /*testOnly=*/false, [this, choice = m_choice](OutputApplyResult result) {
       // Success and cancellation both end in a done event, which calls step() again.
+      if (result != OutputApplyResult::Failed) {
+        return;
+      }
+      if (choice == m_choice) {
+        fail(i18n::tr("display-mode.failed"));
+      } else {
+        step(); // a mode chosen since waited for this answer
+      }
     });
     return;
   }
@@ -284,9 +291,6 @@ void DisplayModePanel::fail(std::string message) {
 
 void DisplayModePanel::refreshVisuals() {
   const bool hasExternal = m_outputs != nullptr && m_outputs->ready() && externalHead() != nullptr;
-  if (m_statusText.empty() && m_outputs != nullptr && m_outputs->ready() && !hasExternal) {
-    m_statusText = i18n::tr("display-mode.no-external");
-  }
   for (std::size_t i = 0; i < kModeCount; ++i) {
     if (Button* button = m_buttons[i]) {
       button->setEnabled(hasExternal);
@@ -294,7 +298,8 @@ void DisplayModePanel::refreshVisuals() {
     }
   }
   if (m_status != nullptr) {
-    (void)m_status->setText(m_statusText);
+    const bool noExternal = m_outputs != nullptr && m_outputs->ready() && !hasExternal;
+    (void)m_status->setText(noExternal ? i18n::tr("display-mode.no-external") : m_statusText);
   }
   if (root() != nullptr) {
     root()->markPaintDirty();

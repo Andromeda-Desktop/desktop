@@ -2,6 +2,7 @@
 
 #include "core/sys/sys.h"
 #include "core/poll_source.h"
+#include "core/timer_manager.h"
 #include "core/idle_worker_slots.h"
 #include "render/core/image_file_loader.h"
 #include "render/core/texture_handle.h"
@@ -88,7 +89,8 @@ lumaGridOnScreen(const LumaGrid& picture, int imageWidth, int imageHeight, const
 class SharedTextureCache : public PollSource {
 public:
   // A consumer's hold on one texture. Releases its reference when destroyed or reset. texture() stays invalid while
-  // the image decodes, after a decode failure, and between a GPU reset and the re-upload that follows it.
+  // the image decodes, after a decode failure, between a GPU reset and the re-upload that follows it, and while the
+  // texture is parked.
   class Lease {
   public:
     Lease() = default;
@@ -102,12 +104,26 @@ public:
 
     [[nodiscard]] bool empty() const noexcept { return m_cache == nullptr; }
     [[nodiscard]] TextureHandle texture() const;
-    // The brightness of what texture() holds, per place; empty while there is none.
+    // The brightness of what texture() holds, per place; stays while the texture is parked, empty before the first one.
     [[nodiscard]] const LumaGrid& luma() const;
+    struct Size {
+      int width = 0;
+      int height = 0;
+    };
+    // The size of what texture() holds; stays as luma() does.
+    [[nodiscard]] Size size() const;
+    // Whether the image is wider than high, before any reduction; stays while the texture is parked.
+    [[nodiscard]] bool landscape() const;
     [[nodiscard]] bool failed() const;
     // Re-targets the lease at another coverage. The current texture stays valid until the new one is uploaded, then
-    // onChange fires; like every texture() change this happens from dispatch(), never inside this call.
+    // onChange fires, from the main loop and never inside this call.
     void setCoverage(TextureCoverage coverage);
+    // For a lease acquired with Parking::Allowed: nothing draws the texture until unpark(). Once every lease on it is
+    // parked it leaves GPU memory, as soon as its pixels are saved; if they cannot be saved it stays.
+    void park();
+    // Asks for the texture again: texture() is valid at once, or onChange fires when it is or failed(). The saved
+    // pixels bring back what was shown, whatever became of the file. After a failure, park() and unpark() try again.
+    void unpark();
     void reset();
 
   private:
@@ -127,13 +143,23 @@ public:
   SharedTextureCache(const SharedTextureCache&) = delete;
   SharedTextureCache& operator=(const SharedTextureCache&) = delete;
 
+  enum class Parking : std::uint8_t {
+    Never,
+    Allowed,
+    Parked,
+  };
+
   void initialize(GlSharedContext* sharedGl);
 
   // Takes a reference on `request`. `backend` receives the upload when there is no shared context and is ignored
-  // otherwise; it must outlive the lease. `onChange` runs on the main thread from dispatch() whenever the lease's
+  // otherwise; it must outlive the lease. `onChange` runs on the main thread from the main loop whenever the lease's
   // texture() or failed() changes. It never runs from inside acquire(), so callers can apply a texture that is
   // already resident right away. Returns an empty lease for an empty path or a missing non-shared backend.
-  [[nodiscard]] Lease acquire(SharedTextureRequest request, RenderBackend* backend, std::function<void()> onChange);
+  // Parking::Allowed saves the pixels of the texture to disk for Lease::park().
+  [[nodiscard]] Lease acquire(
+      SharedTextureRequest request, RenderBackend* backend, std::function<void()> onChange,
+      Parking parking = Parking::Never
+  );
 
   void abandonGpuResources() noexcept;
   // Queues a fresh decode for every entry that lost its texture in a GPU reset.
@@ -149,7 +175,22 @@ private:
   enum class EntryState : std::uint8_t {
     Loading,
     Ready,
+    // Every lease is parked: only the saved pixels are left.
+    Parked,
     Failed,
+  };
+
+  struct SavedPixels;
+
+  // Which file a path named: every write or replacement changes it.
+  struct FileIdentity {
+    std::int64_t device = 0;
+    std::int64_t inode = 0;
+    std::int64_t size = 0;
+    std::int64_t changed = 0;
+
+    bool operator==(const FileIdentity&) const = default;
+    static std::optional<FileIdentity> of(const std::string& path);
   };
 
   struct EntryKey {
@@ -171,8 +212,18 @@ private:
   struct Entry {
     TextureHandle handle;
     LumaGrid luma;
+    Lease::Size size;
+    bool landscape = false;
     int refCount = 0;
     EntryState state = EntryState::Loading;
+    // Which decode the texture came from, so pixels saved from another one are not taken for it.
+    std::uint64_t decode = 0;
+    // The pixels the texture was uploaded from. Once set, the texture comes back from them, or from the file while it is
+    // still the one they were decoded from.
+    std::shared_ptr<const SavedPixels> saved;
+    bool reading = false;  // a read of `saved` is under way
+    bool fromFile = false; // that read failed or is late: the next decode of the same file will do
+    Timer readDeadline;
   };
 
   struct LeaseRecord {
@@ -180,6 +231,7 @@ private:
     // Coverage the lease is moving to; key keeps serving until this entry is uploaded.
     std::optional<EntryKey> pending;
     std::function<void()> onChange;
+    Parking parking = Parking::Never;
   };
 
   struct DecodedImage {
@@ -191,6 +243,7 @@ private:
     int sourceHeight = 0;
     bool opaque = false;
     LumaGrid luma;
+    std::optional<FileIdentity> file; // none when the file changed during the decode
     bool failed = false;
   };
 
@@ -199,6 +252,17 @@ private:
   void releaseLease(std::uint64_t id);
   [[nodiscard]] const Entry* findLeaseEntry(std::uint64_t id) const;
   void setLeaseCoverage(std::uint64_t id, TextureCoverage coverage);
+  void parkLease(std::uint64_t id);
+  void unparkLease(std::uint64_t id);
+  [[nodiscard]] bool hasActiveLease(const EntryKey& key) const;
+  [[nodiscard]] bool mayPark(const EntryKey& key) const;
+  // Drops the texture of an entry whose pixels are saved once every lease on it is parked.
+  void parkUnused(const EntryKey& key, Entry& entry);
+  void savePixels(DecodedImage image, std::uint64_t decode);
+  // Loads the texture of a Loading entry: from its saved pixels, or from the file when it has none.
+  void load(const EntryKey& key, Entry& entry);
+  void loadFromFile(const EntryKey& key, Entry& entry);
+  void notifyLeases(const std::vector<EntryKey>& changed);
   // Promotes a lease's pending entry once it is uploaded, or drops it if it failed. True if texture() changed.
   bool resolvePending(LeaseRecord& record);
   [[nodiscard]] static TextureCoverage effectiveCoverage(TextureCoverage coverage);
@@ -238,5 +302,6 @@ private:
   // Leases whose pending coverage was already resident when set; dispatch() switches them.
   std::vector<std::uint64_t> m_deferredSwitches;
   std::uint64_t m_nextLeaseId = 0;
+  std::uint64_t m_lastDecode = 0;
   std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);
 };

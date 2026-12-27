@@ -94,6 +94,11 @@ namespace bar_detail {
   [[nodiscard]] bool inCenterLane(const BarInstance& instance, const Widget& widget);
   [[nodiscard]] BarSurfaceSpec
   computeBarSurfaceSpec(const BarConfig& barConfig, const ShellConfig::ShadowConfig& shadowConfig);
+  // The layer-shell zone of a bar that hides: placed from the screen's edge, whatever other surfaces keep.
+  inline constexpr std::int32_t kBarPlacedFromScreenEdge = -1;
+  // Where the bar stands on `output`, beside the other bars.
+  [[nodiscard]] BarSurfaceSpec
+  barSurfaceSpecOn(const BarConfig& barConfig, const Config& config, const WaylandOutput& output);
   [[nodiscard]] float barInnerSurfaceExtension(
       const BarConfig& cfg, const ShellConfig::ShadowConfig& shadow, float surfaceWidth, float surfaceHeight
   );

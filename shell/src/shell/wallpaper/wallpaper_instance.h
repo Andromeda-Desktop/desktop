@@ -11,21 +11,26 @@
 #include "render/scene/wallpaper_node.h"
 #include "wayland/layer_surface.h"
 
-#include <array>
 #include <cstdint>
-#include <map>
 #include <memory>
-#include <optional>
 #include <string>
 
 class Box;
 
-// Which file a path names and whether it was written since: device, inode, mtime, ctime, size.
-using WallpaperFileId = std::array<std::int64_t, 5>;
-
 enum class WallpaperTransitionDirection {
   Forward,
   Reverse,
+};
+
+// Where the shown picture's texture is. In every state but Shown the surface is held on its last frame.
+enum class WallpaperSource {
+  Shown,
+  // Idle: the texture may leave graphics memory. The next redraw asks for it.
+  Parked,
+  // Asked for; the surface draws again once it is back.
+  Returning,
+  // It cannot come back and only the last frame is left, until the next picture replaces it without a transition.
+  Lost,
 };
 
 struct WallpaperInstance {
@@ -55,31 +60,11 @@ struct WallpaperInstance {
   std::string loadingPath;
   // Releases the held first frame if the first image never arrives.
   Timer firstFrameTimeout;
-  // The shown image's texture is released and the surface held: the compositor shows its last frame.
-  bool sourceReleased = false;
-  bool releasedLandscape = false;
-  // What widgets on the picture read while its texture is released.
-  LumaGrid releasedLuma;
-  int releasedWidth = 0;
-  int releasedHeight = 0;
-  // Each image file as it was when leased: only an unchanged file is released.
-  std::map<std::string, WallpaperFileId> leasedFiles;
-  // The surface draws nothing until the released image is back.
-  bool sourceReturning = false;
-  bool returningFromCopy = false;
-  // Neither the file nor the copy gave the picture: the next redraw or pick asks again.
-  bool returnFailed = false;
-  // Ends a return the texture cache never reports on.
-  Timer returnDeadline;
-  // The private copy of the current picture's file, and the file it was made from.
-  std::string copyFile;
-  std::optional<WallpaperFileId> copyOf;
-  std::optional<WallpaperFileId> copyFailedFor;
-  bool copying = false;
-  // Expires with the instance, for a copy job that outlives it.
-  std::shared_ptr<void> copyToken = std::make_shared<int>(0);
-  // A change asked for while the image was released; it starts from the image once that is back.
+  WallpaperSource source = WallpaperSource::Shown;
+  // A change asked for while the texture was away: it starts from the shown picture once that is back, or replaces the
+  // last frame when the wait runs out. Without a change, the last frame stays and the next redraw asks again.
   std::string resumePath;
+  Timer returnDeadline;
 
   // Transition state
   float transitionTime = 0.0F;

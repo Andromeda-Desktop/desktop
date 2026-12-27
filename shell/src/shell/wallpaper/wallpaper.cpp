@@ -1,15 +1,12 @@
 #include "shell/wallpaper/wallpaper.h"
 
 #include "config/config_service.h"
-#include "core/blocking_pool.h"
 #include "core/shared_worker.h"
-#include "core/sys/sys.h"
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
 #include "core/random.h"
 #include "core/input/cursor_shape.h"
 #include "ipc/ipc_service.h"
-#include "protocols/xdg_dirs.h"
 #include "render/animation/animation.h"
 #include "render/backend/render_backend.h"
 #include "render/core/image_file_loader.h"
@@ -38,16 +35,10 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
-#include <format>
 #include <optional>
 #include <string_view>
 #include <system_error>
 #include <utility>
-
-#include <cerrno>
-#include <csignal>
-#include <sys/stat.h>
-#include <unistd.h>
 #include <vector>
 
 using Random::randomFloat;
@@ -59,8 +50,6 @@ namespace {
   constexpr std::string_view kGlobalShuffleScope = "global";
   constexpr std::string_view kStateOwner = "wallpaper"; // state.toml
   constexpr std::string_view kStateDay = "day_part";
-  // A colour wallpaper of its own, so that the lost picture's path can be picked again.
-  constexpr std::string_view kClearWallpaper = "color:#00000000";
 
   // Same 15 s window as the compositor's HeldFrame::loginHandoff: it then crosses from the greeter's frame itself.
   [[nodiscard]] bool loginHandoff() {
@@ -103,32 +92,6 @@ namespace {
     }
 
     return std::nullopt;
-  }
-
-  [[nodiscard]] std::optional<WallpaperFileId> fileId(const std::string& path) {
-    struct stat st {};
-    if (::stat(path.c_str(), &st) != 0) {
-      return std::nullopt;
-    }
-    return WallpaperFileId{
-        static_cast<std::int64_t>(st.st_dev), static_cast<std::int64_t>(st.st_ino), sys::mtimeNs(st),
-        sys::ctimeNs(st), static_cast<std::int64_t>(st.st_size)
-    };
-  }
-
-  // A file written between the pin and the decode is not the picture that was pinned.
-  void confirmLeasedFile(WallpaperInstance& instance, const std::string& path) {
-    const auto it = instance.leasedFiles.find(path);
-    if (it != instance.leasedFiles.end() && fileId(path) != it->second) {
-      instance.leasedFiles.erase(it);
-    }
-  }
-
-  // One folder per shell process: a second shell on the same cache (a nested session) leaves these copies alone.
-  [[nodiscard]] std::filesystem::path sourceCopyDir() {
-    const std::string cache = xdg::cacheHome();
-    return cache.empty() ? std::filesystem::path{}
-                         : std::filesystem::path(cache) / "andromeda" / "wallpaper" / std::to_string(::getpid());
   }
 
   // The wallpaper this output ends on when nothing else is picked.
@@ -338,50 +301,6 @@ namespace {
 
   constexpr Logger kLog("wallpaper");
 
-  void discardFile(const std::filesystem::path& file) {
-    std::error_code ec;
-    std::filesystem::remove(file, ec);
-    if (ec) {
-      kLog.warn("failed to remove {}: {}", file.string(), ec.message());
-    }
-  }
-
-  // No lease made from the copy may be alive.
-  void removeSourceCopy(WallpaperInstance& instance) {
-    if (!instance.copyFile.empty()) {
-      discardFile(instance.copyFile);
-    }
-    instance.copyFile.clear();
-    instance.copyOf.reset();
-    instance.copyFailedFor.reset();
-  }
-
-  // Copies an earlier run left behind.
-  void removeStaleSourceCopies() {
-    const std::filesystem::path dir = sourceCopyDir().parent_path();
-    if (dir.empty()) {
-      return;
-    }
-    std::error_code ec;
-    for (std::filesystem::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-      // A folder of this pid is an earlier process's; one of a pid that runs belongs to another shell.
-      const std::string name = it->path().filename().string();
-      const bool pidName = !name.empty() && std::ranges::all_of(name, [](unsigned char c) { return std::isdigit(c) != 0; });
-      const long pid = pidName ? std::strtol(name.c_str(), nullptr, 10) : 0;
-      if (pid > 0 && pid != ::getpid() && (::kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH)) {
-        continue;
-      }
-      std::error_code removeError;
-      std::filesystem::remove_all(it->path(), removeError);
-      if (removeError) {
-        kLog.warn("failed to remove {}: {}", it->path().string(), removeError.message());
-      }
-    }
-    if (ec && ec != std::errc::no_such_file_or_directory) {
-      kLog.warn("failed to read {}: {}", dir.string(), ec.message());
-    }
-  }
-
   Color resolveWallpaperFillColor(const WallpaperConfig& config, const WaylandOutput& output) {
     const ColorSpec* fillColor = nullptr;
     if (const auto* ovr = wallpaper::findWallpaperMonitorOverride(config, output); ovr != nullptr && ovr->fillColor) {
@@ -423,10 +342,10 @@ const WallpaperInstance* Wallpaper::currentInstance() const {
   const WallpaperInstance* firstAvailable = nullptr;
   for (const auto& inst : m_instances) {
     const TextureHandle texture = inst->currentImage.texture();
-    if ((!texture.valid() && !inst->sourceReleased) || inst->currentPath.empty()) {
+    if ((!texture.valid() && inst->source == WallpaperSource::Shown) || inst->currentPath.empty()) {
       continue;
     }
-    if (inst->sourceReleased ? inst->releasedLandscape : texture.sourceWidth > texture.sourceHeight) {
+    if (inst->currentImage.landscape()) {
       return inst.get();
     }
     if (firstAvailable == nullptr) {
@@ -506,7 +425,6 @@ bool Wallpaper::initialize(
   m_renderContext = renderContext;
   m_textureCache = textureCache;
   m_themeService = themeService;
-  removeStaleSourceCopies();
 
   // Register reload callback unconditionally so toggling enabled in config works.
   m_config->addReloadCallback([this] { reload(); }, "wallpaper");
@@ -628,7 +546,8 @@ std::vector<WallpaperChange> Wallpaper::onStateChange() {
     }
 
     if (newPath.empty()) {
-      if (!inst->currentPath.empty()
+      if (inst->source != WallpaperSource::Shown
+          || !inst->currentPath.empty()
           || !inst->currentImage.empty()
           || !inst->nextImage.empty()
           || !inst->loadingImage.empty()) {
@@ -728,14 +647,6 @@ bool Wallpaper::isConnectorKnown(std::string_view connector) const {
 }
 
 void Wallpaper::applyResolvedWallpaper(const std::optional<std::string>& connector, const std::string& resolvedPath) {
-  // Picking a picture that did not come back changes nothing in the config, so its instance hears of it here.
-  for (const auto& inst : m_instances) {
-    if (inst->returnFailed && inst->currentPath == resolvedPath
-        && (!connector.has_value() || inst->connectorName == *connector)) {
-      loadWallpaper(*inst, resolvedPath);
-    }
-  }
-
   const WaylandOutput* output = nullptr;
   if (connector.has_value() && m_wayland != nullptr) {
     for (const auto& out : m_wayland->outputs()) {
@@ -990,13 +901,19 @@ void Wallpaper::syncInstances() {
   }
 }
 
-void Wallpaper::setOutputExternallyManaged(const std::string& connector, bool managed) {
+void Wallpaper::setOutputExternallyManaged(std::uint64_t ownerId, const std::string& connector, bool managed) {
   if (connector.empty()) {
     return;
   }
-  const bool changed =
-      managed ? m_externallyManagedOutputs.insert(connector).second : (m_externallyManagedOutputs.erase(connector) > 0);
+  const bool changed = managed ? m_externallyManagedOutputs.claim(ownerId, connector)
+                               : m_externallyManagedOutputs.giveBack(connector);
   if (changed && m_wallpaperEnabled && m_wayland != nullptr) {
+    syncInstances();
+  }
+}
+
+void Wallpaper::releaseExternallyManagedOutputs(std::uint64_t ownerId) {
+  if (m_externallyManagedOutputs.release(ownerId) && m_wallpaperEnabled && m_wayland != nullptr) {
     syncInstances();
   }
 }
@@ -1198,8 +1115,9 @@ void Wallpaper::runAutomation(std::int64_t secondStamp) {
     return;
   }
 
-  if (m_lastAutomationSwitchSecond >= 0
-      && (secondStamp - m_lastAutomationSwitchSecond) < static_cast<std::int64_t>(automation.intervalSeconds)) {
+  if (!wallpaper::rotationDue(
+          m_lastAutomationSwitchSecond, secondStamp, static_cast<std::int64_t>(automation.intervalSeconds)
+      )) {
     return;
   }
 
@@ -1441,7 +1359,7 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->surface->setSceneRoot(instance->sceneRoot.get());
 
   auto* inst = instance.get();
-  instance->surface->setConfigureCallback([this, inst, wallpaperPath](std::uint32_t width, std::uint32_t height) {
+  instance->surface->setConfigureCallback([this, inst](std::uint32_t width, std::uint32_t height) {
     const auto sw = static_cast<float>(width);
     const auto sh = static_cast<float>(height);
     inst->sceneRoot->setSize(sw, sh);
@@ -1451,8 +1369,10 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
     inst->wallpaperNode->setSize(sw, sh);
 
     refreshTextureCoverage(*inst);
-    if (inst->currentPath.empty() && !wallpaperPath.empty()) {
-      loadWallpaper(*inst, wallpaperPath);
+    // The path of now: it may have changed since this surface was created.
+    if (const std::string path = shownPath(inst->connectorName);
+        inst->source == WallpaperSource::Shown && inst->currentPath.empty() && !path.empty()) {
+      loadWallpaper(*inst, path);
     } else {
       updateRendererState(*inst);
     }
@@ -1461,7 +1381,7 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->surface->setAnimationManager(&instance->animations);
 
   instance->surface->setUpdateCallback([this, inst] { updateRendererState(*inst); });
-  instance->surface->renderTarget().setIdleCallback([this, inst] { releaseIdleSource(*inst); });
+  instance->surface->renderTarget().setIdleCallback([this, inst] { parkSource(*inst); });
   // A new scale redraws without a configure.
   instance->surface->setScaleChangedCallback([this, inst](float) { updateRendererState(*inst); });
 
@@ -1485,171 +1405,54 @@ void Wallpaper::releaseInstanceTextures(WallpaperInstance& inst) {
   inst.nextImage.reset();
   cancelLoading(inst);
   releaseFrozenFrame(inst);
-  inst.leasedFiles.clear();
-  removeSourceCopy(inst);
-  const bool held = inst.sourceReleased || inst.sourceReturning;
-  inst.sourceReleased = false;
-  inst.sourceReturning = false;
-  inst.returnFailed = false;
   inst.returnDeadline.stop();
-  if (held && inst.surface != nullptr) {
+  if (std::exchange(inst.source, WallpaperSource::Shown) != WallpaperSource::Shown && inst.surface != nullptr) {
     inst.surface->holdRender(false);
   }
 }
 
-void Wallpaper::releaseIdleSource(WallpaperInstance& instance) {
-  const TextureHandle texture = instance.currentImage.texture();
-  if (instance.transitioning
+void Wallpaper::parkSource(WallpaperInstance& instance) {
+  if (instance.source != WallpaperSource::Shown
+      || instance.transitioning
       || instance.frozenFrame != nullptr
       || !instance.loadingImage.empty()
       || !instance.nextImage.empty()
       || instance.currentSourceKind != WallpaperSourceKind::Image
-      || !texture.valid()
+      || !instance.currentImage.texture().valid()
       || instance.surface->redrawPending()) {
     return;
   }
-  const auto leased = instance.leasedFiles.find(instance.currentPath);
-  if (leased == instance.leasedFiles.end() || fileId(instance.currentPath) != leased->second) {
-    // The file is gone or changed since: the texture stays.
-    return;
-  }
-  std::error_code ec;
-  if (instance.copyOf != leased->second || !std::filesystem::exists(instance.copyFile, ec)) {
-    // A file whose copy failed keeps its texture.
-    if (instance.copyFailedFor != leased->second) {
-      copySource(instance, leased->second);
-    }
-    return;
-  }
-  instance.releasedLandscape = texture.sourceWidth > texture.sourceHeight;
-  instance.releasedLuma = instance.currentImage.luma();
-  instance.releasedWidth = texture.width;
-  instance.releasedHeight = texture.height;
-  instance.sourceReleased = true;
-  instance.currentImage.reset();
-  // No redraw may draw the surface without the image: every one comes back through returnSource().
+  // Nothing may draw the surface without the texture: every redraw comes back through returnSource().
   instance.surface->holdRender(true);
-}
-
-void Wallpaper::copySource(WallpaperInstance& instance, const WallpaperFileId& id) {
-  const std::filesystem::path dir = sourceCopyDir();
-  if (instance.copying || dir.empty()) {
-    return;
-  }
-  instance.copying = true;
-
-  const std::string source = instance.currentPath;
-  const std::filesystem::path target =
-      dir / (instance.connectorName + std::filesystem::path(source).extension().string());
-  static std::uint64_t jobs = 0;
-  std::filesystem::path partial = target;
-  partial += std::format(".{}.part", ++jobs);
-  // The completion runs even when its instance is gone, to delete what the job wrote.
-  static const auto always = std::make_shared<int>(0);
-  // On the blocking pool: a slow or stalled drive holds up only its own thread.
-  BlockingPool::instance().run<std::error_code>(
-      always,
-      [source, partial] {
-        std::error_code ec;
-        if (FileUtils::createPrivateDirectories(partial.parent_path(), ec)
-            && std::filesystem::copy_file(source, partial, ec)) {
-          FileUtils::setPrivateFilePermissions(partial, ec);
-        }
-        return ec;
-      },
-      [this, inst = &instance, token = std::weak_ptr<void>(instance.copyToken), source, id, target,
-       partial](std::error_code error) {
-        if (token.expired()) {
-          discardFile(partial);
-          return;
-        }
-        inst->copying = false;
-        const bool replaced = inst->currentPath != source;
-        const bool wanted = !replaced && fileId(source) == id;
-        if (!error && wanted) {
-          std::filesystem::rename(partial, target, error);
-        }
-        if (error) {
-          kLog.warn("failed to copy {}: {}", source, error.message());
-          if (!replaced) {
-            inst->copyFailedFor = id;
-          }
-        }
-        if (!error && wanted) {
-          inst->copyFile = target.string();
-          inst->copyOf = id;
-          releaseIdleSource(*inst);
-          return;
-        }
-        discardFile(partial);
-        // The picture that took its place may have waited for this job.
-        if (replaced) {
-          releaseIdleSource(*inst);
-        }
-      }
-  );
+  instance.source = WallpaperSource::Parked;
+  instance.currentImage.park();
 }
 
 void Wallpaper::returnSource(WallpaperInstance& instance) {
-  if (!instance.sourceReleased || instance.sourceReturning) {
+  if (instance.source != WallpaperSource::Parked) {
     return;
   }
-  instance.sourceReturning = true;
-  instance.returnFailed = false;
-  instance.returnDeadline.start(std::chrono::milliseconds(2500), [this, inst = &instance] { abandonReturn(*inst); });
-  const auto leased = instance.leasedFiles.find(instance.currentPath);
-  const bool unchanged =
-      leased != instance.leasedFiles.end() && fileId(instance.currentPath) == leased->second;
-  leaseReleasedSource(instance, !unchanged);
-}
-
-void Wallpaper::leaseReleasedSource(WallpaperInstance& instance, bool fromCopy) {
-  instance.returningFromCopy = fromCopy;
-  instance.currentImage = leaseImage(instance, fromCopy ? instance.copyFile : instance.currentPath);
+  instance.source = WallpaperSource::Returning;
+  if (!instance.returnDeadline.active()) {
+    startReturnDeadline(instance);
+  }
+  instance.currentImage.unpark();
   if (instance.currentImage.texture().valid()) {
     finishReturn(instance);
-  } else if (instance.currentImage.empty() || instance.currentImage.failed()) {
-    failReturn(instance);
   }
 }
 
-void Wallpaper::failReturn(WallpaperInstance& instance) {
-  instance.currentImage.reset();
-  if (!instance.returningFromCopy) {
-    leaseReleasedSource(instance, true);
-    return;
-  }
-  abandonReturn(instance);
-}
-
-// The surface stays held on its last frame; a change that waits for the picture starts from the fill instead.
-void Wallpaper::abandonReturn(WallpaperInstance& instance) {
-  kLog.warn("failed to load {} again", instance.currentPath);
-  instance.returnDeadline.stop();
-  instance.currentImage.reset();
-  instance.sourceReturning = false;
-  instance.returnFailed = true;
-  if (instance.resumePath.empty()) {
-    return;
-  }
-  removeSourceCopy(instance);
-  instance.returnFailed = false;
-  instance.currentPath = kClearWallpaper;
-  instance.currentSourceKind = WallpaperSourceKind::Color;
-  instance.currentColor = rgba(0.0F, 0.0F, 0.0F, 0.0F);
-  finishReturn(instance);
+void Wallpaper::startReturnDeadline(WallpaperInstance& instance) {
+  instance.returnDeadline.start(std::chrono::milliseconds(2500), [this, inst = &instance] {
+    if (inst->source == WallpaperSource::Returning) {
+      failReturn(*inst);
+    }
+  });
 }
 
 void Wallpaper::finishReturn(WallpaperInstance& instance) {
   instance.returnDeadline.stop();
-  instance.sourceReleased = false;
-  instance.sourceReturning = false;
-  // The pin names the picture that came back, which after a failed pick is the copy's.
-  if (instance.returningFromCopy && instance.copyOf.has_value()) {
-    instance.leasedFiles[instance.currentPath] = *instance.copyOf;
-  } else {
-    confirmLeasedFile(instance, instance.currentPath);
-  }
+  instance.source = WallpaperSource::Shown;
   // The node takes the new texture before anything can draw it.
   updateRendererState(instance);
   instance.surface->holdRender(false);
@@ -1658,9 +1461,29 @@ void Wallpaper::finishReturn(WallpaperInstance& instance) {
   }
 }
 
+void Wallpaper::failReturn(WallpaperInstance& instance) {
+  kLog.warn("{} does not come back", instance.currentPath);
+  instance.returnDeadline.stop();
+  if (!instance.resumePath.empty()) {
+    loseSource(instance);
+    return;
+  }
+  // The last frame stays; the next redraw tries again.
+  instance.source = WallpaperSource::Parked;
+  instance.currentImage.park();
+}
+
+void Wallpaper::loseSource(WallpaperInstance& instance) {
+  instance.returnDeadline.stop();
+  instance.source = WallpaperSource::Lost;
+  instance.currentImage.reset();
+  instance.currentPath.clear();
+  loadWallpaper(instance, std::exchange(instance.resumePath, std::string{}));
+}
+
 void Wallpaper::releaseFirstFrame(WallpaperInstance& instance) {
   instance.firstFrameTimeout.stop();
-  if (!instance.sourceReleased && !instance.sourceReturning) {
+  if (instance.source == WallpaperSource::Shown) {
     instance.surface->holdRender(false);
   }
 }
@@ -1669,17 +1492,6 @@ void Wallpaper::cancelLoading(WallpaperInstance& instance) {
   instance.loadingImage.reset();
   instance.loadingPath.clear();
   instance.resumePath.clear();
-}
-
-SharedTextureCache::Lease Wallpaper::leaseImage(WallpaperInstance& instance, const std::string& path) {
-  if (m_textureCache == nullptr) {
-    return {};
-  }
-  return m_textureCache->acquire(
-      SharedTextureRequest{.path = path, .coverage = textureCoverage(instance)},
-      m_renderContext != nullptr ? &m_renderContext->backend() : nullptr,
-      [this, inst = &instance] { onImageChanged(*inst); }
-  );
 }
 
 TextureCoverage Wallpaper::textureCoverage(const WallpaperInstance& instance) const {
@@ -1699,14 +1511,6 @@ void Wallpaper::refreshTextureCoverage(WallpaperInstance& instance) {
 // ── Wallpaper loading & transitions ──────────────────────────────────────────
 
 void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& path) {
-  // Picking the picture that did not come back takes its file as it is now.
-  if (instance.returnFailed && path == instance.currentPath) {
-    if (const auto id = fileId(path); id.has_value()) {
-      instance.leasedFiles[path] = *id;
-    }
-    returnSource(instance);
-    return;
-  }
   if (path == headingPath(instance)) {
     return;
   }
@@ -1715,9 +1519,10 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
     return;
   }
 
-  if (instance.sourceReleased) {
-    // The change starts from the released picture: finishReturn() comes back here once that is settled.
-    instance.resumePath = path;
+  if (instance.source == WallpaperSource::Parked || instance.source == WallpaperSource::Returning) {
+    if (std::exchange(instance.resumePath, path).empty()) {
+      startReturnDeadline(instance);
+    }
     returnSource(instance);
     return;
   }
@@ -1729,19 +1534,14 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
     return;
   }
 
-  std::erase_if(instance.leasedFiles, [&instance](const auto& leased) {
-    return leased.first != instance.currentPath && leased.first != instance.pendingPath
-        && leased.first != instance.loadingPath;
-  });
-  // The shown picture keeps the identity it was leased with: the cache hands its texture out again.
-  if (path != instance.currentPath) {
-    if (const auto id = fileId(path); id.has_value()) {
-      instance.leasedFiles[path] = *id;
-    } else {
-      instance.leasedFiles.erase(path);
-    }
+  SharedTextureCache::Lease image;
+  if (m_textureCache != nullptr) {
+    image = m_textureCache->acquire(
+        SharedTextureRequest{.path = path, .coverage = textureCoverage(instance)},
+        m_renderContext != nullptr ? &m_renderContext->backend() : nullptr,
+        [this, inst = &instance] { onImageChanged(*inst); }, SharedTextureCache::Parking::Allowed
+    );
   }
-  SharedTextureCache::Lease image = leaseImage(instance, path);
   if (image.empty() || image.failed()) {
     kLog.warn("failed to load {}", path);
     releaseFirstFrame(instance);
@@ -1755,19 +1555,24 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
     return;
   }
 
-  confirmLeasedFile(instance, path);
   cancelLoading(instance);
   beginWallpaperChange(instance, path, WallpaperSourceKind::Image, std::move(image), color);
 }
 
 void Wallpaper::onImageChanged(WallpaperInstance& instance) {
-  if (instance.sourceReturning) {
+  switch (instance.source) {
+  case WallpaperSource::Returning:
     if (instance.currentImage.failed()) {
       failReturn(instance);
     } else if (instance.currentImage.texture().valid()) {
       finishReturn(instance);
     }
     return;
+  case WallpaperSource::Parked:
+    return;
+  case WallpaperSource::Shown:
+  case WallpaperSource::Lost:
+    break;
   }
   if (!instance.loadingImage.empty()) {
     if (instance.loadingImage.failed()) {
@@ -1775,7 +1580,6 @@ void Wallpaper::onImageChanged(WallpaperInstance& instance) {
       cancelLoading(instance);
       releaseFirstFrame(instance);
     } else if (instance.loadingImage.texture().valid()) {
-      confirmLeasedFile(instance, instance.loadingPath);
       SharedTextureCache::Lease image = std::move(instance.loadingImage);
       const std::string path = std::exchange(instance.loadingPath, std::string{});
       beginWallpaperChange(instance, path, WallpaperSourceKind::Image, std::move(image), rgba(0.0F, 0.0F, 0.0F, 1.0F));
@@ -1792,12 +1596,16 @@ void Wallpaper::beginWallpaperChange(
     WallpaperInstance& instance, const std::string& path, WallpaperSourceKind kind, SharedTextureCache::Lease image,
     const Color& color
 ) {
-  releaseFirstFrame(instance);
+  // The picture on screen is lost: this one replaces its last frame at once, never through a transition from the fill.
+  const bool lost = std::exchange(instance.source, WallpaperSource::Shown) == WallpaperSource::Lost;
+  if (!lost) {
+    releaseFirstFrame(instance);
+  }
   if (instance.transitioning) {
     freezeTransition(instance);
   } else if (instance.currentPath.empty()) {
     const auto& wpConfig = m_config->config().wallpaper;
-    if (wpConfig.transitionOnStartup && !wpConfig.transitions.empty() && !loginHandoff()) {
+    if (!lost && wpConfig.transitionOnStartup && !wpConfig.transitions.empty() && !loginHandoff()) {
       instance.currentSourceKind = WallpaperSourceKind::Color;
       instance.currentImage.reset();
       instance.currentColor = rgba(0.0F, 0.0F, 0.0F, 0.0F);
@@ -1812,12 +1620,14 @@ void Wallpaper::beginWallpaperChange(
     instance.currentSourceKind = kind;
     instance.currentImage = std::move(image);
     instance.currentColor = color;
-    removeSourceCopy(instance);
     instance.currentPath = path;
     instance.pendingPath.clear();
     instance.transitionTime = 0.0F;
     instance.transitionDirection = WallpaperTransitionDirection::Forward;
     updateRendererState(instance);
+    if (lost) {
+      releaseFirstFrame(instance);
+    }
     instance.surface->requestRedraw();
     m_changed.emit();
     return;
@@ -1953,7 +1763,6 @@ void Wallpaper::settleTransition(WallpaperInstance& instance) {
 void Wallpaper::promotePendingWallpaper(WallpaperInstance& instance) {
   instance.currentSourceKind = std::exchange(instance.nextSourceKind, WallpaperSourceKind::Image);
   instance.currentImage = std::move(instance.nextImage);
-  removeSourceCopy(instance);
   instance.currentColor = std::exchange(instance.nextColor, defaultWallpaperColor());
   instance.currentPath = std::exchange(instance.pendingPath, std::string{});
 }
@@ -1996,11 +1805,9 @@ ShownWallpaper Wallpaper::shownOn(const std::string& connector) const {
     return shown;
   }
   const SharedTextureCache::Lease& image = incoming ? instance.nextImage : instance.currentImage;
-  const TextureHandle texture = image.texture();
-  const bool held = !incoming && (instance.sourceReleased || instance.sourceReturning);
+  const auto size = image.size();
   shown.luma = lumaGridOnScreen(
-      held ? instance.releasedLuma : image.luma(), held ? instance.releasedWidth : texture.width,
-      held ? instance.releasedHeight : texture.height,
+      image.luma(), size.width, size.height,
       {.width = static_cast<int>(instance.surface->width()),
        .height = static_cast<int>(instance.surface->height()),
        .fillMode = shown.fillMode,
@@ -2018,9 +1825,9 @@ void Wallpaper::updateRendererState(WallpaperInstance& instance) {
   if (wallpaperNode == nullptr) {
     return;
   }
-  // Every redraw comes through here first: a released image is asked for again, and nothing draws until it is back.
-  returnSource(instance);
-  if (instance.sourceReleased || instance.sourceReturning) {
+  // Every redraw comes through here first: a parked picture is asked for again, and nothing draws until it is back.
+  if (instance.source != WallpaperSource::Shown) {
+    returnSource(instance);
     return;
   }
 

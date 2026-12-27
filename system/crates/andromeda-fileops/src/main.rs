@@ -7,6 +7,7 @@ mod drive;
 mod info;
 mod jobs;
 mod ops;
+mod renames;
 mod storage;
 mod tags;
 mod trash;
@@ -30,6 +31,10 @@ fn main() -> Result<()> {
 async fn serve(shutdown: Shutdown) -> Result<()> {
     let activity = Arc::new(Mutex::new((0usize, Some(Instant::now()))));
     let manager = jobs::Manager::new(activity.clone(), shutdown.flag());
+    if let Some(plans) = renames::folder() {
+        // Before the name: a new batch rename comes only after it.
+        tokio::task::spawn_blocking(move || renames::recover(&plans)).await?;
+    }
     let _conn = zbus::connection::Builder::session().serve_at(jobs::PATH, manager).name(NAME).build().await?;
     log::info!("serving {NAME}");
 

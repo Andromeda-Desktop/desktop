@@ -69,6 +69,9 @@ private:
   void finishRefresh();
   // Async on a proxy that outlives the call (a local proxy would cancel it).
   void callOnObject(const std::string& path, const char* interface, const char* method);
+  bool connectNetwork(const AccessPointInfo& ap);
+  // The passphrase of the join in flight belongs to this network.
+  [[nodiscard]] bool pendingPskIsFor(const std::string& networkPath) const;
   void emitChangedIfNeeded(NetworkState next);
 
   SystemBus& m_bus;
@@ -84,7 +87,13 @@ private:
   std::unordered_map<std::string, std::unique_ptr<sdbus::IProxy>> m_objectProxies;
   std::unique_ptr<sdbus::IProxy> m_connectProxy; // keeps an in-flight async Connect alive
   std::unique_ptr<IwdSecretAgent> m_secretAgent;
-  std::optional<security::SecureBuffer> m_pendingPsk;
+  // What the user typed for the join in flight; each new join replaces or clears it.
+  struct PendingPsk {
+    std::string networkPath; // empty for a hidden network: iwd makes its object while it joins
+    std::string ssid;
+    security::SecureBuffer psk;
+  };
+  std::optional<PendingPsk> m_pendingPsk;
   bool m_hasStateSnapshot = false;
   // The refresh that runs (GetManagedObjects, then station calls); a reply for an older ticket is dropped.
   std::unique_ptr<RefreshPass> m_refresh;

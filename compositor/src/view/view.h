@@ -401,6 +401,7 @@ namespace andromeda {
     // window shows it again.
     [[nodiscard]] bool minimized() const { return m_minimized; }
     [[nodiscard]] bool notResponding() const noexcept { return m_notResponding; }
+    void setNotResponding(bool notResponding);
     // Pings the client; a missed ping marks the window not responding (windows IPC, Activity, session end).
     void ping();
     // Only a mapped, unattached window on a workspace can be minimized; pinned and scratchpad windows cannot. A tiled
@@ -659,8 +660,9 @@ namespace andromeda {
     friend class Output;
     friend class Server;
     friend class Popup;
-    // Ends a move drag of this window where it is: one that fills the screen no longer follows the pointer.
-    void leaveDrag();
+    // Ends a move or resize by the pointer of this window where it is: one that fills the screen or takes a slot in the
+    // layout no longer follows the pointer.
+    void leaveGrab();
     // Size and place a maximized float in `box`, sliding there when `animate`, and remember it as its maximized box.
     void placeFloatingMaximized(const wlr_box& box, bool animate);
     friend class Overview;
@@ -1484,9 +1486,8 @@ namespace andromeda {
     wl_listener m_setParent{};
     wl_listener m_setTitle{};
     wl_listener m_configure{};
-    void setNotResponding(bool notResponding);
     wl_listener m_pingTimeout{};
-    // The client missed a ping (sent on a button or key press and on close); its next commit clears it.
+    // The client missed a ping (sent on a button or key press and on close); its next commit or pong clears it.
     bool m_notResponding = false;
     wl_listener m_setAppId{};
     wl_listener m_foreignActivate{};

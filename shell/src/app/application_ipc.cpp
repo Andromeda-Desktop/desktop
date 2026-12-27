@@ -1441,6 +1441,11 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     m_sleepAfterTimers = action;
     return action.kind != IdleActionKind::LockAndSuspend || runIdleAction({.kind = IdleActionKind::Lock, .command = {}});
   }
+  const auto refused = [this, action] {
+    if (m_idleManager.liveIdleSeconds() > 0) {
+      m_refusedSleep.refused(action);
+    }
+  };
   switch (action.kind) {
   case IdleActionKind::None:
     return true;
@@ -1463,23 +1468,23 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     return true;
   case IdleActionKind::Suspend:
     // Only a rule with lock_before_suspend = false stays a plain suspend (normalizeIdleBehaviorAction).
-    m_sessionActionRunner.requestSuspendWithoutLock();
+    m_sessionActionRunner.requestSuspendWithoutLock(refused);
     return true;
   case IdleActionKind::LockAndSuspend:
     if (!m_configService.isLockScreenEnabled()) {
-      m_sessionActionRunner.requestSuspend();
+      m_sessionActionRunner.requestSuspend(refused);
       return true;
     }
-    m_sessionActionRunner.lockThenSuspend();
+    m_sessionActionRunner.lockThenSuspend(refused);
     return true;
   case IdleActionKind::Hibernate:
     // Resume is not proven since the last kernel, command line or swap change: sleep keeps the session safe.
     if (m_powerConfigService != nullptr && !m_powerConfigService->hibernateVerified()) {
       kLog.warn("idle hibernate: resume not proven, sleeping instead");
-      m_sessionActionRunner.requestSuspend();
+      m_sessionActionRunner.requestSuspend(refused);
       return true;
     }
-    m_sessionActionRunner.requestHibernate();
+    m_sessionActionRunner.requestHibernate(refused);
     return true;
   }
   return false;

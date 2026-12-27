@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <stdlib.h>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -32,6 +34,14 @@ int main() {
   std::ranges::sort(holders);
   TEST_CHECK((holders == std::vector<std::uint32_t>{100, 300}));
   TEST_CHECK(cameraHolders(proc / "gone").empty());
+
+  // The list of an earlier shell stays: only a listed unit is freed when the person is back.
+  const std::vector<std::string> found{"app-b.scope", "app-c.scope"};
+  TEST_CHECK(withListedUnits(found, proc / "list") == found);
+  std::ofstream(proc / "list") << "app-a.scope\napp-b.scope\n";
+  TEST_CHECK(
+      (withListedUnits(found, proc / "list") == std::vector<std::string>{"app-b.scope", "app-c.scope", "app-a.scope"})
+  );
   fs::remove_all(proc);
   return 0;
 }

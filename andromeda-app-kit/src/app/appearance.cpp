@@ -121,6 +121,7 @@ void Appearance::readKeys(bool backend) {
       {kAndromeda, "window-glass-blur"},
       {kAndromeda, "language"},     {kAndromeda, "pure-black"},   {kAndromeda, "animation-speed"},
       {kAndromeda, "note-reminders"},
+      {kAndromeda, "window-button-style"},
   };
   for (const auto& [ns, key] : keys) {
     ++m_pendingKeys;
@@ -310,6 +311,13 @@ bool Appearance::take(const std::string& ns, const std::string& key, const sdbus
     }
     return true;
   }
+  if (ns == kAndromeda && key == "window-button-style") {
+    if (!value.containsValueOfType<std::string>()) {
+      return false;
+    }
+    m_buttonStyle = Style::parseWindowButtonStyle(value.get<std::string>());
+    return true;
+  }
   if (ns == kAndromeda && key == "language") {
     if (!value.containsValueOfType<std::string>()) {
       return false;
@@ -397,11 +405,13 @@ void Appearance::apply() {
   Style::setGlass(m_glass, m_compositorBlur);
   Style::setCornerRadiusScale(static_cast<float>(m_cornerRadiusScale));
   Style::setWindowButtonsLeft(m_buttonsLeft);
+  Style::setWindowButtonStyle(m_buttonStyle);
   i18n::Service::instance().setLanguage(m_language);
   kLog.debug("scheme {}{}", light ? "light" : "dark", m_hasAccent ? " accent" : "");
   const Applied now{
       light,     m_hasAccent, m_reducedMotion, animates, m_highContrast, m_pureBlack, m_powerSaver, {m_accent[0], m_accent[1], m_accent[2]},
-      m_uiScale, m_textScale, m_cornerRadiusScale, m_glass, m_compositorBlur, m_language, m_buttonsLeft, m_hour24,
+      m_uiScale, m_textScale, m_cornerRadiusScale, m_glass, m_compositorBlur, m_language, m_buttonsLeft, m_buttonStyle,
+      m_hour24,
       m_noteReminders
   };
   if (now == m_applied) {

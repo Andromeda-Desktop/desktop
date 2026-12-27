@@ -278,6 +278,7 @@ private:
   void apply(const std::map<std::string, sdbus::Variant>& properties);
   // DeviceInfo and DeviceControls.
   void applyDeviceState(const std::map<std::string, sdbus::Variant>& properties);
+  // The daemon's bus owner is gone: what it reported goes, with the notifications that ask it for something.
   void detach();
   void notify();
   void onReceived(const std::string& deviceId, const std::string& kind, const std::string& text);
@@ -290,6 +291,7 @@ private:
   void onFinished(const std::string& transferId, const std::string& status, const std::vector<std::string>& paths);
   void callTransfer(const char* method, const std::string& transferId);
   void closeTransferNotification(std::uint32_t& id);
+  void closeCallNotification(const std::string& deviceId);
   void onNotificationClosed(std::uint32_t id, CloseReason reason);
   void onRingRequested(const std::string& deviceId, bool on);
   void onHotspot(const std::string& deviceId, const std::string& ssid);

@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "platform/display.h"
 
+#include <utility>
 #include <vector>
 
 namespace {
@@ -19,6 +20,7 @@ AppClipboard::~AppClipboard() { m_display.setClipboardChangedCallback({}); }
 
 void AppClipboard::refresh() {
   const unsigned generation = ++m_generation;
+  m_reading = true;
   m_display.readClipboard(
       kTextTypes,
       [this, generation, alive = std::weak_ptr<bool>(m_alive)](const std::string& mime, std::string bytes) {
@@ -27,7 +29,10 @@ void AppClipboard::refresh() {
         }
         m_text = mime.empty() ? std::nullopt : std::optional(std::move(bytes));
         kLog.debug("clipboard text {}", m_text.has_value() ? std::to_string(m_text->size()) + " bytes" : "none");
-        m_changed.emit();
+        finishRead();
+        if (!alive.expired()) {
+          m_changed.emit();
+        }
       },
       kMaxTextBytes
   );
@@ -39,12 +44,28 @@ void AppClipboard::setClipboardText(std::string text) {
   }
   m_text = std::move(text);
   ++m_generation;
+  finishRead();
   m_changed.emit();
+}
+
+void AppClipboard::finishRead() {
+  m_reading = false;
+  for (auto& done : std::exchange(m_waiters, {})) {
+    done(m_text);
+  }
+}
+
+void AppClipboard::whenClipboardText(std::function<void(std::optional<std::string>)> done) {
+  if (m_reading) {
+    m_waiters.push_back(std::move(done));
+  } else {
+    done(m_text);
+  }
 }
 
 void AppClipboard::requestClipboardText(std::function<void(std::optional<std::string>)> done) {
   // The read-ahead keeps "" for a clipboard over kMaxTextBytes.
-  if (m_text && !m_text->empty()) {
+  if (!m_reading && m_text && !m_text->empty()) {
     done(m_text);
     return;
   }

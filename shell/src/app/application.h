@@ -4,6 +4,7 @@
 #include "core/graphics_recovery.h"
 #include "app/greeter_sync.h"
 #include "app/lock_before_sleep.h"
+#include "app/bluetooth_pairing_notice.h"
 #include "app/modules/bluetooth_module.h"
 #include "app/modules/mpris_module.h"
 #include "app/modules/network_module.h"
@@ -32,6 +33,7 @@
 #include "idle/idle_inhibitor.h"
 #include "idle/idle_manager.h"
 #include "idle/presence_watch.h"
+#include "idle/refused_sleep.h"
 #include "idle/screen_off_lock.h"
 #include "idle/plugin_idle_watches.h"
 #include "shell/polkit/askpass_broker.h"
@@ -102,6 +104,7 @@
 #include "dbus/name_owner_watch.h"
 #include "system/activity_actions.h"
 #include "system/ambient_brightness.h"
+#include "system/dimmed_levels.h"
 #include "system/activity_monitor.h"
 #include "system/background_activity_monitor.h"
 #include "system/window_rules_service.h"
@@ -323,8 +326,12 @@ private:
   // The one way to change what the authentication dialog shows.
   void handleAuthDialog(AuthDialogEvent event);
   void syncAuthPanel();
+  // Opens a password prompt; the setup wizard it replaces comes back when no prompt or other panel is open.
+  void openPromptPanel(const char* panelId);
+  void returnSetupWizard();
   // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
   void syncVpnPrompt();
+  void openBluetoothPage();
   void dropPolkitAgent();
   [[nodiscard]] bool likelySupportsInSessionPolkit() const noexcept;
   void syncClipboardService();
@@ -450,6 +457,7 @@ private:
   Timer m_pausedInBarEnd;
   AlarmService m_alarmService{m_configService, m_notificationManager};
   std::optional<IdleActionRequest> m_sleepAfterTimers;
+  RefusedSleep m_refusedSleep;
   std::optional<std::chrono::steady_clock::time_point> m_resumedAt;
   Timer m_othersRingEnd; // runs while another person's timer or alarm rings here
   bool m_screenOnForAlarm = false;
@@ -546,12 +554,14 @@ private:
   void onAway(bool away);
   // To another person's session; asks first while an app of this one uses the microphone.
   void switchUser(const std::string& login, const std::string& name);
-  // Reads the trigger inputs, starts or ends the trigger Focus, and arms the timer for the next schedule edge.
+  // Reads the trigger inputs, starts or ends the trigger Focus, and arms the timer for the next schedule edge. Not the
+  // filters: a Focus that changes here calls scheduleFocusUpdate().
   void applyFocusTriggers();
   // Applies the [notification.focus.<id>] filters of the Focus on now, or drops them; the user's settings stay.
   void applyFocusFilters();
   // Triggers and filters on the next loop turn: after startup (the saved Focus is restored in the constructor), and
-  // after startFocus ends the old Focus first, an interim change that must not read as a dismissal.
+  // after startFocus ends the old Focus first, an interim change that must not read as a dismissal. Also at a schedule
+  // edge and after a sleep, which can jump over one.
   void scheduleFocusUpdate();
   // After an unlock: the wrong passwords typed while locked, with their times (docs/system-health.md §12.4).
   void notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedAtMs);
@@ -564,6 +574,16 @@ private:
   // Who holds the idle dim and how far. It holds even when no display was above the floor (m_idleDimmed empty).
   idle_dim::Sources m_idleDimSources;
   idle_dim::Level m_idleDimLevel = idle_dim::Level::None;
+  // Owed to displays that were gone when their dim ended, or left by the shell before this one.
+  DimmedLevels m_owedLevels;
+  std::string m_savedDimmedLevels;
+  // Where the low-power step leaves a display that was at `from`.
+  [[nodiscard]] float lowPowerLevel(float from) const;
+  // Everything the displays are owed, the dims held now included; saved for a shell that starts after a crash.
+  [[nodiscard]] DimmedLevels dimmedLevels() const;
+  void saveDimmedLevels(const DimmedLevels& levels);
+  void giveBackOwedLevels();
+  void giveBackLevelsAtExit();
   [[nodiscard]] bool idleDimHeld() const noexcept { return m_idleDimLevel != idle_dim::Level::None; }
   // One source (the idle manager's Dim action, or presence finding nobody at the screen) takes or releases its hold;
   // the displays move to the deeper of the two holds.
@@ -684,6 +704,18 @@ private:
   // Before m_panelManager: the first start shows its state.
   std::unique_ptr<setup::Steps> m_setupSteps;
   PanelManager m_panelManager;
+  BluetoothPairingNotice m_bluetoothPairingNotice{
+      m_notificationManager,
+      {
+          .pageShown =
+              [this] {
+                return m_panelManager.isOpenPanel("control-center") && !m_panelManager.isClosing()
+                    && m_panelManager.isActivePanelContext("detail-bluetooth");
+              },
+          .pageMayOpen = [this] { return !m_panelManager.isOpen() && !m_lockScreen.isActive(); },
+          .openPage = [this] { openBluetoothPage(); },
+      }
+  };
   // Owned by m_panelManager; kept raw so plugin launcher providers can be re-applied.
   LauncherPanel* m_launcherPanel = nullptr;
   // Owned by the launcher panel; polled for index daemon answers.
@@ -767,7 +799,8 @@ private:
   Timer m_polkitInitTimer;
   std::vector<focus::Trigger> m_focusTriggers;
   focus::TriggerState m_focusTriggerState;
-  Timer m_focusTriggerTimer;
+  Timer m_focusUpdateTimer;
+  Timer m_focusScheduleTimer;
   FocusFilterConfig m_appliedFocusFilter;
   // The notifications.dnd rule hold. Held keeps DND on while the hold lasts, also when a trigger or lock-screen Focus
   // that covered it ends; UserCleared: the user ended DND during the hold, so it stays off until the next hold.

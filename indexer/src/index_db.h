@@ -66,19 +66,25 @@ namespace andromeda::index {
     IndexDb& operator=(const IndexDb&) = delete;
 
     [[nodiscard]] bool ok() const { return m_db != nullptr; }
+    // SQLite found the file malformed: only building it again helps. A full disk or a lock is not that.
+    [[nodiscard]] bool damaged() const { return m_damaged; }
 
     void begin();
-    void commit();
+    // Keeps all writes since begin(), or none of them (false) when one failed.
+    bool commit();
+    // commit() will return false.
+    [[nodiscard]] bool failed() const { return m_failed; }
     // Inserts a row with a known id into a bulk database.
     void insert(std::int64_t id, std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size,
                 EntryType type);
-    // Ends a bulk build: switches the file to WAL for normal use.
-    void finishBulk();
+    // Ends a bulk build: switches the file to WAL for normal use. False when a row was not written.
+    bool finishBulk();
     // Live updates: add a new entry and return its id; change size and time of an entry.
     std::int64_t add(std::int64_t parent, std::string_view name, std::int64_t mtime, std::int64_t size, EntryType type);
     void update(std::int64_t id, std::int64_t mtime, std::int64_t size);
     // Drops the roots not in the list with all below them, and adds the new ones empty: the next sweep fills them.
-    void setRoots(const std::vector<std::filesystem::path>& roots);
+    // False when nothing was changed.
+    bool setRoots(const std::vector<std::filesystem::path>& roots);
     [[nodiscard]] bool hasChildren(std::int64_t id) const;
     // Makes a folder a Repo or a plain Folder again.
     void setType(std::int64_t id, EntryType type);
@@ -128,11 +134,13 @@ namespace andromeda::index {
     [[nodiscard]] bool needsContent(std::int64_t id, std::int64_t mtime) const;
     // Keeps the text of a file out of the index: it is found by name only.
     void keepNameOnly(std::int64_t id);
-    // Marks a file as being read before extraction starts, so a crash in an extractor skips the file next time.
+    // Marks a file as being read before extraction starts, so one that takes this program down is skipped in the end.
     void markExtracting(std::int64_t id, std::int64_t mtime);
-    // Replaces the text of a file; nullopt records a file that could not be read.
-    void storeContent(std::int64_t id, std::int64_t mtime, const std::optional<std::string>& text);
-    // Files left marked by a crashed extraction are recorded as unreadable.
+    // Replaces the text of a file; nullopt records a file that could not be read. False when that could not be written:
+    // the file is still to be read.
+    bool storeContent(std::int64_t id, std::int64_t mtime, const std::optional<std::string>& text);
+    // Files this program left marked as being read, by a crash or because it was stopped, are read once more; a file
+    // left marked for the second time is recorded as unreadable.
     void failInterrupted();
     // Gives back the page cache of this connection.
     void releaseMemory();
@@ -162,7 +170,13 @@ namespace andromeda::index {
       std::uint64_t starts;  // letterMask of the bytes that start a word in it
     };
 
-    bool run(const std::string& sql); // reports an error and rolls back
+    bool run(const std::string& sql); // rolls back after an error
+    // Every result goes through here: reports an error, and lets it fail the transaction it is in.
+    int checked(int result) const;
+    int step(sqlite3_stmt* stmt) const;
+    // Not done once the transaction failed: SQLite may have ended it, and the write would be kept alone.
+    void write(sqlite3_stmt* stmt);
+    bool write(const char* sql);
     [[nodiscard]] std::int64_t number(const char* sql) const; // the first column of the first row, else 0
     [[nodiscard]] std::string pathOf(std::int64_t id) const;
     [[nodiscard]] NameEntry* entryOf(std::int64_t id) const;
@@ -173,6 +187,10 @@ namespace andromeda::index {
     [[nodiscard]] bool belowProgram(std::size_t position) const;
 
     sqlite3* m_db = nullptr;
+    mutable bool m_damaged = false;
+    mutable bool m_lost = false;   // something was not written since the file was opened
+    mutable bool m_failed = false; // in the transaction that is open now
+    bool m_writing = false;        // between begin() and commit()
     sqlite3_stmt* m_insert = nullptr;
     sqlite3_stmt* m_row = nullptr;
     sqlite3_stmt* m_parentOf = nullptr;

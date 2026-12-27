@@ -587,29 +587,46 @@ void Application::initLockScreenAndSession() {
   }
 
   SessionActionHooks sessionActionHooks;
-  // Update lock: logout, restart and power-off wait for a running system update, and say so.
-  auto afterUpdate = [this](HookKind kind, std::string_view waitKey, std::function<void(bool)> done) {
+  // Update lock: logout, restart and power-off wait for a running system update, and say so. The session goes on
+  // meanwhile, so the end starts anew after the wait and asks for the windows opened since.
+  sessionActionHooks.onWait = [this](const SessionPanelActionConfig& run, std::function<void(bool)> done) {
     SoftwareUpdateService* update = softwareUpdateService();
-    auto run = [this, kind, done = std::move(done)](bool /*waited*/) mutable {
-      m_hookManager.fireAsync(kind, std::move(done));
-    };
     if (update == nullptr) {
-      run(false);
+      done(false);
       return;
     }
-    update->afterSystemUpdate(std::move(run), [this, waitKey = std::string(waitKey)] {
-      m_notificationManager.addInternal("Andromeda", i18n::tr("settings.update.lock-title"), i18n::tr(waitKey),
-                                        Urgency::Normal);
-    });
+    update->afterSystemUpdate(
+        [this, run, done](bool waited) {
+          if (waited) {
+            // The end of the update frees a refused idle sleep too: this choice goes first.
+            m_refusedSleep.drop();
+            m_powerOverlay.endAfterWait(run);
+          } else {
+            done(false);
+          }
+        },
+        [this, action = run.action, done] {
+          done(true);
+          m_notificationManager.addInternal(
+              "Andromeda", i18n::tr("settings.update.lock-title"),
+              i18n::tr(
+                  action == "logout"         ? "settings.update.lock-logout"
+                      : action == "shutdown" ? "settings.update.lock-shutdown"
+                                             : "settings.update.lock-restart"
+              ),
+              Urgency::Normal
+          );
+        }
+    );
   };
-  sessionActionHooks.onLogout = [afterUpdate](std::function<void(bool)> done) {
-    afterUpdate(HookKind::LoggingOut, "settings.update.lock-logout", std::move(done));
+  sessionActionHooks.onLogout = [this](std::function<void(bool)> done) {
+    m_hookManager.fireAsync(HookKind::LoggingOut, std::move(done));
   };
-  sessionActionHooks.onReboot = [afterUpdate](std::function<void(bool)> done) {
-    afterUpdate(HookKind::Rebooting, "settings.update.lock-restart", std::move(done));
+  sessionActionHooks.onReboot = [this](std::function<void(bool)> done) {
+    m_hookManager.fireAsync(HookKind::Rebooting, std::move(done));
   };
-  sessionActionHooks.onShutdown = [afterUpdate](std::function<void(bool)> done) {
-    afterUpdate(HookKind::ShuttingDown, "settings.update.lock-shutdown", std::move(done));
+  sessionActionHooks.onShutdown = [this](std::function<void(bool)> done) {
+    m_hookManager.fireAsync(HookKind::ShuttingDown, std::move(done));
   };
   sessionActionHooks.onBeforeUnlockedSuspend = [this] {
     m_lockBeforeSleep.setSkipNextLock(true);
@@ -1600,6 +1617,8 @@ void Application::initPanelManagerAndPanels() {
     // Widgets that stay visible while their panel is open re-evaluate on the next update.
     m_bar.refresh();
     m_shellFocus->panelClosed();
+    // Deferred: the panel that took this one's place is open by then.
+    DeferredCall::callLaterIfAlive(m_alive, [this] { returnSetupWizard(); });
   });
   m_wallpaperWindow.initialize(
       m_wayland, &m_configService, &m_renderContext,
@@ -1778,6 +1797,7 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
   m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
+  m_liveActivity.setClockWidthCallback([this](wl_output* output, float width) { m_bar.setClockWidth(output, width); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,
@@ -1915,6 +1935,7 @@ void Application::initNotificationAndOsd() {
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
       m_sleepAfterTimers.reset();
+      m_refusedSleep.drop();
       m_screenOnForAlarm = false;
       applyPresence(m_presenceWatch.activity());
     }
@@ -2365,6 +2386,7 @@ void Application::initWidgetControllersAndCallbacks() {
     m_wallpaper.onSecondTick();
     // The timer's own wake-up does not follow a clock that was moved.
     m_focusTimer.apply(focus_timer::Sync{});
+    m_dock.onTimeTick();
     if (m_lockScreen.isActive()) {
       m_lockscreenWidgetsController.onSecondTick();
     } else {
@@ -2496,8 +2518,10 @@ void Application::initWidgetControllersAndCallbacks() {
     Style::setGlass(appearance.glass, appearance.blurEnabled);
     // Reduce Transparency turns the lock clock's depth off.
     syncWallpaperDepth();
-    if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft) {
+    if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft
+        || Style::windowButtonStyle() != appearance.titleBarStyle) {
       Style::setWindowButtonsLeft(appearance.titleBarButtonsLeft);
+      Style::setWindowButtonStyle(appearance.titleBarStyle);
       m_settingsWindow.onWindowButtonsChanged();
     }
     MainLoop::setDeveloperDiagnostics(appearance.developerDiagnostics);
@@ -2511,6 +2535,7 @@ void Application::initWidgetControllersAndCallbacks() {
       m_settingsPortal->setAnimationSpeed(appearance.animationEnabled ? appearance.animationSpeed : 0.0);
       m_settingsPortal->setGlass(appearance.glass, appearance.blurEnabled);
       m_settingsPortal->setButtonsLeft(appearance.titleBarButtonsLeft);
+      m_settingsPortal->setButtonStyle(appearance.titleBarStyle);
       m_settingsPortal->publish();
     }
     syncToolkitTheme();
@@ -2603,6 +2628,11 @@ void Application::refreshSleepInhibitors() {
         if (pids != m_sleepInhibitorPids) {
           m_sleepInhibitorPids = std::move(pids);
           syncAppActivity();
+        }
+        if (const auto sleep = m_refusedSleep.onBlocked(!m_sleepInhibitorPids.empty());
+            sleep.has_value() && m_idleManager.liveIdleSeconds() > 0) {
+          kLog.info("nothing blocks the idle sleep any more, and nobody came");
+          (void)runIdleAction(*sleep);
         }
       });
 }

@@ -74,4 +74,12 @@ if get_option('buildtype') != 'release'
       cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],
       override_options: ['b_ndebug=false']))
   endforeach
+  _dbus_run_session = find_program('dbus-run-session', required: false)
+  if _dbus_run_session.found()
+    _city_file_exe = executable('city_file_test',
+      sources: files('tests/city_file_test.cpp', 'src/time_data.cpp', 'src/time_rules.cpp'),
+      dependencies: [_desk_app_sp.get_variable('desk_app_shared_dep'), _toml],
+      include_directories: include_directories('src'), cpp_args: _warnings)
+    test('city_file', _dbus_run_session, args: ['--', _city_file_exe.full_path()], depends: _city_file_exe)
+  endif
 endif

@@ -51,11 +51,10 @@ namespace andromeda {
 
   SystemdUnits::~SystemdUnits() = default;
 
-  // A reply never runs after the bus is gone.
-  bool SystemdUnits::call(sd_bus_message* message, Reply reply) {
-    return m_bus.call(message, [reply = std::move(reply)](sd_bus_message* answer) {
-      if (answer != nullptr) {
-        reply(answer);
+  void SystemdUnits::onReopen(std::function<void()> reopened) {
+    m_bus.onChange([reopened = std::move(reopened)](sd_bus* bus) {
+      if (bus != nullptr && reopened) {
+        reopened();
       }
     });
   }
@@ -91,8 +90,8 @@ namespace andromeda {
           && sd_bus_message_close_container(message) >= 0;
     }
     if (built && sd_bus_message_close_container(message) >= 0) {
-      call(message, [unit](sd_bus_message* reply) {
-        if (sd_bus_message_is_method_error(reply, nullptr) != 0) {
+      m_bus.call(message, [unit](sd_bus_message* reply) {
+        if (reply != nullptr && sd_bus_message_is_method_error(reply, nullptr) != 0) {
           logFailure("SetUnitProperties " + unit, reply);
         }
       });
@@ -109,7 +108,13 @@ namespace andromeda {
     sd_bus_message* message = nullptr;
     if (sd_bus_message_new_method_call(m_bus.get(), &message, kService, kPath, kManager, method) >= 0
         && sd_bus_message_append(message, "s", unit.c_str()) >= 0) {
-      sent = call(message, [unit, frozen, method, done = std::move(done)](sd_bus_message* reply) {
+      sent = m_bus.call(message, [unit, frozen, method, done = std::move(done)](sd_bus_message* reply) {
+        if (reply == nullptr) {
+          if (done) {
+            done(false);
+          }
+          return;
+        }
         // A unit that exited or was unloaded has no cgroup left to thaw: the thaw has nothing to do.
         const bool gone = !frozen
             && (sd_bus_message_is_method_error(reply, "org.freedesktop.systemd1.UnitInactive") != 0
@@ -162,7 +167,11 @@ namespace andromeda {
     }
     built = built && sd_bus_message_close_container(message) >= 0 && sd_bus_message_append(message, "a(sa(sv))", 0) >= 0;
     if (built) {
-      built = call(message, [unit, done = std::move(done)](sd_bus_message* reply) {
+      built = m_bus.call(message, [unit, done = std::move(done)](sd_bus_message* reply) {
+        if (reply == nullptr) {
+          done(false);
+          return;
+        }
         const bool ok = sd_bus_message_is_method_error(reply, nullptr) == 0;
         if (!ok) {
           logFailure("StartTransientUnit " + unit, reply);
@@ -186,8 +195,9 @@ namespace andromeda {
       built = built && sd_bus_message_append(message, "s", pattern.c_str()) >= 0;
     }
     if (built && sd_bus_message_close_container(message) >= 0) {
-      call(message, [found = std::move(found)](sd_bus_message* reply) {
-        if (sd_bus_message_is_method_error(reply, nullptr) != 0
+      m_bus.call(message, [found = std::move(found)](sd_bus_message* reply) {
+        if (reply == nullptr
+            || sd_bus_message_is_method_error(reply, nullptr) != 0
             || sd_bus_message_enter_container(reply, 'a', "(ssssssouso)") < 0) {
           return;
         }

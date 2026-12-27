@@ -156,8 +156,7 @@ void PrimarySelection::setText(std::uint32_t serial, std::string text) {
 }
 
 void PrimarySelection::onSend(const char* /*mime*/, int fd) {
-  pipe_io::writeAll(fd, m_ownText);
-  ::close(fd);
+  pipe_io::sendBytes(fd, m_ownText); // a reader that stalls must not hold the window
 }
 
 void PrimarySelection::onCancelled() {

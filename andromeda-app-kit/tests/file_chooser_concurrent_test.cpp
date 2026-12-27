@@ -75,9 +75,9 @@ int main() {
   respond(2, 0, "file:///stale");
   respond(3, 1, "file:///cancelled");
   respond(4, 0, "file:///current");
-  // The newest request wins within one chooser: a's superseded "earlier" reply is dropped.
-  if (!pump([&] { return first.size() >= 2 && second.size() >= 2; })
-      || first != Replies{"/first", "/current"} || second != Replies{"/second", std::nullopt}) {
+  // The newest request wins within one chooser: a's superseded "earlier" is cancelled and its reply dropped.
+  if (!pump([&] { return first.size() >= 3 && second.size() >= 2; })
+      || first != Replies{"/first", std::nullopt, "/current"} || second != Replies{"/second", std::nullopt}) {
     std::println(stderr, "file_chooser: a result crossed windows or a request was dropped");
     return 1;
   }

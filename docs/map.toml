@@ -425,9 +425,9 @@ build = "shell"
 
 [[feature]]
 name = "dock"
-keywords = ["dock", "taskbar", "task bar", "app dock", "pinned apps"]
+keywords = ["dock", "taskbar", "task bar", "app dock", "pinned apps", "live clock icon"]
 module = "shell"
-entry = ["shell/src/shell/dock/dock.cpp", "shell/src/shell/dock/dock_model.cpp", "shell/src/shell/dock/pinned_apps.cpp"]
+entry = ["shell/src/shell/dock/dock.cpp", "shell/src/shell/dock/dock_model.cpp", "shell/src/shell/dock/pinned_apps.cpp", "shell/src/shell/dock/clock_icon.cpp"]
 test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 

@@ -15,6 +15,10 @@
   four from 1616.
   Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.
   A bar whose user put something else left of Start keeps its icons centred, as before (user, 2026-12-24).
+- **Show Desktop:** the eye of the logo, 28 x 14 beside symbols of 16, in the logo's own colours in light and dark (user,
+  2026-12-27; replaces an 8 px strip behind a hairline). At rest it is closed in the logo's smile, under the pointer it
+  opens on `fade`, and a press makes it blink; under reduced motion it changes at once. It is its own hover state, so no
+  fill lights behind it. Its target reaches the end of the bar.
 - **Live places:** at rest they say, in this order, what the user left (as beside the clock), the weather with its next
   change, the next event, and a Focus one press away; with fewer places the Focus stays out first, then a distant event,
   then the weather, while an event at hand or a running Focus goes before all (`live_rest_plan.h`). Each is a soft plate
@@ -51,8 +55,10 @@
   microphone below. Everywhere else the desktop is blurred under `card` at 60%. The game keeps its size, is told nothing
   and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
   game in a window, or none, Super+G opens the stats card (user, 2026-12-25).
-- **Beside the clock (islands bar):** the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
-  clock stays in the middle of the screen. The live pill says the most urgent of everything (user, 2026-12-25): what the
+- **Beside the clock (islands bar):** the stats before it, a live pill as wide as its words (up to 160) after it, 8 from it. The clock
+  is at least 160 wide and grows for its date, and the pills make room (user, 2026-12-27); the
+  clock stays in the middle of the screen. With one of the two turned off, the clock and the other stand in the middle as
+  a pair (user, 2026-12-27). The live pill says the most urgent of everything (user, 2026-12-25): what the
   user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
   to 10 min in or a Focus with an end, a finished download (5 min), the song, rain within two hours, a meeting that goes
   on, the last file. Only without a file it says how long it stays free or dry, or offers a Focus. While something runs, a

@@ -210,7 +210,9 @@ void LocationService::startGeoclue() {
     kLog.warn("GeoClue unavailable: {}", what);
     m_geoclueClient.reset();
     m_requestKind = RequestKind::None;
+    m_error = i18n::tr("location.errors.geoclue-unavailable");
     scheduleRetryAfterFailure();
+    notifyChanged();
   };
   try {
     // GetClient may start geoclue through D-Bus activation, which takes seconds: never wait for it here.
@@ -295,14 +297,21 @@ void LocationService::onGeoclueLocation(const std::string& path) {
       .withArguments(std::string{kGeoclueLocation})
       .uponReplyInvoke([this](std::optional<sdbus::Error> error, std::map<std::string, sdbus::Variant> properties) {
         m_requestKind = RequestKind::None;
+        const auto fail = [this](const std::string& what) {
+          kLog.warn("no location from GeoClue: {}", what);
+          m_error = i18n::tr("location.errors.ip-geolocation-failed");
+          scheduleRetryAfterFailure();
+          notifyChanged();
+        };
         if (error.has_value()) {
-          kLog.warn("reading the GeoClue location failed: {}", error->what());
+          fail(error->what());
           return;
         }
         try {
           const double latitude = properties.at("Latitude").get<double>();
           const double longitude = properties.at("Longitude").get<double>();
           if (!coordinatesValid(latitude, longitude)) {
+            fail(std::format("{} {} is no place", latitude, longitude));
             return;
           }
           const auto description = properties.find("Description");
@@ -313,7 +322,7 @@ void LocationService::onGeoclueLocation(const std::string& path) {
             m_name = i18n::tr("location.locations.current");
           }
         } catch (const std::exception& e) {
-          kLog.warn("malformed GeoClue location: {}", e.what());
+          fail(e.what());
           return;
         }
         m_resolved = true;
@@ -349,7 +358,8 @@ void LocationService::startGeolocate() {
   }
   // A client that never delivered a location (Start refused) is replaced.
   stopGeoclue();
-  if (m_systemBus != nullptr && m_systemBus->nameHasOwner(std::string{kGeoclueName})) {
+  // GeoClue starts on demand and stops when nobody asks it: it need not be on the bus yet.
+  if (m_systemBus != nullptr && nameReachable(m_systemBus->connection(), std::string{kGeoclueName})) {
     startGeoclue();
     return;
   }

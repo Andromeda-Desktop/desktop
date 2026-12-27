@@ -12,6 +12,7 @@ unit_tests = [
   ['qos-reclaim-plan', ['unit/qos_reclaim_plan.cpp'], []],
   ['qos-controller', ['unit/qos_controller.cpp'], [andromeda_core_dep]],
   ['loop-bus', ['unit/loop_bus.cpp'], [andromeda_core_dep]],
+  ['apps-bus', ['unit/apps_bus.cpp'], [andromeda_core_dep]],
   ['overview-arrange', ['unit/overview_arrange.cpp'], []],
   ['overview-navigation', ['unit/overview_navigation.cpp'], []],
   ['overview-interact', ['unit/overview_interact.cpp'], []],
@@ -34,6 +35,13 @@ unit_tests = [
     [],
     ['-Wl,--wrap=wl_event_source_timer_update', '-Wl,--wrap=wl_event_loop_add_fd'],
   ],
+  [
+    'screen-activity-recorder',
+    ['unit/screen_activity_recorder.cpp'],
+    [andromeda_core_dep],
+    [],
+    ['-Wl,--wrap=clock_gettime', '-Wl,--wrap=wl_event_source_timer_update'],
+  ],
   ['screencast-consent', ['unit/screencast_consent.cpp'], []],
   ['configure-state', ['unit/configure_state.cpp'], []],
   ['placement-state', ['unit/placement_state.cpp'], []],
@@ -51,6 +59,34 @@ unit_tests = [
   ['damage-ring', ['unit/damage_ring.cpp'], [wayland_server_dep]],
   ['blur-cache-consumers', ['unit/blur_cache_consumers.cpp'], [wayland_server_dep]],
   ['scene-scanout', ['unit/scene_scanout.cpp'], [wayland_server_dep]],
+  [
+    'syncobj-unmap-release',
+    ['unit/syncobj_unmap_release.cpp'],
+    [andromeda_core_dep],
+    [],
+    [
+      '-Wl,--wrap=andromedafx_linux_drm_syncobj_release_point',
+      '-Wl,--wrap=wlr_drm_syncobj_timeline_ref',
+      '-Wl,--wrap=wlr_drm_syncobj_timeline_unref',
+      '-Wl,--wrap=wlr_drm_syncobj_timeline_signal',
+    ],
+  ],
+  [
+    'queued-unmap',
+    ['unit/queued_unmap.cpp', xdg_shell_client_h, xdg_shell_client_c],
+    [andromeda_core_dep, wayland_client_dep],
+  ],
+  [
+    'background-effect',
+    [
+      'unit/background_effect.cpp',
+      xdg_shell_client_h,
+      xdg_shell_client_c,
+      background_effect_client_h,
+      background_effect_client_c,
+    ],
+    [andromeda_core_dep, wayland_client_dep],
+  ],
   ['crash-capture', ['unit/crash_capture.cpp'], [], ['-I' + meson.project_source_root()]],
   ['run-record', ['unit/run_record.cpp'], [], ['-I' + meson.project_source_root()]],
   ['stall-watch', ['unit/stall_watch.cpp'], [libsystemd_dep], ['-I' + meson.project_source_root()]],
@@ -327,6 +363,33 @@ drag_client = executable(
   dependencies: [wayland_client_dep],
 )
 
+# Staging protocols the surface-protocols and layer clients speak.
+staging_client_sources = []
+foreach name : [
+  'single-pixel-buffer',
+  'alpha-modifier',
+  'xdg-dialog',
+  'xdg-toplevel-icon',
+  'xdg-system-bell',
+  'fifo',
+  'commit-timing',
+  'xdg-toplevel-drag',
+]
+  xml = wayland_protocols_dep.get_variable(pkgconfig: 'pkgdatadir') / 'staging' / name / name + '-v1.xml'
+  staging_client_sources += custom_target(
+    name + '-v1-client-protocol.h',
+    input: xml,
+    output: name + '-v1-client-protocol.h',
+    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+  )
+  staging_client_sources += custom_target(
+    name + '-v1-client-protocol.c',
+    input: xml,
+    output: name + '-v1-client-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+  )
+endforeach
+
 # Harness helper that reserves an exclusive zone on a named output. Output
 # restoration checks use it to reproduce a panel returning after windows do.
 layer_client = executable(
@@ -343,7 +406,7 @@ layer_client = executable(
     dsk_surface_client_c,
     xdg_activation_client_h,
     xdg_activation_client_c,
-  ],
+  ] + staging_client_sources,
   dependencies: [wayland_client_dep],
 )
 
@@ -553,33 +616,6 @@ background_client = executable(
   ],
   dependencies: [wayland_client_dep],
 )
-
-# Staging protocols only the surface-protocols client speaks.
-staging_client_sources = []
-foreach name : [
-  'single-pixel-buffer',
-  'alpha-modifier',
-  'xdg-dialog',
-  'xdg-toplevel-icon',
-  'xdg-system-bell',
-  'fifo',
-  'commit-timing',
-  'xdg-toplevel-drag',
-]
-  xml = wayland_protocols_dep.get_variable(pkgconfig: 'pkgdatadir') / 'staging' / name / name + '-v1.xml'
-  staging_client_sources += custom_target(
-    name + '-v1-client-protocol.h',
-    input: xml,
-    output: name + '-v1-client-protocol.h',
-    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
-  )
-  staging_client_sources += custom_target(
-    name + '-v1-client-protocol.c',
-    input: xml,
-    output: name + '-v1-client-protocol.c',
-    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
-  )
-endforeach
 
 surface_protocols_client = executable(
   'surface-protocols-client',

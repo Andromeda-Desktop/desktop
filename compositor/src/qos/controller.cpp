@@ -167,10 +167,18 @@ namespace andromeda::qos {
       units.setProperties("background.slice", {.cpuWeight = std::nullopt, .ioWeight = std::nullopt, .allowedCpus = m_efficiencyCpus, .memoryLow = std::nullopt, .memoryMin = std::nullopt});
     }
     registry().changed = [this] { schedule(); };
+    units.onReopen([this] {
+      m_actuator.resendProperties();
+      // A scope asked for when the bus went may or may not exist: read where each process is, and ask again.
+      m_adopting.clear();
+      m_pids.clear();
+      schedule();
+    });
   }
 
   Controller::~Controller() {
     registry().changed = nullptr;
+    m_units.onReopen({});
     if (m_pinsBackground) {
       m_units.setProperties("background.slice", {.cpuWeight = std::nullopt, .ioWeight = std::nullopt, .allowedCpus = std::vector<int>{}, .memoryLow = std::nullopt, .memoryMin = std::nullopt});
     }

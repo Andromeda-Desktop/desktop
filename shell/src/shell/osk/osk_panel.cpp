@@ -436,10 +436,8 @@ void OskPanel::onConfigReload() {
     (void)setOpen(false);
   } else if (m_open && before != m_model.design()) {
     // Another design is another kind of surface.
-    (void)setOpen(false);
-    destroyWindow();
     m_centre.reset();
-    (void)setOpen(true);
+    rebuild();
   } else if (m_window != nullptr) {
     m_window->surface->requestLayout();
   }
@@ -452,13 +450,24 @@ void OskPanel::onThemeChanged() {
 }
 
 void OskPanel::onOutputChange() {
-  if (m_window == nullptr) {
-    return;
+  if (m_window != nullptr) {
+    rebuild();
   }
+}
+
+void OskPanel::rebuild() {
   const bool open = m_open;
+  const bool openedByTap = m_openedByTap;
+  const bool fieldGone = m_closeTimer.active();
   (void)setOpen(false);
   destroyWindow();
-  (void)setOpen(open);
+  if (!open || !setOpen(true)) {
+    return;
+  }
+  m_openedByTap = openedByTap;
+  if (fieldGone) {
+    onTextField(std::nullopt);
+  }
 }
 
 void OskPanel::sendKey(const OskKeyEvent& event) {

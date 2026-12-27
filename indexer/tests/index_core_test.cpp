@@ -8,9 +8,11 @@
 #include "roots.h"
 
 #include <sqlite3.h>
+#include <sys/resource.h>
 
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -499,6 +501,75 @@ int main() {
   }
 
   contentTasksFollowTheFiles(root / "state/tasks.db");
+
+  // A file that was being read when the program ended is read once more, and not a third time.
+  {
+    const fs::path file = root / "state/interrupted.db";
+    std::int64_t id = 0;
+    const auto listed = [&](const IndexDb& db) { return db.contentTasks(-1).size() == 1 && db.needsContent(id, 5); };
+    {
+      IndexDb db(file);
+      id = db.add(db.add(0, "/home", 0, 0, EntryType::Folder), "long.pdf", 5, 1, EntryType::File);
+      db.markExtracting(id, 5);
+      check(db.contentTasks(-1).empty(), "a file being read is off the list");
+    }
+    {
+      IndexDb db(file);
+      db.failInterrupted();
+      check(listed(db), "a file whose reading was cut off is read again");
+      db.markExtracting(id, 5);
+    }
+    IndexDb db(file);
+    db.failInterrupted();
+    check(db.contentTasks(-1).empty(), "a file cut off twice is not read a third time");
+    db.update(id, 6, 1);
+    check(db.needsContent(id, 6), "but it is after a change");
+  }
+
+  // A page overwritten in the middle is damage; a lock or a full disk is not.
+  {
+    const fs::path file = root / "state/damaged.db";
+    {
+      IndexDb bulk(file, true);
+      const std::int64_t home = bulk.add(0, "/home", 0, 0, EntryType::Folder);
+      bulk.begin();
+      for (int i = 0; i < 5000; ++i) {
+        bulk.insert(home + 1 + i, home, "page-filler-" + std::to_string(i), 1, 1, EntryType::File);
+      }
+      check(bulk.commit() && bulk.finishBulk(), "a full index is built");
+    }
+    {
+      IndexDb db(file);
+      sqlite3* other = nullptr;
+      sqlite3_open(file.c_str(), &other);
+      sqlite3_exec(other, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr);
+      db.begin();
+      db.update(2, 7, 7);
+      check(!db.commit(), "a write behind a lock says that it failed");
+      sqlite3_close(other);
+      // Past the end of every file, as when the disk is full.
+      std::signal(SIGXFSZ, SIG_IGN);
+      rlimit before{};
+      getrlimit(RLIMIT_FSIZE, &before);
+      const rlimit none{.rlim_cur = 0, .rlim_max = before.rlim_max};
+      setrlimit(RLIMIT_FSIZE, &none);
+      db.begin();
+      db.add(1, "not-kept.txt", 1, 1, EntryType::File);
+      check(!db.commit(), "a write to a full disk says that it failed");
+      setrlimit(RLIMIT_FSIZE, &before);
+      check(!db.damaged() && !found(db, "not-kept", "not-kept.txt"), "neither is damage, and nothing is half kept");
+    }
+    {
+      const auto size = fs::file_size(file);
+      std::fstream raw(file, std::ios::in | std::ios::out | std::ios::binary);
+      raw.seekp(static_cast<std::streamoff>(size / 2));
+      raw << std::string(8192, '\xff');
+    }
+    check(indexIsCurrent(file, "/home"), "the first pages look fine");
+    const IndexDb db(file);
+    db.loadNames();
+    check(db.damaged(), "damage is noticed");
+  }
 
   // The content worker pauses only for a discharging battery under the limit.
   const fs::path supplies = root / "power_supply";

@@ -2,6 +2,7 @@
 
 #include "app/color_scheme.h"
 #include "protocols/glass_material.h"
+#include "ui/style.h"
 
 #include <array>
 #include <cstdint>
@@ -84,6 +85,7 @@ private:
   double m_cornerRadiusScale = 1.0;
   std::string m_language; // empty: the locale environment
   bool m_buttonsLeft = false; // window buttons lead the header (button-layout puts close left of the ':')
+  Style::WindowButtonStyle m_buttonStyle = Style::WindowButtonStyle::Andromeda;
   bool m_hour24 = true;
   bool m_noteReminders = false;
   // Style::setGlass inputs; the defaults match Style's.
@@ -115,6 +117,7 @@ private:
     bool compositorBlur = false;
     std::string language;
     bool buttonsLeft = false;
+    Style::WindowButtonStyle buttonStyle = Style::WindowButtonStyle::Andromeda;
     bool hour24 = true;
     bool noteReminders = false;
     bool operator==(const Applied&) const = default;

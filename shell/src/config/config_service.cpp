@@ -644,6 +644,15 @@ ConfigService::ConfigService(DirectoryWatcher* dirs) : m_dirs(dirs) {
     m_overridesPath = resolveOverridesPath(dir);
     // Written by the shell alone: with the histories, which safe mode sets aside.
     m_stateStore.setPath((scratch.empty() ? FileUtils::stateDir() : dir) + "/state.toml");
+    m_stateStore.setSavedCallback([this, alive = std::weak_ptr<int>(m_alive), path = m_stateStore.path()](bool ok) {
+      if (alive.expired()) {
+        return;
+      }
+      if (!ok && !m_stateSaveFailing) {
+        notifySaveFailed(path);
+      }
+      m_stateSaveFailing = !ok;
+    });
     m_setupMarkerPath = dir + "/.setup-complete";
   }
 
@@ -750,9 +759,11 @@ void ConfigService::reloadAllSections() {
 }
 
 void ConfigService::fireReloadCallbacks() {
+  // One added during this walk has read the new config already.
+  const std::size_t subscribers = m_reloadCallbacks.size();
   if (!noctalia::profiling::enabled()) {
-    for (const auto& sub : m_reloadCallbacks) {
-      sub.callback();
+    for (std::size_t i = 0; i < subscribers; ++i) {
+      m_reloadCallbacks[i].callback();
     }
     return;
   }
@@ -796,7 +807,7 @@ void ConfigService::fireReloadCallbacks() {
   }
 
   noctalia::profiling::StopWatch total;
-  for (std::size_t i = 0; i < m_reloadCallbacks.size(); ++i) {
+  for (std::size_t i = 0; i < subscribers; ++i) {
     const auto& sub = m_reloadCallbacks[i];
     noctalia::profiling::StopWatch one;
     sub.callback();
@@ -1303,14 +1314,14 @@ void ConfigService::refreshIncludeWatches() {
 
 void ConfigService::loadOverridesFromFile() {
   m_overridesTable = toml::table{};
-  m_defaultWallpaperPath.clear();
-  m_lastWallpaperPath.clear();
-  m_monitorWallpaperPaths.clear();
   m_overridesParseError = {};
   // The file is what counts from here.
   m_overridesUnwritten = false;
 
   if (m_overridesPath.empty() || !configFileExists(m_overridesPath)) {
+    m_defaultWallpaperPath.clear();
+    m_lastWallpaperPath.clear();
+    m_monitorWallpaperPaths.clear();
     m_persistedOverridesTable = toml::table{};
     m_appliedOverridesContent.reset();
     m_overridesOnDisk.reset();
@@ -1328,6 +1339,7 @@ void ConfigService::loadOverridesFromFile() {
     kLog.warn("{}", origin.prefixed(e.description()));
     m_overridesParseError = ConfigProblem{std::move(origin), std::string(e.description())};
     m_overridesTable = toml::table{};
+    // The wallpaper paths stay, as loadAll() keeps the last good config.
     return;
   }
   extractWallpaperFromOverrides();
@@ -1649,7 +1661,10 @@ void ConfigService::loadConfigFiles() {
     merged = safe_layer::layer().apply(merged);
   }
 
-  if (m_includeLoadedFiles.empty() && m_overridesTable.empty() && !safe_layer::active()) {
+  if (m_includeLoadedFiles.empty()
+      && m_overridesTable.empty()
+      && m_overridesParseError.empty()
+      && !safe_layer::active()) {
     kLog.info("no config files found, using defaults");
     m_lastChange = ConfigChangeSet{};
     m_config = makeDefaultConfig();
@@ -1661,7 +1676,7 @@ void ConfigService::loadConfigFiles() {
     m_lastWallpaperPath.clear();
     m_monitorWallpaperPaths.clear();
     updateLegacyConfigIssues({});
-    setConfigParseError(m_overridesParseError);
+    setConfigParseError({});
     m_configTable = std::make_shared<const toml::table>(config_export::serialize(m_config));
     refreshIncludeWatches();
     return;

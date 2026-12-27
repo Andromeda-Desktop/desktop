@@ -14,10 +14,12 @@
 #include "batch_rename_sheet.h"
 #include "compress_sheet.h"
 #include "copy_text_job.h"
+#include "drives.h"
 #include "folder_compare.h"
 #include "extract_sheet.h"
 #include "admin_view.h"
 #include "get_info_sheet.h"
+#include "job_history.h"
 #include "job_pill.h"
 #include "share/link_share.h"
 #include "git_status.h"
@@ -79,6 +81,7 @@ public:
     }
     buildPlaces();
     loadTrash();
+    checkFormatDrive();
   }
   [[nodiscard]] std::vector<std::filesystem::path> folders() const; // of every tab of both panes, the shown one first
   void openFoldersChanged() { buildPlaces(); }
@@ -223,7 +226,8 @@ public:
 
   void copySelection(bool cut);
   void paste();
-  void pasteInternal();
+  // Into `folder`, the one shown when the user asked; `admin`: through the administrator view, while that still shows.
+  void pasteInternal(const std::filesystem::path& folder, bool admin);
   void trashSelection();
   void restoreSelection();
   void undo();
@@ -301,6 +305,10 @@ public:
   void photoToOriginal(const std::filesystem::path& photo);
   void undoPhotoSave(const std::filesystem::path& photo, const photo_save::Undo& undo);
   void photoChanged(const std::filesystem::path& photo);
+  // The pane whose edit would go with the window: it has changes, or is being saved.
+  [[nodiscard]] FileBrowser* unsavedPhoto() const;
+  void closeAfterPhotos(); // asks about each such edit, then closes the window
+  bool m_closeOnceSaved = false;
   void showPhotoProblem(photo_save::Problem problem, const std::filesystem::path& photo);
   // Send to <phone> in the Gallery: the connected paired phone, else the first paired one.
   [[nodiscard]] std::optional<LinkShare::Device> galleryPhone() const;
@@ -326,6 +334,8 @@ public:
   void importFiles(const std::filesystem::path& dcim, std::vector<std::filesystem::path> files);
   [[nodiscard]] std::string formatTarget() const;
   void askFormat();
+  void checkFormatDrive(); // closes the Format sheet once its drive is taken out or swapped
+  void closeFormatSheet();
   void eraseDrive(); // the Erase button of the open Format sheet
   void deleteSelection(); // asks unless the settings say not to; an administrator folder always asks
   void askDeleteSelection(); // Shift+Del: delete for good after a confirm, no Trash, no undo
@@ -351,7 +361,9 @@ public:
   [[nodiscard]] bool hasConflict() const noexcept { return m_conflictJob.has_value(); }
 
   void onJobChanged(const FileOpsClient::Job& job);
-  // A closing window hands its running jobs to another one, so their conflicts and undo still have a home.
+  void onJobRemoved(const std::string& job); // after the app's history dropped it
+  // A closing window hands its running jobs to another one, so their conflicts and undo still have a home. Without one
+  // they go on unattended.
   [[nodiscard]] std::set<std::string> takeJobs();
   void adoptJobs(const std::set<std::string>& jobs);
 
@@ -435,12 +447,13 @@ private:
   std::shared_ptr<class SmartFolderSheet> m_smartSheet;
   std::string m_smartShown;
   void presentSmartSheet(struct SmartFolder folder, std::string original);
-  folder_compare::Result m_compare; // the last compare that landed
+  folder_compare::Result m_compare; // empty while a compare runs
   std::uint64_t m_compareRun = 0;   // a newer run drops older answers
   std::deque<std::pair<std::filesystem::path, std::vector<std::filesystem::path>>> m_syncQueue; // into, sources
+  bool m_syncing = false; // from the press until the last of m_syncQueue has ended
   void runSyncQueue();
   void refreshCompare();
-  std::pair<std::filesystem::path, std::filesystem::path> m_comparedDirs; // the panes' folders at the last compare
+  std::pair<std::filesystem::path, std::filesystem::path> m_comparedDirs; // the panes' folders at the last compare's start
   void runTagOps();
   AppWindow& m_window;
   // Split view (F3, FILES-UI-SPEC §13): pane 1 exists only while split. m_browser is the active pane: it takes the
@@ -493,9 +506,7 @@ private:
   std::map<FileBrowser*, std::unique_ptr<GitWatch>> m_git; // [view] git_marks
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // D-Bus replies skip a closed window
   std::set<std::string> m_jobs; // started by this window, not finished
-  enum class HistoryStep : std::uint8_t { Undo, Redo };
-  std::map<std::string, HistoryStep> m_historyJobs; // running undo jobs and the stack each one feeds when done
-  void runHistory(HistoryStep step);
+  void runHistory(JobHistory::Step step);
   void fillCommandBar(Flex& row, float scale);
   [[nodiscard]] std::uint32_t commandBarKey() const;
   void refreshCommandBar();
@@ -528,6 +539,7 @@ private:
   std::shared_ptr<class VaultSheet> m_vaultSheet;
   std::string m_formatName;
   std::string m_formatDevice; // set while the Format sheet is open
+  Drives::Identity m_formatDrive; // the drive that sheet names
   std::weak_ptr<bool> m_formatSheet; // expires once the Format sheet is dismissed or replaced
   std::vector<std::string> m_formatTypes;
   std::size_t m_formatType = 0;

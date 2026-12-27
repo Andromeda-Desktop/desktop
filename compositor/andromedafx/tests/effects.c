@@ -6,6 +6,7 @@
 #include "andromedafx/render/pass.h"
 #include "render/fx_renderer/backdrop_probe.h"
 #include "render/fx_renderer/effect.h"
+#include "render/fx_renderer/fx_render_thread.h"
 #include "render/pass.h"
 #include "render_fixture.h"
 #include "types/format_view.h"
@@ -2577,6 +2578,43 @@ static bool test_backdrop_probe(struct fixture* fixture) {
   return ok;
 }
 
+// A driver without native fences (software drawing): the plain fence still brings the samples, submitted by this thread
+// and by the render thread. A driver with no fence at all has no probes, and its passes still submit.
+static bool test_backdrop_probe_no_native_fence(struct fixture* fixture) {
+  struct fx_renderer* renderer = fx_get_renderer(fixture->renderer);
+  struct wlr_egl* egl = renderer->egl;
+  egl->procs.eglDupNativeFenceFDANDROID = NULL;
+  bool ok = check(test_backdrop_probe(fixture), "samples without native fences");
+  struct wl_event_loop* loop = wl_event_loop_create();
+  ok = ok
+      && check(fx_renderer_start_render_thread(fixture->renderer, loop), "start the render thread")
+      && check(test_backdrop_probe(fixture), "samples from the render thread without native fences");
+
+  egl->procs.eglCreateSyncKHR = NULL;
+  egl->procs.eglDestroySyncKHR = NULL;
+  egl->eglClientWaitSyncKHR = NULL;
+  ok = ok && check(fx_backdrop_probe_create(fixture->renderer) == NULL, "no probe without fences");
+  for (int threaded = 1; ok && threaded >= 0; threaded--) {
+    struct wlr_buffer* target = create_output_buffer(fixture, DRM_FORMAT_ARGB8888, TEST_WIDTH, TEST_HEIGHT);
+    struct wlr_render_pass* pass =
+        target != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, target, NULL) : NULL;
+    ok = check(pass != NULL && wlr_render_pass_submit(pass), "a pass submits without fences");
+    if (target != NULL) {
+      wlr_buffer_drop(target);
+    }
+    if (threaded) {
+      fx_render_thread_destroy(renderer->render_thread);
+      renderer->render_thread = NULL;
+    }
+  }
+  if (renderer->render_thread != NULL) {
+    fx_render_thread_destroy(renderer->render_thread);
+    renderer->render_thread = NULL;
+  }
+  wl_event_loop_destroy(loop);
+  return ok;
+}
+
 // A finished frame sampled outside any pass: a one-pixel checkerboard reads as its mean, and only the box counts.
 static bool test_backdrop_probe_frame(struct fixture* fixture) {
   enum { kSide = 64 };
@@ -3935,7 +3973,7 @@ static bool planes_model_seed(struct fixture* fixture, uint32_t seed, int layout
             );
         wlr_output_state_finish(&state);
         refused = wlr_scene_output_planes_active(copy->scene_output);
-        wlr_scene_output_discard_frame(copy->scene_output);
+        wlr_scene_output_discard_frame(copy->scene_output, true);
       }
       wlr_output_state_init(&state);
       ok = ok
@@ -3985,10 +4023,13 @@ static bool planes_model_seed(struct fixture* fixture, uint32_t seed, int layout
   return ok;
 }
 
-// A playing window with something above it has a plane. Once it is all the output shows, it scans out by itself and
-// leaves no plane state that would wake the output later.
-static bool planes_end_in_scanout(struct fixture* fixture) {
+// A playing window with something above it has a plane, also right after a capture had a frame drawn again. Once it is
+// all the output shows, it scans out by itself and leaves no plane state that would wake the output later. `off` turns
+// the output off instead, and the window's buffers go back at once.
+static bool planes_end(struct fixture* fixture, bool off) {
   enum { SIZE = 64 };
+  // Beside the controls the window's own buffer is on the plane above the picture, under them it is on the primary one.
+  const int height = off ? SIZE - 8 : SIZE;
   struct wlr_output* output = wlr_headless_add_output(fixture->backend, SIZE, SIZE);
   if (!check(
           output != NULL && wlr_output_init_render(output, fixture->allocator, fixture->renderer),
@@ -4005,7 +4046,7 @@ static bool planes_end_in_scanout(struct fixture* fixture) {
   static const float base[4] = {0.2f, 0.6f, 0.3f, 1}, light[4] = {0.8f, 0.8f, 0.8f, 1};
   struct wlr_buffer* frames[2] = {0};
   for (int i = 0; i < 2 && ok; i++) {
-    frames[i] = create_output_buffer(fixture, DRM_FORMAT_XRGB8888, SIZE, SIZE);
+    frames[i] = create_output_buffer(fixture, DRM_FORMAT_XRGB8888, SIZE, height);
     struct wlr_render_pass* paint =
         frames[i] != NULL ? wlr_renderer_begin_buffer_pass(fixture->renderer, frames[i], NULL) : NULL;
     ok = check(paint != NULL, "video frame paints");
@@ -4013,7 +4054,7 @@ static bool planes_end_in_scanout(struct fixture* fixture) {
       wlr_render_pass_add_rect(
           paint,
           &(struct wlr_render_rect_options){
-              .box = {.width = SIZE, .height = SIZE}, .color = {0.5f * i, 0.5f, 1.0f - 0.5f * i, 1}
+              .box = {.width = SIZE, .height = height}, .color = {0.5f * i, 0.5f, 1.0f - 0.5f * i, 1}
           }
       );
       ok = check(wlr_render_pass_submit(paint), "video frame submits");
@@ -4026,26 +4067,46 @@ static bool planes_end_in_scanout(struct fixture* fixture) {
   wlr_scene_rect_create(&scene->tree, SIZE, SIZE, base);
   struct wlr_scene_buffer* video = wlr_scene_buffer_create(&scene->tree, frames[0]);
   struct wlr_scene_rect* controls = wlr_scene_rect_create(&scene->tree, 12, 6, light);
-  wlr_scene_node_set_position(&controls->node, 26, 40);
+  wlr_scene_node_set_position(&controls->node, 26, off ? height + 1 : 40);
   for (int i = 0; i < 8 && ok; i++) {
     if (i == 6) {
-      ok = check(wlr_scene_output_planes_active(scene_output), "a covered playing window has a plane");
+      ok = check(wlr_scene_output_planes_active(scene_output), "a playing window has a plane");
+      if (off) {
+        break;
+      }
       wlr_scene_node_set_enabled(&controls->node, false);
     }
     wlr_scene_buffer_set_buffer(video, frames[i % 2]);
     struct wlr_output_state state;
+    if (i == 5) {
+      wlr_output_state_init(&state);
+      ok = ok && check(wlr_scene_output_build_state(scene_output, &state, NULL), "frame to draw again builds");
+      wlr_output_state_finish(&state);
+      wlr_scene_output_discard_frame(scene_output, false);
+    }
     wlr_output_state_init(&state);
     ok = ok
         && check(wlr_scene_output_build_state(scene_output, &state, NULL), "video frame builds")
         && check(wlr_output_commit_state(output, &state), "video frame commits");
     wlr_output_state_finish(&state);
   }
-  ok = ok
-      && check(
-           wlr_scene_output_direct_scanout_status(scene_output) == WLR_SCENE_DIRECT_SCANOUT_ACTIVE,
-           "the only window scans out"
-      )
-      && check(!wlr_scene_output_planes_active(scene_output), "a scanned out frame leaves no plane state");
+  if (off) {
+    wlr_scene_buffer_set_buffer(video, NULL);
+    struct wlr_output_state disable;
+    wlr_output_state_init(&disable);
+    wlr_output_state_set_enabled(&disable, false);
+    ok = ok
+        && check(wlr_output_commit_state(output, &disable), "output turns off")
+        && check(frames[0]->n_locks == 0 && frames[1]->n_locks == 0, "an output that is off keeps no window buffer");
+    wlr_output_state_finish(&disable);
+  } else {
+    ok = ok
+        && check(
+             wlr_scene_output_direct_scanout_status(scene_output) == WLR_SCENE_DIRECT_SCANOUT_ACTIVE,
+             "the only window scans out"
+        )
+        && check(!wlr_scene_output_planes_active(scene_output), "a scanned out frame leaves no plane state");
+  }
   wlr_scene_node_destroy(&scene->tree.node);
   for (int i = 0; i < 2; i++) {
     if (frames[i] != NULL) {
@@ -4057,7 +4118,7 @@ static bool planes_end_in_scanout(struct fixture* fixture) {
 }
 
 static bool test_planes_model(struct fixture* fixture) {
-  bool ok = planes_end_in_scanout(fixture);
+  bool ok = planes_end(fixture, false) & planes_end(fixture, true);
   int layouts[3] = {0};
   for (uint32_t seed = 1; seed <= 24; seed++) {
     ok &= planes_model_seed(fixture, seed * 2654435761u, layouts);
@@ -6595,6 +6656,8 @@ int main(int argc, char* argv[]) {
     ok = test_in_place_shape(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe") == 0) {
     ok = test_backdrop_probe(&fixture);
+  } else if (strcmp(argv[1], "backdrop-probe-no-native-fence") == 0) {
+    ok = test_backdrop_probe_no_native_fence(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe-frame") == 0) {
     ok = test_backdrop_probe_frame(&fixture);
   } else if (strcmp(argv[1], "backdrop-probe-batch") == 0) {

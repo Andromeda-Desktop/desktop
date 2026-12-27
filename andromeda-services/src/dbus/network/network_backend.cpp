@@ -45,11 +45,21 @@ void NetworkBackend::setNetworkManagerOwned(bool owned) {
   if (m_active == Active::Standalone || m_active == Active::None) {
     return;
   }
+  useStandalone();
+}
+
+void NetworkBackend::standaloneAppeared() {
+  if (m_active == Active::None) {
+    useStandalone();
+  }
+}
+
+void NetworkBackend::useStandalone() {
   cancelWirelessRequest();
   m_standalone = m_makeStandalone();
   if (m_standalone == nullptr) {
     m_active = Active::None;
-    kLog.info("no network service on the bus; waiting for NetworkManager");
+    kLog.info("no network service on the bus; waiting for one");
     emitCurrent();
     return;
   }

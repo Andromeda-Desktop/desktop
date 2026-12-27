@@ -334,6 +334,7 @@ public:
   void registerSurfaceOutput(wl_surface* surface, wl_output* output);
   void notifySurfaceOutputEnter(wl_surface* surface, wl_output* output);
   void notifySurfaceOutputLeave(wl_surface* surface, wl_output* output);
+  void forgetOutput(wl_output* output);
   void registerLayerSurface(const LayerSurface& layerSurface);
   void unregisterSurface(wl_surface* surface);
   // Runs `done` from the main loop once no layer surface on `output` waits for its reservation to take effect

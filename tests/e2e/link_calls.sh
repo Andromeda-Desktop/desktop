@@ -2,7 +2,8 @@
 # Phone calls on the desktop, through the shell, against a real andromeda-linkd, a present headless phone, and a desktop
 # MPRIS test player. Proves: a ringing call shows a live activity on the center island with the contact's name, or the
 # number when there is no name; its mute and decline buttons (pressed through msg live-activity-action) reach the phone as call-action; the desktop's playing player is
-# paused while the call rings or is active and resumed when it is idle; a declined call ends and its live activity goes;
+# paused while the call rings or is active and resumed when it is idle; a declined call ends and its live activity goes, and so
+# does the call of a phone that leaves;
 # D-Bus refuses an unknown action. Every message is validated against link/api/messages.cddl. Writes call-*.png,
 # steps.txt, hold.jsonl, player-calls.txt, transcript.jsonl, linkd.log, and noctalia.log to $OUT (default
 # ./artifacts/link-calls).
@@ -96,8 +97,13 @@ with_noctalia '
   OUTPUT=$(link CallAction "$ID" transfer) && fail "an unknown call action was sent"
   [[ $OUTPUT == *Error.Rejected* ]] || fail "unknown call action: $OUTPUT"
   step "dbus: an unknown call action is rejected"
+
+  say "call {\"state\":\"ringing\",\"number\":\"+1 555 0123\"}"
+  wait_for "the last ringing call is not a live activity" activity_is "*+1 555 0123*|bell-off|phone-off"
   kill "$hold"
   wait "$hold" || true
+  wait_for "the call stayed on the island after its phone left" activity_is none
+  step "phone gone during a call: live activity gone"
 '
 cat "$OUT/steps.txt"
 BIN=${LINK_BIN:-$ROOT/link/target/debug}

@@ -62,6 +62,8 @@ private:
   // Mode named by the open context (panel-open display-mode extend), started once state arrives.
   std::optional<Mode> m_requested;
   std::size_t m_selected = 0;
+  // Counts the modes chosen, so that the answer to an earlier one is told from the pending one's.
+  std::uint32_t m_choice = 0;
   std::uint8_t m_applyAttempts = 0;
   bool m_mirrorRequested = false;
   std::string m_statusText;

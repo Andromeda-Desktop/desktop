@@ -43,7 +43,11 @@ namespace desk {
       panel.title = toNs(title);
       std::weak_ptr<bool> weak = alive;
       void (^done)(NSModalResponse) = ^(NSModalResponse response) {
-        if (weak.expired() || mine != seq) {
+        if (weak.expired()) {
+          return;
+        }
+        if (mine != seq) {
+          picked({}); // a newer request took its place
           return;
         }
         std::vector<std::filesystem::path> paths;

@@ -49,10 +49,6 @@ namespace {
   std::function<bool(std::uint32_t, std::uint32_t)> g_validateKeyMatcher;
   std::function<void(Input&, float, float)> g_contextMenu;
 
-  std::optional<std::string> readClipboardText() {
-    return g_clipboard != nullptr ? g_clipboard->clipboardText() : std::nullopt;
-  }
-
   constexpr float kMinWidth = 48.0F;
   constexpr float kCursorWidth = 1.25F;
   constexpr float kCursorPadV = 4.0F;
@@ -895,6 +891,30 @@ void Input::publishPrimary() {
   }
 }
 
+bool Input::insertPaste(const std::optional<std::string>& text) {
+  if (!text.has_value()) {
+    return false;
+  }
+  pushUndoSnapshot(EditCoalesceKind::Discrete);
+  if (hasSelection()) {
+    deleteSelection();
+  }
+  insertValue(m_cursorPos, *text);
+  m_cursorPos += text->size();
+  m_selectionAnchor = m_cursorPos;
+  return true;
+}
+
+void Input::applyLateEdit() {
+  updateDisplayText();
+  markTextContentChanged();
+  revealCursor();
+  notifyTextInputStateChanged(TextInputChangeCause::Other);
+  if (m_onChange) {
+    m_onChange(m_value);
+  }
+}
+
 void Input::pastePrimaryAt(std::size_t offset) {
   if (g_clipboard == nullptr || !m_enabled || isReadOnlyVisual()) {
     return;
@@ -908,17 +928,19 @@ void Input::pastePrimaryAt(std::size_t offset) {
     while (at > 0 && at < m_value.size() && (static_cast<unsigned char>(m_value[at]) & 0xC0U) == 0x80U) {
       --at; // the value may have changed since the click: never split a UTF-8 sequence
     }
+    // Text an input method still composes goes first, as for Ctrl+V: its next event would cut at the old place.
+    const std::size_t composed = m_preeditStart;
+    const std::size_t composedEnd = m_preeditStart + m_preeditLen;
+    const std::size_t replaced = m_preeditSelection.size();
+    if (removePreeditText() && at > composed) {
+      at = at >= composedEnd ? at - (composedEnd - composed) + replaced : composed;
+      at = std::min(at, m_value.size());
+    }
     pushUndoSnapshot(EditCoalesceKind::Discrete);
     insertValue(at, *text);
     m_cursorPos = at + text->size();
     m_selectionAnchor = m_cursorPos;
-    updateDisplayText();
-    markTextContentChanged();
-    revealCursor();
-    notifyTextInputStateChanged(TextInputChangeCause::Other);
-    if (m_onChange) {
-      m_onChange(m_value);
-    }
+    applyLateEdit();
   });
 }
 
@@ -1719,16 +1741,20 @@ void Input::handleKey(std::uint32_t sym, std::uint32_t utf32, std::uint32_t modi
     }
   } else if (pasteShortcut) {
     if (g_clipboard != nullptr) {
-      if (auto text = readClipboardText(); text.has_value()) {
-        pushUndoSnapshot(EditCoalesceKind::Discrete);
-        if (hasSelection()) {
-          deleteSelection();
+      // Known already, as nearly always: part of this key. Else it follows once the copying app has sent it.
+      const auto inKey = std::make_shared<bool>(true);
+      std::optional<std::string> known;
+      g_clipboard->whenClipboardText([this, inKey, &known, alive](std::optional<std::string> text) {
+        if (*inKey) {
+          known = std::move(text);
+        } else if (!alive.expired() && text.has_value() && m_enabled && !isReadOnlyVisual()) {
+          removePreeditText();
+          (void)insertPaste(text);
+          applyLateEdit();
         }
-        insertValue(m_cursorPos, *text);
-        m_cursorPos += text->size();
-        m_selectionAnchor = m_cursorPos;
-        changed = true;
-      }
+      });
+      *inKey = false;
+      changed = insertPaste(known) || changed;
     }
   } else if (KeySymbol::isBackspace(sym)) {
     if (hasSelection()) {
