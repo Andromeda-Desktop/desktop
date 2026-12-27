@@ -102,7 +102,7 @@ void ActiveWindowWidget::doLayout(Renderer& renderer, float containerWidth, floa
   }
   m_vertical = containerHeight > containerWidth;
   if (m_collapsing) {
-    rootNode->setOpacity(m_collapseFrom > 0.0F ? std::clamp(m_shownWidth / m_collapseFrom, 0.0F, 1.0F) : 0.0F);
+    rootNode->setOpacity(collapseOpacity());
     rootNode->setClipChildren(true);
     rootNode->setSize(m_shownWidth, rootNode->height());
     return;
@@ -204,7 +204,6 @@ void ActiveWindowWidget::syncWidgetVisibility(bool showWidget) {
   }
   if (showWidget && m_collapsing) {
     m_collapsing = false;
-    requestUpdate();
     return;
   }
   if (!showWidget && m_collapsing) {
@@ -215,7 +214,6 @@ void ActiveWindowWidget::syncWidgetVisibility(bool showWidget) {
     m_collapsing = true;
     m_collapseFrom = m_widthAnimId != 0 ? m_shownWidth : rootNode->width() + gapsShown;
     morphWidth(m_collapseFrom, gapsHidden);
-    requestUpdate();
     return;
   }
   if (rootNode->visible() != showWidget || rootNode->participatesInLayout() != showWidget) {
@@ -227,7 +225,6 @@ void ActiveWindowWidget::syncWidgetVisibility(bool showWidget) {
       rootNode->setSize(0.0F, 0.0F);
       m_shownWidth = 0.0F;
     }
-    requestUpdate();
   } else if (!showWidget && (rootNode->width() > 0.0F || rootNode->height() > 0.0F)) {
     rootNode->setSize(0.0F, 0.0F);
   }
@@ -281,6 +278,10 @@ void ActiveWindowWidget::setGapExcluded(bool excluded) {
   }
 }
 
+float ActiveWindowWidget::collapseOpacity() const noexcept {
+  return m_collapseFrom > 0.0F ? std::clamp(m_shownWidth / m_collapseFrom, 0.0F, 1.0F) : 0.0F;
+}
+
 void ActiveWindowWidget::morphWidth(float fromExtent, float toExtent) {
   setGapExcluded(true);
   m_targetWidth = toExtent;
@@ -288,10 +289,11 @@ void ActiveWindowWidget::morphWidth(float fromExtent, float toExtent) {
       m_widthAnimId, fromExtent, toExtent, Style::spring(Tokens::springFollow),
       [this](float w) {
         m_shownWidth = std::max(0.0F, w);
-        if (Node* bounds = layoutBoundsNode(); bounds != nullptr) {
-          bounds->markLayoutDirty();
+        Node* rootNode = root();
+        if (m_collapsing) {
+          rootNode->setOpacity(collapseOpacity());
         }
-        requestUpdate();
+        resizeLaidOut(m_shownWidth, rootNode->height());
       },
       [this] { finishMorph(); }, this, 0.0F, Unit::Px
   );
@@ -463,8 +465,6 @@ void ActiveWindowWidget::syncState(Renderer& renderer) {
       m_icon->clear(renderer);
     }
   }
-
-  requestUpdate();
 }
 
 std::string ActiveWindowWidget::resolveIconPath(const std::string& appId) {

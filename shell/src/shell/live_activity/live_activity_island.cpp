@@ -170,14 +170,13 @@ namespace {
   constexpr float kCaptionGap = 8.0F;
   float ceil4(float v) { return std::ceil(v / 4.0F) * 4.0F; }
   // The island lays out in tokens px; the surface, clip, blur and input regions are that times the bar's content scale.
-  float islandScale(const CenterIslandSpace& space) { return std::clamp(space.scale, 0.25F, 4.0F); }
+  float islandScale(const CenterIslandSpace& space) { return centerIslandScale(space.scale); }
   TOKENS_LIVE(kLiveRadius, Tokens::radiusR28);
   TOKENS_LIVE(kDot, Tokens::componentIslandPrivacyDot);
   TOKENS_LIVE(kRestWidth, Tokens::componentIslandCenterRestWidth);
   constexpr float kArt = 20.0F;
   constexpr float kArtRadius = kArt * 0.5F;
   TOKENS_LIVE(kRestPadding, Tokens::componentIslandEndInset);
-  constexpr float kRestMaxWidth = 280.0F;
   const std::int32_t kShadowPad = ui::surface_shadow::blurRadius() + 2;
   TOKENS_LIVE(kBannerHeight, Tokens::componentIslandCenterBannerHeight);
   TOKENS_LIVE(kBannerRadius, Tokens::componentIslandCenterBannerRadius);
@@ -2805,7 +2804,7 @@ void LiveActivityIsland::applyContent(Instance& inst) {
   if (playing) {
     // A stopped player keeps its title and its width, so the media part leaves as it was drawn.
     inst.mediaTitle->setText(!player->title.empty() ? player->title : player->identity);
-    inst.mediaTitle->setMaxWidth(kRestMaxWidth);
+    inst.mediaTitle->setMaxWidth(kCenterIslandRestMaxWidth);
   }
   // A status rests as its glyph beside the clock or the music; a timed activity puts its elapsed time in the clock's place.
   const bool timed = compactCall && !resting;
@@ -2890,7 +2889,8 @@ void LiveActivityIsland::applyContent(Instance& inst) {
     const bool media = inst.mediaGroup->visible();
     inst.restLead = media ? std::max(0.0F, (restPillHeight(inst.space, inst.scale) - kArt) * 0.5F) : kRestPadding;
     const float pads = inst.restLead + kRestPadding;
-    const float restCap = inst.space.width > 0.0F ? std::min(kRestMaxWidth, inst.space.width / inst.scale) : kRestMaxWidth;
+    const float restCap = inst.space.width > 0.0F ? std::min(kCenterIslandRestMaxWidth, inst.space.width / inst.scale)
+                                                  : kCenterIslandRestMaxWidth;
     if (media && restNode->width() + pads > restCap) {
       // The title takes what the art, the waveform and the privacy dots leave.
       const float over = restNode->width() + pads - restCap;

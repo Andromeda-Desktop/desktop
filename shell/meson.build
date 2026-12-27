@@ -1660,6 +1660,7 @@ if build_tests
     'layout_measure_reuse',
     'location_service',
     'bar_symbol_margin',
+    'bar_width_motion',
     'island_dot_window',
     'app_menu_rows',
     'live_motion',

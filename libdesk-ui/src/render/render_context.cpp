@@ -10,6 +10,7 @@
 #include "render/core/texture_manager.h"
 #include "render/core/wallpaper_types.h"
 #include "render/gl_shared_context.h"
+#include "render/programs/rect_program.h"
 #include "render/programs/smooth_corner_glsl.h"
 #include "render/render_target.h"
 #include "render/scene/audio_spectrum_node.h"
@@ -184,6 +185,13 @@ namespace {
   std::optional<DamageRect> paintBounds(const Node* node, const Mat3& world) {
     if (node->type() == NodeType::Base) {
       return std::nullopt;
+    }
+    if (node->type() == NodeType::Rect) {
+      // A rect whose glass the compositor draws holds a place and no pixels.
+      const auto& style = static_cast<const RectNode*>(node)->style();
+      if (RectProgram::batchable(style) && !RectProgram::paints(node->width(), node->height(), style)) {
+        return std::nullopt;
+      }
     }
     float left = 0.0F;
     float top = 0.0F;

@@ -47,6 +47,10 @@ namespace {
     style.radius = Radii(r, r, r, r);
     style.softness = chance(rng, 0.5F) ? 1.0F : 0.0F;
     style.borderWidth = chance(rng, 0.3F) ? pick(rng, 0.5F, 3.0F) : 0.0F;
+    if (style.fill.a < 0.3F) { // a rect that holds a place and paints nothing, until an edit gives it a style that does
+      style.fill.a = 0.0F;
+      style.borderWidth = 0.0F;
+    }
     return style;
   }
 

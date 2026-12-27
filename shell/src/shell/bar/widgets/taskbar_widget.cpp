@@ -4362,9 +4362,9 @@ TaskbarFit fitTaskbarTiles(
   return fit;
 }
 
-void TaskbarWidget::setStripRoom(float room) {
+bool TaskbarWidget::setStripRoom(float room) {
   if (room == m_stripRoom) {
-    return;
+    return false;
   }
   m_stripRoom = room;
   m_rebuildPending = true;
@@ -4374,6 +4374,7 @@ void TaskbarWidget::setStripRoom(float room) {
   if (root() != nullptr) {
     root()->markLayoutDirty();
   }
+  return true;
 }
 
 void TaskbarWidget::openOverflowMenu(InputArea& area, std::vector<TaskRef> hidden) {

@@ -78,6 +78,8 @@ namespace bar_detail {
   );
   [[nodiscard]] std::string activeWorkspaceId(const std::vector<Workspace>& workspaces);
   bool pointInsideNode(const Node* node, float sceneX, float sceneY);
+  // Extends an area's hit target across the bar; the second one does it for all nodes below `node` too.
+  void applyBarNodeHitTarget(Node* node, const Node* slot, bool isVertical);
   void applyBarWidgetHitTargets(Node* node, const Node* slot, bool isVertical);
   Widget* widgetAtPoint(const std::vector<std::unique_ptr<Widget>>& widgets, float sceneX, float sceneY);
   Widget* widgetAtPoint(const BarInstance& instance, float sceneX, float sceneY);

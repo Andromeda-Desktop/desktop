@@ -9,7 +9,6 @@
 #include "render/text/glyph_registry.h"
 #include "shell/bar/widget_action_dispatcher.h"
 #include "shell/bar/widget_gesture_defaults.h"
-#include "ui/builders.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/glyph.h"
 #include "ui/palette.h"
@@ -23,6 +22,12 @@ namespace {
 
   constexpr float kCapsuleInkEpsilon = 0.5F;
   constexpr Logger kLog("bar.actions");
+
+  // The node of a widget in its bar section. Widget::layout() lays the content out, so the layout of the section stops
+  // here: it places the widget at the size it has.
+  class WidgetArea final : public InputArea {
+    void doLayout(Renderer& /*renderer*/) override {}
+  };
 
 } // namespace
 
@@ -142,7 +147,7 @@ void Widget::setRoot(std::unique_ptr<Node> root) {
   m_innerBaseButtons = m_innerArea != nullptr ? m_innerArea->acceptedButtons() : 0;
   m_innerBaseScrollDirections = m_innerArea != nullptr ? m_innerArea->acceptedScrollDirections() : 0;
 
-  auto gestureArea = ui::inputArea({});
+  auto gestureArea = std::make_unique<WidgetArea>();
   m_gestureArea = gestureArea.get();
   // Nothing is bound until resolveGestureBindings() runs, and an area with no accepted buttons
   // never wins the dispatcher's ancestor walk.
@@ -159,7 +164,7 @@ void Widget::setRoot(std::unique_ptr<Node> root) {
   syncOuterFromRoot();
 }
 
-void Widget::syncOuterFromRoot() noexcept {
+void Widget::syncOuterFromRoot(bool frameSize) noexcept {
   Node* outer = outerNode();
   if (outer == nullptr || m_innerRoot == nullptr) {
     return;
@@ -170,7 +175,12 @@ void Widget::syncOuterFromRoot() noexcept {
   const auto blank = trimmed
       ? bar_symbol_margin::blank(box, m_drawn, m_renderScale)
       : bar_symbol_margin::Blank{};
-  outer->setSize(box - blank.left - blank.right, m_innerRoot->height());
+  const float width = box - blank.left - blank.right;
+  if (frameSize) {
+    outer->setFrameSize(width, m_innerRoot->height());
+  } else {
+    outer->setSize(width, m_innerRoot->height());
+  }
   if (m_symbol.has_value()) {
     m_innerRoot->setPosition(-blank.left, m_innerRoot->y());
   }
@@ -211,6 +221,8 @@ void Widget::setAnimationManager(AnimationManager* mgr) noexcept { m_animations 
 
 void Widget::setUpdateCallback(UpdateCallback callback) { m_updateCallback = std::move(callback); }
 
+void Widget::setPlacementCallback(PlacementCallback callback) { m_placementCallback = std::move(callback); }
+
 void Widget::setRedrawCallback(RedrawCallback callback) { m_redrawCallback = std::move(callback); }
 
 void Widget::setFrameTickRequestCallback(FrameTickRequestCallback callback) {
@@ -234,6 +246,17 @@ void Widget::requestRedraw() {
 void Widget::requestFrameTick() {
   if (m_frameTickRequestCallback) {
     m_frameTickRequestCallback();
+  }
+}
+
+void Widget::resizeLaidOut(float width, float height) {
+  if (m_innerRoot == nullptr) {
+    return;
+  }
+  m_innerRoot->setFrameSize(width, height);
+  syncOuterFromRoot(true);
+  if (m_placementCallback) {
+    m_placementCallback();
   }
 }
 

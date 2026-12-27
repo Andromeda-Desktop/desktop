@@ -49,7 +49,8 @@ public:
   ~ActiveWindowWidget() override;
 
   void create() override;
-  void setWidthLimit(float limit) { m_widthLimit = limit; }
+  // True when it changed: lay the widget out.
+  bool setWidthLimit(float limit) { return std::exchange(m_widthLimit, limit) != limit; }
 
 protected:
   void doLayout(Renderer& renderer, float containerWidth, float containerHeight) override;
@@ -63,6 +64,8 @@ private:
   // Gaps the section draws beside this widget: first while it is shown, second once it is hidden.
   [[nodiscard]] std::pair<float, float> gapsBeside() const;
   void setGapExcluded(bool excluded);
+  // The widget fades with its width while it leaves.
+  [[nodiscard]] float collapseOpacity() const noexcept;
   void morphWidth(float fromExtent, float toExtent);
   void finishMorph();
   [[nodiscard]] std::string resolveIconPath(const std::string& appId);

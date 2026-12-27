@@ -134,7 +134,8 @@ namespace {
   }
 
   std::uint64_t requestTotal(const SurfaceIdleProfileEntry& entry) {
-    return entry.requestUpdate + entry.requestUpdateOnly + entry.requestLayout + entry.requestRedraw;
+    return entry.requestUpdate + entry.requestUpdateOnly + entry.requestLayout + entry.requestRedraw
+        + entry.requestPlacement;
   }
 
   void maybeReportIdleProfile() {
@@ -205,12 +206,12 @@ namespace {
 
     const auto& total = surfaceSnapshot.total;
     kLog.info(
-        "idle profile surfaces: requests(update/updateOnly/layout/redraw)={}/{}/{}/{} queued(frame/render)={}/{} "
-        "processed(frame/render)={}/{} prepare={} {:.3F}ms frameTick={} {:.3F}ms animation={} {:.3F}ms "
+        "idle profile surfaces: requests(update/updateOnly/layout/redraw/placement)={}/{}/{}/{}/{} "
+        "queued(frame/render)={}/{} processed(frame/render)={}/{} prepare={} {:.3F}ms frameTick={} {:.3F}ms animation={} {:.3F}ms "
         "updateCb={} {:.3F}ms renders={} {:.3F}ms",
-        total.requestUpdate, total.requestUpdateOnly, total.requestLayout, total.requestRedraw, total.queuedFrameWork,
-        total.queuedRenders, total.processedFrameWork, total.processedQueuedRenders, total.prepareCallbacks,
-        total.prepareMs, total.frameTicks, total.frameTickMs, total.animationTicks, total.animationMs,
+        total.requestUpdate, total.requestUpdateOnly, total.requestLayout, total.requestRedraw,
+        total.requestPlacement, total.queuedFrameWork, total.queuedRenders, total.processedFrameWork,
+        total.processedQueuedRenders, total.prepareCallbacks, total.prepareMs, total.frameTicks, total.frameTickMs, total.animationTicks, total.animationMs,
         total.updateCallbacks, total.updateMs, total.renders, total.renderMs
     );
 
@@ -239,11 +240,11 @@ namespace {
       }
       ++printed;
       kLog.info(
-          "idle profile surface {}: requests={}/{}/{}/{} frame/render={}/{} prepare={} {:.3F}ms "
+          "idle profile surface {}: requests={}/{}/{}/{}/{} frame/render={}/{} prepare={} {:.3F}ms "
           "frameTick={} {:.3F}ms updateCb={} {:.3F}ms renders={} {:.3F}ms",
           surface.label, surface.requestUpdate, surface.requestUpdateOnly, surface.requestLayout, surface.requestRedraw,
-          surface.processedFrameWork, surface.processedQueuedRenders, surface.prepareCallbacks, surface.prepareMs,
-          surface.frameTicks, surface.frameTickMs, surface.updateCallbacks, surface.updateMs, surface.renders,
+          surface.requestPlacement, surface.processedFrameWork, surface.processedQueuedRenders,
+          surface.prepareCallbacks, surface.prepareMs, surface.frameTicks, surface.frameTickMs, surface.updateCallbacks, surface.updateMs, surface.renders,
           surface.renderMs
       );
     }

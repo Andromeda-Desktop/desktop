@@ -66,13 +66,14 @@ void LivePlacesWidget::create() {
   setRoot(std::move(row));
 }
 
-void LivePlacesWidget::setPlaces(int places, bool dot) {
-  if (std::exchange(m_dot, dot) != dot) {
+bool LivePlacesWidget::setPlaces(int places, bool dot) {
+  const bool formChanged = std::exchange(m_dot, dot) != dot;
+  if (formChanged) {
     requestUpdate();
   }
   const auto count = static_cast<std::size_t>(std::max(0, places));
   if (m_row == nullptr || count == m_views.size()) {
-    return;
+    return formChanged;
   }
   while (m_views.size() > count) {
     m_row->removeChild(m_nodes.back());
@@ -103,6 +104,7 @@ void LivePlacesWidget::setPlaces(int places, bool dot) {
   m_row->setVisible(count > 0);
   m_row->setParticipatesInLayout(count > 0);
   sync();
+  return true;
 }
 
 float LivePlacesWidget::placeWidth() const noexcept {

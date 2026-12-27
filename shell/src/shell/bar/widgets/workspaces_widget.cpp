@@ -872,11 +872,9 @@ void WorkspacesWidget::updateContainerSize() {
   total = slideDots(total);
   const float nextWidth = m_isVertical ? m_indicatorHeight : total;
   const float nextHeight = m_isVertical ? total : m_indicatorHeight;
-  const bool sizeChanged = m_container->width() != nextWidth || m_container->height() != nextHeight;
-  m_container->setFrameSize(nextWidth, nextHeight);
-  if (Node* bounds = layoutBoundsNode(); sizeChanged && bounds != nullptr) {
-    bounds->markLayoutDirty();
-    requestUpdate();
+  if (m_container->width() != nextWidth || m_container->height() != nextHeight) {
+    resizeLaidOut(nextWidth, nextHeight);
+    m_resized = true;
   }
 }
 
@@ -1284,9 +1282,6 @@ void WorkspacesWidget::startAnimation() {
           applyItemLayouts();
           updateContainerSize();
           syncLens(true);
-          if (root() != nullptr) {
-            root()->markPaintDirty();
-          }
         },
         [this, index, anim] {
           m_items[index].*anim = 0;
@@ -1340,6 +1335,9 @@ void WorkspacesWidget::finishAnimation() {
     }
     std::erase_if(m_items, [](const Item& item) { return item.exiting; });
     updateContainerSize();
+    requestUpdate();
+  }
+  if (std::exchange(m_resized, false)) {
     requestUpdate();
   }
 

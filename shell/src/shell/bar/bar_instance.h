@@ -190,6 +190,7 @@ struct BarInstance {
   std::vector<BarCapsuleRun> startCapsuleRuns;
   std::vector<BarCapsuleRun> centerCapsuleRuns;
   std::vector<BarCapsuleRun> endCapsuleRuns;
+  bool widgetsNew = false; // not updated yet: they show no content, and the keyboard's rows do not know them
 
   // Maps each widget's root node to its Widget so hover-change events resolve to the owning widget.
   std::unordered_map<const Node*, Widget*> widgetByRoot;

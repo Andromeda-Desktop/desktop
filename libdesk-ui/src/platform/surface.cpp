@@ -106,6 +106,7 @@ namespace {
     RequestUpdateOnly,
     RequestLayout,
     RequestRedraw,
+    RequestPlacement,
     QueueFrameWork,
     ProcessFrameWork,
     QueueRender,
@@ -130,6 +131,9 @@ namespace {
       break;
     case SurfaceProfileEvent::RequestRedraw:
       ++entry.requestRedraw;
+      break;
+    case SurfaceProfileEvent::RequestPlacement:
+      ++entry.requestPlacement;
       break;
     case SurfaceProfileEvent::QueueFrameWork:
       ++entry.queuedFrameWork;
@@ -320,7 +324,7 @@ void Surface::frameDone(std::uint32_t callbackMs) {
   const bool invalidated =
       m_sceneRoot != nullptr && (m_sceneRoot->paintDirty() || m_sceneRoot->layoutDirty());
   const bool hasPendingWork =
-      runFrameTick || m_updateRequested || m_layoutRequested || m_redrawRequested || invalidated;
+      runFrameTick || m_updateRequested || m_layoutRequested || m_placementRequested || m_redrawRequested || invalidated;
   if (hasPendingWork) {
     if (runFrameTick) {
       m_pendingFrameTime = frameTimeFromCallback(callbackMs);
@@ -1101,6 +1105,12 @@ void Surface::requestLayout() {
   kickFrameLoop();
 }
 
+void Surface::requestPlacement() {
+  recordSurfaceProfileEvent(*this, SurfaceProfileEvent::RequestPlacement);
+  m_placementRequested = true;
+  kickFrameLoop();
+}
+
 void Surface::requestRedraw() {
   recordSurfaceProfileEvent(*this, SurfaceProfileEvent::RequestRedraw);
   if (m_frameTickCallback != nullptr && m_frameTicks == FrameTicks::EveryRedraw) {
@@ -1333,7 +1343,8 @@ void Surface::releaseRenderState() {
 }
 
 void Surface::preparePendingFrame() {
-  const bool callbackDue = m_prepareFrameCallback != nullptr && (m_updateRequested || m_layoutRequested);
+  const bool callbackDue =
+      m_prepareFrameCallback != nullptr && (m_updateRequested || m_layoutRequested || m_placementRequested);
   const bool localLayoutDue = m_sceneRoot != nullptr && m_sceneRoot->localLayoutPending();
   if (!callbackDue && !localLayoutDue) {
     return;
@@ -1353,6 +1364,7 @@ void Surface::preparePendingFrame() {
   const bool needsLayout = m_layoutRequested;
   m_updateRequested = false;
   m_layoutRequested = false;
+  m_placementRequested = false;
   ScopedBoolFlag preparing{m_inPrepareFrame};
   const float callbackMs =
       elapsedMs([this, needsUpdate, needsLayout] { m_prepareFrameCallback(needsUpdate, needsLayout); });
@@ -1368,7 +1380,7 @@ void Surface::preparePendingFrame() {
   if (m_sceneRoot != nullptr && m_sceneRoot->localLayoutPending()) {
     m_sceneRoot->layoutLocalPending(m_renderTarget.renderer());
   }
-  if (needsLayout && m_sceneRoot != nullptr) {
+  if ((needsLayout || !needsUpdate) && m_sceneRoot != nullptr) {
     m_sceneRoot->clearLayoutDirty();
   }
 }
@@ -1389,7 +1401,7 @@ void Surface::kickFrameLoop() {
   // instead of zero (which would waste the first tick at t=0).
   m_lastFrameAt = std::chrono::steady_clock::now();
 
-  if (m_updateRequested || m_layoutRequested) {
+  if (m_updateRequested || m_layoutRequested || m_placementRequested) {
     queueFrameWork();
     return;
   }

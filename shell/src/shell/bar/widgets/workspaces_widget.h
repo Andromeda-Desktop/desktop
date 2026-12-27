@@ -241,6 +241,7 @@ private:
   std::vector<WorkspaceState> m_cachedState;
   std::vector<Item> m_items;
   std::vector<ItemSnapshot> m_rebuildSnapshot;
+  bool m_resized = false; // the strip's length moved: a layout follows when it comes to rest
   bool m_rebuildPending = true;
   bool m_iconColorizeRefreshPending = false;
   std::uint64_t m_textMetricsGeneration = 0;
