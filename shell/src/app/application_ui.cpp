@@ -2479,8 +2479,10 @@ void Application::initWidgetControllersAndCallbacks() {
     Style::setGlass(appearance.glass, appearance.blurEnabled);
     // Reduce Transparency turns the lock clock's depth off.
     syncWallpaperDepth();
-    if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft) {
+    if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft
+        || Style::windowButtonStyle() != appearance.titleBarStyle) {
       Style::setWindowButtonsLeft(appearance.titleBarButtonsLeft);
+      Style::setWindowButtonStyle(appearance.titleBarStyle);
       m_settingsWindow.onWindowButtonsChanged();
     }
     MainLoop::setDeveloperDiagnostics(appearance.developerDiagnostics);
@@ -2494,6 +2496,7 @@ void Application::initWidgetControllersAndCallbacks() {
       m_settingsPortal->setAnimationSpeed(appearance.animationEnabled ? appearance.animationSpeed : 0.0);
       m_settingsPortal->setGlass(appearance.glass, appearance.blurEnabled);
       m_settingsPortal->setButtonsLeft(appearance.titleBarButtonsLeft);
+      m_settingsPortal->setButtonStyle(appearance.titleBarStyle);
       m_settingsPortal->publish();
     }
     syncToolkitTheme();

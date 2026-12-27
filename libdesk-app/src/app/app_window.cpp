@@ -28,6 +28,7 @@
 #include "ui/builders.h"
 #include "ui/controls/glyph.h"
 #include "ui/controls/spinner.h"
+#include "ui/controls/window_buttons.h"
 #include "ui/controls/alert.h"
 #include "ui/controls/box.h"
 #include "core/input/key_chord.h"
@@ -74,11 +75,7 @@ namespace {
   constexpr float kNavInset = 8.0F;
   constexpr float kHeaderGap = 8.0F;
   constexpr float kTitleExtra = 4.0F; // mockup .title margin-left
-  constexpr float kWindowButton = 24.0F;
   constexpr float kWindowButtonInset = 12.0F;
-  constexpr float kWindowButtonGap = 8.0F;
-  constexpr float kWindowButtonSymbol = 12.0F;
-  constexpr float kMaximizeSymbol = 10.0F; // the square glyph fills its box: 10 draws the mockup's 7 px square
   constexpr float kMoreDot = 2.0F;         // mockup #more: three small points 7 apart
   constexpr float kMoreDotGap = 5.0F;
   // Rulebook §9.12: an 8 px band outside the window, 16 x 16 corners. The compositor starts an edge resize only with
@@ -403,19 +400,6 @@ namespace {
     std::function<void()> m_closed;
   };
 
-  Button::ButtonPalette windowButtonPalette(bool close) {
-    const ColorSpec clear = clearColorSpec();
-    const ColorSpec label = colorSpecFromRole(ColorRole::Label2);
-    Button::ButtonPalette p;
-    p.normal = {.bg = clear, .border = clear, .label = label};
-    p.hover = close ? Button::ButtonStateColors{.bg = colorSpecFromRole(ColorRole::Danger), .border = clear,
-                                               .label = fixedColorSpec(rgba(1.0F, 1.0F, 1.0F, 1.0F))}
-                    : Button::ButtonStateColors{.bg = colorSpecFromRole(ColorRole::Fill1), .border = clear, .label = label};
-    p.pressed = close ? p.hover
-                      : Button::ButtonStateColors{.bg = colorSpecFromRole(ColorRole::Fill2), .border = clear, .label = label};
-    p.disabled = p.normal;
-    return p;
-  }
 // top over bottom, both straight alpha.
 Color stacked(const Color& top, const Color& bottom) {
   const float a = top.a + bottom.a * (1.0F - top.a);
@@ -1067,6 +1051,7 @@ bool AppWindow::open() {
       wasActive = st.activated;
       m_activated = st.activated;
       m_input.setWindowActive(m_activated);
+      m_activeChanged.emit(st.activated);
       if (m_activated) {
         static std::uint64_t focusCount = 0;
         m_focusOrder = ++focusCount;
@@ -2359,35 +2344,18 @@ std::unique_ptr<Button> AppWindow::buildMoreButton(std::string tooltip,
 }
 
 std::unique_ptr<Node> AppWindow::buildWindowButtons() {
-  const float s = m_uiScale;
-  auto buttons = ui::row({.align = FlexAlign::Center, .gap = kWindowButtonGap * s, .paddingH = (kWindowButtonInset - kNavInset) * s});
-  const bool maximized = m_surface != nullptr && m_surface->state().maximized;
-  const auto add = [&](const char* glyph, const char* command, bool close, Button** out) {
-    buttons->addChild(ui::button({
-        .out = out,
-        .glyph = std::string(glyph),
-        .glyphSize = (std::string_view(glyph) == "square" ? kMaximizeSymbol : kWindowButtonSymbol) * s,
-        .customPalette = windowButtonPalette(close),
-        .radius = kWindowButton * s / 2.0F,
-        .width = kWindowButton * s,
-        .height = kWindowButton * s,
-        .onClick = [this, id = std::string(command)] { m_commands.run(id); },
-        // Window commands have keys; Tab starts in the content.
-        .configure = [](Button& b) { b.setTabStop(false); },
-    }));
-  };
-  // The desktop's button layout: close, minimize, maximize on the left; minimize, maximize, close on the right.
-  if (Style::windowButtonsLeft()) {
-    add("x", "window.close", true, nullptr);
-  }
-  add("minus", "window.minimize", false, nullptr);
-  if (!m_config.fixedSize) {
-    add(maximized ? "minimize" : "square", "window.maximize", false, &m_maximizeButton);
-  }
-  if (!Style::windowButtonsLeft()) {
-    add("x", "window.close", true, nullptr);
-  }
-  return buttons;
+  const auto command = [this](const char* id) { return [this, id] { m_commands.run(id); }; };
+  return std::make_unique<WindowButtons>(WindowButtons::Spec{
+      .scale = m_uiScale,
+      .paddingH = (kWindowButtonInset - kNavInset) * m_uiScale,
+      .maximized = m_surface != nullptr && m_surface->state().maximized,
+      .active = m_activated,
+      .activeChanged = &m_activeChanged,
+      .close = command("window.close"),
+      .minimize = command("window.minimize"),
+      .maximize = m_config.fixedSize ? std::function<void()>{} : command("window.maximize"),
+      .maximizeOut = &m_maximizeButton,
+  });
 }
 
 void AppWindow::setContentCards(bool on) {
