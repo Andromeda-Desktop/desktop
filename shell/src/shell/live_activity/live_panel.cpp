@@ -64,6 +64,7 @@ void LivePanel::create() {
 }
 
 void LivePanel::onOpen(std::string_view /*context*/) {
+  m_faces.setMinutes(true);
   count();
 }
 
@@ -88,6 +89,7 @@ void LivePanel::count() {
 }
 
 void LivePanel::onClose() {
+  m_faces.setMinutes(false);
   m_second.stop();
   m_pendingFocus = nullptr;
   m_views.clear();

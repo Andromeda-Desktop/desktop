@@ -48,6 +48,14 @@ LiveFaces::LiveFaces(Services services, ConfigService& config, Options options, 
   waitForMinute();
 }
 
+void LiveFaces::setMinutes(bool on) {
+  if (!on) {
+    m_minute.stop();
+  } else if (!m_minute.active()) {
+    waitForMinute();
+  }
+}
+
 // Times move on the minute; nothing wakes in between.
 void LiveFaces::waitForMinute() {
   const auto now = Time::now().time_since_epoch();

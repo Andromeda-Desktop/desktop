@@ -350,6 +350,8 @@ Application::Application()
 }
 
 Application::~Application() {
+  // The panel factories use services that go from here on.
+  m_panelManager.stopBuildingPanels();
   ipc_events::setSink(nullptr);
   AtspiBridge::instance().stop();
   // A held screen's pictures are textures, and its text is read through m_pictureText.

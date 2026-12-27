@@ -58,6 +58,8 @@ public:
   [[nodiscard]] static Shown twoLines(Shown shown);
 
   LiveFaces(Services services, ConfigService& config, Options options, Hooks hooks);
+  // Whether `changed` comes on each minute; on at first. A card that is not shown turns it off.
+  void setMinutes(bool on);
 
   // The most useful thing the user left; none when there is nothing.
   [[nodiscard]] std::optional<Shown> left();

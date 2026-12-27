@@ -1819,6 +1819,7 @@ if build_tests
     'palette_tone',
     'panel_edge_placement',
     'panel_lifecycle',
+    'panel_slot',
     'path_browse',
     'pipe_io',
     'pipewire_error',

@@ -345,6 +345,13 @@ void Application::initIpc() {
         json += panelOpen ? "true" : "false";
         json += ",\n  \"activePanelId\": ";
         json += panelOpen ? ("\"" + m_panelManager.activePanelId() + "\"") : "null";
+        json += ",\n  \"panelsBuilt\": {";
+        std::string_view separator;
+        for (const auto& [id, built] : m_panelManager.panelsBuilt()) {
+          json += std::format("{}\"{}\": {}", separator, id, built);
+          separator = ", ";
+        }
+        json += "}";
         json += ",\n  \"locked\": ";
         json += m_lockScreen.isActive() ? "true" : "false";
         json += "\n}\n";
