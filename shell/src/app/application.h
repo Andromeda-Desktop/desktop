@@ -510,9 +510,9 @@ private:
   std::unique_ptr<CalendarBusService> m_calendarBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
-  // Owned by m_panelManager; told when m_softwareUpdateService changes.
+  // Owned by m_panelManager, null until first opened; told when m_softwareUpdateService changes.
   SetupWizardPanel* m_setupWizard = nullptr;
-  // Owned by m_panelManager.
+  // Owned by m_panelManager, each null until first opened.
   PolkitPanel* m_polkitPanel = nullptr;
   VpnPromptPanel* m_vpnPromptPanel = nullptr;
   SoftwareUpdateService* softwareUpdateService();
@@ -680,13 +680,13 @@ private:
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
-  LivePanel* m_livePanel = nullptr; // the panel manager owns it
+  LivePanel* m_livePanel = nullptr; // the panel manager owns it; null until first opened
   // Closes the card of the computer's numbers and does `what` once it is off the screen.
   void afterStatsCard(std::function<void()> what); // or the view around the game
   void toggleGameTools();
   GameView m_gameView;
   Timer m_afterStatsCard; // what the card asked for, once it is gone
-  StatsPanel* m_statsPanel = nullptr; // the panel manager owns it
+  StatsPanel* m_statsPanel = nullptr; // the panel manager owns it; null until first opened
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;

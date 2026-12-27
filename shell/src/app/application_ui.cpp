@@ -1008,65 +1008,71 @@ void Application::initPanelManagerAndPanels() {
       });
     });
   });
-  auto clipboardPanel = std::make_unique<ClipboardPanel>(&m_clipboardService, &m_configService, &m_asyncTextureCache);
-  clipboardPanel->setShowInFilesCallback(
-      [this, fileManager = std::make_shared<FileManager1>(m_bus.get())](const std::filesystem::path& path) {
-        m_panelManager.requestActivationToken("clipboard", [fileManager, path](const std::string& token) {
-          fileManager->showItem(path, token);
-        });
+  m_panelManager.registerPanel("clipboard", [this] {
+    auto clipboardPanel = std::make_unique<ClipboardPanel>(&m_clipboardService, &m_configService, &m_asyncTextureCache);
+    clipboardPanel->setShowInFilesCallback(
+        [this, fileManager = std::make_shared<FileManager1>(m_bus.get())](const std::filesystem::path& path) {
+          m_panelManager.requestActivationToken("clipboard", [fileManager, path](const std::string& token) {
+            fileManager->showItem(path, token);
+          });
+        }
+    );
+    clipboardPanel->setActivateCallback([this](const ClipboardEntry& entry) {
+      const ClipboardAutoPasteMode mode = m_configService.config().shell.clipboardAutoPaste;
+      if (mode == ClipboardAutoPasteMode::Off) {
+        m_panelManager.close();
+        return;
       }
-  );
-  clipboardPanel->setActivateCallback([this](const ClipboardEntry& entry) {
-    const ClipboardAutoPasteMode mode = m_configService.config().shell.clipboardAutoPaste;
-    if (mode == ClipboardAutoPasteMode::Off) {
-      m_panelManager.close();
-      return;
-    }
-    // Auto-paste injects a keystroke into whatever holds keyboard focus. The animated close keeps
-    // the panel surface (and its keyboard focus) alive for the duration of the reveal animation, so
-    // the keys would land on the closing panel instead of the target window. Close without animation
-    // so focus returns to the toplevel before we paste, mirroring the launcher's app-launch close.
-    m_panelManager.closePanel(false);
-    const bool isImage = entry.isImage();
-    m_clipboardAutoPasteTimer.stop();
-    m_clipboardAutoPasteTimer.start(std::chrono::milliseconds(150), [this, isImage] {
-      DeferredCall::callLaterIfAlive(m_alive, [this, isImage] {
-        const ClipboardAutoPasteMode activeMode = m_configService.config().shell.clipboardAutoPaste;
-        (void)clipboard_paste::pasteEntry(isImage, activeMode, m_virtualKeyboardService);
+      // Auto-paste injects a keystroke into whatever holds keyboard focus. The animated close keeps
+      // the panel surface (and its keyboard focus) alive for the duration of the reveal animation, so
+      // the keys would land on the closing panel instead of the target window. Close without animation
+      // so focus returns to the toplevel before we paste, mirroring the launcher's app-launch close.
+      m_panelManager.closePanel(false);
+      const bool isImage = entry.isImage();
+      m_clipboardAutoPasteTimer.stop();
+      m_clipboardAutoPasteTimer.start(std::chrono::milliseconds(150), [this, isImage] {
+        DeferredCall::callLaterIfAlive(m_alive, [this, isImage] {
+          const ClipboardAutoPasteMode activeMode = m_configService.config().shell.clipboardAutoPaste;
+          (void)clipboard_paste::pasteEntry(isImage, activeMode, m_virtualKeyboardService);
+        });
       });
     });
+    return clipboardPanel;
   });
-  m_panelManager.registerPanel("clipboard", std::move(clipboardPanel));
   auto shelfPanel = std::make_unique<shelf::ShelfPanel>(
       m_wayland, m_configService, m_renderContext, m_dock, m_toastOverlay, m_thumbnailService, m_bus.get(),
       [this] { return screenshotSettings(m_configService.config()).directory; }
   );
   m_shelf = shelfPanel.get();
   m_panelManager.registerPanel("shelf", std::move(shelfPanel));
-  m_panelManager.registerPanel("quick-capture", std::make_unique<QuickCapturePanel>(m_notes, m_configService));
+  m_panelManager.registerPanel("quick-capture", [this] {
+    return std::make_unique<QuickCapturePanel>(m_notes, m_configService);
+  });
   // The Spotlight launcher owns clipboard history as a mode (DESIGN.md "Launcher media modes").
   if (launcherSettings(m_configService.config()).layout == LauncherLayout::Full) {
     m_panelManager.setPanelAlias("clipboard", "launcher", "mode:Clipboard");
   }
   syncClipboardService();
   m_panelManager.setPanelAlias("session", "control-center", "session");
-  m_panelManager.registerPanel("display-mode", std::make_unique<DisplayModePanel>(m_wayland));
-  m_panelManager.registerPanel("test", std::make_unique<TestPanel>());
-  auto livePanel = std::make_unique<LivePanel>(
-      LiveFaces::Services{
-          .activities = &m_liveActivities,
-          .left = &m_leftBehind,
-          .mpris = mpris(),
-          .weather = &m_weatherService,
-          .calendar = &m_calendarService,
-          .notifications = &m_notificationManager,
-          .clipboard = &m_clipboardService,
-      },
-      m_configService, m_compositorPlatform
-  );
-  m_livePanel = livePanel.get();
-  m_panelManager.registerPanel("live", std::move(livePanel));
-  m_panelManager.registerPanel("phone", std::make_unique<PhonePanel>(m_linkService.get()));
+  m_panelManager.registerPanel("display-mode", [this] { return std::make_unique<DisplayModePanel>(m_wayland); });
+  m_panelManager.registerPanel("test", [] { return std::make_unique<TestPanel>(); });
+  m_panelManager.registerPanel("live", [this] {
+    auto livePanel = std::make_unique<LivePanel>(
+        LiveFaces::Services{
+            .activities = &m_liveActivities,
+            .left = &m_leftBehind,
+            .mpris = mpris(),
+            .weather = &m_weatherService,
+            .calendar = &m_calendarService,
+            .notifications = &m_notificationManager,
+            .clipboard = &m_clipboardService,
+        },
+        m_configService, m_compositorPlatform
+    );
+    m_livePanel = livePanel.get();
+    return livePanel;
+  });
+  m_panelManager.registerPanel("phone", [this] { return std::make_unique<PhonePanel>(m_linkService.get()); });
   const ControlCenterServices controlCenterServices{
       .notifications = &m_notificationManager,
       .audio = pipewire(),
@@ -1428,19 +1434,21 @@ void Application::initPanelManagerAndPanels() {
     m_launcherPanel = launcherPanel.get();
     m_panelManager.registerPanel("launcher", std::move(launcherPanel));
   }
-  m_panelManager.registerPanel(
-      "notification-center", std::make_unique<NotificationCenterPanel>(
-          &m_notificationManager, &m_compositorPlatform, &m_configService, &m_clipboardService
-      )
-  );
+  m_panelManager.registerPanel("notification-center", [this] {
+    return std::make_unique<NotificationCenterPanel>(
+        &m_notificationManager, &m_compositorPlatform, &m_configService, &m_clipboardService
+    );
+  });
   // Keep keybinds saved before the shortcut used the registered panel id.
   m_panelManager.setPanelAlias("notifications", "notification-center", {});
-  m_panelManager.registerPanel(
-      "calendar", std::make_unique<CalendarPanel>(&m_configService, &m_calendarService, &m_compositorPlatform, &m_countdownService)
-  );
-  m_panelManager.registerPanel(
-      "timer", std::make_unique<TimerPanel>(m_configService, m_countdownService, &m_calendarService)
-  );
+  m_panelManager.registerPanel("calendar", [this] {
+    return std::make_unique<CalendarPanel>(
+        &m_configService, &m_calendarService, &m_compositorPlatform, &m_countdownService
+    );
+  });
+  m_panelManager.registerPanel("timer", [this] {
+    return std::make_unique<TimerPanel>(m_configService, m_countdownService, &m_calendarService);
+  });
   if (compositors::isAndromeda()) {
     m_games = std::make_unique<compositors::andromeda::AndromedaGames>(
         m_compositorPlatform.andromedaRuntime(),
@@ -1508,38 +1516,40 @@ void Application::initPanelManagerAndPanels() {
         gameHooks
     );
   }
-  auto statsPanel = std::make_unique<StatsPanel>(
-      m_systemMonitor.get(),
-      StatsPanel::Hooks{
-          .watchApps =
-              [this](bool on) {
-                if (ActivityMonitor* monitor = ensureActivityMonitor(); monitor != nullptr) {
-                  on ? monitor->retain() : monitor->release();
-                }
-              },
-          .busiest = [this]() -> std::optional<StatsPanel::Busiest> {
-            // An app of the user, not a service, and only while it is really busy.
-            constexpr double kBusy = 3.0;
-            const ActivityRow* most = nullptr;
-            if (m_activityMonitor != nullptr) {
-              for (const ActivityRow& row : m_activityMonitor->activity().rows()) {
-                if ((row.hasWindow || !row.appId.empty()) && row.cpuPercent >= kBusy
-                    && (most == nullptr || row.cpuPercent > most->cpuPercent)) {
-                  most = &row;
+  m_panelManager.registerPanel("stats", [this, gameHooks] {
+    auto statsPanel = std::make_unique<StatsPanel>(
+        m_systemMonitor.get(),
+        StatsPanel::Hooks{
+            .watchApps =
+                [this](bool on) {
+                  if (ActivityMonitor* monitor = ensureActivityMonitor(); monitor != nullptr) {
+                    on ? monitor->retain() : monitor->release();
+                  }
+                },
+            .busiest = [this]() -> std::optional<StatsPanel::Busiest> {
+              // An app of the user, not a service, and only while it is really busy.
+              constexpr double kBusy = 3.0;
+              const ActivityRow* most = nullptr;
+              if (m_activityMonitor != nullptr) {
+                for (const ActivityRow& row : m_activityMonitor->activity().rows()) {
+                  if ((row.hasWindow || !row.appId.empty()) && row.cpuPercent >= kBusy
+                      && (most == nullptr || row.cpuPercent > most->cpuPercent)) {
+                    most = &row;
+                  }
                 }
               }
-            }
-            if (most == nullptr) {
-              return std::nullopt;
-            }
-            return StatsPanel::Busiest{.name = identityFor(*most).name, .cpuPercent = most->cpuPercent};
-          },
-          .openActivity = [this] { openActivityWindow({}, true); },
-      },
-      gameHooks
-  );
-  m_statsPanel = statsPanel.get();
-  m_panelManager.registerPanel("stats", std::move(statsPanel));
+              if (most == nullptr) {
+                return std::nullopt;
+              }
+              return StatsPanel::Busiest{.name = identityFor(*most).name, .cpuPercent = most->cpuPercent};
+            },
+            .openActivity = [this] { openActivityWindow({}, true); },
+        },
+        gameHooks
+    );
+    m_statsPanel = statsPanel.get();
+    return statsPanel;
+  });
   m_configService.addReloadCallback(
       [this] {
         if (m_launcherPanel != nullptr) {
@@ -1638,19 +1648,25 @@ void Application::initPanelManagerAndPanels() {
       m_wallpaperWindow.open(output, token);
     }
   }, [this] { m_wallpaperWindow.close(); }, [this] { return m_wallpaperWindow.isOpen(); });
-  m_panelManager.registerPanel("tray-drawer", std::make_unique<TrayDrawerPanel>(m_trayService.get(), &m_configService));
-  auto polkitPanel = std::make_unique<PolkitPanel>(&m_configService, [this] {
-                                 return m_polkitAgent.get();
-                               }, &m_askpassBroker, [this] { return m_authDialog.mode(); },
-                               [this](AuthDialogEvent event) { handleAuthDialog(event); });
-  m_polkitPanel = polkitPanel.get();
-  m_panelManager.registerPanel("polkit", std::move(polkitPanel));
-  auto vpnPromptPanel = std::make_unique<VpnPromptPanel>(
-      [this] { return networkSecretAgent(); },
-      [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { syncVpnPrompt(); }); }
-  );
-  m_vpnPromptPanel = vpnPromptPanel.get();
-  m_panelManager.registerPanel(VpnPromptPanel::kPanelId, std::move(vpnPromptPanel));
+  m_panelManager.registerPanel("tray-drawer", [this] {
+    return std::make_unique<TrayDrawerPanel>(m_trayService.get(), &m_configService);
+  });
+  m_panelManager.registerPanel("polkit", [this] {
+    auto polkitPanel = std::make_unique<PolkitPanel>(
+        &m_configService, [this] { return m_polkitAgent.get(); }, &m_askpassBroker,
+        [this] { return m_authDialog.mode(); }, [this](AuthDialogEvent event) { handleAuthDialog(event); }
+    );
+    m_polkitPanel = polkitPanel.get();
+    return polkitPanel;
+  });
+  m_panelManager.registerPanel(VpnPromptPanel::kPanelId, [this] {
+    auto vpnPromptPanel = std::make_unique<VpnPromptPanel>(
+        [this] { return networkSecretAgent(); },
+        [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { syncVpnPrompt(); }); }
+    );
+    m_vpnPromptPanel = vpnPromptPanel.get();
+    return vpnPromptPanel;
+  });
   m_setupKeep = std::make_unique<setup::KeepPrompt>(m_dirWatcher, setup::KeepPrompt::Host{
       .open = [this] { m_panelManager.openPanel("setup-keep", PanelOpenRequest{}); },
       .close = [this] { m_panelManager.closePanelById("setup-keep"); },
@@ -1667,13 +1683,24 @@ void Application::initPanelManagerAndPanels() {
             m_settingsWindow.onSetupAnswered(kept);
           },
   });
-  m_panelManager.registerPanel("setup-keep", m_setupKeep->makePanel());
+  m_panelManager.registerPanel("setup-keep", [this] { return m_setupKeep->makePanel(); }, PanelHosting::Persistent);
   initSafeMode();
-  auto setupWizard = std::make_unique<SetupWizardPanel>(&m_configService, &m_wayland, m_linkService.get(),
-                                                        m_systemBus.get(), [this] { return softwareUpdateService(); });
-  m_setupWizard = setupWizard.get();
-  m_panelManager.registerPanel("setup-wizard", std::move(setupWizard));
-  m_settingsWindow.setOnClosed([this] { m_setupWizard->onSettingsGone(); });
+  m_panelManager.registerPanel("setup-wizard", [this] {
+    auto setupWizard = std::make_unique<SetupWizardPanel>(
+        &m_configService, &m_wayland, m_linkService.get(), m_systemBus.get(),
+        [this] { return softwareUpdateService(); }
+    );
+    // Both are made later in initUi, before anything can open a panel.
+    setupWizard->setSetupFolder(*m_setupFolder);
+    setupWizard->setSetupSteps(*m_setupSteps);
+    m_setupWizard = setupWizard.get();
+    return setupWizard;
+  });
+  m_settingsWindow.setOnClosed([this] {
+    if (m_setupWizard != nullptr) {
+      m_setupWizard->onSettingsGone();
+    }
+  });
 
   if (SetupWizardPanel::isFirstRun(m_configService)) {
     DeferredCall::callLater([] { PanelManager::instance().togglePanel("setup-wizard"); });
@@ -2140,7 +2167,6 @@ void Application::initBarDockAndLayout() {
   m_setupFolder = std::make_unique<setup::Folder>(m_dirWatcher, m_fileWatcher, m_notificationManager);
   m_setupFolder->start();
   m_settingsWindow.setSetupFolder(*m_setupFolder);
-  m_setupWizard->setSetupFolder(*m_setupFolder);
   m_configService.addReloadCallback([this] { m_setupFolder->settingsChanged(); });
   m_setupSteps = std::make_unique<setup::Steps>(
       setup::Steps::Host{
@@ -2164,7 +2190,6 @@ void Application::initBarDockAndLayout() {
       m_notificationManager
   );
   m_settingsWindow.setSetupSteps(*m_setupSteps);
-  m_setupWizard->setSetupSteps(*m_setupSteps);
   m_setupSteps->start();
   DeferredCall::callLaterIfAlive(m_alive, [this] { m_setupKeep->sync(); });
   m_configService.addReloadCallback([this] {

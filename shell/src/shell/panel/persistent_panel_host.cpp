@@ -48,8 +48,20 @@ void PersistentPanelHost::initialize(
   m_grab = &grab;
 }
 
-void PersistentPanelHost::registerPanel(const std::string& id, std::unique_ptr<Panel> content) {
-  m_panels[id] = std::move(content);
+void PersistentPanelHost::registerPanel(const std::string& id, PanelSlot<Panel> slot) {
+  m_panels.insert_or_assign(id, std::move(slot));
+}
+
+void PersistentPanelHost::stopBuildingPanels() {
+  for (auto& entry : m_panels) {
+    entry.second.seal();
+  }
+}
+
+void PersistentPanelHost::appendPanelsBuilt(std::vector<std::pair<std::string, bool>>& out) const {
+  for (const auto& [id, slot] : m_panels) {
+    out.emplace_back(id, slot.built() != nullptr);
+  }
 }
 
 void PersistentPanelHost::setPanelClosedCallback(std::function<void()> callback) {
@@ -132,7 +144,10 @@ void PersistentPanelHost::open(const std::string& id, wl_output* output, std::st
     return;
   }
 
-  Panel* panel = panelIt->second.get();
+  Panel* panel = panelIt->second.build(panelIt->first);
+  if (panel == nullptr) {
+    return;
+  }
   panel->setContentScale(shell::panel_surface::contentScale(m_config));
   panel->setPendingOpenContext(context);
 

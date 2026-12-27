@@ -615,12 +615,43 @@ void PanelManager::onAttachedBarRevealSettled(wl_output* output, std::string_vie
   requestFrameTick();
 }
 
-void PanelManager::registerPanel(const std::string& id, std::unique_ptr<Panel> content) {
-  if (content != nullptr && content->isPersistent()) {
-    m_persistentHost.registerPanel(id, std::move(content));
+void PanelManager::registerPanel(const std::string& id, PanelSlot<Panel>::Factory factory, PanelHosting hosting) {
+  if (hosting == PanelHosting::Persistent) {
+    m_persistentHost.registerPanel(id, PanelSlot<Panel>(std::move(factory)));
     return;
   }
-  m_panels[id] = std::move(content);
+  m_panels.insert_or_assign(id, PanelSlot<Panel>(std::move(factory)));
+}
+
+void PanelManager::registerPanel(const std::string& id, std::unique_ptr<Panel> content) {
+  if (content != nullptr && content->isPersistent()) {
+    m_persistentHost.registerPanel(id, PanelSlot<Panel>(std::move(content)));
+    return;
+  }
+  m_panels.insert_or_assign(id, PanelSlot<Panel>(std::move(content)));
+}
+
+Panel* PanelManager::getOrBuildPanel(const std::string& id) {
+  const auto it = m_panels.find(id);
+  // The id and the slot stay put if the factory registers another panel; the iterator may not.
+  return it != m_panels.end() ? it->second.build(it->first) : nullptr;
+}
+
+void PanelManager::stopBuildingPanels() {
+  for (auto& entry : m_panels) {
+    entry.second.seal();
+  }
+  m_persistentHost.stopBuildingPanels();
+}
+
+std::vector<std::pair<std::string, bool>> PanelManager::panelsBuilt() const {
+  std::vector<std::pair<std::string, bool>> panels;
+  for (const auto& [id, slot] : m_panels) {
+    panels.emplace_back(id, slot.built() != nullptr);
+  }
+  m_persistentHost.appendPanelsBuilt(panels);
+  std::ranges::sort(panels);
+  return panels;
 }
 
 void PanelManager::unregisterPanel(const std::string& id) {
@@ -639,7 +670,7 @@ void PanelManager::unregisterPanel(const std::string& id) {
     if (m_lifecycle.initializing()) {
       // initialize() is still on the stack and destroyPanel would free its surface: keep the
       // panel alive and destroy it from the main loop once the open has returned.
-      m_retiredActivePanel = std::move(it->second);
+      m_retiredActivePanel = it->second.release();
       m_panels.erase(it);
       DeferredCall::callLaterIfAlive(m_alive, [this] {
         if (m_activePanel != nullptr && m_activePanel == m_retiredActivePanel.get()) {
@@ -686,6 +717,8 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     }});
     return;
   }
+  // Built before this open changes anything: a constructor may call back into the manager.
+  Panel* const panel = getOrBuildPanel(panelId);
   // tools/measure-launch.py reads this line: it has no poll delay, unlike the compositor commit probe.
   const auto logFirstFrame = [panelId, start = std::chrono::steady_clock::now()](Surface& surface) {
     surface.callOnNextPresent([panelId, start] {
@@ -774,8 +807,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     }
   }
 
-  auto it = m_panels.find(panelId);
-  if (it == m_panels.end()) {
+  if (panel == nullptr) {
     kLog.warn("panel manager: unknown panel \"{}\"", panelId);
     return;
   }
@@ -793,7 +825,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
     destroyPanelNow();
   }
 
-  m_activePanel = it->second.get();
+  m_activePanel = panel;
   m_activePanelId = panelId;
   m_activePanel->setContentScale(shell::panel_surface::contentScale(m_config));
   m_pendingOpenContext = std::string(request.context);
@@ -2145,8 +2177,8 @@ void PanelManager::prewarmNext() {
   }
   const std::string id = std::move(m_prewarmQueue.back());
   m_prewarmQueue.pop_back();
-  if (auto it = m_panels.find(id); it != m_panels.end()) {
-    Panel& panel = *it->second;
+  if (Panel* const built = getOrBuildPanel(id); built != nullptr) {
+    Panel& panel = *built;
     float scale = 1.0F;
     if (m_platform != nullptr) {
       if (const auto* output = m_platform->wayland().findOutputByWl(m_platform->preferredInteractiveOutput());
