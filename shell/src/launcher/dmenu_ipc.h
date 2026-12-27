@@ -12,7 +12,6 @@
 #include <vector>
 
 class LauncherProvider;
-class PanelManager;
 
 // Dedicated Unix socket implementing the `andromeda-shell dmenu` stdin/stdout contract.
 // The main IPC service is synchronous and line-capped, so it cannot carry large
@@ -33,10 +32,12 @@ public:
     std::function<void(std::unique_ptr<LauncherProvider>)> addProvider;
     std::function<void(std::string_view providerId, std::string_view placeholder)> setScopedProvider;
     std::function<void(std::string_view prefix)> clearProvidersWithIdPrefix;
+    std::function<bool()> isOpen;
+    std::function<void()> open;
   };
 
+  // A session that ends before every hook is set is closed without an answer.
   void setLauncher(LauncherHooks hooks);
-  void setPanelManager(PanelManager* panelManager);
 
 protected:
   void doAddPollFds(std::vector<pollfd>& fds) override;
@@ -69,7 +70,6 @@ private:
   int m_listenFd = -1;
   std::string m_socketPath;
   LauncherHooks m_launcher;
-  PanelManager* m_panelManager = nullptr;
   std::size_t m_nextToken = 1;
   std::vector<std::unique_ptr<Session>> m_sessions;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);

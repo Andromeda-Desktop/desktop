@@ -90,7 +90,7 @@ int main(int argc, char* argv[]) {
   TEST_CHECK(actions[0].id == "new-window" && actions[0].name == "New Window");
   TEST_CHECK(actions[0].exec == "andromeda-locale-probe --new-window");
 
-  AppProvider provider(nullptr, nullptr);
+  AppProvider provider(nullptr, nullptr, {});
   provider.initialize();
   const auto translatedSearch = provider.query("Диск");
   TEST_CHECK(findResult(translatedSearch, "Disk Locale Probe").id == (applications / "andromeda-locale-probe.desktop"));

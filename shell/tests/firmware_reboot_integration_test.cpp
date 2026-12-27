@@ -1,3 +1,4 @@
+#include "app/launcher_hooks.h"
 #include "app/session_lock.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
@@ -191,7 +192,7 @@ label = "Restart to firmware now"
       done(true);
     };
     SessionActionRunner runner(platform, sessionLockOf(lockScreen), runnerHooks);
-    SessionProvider launcher(&config, &runner);
+    SessionProvider launcher(&config, sessionHooksOf(runner));
     const auto results = launcher.query("");
     const auto item = std::ranges::find(results, "Restart to firmware now", &LauncherResult::title);
     TEST_CHECK(item != results.end() && launcher.activate(*item));

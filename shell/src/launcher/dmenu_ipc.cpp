@@ -5,7 +5,6 @@
 #include "launcher/dmenu_socket_path.h"
 #include "launcher/dmenu_stdin_provider.h"
 #include "protocols/ipc_channel.h"
-#include "shell/panel/panel_manager.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -63,8 +62,6 @@ bool DmenuIpcService::start() {
 }
 
 void DmenuIpcService::setLauncher(LauncherHooks hooks) { m_launcher = std::move(hooks); }
-
-void DmenuIpcService::setPanelManager(PanelManager* panelManager) { m_panelManager = panelManager; }
 
 void DmenuIpcService::doAddPollFds(std::vector<pollfd>& fds) {
   if (m_listenFd >= 0) {
@@ -197,12 +194,12 @@ void DmenuIpcService::flushSessionResponse(Session& session) {
 
 void DmenuIpcService::finalizeSession(Session& session) {
   if (!m_launcher.addProvider || !m_launcher.setScopedProvider || !m_launcher.clearProvidersWithIdPrefix
-      || m_panelManager == nullptr) {
+      || !m_launcher.isOpen || !m_launcher.open) {
     discardSession(session.connFd);
     return;
   }
   // Only one dmenu session can drive the launcher at a time; don't disrupt an open one.
-  if (m_panelManager->isOpenPanel("launcher")) {
+  if (m_launcher.isOpen()) {
     kLog.debug("rejecting session {}: launcher already open", session.token);
     discardSession(session.connFd);
     return;
@@ -249,12 +246,12 @@ void DmenuIpcService::finalizeSession(Session& session) {
   m_launcher.setScopedProvider(providerId, prompt);
   // The panel says nothing when it cannot open (no usable screen): the client then gets its answer here.
   session.openCheck.start(kOpenDeadline, [this, connFd] {
-    if (!m_panelManager->isOpenPanel("launcher")) {
+    if (!m_launcher.isOpen || !m_launcher.isOpen()) {
       kLog.warn("dmenu: the launcher did not open; closing the session");
       completeSession(connFd, std::nullopt);
     }
   });
-  m_panelManager->openPanel("launcher", PanelOpenRequest{});
+  m_launcher.open();
 }
 
 void DmenuIpcService::completeSession(int connFd, std::optional<std::string> selection) {

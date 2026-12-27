@@ -2,7 +2,7 @@
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
 #include "session/session_settings.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "shell/settings/keybind_recorder.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"

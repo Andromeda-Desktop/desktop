@@ -91,7 +91,7 @@ namespace {
   private:
     std::string m_id;
     std::vector<LauncherResult> m_results;
-    FilesProvider m_files{nullptr, nullptr};
+    FilesProvider m_files{nullptr, nullptr, [](auto done) { done({}); }};
   };
 
   // A store with three apps that answers at once; LAUNCHER_SHEET_ICONS=dir holds their icons as <id>.png.

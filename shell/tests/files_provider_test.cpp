@@ -73,7 +73,7 @@ int main() {
   fs::create_directories(dir);
   setenv("XDG_RUNTIME_DIR", dir.c_str(), 1);
   Daemon daemon(dir / "andromeda-index.sock");
-  FilesProvider files(nullptr, nullptr);
+  FilesProvider files(nullptr, nullptr, [](auto done) { done({}); });
   int changes = 0;
   files.setResultsChangedCallback([&] { ++changes; });
 
@@ -149,7 +149,7 @@ int main() {
 
   // Without a daemon the first letters change nothing.
   setenv("XDG_RUNTIME_DIR", (dir / "none").c_str(), 1);
-  FilesProvider alone(nullptr, nullptr);
+  FilesProvider alone(nullptr, nullptr, [](auto done) { done({}); });
   int shown = 0;
   alone.setResultsChangedCallback([&] { ++shown; });
   TEST_CHECK(alone.query("b").empty() && !alone.isLoading() && alone.answeredQuery() == "b" && shown == 0);

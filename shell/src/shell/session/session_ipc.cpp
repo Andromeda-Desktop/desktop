@@ -5,7 +5,7 @@
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
 #include "session/session_settings.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "shell/session/session_action_runner.h"
 
 #include <string>

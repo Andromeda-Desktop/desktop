@@ -81,16 +81,9 @@
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_events.h"
-#include "launcher/app_provider.h"
+#include "app/launcher_hooks.h"
 #include "launcher/clipboard_provider.h"
-#include "launcher/dmenu_provider.h"
-#include "launcher/emoji_provider.h"
-#include "launcher/math_provider.h"
-#include "launcher/plugin_launcher_provider.h"
-#include "launcher/session_provider.h"
-#include "launcher/wallpaper_provider.h"
 #include "launcher/web_search_provider.h"
-#include "launcher/window_provider.h"
 #include "net/url_open.h"
 #include "notification/notification_settings.h"
 #include "notification/notifications.h"
@@ -117,7 +110,7 @@
 #include "shell/panel/plugin_panel.h"
 #include "shell/network/vpn_prompt_panel.h"
 #include "shell/polkit/polkit_panel.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/setup/setup_keep_prompt.h"
@@ -3060,7 +3053,8 @@ void Application::initSessionBusServices() {
                     if (m_lockScreen.isActive()) {
                       return false;
                     }
-                    return WebSearchProvider(&m_compositorPlatform).search(text, activationToken);
+                    return WebSearchProvider(launcherActivationOf(m_panelManager), &m_compositorPlatform)
+                        .search(text, activationToken);
                   },
               .readText =
                   [this](const std::string& text) {

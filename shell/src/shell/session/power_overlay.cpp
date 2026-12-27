@@ -14,7 +14,7 @@
 #include "render/scene/countdown_ring_node.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "shell/session/session_action_runner.h"
 #include "shell/session/session_guard.h"
 #include "ui/controls/alert.h"

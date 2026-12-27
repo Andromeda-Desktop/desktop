@@ -3,8 +3,8 @@
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_platform.h"
 #include "dbus/appmenu/app_menu_registrar.h"
+#include "dbus/appmenu/dbus_menu_client.h"
 #include "dbus/session_bus.h"
-#include "shell/bar/widgets/dbus_menu_client.h"
 #include "shell/bar/widgets/dsk_menu_client.h"
 #include "shell/bar/widgets/gtk_menu_client.h"
 

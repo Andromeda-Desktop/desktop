@@ -19,7 +19,8 @@ class SessionBus;
 // Clipboard history as a launcher mode (DESIGN.md "Launcher media modes"): newest first, pinned on top.
 class ClipboardProvider : public LauncherProvider, public LauncherClipboardRole {
 public:
-  ClipboardProvider(ClipboardService* clipboard, SessionBus* bus) : m_clipboard(clipboard), m_fileManager(bus) {}
+  ClipboardProvider(ClipboardService* clipboard, SessionBus* bus, ActivationTokenRequest activationToken)
+      : m_clipboard(clipboard), m_fileManager(bus), m_activationToken(std::move(activationToken)) {}
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "clip"; }
   [[nodiscard]] std::string_view id() const override { return "Clipboard"; }
@@ -68,6 +69,7 @@ private:
   // Engaged while the launcher is open.
   ClipboardService::PayloadHold m_payloadHold;
   FileManager1 m_fileManager;
+  ActivationTokenRequest m_activationToken;
   std::function<void()> m_onResultsChanged;
   std::function<void(std::string, bool)> m_onActivationDone;
   // Row thumbnails as data URIs (the texture cache decodes them off the main thread), by storage id; empty while one

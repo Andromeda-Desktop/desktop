@@ -1,4 +1,4 @@
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 
 #include <string_view>
 

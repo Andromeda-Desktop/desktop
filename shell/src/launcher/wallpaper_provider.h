@@ -11,15 +11,11 @@
 class ConfigService;
 class WaylandConnection;
 
-namespace noctalia::theme {
-  class ThemeService;
-}
-
 class WallpaperProvider : public LauncherProvider {
 public:
-  WallpaperProvider(
-      ConfigService* config, WaylandConnection* wayland, noctalia::theme::ThemeService* themeService = nullptr
-  );
+  // `directory` answers where the wallpapers of the current light or dark look are; it is set, and asked only with a
+  // config.
+  WallpaperProvider(ConfigService* config, WaylandConnection* wayland, std::function<std::string()> directory);
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "wall"; }
   [[nodiscard]] std::string_view id() const override { return "Wallpaper"; }
@@ -54,5 +50,5 @@ private:
 
   ConfigService* m_config = nullptr;
   WaylandConnection* m_wayland = nullptr;
-  noctalia::theme::ThemeService* m_themeService = nullptr;
+  std::function<std::string()> m_directory;
 };

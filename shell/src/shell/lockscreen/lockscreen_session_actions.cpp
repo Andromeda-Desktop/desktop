@@ -1,6 +1,6 @@
 #include "shell/lockscreen/lockscreen_session_actions.h"
 
-#include "shell/session/session_action_meta.h"
+#include "session/session_action_meta.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

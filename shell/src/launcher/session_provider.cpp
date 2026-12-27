@@ -2,9 +2,8 @@
 
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "session/session_action_meta.h"
 #include "session/session_settings.h"
-#include "shell/session/session_action_meta.h"
-#include "shell/session/session_action_runner.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
 
@@ -135,8 +134,7 @@ namespace {
 
 } // namespace
 
-SessionProvider::SessionProvider(ConfigService* config, SessionActionRunner* actionRunner)
-    : m_config(config), m_actionRunner(actionRunner) {}
+SessionProvider::SessionProvider(ConfigService* config, Hooks hooks) : m_config(config), m_hooks(std::move(hooks)) {}
 
 std::string SessionProvider::displayName() const { return i18n::tr("launcher.providers.session.title"); }
 
@@ -196,9 +194,6 @@ std::optional<LauncherResult> SessionProvider::resultById(const std::string& id)
 }
 
 bool SessionProvider::activate(const LauncherResult& result) {
-  if (m_actionRunner == nullptr) {
-    return false;
-  }
   if (!result.providerId.empty() && result.providerId != id()) {
     return false;
   }
@@ -213,9 +208,9 @@ bool SessionProvider::activate(const LauncherResult& result) {
     if (entry.index == index && entry.config.action == action) {
       if (entry.config.action == "reboot_uefi"
           && (!entry.config.command.has_value() || StringUtils::trim(*entry.config.command).empty())) {
-        m_actionRunner->requestFirmwareReboot(true);
+        m_hooks.rebootToFirmware();
       } else {
-        m_actionRunner->invoke(entry.config, {}, SessionActionRunner::PowerInteraction::Manual);
+        m_hooks.run(entry.config);
       }
       return true;
     }

@@ -1,6 +1,6 @@
 // App menu commands for the launcher: only visible, enabled leaves, with the menus above them as the path.
+#include "dbus/appmenu/dbus_menu_client.h"
 #include "launcher/menu_provider.h"
-#include "shell/bar/widgets/dbus_menu_client.h"
 
 #include <iostream>
 
