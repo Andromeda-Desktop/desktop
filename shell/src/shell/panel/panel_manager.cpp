@@ -177,11 +177,11 @@ namespace {
       const std::function<std::optional<BarConfig>(wl_output*, std::string_view)>& barConfigProvider,
       std::string_view barName = {}
   ) {
-    if (configService == nullptr || configService->config().bars.empty()) {
+    if (configService == nullptr || bars(configService->config()).empty()) {
       return BarConfig{};
     }
 
-    const auto& bars = configService->config().bars;
+    const auto& bars = ::bars(configService->config());
     const std::string_view panelAnchorBar = configService->config().shell.panelAnchorBar;
     const std::string_view effectiveName = !panelAnchorBar.empty() ? panelAnchorBar : barName;
 
@@ -191,7 +191,7 @@ namespace {
     }
 
     const auto resolve = [wlOutput, configService](const BarConfig& bar) {
-      return wlOutput != nullptr ? ConfigService::resolveForOutput(bar, *wlOutput, configService->config().accessibility.uiScale) : bar;
+      return wlOutput != nullptr ? barForOutput(bar, *wlOutput, configService->config().accessibility.uiScale) : bar;
     };
     const auto runtimeConfig = [&](std::string_view name) -> std::optional<BarConfig> {
       if (!barConfigProvider || output == nullptr) {
@@ -245,8 +245,8 @@ namespace {
     }
 
     std::size_t count = 0;
-    for (const auto& bar : configService->config().bars) {
-      const BarConfig resolved = wlOutput != nullptr ? ConfigService::resolveForOutput(bar, *wlOutput, configService->config().accessibility.uiScale) : bar;
+    for (const auto& bar : bars(configService->config())) {
+      const BarConfig resolved = wlOutput != nullptr ? barForOutput(bar, *wlOutput, configService->config().accessibility.uiScale) : bar;
       if (!resolved.enabled || resolved.position != position) {
         continue;
       }

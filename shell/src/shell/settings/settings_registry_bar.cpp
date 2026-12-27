@@ -1,6 +1,7 @@
 #include "shell/settings/settings_registry_internal.h"
 #include "config/app_icon_settings.h"
 
+#include "bar/bar_settings_schema.h"
 #include "config/config_types.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
@@ -77,7 +78,7 @@ namespace settings {
     const auto& positionSelect = ctx.positionSelect;
 
     // Bar: register every configured bar so global search can surface settings from all of them.
-    for (const auto& bar : cfg.bars) {
+    for (const auto& bar : bars(cfg)) {
       constexpr SettingsSection section = SettingsSection::Bar;
       const std::vector<std::string> root = {"bar", bar.name};
       auto path = [&](std::string key) {
@@ -85,7 +86,7 @@ namespace settings {
         p.push_back(std::move(key));
         return p;
       };
-      auto barRows = generateSchemaEntries(andromeda::config::schema::barFieldsSchema(), bar, root);
+      auto barRows = generateSchemaEntries(barFieldsSchema(), bar, root);
       appendRow(entries, barRows, "enabled");
       entries.push_back(makeEntry(
           section, "general", tr("settings.schema.shared.position.label"),
@@ -107,7 +108,7 @@ namespace settings {
     const auto& positionSelect = ctx.positionSelect;
 
     // Bar monitor overrides (all bars).
-    for (const auto& bar : cfg.bars) {
+    for (const auto& bar : bars(cfg)) {
       for (const auto& ovr : bar.monitorOverrides) {
         constexpr SettingsSection section = SettingsSection::Bar;
         const std::vector<std::string> root = {"bar", bar.name, "monitor", ovr.match};
@@ -118,7 +119,7 @@ namespace settings {
         };
 
         const BarConfig resolved = resolveBarMonitorOverride(bar, ovr);
-        auto ovrRows = generateSchemaEntries(andromeda::config::schema::barFieldsSchema(), resolved, root);
+        auto ovrRows = generateSchemaEntries(barFieldsSchema(), resolved, root);
         appendRow(entries, ovrRows, "enabled");
         entries.push_back(makeEntry(
             section, "general", tr("settings.schema.shared.position.label"),

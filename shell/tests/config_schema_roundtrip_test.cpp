@@ -10,6 +10,7 @@
 //                    reference (locks the resolve-and-flatten monitor-override emit).
 //   - clamp goldens: pin parse-time range behavior.
 
+#include "bar/bar_settings_schema.h"
 #include "capture/screenshot_settings.h"
 #include "config/config_export.h"
 #include "config/config_types.h"
@@ -514,7 +515,7 @@ not_a_setting = true
 
     c.system.background = {.warn = false, .memoryMb = 350, .minUptimeMinutes = 45};
 
-    c.bars = {makeProbeBar()};
+    c.features.get<BarSettings>().bars = {makeProbeBar()};
     return c;
   }
 
@@ -644,17 +645,17 @@ width = 700
     BarMonitorOverride monitor;
     monitor.match = "DP-1";
     bar.monitorOverrides.push_back(monitor);
-    before.bars.push_back(bar);
+    before.features.get<BarSettings>().bars.push_back(bar);
 
     Config scaleChanged = before;
-    scaleChanged.bars.front().monitorOverrides.front().scale = 1.5F;
-    if (!computeConfigChangeSet(before, scaleChanged).bars) {
+    scaleChanged.features.get<BarSettings>().bars.front().monitorOverrides.front().scale = 1.5F;
+    if (!computeConfigChangeSet(before, scaleChanged).changed<BarSettings>()) {
       fail("monitor scale override did not mark bars changed");
     }
 
     Config blurChanged = before;
-    blurChanged.bars.front().monitorOverrides.front().compositorBlur = false;
-    if (!computeConfigChangeSet(before, blurChanged).bars) {
+    blurChanged.features.get<BarSettings>().bars.front().monitorOverrides.front().compositorBlur = false;
+    if (!computeConfigChangeSet(before, blurChanged).changed<BarSettings>()) {
       fail("monitor compositor_blur override did not mark bars changed");
     }
   }
@@ -1046,7 +1047,7 @@ widget_spacing = 8
         }
       }
     }
-    if (!(rt == probe.bars[0])) {
+    if (!(rt == bars(probe)[0])) {
       fail("bar: read inverse did not reconstruct the original bar (incl. monitor override)");
     }
   }

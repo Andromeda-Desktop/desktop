@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bar/bar_settings.h"
 #include "core/timer_manager.h"
 #include "dock/dock_settings.h"
 #include "ipc/ipc_invocation_context.h"

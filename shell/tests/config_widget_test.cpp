@@ -1,3 +1,4 @@
+#include "bar/bar_settings.h"
 #include "config/feature_settings.h"
 #include "config/widget_config.h"
 #include "dock/dock_settings.h"

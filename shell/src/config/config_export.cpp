@@ -1,8 +1,6 @@
 #include "config/config_export.h"
 
-#include "config/schema/config_schema.h"
 #include "config/schema/config_sections.h"
-#include "config/schema/engine.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -131,32 +129,6 @@ namespace config_export {
       return table;
     }
 
-    // Base bar always emits position; the concrete fields come from the schema.
-    // Each monitor override is resolved against the base and flattened through the
-    // same schema, with match + (optional) position written explicitly — the
-    // override's own optional fields are never serialized directly.
-    toml::table barConfigTable(const BarConfig& bar) {
-      toml::table table = schema::writeTable(bar, schema::barFieldsSchema());
-      table.insert_or_assign("position", bar.position);
-
-      if (!bar.monitorOverrides.empty()) {
-        toml::table monitors;
-        for (const auto& ovr : bar.monitorOverrides) {
-          if (ovr.match.empty()) {
-            continue;
-          }
-          toml::table monitor = schema::writeTable(resolveBarMonitorOverride(bar, ovr), schema::barFieldsSchema());
-          monitor.insert_or_assign("match", ovr.match);
-          if (ovr.position) {
-            monitor.insert_or_assign("position", *ovr.position);
-          }
-          monitors.insert_or_assign(ovr.match, std::move(monitor));
-        }
-        table.insert_or_assign("monitor", std::move(monitors));
-      }
-      return table;
-    }
-
     toml::table widgetsPlacementTable(
         bool enabled, std::int32_t schemaVersion, const DesktopWidgetsGridState& grid,
         const std::vector<DesktopWidgetState>& widgets
@@ -241,18 +213,6 @@ namespace config_export {
         )
     );
     root.insert_or_assign("desktop_widgets", desktopWidgetsTable(config.desktopWidgets));
-
-    toml::table barRoot;
-    toml::array barOrder;
-    for (const auto& bar : config.bars) {
-      if (bar.name.empty()) {
-        continue;
-      }
-      barOrder.push_back(bar.name);
-      barRoot.insert_or_assign(bar.name, barConfigTable(bar));
-    }
-    barRoot.insert_or_assign("order", std::move(barOrder));
-    root.insert_or_assign("bar", std::move(barRoot));
 
     toml::table widgetRoot;
     std::vector<std::string> widgetNames;

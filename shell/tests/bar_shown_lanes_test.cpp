@@ -1,6 +1,7 @@
 // The Bar page lists what the bar draws, and the first edit of an untouched bar keeps the rest of it.
 
-#include "config/island_lanes.h"
+#include "bar/bar_settings.h"
+#include "bar/island_lanes.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/widget_settings_registry.h"
 #include "tests/test_check.h"
@@ -24,7 +25,7 @@ int main() {
 
   // Untouched: the lanes on the screen, not the ones the config holds.
   Config fresh;
-  fresh.bars = {BarConfig{}};
+  fresh.features.get<BarSettings>().bars = {BarConfig{}};
   TEST_CHECK(shownLane(fresh, start) == kStart && shownLane(fresh, center) == kCenter && shownLane(fresh, end) == kEnd);
   TEST_CHECK(laneAsShipped(fresh, start) && laneAsShipped(fresh, center) && laneAsShipped(fresh, end));
   TEST_CHECK(!laneToRestore(fresh, end).has_value());
@@ -42,12 +43,13 @@ int main() {
   BarConfig drawnBefore;
   island_lanes::resolve(drawnBefore);
   Config edited = fresh;
-  edited.bars[0].startWidgets = kStart;
-  edited.bars[0].centerWidgets = kCenter;
-  edited.bars[0].endWidgets = fewer;
-  edited.bars[0].widgetSpacing =
+  BarConfig& editedBar = edited.features.get<BarSettings>().bars[0];
+  editedBar.startWidgets = kStart;
+  editedBar.centerWidgets = kCenter;
+  editedBar.endWidgets = fewer;
+  editedBar.widgetSpacing =
       static_cast<std::int32_t>(std::get<std::int64_t>(*written(writes, {"bar", "default", "widget_spacing"})));
-  BarConfig drawnAfter = edited.bars[0];
+  BarConfig drawnAfter = editedBar;
   island_lanes::resolve(drawnAfter);
   TEST_CHECK(
       drawnAfter.startWidgets == drawnBefore.startWidgets && drawnAfter.centerWidgets == drawnBefore.centerWidgets
@@ -62,18 +64,19 @@ int main() {
   // Reset of the only changed lane, once its own value is gone: the bar counts as untouched again.
   TEST_CHECK(!laneAsShipped(edited, end) && laneAsShipped(edited, start));
   Config dropped = edited;
-  dropped.bars[0].endWidgets = BarConfig{}.endWidgets;
+  BarConfig& droppedBar = dropped.features.get<BarSettings>().bars[0];
+  droppedBar.endWidgets = BarConfig{}.endWidgets;
   TEST_CHECK(shownLane(dropped, end) == kEnd && !laneToRestore(dropped, end).has_value());
   // With another lane still the user's own, the shipped widgets are written back.
-  dropped.bars[0].startWidgets = {"launcher_button"};
+  droppedBar.startWidgets = {"launcher_button"};
   TEST_CHECK(laneToRestore(dropped, end) == std::optional(kEnd));
-  dropped.bars[0].centerWidgets.clear();
+  droppedBar.centerWidgets.clear();
   TEST_CHECK(laneToRestore(dropped, center) == std::optional(kCenter));
 
   // A bar someone arranged is listed and kept as it is, old lanes included.
   Config own;
-  own.bars = {BarConfig{}};
-  own.bars[0].endWidgets = {"clock", "media"};
+  own.features.get<BarSettings>().bars = {BarConfig{}};
+  own.features.get<BarSettings>().bars[0].endWidgets = {"clock", "media"};
   TEST_CHECK(shownLane(own, start) == BarConfig{}.startWidgets && shownLane(own, end) == (Lane{"clock", "media"}));
   Writes ownWrites{{end, Lane{"clock"}}};
   keepOtherLanes(own, ownWrites);
@@ -81,20 +84,21 @@ int main() {
 
   // An untouched bar in one piece lists what it draws, and an edit keeps the other lanes.
   Config piece;
-  piece.bars = {BarConfig{}};
-  piece.bars[0].islands = false;
+  piece.features.get<BarSettings>().bars = {BarConfig{}};
+  BarConfig& pieceBar = piece.features.get<BarSettings>().bars[0];
+  pieceBar.islands = false;
   TEST_CHECK(shownLane(piece, start) == island_lanes::kWholeStart && shownLane(piece, center).empty());
   TEST_CHECK(shownLane(piece, end) == island_lanes::kWholeEnd && laneAsShipped(piece, end));
   Writes pieceWrites{{start, Lane{"clock"}}};
   keepOtherLanes(piece, pieceWrites);
   TEST_CHECK(written(pieceWrites, end) != nullptr && std::get<Lane>(*written(pieceWrites, end)) == island_lanes::kWholeEnd);
   TEST_CHECK(written(pieceWrites, center) == nullptr);
-  piece.bars[0].startWidgets = {"clock"};
+  pieceBar.startWidgets = {"clock"};
   TEST_CHECK(laneToRestore(piece, end) == std::optional(island_lanes::kWholeEnd));
 
   // One screen of its own: the other lanes are kept there too, and the bar of the other screens is not touched.
   Config screen = fresh;
-  screen.bars[0].monitorOverrides.push_back(BarMonitorOverride{.match = "eDP-1"});
+  screen.features.get<BarSettings>().bars[0].monitorOverrides.push_back(BarMonitorOverride{.match = "eDP-1"});
   Writes screenWrites{{{"bar", "default", "monitor", "eDP-1", "end"}, fewer}};
   keepOtherLanes(screen, screenWrites);
   TEST_CHECK(screenWrites.size() == 4);

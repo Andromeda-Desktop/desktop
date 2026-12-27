@@ -32,7 +32,7 @@ namespace {
 
   ConfigChangeSet only(bool ConfigChangeSet::*section) {
     ConfigChangeSet change;
-    for (bool* flag : {&change.bars, &change.audio, &change.bluetooth, &change.theme}) {
+    for (bool* flag : {&change.hooks,&change.audio, &change.bluetooth, &change.theme}) {
       *flag = false;
     }
     change.*section = true;
@@ -47,7 +47,7 @@ int main() {
   {
     ServiceHost host;
     host.add(std::make_unique<FakeModule>("panels", std::vector<std::string_view>{"audio", "bluetooth"},
-                                          &ConfigChangeSet::bars, log));
+                                          &ConfigChangeSet::hooks, log));
     host.add(std::make_unique<FakeModule>("audio", std::vector<std::string_view>{"theme"}, &ConfigChangeSet::audio,
                                           log));
     host.add(std::make_unique<FakeModule>("bluetooth", std::vector<std::string_view>{}, &ConfigChangeSet::bluetooth,
@@ -57,9 +57,9 @@ int main() {
     TEST_CHECK((log == std::vector<std::string>{"start bluetooth", "start theme", "start audio", "start panels"}));
 
     log.clear();
-    host.add(std::make_unique<FakeModule>("mpris", std::vector<std::string_view>{"session"}, &ConfigChangeSet::bars,
+    host.add(std::make_unique<FakeModule>("mpris", std::vector<std::string_view>{"session"}, &ConfigChangeSet::hooks,
                                           log));
-    host.add(std::make_unique<FakeModule>("session", std::vector<std::string_view>{"theme"}, &ConfigChangeSet::bars,
+    host.add(std::make_unique<FakeModule>("session", std::vector<std::string_view>{"theme"}, &ConfigChangeSet::hooks,
                                           log));
     TEST_CHECK(host.start(config));
     TEST_CHECK((log == std::vector<std::string>{"start session", "start mpris"}));
@@ -69,7 +69,7 @@ int main() {
     TEST_CHECK((log == std::vector<std::string>{"reload audio"}));
 
     log.clear();
-    ConfigChangeSet two = only(&ConfigChangeSet::bars);
+    ConfigChangeSet two = only(&ConfigChangeSet::hooks);
     two.theme = true;
     host.reload(config, two);
     TEST_CHECK((log == std::vector<std::string>{"reload theme", "reload panels", "reload session", "reload mpris"}));
@@ -81,15 +81,15 @@ int main() {
   log.clear();
   {
     ServiceHost host;
-    host.add(std::make_unique<FakeModule>("a", std::vector<std::string_view>{"b"}, &ConfigChangeSet::bars, log));
-    host.add(std::make_unique<FakeModule>("b", std::vector<std::string_view>{"a"}, &ConfigChangeSet::bars, log));
-    host.add(std::make_unique<FakeModule>("c", std::vector<std::string_view>{}, &ConfigChangeSet::bars, log));
+    host.add(std::make_unique<FakeModule>("a", std::vector<std::string_view>{"b"}, &ConfigChangeSet::hooks, log));
+    host.add(std::make_unique<FakeModule>("b", std::vector<std::string_view>{"a"}, &ConfigChangeSet::hooks, log));
+    host.add(std::make_unique<FakeModule>("c", std::vector<std::string_view>{}, &ConfigChangeSet::hooks, log));
     TEST_CHECK(!host.start(config));
     TEST_CHECK(host.error().find("cycle") != std::string::npos);
   }
   {
     ServiceHost host;
-    host.add(std::make_unique<FakeModule>("a", std::vector<std::string_view>{"gone"}, &ConfigChangeSet::bars, log));
+    host.add(std::make_unique<FakeModule>("a", std::vector<std::string_view>{"gone"}, &ConfigChangeSet::hooks, log));
     TEST_CHECK(!host.start(config));
     TEST_CHECK(host.error().find("gone") != std::string::npos);
   }

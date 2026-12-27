@@ -1,6 +1,6 @@
 #include "shell/settings/bar_shown_lanes.h"
 
-#include "config/island_lanes.h"
+#include "bar/island_lanes.h"
 #include "shell/settings/bar_widget_editor.h"
 #include "shell/settings/settings_registry.h"
 
@@ -41,7 +41,7 @@ namespace settings {
     }
 
     BarConfig drawn(BarConfig bar) {
-      island_lanes::resolve(bar); // as ConfigService::resolveForOutput
+      island_lanes::resolve(bar); // as barForOutput
       return bar;
     }
 

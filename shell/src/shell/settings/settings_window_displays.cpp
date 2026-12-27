@@ -450,7 +450,7 @@ void SettingsWindow::addGamesContent(
     const auto widget = cfg.widgets.find(name);
     return name == "stats" || (widget != cfg.widgets.end() && widget->second.type == "stats");
   };
-  for (const BarConfig& bar : cfg.bars) {
+  for (const BarConfig& bar : bars(cfg)) {
     for (const char* lane : {"start", "center", "end"}) {
       const auto shown = settings::shownLane(cfg, {"bar", bar.name, lane});
       const auto stats = std::ranges::find_if(shown, showsStats);

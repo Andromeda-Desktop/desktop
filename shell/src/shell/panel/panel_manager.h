@@ -1,4 +1,5 @@
 #pragma once
+#include "bar/bar_settings.h"
 #include "core/latest_request.h"
 #include "config/config_types.h"
 #include "design_tokens.h"

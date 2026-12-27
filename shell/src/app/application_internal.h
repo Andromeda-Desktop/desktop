@@ -4,6 +4,7 @@
 // (application.cpp, application_services.cpp, application_ui.cpp, ...).
 // Not part of any public API — include only from src/app/application_*.cpp.
 
+#include "bar/bar_settings.h"
 #include "config/config_types.h"
 #include "dbus/power/power_profiles_service.h"
 #include "i18n/i18n.h"
@@ -43,7 +44,7 @@ inline bool barMayRender(const BarConfig& bar) {
 }
 
 inline bool configHasLockKeysWidget(const Config& config) {
-  return std::ranges::any_of(config.bars, [&config](const BarConfig& bar) {
+  return std::ranges::any_of(bars(config), [&config](const BarConfig& bar) {
     return barMayRender(bar)
         && (widgetListHasLockKeys(bar.startWidgets, config)
             || widgetListHasLockKeys(bar.centerWidgets, config)

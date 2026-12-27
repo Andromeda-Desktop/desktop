@@ -2,6 +2,7 @@
 
 #include "bar/bar_overrides.h"
 #include "config/config_service.h"
+#include "bar/bar_settings.h"
 #include "config/config_types.h"
 #include "dock/dock_settings.h"
 #include "i18n/i18n.h"
@@ -73,7 +74,7 @@ namespace settings {
     }
 
     bool barNameExists(const Config& cfg, std::string_view name) {
-      return std::ranges::contains(cfg.bars, name, &BarConfig::name);
+      return std::ranges::contains(bars(cfg), name, &BarConfig::name);
     }
 
     // One piece: the name of the bar or display, then what the caller adds.
@@ -424,7 +425,7 @@ namespace settings {
           && ctx.selectedBar != nullptr
           && ctx.selectedMonitorOverride == nullptr
           && ctx.configService != nullptr
-          && ctx.config.bars.size() > 1) {
+          && bars(ctx.config).size() > 1) {
         const std::string barName = ctx.selectedBar->name;
         const bool overrideOnly = isOverrideOnlyBar(*ctx.configService, barName);
         const bool canMoveUp = canMoveBarOverride(*ctx.configService, barName, -1);

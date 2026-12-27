@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bar/bar_settings.h"
 #include "config/config_types.h"
 
 #include <optional>
@@ -7,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-// The lanes Settings lists and edits. An islands bar nobody arranged draws the lanes of config/island_lanes.h, not the
+// The lanes Settings lists and edits. An islands bar nobody arranged draws the lanes of bar/island_lanes.h, not the
 // ones its config holds, so the page reads what the bar draws, and the first edit writes the whole bar down.
 namespace settings {
 

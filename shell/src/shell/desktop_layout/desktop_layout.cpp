@@ -281,11 +281,12 @@ namespace desktop_layout {
     bool hasDesktopIcons(std::string_view name) { return name == "macos" || name == "windows"; }
 
     bool matches(std::string_view name, const Preset& p, const Config& cfg, const SettingsControl* compositor) {
-      if (!cfg.bars.empty() && currentRow(cfg.bars.front()) != rowFor(name)) {
+      const std::vector<BarConfig>& shown = ::bars(cfg);
+      if (!shown.empty() && currentRow(shown.front()) != rowFor(name)) {
         return false;
       }
-      const bool bars = std::ranges::all_of(cfg.bars, [&](const BarConfig& bar) { return bar.islands == p.islands; })
-          && (cfg.bars.empty() || cfg.bars.front().position == p.barPosition);
+      const bool bars = std::ranges::all_of(shown, [&](const BarConfig& bar) { return bar.islands == p.islands; })
+          && (shown.empty() || shown.front().position == p.barPosition);
       // Desktop icons are a choice of their own (Settings › Desktop and Dock): a layout sets them, but turning them
       // on or off later keeps the layout.
       if (!bars || dockSettings(cfg).enabled != p.dock) {
@@ -309,10 +310,10 @@ namespace desktop_layout {
 
   Miniature miniatureOf(const Config& cfg, bool light, std::string wallpaper) {
     Miniature desktop{.light = light, .wallpaper = std::move(wallpaper)};
-    desktop.bar = !cfg.bars.empty() && cfg.bars.front().enabled;
-    if (!cfg.bars.empty()) {
-      desktop.islands = cfg.bars.front().islands;
-      desktop.barPosition = cfg.bars.front().position;
+    desktop.bar = !bars(cfg).empty() && bars(cfg).front().enabled;
+    if (!bars(cfg).empty()) {
+      desktop.islands = bars(cfg).front().islands;
+      desktop.barPosition = bars(cfg).front().position;
     }
     const DockSettings& dock = dockSettings(cfg);
     desktop.dock = dock.enabled ? std::optional(dock.position) : std::nullopt;
@@ -492,7 +493,7 @@ namespace desktop_layout {
   }
 
   Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed, bool rowStashed) {
-    Snapshot now{.bars = cfg.bars, .glassStashed = glassStashed, .rowStashed = rowStashed};
+    Snapshot now{.bars = bars(cfg), .glassStashed = glassStashed, .rowStashed = rowStashed};
     if (compositor != nullptr && compositor->ready()) {
       for (const auto& [key, setting] : compositor->settings()) {
         if (key.starts_with("workspace.") && key.ends_with(".layout.mode") && !compositor->value(key).empty()) {

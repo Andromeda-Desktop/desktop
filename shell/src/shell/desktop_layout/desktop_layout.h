@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bar/bar_settings.h"
 #include "config/config_types.h"
 #include "dock/dock_settings.h"
 

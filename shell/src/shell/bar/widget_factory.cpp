@@ -522,7 +522,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             );
           }},
       {"safe_mode", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
-            const auto& bars = f.m_configService.config().bars;
+            const auto& bars = ::bars(f.m_configService.config());
             const auto bar = std::ranges::find(bars, context.barName, &BarConfig::name);
             using Form = SafeModeWidget::Form;
             const WaylandOutput* output = f.m_platform.findOutputByWl(context.output);
@@ -592,7 +592,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             if (f.m_sysmon == nullptr || context.verticalBar) {
               return std::unique_ptr<Widget>{};
             }
-            const auto& bars = f.m_configService.config().bars;
+            const auto& bars = ::bars(f.m_configService.config());
             const auto bar = std::ranges::find(bars, context.barName, &BarConfig::name);
             const StatsWidget::Form form = bar == bars.end() || bar->islands ? StatsWidget::Form::Pill
                 : static_cast<float>(bar->thickness) >= Tokens::sizeControlL ? StatsWidget::Form::Place

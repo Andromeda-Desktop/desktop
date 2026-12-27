@@ -239,6 +239,18 @@ namespace andromeda::config::schema {
     };
   }
 
+  // A table that holds `path` from `from` on with a dummy leaf, to ask collectUnknownKeys whether a schema knows it.
+  [[nodiscard]] inline toml::table nestedFromPath(const std::vector<std::string>& path, std::size_t from) {
+    toml::table root;
+    toml::table* cur = &root;
+    for (std::size_t i = from; i + 1 < path.size(); ++i) {
+      cur->insert_or_assign(path[i], toml::table{});
+      cur = cur->get(path[i])->as_table();
+    }
+    cur->insert_or_assign(path.back(), 0);
+    return root;
+  }
+
   template <typename Struct, typename Sub>
   Field<Struct> subTable(Sub Struct::* member, std::string_view key, const Schema<Sub>& subSchema) {
     return subTableAt<Struct>(member, key, subSchema);

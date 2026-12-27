@@ -4,6 +4,7 @@
 // the user's own bar back.
 
 #include "async_file_wait.h"
+#include "bar/bar_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "launcher/launcher_settings.h"
@@ -76,7 +77,7 @@ namespace {
   }
 
   std::string barState(const Config& cfg) {
-    const BarConfig& bar = cfg.bars.front();
+    const BarConfig& bar = bars(cfg).front();
     return std::format(
         "islands={} position={} dock={} thickness={} margin_ends={} margin_edge={} padding={} padding_end={} "
         "spacing={} start=[{}] center=[{}] end=[{}] blur={} shadow={} border={} solid={} groups={} "

@@ -1,6 +1,6 @@
 // The islands bar: untouched lanes get the newest widgets, a bar the user rearranged in any lane stays as it is.
 
-#include "config/island_lanes.h"
+#include "bar/island_lanes.h"
 
 #include "tests/test_check.h"
 

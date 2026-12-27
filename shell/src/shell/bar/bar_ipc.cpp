@@ -59,15 +59,15 @@ std::optional<std::string> Bar::collectBarIpcInstances(
   }
 
   if (barName.has_value()) {
-    const bool knownBar = std::ranges::contains(m_config->config().bars, *barName, &BarConfig::name);
+    const bool knownBar = std::ranges::contains(bars(m_config->config()), *barName, &BarConfig::name);
     if (!knownBar) {
       if (!monitorSelector.has_value()) {
         monitorSelector = std::move(barName);
         barName = std::nullopt;
       } else {
         std::vector<std::string> knownBars;
-        knownBars.reserve(m_config->config().bars.size());
-        for (const auto& bar : m_config->config().bars) {
+        knownBars.reserve(bars(m_config->config()).size());
+        for (const auto& bar : bars(m_config->config())) {
           knownBars.push_back(bar.name);
         }
         const std::string suffix =

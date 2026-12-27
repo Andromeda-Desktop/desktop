@@ -288,9 +288,6 @@ public:
   [[nodiscard]] std::optional<CompositorWrites> redoChange();
   bool renameOverrideTable(const std::vector<std::string>& oldPath, const std::vector<std::string>& newPath);
 
-  // uiScale (accessibility.ui_scale) grows the resolved bar thickness and content scale.
-  [[nodiscard]] static BarConfig resolveForOutput(const BarConfig& base, const WaylandOutput& output, float uiScale);
-
   // Recursively overlays `overlay` onto `base` (tables merge, everything else
   // replaces). Public so `config validate` can reproduce loadAll's merge order.
   static void deepMerge(toml::table& base, const toml::table& overlay);
@@ -372,6 +369,7 @@ private:
   [[nodiscard]] std::string firstRunWallpaperPath() const;
 
   Config m_config;
+  bool m_loaded = false; // a load has filled m_config; until then a failed one falls back to the defaults
   ConfigChangeSet m_lastChange;
 
   std::shared_ptr<const toml::table> m_configTable;

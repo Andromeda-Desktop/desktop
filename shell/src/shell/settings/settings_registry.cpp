@@ -132,7 +132,7 @@ namespace settings {
   } // namespace
 
   const BarConfig* findBar(const Config& cfg, std::string_view name) {
-    for (const auto& bar : cfg.bars) {
+    for (const auto& bar : bars(cfg)) {
       if (bar.name == name) {
         return &bar;
       }
@@ -156,8 +156,8 @@ namespace settings {
 
   std::vector<std::string> barNames(const Config& cfg) {
     std::vector<std::string> names;
-    names.reserve(cfg.bars.size());
-    for (const auto& bar : cfg.bars) {
+    names.reserve(bars(cfg).size());
+    for (const auto& bar : bars(cfg)) {
       names.push_back(bar.name);
     }
     return names;

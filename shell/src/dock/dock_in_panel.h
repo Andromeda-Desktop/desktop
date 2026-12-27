@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_service.h"
+#include "bar/bar_settings.h"
 #include "dock/dock_panel.h"
 #include "dock/dock_settings.h"
 
@@ -20,9 +20,9 @@ namespace shell::dock {
   panelHolding(const Config& config, const WaylandOutput& output, const FocusBars& focusBars) {
     const float uiScale = config.accessibility.uiScale;
     const DockSettings dock = dockForOutput(dockSettings(config), output, uiScale);
-    for (const BarConfig& bar : config.bars) {
+    for (const BarConfig& bar : bars(config)) {
       const bool onScreen = !focusBars.has_value() || std::ranges::contains(*focusBars, bar.name);
-      if (onScreen && dock_panel::shown(dock, ConfigService::resolveForOutput(bar, output, uiScale))) {
+      if (onScreen && dock_panel::shown(dock, barForOutput(bar, output, uiScale))) {
         return bar.name;
       }
     }

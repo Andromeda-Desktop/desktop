@@ -4,6 +4,7 @@
 
 #include "async_file_wait.h"
 #include "bar/bar_overrides.h"
+#include "bar/bar_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "tests/async_file_wait.h"
@@ -74,7 +75,7 @@ start = [ "clock", "weather" ]
     expect(config.hasEffectiveOverride(lanePath), "lane override effective after grouping");
     expect(config.hasEffectiveOverride(groupPath), "group override effective after grouping");
 
-    const auto& bars = config.config().bars;
+    const auto& bars = ::bars(config.config());
     expect(
         bars.size() == 1 && bars[0].startWidgets == std::vector<std::string>{"clock", "group:g1"},
         "lane resolves to the grouped token"
@@ -166,7 +167,7 @@ members = [ "battery", "clock" ]
     expect(!hasEffectiveBarLaneOverride(config, lanePath), "start lane content clean after reset");
     expect(hasEffectiveBarLaneOverride(config, {"bar", "default", "end"}), "end lane keeps its group override");
 
-    const auto& groups = config.config().bars.at(0).widgetCapsuleGroups;
+    const auto& groups = bars(config.config()).at(0).widgetCapsuleGroups;
     const auto g1 = std::ranges::find(groups, "g1", &BarCapsuleGroupStyle::id);
     const auto g2 = std::ranges::find(groups, "g2", &BarCapsuleGroupStyle::id);
     expect(

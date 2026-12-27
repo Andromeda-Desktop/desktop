@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bar/bar_settings.h"
 #include "shell/bar/widgets/tray_widget_definition.h"
 
 #include <optional>

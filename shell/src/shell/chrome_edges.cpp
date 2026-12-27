@@ -1,5 +1,6 @@
 #include "shell/chrome_edges.h"
 
+#include "bar/bar_settings.h"
 #include "config/config_service.h"
 #include "dock/dock_in_panel.h"
 #include "dock/dock_settings.h"
@@ -35,8 +36,8 @@ namespace shell {
     }
 
     template <typename Use> void forEachBar(const Config& config, const WaylandOutput& output, const Use& use) {
-      for (const auto& base : config.bars) {
-        const BarConfig bar = ConfigService::resolveForOutput(base, output, config.accessibility.uiScale);
+      for (const auto& base : bars(config)) {
+        const BarConfig bar = barForOutput(base, output, config.accessibility.uiScale);
         if (bar.enabled) {
           use(bar, reservedBarEdgeDistance(bar, config.shell.shadow));
         }

@@ -1007,7 +1007,7 @@ bool SettingsWindow::pageHasPart(std::string_view part) const {
 
 bool SettingsWindow::partVisible(const settings::SettingsPart& part) const {
   return part.sections.empty() || std::ranges::any_of(part.sections, [this](settings::SettingsSection section) {
-           return section == settings::SettingsSection::Bar ? m_config != nullptr && !m_config->config().bars.empty()
+           return section == settings::SettingsSection::Bar ? m_config != nullptr && !bars(m_config->config()).empty()
                                                             : std::ranges::contains(m_sections, section);
          });
 }
@@ -1163,11 +1163,11 @@ void SettingsWindow::addDockContent(
       override != nullptr) {
     ctx.dock = resolveDockMonitorOverride(dock, *override);
   }
-  const BarConfig* panel = dock_panel::barShowing(ctx.dock, cfg.bars);
+  const BarConfig* panel = dock_panel::barShowing(ctx.dock, bars(cfg));
   ctx.inPanel = panel != nullptr;
   if (panel == nullptr) {
-    const auto it = std::ranges::find_if(cfg.bars, dock_panel::canHold);
-    panel = it != cfg.bars.end() ? &*it : nullptr;
+    const auto it = std::ranges::find_if(bars(cfg), dock_panel::canHold);
+    panel = it != bars(cfg).end() ? &*it : nullptr;
   }
   ctx.panelAtTop = panel != nullptr && panel->position == "top";
   settings::SettingsControlFactory factory(contentContext());

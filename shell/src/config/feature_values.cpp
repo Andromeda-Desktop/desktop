@@ -74,7 +74,7 @@ namespace andromeda::config {
     std::vector<std::string_view> keys;
     for (const Entry& entry : m_entries) {
       if (entry.changed) {
-        keys.push_back(entry.feature->table.key);
+        keys.push_back(tableKey(*entry.feature));
       }
     }
     return keys;

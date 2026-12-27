@@ -333,10 +333,10 @@ namespace settings {
       page.add(*look, pieces::titled(text("color"), swatches(ctx, page, *row), scale), {row});
     }
     if (const auto* row = page.row("shell.desktop_layout"); row != nullptr) {
-      Mix mix{.bar = !cfg.bars.empty() && cfg.bars.front().enabled, .dock = dockSettings(cfg).enabled};
+      Mix mix{.bar = !bars(cfg).empty() && bars(cfg).front().enabled, .dock = dockSettings(cfg).enabled};
       if (mix.bar) {
-        mix.islands = cfg.bars.front().islands;
-        mix.bottom = cfg.bars.front().position == "bottom";
+        mix.islands = bars(cfg).front().islands;
+        mix.bottom = bars(cfg).front().position == "bottom";
       }
       page.add(
           *look,

@@ -482,7 +482,7 @@ namespace settings {
       const auto onOwnRow = [&entries, currentDock] {
         SettingVisibility shownBefore = std::move(entries.back().visibleWhen);
         entries.back().visibleWhen = [currentDock, shownBefore = std::move(shownBefore)](const Config& current) {
-          return dock_panel::barShowing(currentDock(current), current.bars) == nullptr
+          return dock_panel::barShowing(currentDock(current), bars(current)) == nullptr
               && (!shownBefore || shownBefore(current));
         };
       };
@@ -491,7 +491,7 @@ namespace settings {
       for (auto& row : dockRows) {
         if (row.path.back() == "show_stacks") {
           row.visibleWhen = [currentDock](const Config& current) {
-            return dock_panel::barShowing(currentDock(current), current.bars) == nullptr;
+            return dock_panel::barShowing(currentDock(current), bars(current)) == nullptr;
           };
         }
       }
@@ -536,8 +536,8 @@ namespace settings {
       {
         auto& row = entries.back();
         auto& select = std::get<SelectSetting>(row.control);
-        const bool inPanel = dock_panel::barShowing(dock, cfg.bars) != nullptr;
-        if (inPanel || std::ranges::any_of(cfg.bars, dock_panel::canHold)) {
+        const bool inPanel = dock_panel::barShowing(dock, bars(cfg)) != nullptr;
+        if (inPanel || std::ranges::any_of(bars(cfg), dock_panel::canHold)) {
           select.options.insert(
               select.options.begin(), {.value = std::string(kInPanel), .label = tr("settings.options.dock-place.panel")}
           );
