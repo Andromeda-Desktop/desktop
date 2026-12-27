@@ -15,7 +15,7 @@ field() { windows | jq -r --arg title "$1" ".[] | select(.title == \$title) | .$
 pointer() { "$POINTER" 1280 720 "$@"; }
 
 spawn() {
-  "$CLIENT" "$1" 1200 700 > /dev/null 2>&1 &
+  "$CLIENT" "$1" "${2:-1200}" "${3:-700}" > /dev/null 2>&1 &
   for _ in $(seq 60); do
     [[ -n $(field "$1" id) ]] && return 0
     sleep 0.1
@@ -56,7 +56,7 @@ await_active always-right 'keyboard focus while the pointer is still'
 pointer move "$((left_x + 1))" 300
 await_active always-left 'motion inside the window under the pointer after keyboard focus'
 
-spawn always-away
+spawn always-away 300 200
 "$ANDROMEDA" settle
 await_active always-away 'a window opening away from a still pointer'
 pointer move "$left_x" 300
