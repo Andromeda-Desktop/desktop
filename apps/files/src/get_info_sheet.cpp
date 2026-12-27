@@ -422,6 +422,9 @@ void GetInfoSheet::advance() {
 
 void GetInfoSheet::dismissed() {
   m_dismissed = true;
+  // The card's nodes are gone while a waiting change keeps the sheet alive.
+  m_size = nullptr;
+  m_compareResult = nullptr;
   stopReading();
 }
 
