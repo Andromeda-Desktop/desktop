@@ -196,6 +196,8 @@ public:
   void onExternalOptionsChanged();
   // A setting changed anywhere: the open page shows the new value.
   void onConfigReloaded();
+  // The notification service changed: an open Notifications page follows a Focus changed elsewhere.
+  void onNotificationStateChanged();
   void onPluginsChanged();
   // Drop cached plugin-store files for a source that just advanced its git revision.
   void invalidatePluginSourceCache(const std::string& sourceName);
@@ -639,6 +641,8 @@ private:
   const noctalia::theme::ThemeService* m_themeService = nullptr;
   WallpaperScanner m_wallpaperScanner;
   std::string m_wallpaperDisplay;
+  std::uint64_t m_shownFocusRevision = 0; // of the Focus the Notifications page shows
+  std::string m_keyTryText;               // typed into Keyboard's try box
   std::string m_wallpaperDayPart = "morning";
   std::vector<wallpaper::ReplacedSelection> m_replacedWallpapers;
   ConfigService* m_config = nullptr;

@@ -1378,6 +1378,7 @@ void SettingsWindow::addNotificationsContent(const std::function<settings::Setti
       .openPage = [this](std::string page) { navigateTo(std::move(page)); },
   };
   if (NotificationManager* manager = m_notificationManager; manager != nullptr) {
+    m_shownFocusRevision = manager->doNotDisturbRevision();
     const auto& active = manager->focus().active();
     ctx.focusOn = manager->doNotDisturb() && active.has_value() ? active->focusId : std::string{};
     ctx.setFocus = [this, manager](const std::string& id) {
@@ -1390,6 +1391,15 @@ void SettingsWindow::addNotificationsContent(const std::function<settings::Setti
     };
   }
   settings::addSettingsNotifications(*m_contentContainer, std::move(ctx));
+}
+
+void SettingsWindow::onNotificationStateChanged() {
+  if (isOpen()
+      && pageHasPart("notifications")
+      && m_notificationManager != nullptr
+      && m_notificationManager->doNotDisturbRevision() != m_shownFocusRevision) {
+    requestContentRebuild();
+  }
 }
 
 void SettingsWindow::addAccessibilityContent(const std::function<settings::SettingsContentContext()>& contentContext) {
