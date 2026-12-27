@@ -693,9 +693,9 @@ namespace settings {
               .maxLines = 2,
           })
       );
-      if (const std::int64_t since = ctx.upower->unpluggedAt(); discharging && since > 0) {
+      if (const auto since = power_use::unpluggedSince(ctx, battery); since.has_value()) {
         words->addChild(valueText(
-            i18n::tr("settings.power.on-battery-since", "time", power_use::momentText(since)), scale
+            i18n::tr("settings.power.on-battery-since", "time", power_use::momentText(*since)), scale
         ));
       }
       lead->addChild(std::move(words));
@@ -739,14 +739,21 @@ namespace settings {
 
       std::vector<std::pair<std::string, std::string>> figures;
       if (const auto screen = power_use::screenSinceUnplugged(ctx, battery); screen.has_value()) {
-        figures.emplace_back(power_use::hoursMinutes(screen->on), i18n::tr("settings.power.screen-on"));
-        figures.emplace_back(power_use::hoursMinutes(screen->idle), i18n::tr("settings.power.sot-screen-idle"));
+        // Five figures share the card's width: the short form of Screen Time, not the spelled-out one.
+        const auto brief = [](std::int64_t seconds) {
+          const int minutes = static_cast<int>(seconds / 60);
+          return minutes < 60
+              ? i18n::tr("control-center.detail.screen-time.minutes", "minutes", minutes)
+              : i18n::tr("control-center.detail.screen-time.hours", "hours", minutes / 60, "minutes", minutes % 60);
+        };
+        figures.emplace_back(brief(screen->on), i18n::tr("settings.power.screen-on"));
+        figures.emplace_back(brief(screen->idle), i18n::tr("settings.power.sot-screen-idle"));
       }
       if (std::string draw = power_use::averageDraw(); !draw.empty()) {
         figures.emplace_back(std::move(draw), i18n::tr("settings.power.average-draw"));
       }
       if (const auto health = battery.healthPercent(); health.has_value()) {
-        figures.emplace_back(std::format("{:.0f}%", std::round(*health)), i18n::tr("control-center.power.health"));
+        figures.emplace_back(std::format("{:.0f}%", std::round(*health)), i18n::tr("settings.power.health-figure"));
       }
       if (std::string full = power_use::lastFullCharge(); !full.empty()) {
         figures.emplace_back(std::move(full), i18n::tr("settings.power.last-full-charge"));

@@ -245,7 +245,7 @@ namespace settings::power_use {
         std::tm tm{};
         localtime_r(&when, &tm);
         char text[16] = {};
-        std::strftime(text, sizeof(text), tenDays ? "%a" : "%H", &tm);
+        std::strftime(text, sizeof(text), tenDays ? "%a" : "%H:%M", &tm);
         labels.emplace_back(fraction, text);
       }
       labels.emplace_back(1.0F, i18n::tr("settings.power.now"));
@@ -805,23 +805,7 @@ namespace settings::power_use {
         return [call = ctx.openActivity, key = std::move(key)] { call(key); };
       };
       if (ctx.openActivity) {
-        auto palette = rovingRowPalette();
-        for (auto* state : {&palette.normal, &palette.hover, &palette.pressed}) {
-          state->label = colorSpecFromRole(ColorRole::AccentText);
-        }
-        head->addChild(
-            ui::button({
-                .text = text("all-apps"),
-                .fontSize = Style::fontSizeBody * scale,
-                .variant = ButtonVariant::Ghost,
-                .customPalette = palette,
-                .minHeight = Tokens::sizeControlS * scale,
-                .paddingV = 0.0F,
-                .paddingH = Tokens::spaceP8 * scale,
-                .radius = Style::scaledRadiusMd(scale),
-                .onClick = open(""),
-            })
-        );
+        head->addChild(group::more(text("all-apps"), text("all-apps"), scale, open("")));
       }
       Flex& card = group::add(content, text("apps"), scale, std::move(head));
       const std::int64_t longest = ranked.empty() ? 0 : onScreen(*ranked.front().row);
@@ -885,6 +869,13 @@ namespace settings::power_use {
     localtime_r(&at, &then);
     localtime_r(&now, &today);
     return then.tm_year == today.tm_year && then.tm_yday == today.tm_yday ? clockTime(when) : dayAndTime(at);
+  }
+
+  std::optional<std::int64_t> unpluggedSince(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {
+    if (battery.state.state != BatteryState::Discharging) {
+      return std::nullopt;
+    }
+    return sotPeriodStart(periodPoints(ctx, battery.state), SotPeriod::SinceUnplugged);
   }
 
   std::optional<ScreenHours> screenSinceUnplugged(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {

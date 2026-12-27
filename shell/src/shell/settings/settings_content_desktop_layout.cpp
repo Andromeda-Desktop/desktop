@@ -32,8 +32,8 @@ namespace settings {
       return mini.draw(width, [preset, mix] {
         using picture::Place;
         using picture::rect;
-        const std::string glass = picture::fill(picture::brightColor());
-        const std::string paper = picture::fill(picture::sheetColor());
+        const std::string glass = picture::fill(picture::brightColor()) + picture::paleEdge();
+        const std::string paper = picture::fill(picture::sheetColor()) + picture::paleEdge();
         const auto islands = [&](float y) {
           return rect({4, y, 16, 4}, 2.0F, glass)
               + rect({30, y, 20, 4}, 2.0F, glass)
@@ -202,7 +202,7 @@ namespace settings {
         );
       }
       if (const auto* focus = page.row("andromeda.input.focus.follows_mouse"); focus != nullptr) {
-        controlRow(card, page, focus, focus->title);
+        controlRow(card, page, focus, label("settings.windows-page.focus-follows"));
       }
     });
 

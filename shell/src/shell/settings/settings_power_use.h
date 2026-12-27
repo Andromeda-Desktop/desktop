@@ -28,6 +28,9 @@ namespace settings::power_use {
     std::int64_t on = 0;
     std::int64_t idle = 0;
   };
+  // When the charger was pulled, from the history; nothing on power.
+  [[nodiscard]] std::optional<std::int64_t>
+  unpluggedSince(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);
   // The screen since the charger was pulled; nothing on power or while the history has none.
   [[nodiscard]] std::optional<ScreenHours>
   screenSinceUnplugged(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery);

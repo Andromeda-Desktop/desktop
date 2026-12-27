@@ -1881,7 +1881,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
 
   // The first screen always leads to Your Changes; a page shows the way once something changed in this window.
   const auto openChanges = [this] { navigateTo("changes"); };
-  if (home && !narrow) {
+  if (home ? !narrow : m_sidebarBuilt && m_selectedSection != "changes") {
     row->addChild(
         ui::button({
             .text = i18n::tr("settings.pages.changes"),
@@ -1908,7 +1908,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   } else if (!home && searchHere) {
     row->addChild(iconButton("search", "settings.window.search", [this] { openSearch({}); }));
   }
-  if (home) {
+  if (home || m_sidebarBuilt) {
     auto menu = iconButton("more-vertical", "settings.window.more", [this] { openActionsMenu(); });
     m_actionsMenuButton = menu.get();
     row->addChild(std::move(menu));
