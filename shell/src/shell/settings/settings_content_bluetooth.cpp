@@ -213,8 +213,12 @@ namespace settings {
       if (hasSound(device.kind)) {
         block.addChild(group::link(text("sound"), text("sound-value"), scale, ctx.openSound));
       }
-      if (device.hasBattery) {
-        block.addChild(group::link(text("battery-warning"), text("battery-link"), scale, ctx.openBattery));
+      if (const auto warning = ctx.batteryWarning ? ctx.batteryWarning(device.address) : std::nullopt;
+          device.hasBattery && warning.has_value()) {
+        block.addChild(group::link(
+            text("battery-warning"), *warning > 0 ? std::format("{}%", *warning) : text("battery-off"), scale,
+            ctx.openBattery
+        ));
       }
       block.addChild(group::row(text("address"), valueText(device.address, scale), scale));
       if (page->forget != path) {

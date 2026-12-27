@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,8 @@ namespace settings {
     std::function<void()> rebuild;
     std::function<void()> openSound;
     std::function<void()> openBattery;
+    // The percent below which this device's battery warns, 0 for never; empty when nothing can warn for it.
+    std::function<std::optional<int>(const std::string& address)> batteryWarning;
   };
 
   // The Bluetooth page: the devices it knows, those nearby and their pairing, and the options.

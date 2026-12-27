@@ -7,6 +7,7 @@
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_interactive_call.h"
+#include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
 #include "net/url_open.h"
 #include "pipewire/pipewire_service.h"
@@ -26,6 +27,7 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/vpn_page.h"
+#include "system/battery_warning_monitor.h"
 #include "system/desktop_entry.h"
 #include "system/display_manager.h"
 #include "ui/builders.h"
@@ -292,6 +294,16 @@ void SettingsWindow::addBluetoothContent(
           .rebuild = [this] { requestContentRebuild(); },
           .openSound = [this] { navigateTo("sound"); },
           .openBattery = [this] { navigateTo("power"); },
+          .batteryWarning = [this](const std::string& address) -> std::optional<int> {
+            const UPowerDeviceInfo* device =
+                m_upower != nullptr ? m_upower->peripheralBatteryForSerial(address) : nullptr;
+            if (device == nullptr || m_config == nullptr) {
+              return std::nullopt;
+            }
+            return batteryWarningThresholdForDevice(
+                m_config->config().battery, *device, m_upower->defaultSystemBattery()
+            );
+          },
       }
   );
 }
