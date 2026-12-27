@@ -37,6 +37,14 @@ Link connects an Android phone to the desktop:
 
 The connection is direct and end-to-end encrypted. It needs no account. To set it up, get the [phone app](#phone-app).
 
+### And more
+
+- **Search:** find apps, files, emoji and things you copied earlier, all in one place.
+- **Layouts:** make it work like macOS, with a menu bar, or like Windows, with a taskbar and Start menu.
+- **Tiling:** let windows arrange themselves, or place them yourself.
+- **Captions and voice typing:** see captions for what's playing, and type by talking.
+- **Your setup in one file:** export your desktop and import it on another computer.
+
 ## Screenshots
 
 | | |
