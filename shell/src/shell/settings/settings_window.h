@@ -5,6 +5,7 @@
 #include "compositors/settings_control.h"
 #include "core/files/file_watcher.h"
 #include "core/latest_request.h"
+#include "core/requested.h"
 #include "core/timer_manager.h"
 #include "dbus/bluetooth/bluetooth_search.h"
 #include "dbus/locale/locale_service.h"
@@ -910,6 +911,8 @@ private:
   // Settings › Users › Login Screen: result of the last switch, shown under the select.
   std::string m_loginScreenStatus;
   bool m_loginScreenError = false;
+  // The login screen chosen, while the switch is out; the polkit prompt it may raise takes the user a while.
+  Requested<std::string> m_loginScreen{[this] { requestContentRebuild(); }, std::chrono::seconds(60)};
   // Config path (or "section/title" for pathless rows) of the row a search result opened; shown highlighted.
   std::string m_highlightKey;
   // A section id that settings-open named: its first group scrolls to the top of the page once it is built.
