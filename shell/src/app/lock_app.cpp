@@ -704,6 +704,7 @@ int runLockMode(int /*argc*/, char* /*argv*/[]) {
     lock_recovery::enterOwnSettings(look);
   }
   andromeda::run_record::RunRecord runRecord("andromeda-shell-lock", noctalia::build_info::displayVersion(), lastLog);
+  MainLoop::watchStart();
   try {
     int code = 1;
     {

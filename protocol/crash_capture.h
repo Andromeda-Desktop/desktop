@@ -628,6 +628,9 @@ namespace andromeda::crash {
     return {};
   }
 
+  // The last line of the freeze report of a process that ended itself because it hung (stall_watch.h).
+  inline constexpr std::string_view kFrozenEnd = "it ended itself after ";
+
   // Gives the calling thread its own alternate signal stack, so a stack overflow on it still writes a report. Call at
   // the start of each long-lived thread; the stack is freed when the thread exits.
   inline void installThreadStack() {

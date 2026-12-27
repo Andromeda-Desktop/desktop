@@ -395,6 +395,7 @@ _noctalia_source_paths = [
   'src/app/greeter_sync.cpp',
   'src/app/application_safe_mode.cpp',
   'src/app/lock_app.cpp',
+  'src/app/frozen_end.cpp',
   'src/app/main_loop.cpp',
   'src/app/single_instance_lock.cpp',
   'src/auth/biometric_enrollment.cpp',
@@ -1398,6 +1399,7 @@ if build_tests
   _cpp_test_names = [
     'async_file_writer',
     'desktop_theme',
+    'frozen_end',
     'theme_switch_model',
     'theme_package',
     'theme_resolve',

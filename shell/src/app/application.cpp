@@ -1,7 +1,6 @@
 #include "core/sys/sys.h"
 #include "application.h"
 #include "protocols/async_file_writer.h"
-#include "protocols/crash_capture.h"
 #include "protocols/heap.h"
 #include "protocols/run_record.h"
 #include "protocols/xdg_dirs.h"
@@ -378,7 +377,6 @@ Application::~Application() {
 void Application::run(const std::function<void()>& startupReadyCallback) {
   const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("shell/noctalia.log");
   initLogFile("shell/noctalia.log");
-  andromeda::crash::install("andromeda-shell", noctalia::build_info::displayVersion());
   andromeda::run_record::RunRecord runRecord("andromeda-shell", noctalia::build_info::displayVersion(), lastLog);
   initLogLevelFromEnvironment();
   kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());
