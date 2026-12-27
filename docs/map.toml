@@ -376,7 +376,7 @@ build = "compositor"
 name = "greeter mode (compositor side)"
 keywords = ["greeter mode", "greeter", "login screen", "greetd", "greeting"]
 module = "compositor"
-entry = ["compositor/src/server/greeter_mode.h", "compositor/src/main.cpp"]
+entry = ["compositor/src/server/greeter_mode.h", "compositor/src/app/main.cpp"]
 test = "tests/e2e/greeter_mode_session.sh"
 build = "compositor"
 

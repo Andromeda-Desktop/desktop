@@ -1334,7 +1334,7 @@ andromeda_core_dep = declare_dependency(
 # every test links.
 andromeda = executable(
   'andromeda',
-  ['src/main.cpp', 'src/core/build_info.cpp', 'src/server/liftoff_deadline.cpp', andromeda_git_revision_h, andromeda_version_h],
+  ['src/app/main.cpp', 'src/core/build_info.cpp', 'src/server/liftoff_deadline.cpp', andromeda_git_revision_h, andromeda_version_h],
   cpp_args: jemalloc_cpp_args,
   dependencies: [andromeda_core_dep] + jemalloc_deps,
   install: true,

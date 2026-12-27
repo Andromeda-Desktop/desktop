@@ -40,9 +40,7 @@ shell 40
   speech
   system
   theme
-compositor 17
-  (root)
-  cli
+compositor 15
   config
   core
   input
