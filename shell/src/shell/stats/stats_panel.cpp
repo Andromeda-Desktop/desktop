@@ -140,7 +140,7 @@ std::unique_ptr<Flex> StatsPanel::createPieces() {
         .radius = Style::scaledRadius(Tokens::radiusR12, scale),
     });
     root->setPadding(
-        Tokens::spaceP8 * scale, Tokens::spaceP12 * scale, Tokens::spaceP12 * scale, Tokens::spaceP12 * scale
+        Tokens::spaceP8 * scale, Tokens::spaceP8 * scale, Tokens::spaceP12 * scale, Tokens::spaceP8 * scale
     );
     auto title = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP4 * scale});
     title->addChild(ui::glyph({
@@ -385,7 +385,7 @@ void StatsPanel::syncPieces(const SystemStats& now) {
       PanelManager::instance().requestLayout();
     }
     setText(piece.value, read.value);
-    const float filled = std::round((each - 2.0F * Tokens::spaceP12 * scale) * static_cast<float>(read.level.value_or(0.0)));
+    const float filled = std::round((each - 2.0F * Tokens::spaceP8 * scale) * static_cast<float>(read.level.value_or(0.0)));
     if (piece.fill->width() != filled) {
       piece.fill->setSize(filled, Tokens::spaceP4 * scale);
       PanelManager::instance().requestLayout();
