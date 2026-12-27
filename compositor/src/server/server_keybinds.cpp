@@ -7,6 +7,7 @@
 #include "input/text_input.h"
 #include "layer/layer_surface.h"
 #include "output/output.h"
+#include "output/output_configurator.h"
 #include "overview/overview.h"
 #include "protocols/action_trail.h"
 #include "scene/quit_confirm.h"
@@ -444,7 +445,7 @@ namespace andromeda {
     // unplug an output or replace the bindings. Never activate an inactive workspace as a fallback.
     if (stopping() || m_sessionExit != SessionExit::Idle || activity() != SessionActivity::Active
         || !seat() || !cursor() || !cursor()->canCaptureInput() || exclusiveKeyboardLayer()
-        || keyboardShortcutsInhibited() || m_outputApplyInFlight
+        || keyboardShortcutsInhibited() || m_outputConfigurator->applying()
         || (snapFlyout() && snapFlyout()->active()) || (snapAssist() && snapAssist()->active())
         || (focusGrabs() && focusGrabs()->active()) || (inputCapture() && inputCapture()->active())) {
       return nullptr;

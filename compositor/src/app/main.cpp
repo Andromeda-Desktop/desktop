@@ -26,6 +26,7 @@
 #include "server/client_trust.h"
 #include "server/greeter_mode.h"
 #include "server/server.h"
+#include "wlr.h"
 #include "protocols/crash_capture.h"
 #include "protocols/crash_times.h"
 #include "protocols/run_record.h"

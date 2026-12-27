@@ -15,6 +15,7 @@
 #include "output/identity.h"
 #include "output/mode_selection.h"
 #include "output/output.h"
+#include "output/output_configurator.h"
 #include "qos/holds.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_selection.h"
@@ -1786,7 +1787,7 @@ namespace andromeda {
     if (ms <= 0) {
       return nlohmann::json{{"error", "output-fail-next-commit needs a stall in ms, or configured"}};
     }
-    server.failNextOutputCommit(ms);
+    server.outputConfigurator().failNextCommit(ms);
 #endif
     return nlohmann::json{{"ok", nullptr}};
   }

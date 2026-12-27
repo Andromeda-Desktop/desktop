@@ -9,6 +9,7 @@
 #include "protocols/xdg_dirs.h"
 #include "qos/controller.h"
 #include "server/server.h"
+#include "server/server_events_internal.h"
 #include "server/event_pacer.h"
 #include "server/global_shortcut_service.h"
 #include "scene/text_buffer.h"
@@ -51,6 +52,7 @@
 #include "output/display_layouts.h"
 #include "output/magnifier.h"
 #include "output/output.h"
+#include "output/output_configurator.h"
 #include "output/stall_probe.h"
 #include "overview/app_icons.h"
 #include "overview/overview.h"
@@ -1516,6 +1518,7 @@ namespace andromeda {
     // Create the manager so apply/test listeners stay wired, but leave heads empty (see updateOutputManagerConfig).
     // Advertising a full configuration on bind currently takes down the desktop shell from this flake.
     m_outputManager = wlr_output_manager_v1_create(m_display);
+    m_outputConfigurator = server_events::createOutputConfigurator(*this);
     m_displayLayouts =
         std::make_unique<DisplayLayoutStore>(wl_display_get_event_loop(m_display), DisplayLayoutStore::defaultPath());
     m_displayLayouts->load();
@@ -1660,8 +1663,9 @@ namespace andromeda {
 
   Server::~Server() {
     m_stopping = true;
-    fx_renderer_cancel_kick(m_renderer, onOutputApplyKick, this);
-    fx_renderer_cancel_kick(m_renderer, onOutputManagerContextHome, this);
+    if (m_outputConfigurator != nullptr) {
+      m_outputConfigurator->stop();
+    }
     xkb_keymap_unref(m_compiledKeymap);
     if (m_lockFileManaged) {
       unlink((xdg::runtimeDir() + "/andromeda/running").c_str());
@@ -3460,8 +3464,7 @@ namespace andromeda {
 #endif
 
   bool Server::configuredWorkPending() const {
-    return m_outputApplyInFlight != nullptr
-        || !m_queuedOutputConfigs.empty()
+    return m_outputConfigurator->pending()
         || std::ranges::any_of(m_outputs, [](const auto& output) { return output->configuredWorkPending(); });
   }
 
