@@ -690,7 +690,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
     if (instance->bg == nullptr || instance->surface == nullptr || instance->bg->height() <= 0.0F) {
       return instance->centerSpace;
     }
-    const float centerX = static_cast<float>(instance->surface->width()) * 0.5F;
+    const float centerX = static_cast<float>(instance->surface->width()) * 0.5F + static_cast<float>(instance->clockOffset);
     float halfFree = centerX;
     const auto limit = [&](const Box* island, bool isStart) {
       if (island == nullptr || !island->visible()) {
@@ -716,6 +716,7 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
         .restless = restless,
         .livePlaces = !restless && hasLivePills(*instance),
         .besidePills = !restless && hasPillsBesideClock(*instance),
+        .clockOffset = restless ? 0 : instance->clockOffset,
         .scale = cfg.scale,
         .opacity = barHidesByIsland(cfg) ? instance->pieces[1].shown : instance->hideOpacity,
         .border = colorSpecFromRole(ColorRole::Stroke),
@@ -766,11 +767,12 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
 
 void Bar::notifyCenterIslandSpace(BarInstance& instance) {
   const auto space = centerIslandSpace(instance.output);
-  std::array<float, 8> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 9> key{-1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
   if (space.has_value()) {
     key = {space->width,       space->height,      static_cast<float>(space->edgeMargin),
            space->opacity,     space->borderWidth, space->restless ? 1.0F : 0.0F,
-           space->livePlaces ? 1.0F : 0.0F, space->besidePills ? 1.0F : 0.0F};
+           space->livePlaces ? 1.0F : 0.0F, space->besidePills ? 1.0F : 0.0F,
+           static_cast<float>(space->clockOffset)};
   }
   if (key == instance.lastCenterSpaceKey) {
     return;

@@ -730,6 +730,10 @@ void LiveActivityIsland::ensureSurfaces() {
     // The live card width depends on the logical output width, which a scale change moves across kWideOutput.
     const auto output = std::ranges::find_if(m_wayland->outputs(), [&inst](const auto& o) { return o.output == inst->output; });
     const float width = output->logicalWidth >= kWideOutput ? kWidth : kCompactWidth;
+    const bool moved = space->clockOffset != inst->space.clockOffset
+        || (space->clockOffset != 0 && static_cast<float>(output->logicalWidth) != inst->outputWidth);
+    inst->outputWidth = static_cast<float>(output->logicalWidth);
+    const bool resized = width != inst->width;
     if (width != inst->width) {
       kLog.info("center island surface width {} -> {} (logical output width {})", inst->width, width, output->logicalWidth);
       inst->width = width;
@@ -740,7 +744,7 @@ void LiveActivityIsland::ensureSurfaces() {
       inst->dskTarget.reset();
     }
     if (space->edgeMargin != inst->space.edgeMargin) {
-      const auto m = surfaceMargins(*space);
+      const auto m = surfaceMargins(*inst, *space);
       inst->surface->setMargins(m[0], m[1], m[2], m[3]);
       inst->pad = static_cast<float>(std::min(space->edgeMargin, kShadowPad)) / inst->scale;
       if (inLane(*inst)) {
@@ -749,6 +753,15 @@ void LiveActivityIsland::ensureSurfaces() {
             static_cast<std::uint32_t>(std::ceil(surfaceHeight(*inst) * inst->scale))
         );
       }
+      inst->dskTarget.reset();
+    }
+    if (moved || (resized && space->clockOffset != 0)) {
+      const auto m = surfaceMargins(*inst, *space);
+      inst->surface->setAnchorAndSize(
+          islandAnchor(*space), static_cast<std::uint32_t>(std::ceil(surfaceWidth(*inst) * inst->scale)),
+          static_cast<std::uint32_t>(std::ceil(surfaceHeight(*inst) * inst->scale))
+      );
+      inst->surface->setMargins(m[0], m[1], m[2], m[3]);
       inst->dskTarget.reset();
     }
     if (space->restless != inst->space.restless) {
@@ -797,6 +810,7 @@ void LiveActivityIsland::ensureSurfaces() {
     inst->output = output.output;
     inst->outputName = output.name;
     inst->space = *space;
+    inst->outputWidth = static_cast<float>(output.logicalWidth);
     inst->scale = islandScale(*space);
     inst->cornerScale = Style::cornerRadiusScale();
     inst->width = output.logicalWidth >= kWideOutput ? kWidth : kCompactWidth;
@@ -804,7 +818,7 @@ void LiveActivityIsland::ensureSurfaces() {
     inst->pad = static_cast<float>(std::min(space->edgeMargin, kShadowPad)) / inst->scale;
     const auto surfaceW = static_cast<std::uint32_t>(std::ceil(surfaceWidth(*inst) * inst->scale));
     const auto surfaceH = static_cast<std::uint32_t>(std::ceil(surfaceHeight(*inst) * inst->scale));
-    const auto margins = surfaceMargins(*space);
+    const auto margins = surfaceMargins(*inst, *space);
     inst->surface = std::make_unique<LayerSurface>(
         *m_wayland,
         LayerSurfaceConfig{
@@ -1082,13 +1096,17 @@ namespace {
   std::int32_t endGap() { return static_cast<std::int32_t>(Tokens::spaceChromeGap); }
 } // namespace
 
-std::array<std::int32_t, 4> LiveActivityIsland::surfaceMargins(const CenterIslandSpace& space) {
+std::array<std::int32_t, 4> LiveActivityIsland::surfaceMargins(const Instance& inst, const CenterIslandSpace& space) {
   switch (space.lane) {
   case IslandLane::Left: return {0, 0, 0, surfaceMargin(space)};
   case IslandLane::Right: return {0, surfaceMargin(space), 0, 0};
   case IslandLane::Row: break;
   }
-  return {space.bottom ? 0 : surfaceMargin(space), space.end ? endMargin() : 0, space.bottom ? surfaceMargin(space) : 0, 0};
+  const float left = space.clockOffset == 0
+      ? 0.0F
+      : std::floor((inst.outputWidth - std::ceil(surfaceWidth(inst) * inst.scale)) * 0.5F) + static_cast<float>(space.clockOffset);
+  return {space.bottom ? 0 : surfaceMargin(space), space.end ? endMargin() : 0, space.bottom ? surfaceMargin(space) : 0,
+          static_cast<std::int32_t>(left)};
 }
 
 std::uint32_t LiveActivityIsland::islandAnchor(const CenterIslandSpace& space) {
@@ -1097,7 +1115,8 @@ std::uint32_t LiveActivityIsland::islandAnchor(const CenterIslandSpace& space) {
     return space.lane == IslandLane::Left ? LayerShellAnchor::Left : LayerShellAnchor::Right;
   }
   const std::uint32_t edge = space.bottom ? LayerShellAnchor::Bottom : LayerShellAnchor::Top;
-  return space.end ? edge | LayerShellAnchor::Right : edge;
+  // The compositor centres a row anchored to its edge alone, so a clock off the middle is placed from the left.
+  return space.end ? edge | LayerShellAnchor::Right : space.clockOffset != 0 ? edge | LayerShellAnchor::Left : edge;
 }
 
 std::int32_t LiveActivityIsland::endMargin() { return endGap() - std::min(endGap(), kShadowPad); }
@@ -1287,7 +1306,7 @@ bool LiveActivityIsland::underOpenCard(const Instance& inst) const {
     return false;
   }
   const std::uint32_t anchor = islandAnchor(inst.space);
-  const auto margins = surfaceMargins(inst.space); // top, right, bottom, left
+  const auto margins = surfaceMargins(inst, inst.space); // top, right, bottom, left
   const auto edge = [anchor, &margins](std::uint32_t side, std::size_t i) {
     return (anchor & side) != 0 ? std::optional<float>(static_cast<float>(margins[i])) : std::nullopt;
   };
@@ -1674,7 +1693,7 @@ std::optional<LiveActivityIsland::SheetSource> LiveActivityIsland::sheetSource(c
   const auto outH = static_cast<float>(output->effectiveLogicalHeight());
   const auto margin = static_cast<float>(surfaceMargin(inst.space));
   // islandAnchor: the compositor centres a lane surface on the output's height and a Top or Bottom row on its width.
-  float x0 = std::floor((outW - w) * 0.5F);
+  float x0 = std::floor((outW - w) * 0.5F) + static_cast<float>(inst.space.clockOffset);
   float y0 = inst.space.bottom ? outH - margin - h : margin;
   if (inLane(inst)) {
     x0 = inst.space.lane == IslandLane::Right ? outW - margin - w : margin;
@@ -4035,7 +4054,7 @@ float LiveActivityIsland::bannerLimit(const Instance& inst) const {
   const auto outputW = static_cast<float>(output->logicalWidth);
   const float surfaceW = std::ceil(surfaceWidth(inst) * inst.scale);
   const std::uint32_t anchor = islandAnchor(inst.space);
-  const auto margins = surfaceMargins(inst.space);
+  const auto margins = surfaceMargins(inst, inst.space);
   const float left = (anchor & LayerShellAnchor::Left) != 0 ? static_cast<float>(margins[3])
       : (anchor & LayerShellAnchor::Right) != 0           ? outputW - surfaceW - static_cast<float>(margins[1])
                                                           : (outputW - surfaceW) * 0.5F;

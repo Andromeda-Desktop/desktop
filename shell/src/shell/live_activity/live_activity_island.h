@@ -199,6 +199,7 @@ private:
     Signal<>::ScopedConnection glassConn;
     float width = 0.0F; // surface width: the widest card
     CenterIslandSpace space;
+    float outputWidth = 0.0F; // logical
     float liveWidth = 0.0F; // widest card the free center space allows
     // Last blur and input regions sent; nullopt = none yet. A tick with the same rects sends nothing.
     std::optional<std::vector<InputRect>> sentBlur;
@@ -559,7 +560,7 @@ private:
   [[nodiscard]] static std::int32_t surfaceMargin(const CenterIslandSpace& space);
   [[nodiscard]] static std::uint32_t islandAnchor(const CenterIslandSpace& space);
   // Layer margins: top, right, bottom, left.
-  [[nodiscard]] static std::array<std::int32_t, 4> surfaceMargins(const CenterIslandSpace& space);
+  [[nodiscard]] static std::array<std::int32_t, 4> surfaceMargins(const Instance& inst, const CenterIslandSpace& space);
   [[nodiscard]] static std::int32_t endMargin();
   [[nodiscard]] static float endPad(const Instance& inst);
   [[nodiscard]] Rect faceRect(const Instance& inst, Face face) const;

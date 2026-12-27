@@ -41,6 +41,7 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <linux/input-event-codes.h>
@@ -620,6 +621,21 @@ namespace {
     return nullptr;
   }
 
+  // Which side of the clock has no pill at all, because the user turned it off: -1 before it, 1 after it, 0 neither or
+  // both. A pill with nothing to say still counts: its room stays, so the clock does not move during the day.
+  int sideTurnedOff(const BarInstance& instance, const Node* clock) {
+    std::array<bool, 2> has{false, false};
+    std::size_t side = 0;
+    for (const auto& widget : instance.centerWidgets) {
+      if (widget->root() == clock) {
+        side = 1;
+      } else if (dynamic_cast<const SpacerWidget*>(widget.get()) == nullptr) {
+        has[side] = true;
+      }
+    }
+    return has[0] == has[1] ? 0 : has[0] ? 1 : -1;
+  }
+
   // The dock's pill may grow up to the islands in the middle, whose room it leaves whole whether they speak or not; the
   // apps past that wait behind its "+N".
   void fitDockPill(BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding) {
@@ -650,7 +666,7 @@ namespace {
     // The clock stands in the middle and the shorter side beside it gets the length of the longer one, as the center lane
     // does below: past that the start lane is cut off.
     float center = extent(instance.centerWidgets, nullptr);
-    if (const Node* clock = clockRoomOf(instance); clock != nullptr) {
+    if (const Node* clock = clockRoomOf(instance); clock != nullptr && sideTurnedOff(instance, clock) == 0) {
       const auto at = std::ranges::find(instance.centerWidgets, clock, [](const auto& widget) -> const Node* { return widget->root(); });
       const float before = extent(std::span(instance.centerWidgets.begin(), std::next(at)), nullptr);
       const float after = extent(std::span(at, instance.centerWidgets.end()), nullptr);
@@ -1013,8 +1029,10 @@ namespace {
     configureSection(instance.endSection, FlexJustify::End);
 
     float centerNaturalMain = isVertical ? instance.centerSection->height() : instance.centerSection->width();
-    // The clock stands in the middle of the screen whatever stands beside it: the shorter side gets the same length.
+    // The clock stands in the middle of the screen between its pills: the shorter side gets the same length. With one of
+    // them turned off, the clock and the other one stand there as a pair.
     float clockShift = 0.0F;
+    instance.clockOffset = 0;
     if (const Node* room = isVertical ? nullptr : clockRoomOf(instance); room != nullptr) {
       float sectionX = 0.0F;
       float roomX = 0.0F;
@@ -1023,8 +1041,17 @@ namespace {
       Node::absolutePosition(room, roomX, y);
       const float before = roomX - sectionX + room->width() * 0.5F;
       const float after = centerNaturalMain - before;
-      clockShift = std::round((after - before) * 0.5F);
-      centerNaturalMain = 2.0F * std::max(before, after);
+      if (const int off = sideTurnedOff(instance, room); off != 0) {
+        // The room ends in a gap on the empty side, which is no part of the pair.
+        const float gap = Tokens::componentIslandGap * instance.barConfig.scale;
+        const float fromMiddle = (before - after) * 0.5F;
+        const float offset = std::round(fromMiddle + static_cast<float>(off) * gap * 0.5F);
+        instance.clockOffset = static_cast<std::int32_t>(offset);
+        clockShift = offset - fromMiddle;
+      } else {
+        clockShift = std::round((after - before) * 0.5F);
+        centerNaturalMain = 2.0F * std::max(before, after);
+      }
     }
     // Start's fixed place, moved only by a start section too wide for the room before it.
     const std::optional<float> pinned = !isVertical && startIsFixed(instance)
