@@ -4645,6 +4645,34 @@ static struct fx_framebuffer* get_main_buffer_blur(
   return fx_options->current_buffer;
 }
 
+// Draws the half-resolution level `half` of get_main_buffer_blur again, inside `clip`, in the colours of the options'
+// glass. The blur has two passes or more, so the other scratch texture still holds the quarter-resolution level.
+static void tone_blur_level(
+    struct fx_gles_render_pass* pass, const struct fx_render_blur_pass_options* fx_options,
+    const struct blur_data* applied, struct fx_framebuffer* half, const pixman_region32_t* clip
+) {
+  const struct fx_target_buffers* buffers = target_buffers(pass);
+  const int width = pass->buffer->buffer->width;
+  const int height = pass->buffer->buffer->height;
+  // The glass reads the level with a bilinear filter, so also the texels around the clip.
+  pixman_region32_t region;
+  pixman_region32_init(&region);
+  wlr_region_expand(&region, clip, 2);
+  pixman_region32_intersect_rect(&region, &region, 0, 0, width, height);
+  wlr_region_scale(&region, &region, 0.5f);
+
+  struct fx_render_blur_pass_options options = *fx_options;
+  options.blur_data = applied;
+  options.current_buffer = half == buffers->effects_buffer ? buffers->effects_buffer_swapped : buffers->effects_buffer;
+  options.tex_options.base.clip = &region;
+  options.tex_options.base.filter_mode = WLR_SCALE_FILTER_BILINEAR;
+  render_blur_segments(pass, &options, &pass->buffer->renderer->shaders.blur2, NULL, &fx_options->glass, 2, half);
+  pixman_region32_fini(&region);
+
+  fx_framebuffer_bind(pass->buffer);
+  glViewport(0, 0, width, height);
+}
+
 // Whether an optimized blur buffer has the size and format this pass uses.
 static bool optimized_buffer_fits(const struct fx_gles_render_pass* pass, const struct fx_framebuffer* buffer) {
   return buffer != NULL
@@ -5509,6 +5537,24 @@ static void blur_options_flat(
   );
 }
 
+// The pixels whose blur a draw of these options reads: its clip and, for role glass, what the bent edge reads.
+static void blur_options_reads(
+    pixman_region32_t* reads, const struct fx_render_blur_pass_options* options, const struct wlr_box* shape
+) {
+  pixman_region32_init(reads);
+  pixman_region32_copy(reads, options->tex_options.base.clip);
+  if (!options->glass.on) {
+    return;
+  }
+  const float side = options->shape_spread > 0.0f ? options->shape_thickness
+                                                  : fminf((float)shape->width, (float)shape->height);
+  pixman_region32_t flat;
+  blur_options_flat(&flat, options, shape);
+  fx_glass_expand_reads(reads, &flat, fx_glass_reach(&options->glass, side, options->liquid_scale),
+                        &options->tex_options.base.dst_box);
+  pixman_region32_fini(&flat);
+}
+
 // Whether the CONTENT programs draw this window over this glass as two draws would: its texels need no conversion, and
 // its corners are the glass's or none.
 static bool glass_takes_content(
@@ -5783,12 +5829,10 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       }
     }
   }
-  // A blur no other node reads takes the glass's colours on its half-resolution level, a quarter of the pixels. The
-  // probe reads the backdrop's own.
+  // A blur no other node reads takes the glass's colours on its half-resolution level, a quarter of the pixels.
   const bool shaped = fx_options->shape_spread > 0.0f;
   const bool toned = fuse
       && !shared
-      && !probe_due
       && fx_options->glass.on
       && blur_reads_once(&applied)
       && fx_renderer_use_program(
@@ -5846,22 +5890,12 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       fx_framebuffer_bind(pass->buffer);
     } else {
       pixman_region32_t blurred;
-      pixman_region32_init(&blurred);
-      pixman_region32_copy(&blurred, fx_options->tex_options.base.clip);
-      if (fx_options->glass.on) {
-        const float side = fx_options->shape_spread > 0.0f ? fx_options->shape_thickness
-                                                           : fminf((float)lens_box.width, (float)lens_box.height);
-        pixman_region32_t flat;
-        blur_options_flat(&flat, fx_options, &lens_box);
-        fx_glass_expand_reads(&blurred, &flat, fx_glass_reach(&fx_options->glass, side, fx_options->liquid_scale),
-                              &fx_options->tex_options.base.dst_box);
-        pixman_region32_fini(&flat);
-      }
+      blur_options_reads(&blurred, fx_options, &lens_box);
       blur_options.tex_options.base.clip = &blurred;
-      // A probe averages the half-resolution level.
+      // A probe averages the half-resolution level, in the backdrop's own colours.
       buffer = get_main_buffer_blur(
           pass, &blur_options, fuse || fx_options->probe_only ? &final_upsample : NULL,
-          toned ? &fx_options->glass : NULL, NULL
+          toned && !probe_due ? &fx_options->glass : NULL, NULL
       );
       pixman_region32_fini(&blurred);
     }
@@ -5905,6 +5939,13 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass* pass, struct fx_render_
       // The run's end draws every probe queued in it at once.
       fx_backdrop_probe_mark_stale(fx_options->backdrop_probe);
     }
+  }
+  if (toned && probe_due) {
+    // Through the 8-bit level as on every other frame, so a probe leaves the picture as it is.
+    pixman_region32_t reads;
+    blur_options_reads(&reads, fx_options, &lens_box);
+    tone_blur_level(pass, fx_options, &final_upsample, buffer, &reads);
+    pixman_region32_fini(&reads);
   }
   if (fx_options->probe_only) {
     wlr_texture_destroy(&blur_texture->wlr_texture);
