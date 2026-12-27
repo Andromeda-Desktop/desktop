@@ -147,6 +147,83 @@ namespace settings {
       return piece;
     }
 
+    // Who you are, with the picture and the name to change; the name's field opens in the same card.
+    void addOwnCard(Flex& content, const SettingsUsersContext& ctx, const RowPieces& rows, const UserInfo& self) {
+      const float scale = ctx.scale;
+      auto card = group::card(scale);
+      auto top = ui::row(
+          {.align = FlexAlign::Center,
+           .gap = Tokens::spaceP12 * scale,
+           .minHeight = 96.0F * scale,
+           .fillWidth = true}
+      );
+      auto picture = pictureCircle(ctx, kOwnPicture);
+      top->addChild(picture != nullptr ? std::move(picture) : avatar(self, kOwnPicture, scale));
+      auto copy = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * scale, .flexGrow = 1.0F});
+      copy->addChild(ui::label({
+          .text = self.name,
+          .fontSize = Tokens::typeTitle3.size * scale,
+          .fontWeight = FontWeight::SemiBold,
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .maxLines = 1,
+          .ellipsize = TextEllipsize::End,
+      }));
+      copy->addChild(ui::label({
+          .text = i18n::tr("settings.users.own-detail", "role", roleText(self), "login", self.login),
+          .fontSize = Style::fontSizeCaption * scale,
+          .color = colorSpecFromRole(ColorRole::Label2),
+          .maxLines = 1,
+          .ellipsize = TextEllipsize::End,
+      }));
+      top->addChild(std::move(copy));
+      const SettingEntry* row = rows.row("shell.avatar_path");
+      if (row != nullptr) {
+        top->addChild(group::button(
+            i18n::tr("settings.users.change-picture"), ButtonVariant::Default, scale, ctx.choosePicture
+        ));
+      }
+      const bool editing = rows.opened(ctx.parts, "edit-name", {});
+      if (ctx.rename && !editing) {
+        top->addChild(group::button(
+            i18n::tr("settings.users.edit-name"), ButtonVariant::Default, scale,
+            [open = ctx.parts.open, rebuild = ctx.parts.rebuild] {
+              *open = "edit-name";
+              rebuild();
+            }
+        ));
+      }
+      if (row != nullptr) {
+        rows.add(*card, std::move(top), {row});
+      } else {
+        card->addChild(std::move(top));
+      }
+      if (ctx.rename && editing) {
+        auto field = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+        Input* input = nullptr;
+        auto name = ui::input({
+            .out = &input,
+            .value = self.name,
+            .width = 240.0F * scale,
+            .onSubmit = [rename = ctx.rename](const std::string& text) { rename(text); },
+        });
+        field->addChild(std::move(name));
+        field->addChild(group::button(
+            i18n::tr("common.actions.cancel"), ButtonVariant::Ghost, scale,
+            [open = ctx.parts.open, rebuild = ctx.parts.rebuild] {
+              open->clear();
+              rebuild();
+            }
+        ));
+        field->addChild(group::button(
+            i18n::tr("settings.users.save"), ButtonVariant::Primary, scale,
+            [rename = ctx.rename, input] { rename(input->value()); }
+        ));
+        card->addChild(group::row(i18n::tr("settings.users.full-name"), std::move(field), scale, ctx.renameError));
+        group::rule(*card, scale);
+      }
+      content.addChild(std::move(card));
+    }
+
     std::unique_ptr<Node> formInput(
         std::string value, std::string placeholder, bool password, float scale, std::function<void(std::string)> onChange,
         std::function<void()> onSubmit
@@ -296,16 +373,7 @@ namespace settings {
     const RowPieces rows(*ctx.factory, ctx.rows);
     if (!ctx.others) {
       if (const auto self = std::ranges::find(users, me, &UserInfo::uid); self != users.end()) {
-        auto picture = pictureCircle(ctx, kOwnPicture);
-        content.addChild(person(
-            picture != nullptr ? std::move(picture) : avatar(*self, kOwnPicture, scale), self->name,
-            self->login + " · " + roleText(*self), nullptr, scale
-        ));
-      }
-      if (const SettingEntry* row = rows.row("shell.avatar_path"); row != nullptr) {
-        auto card = group::card(scale);
-        rows.control(*card, row, row->title);
-        content.addChild(std::move(card));
+        addOwnCard(content, ctx, rows, *self);
       }
       return;
     }
@@ -320,14 +388,17 @@ namespace settings {
       if (user.uid == me) {
         continue;
       }
+      std::unique_ptr<Flex> person;
       if (ctx.deleteUser) {
-        others.addChild(group::link(
+        person = group::link(
             user.name, roleText(user), scale,
             [open = ctx.openDetail, detail = "user:" + user.name + "\t" + std::to_string(user.uid)] { open(detail); }
-        ));
+        );
       } else {
-        others.addChild(group::row(user.name, nullptr, scale, roleText(user)));
+        person = group::row(user.name, nullptr, scale, roleText(user));
       }
+      lead(*person, "user", scale);
+      others.addChild(std::move(person));
     }
     if (others.children().empty()) {
       others.addChild(group::row(i18n::tr("settings.users.none"), nullptr, scale));

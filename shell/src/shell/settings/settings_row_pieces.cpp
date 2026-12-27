@@ -129,6 +129,19 @@ namespace settings {
     }
   }
 
+  void lead(Flex& row, std::string_view glyph, float scale) {
+    Flex* line = &row;
+    // A row with a control stacks its name over its caption: the symbol stands on the name's line.
+    if (auto* copy = dynamic_cast<Flex*>(row.children().front().get());
+        copy != nullptr && copy->direction() == FlexDirection::Vertical) {
+      line = dynamic_cast<Flex*>(copy->children().front().get());
+    }
+    if (line != nullptr) {
+      line->setGap(Tokens::spaceP12 * scale);
+      line->insertChildAt(0, page_rows::symbol(glyph, Tokens::sizeSymbolInline * scale, ColorRole::Label2));
+    }
+  }
+
   bool RowPieces::opened(
       const OpenPart& parts, std::string_view key, std::initializer_list<const SettingEntry*> rows
   ) const {

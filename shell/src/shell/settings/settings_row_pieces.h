@@ -34,6 +34,9 @@ namespace settings {
     std::function<void()> rebuild;
   };
 
+  // The symbol a row or link row starts with, where its drawing has one.
+  void lead(Flex& row, std::string_view glyph, float scale);
+
   // Draws a page's registry rows as its pieces: which row a piece stands for, what it writes, and the light on the one
   // a search result opened.
   class RowPieces {

@@ -32,6 +32,7 @@
 #include "system/display_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/slider.h"
+#include "ui/dialogs/file_dialog.h"
 #include "ui/style.h"
 #include "util/secure_wipe.h"
 
@@ -488,6 +489,41 @@ void SettingsWindow::onAudioChanged() {
   }
 }
 
+void SettingsWindow::choosePicture() {
+  FileDialogOptions options;
+  options.mode = FileDialogMode::Open;
+  options.title = i18n::tr("settings.users.choose-picture");
+  options.extensions = {".png", ".jpg", ".jpeg", ".webp"};
+  (void)FileDialog::open(
+      std::move(options), [this, alive = std::weak_ptr<void>(m_aliveGuard)](std::optional<std::filesystem::path> file) {
+        // Writing the key applies the picture to AccountsService too.
+        if (!alive.expired() && file.has_value()) {
+          setSettingOverride({"shell", "avatar_path"}, file->string());
+          requestContentRebuild();
+        }
+      }
+  );
+}
+
+void SettingsWindow::renameAccount(std::string name) {
+  if (m_accounts == nullptr || name.empty()) {
+    return;
+  }
+  m_fullNameError.clear();
+  m_accounts->setRealName(name, [this, alive = std::weak_ptr<void>(m_aliveGuard)](std::string error) {
+    if (alive.expired()) {
+      return;
+    }
+    m_fullNameError = std::move(error);
+    if (m_fullNameError.empty()) {
+      m_openPart.clear();
+    }
+    if (isOpen()) {
+      requestContentRebuild();
+    }
+  });
+}
+
 void SettingsWindow::addUsersContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
@@ -571,6 +607,10 @@ void SettingsWindow::addUsersContent(
                 leaveDetail();
               },
           .rebuild = [this] { requestContentRebuild(); },
+          .choosePicture = [this] { choosePicture(); },
+          .rename = m_accounts == nullptr ? std::function<void(std::string)>{}
+                                          : [this](std::string name) { renameAccount(std::move(name)); },
+          .renameError = m_fullNameError,
           .loginScreens = loginScreens,
           .activeLoginScreen = m_loginScreen.value(display_manager::activeUnit()),
           .loginScreenStatus = m_loginScreenStatus,

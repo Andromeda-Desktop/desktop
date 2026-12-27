@@ -550,6 +550,9 @@ private:
   void startDisplayConfirm();
   [[nodiscard]] settings::OpenPart openParts();
   [[nodiscard]] bool lockVideoBroken(const std::string& file);
+  void choosePicture();
+  void renameAccount(std::string name);
+  std::string m_fullNameError;
   std::string m_lockVideoFile; // the last video asked about
   bool m_lockVideoBroken = false;
   void showOnDisplay(const std::string& target, const std::string& source);

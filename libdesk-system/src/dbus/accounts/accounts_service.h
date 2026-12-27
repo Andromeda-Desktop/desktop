@@ -29,6 +29,10 @@ public:
 
   [[nodiscard]] bool setIconFile(std::string_view filename);
 
+  // Changes the session user's full name; accounts-daemon asks polkit. `done` gets an empty string on success, else the
+  // error text.
+  void setRealName(const std::string& name, std::function<void(std::string)> done);
+
   // Creates a login user, then sets its password. Async: the polkit prompt comes from this process.
   // `done` gets an empty string on success, else the error text.
   // Deletes a user and its home folder. Async for the same polkit reason as createUser.
