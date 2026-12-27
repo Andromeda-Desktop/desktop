@@ -106,24 +106,29 @@ namespace {
 
   void testTable() {
     const std::array table{
-        Row{"press", Press{{150, 150}},
-            {"drawing", "drawing", "moving", "moving", "resizing", "window", "screen"}},
-        Row{"press outside", Press{{700, 700}},
+        Row{"press", Press{{150, 150}}, {"drawing", "drawing", "moving", "moving", "resizing", "window", "screen"}},
+        Row{"press outside",
+            Press{{700, 700}},
             {"drawing", "drawing", "drawing", "moving", "resizing", "nothing", "screen"}},
-        Row{"motion", Motion{{700, 700}},
-            {"nothing", "drawing", "placed", "moving", "resizing", "nothing", "screen"}},
-        Row{"release", Release{{160, 160}},
+        Row{"motion", Motion{{700, 700}}, {"nothing", "drawing", "placed", "moving", "resizing", "nothing", "screen"}},
+        Row{"release",
+            Release{{160, 160}},
             {"nothing", "placed", "placed", "placed", "placed", "window|take", "screen|take"}},
-        Row{"escape", Escape{},
+        Row{"escape",
+            Escape{},
             {"nothing|close", "nothing", "nothing|close", "nothing", "nothing", "nothing|close", "nothing|close"}},
-        Row{"take", Take{},
-            {"nothing", "drawing", "placed|take", "moving", "resizing", "window|take", "screen|take"}},
+        Row{"take", Take{}, {"nothing", "drawing", "placed|take", "moving", "resizing", "window|take", "screen|take"}},
         Row{"nudge", Nudge{.dx = 1}, {"nothing", "drawing", "placed", "moving", "resizing", "window", "screen"}},
         Row{"cycle", Cycle{1}, {"nothing", "drawing", "placed", "moving", "resizing", "window", "screen"}},
-        Row{"mode area", SetMode{Mode::Area},
+        Row{"mode area",
+            SetMode{Mode::Area},
             {"nothing", "drawing", "placed", "moving", "resizing", "nothing", "nothing"}},
-        Row{"mode window", SetMode{Mode::Window},
+        Row{"mode window",
+            SetMode{Mode::Window},
             {"nothing", "nothing", "nothing", "nothing", "nothing", "window", "nothing"}},
+        Row{"mode page",
+            SetMode{Mode::Page},
+            {"nothing", "nothing", "nothing", "nothing", "nothing", "nothing", "nothing"}},
         Row{"place", Place{kArea}, {"placed", "drawing", "placed", "moving", "resizing", "window", "screen"}},
         Row{"all screens", LightAll{}, {"screen", "screen", "screen", "screen", "screen", "screen", "screen"}},
     };
@@ -255,6 +260,23 @@ namespace {
     g_where = "the whole desktop";
     step = run(empty, {Place{bounds(desktop)}});
     check(same(area(step.state), {.x = -600, .y = -200, .width = 1600, .height = 1000}), "wrong area");
+
+    g_where = "a page's area is drawn and waits for Capture";
+    const State page{.mode = Mode::Page, .selection = Nothing{}};
+    step = run(page, {Press{{100, 100}}, Release{{300, 200}}});
+    check(step.action == Action::None && same(area(step.state), kArea), "not placed");
+    check(run(step.state, {Take{}}).action == Action::Take, "Capture takes nothing");
+
+    g_where = "a page is cut to the screen that holds most of it";
+    const auto on = [&](const LogicalRect& rect) { return onOneScreen(desktop, rect); };
+    auto cut = on({.x = -100, .y = -50, .width = 300, .height = 150});
+    check(cut && cut->output == "A" && same(cut->rect, {.x = 0, .y = 0, .width = 200, .height = 100}), "not A's part");
+    cut = on({.x = -300, .y = -50, .width = 400, .height = 150});
+    check(
+        cut && cut->output == "B" && same(cut->rect, {.x = -300, .y = -50, .width = 300, .height = 150}), "not B's part"
+    );
+    check(!on({.x = -500, .y = 500, .width = 100, .height = 100}), "a part of no screen");
+    check(!on({.x = 999, .y = 100, .width = 50, .height = 50}), "a part too narrow to scroll");
   }
 
   void testEdges() {
@@ -393,7 +415,7 @@ namespace {
       case 9:
         return Cycle{range(0, 1) == 0 ? -1 : 1};
       case 10:
-        return SetMode{static_cast<Mode>(range(0, 3))};
+        return SetMode{static_cast<Mode>(range(0, 4))};
       case 11: {
         const Point a = point(desktop, selection);
         return Place{
@@ -464,6 +486,18 @@ namespace {
                                             && s.logical.y < area->y + area->height;
                                       }),
                   "the area shows no screen");
+          }
+          if (const auto page = onOneScreen(desktop, *area)) {
+            const auto screen = std::ranges::find(desktop.screens, page->output, &Screen::output);
+            const LogicalRect& r = page->rect;
+            const auto within = [&r](const LogicalRect& box) {
+              return r.x >= box.x
+                  && r.y >= box.y
+                  && r.x + r.width <= box.x + box.width
+                  && r.y + r.height <= box.y + box.height;
+            };
+            check(screen != desktop.screens.end() && within(screen->logical) && within(*area), "a page off its screen");
+            check(r.width >= kMinSide && r.height >= kMinSide, "an empty page");
           }
         }
         if (const auto* window = std::get_if<LitWindow>(&state.selection)) {

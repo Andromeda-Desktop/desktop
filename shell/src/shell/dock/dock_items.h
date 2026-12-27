@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/animation/animation_manager.h"
+#include "shell/dock/clock_icon.h"
 #include "system/desktop_entry.h"
 
 #include <array>
@@ -39,6 +40,7 @@ namespace shell::dock {
     Label* badgeLabel = nullptr;
     std::string tooltipText;
     Image* iconImage = nullptr;
+    ClockHands clock; // children of iconImage on the Time app's icon
     Node* iconFallback = nullptr;
     float restMainPos = 0.0F;
     float restCrossPos = 0.0F;

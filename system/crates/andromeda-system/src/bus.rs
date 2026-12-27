@@ -1,7 +1,9 @@
 //! Helpers to follow a backend service: its properties as a map, and its owner coming and going.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
+use andromeda_rt::backoff::Backoff;
 use anyhow::{Context, Result};
 use futures_util::{Stream, StreamExt};
 use tokio::sync::mpsc;
@@ -101,7 +103,8 @@ pub fn drain<T: Send + 'static>(
 
 /// Follows one backend service for the life of the daemon: `follow` runs while the service is up and returns when it
 /// stops or fails; then `lost` clears the area's state, the area is marked unavailable with the reason, and the loop
-/// waits for the service to start again (a restart or a later install).
+/// waits for the service to start again (a restart or a later install). After a failure while the service still runs,
+/// it tries again later: a pause that grows, so a broken backend cannot spin this loop.
 pub async fn supervise<F, FF, L, LF>(conn: &Connection, service: &'static str, area: &str, mut follow: F, mut lost: L)
 where
     F: FnMut() -> FF,
@@ -109,8 +112,11 @@ where
     L: FnMut() -> LF,
     LF: Future<Output = zbus::Result<()>>,
 {
+    let mut retry = Backoff::new(Duration::from_secs(1), Duration::from_secs(5 * 60));
     loop {
-        let reason = match follow().await {
+        let result = follow().await;
+        let stopped = result.is_ok();
+        let reason = match result {
             Ok(()) => format!("{service} stopped"),
             Err(e) => format!("{service}: {e:#}"),
         };
@@ -118,17 +124,27 @@ where
         if let Err(e) = lost().await.and(crate::manager::set_area(conn, area, false, &reason).await) {
             log::warn!("{area}: publishing the loss failed: {e}");
         }
-        // A failure while the service still runs waits for its restart, so a broken backend cannot spin this loop.
-        if let Err(e) = async {
-            vanished(conn, service).await?;
+        let again = async {
+            if stopped {
+                // It may be back already, so nothing may wait for it to go.
+                retry.reset();
+            } else {
+                tokio::select! {
+                    gone = vanished(conn, service) => gone?,
+                    () = tokio::time::sleep(retry.next_delay()) => return Ok(()),
+                }
+            }
             appeared(conn, service).await
-        }
-        .await
-        {
+        };
+        if let Err(e) = again.await {
             log::warn!("{area}: waiting for {service} failed: {e}");
             return;
         }
     }
+}
+
+pub async fn has_owner(conn: &Connection, name: &str) -> Result<bool> {
+    Ok(DBusProxy::new(conn).await?.name_has_owner(BusName::try_from(name)?).await?)
 }
 
 /// Resolves when `name` loses its owner.
@@ -162,17 +178,16 @@ pub async fn appeared(conn: &Connection, name: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::collections::HashMap;
     use std::io::{BufRead, BufReader};
     use std::process::{Child, Command, Stdio};
-    use std::time::Duration;
 
     use zbus::{Variant, connection, interface};
 
     use super::*;
 
-    struct Bus(Child);
+    pub struct Bus(Child);
 
     impl Drop for Bus {
         fn drop(&mut self) {
@@ -180,7 +195,7 @@ mod tests {
         }
     }
 
-    fn private_bus() -> (Bus, String) {
+    pub fn private_bus() -> (Bus, String) {
         let mut child = Command::new("dbus-daemon")
             .args(["--session", "--nofork", "--print-address=1"])
             .stdout(Stdio::piped())
@@ -230,5 +245,51 @@ mod tests {
 
         let reply = tokio::time::timeout(Duration::from_secs(5), DBusProxy::new(&client).await.unwrap().get_id()).await;
         assert!(reply.is_ok(), "method reply stalled behind unread signals");
+    }
+
+    // The service is back before the loss was handled, then it fails once while it runs: both times it is followed again.
+    #[tokio::test]
+    async fn a_service_that_runs_is_followed_again() {
+        let (_bus, address) = private_bus();
+        let start = || connection::Builder::address(address.as_str()).name("test.Backend").build();
+        let service = std::cell::RefCell::new(Some(start().await.unwrap()));
+        let client = connection::Builder::address(address.as_str())
+            .serve_at(crate::manager::PATH, crate::manager::Manager::default())
+            .build()
+            .await
+            .unwrap();
+        let follows = std::cell::Cell::new(0);
+        let (third, done) = tokio::sync::oneshot::channel();
+        let third = std::cell::Cell::new(Some(third));
+        let follow = async || {
+            follows.set(follows.get() + 1);
+            match follows.get() {
+                1 => {
+                    let gone = vanished(&client, "test.Backend");
+                    let stop = async {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        let old = service.take().unwrap();
+                        old.close().await.unwrap();
+                    };
+                    tokio::join!(gone, stop).0
+                }
+                2 => anyhow::bail!("no answer"),
+                _ => {
+                    third.take().unwrap().send(()).unwrap();
+                    std::future::pending().await
+                }
+            }
+        };
+        let lost = async || {
+            if service.borrow().is_none() {
+                *service.borrow_mut() = Some(start().await.unwrap());
+            }
+            Ok(())
+        };
+        tokio::select! {
+            () = supervise(&client, "test.Backend", "test", follow, lost) => panic!("gave up"),
+            followed = tokio::time::timeout(Duration::from_secs(10), done) => followed.expect("not followed again").unwrap(),
+        }
+        assert_eq!(follows.get(), 3);
     }
 }

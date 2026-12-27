@@ -33,6 +33,7 @@
 #include "scene/screen_corners.h"
 #include "server/allocator.h"
 #include "server/apps_bus.h"
+#include "server/area_scroller.h"
 #include "server/backend_manager.h"
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
@@ -149,6 +150,9 @@ namespace andromeda {
       return;
     }
 
+    // The lock screen's clock is glass in the shape of digits: its programs link while the lock client starts drawing.
+    fx_renderer_warm_glass_part(m_renderer, FX_GLASS_FRONTED);
+    fx_renderer_warm_glass_part(m_renderer, FX_GLASS_SHAPED);
     m_sessionLock = std::make_unique<SessionLock>(*this, lock);
     m_sessionLock->start();
     if (m_inputCapture != nullptr) {
@@ -295,6 +299,7 @@ namespace andromeda {
       }
       if (m_desktopShell != nullptr) {
         m_desktopShell->releaseKeys();
+        m_desktopShell->areaScroller().end();
       }
       m_activity = next;
       dismissSnapChrome();
@@ -312,6 +317,8 @@ namespace andromeda {
       m_cursor->resetMode();
       m_cursor->clearConstraint();
       clearNormalFocus();
+      // After the focus is gone: per-window layouts remember the window's own.
+      usePasswordLayout();
       updateIdleInhibit();
       scheduleSuspensionSync();
     } else {
@@ -388,6 +395,10 @@ namespace andromeda {
     updateIdleInhibit();
     scheduleSuspensionSync();
     setLockBlankEnabled(false);
+    // Before the focus returns, so the window gets its layout with it.
+    if (!m_layoutBeforeLock.empty()) {
+      setKeyboardLayout(std::exchange(m_layoutBeforeLock, {}));
+    }
     // The cursor need not sit on the output that had focus, so restore the
     // remembered one. refocus() then keeps that output's active workspace, which
     // is what makes unlocking on an empty workspace stay there.

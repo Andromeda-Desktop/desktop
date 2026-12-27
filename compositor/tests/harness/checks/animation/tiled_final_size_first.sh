@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # With the shipped spring settings, a tile that shrinks for a new neighbour gets its final size as the motion starts, so
-# its client lays out once and early instead of showing cropped content until the spring rests. Its smaller buffer still
-# covers the wider box: the edge pixels repeat, so no frame shows a hole. Frame by frame on the frozen clock, the
+# its client lays out once and early. Its last full-size frame covers the box for the whole slide, so no frame shows a
+# hole or a stretched edge; the redrawn one takes over as the slide rests. Frame by frame on the frozen clock, the
 # survivor is red until it redraws at a new size in green.
 set -euo pipefail
 
@@ -9,6 +9,7 @@ source "$ANDROMEDA_HARNESS_LIB"
 
 readonly IMAGE="$ANDROMEDA_RUNTIME_DIR/tiled-final-size-first.png"
 readonly BAND=1280x8+0+356
+readonly SURVIVOR_LOG="$ANDROMEDA_RUNTIME_DIR/final-first-survivor.log"
 
 cat >> "$ANDROMEDA_CONFIG" <<'EOF'
 
@@ -51,7 +52,7 @@ sample() {
 }
 
 "$ANDROMEDA" clock-freeze > /dev/null
-FILL_COLOR=0xFFFF0000 RESIZE_FILL_COLOR=0xFF00FF00 spawn final-first-survivor
+LOG_CONFIGURES=1 FILL_COLOR=0xFFFF0000 RESIZE_FILL_COLOR=0xFF00FF00 spawn final-first-survivor
 "$ANDROMEDA" clock-advance 2000 > /dev/null
 "$ANDROMEDA" settle > /dev/null
 read -r before green < <(sample)
@@ -60,10 +61,12 @@ if ((green)); then
   exit 1
 fi
 
+first_size=$(grep configured-size "$SURVIVOR_LOG" | tail -n 1)
 FILL_COLOR=0xFF0000FF spawn final-first-opener
 edges=()
 greens=()
-for _ in $(seq 32); do
+for frame in $(seq 32); do
+  ((frame == 5)) && early_size=$(grep configured-size "$SURVIVOR_LOG" | tail -n 1)
   sleep 0.03 # real time: lets the client answer the frame's configure before the next clock step
   "$ANDROMEDA" clock-advance 16 > /dev/null
   read -r edge green < <(sample)
@@ -78,16 +81,19 @@ if ((before - final < 300 || !green)); then
   exit 1
 fi
 
-redrawn=-1
+last_size=$(grep configured-size "$SURVIVOR_LOG" | tail -n 1)
+if [[ $early_size == "$first_size" || $early_size != "$last_size" ]]; then
+  echo "the survivor got its final size late: $early_size 4 frames into the slide, $last_size at rest"
+  exit 1
+fi
+if ((edges[4] - final < 100)); then
+  echo "the survivor did not slide: edge ${edges[4]} at frame 4, final $final: ${edges[*]}"
+  exit 1
+fi
 for i in "${!edges[@]}"; do
-  ((redrawn < 0 && greens[i])) && redrawn=$i
+  if ((greens[i] && edges[i] - final > 2)); then
+    echo "the redrawn frame showed before the slide rested: frame $i, edge ${edges[i]}, final $final: ${edges[*]}"
+    exit 1
+  fi
 done
-if ((redrawn < 0 || redrawn > 3)); then
-  echo "the survivor got its final size late: redrawn at frame $redrawn, edges ${edges[*]}"
-  exit 1
-fi
-if ((edges[redrawn] - final < 100)); then
-  echo "the redrawn survivor did not cover its moving box: edge ${edges[redrawn]}, final $final: ${edges[*]}"
-  exit 1
-fi
-echo "the shrinking tile redrew at frame $redrawn and covered its box from ${edges[redrawn]} to $final"
+echo "the shrinking tile redrew early and its last frame covered it from ${edges[0]} to $final"

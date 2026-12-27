@@ -54,7 +54,7 @@ Andromeda supports `xdg-toplevel-drag-v1` for native Wayland applications that i
 
 ### Input capture
 
-The InputCapture portal supports approved keyboard and pointer sharing through `xdg-desktop-portal-andromeda`. It provides screen-edge activation, keyboard events and modifiers, pointer motion, buttons, and scrolling. Press **Ctrl+Alt+Escape** to restore local control. Applications can request optional remembered approval through restore tokens. Clipboard sharing, touch, tablet, and gesture capture are not supported. See [Input capture](security.md#input-capture) for the complete support table and permission behavior.
+**Not available yet:** `xdg-desktop-portal-andromeda` does not offer the InputCapture portal, so applications cannot share the keyboard and pointer this way. Once it does, the portal provides screen-edge activation, keyboard events and modifiers, pointer motion, buttons, and scrolling. Press **Ctrl+Alt+Escape** to restore local control. Applications can request optional remembered approval through restore tokens. Clipboard sharing, touch, tablet, and gesture capture are not supported. See [Input capture](security.md#input-capture) for the complete support table and permission behavior.
 
 ### Keyboard
 
@@ -87,6 +87,8 @@ options = "grp:alt_shift_toggle"
 
 `options` accepts XKB options such as `caps:escape` or `compose:ralt`. Invalid layouts, variants, and models are reported in the log and fall back to the system default. Run `xkbcli list` to inspect available values.
 
+Caps Lock lets go when it is pressed, not when the key comes up, so fast typing gives "Hello" and not "HEllo". Options that turn the key into something else keep their own behavior.
+
 When `[input.keyboard]` sets none of `layout`, `variant`, `options`, and `model`, Andromeda uses the X11 keymap configured with `localectl set-x11-keymap`, read from systemd-localed at startup and on every config reload. Run `andromeda msg config-reload` to apply a keymap changed with `localectl`. Without systemd-localed, the `XKB_DEFAULT_*` environment variables apply, then `us`. A `[[input.device]]` rule that sets any of these keys uses only its own and `[input.keyboard]`'s values.
 
 Run `andromeda keyboard-layouts` to list the configured layouts. The active one is prefixed with `*`.
@@ -103,6 +105,8 @@ Bind `keyboard-layout-next` to cycle on another chord without the launcher:
 ```
 
 `andromeda msg keyboard-layout-next` provides the same action for scripts, and `andromeda msg "keyboard-layout-set:Nepali"` switches to one layout by the name `andromeda keyboard-layouts` prints. Physical keyboards that provide the selected layout stay synchronized. Virtual keyboards retain their application-provided keymap.
+
+The lock screen starts with a layout that types Latin letters when the active one, such as Nepali, types none and another configured layout does. Unlocking goes back to the layout from before. The layout can be changed on the lock screen too.
 
 When an input method removes its virtual keyboard, Andromeda restores the keyboard that supplied the input. Held shortcut modifiers stay active until they are released, even when another connected keyboard is idle.
 
@@ -121,7 +125,7 @@ Wayland virtual keyboards retain their client-provided keymap and modifier state
 | `"global"` | Use one active layout for the session.               |
 | `"window"` | Remember the active layout for each focused surface. |
 
-In window mode, a surface that has not been focused before starts with the first configured layout. Reloading keyboard configuration clears remembered surface layouts.
+In window mode, a surface that has not been focused before starts with the first configured layout, or on the lock screen with the first that types Latin letters. Reloading keyboard configuration clears remembered surface layouts.
 
 ### Touchpad
 
@@ -172,6 +176,14 @@ scroll_factor = { horizontal = 2.0, vertical = 1.5 }
 ```
 
 This factor changes continuous two-finger application scrolling. Overview navigation uses the factors documented in [Workspaces Overview](workspaces-overview.md#settings-and-behavior).
+
+Chrome, Brave, Edge and Electron apps make almost five times the distance of a touchpad movement that other apps make. Andromeda sends them less, so a page there moves as far as one in Files. A version whose own fix is on gets the full distance. The wheel of a mouse is not touched. To give one of them the speed it has on other desktops, set its window rule, here by its app id as `andromeda windows` lists it:
+
+```toml
+[[window_rule]]
+match.app_id = "^google-chrome$"
+touchpad_scroll_factor = 1.0
+```
 
 #### Gestures
 

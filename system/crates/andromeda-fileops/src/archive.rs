@@ -338,11 +338,31 @@ fn unix_seconds(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-fn zip_mtime(dt: Option<zip::DateTime>) -> u64 {
+/// Tag of the extra field that holds a zip entry's times as Unix seconds (Info-ZIP "UT").
+const ZIP_UNIX_TIMES: u16 = 0x5455;
+
+/// The entry's Unix time when the archive has one. The plain zip time is a wall clock with no zone, which every zip
+/// tool writes and reads as local time.
+fn zip_mtime<R: Read>(file: &zip::read::ZipFile<'_, R>) -> u64 {
+    let exact = file.extra_data_fields().find_map(|field| match field {
+        // Signed 32-bit seconds: a larger number is a time before 1970.
+        zip::ExtraField::ExtendedTimestamp(times) => times.mod_time().filter(|&t| i32::try_from(t).is_ok()),
+        _ => None,
+    });
+    exact.map_or_else(|| zip_clock_time(file.last_modified()), u64::from)
+}
+
+fn zip_clock_time(dt: Option<zip::DateTime>) -> u64 {
     let Some(dt) = dt else { return 0 };
-    chrono::NaiveDate::from_ymd_opt(i32::from(dt.year()), u32::from(dt.month()), u32::from(dt.day()))
+    let Some(clock) = chrono::NaiveDate::from_ymd_opt(i32::from(dt.year()), u32::from(dt.month()), u32::from(dt.day()))
         .and_then(|d| d.and_hms_opt(u32::from(dt.hour()), u32::from(dt.minute()), u32::from(dt.second())))
-        .map_or(0, |t| u64::try_from(t.and_utc().timestamp()).unwrap_or(0))
+    else {
+        return 0;
+    };
+    // The first of two when clocks went back; an hour that clocks skipped is no local time and reads as UTC.
+    let seconds =
+        clock.and_local_timezone(chrono::Local).earliest().map_or(clock.and_utc().timestamp(), |t| t.timestamp());
+    u64::try_from(seconds).unwrap_or(0)
 }
 
 /// One archive entry while walking, with its data when the walk asked for it.
@@ -397,7 +417,7 @@ fn walk_zip(
         } else {
             Kind::File
         };
-        let entry = Entry { path: inner, kind, size: file.size(), mtime: zip_mtime(file.last_modified()) };
+        let entry = Entry { path: inner, kind, size: file.size(), mtime: zip_mtime(&file) };
         let mode = file.unix_mode().unwrap_or(0);
         let mut decoded: Box<dyn Read + '_> = if raw_xz {
             let (left, want) = (file.size(), file.crc32());
@@ -1132,10 +1152,12 @@ fn rename_all(from: &[PathBuf], to: &[PathBuf]) -> io::Result<()> {
     Ok(())
 }
 
+/// Local wall clock, as every zip tool writes it.
 fn zip_time(meta: &fs::Metadata) -> zip::DateTime {
     use chrono::{Datelike, Timelike};
     chrono::DateTime::from_timestamp(meta.mtime(), 0)
         .and_then(|t| {
+            let t = t.with_timezone(&chrono::Local);
             let (date, time) = (t.date_naive(), t.time());
             zip::DateTime::from_date_and_time(
                 u16::try_from(date.year()).ok()?,
@@ -1157,14 +1179,20 @@ fn write_zip<W: Write + io::Seek>(
     ctl: &dyn Control,
     bytes: &Cell<u64>,
 ) -> io::Result<()> {
-    use zip::write::SimpleFileOptions;
+    use zip::write::FullFileOptions;
     let mut zip = zip::ZipWriter::new(out);
     for (i, (path, name, meta)) in items.iter().enumerate() {
-        let mut options = SimpleFileOptions::default()
+        let mut options = FullFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
             .unix_permissions(meta.mode() & 0o777)
             .last_modified_time(zip_time(meta))
             .large_file(meta.len() >= u64::from(u32::MAX));
+        // The exact time too, so that opening the zip in another time zone keeps it.
+        if let Some(seconds) = i32::try_from(meta.mtime()).ok().filter(|&t| t >= 0) {
+            let mut times = vec![1]; // only the modification time follows
+            times.extend_from_slice(&seconds.to_le_bytes());
+            options.add_extra_field(ZIP_UNIX_TIMES, times, false)?;
+        }
         if !password.is_empty() {
             options = options.with_aes_encryption(zip::AesMode::Aes256, password);
         }
@@ -1414,6 +1442,57 @@ mod tests {
         zip.start_file("docs/sub/b.txt", options).expect("b");
         zip.write_all(b"beta").expect("write");
         zip.finish().expect("finish");
+    }
+
+    #[test]
+    fn zip_times_are_local_and_survive_another_time_zone() {
+        // The zone is read from the environment, so the body runs in a child with one of its own: Nepal, UTC+5:45.
+        const ZONE: &str = "<+0545>-5:45";
+        const SAVED: u64 = 1_700_000_001; // 2023-11-14 22:13:21 UTC, 03:58:21 the next day in Nepal
+        if std::env::var("TZ").as_deref() != Ok(ZONE) {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "archive::tests::zip_times_are_local_and_survive_another_time_zone"])
+                .env("TZ", ZONE)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let mtime = |path: &Path| unix_seconds(fs::metadata(path).unwrap().modified().unwrap());
+
+        // Another tool's zip with no Unix time: its clock is local.
+        let plain = root.path().join("plain.zip");
+        let clock = zip::DateTime::from_date_and_time(2023, 11, 15, 3, 58, 20).unwrap();
+        let mut zip = zip::ZipWriter::new(File::create(&plain).unwrap());
+        let options = zip::write::SimpleFileOptions::default().last_modified_time(clock);
+        zip.start_file("plain.txt", options).unwrap();
+        zip.write_all(b"plain").unwrap();
+        zip.finish().unwrap();
+        assert_eq!(list(&plain).unwrap()[0].mtime, SAVED - 1);
+        extract(&plain, &[], root.path(), "", &Quietly).1.unwrap();
+        assert_eq!(mtime(&root.path().join("plain.txt")), SAVED - 1);
+
+        // Our own: the clock is local for other tools, and the odd second shows that the Unix time is read back.
+        let source = root.path().join("ours.txt");
+        fs::write(&source, "ours").unwrap();
+        File::options()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(SAVED))
+            .unwrap();
+        for password in ["", "secret"] {
+            let ours = root.path().join(format!("ours{password}.zip"));
+            compress(std::slice::from_ref(&source), &ours, OutFormat::Zip, password, 0, &Quietly).1.unwrap();
+            let mut read = zip::ZipArchive::new(File::open(&ours).unwrap()).unwrap();
+            assert_eq!(read.by_index_raw(0).unwrap().last_modified(), Some(clock));
+            assert_eq!(list(&ours).unwrap()[0].mtime, SAVED);
+            let dest = root.path().join(format!("out{password}"));
+            fs::create_dir(&dest).unwrap();
+            extract(&ours, &[], &dest, password, &Quietly).1.unwrap();
+            assert_eq!(mtime(&dest.join("ours.txt")), SAVED);
+        }
     }
 
     #[test]

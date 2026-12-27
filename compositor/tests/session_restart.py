@@ -24,6 +24,8 @@ if name == "systemctl" and sys.argv[2:3] == ["import-environment"]:
     with (Path(os.environ["RESTART_ROOT"]) / "imported").open("a") as stream:
         stream.write(os.environ["WAYLAND_DISPLAY"] + "\n")
 if name == "systemd-run":
+    with (Path(os.environ["RESTART_ROOT"]) / "started").open("a") as stream:
+        stream.write("one\n")
     sys.exit(1)
 '''
 
@@ -42,6 +44,35 @@ def own_unit():
     """The systemd unit this process runs in, as the compositor reads it from /proc/self/cgroup."""
     path = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines() if line.startswith("0::"))
     return next((part for part in reversed(path.split("/")) if part.endswith((".service", ".scope"))), "")
+
+
+PLAIN_CONFIG = """
+[general]
+xwayland = false
+autostart = ["true"]
+
+[output.HEADLESS-1]
+workspaces = 2
+
+[effects.preset.tint]
+kind = "window"
+shader = "tint.glsl"
+
+[effects]
+window = "tint"
+
+[[window_rule]]
+app_id = "restart.test"
+default_floating = true
+"""
+# As the unit's ExecStopPost gets it from systemd after a crash.
+UNIT = Path(__file__).resolve().parents[1] / "data" / "andromeda.service.in"
+
+
+def after_stop(environment, result):
+    line = next(line for line in UNIT.read_text().splitlines() if "andromeda-compositor-crashes" in line)
+    script = line.removeprefix("ExecStopPost=/bin/sh -c '").removesuffix("'")
+    subprocess.run(["/bin/sh", "-c", script], env=dict(environment, SERVICE_RESULT=result), check=True)
 
 
 O_CLOEXEC = 0o2000000
@@ -112,6 +143,9 @@ def main(binary, mode):
             (root / "bin" / name).symlink_to(helper)
         config = root / "config.toml"
         config.write_text('[general]\nxwayland = false\nautostart = []\n\n[output.HEADLESS-1]\nworkspaces = 2\n')
+        if mode == "plain":
+            config.write_text(PLAIN_CONFIG)
+            (root / "tint.glsl").write_text("vec4 window(vec2 uv) { return andromeda_sample(uv); }\n")
 
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         listener.bind(str(root / "wayland-andromeda"))
@@ -261,6 +295,84 @@ def main(binary, mode):
                         time.sleep(0.05)
                     assert placed[0].endswith(":2"), f"the restored window opened on {placed[0]}, not its saved workspace 2"
 
+                elif mode == "plain":
+                    # The third start in a minute leaves out effects, window rules and start commands, says so to the
+                    # shell, and config-reload brings them back.
+                    crashes = root / "andromeda-compositor-crashes"
+                    ipc_env = dict(environment, ANDROMEDA_SOCKET=str(root / "andromeda-wayland-andromeda.sock"))
+                    client_env = {k: v for k, v in environment.items() if not k.startswith(("LISTEN_", "WATCHDOG_"))}
+                    client_env.update(WAYLAND_DISPLAY="wayland-andromeda", SEAT_LOG_APP_ID="restart.test")
+
+                    def ipc(*args):
+                        return subprocess.run([str(binary), *args], env=ipc_env, capture_output=True, text=True,
+                                              timeout=5).stdout
+
+                    def client(argv, name):
+                        out = (root / name).open("w")
+                        clients.append(subprocess.Popen(argv, env=client_env, stdin=subprocess.PIPE, stdout=out,
+                                                        stderr=out))
+                        return root / name
+
+                    # Tries to run the start command: through systemd-run, or refused where the test runs in no unit.
+                    def started():
+                        file = root / "started"
+                        tries = len(file.read_text().splitlines()) if file.exists() else 0
+                        return tries + (root / "compositor.log").read_text().count("cannot launch application")
+
+                    def window():
+                        client([os.environ["ANDROMEDA_SEAT_LOG_CLIENT"], "key-window"], f"window-{len(clients)}.log")
+                        deadline = time.monotonic() + 5
+                        while time.monotonic() < deadline:
+                            found = [w for w in json.loads(ipc("windows", "--json") or "[]")
+                                     if w.get("app_id") == "restart.test"]
+                            if found:
+                                clients[-1].kill()
+                                clients[-1].wait(timeout=5)
+                                return found[0]["floating"], found[0]["window_effect"]["name"]
+                            time.sleep(0.05)
+                        raise AssertionError("the window never mapped")
+
+                    def crash_and_restart():
+                        os.kill(processes[-1].pid, signal.SIGSEGV)
+                        processes[-1].wait(timeout=10)
+                        after_stop(environment, "signal")
+                        processes.append(start(log))
+                        await_notify(notify, b"READY=1", 10)
+
+                    before = config.read_bytes()
+                    time.sleep(0.3)
+                    assert started() == 1, "the start command did not run at the first start"
+                    assert window() == (True, "tint"), f"the user's rule and effect do not work: {window()}"
+                    crash_and_restart()
+                    time.sleep(0.3)
+                    assert started() == 2, "one crash already left the start command out"
+                    shell_log = client([os.environ["ANDROMEDA_DESKTOP_CLIENT"], "shell-events"], "shell-1.log")
+                    await_line(shell_log, "restarted", 5)
+                    assert "plain-start" not in shell_log.read_text(), "one crash already gave a plain start"
+
+                    crash_and_restart()
+                    shell_log = client([os.environ["ANDROMEDA_DESKTOP_CLIENT"], "shell-events"], "shell-2.log")
+                    await_line(shell_log, "action plain-start on", 5)
+                    time.sleep(0.3)
+                    assert started() == 2, "a plain start ran the start command"
+                    floating, effect = window()
+                    assert not floating and effect == "", f"a plain start kept a rule or effect: {floating} {effect}"
+                    assert ipc("workspaces").count("HEADLESS-1:") == 2, "a plain start lost the screen's settings"
+                    # A changed file is read, and stays plain.
+                    config.write_bytes(before + b"# changed\n")
+                    time.sleep(0.5)
+                    assert window() == (False, ""), "a changed file ended the plain start"
+                    config.write_bytes(before)
+                    ipc("msg", "config-reload")
+                    await_line(shell_log, "action plain-start off", 5)
+                    time.sleep(0.3)
+                    assert window() == (True, "tint"), "the user's settings did not come back"
+                    assert started() == 3, "the start command did not run when the settings came back"
+
+                    after_stop(environment, "oom-kill")
+                    assert len(crashes.read_text().splitlines()) == 2, "a kill for memory counted as a crash"
+                    after_stop(environment, "success")
+                    assert not crashes.exists(), "a clean end did not forget the crashes"
                 else:
                     # R3: a crash while locked restarts into the lock; only a lock client's unlock ends it.
                     client_env = {k: v for k, v in environment.items() if not k.startswith(("LISTEN_", "WATCHDOG_"))}
@@ -357,6 +469,7 @@ def main(binary, mode):
                             os.killpg(process.pid, signal.SIGKILL)
                             process.wait(timeout=5)
         print({"socket": "a crashed compositor restarts on the same socket; a client from the gap is served",
+               "plain": "the third start in a minute is plain, keeps screens, input and shortcuts, and config-reload ends it",
                "lock": "a crash while locked restarts into a blank lock that only a lock client ends"}[mode])
 
 

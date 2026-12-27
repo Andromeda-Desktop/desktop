@@ -111,7 +111,7 @@ namespace settings {
         {"game-tools", "Game Tools"},
         {"read-aloud", "Read Aloud"},
         {"captions-toggle", "Live Captions"},              {"dictate-toggle", "Voice Typing"},
-        {"focus-shell", "Focus the Bar and Dock"},          {"copy-text", "Copy Text from the Screen"},
+        {"focus-shell", "Focus the System Bar and Dock"},   {"copy-text", "Copy Text from the Screen"},
     };
     if (const auto named = kNames.find(command); named != kNames.end()) {
       return std::string(named->second);

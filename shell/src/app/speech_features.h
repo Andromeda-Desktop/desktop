@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
-#include "dbus/andromeda/dbus_speech_client.h"
+#include "dbus/speech/dbus_speech_client.h"
 #include "shell/captions/captions_panel.h"
 #include "shell/live_activity/live_activity_island.h"
 #include "speech/live_captions.h"

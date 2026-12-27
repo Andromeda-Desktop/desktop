@@ -50,5 +50,7 @@ rten-vecmath = { opt-level = 3 }
 [profile.release]
 lto = true
 codegen-units = 1
+# A panic ends the whole process, and its next start is a clean one. So the code that catches the panic of one job or check
+# (andromeda-fileops, -update, -store) works in debug builds and tests only: cargo has no panic setting per package.
 panic = "abort"
 strip = true

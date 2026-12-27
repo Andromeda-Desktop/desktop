@@ -24,15 +24,15 @@ namespace idle_dim {
     }
   };
 
-  // The brightness a display dimmed from `from` sits at for `level`.
-  [[nodiscard]] constexpr float target(Level level, float from) noexcept {
+  // The brightness a display dimmed from `from` sits at for `level`; `minimum` is the user's minimum brightness.
+  [[nodiscard]] constexpr float target(Level level, float from, float minimum) noexcept {
     switch (level) {
     case Level::None:
       return from;
     case Level::Half:
-      return std::max(kFloor, from * 0.5F);
+      return std::max({kFloor, minimum, from * 0.5F});
     case Level::Deep:
-      return kFloor;
+      return std::max(kFloor, minimum);
     }
     return from;
   }

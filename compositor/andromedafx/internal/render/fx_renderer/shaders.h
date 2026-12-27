@@ -28,6 +28,7 @@ void program_settle(_Atomic(enum program_state)* state, bool linked);
 
 // Needs the renderer's context current.
 void program_cache_init(const char* exts);
+bool program_cache_usable(void);
 
 bool check_gl_ext(const char* exts, const char* ext);
 
@@ -390,6 +391,7 @@ struct blur2_composite_shader {
 };
 
 bool ensure_blur2_composite_program(struct blur2_composite_shader* shader);
+bool fill_blur2_composite_program(struct blur2_composite_shader* shader);
 
 // Samples a backdrop (backdrop_probe.h): one point per sample pixel of a prepared level, or the mean and spread of a
 // whole cell of a frame.
@@ -480,5 +482,6 @@ struct glass_shader {
 
 // Links the recorded variant if it has no program yet; a failed link is logged once and never retried.
 bool ensure_glass_program(struct glass_shader* shader);
+bool fill_glass_program(struct glass_shader* shader);
 
 #endif

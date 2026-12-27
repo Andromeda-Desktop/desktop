@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+class SpeechClient;
 namespace shell_text {
   class Client;
 } // namespace shell_text
@@ -57,6 +58,7 @@ namespace viewer {
   struct TextShared {
     picture_text::Client* client = nullptr; // null without a session bus
     shell_text::Client* shell = nullptr;    // the same: web search and Read Aloud of a selection
+    SpeechClient* speech = nullptr;         // the same: reading a document aloud
     TextCache cache;
     picture_text::Settings settings;
   };

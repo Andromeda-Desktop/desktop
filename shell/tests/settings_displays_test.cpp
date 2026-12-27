@@ -1,3 +1,4 @@
+#include "shell/settings/display_undo.h"
 #include "shell/settings/settings_content_displays.h"
 
 #include <cstdint>
@@ -132,7 +133,7 @@ int main() {
     std::vector<OutputHeadConfig> tried = before;
     tried[0].scale = 2.0;
     tried[1].x = 960;
-    expectTrue("Revert with no turn", revertedDisplays(before, tried, tried, {}) == before);
+    expectTrue("Revert with no turn", revertedDisplays(before, tried, tried) == before);
 
     std::vector<OutputHeadConfig> now = tried;
     now[0].transform = 1;
@@ -140,17 +141,59 @@ int main() {
     std::vector<OutputHeadConfig> expected = before;
     expected[0].transform = 1;
     expected[1].x = 1500;
-    expectTrue("Revert keeps a turn", revertedDisplays(before, tried, now, {}) == expected);
+    expectTrue("Revert keeps a turn", revertedDisplays(before, tried, now) == expected);
 
     std::vector<OutputHeadConfig> triedTurn = before;
     triedTurn[0].transform = 2;
-    expectTrue("Revert takes back a tried turn", revertedDisplays(before, triedTurn, triedTurn, {}) == before);
+    expectTrue("Revert takes back a tried turn", revertedDisplays(before, triedTurn, triedTurn) == before);
+  }
 
-    now = tried;
-    now[0].enabled = false;
-    expected = before;
-    expected[0] = now[0];
-    expectTrue("Revert leaves a panel the lid holds", revertedDisplays(before, tried, now, {"eDP-1"}) == expected);
+  // Displays go back later too: after a restart of the shell, or once a monitor is connected again.
+  {
+    OutputHead laptop{.id = 1, .name = "eDP-1", .make = "Laptop", .enabled = false};
+    OutputHead monitor{
+        .id = 2,
+        .name = "DP-1",
+        .make = "Maker\xff",
+        .model = "One",
+        .modes = {OutputMode{.handle = fakeMode(1), .width = 2560, .height = 1440, .refreshMhz = 60000}},
+        .currentMode = fakeMode(1),
+        .enabled = true,
+        .x = 10,
+        .scale = 1.25,
+    };
+    const std::vector<DisplayBefore> before{displayBefore(laptop), displayBefore(monitor)};
+    expectTrue("The list survives its text", readDisplayUndo(displayUndoText(before)).size() == 2);
+    expectTrue("Text of an empty list", displayUndoText({}).empty() && readDisplayUndo("").empty());
+    expectTrue("Text that is no list", readDisplayUndo("{\"a\": 1}").empty() && readDisplayUndo("[{}, 3]").empty());
+
+    // The monitor reconnected: a new head, with a mode of its own.
+    laptop.enabled = true;
+    monitor.id = 7;
+    monitor.modes.front().width = 800;
+    const auto read = readDisplayUndo(displayUndoText(before));
+    auto due = connectedDisplays(read, std::vector{laptop, monitor});
+    expectTrue("Both displays go back", due.size() == 2 && !due[0].enabled && due[1].enabled);
+    expectTrue(
+        "A reconnected monitor gets its old mode",
+        due.size() == 2
+            && due[1].savedMode == OutputModeValues{.headId = 7, .width = 2560, .height = 1440, .refreshMhz = 60000}
+            && due[1].x == 10
+            && due[1].scale == 1.25
+    );
+    expectTrue("The last lit display stays on", connectedDisplays(read, std::vector{laptop}).empty());
+
+    OutputHead other = monitor;
+    other.model = "Two";
+    due = connectedDisplays(read, std::vector{laptop, other});
+    expectTrue("Another monitor on the connector is left alone", due.size() == 1 && due[0].name == "eDP-1");
+
+    std::vector<DisplayBefore> newer{read[0]};
+    newer[0].config.scale = 3.0;
+    const auto joined = joinedDisplays(newer, read);
+    expectTrue(
+        "A newer entry wins", joined.size() == 2 && joined[0].config.scale == 3.0 && joined[1].config.name == "DP-1"
+    );
   }
 
   if (g_failures != 0) {

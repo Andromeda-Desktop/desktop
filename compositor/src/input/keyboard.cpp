@@ -809,6 +809,19 @@ namespace andromeda {
         handled = true;
         confirmationConsumed = true;
       }
+      // Escape calls off a drag. The apps cannot: a drag keeps every key from them. Ctrl, Shift and Alt pick what a drop
+      // does, so they may be held.
+      if (!confirmationConsumed && (modifiers & WLR_MODIFIER_LOGO) == 0
+          && std::ranges::contains(std::span(syms, nsyms > 0 ? static_cast<size_t>(nsyms) : 0), XKB_KEY_Escape)) {
+        // The end of a drag can hand the keyboard to a window, whose enter must not list this key as held.
+        m_consumedKeycodes.insert(event->keycode);
+        if (m_server->seat()->cancelPointerDrag()) {
+          handled = true;
+          confirmationConsumed = true;
+        } else {
+          m_consumedKeycodes.erase(event->keycode);
+        }
+      }
       // A settings app recording a chord takes the press before any bind can fire on it.
       bool captured = false;
       if (!confirmationConsumed && !modifierOnly && nsyms > 0 && !m_server->sessionLocked()) {

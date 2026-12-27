@@ -6,7 +6,8 @@
 #   - album playback leaves a gap of 5 ms or more at a track join (gapless) or changes the length,
 #   - the album ReplayGain (-6.02 dB) does not halve the level,
 #   - the playlist does not play its entries in file order,
-#   - MPRIS Next does not move to the next track, or Previous (in the first 3 s) does not move back.
+#   - MPRIS Next does not move to the next track, or Previous (in the first 3 s) does not move back,
+#   - a volume set while an album plays is not there again when the next start plays the album.
 # Writes the app logs, the wavs and the analysis to $OUT (default ./artifacts/player-library).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/player-library}
@@ -115,5 +116,19 @@ wait_for "MPRIS Next did not reach Track 2" logged nav "now playing Track 2"
 mpris org.mpris.MediaPlayer2.Player.Previous
 back() { order=$(clean_log nav | grep -o "now playing Track [0-9]" | tr '\n' ' '); [[ $order == "now playing Track 1 now playing Track 2 now playing Track 1 "* ]]; }
 wait_for "MPRIS Previous did not return to Track 1" back
-stop_player
 echo "PASS MPRIS Next and Previous"
+
+prop() { # Get|Set property [value]
+  DBUS_SESSION_BUS_ADDRESS=$BUS gdbus call --session -d org.mpris.MediaPlayer2.andromeda.Player \
+    -o /org/mpris/MediaPlayer2 -m "org.freedesktop.DBus.Properties.$1" org.mpris.MediaPlayer2.Player "${@:2}" 2> /dev/null
+}
+volume_is() { prop Get Volume | grep -qF "<$1>"; }
+prop Set Volume "<0.5>" > /dev/null
+wait_for "MPRIS did not set the volume" volume_is 0.5
+stop_player
+start_player volume ao=null
+action library.play-album "[<'Test Album'>]"
+wait_for "the album did not start again" logged volume "now playing Track 1"
+wait_for "the album started at $(prop Get Volume), not at the volume left before" volume_is 0.5
+stop_player
+echo "PASS the volume stays for the next album"

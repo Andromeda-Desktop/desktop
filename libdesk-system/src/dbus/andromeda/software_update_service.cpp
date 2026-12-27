@@ -3,7 +3,6 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/process/process.h"
-#include "dbus/andromeda/session_outdated.h"
 #include "dbus/andromeda/store_service.h"
 #include "dbus/session_bus.h"
 #include "dbus/service_notice.h"
@@ -11,9 +10,7 @@
 #include "dbus/system_bus.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
-#include <filesystem>
 #include <chrono>
 #include <map>
 #include <string_view>
@@ -51,15 +48,6 @@ namespace {
                                  e.getName());
   }
 
-  // Packages whose new version runs only after a new session or boot.
-  bool needsRestart(const std::string& target) {
-    static constexpr std::array kPrefixes{"linux", "mesa", "systemd", "glibc", "nvidia", "intel-ucode", "amd-ucode"};
-    const std::string name = target.substr(0, target.find(' '));
-    return std::ranges::any_of(kPrefixes, [&name](std::string_view prefix) {
-      return name == prefix || (name.starts_with(prefix) && name[prefix.size()] == '-');
-    });
-  }
-
 } // namespace
 
 SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* system)
@@ -75,6 +63,17 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
           load();
         }
       });
+  m_updateOwner = NameOwnerWatch::changes(
+      m_session.connection(), kUpdateName,
+      [this](const std::string& /*name*/, const std::string& oldOwner, const std::string& /*newOwner*/) {
+        // Check has answered long ago, so nothing else says that the check ended with its service.
+        if (!oldOwner.empty() && m_checking) {
+          checkFailed(
+              sdbus::Error{sdbus::Error::Name{"org.freedesktop.DBus.Error.NoReply"}, "the update service stopped"}
+          );
+        }
+      }
+  );
   if (m_system != nullptr) {
     m_helper = sdbus::createProxy(m_system->connection(), kHelperService, kHelperPath);
     m_helperOwner = NameOwnerWatch::changes(
@@ -116,7 +115,7 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
         });
     m_helper->uponSignal("Finished")
         .onInterface(kHelperName)
-        .call([this](bool ok, const std::string& message, const std::vector<std::string>& targets,
+        .call([this](bool ok, const std::string& message, const std::vector<std::string>& /*targets*/,
                      const std::vector<std::string>& questions, bool andromeda) {
           // Tonight's run may be refused before any Progress: its Finished still carries the reason.
           if (m_run.state() != RunState::Running && !m_tonight) {
@@ -133,11 +132,7 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
             m_install->questions = questions;
           }
           auto next = m_run.finished(ok, !questions.empty());
-          // Debian packages write /run/reboot-required from their maintainer scripts; Arch has no such file.
-          if (ok &&
-              (std::ranges::any_of(targets, needsRestart) || std::filesystem::exists("/run/reboot-required"))) {
-            m_restartNeeded = true;
-          }
+          readRestart();
           if (install) {
             installEvent(
                 !questions.empty() ? SoftwareInstallEvent::Kind::Asks
@@ -158,9 +153,40 @@ SoftwareUpdateService::SoftwareUpdateService(SessionBus& session, SystemBus* sys
           }
         });
   }
+  readRestart();
 }
 
 SoftwareUpdateService::~SoftwareUpdateService() = default;
+
+std::string SoftwareUpdateService::restartReason() const {
+  return i18n::tr(
+      m_restart.andromeda && m_restart.system ? "settings.update.restart-both"
+          : m_restart.andromeda               ? "settings.update.restart-andromeda"
+                                              : "settings.update.restart-system"
+  );
+}
+
+void SoftwareUpdateService::readRestart() {
+  session_outdated::Need need;
+  try {
+    need = session_outdated::restartNeed();
+  } catch (const std::exception& e) {
+    kLog.debug("restart check: {}", e.what());
+  }
+  if (!need.system) {
+    // The log names what leaves no file to compare.
+    const std::int64_t booted = session_outdated::bootTime();
+    need.system = booted > 0 && std::ranges::any_of(m_history, [booted](const SoftwareUpdateHistoryEntry& entry) {
+      return entry.time > booted && std::ranges::any_of(entry.packages, [](const SoftwareUpdate& package) {
+        return session_outdated::needsBoot(package.name);
+      });
+    });
+  }
+  if (need && need != m_restart) {
+    kLog.info("installed updates need a restart:{}{}", need.andromeda ? " Andromeda" : "", need.system ? " system" : "");
+  }
+  m_restart = need;
+}
 
 const SoftwareUpdateSource* SoftwareUpdateService::source(std::string_view name) const {
   const auto it = std::ranges::find(m_sources, name, &SoftwareUpdateSource::name);
@@ -188,6 +214,7 @@ void SoftwareUpdateService::loadHistory() {
                                         .newVersion = package.get<2>()});
             }
           }
+          readRestart();
           notify();
         }
     );
@@ -205,6 +232,7 @@ void SoftwareUpdateService::checkFailed(const sdbus::Error& error) {
 }
 
 void SoftwareUpdateService::refresh() {
+  readRestart();
   load();
   loadHistory();
   const std::weak_ptr<int> checkAlive = m_lifetimeToken;
@@ -306,15 +334,7 @@ void SoftwareUpdateService::load() {
             kLog.warn("Update1 properties: {}", e.what());
           }
           // Update1 reloads after any package database change, so an update run outside Settings lands here too.
-          try {
-            const bool outdated = session_outdated::restartNeeded();
-            if (outdated && !m_sessionOutdated) {
-              kLog.info("system files this session runs on were updated; a restart is needed");
-            }
-            m_sessionOutdated = outdated;
-          } catch (const std::exception& e) {
-            kLog.debug("restart check: {}", e.what());
-          }
+          readRestart();
           notify();
         });
   } catch (const sdbus::Error& e) {
@@ -747,14 +767,17 @@ void SoftwareUpdateService::afterSystemUpdate(std::function<void(bool waited)> t
           if (alive.expired()) {
             return;
           }
-          if (error.has_value() || !value.get<bool>()) {
+          if (error.has_value() || !value.get<bool>() || m_updateHangs) {
             then(false);
             return;
           }
           m_run.runSeen();
           m_updateWaiter = then;
           // A hung transaction must not keep the session from ending forever.
-          m_updateWaitCap.start(std::chrono::minutes(60), [this] { releaseWaiters(); });
+          m_updateWaitCap.start(std::chrono::minutes(60), [this] {
+            releaseWaiters();
+            m_updateHangs = true;
+          });
           if (waiting) {
             waiting();
           }
@@ -769,6 +792,7 @@ void SoftwareUpdateService::afterSystemUpdate(std::function<void(bool waited)> t
 
 void SoftwareUpdateService::releaseWaiters() {
   m_updateWaitCap.stop();
+  m_updateHangs = false;
   if (auto waiter = std::exchange(m_updateWaiter, nullptr)) {
     waiter(true);
   }

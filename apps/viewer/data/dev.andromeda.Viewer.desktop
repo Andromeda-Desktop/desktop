@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Viewer
-Comment=View PDF documents
+Comment=Read, change and sign PDFs, and make them of other documents
 Exec=andromeda-viewer %U
 Icon=dev.andromeda.Viewer
 Terminal=false

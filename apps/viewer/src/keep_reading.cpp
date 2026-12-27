@@ -8,6 +8,7 @@
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
+#include "notes_view.h"
 #include "render/core/texture_manager.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
@@ -47,25 +48,10 @@ namespace viewer {
 
     float rowHeight() { return kCoverHeight + kLabelGap + Tokens::typeBody.line + Tokens::typeFootnote.line; }
 
-    std::string whenRead(std::int64_t time) {
-      const auto then = static_cast<std::time_t>(time);
-      const ReadOn on = readOn(then, std::time(nullptr));
-      if (on == ReadOn::Today || on == ReadOn::Yesterday) {
-        return i18n::tr(on == ReadOn::Today ? "viewer.keep-reading.today" : "viewer.keep-reading.yesterday");
-      }
-      const std::unique_ptr<GDateTime, decltype(&g_date_time_unref)> date(g_date_time_new_from_unix_local(time), g_date_time_unref);
-      if (!date) {
-        return {};
-      }
-      const std::unique_ptr<char, decltype(&g_free)> text(
-          g_date_time_format(date.get(), on == ReadOn::ThisWeek ? "%A" : "%-e %B %Y"), g_free);
-      return text ? text.get() : std::string();
-    }
-
     std::string caption(const ReadingEntry& entry) {
       return entry.progress() > 0.0F
           ? i18n::tr("viewer.keep-reading.page", "page", std::min(entry.page + 1, entry.pages), "count", entry.pages)
-          : whenRead(entry.time);
+          : dayText(entry.time);
     }
   } // namespace
 

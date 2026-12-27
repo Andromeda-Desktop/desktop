@@ -50,5 +50,20 @@ int main() {
     std::println(stderr, "battery_tone_test: wrong overlay glyph");
     ok = false;
   }
+  // A mouse at 100 % is fully charged with its cable out; a laptop battery goes by the line power.
+  UPowerState mouse{.percentage = 100.0, .state = BatteryState::FullyCharged, .isPresent = true};
+  UPowerState laptop = mouse;
+  laptop.powerSupply = true;
+  if (mouse.pluggedIn() || std::strcmp(batteryGlyphName(100.0, mouse.state, mouse.powerSupply), "battery-4") != 0
+      || !laptop.pluggedIn()
+      || std::strcmp(batteryGlyphName(100.0, laptop.state, laptop.powerSupply), "battery-plugged") != 0) {
+    std::println(stderr, "battery_tone_test: a full mouse counts as plugged in, or a full laptop does not");
+    ok = false;
+  }
+  mouse.state = BatteryState::Charging;
+  if (!mouse.pluggedIn()) {
+    std::println(stderr, "battery_tone_test: a charging mouse does not count as plugged in");
+    ok = false;
+  }
   return ok ? 0 : 1;
 }

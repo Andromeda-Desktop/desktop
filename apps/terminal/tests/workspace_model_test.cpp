@@ -1,5 +1,5 @@
-// Random event sequences (open, "+", a session starts, the holder answers late, close, crash and restart, move,
-// tear-off, close and reopen a session, split, leave, rotate) through WindowWorkspaces, a fake holder and each
+// Random event sequences (open, "+", a session starts, the holder answers late, close, crash and restart, the holder
+// restarts, move, tear-off, close and reopen a session, split, leave, rotate) through WindowWorkspaces, a fake holder and each
 // window's SessionList and SplitTrees keep the task's invariants once every answer is in.
 #include "session_list.h"
 #include "ui/split_layout.h"
@@ -65,6 +65,8 @@ struct Sim {
   std::unique_ptr<WindowWorkspaces> model;
   std::map<int, std::set<std::uint64_t>> windows; // window -> its held sessions
   std::set<std::uint64_t> moved;                   // sessions that changed window
+  bool connected = true;
+  Holder firstTable; // the holder as the connection was made; its table is answer 0
   int nextWindow = 1;
   std::mt19937 rng;
 
@@ -75,7 +77,7 @@ struct Sim {
   void start() {
     model = std::make_unique<WindowWorkspaces>(WindowWorkspaces::Port{
         .put = [this](const std::string&, const std::string&) -> std::optional<std::uint32_t> {
-          if (!holder.reachable) return std::nullopt;
+          if (!holder.reachable || !connect()) return std::nullopt;
           const std::uint32_t req = holder.nextReq++;
           const std::uint64_t ws = holder.nextWorkspace++;
           holder.workspaces.insert(ws);
@@ -83,9 +85,11 @@ struct Sim {
           return req;
         },
         .setSession = [this](std::uint64_t held, std::uint64_t ws) {
-          if ((ws == 0 || holder.workspaces.contains(ws)) && holder.sessions.contains(held)) holder.sessions[held] = ws;
+          if (connect() && (ws == 0 || holder.workspaces.contains(ws)) && holder.sessions.contains(held)) holder.sessions[held] = ws;
         },
-        .close = [this](std::uint64_t ws) { holder.close(ws); }});
+        .close = [this](std::uint64_t ws) {
+          if (connect()) holder.close(ws);
+        }});
   }
 
   std::uint64_t any(const std::set<std::uint64_t>& from) {
@@ -141,7 +145,7 @@ struct Sim {
   void moveSession(int from, int to) {
     if (from == to || windows[from].empty()) return;
     const std::uint64_t held = any(windows[from]);
-    moved.insert(held);
+    if (holder.sessions.contains(held)) moved.insert(held);
     attach(to, held);
     release(from, held);
   }
@@ -150,7 +154,7 @@ struct Sim {
   void tearOff(int from) {
     if (windows[from].size() < 2) return;
     const std::uint64_t held = any(windows[from]);
-    moved.insert(held);
+    if (holder.sessions.contains(held)) moved.insert(held);
     release(from, held);
     const int w = nextWindow++;
     windows[w];
@@ -234,14 +238,49 @@ struct Sim {
     // Answers come back in order on one connection; a late one is still in order.
     const auto [req, ws] = holder.answers.front();
     holder.answers.pop_front();
-    model->answered(req, ws);
+    if (req == 0) readFirstTable();
+    else model->answered(req, ws);
   }
 
-  // The holder connection drops with answers in flight; the reconnect's first table closes the empty workspaces.
+  // The watcher's connect: the first table comes before the answer to anything sent on the new connection.
+  bool connect() {
+    if (connected) return true;
+    if (!holder.reachable) return false;
+    connected = true;
+    firstTable = holder;
+    holder.answers.emplace_back(0, 0);
+    return true;
+  }
+
+  // The first table: the workspaces it shows empty are closed, as WorkspaceWatcher::closeEmpty does.
+  void readFirstTable() {
+    std::set<std::uint64_t> kept;
+    for (const std::uint64_t ws : firstTable.workspaces) {
+      if (std::ranges::any_of(firstTable.sessions, [&](const auto& s) { return s.second == ws; })) kept.insert(ws);
+      else holder.close(ws);
+    }
+    model->reconnected(kept);
+  }
+
+  // The holder connection drops with answers in flight and is made again at once, if the holder answers.
   void dropConnection() {
-    for (const auto& [req, ws] : std::exchange(holder.answers, {})) model->lost(req);
-    for (std::uint64_t ws : std::set(holder.workspaces)) {
-      if (std::ranges::none_of(holder.sessions, [&](const auto& s) { return s.second == ws; })) holder.close(ws);
+    if (std::exchange(connected, false)) model->disconnected();
+    for (const auto& [req, ws] : std::exchange(holder.answers, {})) {
+      if (req != 0) model->lost(req);
+    }
+    connect();
+  }
+
+  // The holder dies and a new one counts from 1. Its shells end, and a window stays open where something else is in
+  // it (an agent, a shell the holder did not have, a tab that says why its shell stopped).
+  void holderRestart() {
+    holder.workspaces.clear();
+    holder.sessions.clear();
+    holder.nextWorkspace = 1;
+    moved.clear();
+    dropConnection();
+    for (const auto& [w, held] : std::map(windows)) {
+      if (std::uniform_int_distribution<int>(0, 1)(rng) == 0) closeWindow(w);
     }
   }
 
@@ -251,6 +290,7 @@ struct Sim {
     panes.clear();
     closed.clear();
     holder.answers.clear(); // the connection dropped
+    connected = true;
     start();
     for (std::uint64_t ws : std::set(holder.workspaces)) {
       if (std::ranges::none_of(holder.sessions, [&](const auto& s) { return s.second == ws; })) holder.close(ws);
@@ -268,8 +308,8 @@ struct Sim {
     std::vector<int> open;
     for (const auto& [w, s] : windows) open.push_back(w);
     const int pick = open.empty() ? 0 : open[std::uniform_int_distribution<std::size_t>(0, open.size() - 1)(rng)];
-    const int action = std::uniform_int_distribution<int>(0, 19)(rng);
-    if (pick == 0 && action != 0 && action != 1 && action != 4 && action < 16) return;
+    const int action = std::uniform_int_distribution<int>(0, 20)(rng);
+    if (pick == 0 && action != 0 && action != 1 && action != 4 && action < 17) return;
     switch (action) {
     case 0: case 1: openWindow(); break; // launch or "+"
     case 2: startSession(pick); break;
@@ -285,6 +325,7 @@ struct Sim {
     case 13: leave(pick); break;
     case 14: rotate(pick); break;
     case 15: show(pick); break;
+    case 16: holderRestart(); break;
     default: answerOne(); break;
     }
     checkWindows();
@@ -292,6 +333,7 @@ struct Sim {
 
   void settle() {
     holder.reachable = true;
+    connect();
     while (!holder.answers.empty()) answerOne();
     // A window whose put was refused joins on its next session.
     for (auto& [w, held] : windows) {

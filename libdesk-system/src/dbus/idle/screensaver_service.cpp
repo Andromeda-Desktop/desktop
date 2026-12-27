@@ -58,6 +58,7 @@ ScreenSaverService::ScreenSaverService(SystemBus* systemBus) {
 }
 
 ScreenSaverService::~ScreenSaverService() {
+  m_system1Watch = {};
   m_logindProxy.reset();
   m_ownerWatch = {};
   m_objects.clear();
@@ -178,10 +179,21 @@ void ScreenSaverService::registerLogindIdleMonitor(SystemBus* systemBus) {
           readLogindBlockInhibited();
         });
 
+    // A restarted System1 tells only later changes, so what changed while it was away is read here.
+    m_system1Watch = NameOwnerWatch::changes(
+        systemBus->connection(), busname::kSystem1,
+        [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
+          if (!newOwner.empty()) {
+            readLogindBlockInhibited();
+          }
+        }
+    );
+
     readLogindBlockInhibited();
     kLog.info("logind idle inhibit monitor active");
   } catch (const std::exception& e) {
     kLog.warn("logind idle inhibit monitor disabled: {}", e.what());
+    m_system1Watch = {};
     m_logindProxy.reset();
   }
 }
@@ -244,7 +256,11 @@ std::uint32_t ScreenSaverService::onInhibit(std::string app, std::string reason,
 }
 
 void ScreenSaverService::onUninhibit(std::uint32_t cookie, const char* sender) {
-  const auto it = std::ranges::find(m_cookies, cookie, &InhibitCookie::cookie);
+  // Cookies are plain counters: one kept from before a restart of the shell can now name another app's inhibit.
+  const std::string ownerId = sender != nullptr ? std::string(sender) : std::string{};
+  const auto it = std::ranges::find_if(m_cookies, [&](const InhibitCookie& held) {
+    return held.cookie == cookie && held.ownerId == ownerId;
+  });
   if (it == m_cookies.end()) {
     kLog.warn("screensaver uninhibit: unknown cookie {} from {}", cookie, sender != nullptr ? sender : "?");
     return;

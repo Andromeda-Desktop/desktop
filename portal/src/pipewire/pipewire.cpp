@@ -702,6 +702,9 @@ namespace xdpu {
       if ((state == PW_STREAM_STATE_ERROR || state == PW_STREAM_STATE_UNCONNECTED) && stream->onLost) {
         stream->onLost();
       }
+      if (state == PW_STREAM_STATE_PAUSED && stream->nodeId() != 0 && stream->onNode) {
+        std::exchange(stream->onNode, nullptr)();
+      }
       // A driver stream must submit its first buffer itself. Triggering the graph
       // here is not sufficient because there is no queued buffer to schedule yet.
       if (state == PW_STREAM_STATE_STREAMING && stream->onProcessRequest) {
@@ -844,17 +847,6 @@ namespace xdpu {
   pw_loop* PipeWireContext::pwLoop() const { return m_impl->pwLoop; }
 
   pw_context* PipeWireContext::context() const { return m_impl->context; }
-
-  void PipeWireContext::processPending() {
-    if (m_impl->pwLoop == nullptr) {
-      return;
-    }
-    // Iterate with a brief timeout to let the PipeWire daemon assign node IDs.
-    // A zero-timeout iterate may not be enough if the daemon hasn't responded yet.
-    for (int i = 0; i < 5; ++i) {
-      pw_loop_iterate(m_impl->pwLoop, 10); // 10ms per iteration, up to 50ms total
-    }
-  }
 
   std::unique_ptr<PipeWireStream> PipeWireContext::createStream(
       uint32_t width, uint32_t height, const CaptureConstraints& constraints, uint32_t maxFps, bool cursorMetadata

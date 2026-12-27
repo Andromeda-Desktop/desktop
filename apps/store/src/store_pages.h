@@ -101,6 +101,7 @@ private:
   void list(Flex& page, StoreVisit& visit, float width);
   void compare(Flex& page, const std::string& task, float width);
   void app(Flex& page, StoreVisit& visit, float width);
+  void fromFile(Flex& page, const StoreInstalled& here, float width);
   void search(Flex& page, const std::string& text, float width);
   void shelf(Flex& page, const std::string& title, const std::string& note, const std::vector<StoreApp>& apps, float width,
              const std::string& more = {}, std::function<void()> onMore = {});
@@ -149,6 +150,7 @@ private:
   };
   [[nodiscard]] std::unique_ptr<Flex> updateRow(UpdateRow row);
   [[nodiscard]] std::unique_ptr<Flex> appUpdate(const StoreUpdate& update, bool done);
+  [[nodiscard]] std::unique_ptr<Flex> systemRestart();
   [[nodiscard]] std::unique_ptr<Flex> systemUpdate();
   [[nodiscard]] std::unique_ptr<Flex> lately(const StoreUpdated& app);
   [[nodiscard]] std::unique_ptr<Node> smallButton(const std::string& text, std::function<void()> onClick, const char* glyph = nullptr);

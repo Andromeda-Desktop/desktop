@@ -208,6 +208,11 @@ namespace andromeda {
   }
 
   void Server::addOutput(wlr_output* output) {
+    // The kernel marks a VR headset as not for desktops: as a screen it would hold windows and the pointer out of sight.
+    if (output->non_desktop) {
+      kLog.info("output {} is a headset, not a screen: left alone", output->name);
+      return;
+    }
     if (!m_pendingOutputName.empty()) {
       // Before the Output exists: adding it to the layout advertises the name to clients, and it cannot change after.
       wlr_output_set_name(output, m_pendingOutputName.c_str());
@@ -1235,6 +1240,8 @@ namespace andromeda {
   void Server::onOutputLayoutChange(wl_listener* listener, void* /*data*/) {
     Server* self;
     self = wl_container_of(listener, self, m_outputLayoutChange);
+    // Before the next frame: a commit that lands late can grow the layout while the session is locked.
+    self->updateLockBlank();
     self->markDirty(Dirty::Backdrop);
     self->remapTouches();
     // A neighbour appearing, moving, or resizing changes where every output's content clip has to sit, and the clip is

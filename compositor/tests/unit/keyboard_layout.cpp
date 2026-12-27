@@ -111,4 +111,20 @@ ANDROMEDA_TEST(deviceClearingEveryXkbNameFallsBackToTheSystemKeymap) {
   CHECK(andromeda::resolveXkbNames(input.keyboard, input.devices.data(), kSystem) == kSystem);
 }
 
+ANDROMEDA_TEST(aPasswordStartsOnALatinLayout) {
+  Keymap nepaliSecond("us,np");
+  Keymap nepaliFirst("np,ru,de");
+  Keymap dvorak("us(dvorak),np");
+  Keymap noLatin("np,ru");
+  CHECK(nepaliSecond.get() != nullptr && nepaliFirst.get() != nullptr && noLatin.get() != nullptr);
+
+  CHECK_EQ(andromeda::passwordLayoutGroup(nepaliSecond.get(), 1), xkb_layout_index_t{0});
+  CHECK_EQ(andromeda::passwordLayoutGroup(nepaliSecond.get(), 0), xkb_layout_index_t{0});
+  CHECK_EQ(andromeda::passwordLayoutGroup(nepaliFirst.get(), 0), xkb_layout_index_t{2});
+  CHECK_EQ(andromeda::passwordLayoutGroup(nepaliFirst.get(), 2), xkb_layout_index_t{2});
+  CHECK_EQ(andromeda::passwordLayoutGroup(dvorak.get(), 0), xkb_layout_index_t{0});
+  CHECK_EQ(andromeda::passwordLayoutGroup(noLatin.get(), 1), xkb_layout_index_t{1});
+  CHECK_EQ(andromeda::passwordLayoutGroup(nullptr, 1), xkb_layout_index_t{1});
+}
+
 int main() { return RUN_TESTS(); }

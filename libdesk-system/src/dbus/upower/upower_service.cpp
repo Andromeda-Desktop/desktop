@@ -85,11 +85,11 @@ std::optional<bool> batteryStatePlugged(BatteryState state) {
   return std::nullopt;
 }
 
-const char* batteryGlyphName(double percentage, BatteryState state) {
+const char* batteryGlyphName(double percentage, BatteryState state, bool powerSupply) {
   if (state == BatteryState::Charging) {
     return "battery-charging";
   }
-  if (state == BatteryState::FullyCharged || state == BatteryState::PendingCharge) {
+  if ((state == BatteryState::FullyCharged && powerSupply) || state == BatteryState::PendingCharge) {
     return "battery-plugged";
   }
   if (state == BatteryState::Unknown && percentage <= 0.0) {
@@ -607,7 +607,11 @@ UPowerState UPowerService::readDefaultDeviceState() const {
 }
 
 bool UPowerState::pluggedIn() const {
-  return powerSupply ? !onBattery : batteryStatePlugged(state).value_or(false);
+  if (powerSupply) {
+    return !onBattery;
+  }
+  // UPower calls a mouse or headset fully charged at 100 %, with or without its cable.
+  return state != BatteryState::FullyCharged && batteryStatePlugged(state).value_or(false);
 }
 
 UPowerDeviceInfo UPowerService::readDeviceInfoBase(std::string path) const {

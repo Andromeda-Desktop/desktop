@@ -47,6 +47,8 @@ public:
   [[nodiscard]] virtual SessionBus* bus() = 0;
   // A logout, restart or shutdown is under way: windows that close now were not closed by the user.
   [[nodiscard]] virtual bool sessionEnding() const = 0;
+  // The unique bus name that sent the last files to open; empty for a launch from the command line.
+  [[nodiscard]] virtual std::string openSender() const { return {}; }
   // Shows the files (absolute paths), selected, in the desktop's file manager.
   virtual void showInFolder(const std::vector<std::string>& paths) = 0;
   // Opens the URI in the app with this id (Linux: its desktop id, macOS: its bundle id), else in the default app.

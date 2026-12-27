@@ -3,6 +3,7 @@
 #include "calendar/calendar_service.h"
 #include "calendar/calendar_types.h"
 #include "calendar/local_events.h"
+#include "util/json_text.h"
 
 #include <chrono>
 #include <cstdint>
@@ -149,7 +150,7 @@ namespace calendar_commands {
         out.push_back(eventJson(event));
       }
     }
-    return out.dump();
+    return jsonText(out);
   }
 
   std::string localCalendars(const CalendarService& calendars) {
@@ -157,7 +158,7 @@ namespace calendar_commands {
     for (const calendar::VdirCollection& local : calendars.localCalendars()) {
       out.push_back({{"name", local.name}, {"color", local.colorHex}, {"folder", local.path.string()}});
     }
-    return out.dump();
+    return jsonText(out);
   }
 
   void add(CalendarService& calendars, const json& fields, Done done) {
@@ -230,7 +231,7 @@ namespace calendar_commands {
         }
         out["reminder_minutes"] = std::move(leads);
       }
-      done(out.dump());
+      done(jsonText(out));
     });
   }
 

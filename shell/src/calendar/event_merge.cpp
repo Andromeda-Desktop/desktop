@@ -3,6 +3,7 @@
 #include "util/string_utils.h"
 
 #include <algorithm>
+#include <iterator>
 #include <tuple>
 #include <utility>
 
@@ -66,6 +67,17 @@ namespace calendar {
 
     std::ranges::sort(merged, {}, &CalendarEvent::start);
     return merged;
+  }
+
+  std::vector<CalendarEvent> keepFailedCalendars(
+      std::vector<CalendarEvent> synced, std::vector<CalendarEvent> known,
+      const std::vector<std::string>& failedCalendars
+  ) {
+    std::ranges::copy_if(
+        std::make_move_iterator(known.begin()), std::make_move_iterator(known.end()), std::back_inserter(synced),
+        [&](const CalendarEvent& event) { return std::ranges::contains(failedCalendars, event.calendarId); }
+    );
+    return synced;
   }
 
 } // namespace calendar

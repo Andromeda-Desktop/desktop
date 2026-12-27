@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,9 +41,27 @@ public:
   // first keeps out gvfs's Secret Service lookup, which waits 25 s for the D-Bus timeout without a keyring.
   static void unlock(const std::string& device, const std::string& passphrase, Mounted done);
 
-  // Format through udisks2 (polkit asks when needed); type = "exfat", "vfat", "ext4" or "ntfs".
-  static void format(const std::string& device, const std::string& type, const std::string& label,
-                     std::function<void(const std::string& error)> done);
+  // What tells one drive from the next at the same /dev node, for the block device a format erases (an unlocked
+  // drive's encrypted one). Cheap sticks have no serial, so when udisks saw the drive and its medium counts too.
+  struct Identity {
+    std::string object; // the udisks2 block object
+    std::string drive;  // the udisks2 drive object; "/" for a loop device
+    std::string serial;
+    std::string uuid;
+    std::uint64_t size = 0;
+    std::uint64_t detected = 0;
+    std::uint64_t mediaDetected = 0;
+    bool operator==(const Identity&) const = default;
+  };
+  // Empty when udisks does not know the device (any more).
+  [[nodiscard]] static std::optional<Identity> identify(const std::string& device);
+
+  // changed: the device is no longer the drive that `wanted` names, and was not formatted.
+  using Formatted = std::function<void(const std::string& error, bool changed)>;
+  // Format through udisks2 (polkit asks when needed); type = "exfat", "vfat", "ext4" or "ntfs". Only `wanted` is
+  // erased: a node goes to the next drive once the first is unplugged.
+  static void format(const std::string& device, const Identity& wanted, const std::string& type,
+                     const std::string& label, Formatted done);
   // The file systems udisks2 can make here, from Manager.CanFormat.
   [[nodiscard]] static std::vector<std::string> formats();
   // The block device behind a mounted folder, from /proc/self/mounts; empty when none.

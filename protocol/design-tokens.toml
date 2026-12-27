@@ -541,6 +541,18 @@ text_frame = 2.0             # outside the frame over text, `outline` of line_sh
 text_mark = 0.28             # the accent over a line of text in the frame
 hint_height = 40.0           # what the frame holds and how to leave
 hint_bottom = 24.0           # to the lower end of the screen, where no dock shows
+page_gap = 64.0              # the panel of a growing page to its area (mockup capture.html, scene c6)
+page_panel_width = 232.0
+page_panel_height = 544.0
+page_panel_radius = "= radius.r24"
+page_panel_padding = "= space.p12"
+page_image_radius = "= radius.r12"
+page_row_height = 48.0       # size, close and Done under the picture
+page_row_inset = "= space.p4"  # the size past the padding
+page_button = 32.0
+page_button_padding = "= space.p16"
+page_hint_width = 432.0
+page_hint_inset = 28.0       # the hint's lower edge to the area's
 
 [component.tile]
 height = 56.0
@@ -628,12 +640,9 @@ overhang = 4.0
 [component.bar_scrim]  # a bar with no surface (macOS layout): gradient from the screen edge, alpha at the edge -> mid -> 0
 height = 56.0
 mid_at = 0.5        # depth fraction of height where the wash reaches its mid alpha
-bright_hold = 0.65  # a bright wash thinner than height follows the full ramp over this fraction of the bar body, then fades to 0
 dark_edge = 0.32    # black, behind white ink over a dark backdrop
 dark_mid = 0.12
-bright_edge = 0.45  # white, behind label_1 ink over a bright backdrop
-bright_mid = 0.15
-ink_flip = 0.45    # mean backdrop luminance (the probe's, display-encoded: linear^(1/2.2)) where white ink over the dark scrim and label_1 ink over the bright scrim give the same contrast at text height (both ~7:1); glass::kAdaptDeadband each side
+ink_flip = 0.55    # mean backdrop luminance (the probe's, display-encoded: linear^(1/2.2)) where white ink over the dark scrim and label_1 ink on the bare backdrop give the same contrast at text height (both ~5:1); glass::kAdaptDeadband each side
 
 [component.button]  # 9.5; small and regular r 8, large and primary capsules
 radius = 8.0
@@ -836,6 +845,7 @@ icon_plate_height = 68.0
 icon_plate_top = 4.0
 label_width = 88.0       # icons view name, 2 lines
 details_min_browse_width = 320.0  # the files beside the details pane; with less room the pane covers them
+details_auto_browse_width = 440.0  # a selection opens the pane by itself only while every file pane keeps this
 picker_narrow_width = 560.0  # the Open and Save dialogs stack their footer below this
 picker_open_width = 1040.0
 picker_open_height = 600.0
@@ -1135,6 +1145,13 @@ scene_pulse_ms = 1200  # a scene's success, bell, cwd and host pulse rise and fa
 scene_failure_pulse_ms = 2400  # a failure is one slow pulse (D-SPEC comfort)
 scene_busy_ms = 400  # scene_busy, scene_secret and scene_remote ease between 0 and 1 in this time
 scene_secret_dim = 0.75  # at a password prompt the scene fades this far toward the theme surface
+
+[component.window_buttons]  # 9.12, the macOS and Windows button styles: title bars and our own headers
+light = 12.0          # a macOS light
+cell = 46.0           # a Windows button cell, the width
+close = "#ff5f57ff"
+minimize = "#febc2eff"
+zoom = "#28c840ff"
 
 [component.launcher]  # 9.14
 width = 780.0  # one glass sheet: the search line, the list and, beside it, a preview or the actions

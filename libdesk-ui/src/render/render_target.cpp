@@ -153,8 +153,14 @@ void RenderTarget::noteDrawn(RenderContext& context, std::chrono::steady_clock::
 }
 
 void RenderTarget::releaseIdleBuffers(std::chrono::steady_clock::time_point before) {
-  if (!m_keepsBuffers && m_lastDraw < before && isReady() && m_surfaceTarget->releaseBuffers()) {
+  if (m_keepsBuffers || m_lastDraw >= before || !isReady()) {
+    return;
+  }
+  if (m_surfaceTarget->releaseBuffers()) {
     forgetPixels();
+  }
+  if (m_idleCallback) {
+    m_idleCallback();
   }
 }
 

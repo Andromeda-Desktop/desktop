@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "dbus/andromeda/session_outdated.h"
 #include "dbus/andromeda/update_run.h"
 #include "dbus/name_owner_watch.h"
 
@@ -115,9 +116,13 @@ public:
   // The error behind a Failed run; only meaningful in that state.
   [[nodiscard]] const SoftwareUpdateError& resultFailure() const noexcept { return m_resultFailure; }
   [[nodiscard]] const std::vector<std::string>& questions() const noexcept { return m_choice.questions; }
-  // A kernel, Mesa, systemd or glibc update was installed, here or by pacman outside Settings (the running kernel's
-  // modules are gone, or this program or one of those libraries was replaced on disk): the session must restart.
-  [[nodiscard]] bool restartNeeded() const noexcept { return m_restartNeeded || m_sessionOutdated; }
+  // What installed updates, from here or from a terminal, need a restart for (session_outdated.h).
+  [[nodiscard]] const session_outdated::Need& restart() const noexcept { return m_restart; }
+  [[nodiscard]] bool restartNeeded() const noexcept { return static_cast<bool>(m_restart); }
+  // What was updated, in one sentence; for restartNeeded().
+  [[nodiscard]] std::string restartReason() const;
+  // Reads that again, from files alone: no service starts. For a menu that opens long after the last load.
+  void readRestart();
 
   // Reads the session service (D-Bus activates it); the page calls this when it opens.
   void refresh();
@@ -162,8 +167,9 @@ public:
   [[nodiscard]] bool needsSystemFirst() const noexcept {
     return m_run.state() == RunState::Failed && m_resultMessage.starts_with("needs a system update first");
   }
-  // Update lock: `then(waited)` runs at once when no system update runs, else after it finishes (at most 60 min).
-  // `waiting` runs when the wait starts. One pending action: a later call replaces it. Does not start the helper.
+  // Update lock: `then(waited)` runs at once when no system update runs, else after it finishes (at most 60 min; an
+  // update that takes longer holds nothing back any more). `waiting` runs when the wait starts. One pending action: a
+  // later call replaces it. Does not start the helper.
   void afterSystemUpdate(std::function<void(bool waited)> then, std::function<void()> waiting);
   [[nodiscard]] bool appsUpdating() const noexcept { return m_appsUpdating; }
   // Why apps were not updated: the store's reason (StoreJob::reason) as the name, empty after a success.
@@ -188,6 +194,7 @@ private:
   std::unique_ptr<sdbus::IProxy> m_update;
   std::unique_ptr<sdbus::IProxy> m_helper;
   NameOwnerWatch m_helperOwner;
+  NameOwnerWatch m_updateOwner;
   std::shared_ptr<int> m_lifetimeToken = std::make_shared<int>(0);
   std::function<void()> m_changeCallback;
 
@@ -226,13 +233,14 @@ private:
   struct Flatpaks;
   std::shared_ptr<Flatpaks> m_flatpaks;
   void runFlatpak(std::shared_ptr<Flatpaks> run);
-  bool m_restartNeeded = false;
   // Read again each time Update1's properties load, which it changes after any package database change.
-  bool m_sessionOutdated = false;
+  session_outdated::Need m_restart;
   bool m_tonight = false;
   std::string m_snapshots;
   std::function<void(bool)> m_updateWaiter;
   Timer m_updateWaitCap;
+  // The running update outlasted a wait.
+  bool m_updateHangs = false;
   void releaseWaiters();
   std::unique_ptr<StoreBusService> m_store;
   bool m_appsUpdating = false;

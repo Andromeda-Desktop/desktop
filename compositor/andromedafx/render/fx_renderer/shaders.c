@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <andromedafx/types/fx/clipped_region.h>
 #include <wlr/util/log.h>
 
@@ -82,6 +83,11 @@ void program_cache_init(const char* exts) {
   load_gl_proc(&program_cache.load, "glProgramBinaryOES");
   load_gl_proc(&program_cache.get, "glGetProgramBinaryOES");
 }
+
+bool program_cache_usable(void) { return program_cache.load && program_cache.dir[0]; }
+
+// While set, this thread's links only fill the cache: they return 0 for a program it already holds.
+static _Thread_local bool fill_only;
 
 static uint64_t fnv1a(uint64_t h, const char* s) {
   for (; s && *s; s++) {
@@ -198,6 +204,9 @@ void program_settle(_Atomic(enum program_state)* state, bool linked) {
 static GLuint link_program_with_vert(const GLchar* vert_src, const GLchar* frag_src) {
   char cache_path[PATH_MAX];
   bool cached = program_cache_path(vert_src, frag_src, cache_path, sizeof(cache_path));
+  if (fill_only && (!cached || access(cache_path, F_OK) == 0)) {
+    return 0;
+  }
   if (cached) {
     GLuint prog = program_cache_load(cache_path);
     if (prog) {
@@ -874,6 +883,25 @@ bool ensure_tex_program(struct tex_shader* shader) {
     program_settle(&v->state, linked);
   }
   return v->state == PROGRAM_READY;
+}
+
+bool fill_glass_program(struct glass_shader* shader) {
+  struct glass_shader scratch = {.variant = {.source = shader->variant.source, .part = shader->variant.part}};
+  fill_only = true;
+  link_glass_program(&scratch);
+  fill_only = false;
+  glDeleteProgram(scratch.program);
+  return true;
+}
+
+bool fill_blur2_composite_program(struct blur2_composite_shader* shader) {
+  const struct blur2_composite_variant* v = &shader->variant;
+  struct blur2_composite_shader scratch = {0};
+  fill_only = true;
+  link_blur2_composite_program(&scratch, v->effects, v->corners, v->flares, v->glass, v->interior);
+  fill_only = false;
+  glDeleteProgram(scratch.blur.base.program);
+  return true;
 }
 
 bool ensure_blur2_composite_program(struct blur2_composite_shader* shader) {

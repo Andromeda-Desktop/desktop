@@ -9,6 +9,7 @@
 #include <nlohmann/json_fwd.hpp>
 #include <span>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -84,5 +85,24 @@ namespace term {
   // Drops a window with no session; an index out of range drops its split or shows the first session; a shape that is
   // not a tree over exactly its split's panes is dropped.
   [[nodiscard]] std::vector<SavedWindow> windowsFromJson(const nlohmann::json& json);
+
+  // The windows the next restore opens: the open ones, and those that wait beside them because the user never closed
+  // them (their shells were killed, or the app started for another window first).
+  class SavedWindows {
+  public:
+    using Window = const void*;
+    // What to save for the open windows' layouts now.
+    [[nodiscard]] std::vector<SavedWindow> save(const std::vector<std::pair<Window, SavedWindow>>& open);
+    // The window closes because its shells were killed: it waits as it was last saved.
+    void killed(Window window);
+    // Replaces the waiting windows.
+    void wait(std::vector<SavedWindow> windows) { m_waiting = std::move(windows); }
+    // The next waiting window, for a restore; it waits no more.
+    [[nodiscard]] std::optional<SavedWindow> next();
+
+  private:
+    std::vector<std::pair<Window, SavedWindow>> m_open; // as last saved
+    std::vector<SavedWindow> m_waiting;
+  };
 
 } // namespace term

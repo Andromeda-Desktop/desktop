@@ -22,5 +22,8 @@ llvm-strip -S "$work/andromeda-player"
 python3 tools/stage-macos.py "$work/andromeda-player" "$deps" "$deps/share/licenses/Inventory.json" "$out" \
   --helper /var/tmp/andromeda-macos-cargo/aarch64-apple-darwin/release/andromeda-app-updater
 
+tools/macos/notices.py "$app/Contents"
+CARGO_BUILD_TARGET=aarch64-apple-darwin tools/rust-notices.py "$app/Contents/Resources/licenses/rust-crates.txt" \
+  system/crates/andromeda-app-updater/Cargo.toml
 tools/macos/sign.sh "$app"
 echo "player.sh: $app ($(du -sh "$app" | cut -f1))"

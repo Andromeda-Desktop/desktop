@@ -151,7 +151,7 @@ namespace {
       TEST_CHECK(it != rows.end());
       return *it;
     };
-    TEST_CHECK(row("Bar: Position").now.text == "left" && row("Dock: Position").now.text == "bottom");
+    TEST_CHECK(row("System Bar: Position").now.text == "left" && row("Dock: Position").now.text == "bottom");
     const std::string folder = setup::listedName(registry, "shell", "shell.screenshot_directory");
     TEST_CHECK(folder.ends_with(": Folder"));
     TEST_CHECK(row(folder).now.text == "~/Shots");
@@ -298,7 +298,7 @@ namespace {
         {.owner = "shell", .path = "plugins.auto_update"},
     };
     TEST_CHECK(setup::exportValue(setup::Part::Look, preview) == "Theme, 1 wallpaper");
-    TEST_CHECK(setup::exportValue(setup::Part::Desktop, preview) == "Bar, dock, 2 widgets");
+    TEST_CHECK(setup::exportValue(setup::Part::Desktop, preview) == "System bar, dock, 2 widgets");
     TEST_CHECK(setup::exportValue(setup::Part::Command, preview) == "2 commands, 1 plugin");
     TEST_CHECK(setup::exportValue(setup::Part::Machine, preview) == "Nothing changed");
     TEST_CHECK(setup::reasonText("secret") == i18n::tr("settings.setup.reasons.secret"));

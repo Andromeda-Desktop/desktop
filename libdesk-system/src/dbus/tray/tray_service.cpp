@@ -18,6 +18,7 @@
 #include <optional>
 #include <string_view>
 #include <unistd.h>
+#include <utility>
 
 namespace {
 
@@ -38,6 +39,8 @@ namespace {
   // SNI GetAll often carries IconPixmap; 200 ms drops slow-but-valid clients.
   constexpr auto kItemPropertyTimeout = std::chrono::milliseconds(3000);
   constexpr auto kWatcherTimeout = std::chrono::milliseconds(1000);
+  // A watcher that only restarts gets its name back within this.
+  constexpr auto kWatcherRestart = std::chrono::milliseconds(2000);
   constexpr int kBusOnlyRegistrationProbeAttempts = 5;
   constexpr auto kBusOnlyRegistrationProbeBackoff = std::chrono::milliseconds(250);
 
@@ -580,10 +583,15 @@ void TrayService::startWithWatcherDetection() {
       [this](const std::string& name, const std::string& old_owner, const std::string& new_owner) {
         if (name == std::string{kWatcherBusName}) {
           if (m_watcherRole == WatcherRole::Client) {
-            if (old_owner.empty() && !new_owner.empty()) {
-              DeferredCall::callLater(whileAlive([this] { connectToExternalWatcher(); }));
-            } else if (!old_owner.empty() && new_owner.empty()) {
+            if (!old_owner.empty()) {
               disconnectExternalWatcher();
+            }
+            if (new_owner.empty()) {
+              m_watcherGone.start(kWatcherRestart, [this] { takeOverWatcher(); });
+            } else {
+              m_watcherGone.stop();
+              m_itemsLeftBehind.clear();
+              DeferredCall::callLater(whileAlive([this] { connectToExternalWatcher(); }));
             }
           }
           return;
@@ -594,6 +602,7 @@ void TrayService::startWithWatcherDetection() {
         }
         if (!old_owner.empty() && new_owner.empty()) {
           removeItemsForBusName(name);
+          std::erase_if(m_itemsLeftBehind, [&name](const std::string& id) { return busNameFromItemId(id) == name; });
         }
       }
   );
@@ -780,10 +789,40 @@ void TrayService::disconnectExternalWatcher() {
   for (const auto& itemId : itemIds) {
     removeItemById(itemId);
   }
+  m_itemsLeftBehind = std::move(itemIds);
 
   m_watcherProxy.reset();
   m_externalWatcherConnected = false;
   kLog.debug("tray disconnected from external watcher");
+}
+
+void TrayService::takeOverWatcher() {
+  if (!m_hostBusName.empty()) {
+    try {
+      m_bus.connection().releaseName(sdbus::ServiceName{m_hostBusName});
+    } catch (const sdbus::Error& e) {
+      kLog.debug("tray host bus name release failed: {}", e.what());
+    }
+    m_hostBusName.clear();
+  }
+  m_hostRegistered = true;
+  try {
+    startAsWatcherOwner();
+  } catch (const sdbus::Error& e) {
+    // Without the name this stays a client that waits for the next watcher.
+    kLog.warn("tray has no watcher: {}", e.what());
+    m_watcherObject.reset();
+    startAsWatcherClient();
+    return;
+  }
+  if (m_watcherRole != WatcherRole::Owner) {
+    return;
+  }
+  // An app may register only once, with the watcher it found at its start.
+  for (const auto& itemId : std::exchange(m_itemsLeftBehind, {})) {
+    const auto [busName, objectPath] = parseRegisteredItemId(itemId);
+    registerOrRefreshItem(busName, objectPath);
+  }
 }
 
 void TrayService::onExternalItemRegistered(const std::string& service) {

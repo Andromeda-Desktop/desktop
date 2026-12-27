@@ -143,6 +143,8 @@ connect_when_enabled = true
 
 Andromeda shows a notification when a Bluetooth device connects or disconnects without you acting on it in Andromeda, for example a headset you switch on, a device going out of range, or the auto-reconnect pass above. Connecting, disconnecting, pairing, or forgetting a device from the Bluetooth tab stays silent, except that a connect you start which fails shows an error. Turning Bluetooth off does not notify for each device it drops, and devices that were already connected when Andromeda started never trigger one. Set `[bluetooth] connection_notifications = false` to turn these notifications off.
 
+The Bluetooth tab also asks the question a pairing needs, such as whether two codes match. Pairing from Settings opens the tab when the question comes. A device that asks to pair on its own gets a notification, and its **Show** button opens the tab.
+
 ## Weather
 
 The Weather tab expands the Home weather summary into current conditions, forecast detail, and location/status information. It is hidden when `[weather].enabled = false`.

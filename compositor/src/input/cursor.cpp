@@ -18,6 +18,7 @@
 #include "overview/overview.h"
 #include "scene/quit_confirm.h"
 #include "scene/ssd_frame.h"
+#include "server/area_scroller.h"
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "view/snap_assist.h"
@@ -46,22 +47,6 @@ namespace andromeda {
     constexpr uint32_t kDoubleClickMsec = 300;
     constexpr double kDoubleClickSlop = 8.0;
 
-    // `[input.touchpad] scroll_factor` (overridden per direction by `horizontal`/`vertical`) scales a touchpad's smooth
-    // scroll delta, never the discrete value120 notches, times the `touchpad_scroll_factor` rule of the window under
-    // the pointer. Read per event so a reload applies on the next axis; non-touchpads and unset values stay at 1.0.
-    double touchpadScrollFactor(wlr_pointer* pointer, bool vertical, View* view) {
-      if (pointer == nullptr || !wlr_input_device_is_libinput(&pointer->base)) {
-        return 1.0;
-      }
-      libinput_device* device = wlr_libinput_get_device_handle(&pointer->base);
-      if (device == nullptr || libinput_device_config_tap_get_finger_count(device) == 0) {
-        return 1.0;
-      }
-      const std::optional<Config::Input::Touchpad::ScrollFactor>& factor = config().input.touchpad.scrollFactor;
-      const double windowFactor = view != nullptr ? view->touchpadScrollFactor() : 1.0;
-      return windowFactor * (factor ? (vertical ? factor->vertical : factor->horizontal).value_or(1.0) : 1.0);
-    }
-
     bool isTouchpad(wlr_pointer* pointer) {
       if (pointer == nullptr || !wlr_input_device_is_libinput(&pointer->base)) {
         return false;
@@ -70,10 +55,18 @@ namespace andromeda {
       return device != nullptr && libinput_device_config_tap_get_finger_count(device) > 0;
     }
 
+    // `[input.touchpad] scroll_factor` (overridden per direction by `horizontal`/`vertical`) scales a touchpad's smooth
+    // scroll delta, never the discrete value120 notches. Read per event so a reload applies on the next axis.
+    double configuredScrollFactor(bool vertical) {
+      const std::optional<Config::Input::Touchpad::ScrollFactor>& factor = config().input.touchpad.scrollFactor;
+      return factor ? (vertical ? factor->vertical : factor->horizontal).value_or(1.0) : 1.0;
+    }
+
   } // namespace
 
   Cursor::Cursor(Server& server) : m_server(&server), m_largePointer(server, [this] { showImage(); }) {
     m_cursor = wlr_cursor_create();
+    m_fingerScroll = std::make_unique<FingerScroll>(wl_display_get_event_loop(m_server->display()));
     wlr_cursor_attach_output_layout(m_cursor, m_server->outputLayout());
     const Config::Input::Cursor& configured = config().input.cursor;
     m_xcursorTheme = configured.theme;
@@ -131,7 +124,14 @@ namespace andromeda {
     wlr_xcursor_manager_destroy(m_xcursorManager);
   }
 
-  void Cursor::attachInputDevice(wlr_input_device* device) { wlr_cursor_attach_input_device(m_cursor, device); }
+  void Cursor::attachInputDevice(wlr_input_device* device) {
+    wlr_cursor_attach_input_device(m_cursor, device);
+    if (device->type == WLR_INPUT_DEVICE_POINTER && isTouchpad(wlr_pointer_from_input_device(device))) {
+      m_fingerScroll->expectTouchpad();
+    }
+  }
+
+  void Cursor::windowOpened(View& view) { m_fingerScroll->windowOpened(view.pid()); }
 
   void Cursor::inputDeviceGone(const wlr_input_device* device) {
     std::erase_if(m_heldButtons, [device](const HeldButton& held) { return held.device == device; });
@@ -141,7 +141,12 @@ namespace andromeda {
   }
   void Cursor::resetWheelAccumulation() { m_wheelAccum[0] = m_wheelAccum[1] = 0; }
 
-  void Cursor::handleDataDragStarted() { updateDataDragEdgeScroll(); }
+  void Cursor::handleDataDragStarted() {
+    if (DesktopShell* shell = m_server->desktopShell()) {
+      shell->areaScroller().end();
+    }
+    updateDataDragEdgeScroll();
+  }
   void Cursor::handleDataDragEnded() { cancelDataDragEdgeScroll(); }
 
   void Cursor::applyConfig() {
@@ -1870,6 +1875,7 @@ namespace andromeda {
     }
     // A stop carries no direction: it ends the client's scroll stream (axis_stop), whatever modifiers are held now.
     if (event->delta == 0 && event->delta_discrete == 0) {
+      m_fingerRemainder[isVertical ? 0 : 1].reset();
       wlr_seat_pointer_notify_axis(
           m_server->seat()->wlr(), event->time_msec, event->orientation, 0, 0, event->source,
           event->relative_direction
@@ -1896,13 +1902,7 @@ namespace andromeda {
     }
     if (!armed) {
       m_wheelAccum[orientation] = 0;
-      wlr_surface* focused = m_server->seat()->wlr()->pointer_state.focused_surface;
-      View* view = focused != nullptr ? View::fromSurface(wlr_surface_get_root_surface(focused)) : nullptr;
-      const double scale = touchpadScrollFactor(event->pointer, isVertical, view);
-      wlr_seat_pointer_notify_axis(
-          m_server->seat()->wlr(), event->time_msec, event->orientation, event->delta * scale, event->delta_discrete,
-          event->source, event->relative_direction
-      );
+      sendAxis(*event, isVertical);
       return;
     }
 
@@ -1926,6 +1926,31 @@ namespace andromeda {
       }
       acc -= std::copysign(1.0, acc);
     }
+  }
+
+  void Cursor::sendAxis(const wlr_pointer_axis_event& event, bool isVertical) {
+    wlr_surface* focused = m_server->seat()->wlr()->pointer_state.focused_surface;
+    wlr_surface* root = focused != nullptr ? wlr_surface_get_root_surface(focused) : nullptr;
+    View* view = root != nullptr ? View::fromSurface(root) : nullptr;
+    const std::optional<double> rule = view != nullptr ? view->touchpadScrollFactor() : std::nullopt;
+    double delta =
+        event.delta * (isTouchpad(event.pointer) ? configuredScrollFactor(isVertical) * rule.value_or(1.0) : 1.0);
+    // A window rule is the user's own choice for the app.
+    if (!rule && event.source == WL_POINTER_AXIS_SOURCE_FINGER && event.delta_discrete == 0 && root != nullptr) {
+      // An X11 menu is a window without a view.
+      const wlr_xwayland_surface* x11 = wlr_xwayland_surface_try_from_wlr_surface(root);
+      const double scale = m_fingerScroll->scale(x11 != nullptr ? x11->pid : surfaceClientPid(root), x11 != nullptr);
+      if (scale != 1.0) {
+        delta = m_fingerRemainder[isVertical ? 0 : 1].take(delta * scale, x11 != nullptr);
+        if (delta == 0.0) {
+          return;
+        }
+      }
+    }
+    wlr_seat_pointer_notify_axis(
+        m_server->seat()->wlr(), event.time_msec, event.orientation, delta, event.delta_discrete, event.source,
+        event.relative_direction
+    );
   }
 
   bool Cursor::scrollTabBar(const wlr_pointer_axis_event* event, int orientation) {
@@ -3030,6 +3055,9 @@ namespace andromeda {
     if (surface == seat->pointer_state.focused_surface) {
       wlr_seat_pointer_notify_motion(seat, timeMsec, sx, sy);
     } else {
+      if (DesktopShell* shell = m_server->desktopShell()) {
+        shell->areaScroller().beforePointerEnter(surface);
+      }
       wlr_seat_pointer_notify_enter(seat, surface, sx, sy);
     }
   }
@@ -3092,6 +3120,9 @@ namespace andromeda {
         || m_cursorHidden
         || std::ranges::any_of(m_tools, [](const auto& tool) { return tool->inProximity; })
         || m_server->outputAt(m_cursor->x, m_cursor->y) != output) {
+      return true;
+    }
+    if (DesktopShell* shell = m_server->desktopShell(); shell != nullptr && shell->areaScroller().holdsFocus()) {
       return true;
     }
     if (seat->drag != nullptr) {

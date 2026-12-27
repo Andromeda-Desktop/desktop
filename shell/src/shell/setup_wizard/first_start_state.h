@@ -4,11 +4,21 @@
 
 namespace first_start {
 
-  // Where the first start's card is. Aside: it left the screen for Settings and is not finished.
-  enum class State : std::uint8_t { Shown, Aside, Done };
+  // Where the first start's card is. Aside: it left the screen for Settings and is not finished. Prompted: a password
+  // prompt took its place, and it is not finished either.
+  enum class State : std::uint8_t { Shown, Aside, Prompted, Done };
 
-  // Finished: Skip, Done or Escape on the card. CardClosed: the card left the screen, whatever closed it.
-  enum class Event : std::uint8_t { CardOpened, AccessibilityPressed, SettingsGone, Finished, CardClosed };
+  // Finished: Skip, Done or Escape on the card. CardClosed: the card left the screen, whatever closed it. PromptGone:
+  // the prompt was answered or cancelled and nothing else is in the card's place.
+  enum class Event : std::uint8_t {
+    CardOpened,
+    AccessibilityPressed,
+    SettingsGone,
+    PromptShown,
+    PromptGone,
+    Finished,
+    CardClosed,
+  };
 
   enum class Action : std::uint8_t { None, OpenSettings, ShowCard, RecordFinished };
 
@@ -26,6 +36,10 @@ namespace first_start {
     case Event::SettingsGone:
       // Stays Aside until the card is on screen again: a close that lands before then is not a finish.
       return {from, from == State::Aside ? Action::ShowCard : Action::None};
+    case Event::PromptShown:
+      return {from == State::Shown ? State::Prompted : from, Action::None};
+    case Event::PromptGone:
+      return {from, from == State::Prompted ? Action::ShowCard : Action::None};
     case Event::Finished:
       return {State::Done, from == State::Done ? Action::None : Action::RecordFinished};
     case Event::CardClosed:

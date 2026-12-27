@@ -6,6 +6,7 @@
 #include "shell/live_activity/live_activity.h"
 #include "ui/style.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -63,10 +64,20 @@ void LivePillWidget::doLayout(Renderer& renderer, float containerWidth, float /*
     return;
   }
   // The root is the whole pill: the bar gives it no inset of its own.
-  m_view->layout(
-      renderer, root()->x(), std::round((m_dot ? Tokens::sizeControlM : Tokens::componentIslandCenterRestWidth) * m_contentScale),
-      std::round(Tokens::sizeControlM * m_contentScale)
-  );
+  m_view->layout(renderer, root()->x(), width(renderer), std::round(Tokens::sizeControlM * m_contentScale));
+}
+
+float LivePillWidget::width(Renderer& renderer) {
+  if (m_dot) {
+    return std::round(Tokens::sizeControlM * m_contentScale);
+  }
+  const float widest = std::round(Tokens::componentIslandCenterRestWidth * m_contentScale);
+  if (vacant()) {
+    return m_width > 0.0F ? m_width : widest; // its room stays
+  }
+  const float words = std::min(widest, m_view->pillWidth(renderer));
+  m_width = m_view->hovered() ? std::max(words, m_width) : words; // never away from under the pointer
+  return m_width;
 }
 
 void LivePillWidget::doUpdate(Renderer& renderer) {
@@ -75,7 +86,7 @@ void LivePillWidget::doUpdate(Renderer& renderer) {
   }
   m_view->setAnimationManager(m_animations);
   sync();
-  m_view->layout(renderer, root()->x(), root()->width(), root()->height());
+  m_view->layout(renderer, root()->x(), width(renderer), root()->height());
 }
 
 void LivePillWidget::setCovered(bool covered) {

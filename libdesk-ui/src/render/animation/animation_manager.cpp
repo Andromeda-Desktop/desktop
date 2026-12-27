@@ -365,14 +365,18 @@ void AnimationManager::cancelAll() {
 }
 
 void AnimationManager::reduceMotion() {
-  for (auto& entry : m_animations) {
-    if (!entry.respectMotionEnabled || entry.animation.finished) {
+  // A setter may start or cancel animations: walked by index as in tickAt. What a setter starts has jumped already.
+  ++m_walking;
+  const std::size_t count = m_animations.size();
+  for (std::size_t i = 0; i < count; ++i) {
+    if (!m_animations[i].respectMotionEnabled || m_animations[i].animation.finished) {
       continue;
     }
+    runSetter(i, m_animations[i].animation.endValue);
 
-    auto& anim = entry.animation;
-    if (anim.setter) {
-      anim.setter(anim.endValue);
+    auto& anim = m_animations[i].animation;
+    if (m_animations[i].cancelled) {
+      continue;
     }
     if (anim.spring) {
       anim.spring = desk::motion::Spring(anim.endValue, anim.endValue, {});
@@ -382,6 +386,9 @@ void AnimationManager::reduceMotion() {
     anim.startValue = anim.endValue;
     anim.durationMs = kReducedMotionDurationMs;
     anim.elapsedMs = kReducedMotionDurationMs;
+  }
+  if (--m_walking == 0) {
+    std::erase_if(m_animations, [](const Entry& e) { return e.cancelled; });
   }
 }
 

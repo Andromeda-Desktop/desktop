@@ -188,13 +188,15 @@ namespace andromeda {
 
   } // namespace
 
-  bool writeFileReplacing(const std::filesystem::path& path, std::string_view text, unsigned fileMode, unsigned dirMode) {
-    return writeFileReplacing(path, {text}, fileMode, dirMode);
+  bool writeFileReplacing(
+      const std::filesystem::path& path, std::string_view text, unsigned fileMode, unsigned dirMode, bool synced
+  ) {
+    return writeFileReplacing(path, {text}, fileMode, dirMode, synced);
   }
 
   bool writeFileReplacing(
       const std::filesystem::path& path, std::initializer_list<std::string_view> parts, unsigned fileMode,
-      unsigned dirMode
+      unsigned dirMode, bool synced
   ) {
     noteBlockingWrite(path);
     // Each directory is swept once per process; leaked, so a write that drains at exit never sees it destroyed.
@@ -210,13 +212,18 @@ namespace andromeda {
     std::filesystem::path temporary = path;
     temporary += temporaryTag();
     temporary += kTempSuffix;
-    return os::writeAndReplace(temporary, path, parts, fileMode);
+    return os::writeAndReplace(temporary, path, parts, fileMode, synced);
   }
 
   bool exchangeExistingFiles(const std::filesystem::path& staged, const std::filesystem::path& destination) {
     noteBlockingWrite(destination);
     return staged.parent_path() == destination.parent_path() && staged != destination &&
            os::exchangeExisting(staged, destination);
+  }
+
+  bool syncPublishedPath(const std::filesystem::path& path) {
+    noteBlockingWrite(path);
+    return os::syncPath(path);
   }
 
   std::error_code writeKernelAttribute(const std::filesystem::path& path, std::string_view value) {

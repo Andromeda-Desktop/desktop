@@ -1,13 +1,12 @@
 #!/usr/bin/make -f
 # Ubuntu packages. Build and install steps live in pkg/deb-build.sh, which reuses the PKGBUILD's package_*() functions.
-# A CI check (DEB_CHECK=1, from tools/ubuntu-deb.sh) builds without debug info and without dpkg's fat LTO objects,
-# which only double each object; meson's -Db_lto still links every binary with LTO. Releases keep the full flags.
-ifneq ($(DEB_CHECK),)
+# Ubuntu's dpkg adds -flto=auto -ffat-lto-objects, which compiles each file twice: once for LTO, once to machine code
+# that no link here uses. optimize=-lto drops it; meson's -Db_lto still links every binary with LTO, and Debian's dpkg
+# never adds it. A CI check (DEB_CHECK=1, from tools/ubuntu-deb.sh) also builds without debug info.
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
+ifneq ($(DEB_CHECK),)
 export DEB_CFLAGS_MAINT_APPEND = -g0
 export DEB_CXXFLAGS_MAINT_APPEND = -g0
-else
-export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 endif
 
 # rten, which runs the speech and picture text models, needs Rust 1.94. Ubuntu 26.04's own is 1.93; its rustc-1.97 and

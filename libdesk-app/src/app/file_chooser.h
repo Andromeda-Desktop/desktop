@@ -21,8 +21,9 @@ namespace desk {
     FileChooser(const FileChooser&) = delete;
     FileChooser& operator=(const FileChooser&) = delete;
 
-    // Asks for one folder. `picked` runs on the loop thread with the folder, or nullopt on cancel or error; a new
-    // request makes an open one's answer stale, so only the newest `picked` runs. parentWindow: AppWindow::exportHandle()'s handle or "".
+    // Asks for one folder. `picked` runs once on the loop thread with the folder, or nullopt on cancel or error; a new
+    // request cancels an open one. It never runs after the chooser is gone. parentWindow: AppWindow::exportHandle()'s
+    // handle or "".
     void chooseFolder(const std::string& parentWindow, const std::string& title,
                       std::function<void(std::optional<std::filesystem::path>)> picked);
     // Asks for one file to open; same contract as chooseFolder.

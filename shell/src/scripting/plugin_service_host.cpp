@@ -183,10 +183,13 @@ namespace scripting {
         continue;
       }
       // A settings-only change reconfigures a service that opts in via onConfigChanged
-      // in place, no VM teardown, so its in-memory runtime state survives.
-      if (settingsChanged && !sourceChanged && service.runtime->hasOnConfigChanged()) {
+      // in place, no VM teardown, so its in-memory runtime state survives. A service that was stopped for its
+      // errors, or that is too far behind, does not take the change: it restarts below with the new settings.
+      if (settingsChanged
+          && !sourceChanged
+          && service.runtime->hasOnConfigChanged()
+          && service.runtime->enqueueSettingsChanged(*seeded)) {
         service.lastSeededSettings = *seeded;
-        (void)service.runtime->enqueueSettingsChanged(service.lastSeededSettings);
         kLog.info("reconfigured service '{}' in place after settings change", id);
         continue;
       }

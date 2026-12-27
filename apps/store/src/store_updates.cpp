@@ -189,6 +189,19 @@ std::unique_ptr<Flex> StorePages::lately(const StoreUpdated& app) {
                     .cancel = [&data, id] { data.cancelUpdate(id); }});
 }
 
+// Beside the updates that wait: one does not hide the other.
+std::unique_ptr<Flex> StorePages::systemRestart() {
+  SoftwareUpdateService* service = m_actions.system();
+  if (service == nullptr || !service->restartNeeded() || service->runState() == SoftwareUpdateService::RunState::Running) {
+    return nullptr;
+  }
+  UpdateRow row{
+      .art = symbol("refresh"), .name = i18n::tr("settings.update.restart-needed"), .text = service->restartReason()
+  };
+  row.buttons.push_back(smallButton(tr("settings"), m_actions.openUpdateSettings));
+  return updateRow(std::move(row));
+}
+
 std::unique_ptr<Flex> StorePages::systemUpdate() {
   using Run = SoftwareUpdateService::RunState;
   SoftwareUpdateService* service = m_actions.system();
@@ -217,9 +230,6 @@ std::unique_ptr<Flex> StorePages::systemUpdate() {
   } else if (service->runState() == Run::NeedsChoice || service->runState() == Run::Failed) {
     row.text = tr(service->runState() == Run::Failed ? "system-failed" : "system-asks");
     row.warns = true;
-    settings();
-  } else if (service->restartNeeded()) {
-    row.text = tr("system-restart");
     settings();
   } else if (count == 0) {
     return nullptr;
@@ -293,6 +303,7 @@ void StorePages::updates(Flex& page, float width) {
     }
   }
   Plate system;
+  put(system, systemRestart());
   put(system, systemUpdate());
 
   const std::size_t waiting = plain.size() + asking;

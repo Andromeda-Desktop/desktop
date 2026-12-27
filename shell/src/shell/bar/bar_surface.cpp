@@ -18,13 +18,16 @@
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_fixed_start.h"
 #include "shell/bar/bar_reserved_zone.h"
+#include "shell/chrome_edges.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/plugin_widget.h"
+#include "shell/bar/widgets/show_desktop_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
 #include "shell/bar/widgets/launcher_widget.h"
 #include "shell/bar/widgets/stats_widget.h"
 #include "shell/bar/widgets/live_places_widget.h"
+#include "shell/bar/widgets/notification_widget.h"
 #include "shell/bar/widgets/spacer_widget.h"
 #include "shell/bar/widgets/tray_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
@@ -40,6 +43,7 @@
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <linux/input-event-codes.h>
@@ -293,30 +297,29 @@ namespace bar_detail {
       return;
     }
     const bool bare = barInkFollowsBackdrop(barIsBare(instance.barConfig), Style::reduceTransparency());
-    instance.scrim->setVisible(bare);
-    if (!bare) {
+    if (bare) {
+      applyBackdropTone(*instance.sceneRoot, barInkTone(instance.ink));
+    }
+    // Dark ink stands on the bare wallpaper; a wash behind it would show as a pale band.
+    const bool shaded = bare && instance.ink == BarInk::Light;
+    instance.scrim->setVisible(shaded);
+    if (!shaded) {
       return;
     }
-    applyBackdropTone(*instance.sceneRoot, barInkTone(instance.ink));
-    const bool bright = instance.ink == BarInk::Dark;
-    const float tone = bright ? 1.0F : 0.0F;
     const bool fromEnd = instance.barConfig.position == "bottom" || instance.barConfig.position == "right";
     const bool vertical = instance.barConfig.position == "left" || instance.barConfig.position == "right";
-    const auto [bounds, profile] = bar_scrim::layout(
-        instance.scrimMenu, instance.sceneRoot->width(), instance.sceneRoot->height(), vertical, fromEnd, bright
-    );
+    const auto [bounds, profile] =
+        bar_scrim::layout(instance.sceneRoot->width(), instance.sceneRoot->height(), vertical, fromEnd);
     instance.scrim->setPosition(bounds.x, bounds.y);
     instance.scrim->setSize(bounds.width, bounds.height);
-    const auto stop = [tone](bar_scrim::Stop value) {
-      return GradientStop{value.at, rgba(tone, tone, tone, value.alpha)};
-    };
+    const auto stop = [](bar_scrim::Stop value) { return GradientStop{value.at, rgba(0.0F, 0.0F, 0.0F, value.alpha)}; };
     instance.scrim->setStyle(
         RoundedRectStyle{
             .fill = rgba(0.0F, 0.0F, 0.0F, 0.0F),
             .border = rgba(0.0F, 0.0F, 0.0F, 0.0F),
             .fillMode = FillMode::LinearGradient,
             .gradientDirection = vertical ? GradientDirection::Horizontal : GradientDirection::Vertical,
-            .gradientStops = {stop(profile[0]), stop(profile[1]), stop(profile[2]), stop(profile[3])},
+            .gradientStops = {stop(profile[0]), stop(profile[1]), stop(profile[2]), stop(profile[2])},
             .radius = 0.0F,
             .softness = 0.0F,
             .borderWidth = 0.0F,
@@ -393,6 +396,20 @@ namespace bar_detail {
     }
 
     spec.exclusiveZone = shell::chromeReservesEdge(barConfig.hide) ? reservedBarExclusiveZone(barConfig, shadowConfig) : 0;
+    return spec;
+  }
+
+  BarSurfaceSpec barSurfaceSpecOn(const BarConfig& barConfig, const Config& config, const WaylandOutput& output) {
+    BarSurfaceSpec spec = computeBarSurfaceSpec(barConfig, config.shell.shadow);
+    if (!shell::chromeReservesEdge(barConfig.hide)) {
+      // At zone 0 the compositor would put it past the dock, which leaves the bar's own place free.
+      spec.exclusiveZone = kBarPlacedFromScreenEdge;
+      const shell::ChromeEdges others = shell::otherBarEdges(config, output, barConfig);
+      spec.marginTop += others.top;
+      spec.marginRight += others.right;
+      spec.marginBottom += others.bottom;
+      spec.marginLeft += others.left;
+    }
     return spec;
   }
 
@@ -606,6 +623,21 @@ namespace {
     return nullptr;
   }
 
+  // Which side of the clock has no pill at all, because the user turned it off: -1 before it, 1 after it, 0 neither or
+  // both. A pill with nothing to say still counts: its room stays, so the clock does not move during the day.
+  int sideTurnedOff(const BarInstance& instance, const Node* clock) {
+    std::array<bool, 2> has{false, false};
+    std::size_t side = 0;
+    for (const auto& widget : instance.centerWidgets) {
+      if (widget->root() == clock) {
+        side = 1;
+      } else if (dynamic_cast<const SpacerWidget*>(widget.get()) == nullptr) {
+        has[side] = true;
+      }
+    }
+    return has[0] == has[1] ? 0 : has[0] ? 1 : -1;
+  }
+
   // The dock's pill may grow up to the islands in the middle, whose room it leaves whole whether they speak or not; the
   // apps past that wait behind its "+N".
   void fitDockPill(BarInstance& instance, Renderer& renderer, float barAreaW, float barAreaH, float padding) {
@@ -636,7 +668,7 @@ namespace {
     // The clock stands in the middle and the shorter side beside it gets the length of the longer one, as the center lane
     // does below: past that the start lane is cut off.
     float center = extent(instance.centerWidgets, nullptr);
-    if (const Node* clock = clockRoomOf(instance); clock != nullptr) {
+    if (const Node* clock = clockRoomOf(instance); clock != nullptr && sideTurnedOff(instance, clock) == 0) {
       const auto at = std::ranges::find(instance.centerWidgets, clock, [](const auto& widget) -> const Node* { return widget->root(); });
       const float before = extent(std::span(instance.centerWidgets.begin(), std::next(at)), nullptr);
       const float after = extent(std::span(at, instance.centerWidgets.end()), nullptr);
@@ -660,8 +692,15 @@ namespace {
 
     auto layoutWidgets = [&](std::vector<std::unique_ptr<Widget>>& widgets) {
       for (auto& widget : widgets) {
+        if (auto* bell = dynamic_cast<NotificationWidget*>(widget.get())) {
+          bell->setCapsuleCross(capsuleCross);
+        }
         if (auto* tray = dynamic_cast<TrayWidget*>(widget.get())) {
           tray->setCapsuleCross(capsuleCross);
+        }
+        if (auto* desktop = dynamic_cast<ShowDesktopWidget*>(widget.get())) {
+          const bool last = !instance.endWidgets.empty() && widget == instance.endWidgets.back();
+          desktop->setRoomAfter(last ? std::optional(barMainPaddingEnd(instance.barConfig)) : std::nullopt);
         }
         if (widget->root() != nullptr) {
           widget->layout(renderer, barAreaW, barAreaH);
@@ -712,8 +751,12 @@ namespace {
           const float heads = sectionWidth(instance.centerWidgets, taskbar, gap);
           const auto fixed = bar_fixed_start::layout(barAreaW, heads, instance.barConfig.scale);
           instance.fixedStart = fixed.start;
-          // The stats take the first place, once there is one for the live things too.
-          const bool stats = fixed.places > 1 && instance.startWidgets.size() > 1;
+          // The stats take the first place, once there is one for the live things too. The bar may have either alone: one
+          // turned off in Settings stays in the lane without a widget.
+          const bool numbersToo = std::ranges::any_of(instance.startWidgets, [](const auto& item) {
+            return dynamic_cast<const StatsWidget*>(item.get()) != nullptr;
+          });
+          const bool stats = numbersToo && fixed.places >= static_cast<int>(instance.startWidgets.size());
           for (auto& item : instance.startWidgets) {
             if (auto* live = dynamic_cast<LivePlacesWidget*>(item.get()); live != nullptr) {
               live->setPlaces(fixed.dot ? 1 : fixed.places - (stats ? 1 : 0), fixed.dot);
@@ -995,8 +1038,10 @@ namespace {
     configureSection(instance.endSection, FlexJustify::End);
 
     float centerNaturalMain = isVertical ? instance.centerSection->height() : instance.centerSection->width();
-    // The clock stands in the middle of the screen whatever stands beside it: the shorter side gets the same length.
+    // The clock stands in the middle of the screen between its pills: the shorter side gets the same length. With one of
+    // them turned off, the clock and the other one stand there as a pair.
     float clockShift = 0.0F;
+    instance.clockOffset = 0;
     if (const Node* room = isVertical ? nullptr : clockRoomOf(instance); room != nullptr) {
       float sectionX = 0.0F;
       float roomX = 0.0F;
@@ -1005,8 +1050,17 @@ namespace {
       Node::absolutePosition(room, roomX, y);
       const float before = roomX - sectionX + room->width() * 0.5F;
       const float after = centerNaturalMain - before;
-      clockShift = std::round((after - before) * 0.5F);
-      centerNaturalMain = 2.0F * std::max(before, after);
+      if (const int off = sideTurnedOff(instance, room); off != 0) {
+        // The room ends in a gap on the empty side, which is no part of the pair.
+        const float gap = Tokens::componentIslandGap * instance.barConfig.scale;
+        const float fromMiddle = (before - after) * 0.5F;
+        const float offset = std::round(fromMiddle + static_cast<float>(off) * gap * 0.5F);
+        instance.clockOffset = static_cast<std::int32_t>(offset);
+        clockShift = offset - fromMiddle;
+      } else {
+        clockShift = std::round((after - before) * 0.5F);
+        centerNaturalMain = 2.0F * std::max(before, after);
+      }
     }
     // Start's fixed place, moved only by a start section too wide for the room before it.
     const std::optional<float> pinned = !isVertical && startIsFixed(instance)
@@ -1407,7 +1461,6 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
     );
   }
   if (instance.scrim != nullptr) {
-    instance.scrimMenu = {barAreaX, barAreaY, barAreaW, barAreaH};
     applyBareInk(instance);
   }
   if (instance.edgeLine != nullptr) {

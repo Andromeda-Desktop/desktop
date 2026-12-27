@@ -140,12 +140,22 @@ int main() {
   expect(waitFor([&] { return client.job(kJob) != nullptr; }), "the started job is not tracked");
   expect(!finished, "the waiter ran while the job still runs");
 
+  std::atomic<bool> removed = false;
+  client.setJobRemovedCallback([&](const std::string& path) { removed = path == kJob; });
   daemon.dropJob();
   expect(waitFor([&] { return finished.load(); }), "a job that left the daemon before it settled never finished its waiter");
+  expect(waitFor([&] { return removed.load(); }), "a job that left the daemon was not reported as removed");
   {
     const std::scoped_lock guard(lock);
     expect(!finishedError.empty(), "the dropped job finished without an error");
   }
+
+  // The service ends when idle, without a last word about its jobs: Undo must forget them.
+  removed = false;
+  client.checksum("/tmp/file", "sha256", {}, {});
+  expect(waitFor([&] { return client.job(kJob) != nullptr; }), "the second job is not tracked");
+  daemon.connection->releaseName(sdbus::ServiceName{kInterface});
+  expect(waitFor([&] { return removed.load(); }), "a job of a service that ended was not reported as removed");
 
   bus.connection().leaveEventLoop();
   daemon.connection->leaveEventLoop();

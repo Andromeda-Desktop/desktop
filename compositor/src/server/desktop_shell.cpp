@@ -12,6 +12,8 @@
 #include "output/output.h"
 #include "overview/overview.h"
 #include "protocols/action_trail.h"
+#include "server/area_scroller.h"
+#include "scene/shell_notice.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
 #include "server/still_capture.h"
@@ -23,6 +25,7 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <string>
 #include <utility>
 #include <wayland-server-protocol.h>
@@ -34,9 +37,21 @@ namespace andromeda {
   namespace {
 
     constexpr Logger kLog("desktop-shell");
-    constexpr uint32_t kVersion = 18;
+    constexpr uint32_t kVersion = 19;
     constexpr size_t kMaxAppActivity = 256;
     constexpr size_t kMaxDictationBytes = 4000;
+
+    // The lock screen's process is the same binary and stays bound when the shell is gone.
+    bool isLockProcess(const wl_client* client) {
+      pid_t pid = 0;
+      wl_client_get_credentials(client, &pid, nullptr, nullptr);
+      std::ifstream file(std::format("/proc/{}/cmdline", pid), std::ios::binary);
+      std::string program;
+      std::string command;
+      std::getline(file, program, '\0');
+      std::getline(file, command, '\0');
+      return command == "lock";
+    }
 
     static_assert(static_cast<uint32_t>(DictationState::Off) == DSK_SHELL_V1_DICTATION_OFF);
     static_assert(static_cast<uint32_t>(DictationState::Ready) == DSK_SHELL_V1_DICTATION_READY);
@@ -74,7 +89,8 @@ namespace andromeda {
 
   } // namespace
 
-  DesktopShell::DesktopShell(Server& server) : m_server(server) {
+  DesktopShell::DesktopShell(Server& server)
+      : m_server(server), m_areaScroller(std::make_unique<AreaScroller>(server)) {
     m_global = wl_global_create(server.display(), &dsk_shell_v1_interface, kVersion, this, bind);
   }
 
@@ -96,6 +112,12 @@ namespace andromeda {
     }
     wl_resource_set_implementation(resource, &kImplementation, self, handleResourceDestroyed);
     self->m_resources.push_back(resource);
+    if (self->m_server.isSessionShell(client) && !isLockProcess(client)) {
+      self->m_sessionShells.push_back(resource);
+      if (ShellNotice* notice = self->m_server.shellNotice(); notice != nullptr) {
+        notice->shellBound();
+      }
+    }
     self->sendLockKeys(resource);
     self->sendTextInputState(resource);
     self->sendAccessibilityState(resource);
@@ -110,6 +132,9 @@ namespace andromeda {
       dsk_shell_v1_send_restarted(resource);
     }
     self->m_server.showConfigDiagnostics();
+    if (configStore().plain()) {
+      (void)self->sendAction("plain-start on", KeybindSource::Program);
+    }
   }
 
   void DesktopShell::handleDestroy(wl_client*, wl_resource* resource) { wl_resource_destroy(resource); }
@@ -117,6 +142,13 @@ namespace andromeda {
   void DesktopShell::handleResourceDestroyed(wl_resource* resource) {
     if (DesktopShell* self = shellFrom(resource)) {
       std::erase(self->m_resources, resource);
+      if (std::erase(self->m_sessionShells, resource) > 0
+          && self->m_sessionShells.empty()
+          && !self->m_server.stopping()) {
+        if (ShellNotice* notice = self->m_server.shellNotice(); notice != nullptr) {
+          notice->shellMissing();
+        }
+      }
       self->m_grants.drop(resource);
       for (auto* registration : {&self->m_settings, &self->m_activity, &self->m_wallpaper}) {
         if (registration->owner == resource) {
@@ -710,7 +742,17 @@ namespace andromeda {
       .set_text_input_taps = DesktopShell::handleSetTextInputTaps,
       .set_on_screen_keyboard = DesktopShell::handleSetOnScreenKeyboard,
       .capture_still = DesktopShell::handleCaptureStill,
+      .get_area_scroller = DesktopShell::handleGetAreaScroller,
   };
+
+  void DesktopShell::handleGetAreaScroller(
+      wl_client* client, wl_resource* resource, uint32_t id, wl_resource* output, int32_t x, int32_t y
+  ) {
+    DesktopShell* self = shellFrom(resource);
+    if (self != nullptr) {
+      self->m_areaScroller->create(client, id, output, x, y, self->m_server.isSessionShell(client));
+    }
+  }
 
   void DesktopShell::handleCaptureStill(wl_client* client, wl_resource* resource, uint32_t id, uint32_t options) {
     DesktopShell* self = shellFrom(resource);
@@ -818,6 +860,7 @@ namespace andromeda {
   }
 
   void DesktopShell::viewHidden(const View* view) {
+    m_areaScroller->viewHidden(view);
     if (m_peekOwner == nullptr) {
       return;
     }
