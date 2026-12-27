@@ -87,7 +87,8 @@ namespace {
   // The last snapshot of each window, one for all previews, so a revisited button shows its windows at once.
   BoundedCache<SnapshotKey, CachedSnapshot, SnapshotKeyHash>& snapshotCache() {
     static BoundedCache<SnapshotKey, CachedSnapshot, SnapshotKeyHash> cache{
-        {.bytes = 16U * 1024U * 1024U}, [](const CachedSnapshot& snapshot) { return snapshot.image->rgba.size(); }
+        "taskbar.previews", {.bytes = 16U * 1024U * 1024U},
+        [](const CachedSnapshot& snapshot) { return snapshot.image->rgba.size(); }
     };
     return cache;
   }

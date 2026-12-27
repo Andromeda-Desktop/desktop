@@ -91,7 +91,8 @@ void AsyncTextureCache::ReadySubscription::disconnect() {
 
 AsyncTextureCache::AsyncTextureCache()
     : m_unused(
-          {.entries = kMaxUnusedEntries, .bytes = kMaxUnusedBytes}, [](const std::size_t& bytes) { return bytes; },
+          "images.unused", {.entries = kMaxUnusedEntries, .bytes = kMaxUnusedBytes},
+          [](const std::size_t& bytes) { return bytes; },
           [this](RequestKey& key, std::size_t&) {
             const auto it = m_entries.find(key);
             if (it->second.handle.id != 0) {
@@ -251,7 +252,11 @@ void AsyncTextureCache::release(const std::string& path, int targetSize, bool mi
     // Recently used zero-ref textures stay resident so virtualized views rebind them at once while users scrub.
     if (m_unused.find(key) == nullptr) {
       const TextureHandle& handle = it->second.handle;
-      m_unused.put(key, static_cast<std::size_t>(handle.width) * static_cast<std::size_t>(handle.height) * 4U);
+      std::size_t bytes = static_cast<std::size_t>(handle.width) * static_cast<std::size_t>(handle.height) * 4U;
+      if (key.mipmap) {
+        bytes += bytes / 3U;
+      }
+      m_unused.put(key, bytes + key.path.size()); // a path can be a data: URI
     }
     return;
   }

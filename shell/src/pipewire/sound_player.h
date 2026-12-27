@@ -1,5 +1,7 @@
 #pragma once
 
+#include "util/bounded_cache.h"
+
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -103,8 +105,14 @@ private:
   std::string m_theme;
   bool m_shellSoundsEnabled = true;
   std::set<std::string, std::less<>> m_disabledEvents;
-  // The alerts' sounds; nullptr caches a missing, disabled or undecodable sound of any event.
-  std::unordered_map<std::string, std::shared_ptr<const SoundBuffer>> m_buffers;
+  // The alerts' sounds; nullptr caches a missing, disabled or undecodable sound of any event. 8 MiB is 21 s of
+  // 48 kHz stereo, far more than a theme's alerts; kept, so an alert plays at once.
+  BoundedCache<std::string, std::shared_ptr<const SoundBuffer>> m_buffers{
+      "sounds.alerts", {.entries = 64, .bytes = 8 * 1024 * 1024},
+      [](const std::shared_ptr<const SoundBuffer>& buffer) {
+        return buffer != nullptr ? buffer->samples.size() * sizeof(float) : 0;
+      }
+  };
   // The event sounds that still play, held by their stream.
   std::unordered_map<std::string, std::weak_ptr<const SoundBuffer>> m_playing;
   std::set<std::string> m_loading;

@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "protocols/shell_socket.h"
 #include "protocols/xdg_dirs.h"
+#include "util/bounded_cache.h"
 #include "util/json_text.h"
 #include "util/string_utils.h"
 
@@ -17,6 +18,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
+#include <limits>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string_view>
@@ -54,6 +56,22 @@ namespace {
     reply["text"] = std::move(text);
     reply["data"] = data != nullptr ? std::move(*data) : nlohmann::json(nullptr);
     return reply.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
+  }
+
+  // One line per live cache, largest first; "-" is no cap.
+  [[nodiscard]] std::string cacheReport() {
+    const auto cap = [](std::size_t limit) {
+      return limit == std::numeric_limits<std::size_t>::max() ? std::string("-") : std::to_string(limit);
+    };
+    std::string out =
+        std::format("{:<24} {:>8} {:>12} {:>8} {:>12}\n", "name", "entries", "bytes", "cap", "byte-cap");
+    for (const CacheUsage& cache : BoundedCacheList::usage()) {
+      out += std::format(
+          "{:<24} {:>8} {:>12} {:>8} {:>12}\n", cache.name, cache.entries, cache.bytes, cap(cache.entryLimit),
+          cap(cache.byteLimit)
+      );
+    }
+    return out;
   }
 
   // The askpass handshake keeps the write side open: its first line is the whole request.
@@ -119,6 +137,11 @@ IpcService::~IpcService() {
 }
 
 bool IpcService::start() {
+  bind(
+      noctalia::cli::msg::debugCaches, [](const std::string&) { return cacheReport(); },
+      {.actionEditorVisibility = ActionEditorVisibility::Hidden}
+  );
+
   m_socketPath = resolveSocketPath();
   if (m_socketPath.empty()) {
     kLog.warn("IPC disabled: could not determine socket path");

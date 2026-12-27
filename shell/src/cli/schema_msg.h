@@ -743,6 +743,16 @@ namespace noctalia::cli {
     inline constexpr Command logLevelStatus{
         "log-level-status", "Print the current console log level", {}, {}, {}, {}, {}, false
     };
+    inline constexpr Command debugCaches{
+        "debug-caches",
+        "List the caches: name, entries, bytes, entry limit, byte limit; largest first",
+        {},
+        {},
+        {},
+        {},
+        {},
+        false
+    };
     inline constexpr Command debugThreads{
         "debug-threads", "List the threads the shell created (dsk- prefix)", {}, {}, {}, {}, {}, false
     };
@@ -1469,6 +1479,7 @@ namespace noctalia::cli {
       msg::lockscreenWidgetsToggleEdit,
       msg::logLevelSet,
       msg::logLevelStatus,
+      msg::debugCaches,
       msg::debugThreads,
       msg::media,
       msg::micMute,

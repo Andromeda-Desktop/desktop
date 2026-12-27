@@ -198,7 +198,7 @@ std::size_t CairoGlyphRenderer::CacheKeyHash::operator()(const CacheKey& k) cons
 
 CairoGlyphRenderer::CairoGlyphRenderer()
     : m_cache(
-          {.entries = 512, .bytes = 8 * 1024 * 1024}, [](const CacheEntry& e) { return e.bytes; },
+          "glyphs.icons", {.entries = 512, .bytes = 8 * 1024 * 1024}, [](const CacheEntry& e) { return e.bytes; },
           [this](CacheKey&, CacheEntry& e) {
             if (m_textureManager != nullptr) {
               m_textureManager->unload(e.texture);

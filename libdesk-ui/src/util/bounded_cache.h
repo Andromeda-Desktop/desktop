@@ -1,19 +1,106 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <list>
+#include <mutex>
 #include <optional>
 #include <unordered_map>
 #include <utility>
+#include <vector>
+
+// A cache's name, such as "launcher.thumbnails"; only a constant expression converts.
+struct CacheName {
+  consteval CacheName(const char* name) : text(name) {}
+  const char* text;
+};
+
+struct CacheUsage {
+  const char* name;
+  std::size_t entries;
+  std::size_t bytes;
+  std::size_t entryLimit; // std::numeric_limits<std::size_t>::max(): no cap
+  std::size_t byteLimit;
+};
+
+enum class CacheRelease : std::uint8_t { ByOwner, UnderPressure };
+
+// The process's list of live BoundedCaches: a cache is on it from the end of its construction to its destruction.
+class BoundedCacheList {
+public:
+  BoundedCacheList(const BoundedCacheList&) = delete;
+  BoundedCacheList& operator=(const BoundedCacheList&) = delete;
+
+  // Largest first. Call on the main thread: it reads the counts that thread changes.
+  [[nodiscard]] static std::vector<CacheUsage> usage() {
+    std::vector<CacheUsage> out;
+    {
+      const std::scoped_lock lock(s_mutex);
+      for (const BoundedCacheList* cache = s_head; cache != nullptr; cache = cache->m_next) {
+        out.push_back(cache->ownUsage());
+      }
+    }
+    std::ranges::stable_sort(out, std::ranges::greater{}, &CacheUsage::bytes);
+    return out;
+  }
+
+  // Empties every CacheRelease::UnderPressure cache. Main thread, GL context current.
+  static void releaseUnderPressure() {
+    std::vector<BoundedCacheList*> released;
+    {
+      const std::scoped_lock lock(s_mutex);
+      for (BoundedCacheList* cache = s_head; cache != nullptr; cache = cache->m_next) {
+        if (cache->m_release == CacheRelease::UnderPressure) {
+          released.push_back(cache);
+        }
+      }
+    }
+    for (BoundedCacheList* cache : released) {
+      cache->releaseAll();
+    }
+  }
+
+protected:
+  explicit BoundedCacheList(CacheRelease release) : m_release(release) {}
+  ~BoundedCacheList() = default;
+
+  void link() {
+    const std::scoped_lock lock(s_mutex);
+    m_next = s_head;
+    if (s_head != nullptr) {
+      s_head->m_previous = this;
+    }
+    s_head = this;
+  }
+
+  void unlink() {
+    const std::scoped_lock lock(s_mutex);
+    (m_previous != nullptr ? m_previous->m_next : s_head) = m_next;
+    if (m_next != nullptr) {
+      m_next->m_previous = m_previous;
+    }
+  }
+
+private:
+  [[nodiscard]] virtual CacheUsage ownUsage() const = 0;
+  virtual void releaseAll() = 0;
+
+  static inline constinit std::mutex s_mutex;
+  static inline constinit BoundedCacheList* s_head = nullptr;
+  BoundedCacheList* m_previous = nullptr;
+  BoundedCacheList* m_next = nullptr;
+  const CacheRelease m_release;
+};
 
 // An LRU map with an entry cap and a byte cap; the one owner of bounded caches. Not thread-safe.
 // The evict callback runs for every value that leaves the cache (cap, erase, clear, trim, idle), on the caller's
 // thread. It gets the only copy of the key, mutable, so it can wipe it.
 template <typename K, typename V, typename Hash = std::hash<K>>
-class BoundedCache {
+class BoundedCache final : public BoundedCacheList {
 public:
   struct Limits {
     std::size_t entries = std::numeric_limits<std::size_t>::max();
@@ -23,12 +110,14 @@ public:
   using EvictFn = std::function<void(K&, V&)>;
   using Clock = std::chrono::steady_clock;
 
-  BoundedCache(Limits limits, SizeFn size, EvictFn evict = {})
-      : m_limits(limits), m_size(std::move(size)), m_evict(std::move(evict)) {}
-  BoundedCache(const BoundedCache&) = delete;
-  BoundedCache& operator=(const BoundedCache&) = delete;
+  BoundedCache(CacheName name, Limits limits, SizeFn size, EvictFn evict = {},
+               CacheRelease release = CacheRelease::ByOwner)
+      : BoundedCacheList(release), m_name(name.text), m_limits(limits), m_size(std::move(size)),
+        m_evict(std::move(evict)) {
+    link();
+  }
   // Runs no evict callback: an owner with resources to release clears first.
-  ~BoundedCache() = default;
+  ~BoundedCache() { unlink(); }
 
   // Marks the entry most recently used.
   [[nodiscard]] V* find(const K& key) {
@@ -153,6 +242,11 @@ private:
   };
   using Map = std::unordered_map<K, Node, Hash>;
 
+  [[nodiscard]] CacheUsage ownUsage() const override {
+    return {m_name, m_map.size(), m_bytes, m_limits.entries, m_limits.bytes};
+  }
+  void releaseAll() override { clear(); }
+
   // Keeps at least `keep` most recently used entries.
   void fit(Limits limits, std::size_t keep) {
     while (m_map.size() > keep && (m_map.size() > limits.entries || m_bytes > limits.bytes)) {
@@ -169,6 +263,7 @@ private:
     }
   }
 
+  const char* m_name;
   Limits m_limits;
   SizeFn m_size;
   EvictFn m_evict;

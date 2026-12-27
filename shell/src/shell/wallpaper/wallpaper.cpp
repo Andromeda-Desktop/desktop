@@ -23,6 +23,7 @@
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/palette.h"
+#include "util/bounded_cache.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 #include "wayland/wayland_connection.h"
@@ -30,7 +31,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <map>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -274,17 +274,28 @@ namespace {
       bool walking = false;
     };
     constexpr auto kRewalk = std::chrono::seconds(60);
-    static std::map<std::string, Cached> cache;
+    // Eight folders cover two outputs in light and dark twice over; 8 MiB is about 60 000 paths. Kept between
+    // rotations, since a dropped folder is walked again on the main thread.
+    static BoundedCache<std::string, Cached> cache{
+        "wallpaper.rotation", {.entries = 8, .bytes = 8 * 1024 * 1024},
+        [](const Cached& entry) {
+          std::size_t bytes = sizeof entry;
+          for (const std::string& path : entry.paths) {
+            bytes += sizeof path + path.size();
+          }
+          return bytes;
+        }
+    };
     static const auto alive = std::make_shared<int>(0);
     const std::string key = directory.string();
-    auto it = cache.find(key);
-    if (it == cache.end()) {
+    Cached* cached = cache.find(key);
+    if (cached == nullptr) {
       Cached fresh;
       walkWallpaperCandidates(directory, fresh.paths);
       fresh.walkedAt = std::chrono::steady_clock::now();
-      it = cache.emplace(key, std::move(fresh)).first;
-    } else if (!it->second.walking && std::chrono::steady_clock::now() - it->second.walkedAt >= kRewalk) {
-      it->second.walking = true;
+      cached = &cache.put(key, std::move(fresh));
+    } else if (!cached->walking && std::chrono::steady_clock::now() - cached->walkedAt >= kRewalk) {
+      cached->walking = true;
       SharedWorker::instance().post<std::vector<std::string>>(
           alive,
           [directory] {
@@ -293,14 +304,18 @@ namespace {
             return paths;
           },
           [key](std::vector<std::string> paths) {
-            Cached& entry = cache[key];
-            entry.paths = std::move(paths);
-            entry.walkedAt = std::chrono::steady_clock::now();
-            entry.walking = false;
+            Cached* entry = cache.find(key);
+            if (entry == nullptr) {
+              return;
+            }
+            entry->paths = std::move(paths);
+            entry->walkedAt = std::chrono::steady_clock::now();
+            entry->walking = false;
+            cache.remeasure(key);
           }
       );
     }
-    out = it->second.paths;
+    out = cached->paths;
   }
 
   bool lessCaseInsensitive(std::string_view a, std::string_view b) {

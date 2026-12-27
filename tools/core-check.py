@@ -233,6 +233,14 @@ RULES = {
                       "part of an exported setup carries it, or that it is never exported (docs/setup-file.md)",
                       CPP_DIRS + ("protocol/",), CPP + (".rs",),
                       r"\"(?:[^\"\n]*/)?([\w.-]+\.(?:toml|jsonl?|enc|conf))\"", ()),
+    # Allowlisted: lock_screen.h holds one capture per output while the screen is locked; window_switcher.cpp holds the
+    # pictures of the cards it shows and drops them when it hides.
+    "cache-map": ("a map of textures, decoded images, layouts or snapshots is a cache: use BoundedCache (libdesk-ui "
+                  "util/bounded_cache.h), which has a name, a byte cap and a place in `msg debug-caches`",
+                  ("shell/src/", "libdesk-ui/src/", "libdesk-app/src/", "libdesk-system/src/", "apps/"), CPP,
+                  r"^\s*(?:static\s+)?(?:mutable\s+)?std::(?:unordered_)?map<[^;=()]*,[^;=()]*"
+                  r"\b(?:\w*Texture(?:Handle)?|\w*Image(?:Data|File)?|ScreencopyImage|PangoLayout|ShapedText|\w*Snapshot)\b"
+                  r"(?!\s*\*)[^;=()]*>\s+\w+\s*(?:;|\{)", ()),
 }
 SCOPES = "protocol/settings-scopes.toml"
 UNCLAIMED = set()

@@ -235,20 +235,19 @@ std::shared_ptr<const SoundPlayer::SoundBuffer> SoundPlayer::themeSound(std::str
     return nullptr;
   }
   const std::string name(event);
-  auto it = m_buffers.find(name);
-  if (it == m_buffers.end()) {
-    it = m_buffers.emplace(name, loadThemeSound(name, m_theme)).first;
+  if (const auto* kept = m_buffers.find(name)) {
+    return *kept;
   }
-  return it->second;
+  return m_buffers.put(name, loadThemeSound(name, m_theme));
 }
 
 void SoundPlayer::playOnceLoaded(const std::string& name) {
   if (m_theme.empty()) {
     return;
   }
-  if (const auto kept = m_buffers.find(name); kept != m_buffers.end()) {
-    if (kept->second != nullptr) {
-      playBuffer(name, kept->second, uiGain());
+  if (const auto* kept = m_buffers.find(name)) {
+    if (*kept != nullptr) {
+      playBuffer(name, *kept, uiGain());
     }
     return;
   }
@@ -269,7 +268,9 @@ void SoundPlayer::playOnceLoaded(const std::string& name) {
           return;
         }
         if (buffer == nullptr) {
-          m_buffers.try_emplace(name, nullptr);
+          if (!m_buffers.contains(name)) {
+            m_buffers.put(name, nullptr);
+          }
           return;
         }
         if (m_shellSoundsEnabled && !m_disabledEvents.contains(name)) {

@@ -108,6 +108,14 @@ namespace {
 
 } // namespace
 
+std::size_t WallpaperScanner::resultBytes(const WallpaperScanResult& result) {
+  std::size_t bytes = sizeof result + result.dir.size();
+  for (const WallpaperEntry& entry : result.entries) {
+    bytes += sizeof entry + entry.name.size() + entry.absPath.native().size();
+  }
+  return bytes;
+}
+
 bool WallpaperScanner::requestScan(const std::filesystem::path& dir, bool flatten) {
   CacheKey key{dir.string(), flatten};
 
@@ -117,7 +125,7 @@ bool WallpaperScanner::requestScan(const std::filesystem::path& dir, bool flatte
     WallpaperScanResult empty;
     empty.dir = key.dir;
     empty.flatten = flatten;
-    m_cache.insert_or_assign(key, std::move(empty));
+    m_cache.put(key, std::move(empty));
     m_pending.erase(key);
     return true;
   }
@@ -127,7 +135,7 @@ bool WallpaperScanner::requestScan(const std::filesystem::path& dir, bool flatte
     return true;
   }
 
-  if (const auto it = m_cache.find(key); it != m_cache.end() && it->second.dirMtime == mtime) {
+  if (const WallpaperScanResult* hit = m_cache.find(key); hit != nullptr && hit->dirMtime == mtime) {
     return true; // fresh
   }
 
@@ -148,8 +156,7 @@ bool WallpaperScanner::requestScan(const std::filesystem::path& dir, bool flatte
 }
 
 const WallpaperScanResult* WallpaperScanner::cached(const std::filesystem::path& dir, bool flatten) const {
-  const auto it = m_cache.find(CacheKey{dir.string(), flatten});
-  return it == m_cache.end() ? nullptr : &it->second;
+  return m_cache.peek(CacheKey{dir.string(), flatten});
 }
 
 bool WallpaperScanner::scanning(const std::filesystem::path& dir, bool flatten) const {
@@ -161,7 +168,7 @@ void WallpaperScanner::invalidate() { m_cache.clear(); }
 void WallpaperScanner::apply(WallpaperScanResult result) {
   CacheKey key{result.dir, result.flatten};
   m_pending.erase(key);
-  m_cache.insert_or_assign(std::move(key), std::move(result));
+  m_cache.put(std::move(key), std::move(result));
   if (m_onComplete) {
     m_onComplete();
   }
