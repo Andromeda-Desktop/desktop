@@ -297,19 +297,17 @@ namespace setup {
   }
 
   void Steps::notify() {
-    NotificationRequest request;
-    request.replacesId = m_notification;
-    // Without the desktop entry the name is matched against installed apps.
-    request.appName = i18n::tr("settings.window.native-title");
-    request.desktopEntry = "dev.andromeda.Settings";
     const StepsText text = stepsText(m_model, hasPacman());
-    request.summary = text.title;
-    request.body = text.body;
-    request.origin = NotificationOrigin::Internal;
-    request.persistInHistory = true;
-    request.actions = {"default", i18n::tr("notifications.internal.setup-steps-open")};
-    request.settingsPage = "your-setup";
-    m_notification = m_notifications.addOrReplace(std::move(request));
+    m_notification = m_notifications.addInternal(
+        {.replacesId = m_notification,
+         // Without the desktop entry the name is matched against installed apps.
+         .appName = i18n::tr("settings.window.native-title"),
+         .summary = text.title,
+         .body = text.body,
+         .target = NoticeTarget::SettingsPage{"your-setup"},
+         .persistInHistory = true,
+         .desktopEntry = "dev.andromeda.Settings"}
+    );
   }
 
 } // namespace setup

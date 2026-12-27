@@ -28,7 +28,6 @@ class ConfigService;
 class IpcService;
 class NotificationManager;
 class RenderContext;
-class SavedFileNotices;
 class SessionBus;
 class ShellWaylandConnection;
 class SoundPlayer;
@@ -231,9 +230,6 @@ private:
   NotificationManager& m_notifications;
   ConfigService& m_configService;
   ClipboardService* m_clipboard = nullptr;
-  std::unique_ptr<SavedFileNotices> m_saved;
-  // Opens the mark-up window again, by the id of the notification that offers it.
-  std::unordered_map<uint32_t, std::function<void()>> m_unfinished;
   // Before the overlay that shows what it finds. Null when no text can be read.
   std::unique_ptr<capture::ScreenText> m_text;
   std::unique_ptr<capture::CaptureOverlay> m_overlay;

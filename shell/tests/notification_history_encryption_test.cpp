@@ -13,6 +13,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vector>
 
 namespace {
   namespace fs = std::filesystem;
@@ -319,6 +320,38 @@ namespace {
     TEST_CHECK(runDeferredUntil([&] { return readNotificationHistoryJson(path, *key)["entries"].empty(); }));
   }
 
+  // A restarted shell still opens what a saved message was about, from the tap and from its button.
+  void testRestartKeepsTarget(const fs::path& dir) {
+    TEST_CHECK(setenv("ANDROMEDA_STATE_HOME", dir.c_str(), 1) == 0);
+    const auto keyFile = dir / "storage-key";
+    write(keyFile, std::string(64, '1'));
+    security::SecretStore store;
+    security::StorageKeyProvider provider(store);
+    provider.configure(StorageKeySource::File, keyFile.string(), false);
+    TEST_CHECK(provider.state() == security::StorageKeyState::Ready);
+    std::uint32_t id = 0;
+    {
+      NotificationManager manager;
+      manager.syncHistoryPersistence(provider);
+      id = manager.addInternal(savedFileNotice("Recording saved", "clip.mp4", "/tmp/clip.mp4"));
+      manager.flushPersistedHistory();
+      drainWorker();
+    }
+    NotificationManager restarted;
+    std::vector<NoticeTarget> opened;
+    restarted.setTargetOpener([&opened](const NoticeTarget& target, const std::string&, bool) {
+      opened.push_back(target);
+    });
+    restarted.syncHistoryPersistence(provider);
+    TEST_CHECK(restarted.canInvoke(id, "default") && restarted.canInvoke(id, "reveal"));
+    TEST_CHECK(restarted.invokeAction(id, "default", "token", true));
+    TEST_CHECK(restarted.invokeAction(id, "reveal", "token", true));
+    TEST_CHECK(opened.size() == 2);
+    TEST_CHECK(opened[0] == NoticeTarget(NoticeTarget::File{"/tmp/clip.mp4"}));
+    TEST_CHECK(opened[1] == NoticeTarget(NoticeTarget::InFolder{"/tmp/clip.mp4"}));
+    drainWorker();
+  }
+
 } // namespace
 
 int main() {
@@ -328,6 +361,7 @@ int main() {
   testMigration(root.path / "migration");
   testManager(root.path / "state");
   testClearBeforeUnlock(root.path / "cleared");
+  testRestartKeepsTarget(root.path / "restart");
   umask(previousUmask);
   return 0;
 }

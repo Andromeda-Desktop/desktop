@@ -22,13 +22,14 @@ namespace {
     service_notice::actionFailed(i18n::tr("notifications.internal.drive"),
                                  i18n::tr(unmounted ? "notifications.internal.drive-power-off-failed"
                                                    : "notifications.internal.drive-unmount-failed"),
-                                 error.getName());
+                                 NoticeTarget::Nothing{}, error.getName());
   }
 
   void ejected(const std::string& label) {
     kLog.info("ejected {}", Private{label});
     service_notice::info(i18n::tr("notifications.internal.drive"),
-                         i18n::tr("notifications.internal.drive-ejected", "label", label), {});
+                         i18n::tr("notifications.internal.drive-ejected", "label", label), {},
+                         NoticeTarget::Nothing{});
   }
 
 
@@ -118,7 +119,8 @@ void UDisksService::mount(const std::string& blockPath, const std::string& name,
           if (err->getName() != "org.freedesktop.UDisks2.Error.AlreadyMounted" && m_drives.contains(blockPath)) {
             service_notice::actionFailed(
                 i18n::tr("notifications.internal.drive"),
-                i18n::tr("notifications.internal.drive-mount-failed", "label", name), err->getName()
+                i18n::tr("notifications.internal.drive-mount-failed", "label", name), NoticeTarget::Nothing{},
+                err->getName()
             );
           }
           return;

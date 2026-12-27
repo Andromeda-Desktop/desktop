@@ -17,6 +17,7 @@ class ActivityActions;
 struct ActivityActionResult;
 class BackgroundWarningState;
 class NotificationManager;
+struct NoticeButton;
 struct SystemdUnit;
 
 // The background warning: 10 min after login and then every 30 min it lists units once (no live sampling),
@@ -85,7 +86,10 @@ private:
   [[nodiscard]] std::vector<SystemdUnit> rowUnits(const std::string& rowKey) const;
   std::vector<Finding> evaluate() const;
   void notify(std::vector<Finding> findings);
-  void onAction(std::uint32_t id, const std::string& action, const std::string& activationToken);
+  // A button that carries `action` out on the message's findings.
+  [[nodiscard]] NoticeButton
+  button(std::string action, const char* label, std::shared_ptr<const std::vector<Finding>> findings);
+  void act(const std::vector<Finding>& findings, const std::string& action, const std::string& activationToken);
 
   ActivityMonitor& m_activity;
   ActivityActions& m_actions;
@@ -95,5 +99,4 @@ private:
   Timer m_timer;
   bool m_started = false;
   std::optional<std::size_t> m_flaggedCount;
-  std::map<std::uint32_t, std::vector<Finding>> m_posted; // notification id -> its findings
 };

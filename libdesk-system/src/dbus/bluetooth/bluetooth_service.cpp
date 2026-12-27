@@ -778,7 +778,7 @@ bool BluetoothService::dispatchConnect(const std::string& devicePath, std::funct
                 service_notice::error(
                     i18n::tr("notifications.internal.bluetooth"),
                     i18n::tr("notifications.internal.bluetooth-connect-failed-title", "device", dev->alias),
-                    err->getMessage()
+                    err->getMessage(), NoticeTarget::SettingsPage{"bluetooth"}
                 );
               }
               emitDevices();
@@ -959,7 +959,10 @@ void BluetoothService::notifyConnectionChange(const BluetoothDeviceInfo& dev) {
   }
   const char* titleKey = connected ? "notifications.internal.bluetooth-connected-title"
                                    : "notifications.internal.bluetooth-disconnected-title";
-  service_notice::info(i18n::tr("notifications.internal.bluetooth"), i18n::tr(titleKey, "device", dev.alias), "");
+  service_notice::info(
+      i18n::tr("notifications.internal.bluetooth"), i18n::tr(titleKey, "device", dev.alias), "",
+      NoticeTarget::Nothing{}
+  );
 }
 
 void BluetoothService::settleLocalDeviceRequest(const std::string& devicePath) {

@@ -96,18 +96,21 @@ namespace {
 
   void wirelessFailed(std::string_view name = {}) {
     service_notice::actionFailed(i18n::tr("notifications.internal.network"),
-                                 i18n::tr("notifications.internal.network-wireless-failed"), name);
+                                 i18n::tr("notifications.internal.network-wireless-failed"),
+                                 NoticeTarget::SettingsPage{"wifi"}, name);
   }
 
   void disconnectFailed(const sdbus::Error& e) {
     service_notice::actionFailed(i18n::tr("notifications.internal.network"),
-                                 i18n::tr("notifications.internal.network-disconnect-failed"), e.getName());
+                                 i18n::tr("notifications.internal.network-disconnect-failed"),
+                                 NoticeTarget::SettingsPage{"wifi"}, e.getName());
   }
 
   void notifyConnectFailed(const std::string& ssid, std::string body) {
     service_notice::error(
         i18n::tr("notifications.internal.network"),
-        i18n::tr("notifications.internal.network-connect-failed-title", "ssid", ssid), std::move(body)
+        i18n::tr("notifications.internal.network-connect-failed-title", "ssid", ssid), std::move(body),
+        NoticeTarget::SettingsPage{"wifi"}
     );
   }
 
@@ -1251,7 +1254,7 @@ void NetworkManagerService::onVpnDropped(const std::string& profilePath) {
     service_notice::error(
         i18n::tr("notifications.internal.network"),
         i18n::tr("notifications.internal.vpn-dropped-title", "name", vpn->name),
-        i18n::tr("notifications.internal.vpn-dropped")
+        i18n::tr("notifications.internal.vpn-dropped"), NoticeTarget::SettingsPage{"network"}
     );
   }
 }
@@ -1263,7 +1266,8 @@ void NetworkManagerService::tellVpnFailed(const std::string& profilePath, VpnFai
     m_vpnFailures[profilePath] = kind;
     service_notice::error(
         i18n::tr("notifications.internal.network"),
-        i18n::tr("notifications.internal.vpn-connect-failed-title", "name", vpn->name), vpnFailureBody(kind)
+        i18n::tr("notifications.internal.vpn-connect-failed-title", "name", vpn->name), vpnFailureBody(kind),
+        NoticeTarget::SettingsPage{"network"}
     );
   }
 }

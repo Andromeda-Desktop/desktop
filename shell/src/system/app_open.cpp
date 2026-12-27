@@ -39,12 +39,17 @@ namespace app_open {
     return true;
   }
 
-  bool launch(const std::string& app) {
+  bool launch(const std::string& app, const std::string& activationToken) {
     const auto entry = entryOf(app);
     return entry.has_value()
-        && desktop_entry_launch::launchEntry(*entry, {.dbusActivatable = entry->dbusActivatable, .dbusAppId = entry->id});
+        && desktop_entry_launch::launchEntry(
+            *entry,
+            {.activationToken = activationToken, .dbusActivatable = entry->dbusActivatable, .dbusAppId = entry->id}
+        );
   }
 
-  bool open(CompositorPlatform* platform, const std::string& app) { return focusWindow(platform, app) || launch(app); }
+  bool open(CompositorPlatform* platform, const std::string& app, const std::string& activationToken) {
+    return focusWindow(platform, app) || launch(app, activationToken);
+  }
 
 } // namespace app_open

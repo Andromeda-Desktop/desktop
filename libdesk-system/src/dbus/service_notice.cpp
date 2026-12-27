@@ -12,9 +12,9 @@ namespace service_notice {
 
   void setSink(Sink next) { sink() = std::move(next); }
 
-  void post(Level level, std::string app, std::string title, std::string body) {
+  void post(Level level, std::string app, std::string title, std::string body, NoticeTarget target) {
     if (sink()) {
-      sink()(level, std::move(app), std::move(title), std::move(body));
+      sink()(level, std::move(app), std::move(title), std::move(body), std::move(target));
     }
   }
 
@@ -38,9 +38,9 @@ namespace service_notice {
     return fallback.empty() ? i18n::tr("notifications.internal.action-retry") : fallback;
   }
 
-  void actionFailed(std::string app, std::string title, std::string_view name) {
+  void actionFailed(std::string app, std::string title, NoticeTarget target, std::string_view name) {
     if (!cancelled(name)) {
-      error(std::move(app), std::move(title), failureReason(name));
+      error(std::move(app), std::move(title), failureReason(name), std::move(target));
     }
   }
 

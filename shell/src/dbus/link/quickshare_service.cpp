@@ -5,8 +5,6 @@
 #include "dbus/session_bus.h"
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
-#include "net/uri.h"
-#include "net/url_open.h"
 #include "notification/notification_manager.h"
 #include "util/string_utils.h"
 #include "clipboard/clipboard_service.h"
@@ -28,8 +26,6 @@ namespace {
   const sdbus::ObjectPath kLinkPath{"/org/andromeda/Link1"};
   constexpr auto kInterface = "org.andromeda.Link1.QuickShare";
   constexpr auto kPropertiesInterface = "org.freedesktop.DBus.Properties";
-  const sdbus::ServiceName kFileManagerName{"org.freedesktop.FileManager1"};
-  const sdbus::ObjectPath kFileManagerPath{"/org/freedesktop/FileManager1"};
   // The daemon declines an unanswered offer after 60 s; the toast goes with it.
   constexpr std::int32_t kOfferTimeoutMs = 60000;
 
@@ -109,10 +105,7 @@ QuickShareService::QuickShareService(SessionBus& bus, NotificationManager& notif
       .onInterface(kInterface)
       .call([this](std::uint64_t id, const std::string& peer, const std::string& pin) {
         m_sends[id] = peer;
-        m_notifications.addInternal(
-            i18n::tr("quick-share.app"), i18n::tr("quick-share.sending", "device", peer),
-            i18n::tr("quick-share.sending-pin", "pin", pin)
-        );
+        tell(i18n::tr("quick-share.sending", "device", peer), i18n::tr("quick-share.sending-pin", "pin", pin));
       });
   m_proxy->uponSignal("SendFinished")
       .onInterface(kInterface)
@@ -123,21 +116,13 @@ QuickShareService::QuickShareService(SessionBus& bus, NotificationManager& notif
           m_sends.erase(it);
         }
         if (status == "sent") {
-          m_notifications.addInternal(i18n::tr("quick-share.app"), i18n::tr("quick-share.sent", "device", peer), {});
+          tell(i18n::tr("quick-share.sent", "device", peer), {});
         } else if (status == "declined") {
-          m_notifications.addInternal(
-              i18n::tr("quick-share.app"), i18n::tr("quick-share.declined", "device", peer), {}
-          );
+          tell(i18n::tr("quick-share.declined", "device", peer), {});
         } else {
-          m_notifications.addInternal(i18n::tr("quick-share.app"), i18n::tr("quick-share.send-failed"), error);
+          tell(i18n::tr("quick-share.send-failed"), error);
         }
       });
-  m_fileManager = sdbus::createProxy(bus.connection(), kFileManagerName, kFileManagerPath);
-  m_notifications.addInternalActionCallback(
-      [this](std::uint32_t id, const std::string& action, const std::string& activationToken, const std::string&) {
-        onAction(id, action, activationToken);
-      }
-  );
 }
 
 QuickShareService::~QuickShareService() = default;
@@ -189,9 +174,7 @@ void QuickShareService::setVisible(bool visible) {
       .uponReplyInvoke([this](std::optional<sdbus::Error> error) {
         if (error.has_value()) {
           kLog.warn("setting quick share visibility failed: {}", error->what());
-          m_notifications.addInternal(
-              i18n::tr("quick-share.app"), i18n::tr("quick-share.visible-failed"), error->getMessage()
-          );
+          tell(i18n::tr("quick-share.visible-failed"), error->getMessage());
         }
       });
 }
@@ -215,7 +198,7 @@ void QuickShareService::send(const std::string& peer, const std::vector<std::str
   for (const auto& path : paths) {
     const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
-      m_notifications.addInternal(i18n::tr("quick-share.app"), i18n::tr("quick-share.send-failed"), path);
+      tell(i18n::tr("quick-share.send-failed"), path);
       return;
     }
     files.emplace_back(sdbus::UnixFd{fd, sdbus::adopt_fd}, std::filesystem::path(path).filename().string());
@@ -225,11 +208,18 @@ void QuickShareService::send(const std::string& peer, const std::vector<std::str
       .withArguments(peer, files)
       .uponReplyInvoke([this](std::optional<sdbus::Error> error, std::uint64_t /*id*/) {
         if (error.has_value()) {
-          m_notifications.addInternal(
-              i18n::tr("quick-share.app"), i18n::tr("quick-share.send-failed"), error->getMessage()
-          );
+          tell(i18n::tr("quick-share.send-failed"), error->getMessage());
         }
       });
+}
+
+void QuickShareService::tell(std::string summary, std::string body) {
+  (void)m_notifications.addInternal(
+      {.appName = i18n::tr("quick-share.app"),
+       .summary = std::move(summary),
+       .body = std::move(body),
+       .target = NoticeTarget::Nothing{}}
+  );
 }
 
 void QuickShareService::onOffer(
@@ -244,15 +234,26 @@ void QuickShareService::onOffer(
     body += i18n::tr(kind == "url" ? "quick-share.a-link" : "quick-share.some-text") + "\n";
   }
   body += i18n::tr("quick-share.pin", "pin", pin);
-  NotificationRequest request;
-  request.appName = i18n::tr("quick-share.app");
-  request.summary = i18n::tr("quick-share.offer", "device", sender);
-  request.body = std::move(body);
-  request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("andromeda-glyph:share");
-  request.timeout = kOfferTimeoutMs;
-  request.actions = {"accept", i18n::tr("quick-share.accept"), "decline", i18n::tr("quick-share.decline")};
-  if (const std::uint32_t notification = m_notifications.addOrReplace(std::move(request)); notification != 0) {
+  const auto answer = [this, id](const char* method) -> NoticeCode {
+    return [this, id, method](std::uint32_t notification, const std::string&) {
+      if (m_offerNotifications.erase(notification) > 0) {
+        call(method, id);
+      }
+    };
+  };
+  const std::uint32_t notification = m_notifications.addInternal(
+      {.appName = i18n::tr("quick-share.app"),
+       .summary = i18n::tr("quick-share.offer", "device", sender),
+       .body = std::move(body),
+       .target = NoticeTarget::Nothing{},
+       .buttons = {
+           {"accept", i18n::tr("quick-share.accept"), answer("Accept")},
+           {"decline", i18n::tr("quick-share.decline"), answer("Decline")},
+       },
+       .timeout = kOfferTimeoutMs,
+       .icon = "andromeda-glyph:share"}
+  );
+  if (notification != 0) {
     m_offers[id] = Pending{.sender = sender};
     m_offerNotifications[notification] = id;
   }
@@ -275,25 +276,37 @@ void QuickShareService::onFinished(
     m_notifications.close(notification);
   }
   if (status == "failed") {
-    m_notifications.addInternal(i18n::tr("quick-share.app"), i18n::tr("quick-share.failed"), error);
+    tell(i18n::tr("quick-share.failed"), error);
     return;
   }
   if (status != "received") {
     return;
   }
   for (const auto& [kind, text] : texts) {
-    const bool link = kind == "url";
-    const std::string action = i18n::tr(link ? "quick-share.open" : "quick-share.copy");
-    NotificationRequest request;
-    request.appName = i18n::tr("quick-share.app");
-    request.summary = i18n::tr(link ? "quick-share.received-link" : "quick-share.received-text", "device", sender);
-    request.body = text;
-    request.origin = NotificationOrigin::Internal;
-    request.icon = std::string("andromeda-glyph:share");
-    request.actions = {"default", action, link ? "open" : "copy", action};
-    if (const std::uint32_t notification = m_notifications.addOrReplace(std::move(request)); notification != 0) {
-      m_results[notification] = Result{.text = text, .link = link};
+    if (kind == "url") {
+      (void)m_notifications.addInternal(
+          {.appName = i18n::tr("quick-share.app"),
+           .summary = i18n::tr("quick-share.received-link", "device", sender),
+           .body = text,
+           .target = NoticeTarget::Link{text},
+           .buttons = {{"open", i18n::tr("quick-share.open"), NoticeTarget(NoticeTarget::Link{text})}},
+           .persistInHistory = true,
+           .icon = "andromeda-glyph:share"}
+      );
+      continue;
     }
+    const NoticeCode copy = [this, text](std::uint32_t, const std::string&) { (void)m_clipboard.copyText(text); };
+    (void)m_notifications.addInternal(
+        {.appName = i18n::tr("quick-share.app"),
+         .summary = i18n::tr("quick-share.received-text", "device", sender),
+         .body = text,
+         .target = NoticeTarget::Nothing{},
+         .buttons = {
+             {"default", i18n::tr("quick-share.copy"), copy},
+             {"copy", i18n::tr("quick-share.copy"), copy},
+         },
+         .icon = "andromeda-glyph:share"}
+    );
   }
   if (files.empty()) {
     return;
@@ -302,69 +315,22 @@ void QuickShareService::onFinished(
   for (const auto& path : files) {
     body += std::filesystem::path(path).filename().string() + "\n";
   }
-  NotificationRequest request;
-  request.appName = i18n::tr("quick-share.app");
-  request.summary = i18n::tr("quick-share.received-files", "device", sender);
-  request.body = StringUtils::trim(body);
-  request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("andromeda-glyph:share");
-  request.persistInHistory = true;
-  request.actions = {
-      "default", i18n::tr("quick-share.open"),           "open", i18n::tr("quick-share.open"),
-      "folder",  i18n::tr("quick-share.show-in-folder"),
-  };
-  if (const std::uint32_t notification = m_notifications.addOrReplace(std::move(request)); notification != 0) {
-    m_results[notification] = Result{.files = files};
-  }
-}
-
-void QuickShareService::onAction(
-    std::uint32_t notification, const std::string& action, const std::string& activationToken
-) {
-  if (const auto offer = m_offerNotifications.find(notification); offer != m_offerNotifications.end()) {
-    const std::uint64_t id = offer->second;
-    m_offerNotifications.erase(offer);
-    if (action == "accept" || action == "decline") {
-      call(action == "accept" ? "Accept" : "Decline", id);
-    }
-    return;
-  }
-  const auto it = m_results.find(notification);
-  if (it == m_results.end()) {
-    return;
-  }
-  const Result result = std::move(it->second);
-  m_results.erase(it);
-  if (!result.files.empty()) {
-    // A single file opens itself; several open their folder, where they sit together.
-    const bool folder = action == "folder" || result.files.size() > 1;
-    if (folder) {
-      std::vector<std::string> uris;
-      uris.reserve(result.files.size());
-      for (const auto& path : result.files) {
-        uris.push_back(uri::fileUri(path));
-      }
-      m_fileManager->callMethodAsync("ShowItems")
-          .onInterface("org.freedesktop.FileManager1")
-          .withArguments(uris, activationToken)
-          .uponReplyInvoke([dir = std::filesystem::path(result.files.front()).parent_path().string(),
-                            activationToken](std::optional<sdbus::Error> error) {
-            if (error.has_value() && !net::openInBrowser(uri::fileUri(dir), activationToken)) {
-              kLog.warn("showing received files failed: {}", error->what());
-            }
-          });
-    } else if (!net::openInBrowser(uri::fileUri(result.files.front()), activationToken)) {
-      kLog.warn("opening a received file failed");
-    }
-    return;
-  }
-  if (result.link && (action == "default" || action == "open")) {
-    if (!net::openInBrowser(result.text, activationToken)) {
-      kLog.warn("opening a received link failed");
-    }
-  } else if (!result.link && (action == "default" || action == "copy")) {
-    (void)m_clipboard.copyText(result.text);
-  }
+  // A single file opens itself; several open their folder, where they sit together.
+  const NoticeTarget target = files.size() == 1 ? NoticeTarget(NoticeTarget::File{files.front()})
+                                                : NoticeTarget(NoticeTarget::InFolder{files.front()});
+  (void)m_notifications.addInternal(
+      {.appName = i18n::tr("quick-share.app"),
+       .summary = i18n::tr("quick-share.received-files", "device", sender),
+       .body = StringUtils::trim(body),
+       .target = target,
+       .buttons = {
+           {"open", i18n::tr("quick-share.open"), target},
+           {"folder", i18n::tr("quick-share.show-in-folder"),
+            NoticeTarget(NoticeTarget::InFolder{files.front()})},
+       },
+       .persistInHistory = true,
+       .icon = "andromeda-glyph:share"}
+  );
 }
 
 void QuickShareService::call(const std::string& method) {

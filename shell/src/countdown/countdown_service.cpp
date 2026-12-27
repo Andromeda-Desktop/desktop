@@ -66,13 +66,6 @@ void CountdownService::initialize(Hooks hooks) {
     const auto shown = std::ranges::find(m_shown, notification, [](const auto& entry) { return entry.second; });
     return shown == m_shown.end() ? std::nullopt : std::optional(shown->first);
   };
-  m_notifications.addInternalActionCallback(
-      [this, timerOf](std::uint32_t id, const std::string& action, const std::string& /*token*/, const std::string& /*sender*/) {
-        if (const auto timer = timerOf(id); timer.has_value()) {
-          (void)(action == kMore ? add(*timer, kOneMore) : stop(*timer));
-        }
-      }
-  );
   // Closed without a button is an answer too: the user saw it. One that ran out (a notification rule cuts its time) is not.
   m_notifications.addCloseObserver([this, timerOf](std::uint32_t id, CloseReason reason, const std::string& /*sender*/) {
     if (const auto timer = timerOf(id); timer.has_value() && reason != CloseReason::Expired) {
@@ -220,27 +213,31 @@ std::string CountdownService::title(const countdown::Item& timer) {
 }
 
 void CountdownService::show(const countdown::Item& timer) {
-  NotificationRequest request;
-  request.appName = i18n::tr("timer.title");
-  request.summary = timer.name.empty() ? i18n::tr("timer.done") : i18n::tr("timer.done-named", "name", timer.name);
   const std::string length = countdown::lengthText(timer.total);
   const auto late = std::chrono::floor<std::chrono::minutes>(countdown::late(timer, now()));
-  request.body = late > 0min
-      ? i18n::tr("timer.ended-late", "length", length, "time", endText(timer), "late", formatDuration(late))
-      : i18n::tr("timer.ended", "length", length, "time", endText(timer));
-  request.origin = NotificationOrigin::Internal;
-  // The user set it for this moment, so it shows in a Focus and over a full screen window, as an alarm clock does.
-  request.dndPolicy = NotificationDndPolicy::Bypass;
-  request.category = std::string(kAlarmCategory);
-  request.timeout = 0;
-  request.suppressSound = true;
-  // In the notification center too, so one the pop-up left (another came over it) can still be answered.
-  request.persistInHistory = true;
-  request.icon = std::string("andromeda-glyph:hourglass");
-  request.actions = {
-      std::string(kStop), i18n::tr("timer.stop"), std::string(kMore), i18n::tr("timer.one-more")
-  };
-  if (const std::uint32_t id = m_notifications.addOrReplace(std::move(request)); id != 0) {
+  const std::uint32_t id = m_notifications.addInternal(
+      {.appName = i18n::tr("timer.title"),
+       .summary = timer.name.empty() ? i18n::tr("timer.done") : i18n::tr("timer.done-named", "name", timer.name),
+       .body = late > 0min
+           ? i18n::tr("timer.ended-late", "length", length, "time", endText(timer), "late", formatDuration(late))
+           : i18n::tr("timer.ended", "length", length, "time", endText(timer)),
+       .target = NoticeTarget::Nothing{},
+       .buttons = {
+           {std::string(kStop), i18n::tr("timer.stop"),
+            [this, timerId = timer.id](std::uint32_t, const std::string&) { (void)stop(timerId); }},
+           {std::string(kMore), i18n::tr("timer.one-more"),
+            [this, timerId = timer.id](std::uint32_t, const std::string&) { (void)add(timerId, kOneMore); }},
+       },
+       .timeout = 0,
+       // The user set it for this moment, so it shows in a Focus and over a full screen window, as an alarm clock does.
+       .dndPolicy = NotificationDndPolicy::Bypass,
+       // In the notification center too, so one the pop-up left (another came over it) can still be answered.
+       .persistInHistory = true,
+       .suppressSound = true,
+       .icon = "andromeda-glyph:hourglass",
+       .category = std::string(kAlarmCategory)}
+  );
+  if (id != 0) {
     m_shown[timer.id] = id;
   }
 }

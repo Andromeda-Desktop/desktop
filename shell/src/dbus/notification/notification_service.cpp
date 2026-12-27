@@ -449,7 +449,6 @@ namespace notification_dbus {
             .sender = sender,
             .urgency = urgency,
             .timeout = timeout,
-            .origin = NotificationOrigin::External,
             .transient = notifyTransientFromHints(hints),
             .suppressSound = notifyBoolHint(hints, "suppress-sound"),
             .actions = sanitizedActions,

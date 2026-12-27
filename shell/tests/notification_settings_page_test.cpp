@@ -8,11 +8,13 @@
 // A click's own activation token goes to the notification's owner, never to Settings.
 int main() {
   NotificationManager manager;
-  std::vector<std::string> opened;
+  std::vector<NoticeTarget> opened;
   std::vector<bool> userInput;
   std::vector<std::string> ownerTokens;
-  manager.setSettingsPageCallback([&opened, &userInput](const std::string& page, bool fromUser) {
-    opened.push_back(page);
+  std::vector<std::string> openerTokens;
+  manager.setTargetOpener([&](const NoticeTarget& target, const std::string& token, bool fromUser) {
+    opened.push_back(target);
+    openerTokens.push_back(token);
     userInput.push_back(fromUser);
   });
   manager.setActionInvokeCallback(
@@ -40,7 +42,7 @@ int main() {
   TEST_CHECK(manager.invokeAction(plain, "default", true));
   TEST_CHECK(opened.empty());
   TEST_CHECK(manager.invokeAction(update, "default", true));
-  TEST_CHECK(opened.size() == 1 && opened[0] == "software-update");
+  TEST_CHECK(opened.size() == 1 && opened[0] == NoticeTarget(NoticeTarget::SettingsPage{"software-update"}));
   TEST_CHECK(!userInput[0]);
 
   const uint32_t clicked = manager.addOrReplace(NotificationRequest{
@@ -55,5 +57,6 @@ int main() {
   TEST_CHECK(manager.invokeAction(clicked, "default", "click-token", true));
   TEST_CHECK(userInput.size() == 2 && userInput[1]);
   TEST_CHECK(ownerTokens.size() == 1 && ownerTokens[0] == "click-token");
+  TEST_CHECK(openerTokens.back().empty());
   return 0;
 }

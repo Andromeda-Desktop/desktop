@@ -170,11 +170,6 @@ LinkService::LinkService(
       .call([this](const std::string& transferId, const std::string& status, const std::vector<std::string>& paths) {
         onFinished(transferId, status, paths);
       });
-  m_notifications.addInternalActionCallback(
-      [this](std::uint32_t id, const std::string& action, const std::string& activationToken, const std::string&) {
-        onAction(id, action, activationToken);
-      }
-  );
   m_link->uponSignal("Call")
       .onInterface(kLinkInterface)
       .call([this](
@@ -205,8 +200,6 @@ LinkService::LinkService(
     if (event != NotificationEvent::Closed) {
       return;
     }
-    m_received.erase(notification.id);
-    m_transferActions.erase(notification.id);
     for (auto& [id, transfer] : m_transfers) {
       if (transfer.progressNotification == notification.id) {
         transfer.progressNotification = 0;
@@ -476,18 +469,18 @@ void LinkService::shareClipboard(const std::string& deviceId) {
 // Joining a phone's hotspot takes the laptop off its Wi-Fi, so it is said before it joins, and when it ends.
 void LinkService::onHotspot(const std::string& deviceId, const std::string& ssid) {
   const bool joined = !ssid.empty();
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.link");
-  request.summary = i18n::tr(
-      joined ? "notifications.internal.link-hotspot-joined" : "notifications.internal.link-hotspot-left", "device",
-      deviceName(deviceId)
+  const std::uint32_t shown = m_notifications.addInternal(
+      {.replacesId = m_hotspotNotice,
+       .appName = i18n::tr("notifications.internal.link"),
+       .summary = i18n::tr(
+           joined ? "notifications.internal.link-hotspot-joined" : "notifications.internal.link-hotspot-left",
+           "device", deviceName(deviceId)
+       ),
+       .body = joined ? i18n::tr("notifications.internal.link-hotspot-joined-body") : std::string(),
+       .target = NoticeTarget::Nothing{},
+       .timeout = joined ? 0 : 5000,
+       .icon = "andromeda-glyph:device-mobile"}
   );
-  request.body = joined ? i18n::tr("notifications.internal.link-hotspot-joined-body") : std::string();
-  request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("andromeda-glyph:device-mobile");
-  request.replacesId = m_hotspotNotice;
-  request.timeout = joined ? 0 : 5000;
-  const std::uint32_t shown = m_notifications.addOrReplace(std::move(request));
   m_hotspotNotice = joined ? shown : 0;
 }
 
@@ -499,20 +492,26 @@ void LinkService::onHotspotRequested(const std::string& deviceId, const std::str
     }
     return;
   }
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.link");
-  request.summary = i18n::tr("notifications.internal.link-hotspot-ask", "device", deviceName(deviceId));
-  request.body = i18n::tr("notifications.internal.link-hotspot-ask-body");
-  request.origin = NotificationOrigin::Internal;
-  request.urgency = Urgency::Critical;
-  request.icon = std::string("andromeda-glyph:device-mobile");
-  request.replacesId = m_hotspotAsk;
-  request.timeout = 0;
-  request.actions = {"hotspot:allow",   i18n::tr("notifications.internal.link-hotspot-allow"),
-                     "hotspot:always",  i18n::tr("notifications.internal.link-hotspot-always"),
-                     "hotspot:decline", i18n::tr("notifications.internal.link-hotspot-decline")};
-  m_hotspotAsk = m_notifications.addOrReplace(std::move(request));
-  m_hotspotAskDevice = deviceId;
+  const auto answer = [this, deviceId](bool allow, bool always) -> NoticeCode {
+    return [this, deviceId, allow, always](std::uint32_t notification, const std::string&) {
+      answerHotspot(notification, deviceId, allow, always);
+    };
+  };
+  m_hotspotAsk = m_notifications.addInternal(
+      {.replacesId = m_hotspotAsk,
+       .appName = i18n::tr("notifications.internal.link"),
+       .summary = i18n::tr("notifications.internal.link-hotspot-ask", "device", deviceName(deviceId)),
+       .body = i18n::tr("notifications.internal.link-hotspot-ask-body"),
+       .target = NoticeTarget::Nothing{},
+       .buttons = {
+           {"hotspot:allow", i18n::tr("notifications.internal.link-hotspot-allow"), answer(true, false)},
+           {"hotspot:always", i18n::tr("notifications.internal.link-hotspot-always"), answer(true, true)},
+           {"hotspot:decline", i18n::tr("notifications.internal.link-hotspot-decline"), answer(false, false)},
+       },
+       .urgency = Urgency::Critical,
+       .timeout = 0,
+       .icon = "andromeda-glyph:device-mobile"}
+  );
 }
 
 void LinkService::onReceived(const std::string& deviceId, const std::string& kind, const std::string& text) {
@@ -523,20 +522,27 @@ void LinkService::onReceived(const std::string& deviceId, const std::string& kin
   }
   const auto device = std::ranges::find(m_devices, deviceId, &LinkDevice::id);
   const std::string name = device != m_devices.end() ? device->name : deviceId;
-  const std::string action = i18n::tr(link ? "notifications.internal.link-open" : "notifications.internal.link-copy");
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.link");
-  request.summary = i18n::tr(
-      link ? "notifications.internal.link-received-link" : "notifications.internal.link-received-text", "device", name
-  );
-  request.body = text;
-  request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("andromeda-glyph:device-mobile");
-  // "default" makes a click on the toast do the same as the button.
-  request.actions = {"default", action, link ? "open" : "copy", action};
-  if (const std::uint32_t id = m_notifications.addOrReplace(std::move(request)); id != 0) {
-    m_received[id] = ReceivedShare{.link = link, .text = text};
+  ShellNotice notice{
+      .appName = i18n::tr("notifications.internal.link"),
+      .summary = i18n::tr(
+          link ? "notifications.internal.link-received-link" : "notifications.internal.link-received-text", "device",
+          name
+      ),
+      .body = text,
+      .target = NoticeTarget::Nothing{},
+      .icon = "andromeda-glyph:device-mobile",
+  };
+  if (link) {
+    notice.target = NoticeTarget::Link{text};
+    notice.buttons = {{"open", i18n::tr("notifications.internal.link-open"), notice.target}};
+    notice.persistInHistory = true;
+  } else {
+    const NoticeCode copy = [this, text](std::uint32_t, const std::string&) { (void)m_clipboard.copyText(text); };
+    // "default" makes a click on the toast do the same as the button.
+    const std::string label = i18n::tr("notifications.internal.link-copy");
+    notice.buttons = {{"default", label, copy}, {"copy", label, copy}};
   }
+  (void)m_notifications.addInternal(std::move(notice));
 }
 
 std::vector<std::string> LinkService::sendFiles(const std::string& deviceId, const std::vector<std::string>& paths) {
@@ -668,30 +674,30 @@ void LinkService::onOffered(
     body += (body.empty() ? "" : "\n") + name;
   }
   const std::string name = deviceName(deviceId);
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.link");
-  request.summary = files.size() == 1 ? i18n::tr(
-                                            "notifications.internal.link-offer-one", "device", name, "name",
-                                            files.front().first, "size", formatBytes(total)
-                                        )
-                                      : i18n::tr(
-                                            "notifications.internal.link-offer", "device", name, "count",
-                                            std::to_string(files.size()), "size", formatBytes(total)
-                                        );
-  request.body = body;
-  request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("andromeda-glyph:device-mobile");
-  // The daemon declines after 120 s without an answer.
-  request.timeout = 120000;
-  request.actions = {
-      "accept", i18n::tr("notifications.internal.link-accept"), "decline",
-      i18n::tr("notifications.internal.link-decline")
+  const auto answer = [this, transferId](const char* method) -> NoticeCode {
+    return [this, transferId, method](std::uint32_t, const std::string&) { callTransfer(method, transferId); };
   };
-  const std::uint32_t id = m_notifications.addOrReplace(std::move(request));
+  const std::uint32_t id = m_notifications.addInternal(
+      {.appName = i18n::tr("notifications.internal.link"),
+       .summary = files.size() == 1 ? i18n::tr(
+                                          "notifications.internal.link-offer-one", "device", name, "name",
+                                          files.front().first, "size", formatBytes(total)
+                                      )
+                                    : i18n::tr(
+                                          "notifications.internal.link-offer", "device", name, "count",
+                                          std::to_string(files.size()), "size", formatBytes(total)
+                                      ),
+       .body = body,
+       .target = NoticeTarget::Nothing{},
+       .buttons = {
+           {"accept", i18n::tr("notifications.internal.link-accept"), answer("AcceptTransfer")},
+           {"decline", i18n::tr("notifications.internal.link-decline"), answer("DeclineTransfer")},
+       },
+       // The daemon declines after 120 s without an answer.
+       .timeout = 120000,
+       .icon = "andromeda-glyph:device-mobile"}
+  );
   m_transfers[transferId] = Transfer{.deviceId = deviceId, .incoming = true, .offerNotification = id};
-  if (id != 0) {
-    m_transferActions[id] = TransferAction{.transferId = transferId, .paths = {}};
-  }
 }
 
 std::optional<LinkService::TransferStatus> LinkService::activeTransfer() const {
@@ -773,22 +779,22 @@ void LinkService::onProgress(const std::string& transferId, std::uint64_t bytes,
   }
   const std::string device =
       transfer.deviceId.empty() ? i18n::tr("notifications.internal.link") : deviceName(transfer.deviceId);
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.link");
-  request.summary = i18n::tr(
-      transfer.incoming ? "notifications.internal.link-receiving" : "notifications.internal.link-sending", "device",
-      device
+  transfer.progressNotification = m_notifications.addInternal(
+      {.appName = i18n::tr("notifications.internal.link"),
+       .summary = i18n::tr(
+           transfer.incoming ? "notifications.internal.link-receiving" : "notifications.internal.link-sending",
+           "device", device
+       ),
+       .body = body,
+       .target = NoticeTarget::Nothing{},
+       .buttons = {
+           {"cancel", i18n::tr("notifications.internal.link-cancel"),
+            [this, transferId](std::uint32_t, const std::string&) { callTransfer("CancelTransfer", transferId); }},
+       },
+       .timeout = 0,
+       .transient = true,
+       .icon = "andromeda-glyph:device-mobile"}
   );
-  request.body = body;
-  request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("andromeda-glyph:device-mobile");
-  request.timeout = 0;
-  request.transient = true;
-  request.actions = {"cancel", i18n::tr("notifications.internal.link-cancel")};
-  transfer.progressNotification = m_notifications.addOrReplace(std::move(request));
-  if (transfer.progressNotification != 0) {
-    m_transferActions[transfer.progressNotification] = TransferAction{.transferId = transferId, .paths = {}};
-  }
 }
 
 void LinkService::closeTransferNotification(std::uint32_t& id) {
@@ -797,7 +803,6 @@ void LinkService::closeTransferNotification(std::uint32_t& id) {
   }
   const std::uint32_t closing = id;
   id = 0;
-  m_transferActions.erase(closing);
   (void)m_notifications.close(closing);
 }
 
@@ -817,21 +822,30 @@ void LinkService::onFinished(
   closeTransferNotification(transfer.progressNotification);
   const std::string device =
       transfer.deviceId.empty() ? i18n::tr("notifications.internal.link") : deviceName(transfer.deviceId);
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.link");
-  request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("andromeda-glyph:device-mobile");
+  ShellNotice notice{
+      .appName = i18n::tr("notifications.internal.link"),
+      .summary = {},
+      .target = NoticeTarget::Nothing{},
+      .icon = "andromeda-glyph:device-mobile",
+  };
   if (status == "done") {
-    request.summary = i18n::tr(
+    notice.summary = i18n::tr(
         transfer.incoming ? "notifications.internal.link-received-files" : "notifications.internal.link-sent-files",
         "device", device
     );
     for (const auto& path : paths) {
-      request.body += (request.body.empty() ? "" : "\n") + std::filesystem::path(path).filename().string();
+      notice.body += (notice.body.empty() ? "" : "\n") + std::filesystem::path(path).filename().string();
     }
     if (!paths.empty()) {
-      const std::string open = i18n::tr("notifications.internal.link-open");
-      request.actions = {"default", open, "open", open, "folder", i18n::tr("notifications.internal.link-show-folder")};
+      // A single file opens itself; several open their folder, where they sit together.
+      notice.target = paths.size() == 1 ? NoticeTarget(NoticeTarget::File{paths.front()})
+                                        : NoticeTarget(NoticeTarget::InFolder{paths.front()});
+      notice.buttons = {
+          {"open", i18n::tr("notifications.internal.link-open"), notice.target},
+          {"folder", i18n::tr("notifications.internal.link-show-folder"),
+           NoticeTarget(NoticeTarget::InFolder{paths.front()})},
+      };
+      notice.persistInHistory = transfer.incoming;
     }
   } else {
     const bool known = status == "declined"
@@ -839,15 +853,13 @@ void LinkService::onFinished(
         || status == "too-large"
         || status == "busy"
         || status == "cancelled";
-    request.summary = i18n::tr(
+    notice.summary = i18n::tr(
         known ? "notifications.internal.link-transfer-" + status
               : std::string("notifications.internal.link-transfer-failed"),
         "device", device
     );
   }
-  if (const std::uint32_t id = m_notifications.addOrReplace(std::move(request)); id != 0 && !paths.empty()) {
-    m_transferActions[id] = TransferAction{.transferId = transferId, .paths = paths};
-  }
+  (void)m_notifications.addInternal(std::move(notice));
 }
 
 bool LinkService::connecting(const std::string& deviceId) const {
@@ -1155,13 +1167,13 @@ void LinkService::setCommands(const std::vector<LinkCommand>& commands) {
 }
 
 void LinkService::onPinged(const std::string& deviceId, const std::string& message) {
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.link");
-  request.summary = i18n::tr("notifications.internal.link-ping", "device", deviceName(deviceId));
-  request.body = message;
-  request.origin = NotificationOrigin::Internal;
-  request.icon = std::string("andromeda-glyph:device-mobile-message");
-  (void)m_notifications.addOrReplace(std::move(request));
+  (void)m_notifications.addInternal(
+      {.appName = i18n::tr("notifications.internal.link"),
+       .summary = i18n::tr("notifications.internal.link-ping", "device", deviceName(deviceId)),
+       .body = message,
+       .target = NoticeTarget::Nothing{},
+       .icon = "andromeda-glyph:device-mobile-message"}
+  );
 }
 
 void LinkService::onRingRequested(const std::string& deviceId, bool on) {
@@ -1185,17 +1197,21 @@ void LinkService::onRingRequested(const std::string& deviceId, bool on) {
   m_ringRepeat.startRepeating(kRingRepeat, playOnce);
   m_ringLimit.start(kRingLimit, [this]() { stopRinging(); });
   const std::string stop = i18n::tr("notifications.internal.link-ring-stop");
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.link");
-  request.summary = i18n::tr("notifications.internal.link-ring-title", "device", deviceName(deviceId));
-  request.body = i18n::tr("notifications.internal.link-ring-body");
-  request.origin = NotificationOrigin::Internal;
-  request.urgency = Urgency::Critical;
-  request.dndPolicy = NotificationDndPolicy::Bypass;
-  request.timeout = 0;
-  request.icon = std::string("andromeda-glyph:device-mobile");
-  request.actions = {"default", stop, "stop", stop};
-  m_ringNotification = m_notifications.addOrReplace(std::move(request));
+  const NoticeCode silence = [this](std::uint32_t, const std::string&) {
+    m_ringNotification = 0; // the answered message closes by itself
+    stopRinging();
+  };
+  m_ringNotification = m_notifications.addInternal(
+      {.appName = i18n::tr("notifications.internal.link"),
+       .summary = i18n::tr("notifications.internal.link-ring-title", "device", deviceName(deviceId)),
+       .body = i18n::tr("notifications.internal.link-ring-body"),
+       .target = NoticeTarget::Nothing{},
+       .buttons = {{"default", stop, silence}, {"stop", stop, silence}},
+       .urgency = Urgency::Critical,
+       .timeout = 0,
+       .dndPolicy = NotificationDndPolicy::Bypass,
+       .icon = "andromeda-glyph:device-mobile"}
+  );
   m_link->callMethodAsync("DesktopRinging")
       .onInterface(kLinkInterface)
       .withArguments(deviceId, true)
@@ -1242,21 +1258,24 @@ void LinkService::onCall(
   const auto shown = m_callNotifications.find(deviceId);
   const std::string caller =
       !name.empty() ? name : (!number.empty() ? number : i18n::tr("notifications.internal.link-call-unknown"));
-  NotificationRequest request;
-  request.replacesId = shown != m_callNotifications.end() ? shown->second : 0;
-  request.appName = i18n::tr("notifications.internal.link");
-  request.summary = i18n::tr("notifications.internal.link-call-title", "caller", caller);
   const std::string body = i18n::tr("notifications.internal.link-call-body", "device", deviceName(deviceId));
-  request.body = !app.empty() ? app + " · " + body : name.empty() || number.empty() ? body : number + " · " + body;
-  request.origin = NotificationOrigin::Internal;
-  request.urgency = Urgency::Critical;
-  request.timeout = 0;
-  request.icon = std::string("andromeda-glyph:phone-call");
-  request.actions = {
-      "call:mute", i18n::tr("notifications.internal.link-call-mute"), "call:decline",
-      i18n::tr("notifications.internal.link-call-decline")
-  };
-  if (const std::uint32_t id = m_notifications.addOrReplace(std::move(request)); id != 0) {
+  const std::uint32_t id = m_notifications.addInternal(
+      {.replacesId = shown != m_callNotifications.end() ? shown->second : 0,
+       .appName = i18n::tr("notifications.internal.link"),
+       .summary = i18n::tr("notifications.internal.link-call-title", "caller", caller),
+       .body = !app.empty() ? app + " · " + body : name.empty() || number.empty() ? body : number + " · " + body,
+       .target = NoticeTarget::Nothing{},
+       .buttons = {
+           {"call:mute", i18n::tr("notifications.internal.link-call-mute"),
+            [this, deviceId](std::uint32_t, const std::string&) { muteCall(deviceId); }},
+           {"call:decline", i18n::tr("notifications.internal.link-call-decline"),
+            [this, deviceId](std::uint32_t, const std::string&) { declineCall(deviceId); }},
+       },
+       .urgency = Urgency::Critical,
+       .timeout = 0,
+       .icon = "andromeda-glyph:phone-call"}
+  );
+  if (id != 0) {
     m_callNotifications[deviceId] = id;
     m_callDevices[id] = deviceId;
   }
@@ -1306,59 +1325,18 @@ void LinkService::onNotificationClosed(std::uint32_t id, CloseReason /*reason*/)
   }
 }
 
-void LinkService::onAction(std::uint32_t id, const std::string& action, const std::string& activationToken) {
-  if (id != 0 && id == m_hotspotAsk && action.starts_with("hotspot:")) {
-    m_hotspotAsk = 0;
-    if (action == "hotspot:always") {
-      setGrant(m_hotspotAskDevice, "nearby", true);
-    }
-    m_link->callMethodAsync("AnswerHotspot")
-        .onInterface(kLinkInterface)
-        .withArguments(m_hotspotAskDevice, action != "hotspot:decline")
-        .uponReplyInvoke([](std::optional<sdbus::Error> error) { logFailure("AnswerHotspot", error); });
+void LinkService::answerHotspot(std::uint32_t notification, const std::string& deviceId, bool allow, bool always) {
+  if (notification != m_hotspotAsk) {
     return;
   }
-  if (const auto call = m_callDevices.find(id); call != m_callDevices.end() && action.starts_with("call:")) {
-    m_link->callMethodAsync("CallAction")
-        .onInterface(kLinkInterface)
-        .withArguments(call->second, action.substr(5))
-        .uponReplyInvoke([](std::optional<sdbus::Error> error) { logFailure("CallAction", error); });
-    return;
+  m_hotspotAsk = 0;
+  if (always) {
+    setGrant(deviceId, "nearby", true);
   }
-  if (id != 0 && id == m_ringNotification) {
-    m_ringNotification = 0;
-    stopRinging();
-    return;
-  }
-  if (const auto transfer = m_transferActions.find(id); transfer != m_transferActions.end()) {
-    const TransferAction target = transfer->second;
-    m_transferActions.erase(transfer);
-    if (action == "accept") {
-      callTransfer("AcceptTransfer", target.transferId);
-    } else if (action == "decline") {
-      callTransfer("DeclineTransfer", target.transferId);
-    } else if (action == "cancel") {
-      callTransfer("CancelTransfer", target.transferId);
-    } else if ((action == "default" || action == "open") && !target.paths.empty()) {
-      (void)net::openInBrowser(uri::fileUri(target.paths.front()), activationToken);
-    } else if (action == "folder" && !target.paths.empty()) {
-      (void)net::openInBrowser(uri::fileUri(std::filesystem::path(target.paths.front()).parent_path().native()), activationToken);
-    }
-    return;
-  }
-  const auto it = m_received.find(id);
-  if (it == m_received.end()) {
-    return;
-  }
-  const ReceivedShare received = std::move(it->second);
-  m_received.erase(it);
-  if (received.link && (action == "default" || action == "open")) {
-    if (!net::openInBrowser(received.text, activationToken)) {
-      kLog.warn("opening a received link failed");
-    }
-  } else if (!received.link && (action == "default" || action == "copy")) {
-    (void)m_clipboard.copyText(received.text);
-  }
+  m_link->callMethodAsync("AnswerHotspot")
+      .onInterface(kLinkInterface)
+      .withArguments(deviceId, allow)
+      .uponReplyInvoke([](std::optional<sdbus::Error> error) { logFailure("AnswerHotspot", error); });
 }
 
 void LinkService::registerIpc(IpcService& ipc) {

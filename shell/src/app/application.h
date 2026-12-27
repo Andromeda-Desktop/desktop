@@ -148,6 +148,7 @@ namespace sdbus {
 
 class LauncherPanel;
 class AccountsService;
+class FileManager1;
 class BluetoothAgent;
 class BluetoothService;
 class BrightnessService;
@@ -329,6 +330,10 @@ private:
   // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
   void syncVpnPrompt();
   void openBluetoothPage();
+  // The one opener of a message's target (docs/app-contracts.md §1).
+  void openNoticeTarget(
+      FileManager1& files, const NoticeTarget& target, const std::string& activationToken, bool userInput
+  );
   void dropPolkitAgent();
   [[nodiscard]] bool likelySupportsInSessionPolkit() const noexcept;
   void syncClipboardService();
@@ -620,7 +625,6 @@ private:
   Timer m_relockTimer; // a crashed lock process has this long to come back
   std::unique_ptr<QuickShareService> m_quickShareService;
   std::unique_ptr<ScreenRecorder> m_screenRecorder;
-  std::map<std::uint32_t, std::pair<std::string, std::string>> m_driveNotifications;
   std::unique_ptr<ModemManagerService> m_modemManagerService;
   Timer m_bluetoothResumeTimer;
   std::unique_ptr<PolkitAgent> m_polkitAgent;
