@@ -518,12 +518,13 @@ void AndroidModel::copyNext(const std::shared_ptr<Copy>& copy) {
           endCopy(copy, words("copy-failed"));
           return;
         }
-        const fs::path target = copy->folder / copy->files[copy->at].name;
+        // A part of the temporary copy, which goes away whole when anything stops it.
+        const fs::path partPath = copy->folder / copy->files[copy->at].name;
         const bool first = copy->offset == 0;
         BlockingPool::instance().run<bool>(
             m_alive,
-            [target, first, data = std::move(data)] {
-              std::ofstream out(target, std::ios::binary | (first ? std::ios::trunc : std::ios::app));
+            [partPath, first, data = std::move(data)] {
+              std::ofstream out(partPath, std::ios::binary | (first ? std::ios::trunc : std::ios::app));
               out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
               return bool(out.flush());
             },
