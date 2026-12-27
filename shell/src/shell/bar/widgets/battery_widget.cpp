@@ -456,7 +456,9 @@ void BatteryWidget::syncState(Renderer& renderer) {
       m_label->measure(renderer);
     }
   } else if (m_displayMode == BatteryDisplayMode::None) {
-    const ColorSpec fgColor = toneColor(widgetForegroundOr(colorSpecFromRole(ColorRole::Label1)));
+    // Alone the percent says only what needs an eye: a low battery. Charging green vanishes on a coloured wallpaper.
+    const ColorSpec ink = widgetForegroundOr(colorSpecFromRole(ColorRole::Label1));
+    const ColorSpec fgColor = m_lastTone == BatteryTone::Charging ? ink : toneColor(ink);
 
     if (m_label != nullptr && m_showLabel) {
       m_label->setFontSize((m_isVertical ? Style::fontSizeCaption : Style::fontSizeBody) * fontScale());
@@ -492,7 +494,7 @@ void BatteryWidget::syncState(Renderer& renderer) {
       if (dev.isLaptopBattery()) {
         rows.push_back({i18n::tr("power.battery.tooltip.status"), batteryStateLabel(dev.state.state)});
 
-        if (dev.state.timeToEmpty > 0) {
+        if (dev.state.state == BatteryState::Discharging && dev.state.timeToEmpty > 0) {
           auto dur = formatDuration(std::chrono::seconds(dev.state.timeToEmpty));
           rows.push_back({i18n::tr("power.battery.tooltip.time-left"), std::move(dur)});
         } else if (dev.state.timeToFull > 0) {

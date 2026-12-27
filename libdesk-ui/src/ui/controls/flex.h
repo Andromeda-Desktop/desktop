@@ -94,6 +94,8 @@ public:
 
   void setRowLayout();
   void setChildGapExcluded(Node* child, bool excluded);
+  // Whether the row puts a gap between the child, were it not excluded itself, and its shown neighbour on each side.
+  [[nodiscard]] std::pair<bool, bool> gapsBeside(const Node* child) const;
 
   // Keep the gap-excluded set in sync with the child list so a freed-then-reused Node address never inherits
   // a stale exclusion (which would collapse the gap around it).

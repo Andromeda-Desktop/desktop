@@ -10,7 +10,9 @@
 #include "desktop-unstable-v1-client-protocol.h"
 #include "i18n/i18n_service.h"
 #include "platform/input_events.h"
+#include "render/animation/motion_service.h"
 #include "render/render_context.h"
+#include "shell/chrome_motion.h"
 #include "shell/osk/osk_overlay.h"
 #include "ui/palette.h"
 
@@ -151,10 +153,10 @@ bool OskPanel::setOpen(bool open) {
     // Lifts every key that is down, so none sticks in the app.
     m_model.reset();
     if (m_window != nullptr) {
-      m_window->surface->setExclusiveZone(floating() ? -1 : 0);
+      // Reserves nothing and stays where it is: a zone of 0 would move it above the returning dock.
+      m_window->surface->setExclusiveZone(-1);
       m_window->surface->setInputRegion({});
-      m_window->view.setOpen(false);
-      m_window->surface->requestLayout();
+      leave();
     }
     announce(std::nullopt);
   }
@@ -232,7 +234,7 @@ void OskPanel::place(Window& window) {
     const InputRect box = at.box();
     surface.setMargins(y - at.caseH / 2 - box.y, 0, 0, x - at.caseW / 2 - box.x);
   } else {
-    surface.setExclusiveZone(m_open ? at.caseH + 2 * edge : 0);
+    surface.setExclusiveZone(m_open ? at.caseH + 2 * edge : -1);
   }
 }
 
@@ -300,7 +302,8 @@ void OskPanel::show() {
   if (m_window != nullptr && m_window->output != output) {
     destroyWindow();
   }
-  if (m_window == nullptr) {
+  const bool fresh = m_window == nullptr;
+  if (fresh) {
     m_window = std::make_unique<Window>();
     Window& window = *m_window;
     window.output = output;
@@ -360,8 +363,55 @@ void OskPanel::show() {
   if (m_host.surface) {
     m_host.surface(wlSurface(), true);
   }
-  m_window->view.setOpen(true);
-  m_window->surface->requestLayout();
+  enter(fresh);
+}
+
+void OskPanel::enter(bool fresh) {
+  LayerSurface& surface = *m_window->surface;
+  DskSurfaceClient* dsk = surface.dsk();
+  const auto& motion = MotionService::instance();
+  const shell::ChromeRetirePlan plan = shell::chromeRetirePlan(motion.enabled(), motion.reduced());
+  if (dsk == nullptr || !plan.animate) {
+    m_window->view.setOpen(true);
+  } else {
+    m_window->view.showAtRest();
+    if (fresh) {
+      const float travel = Tokens::spaceP32 * geometry(m_window->output).scale;
+      shell::chromeSetStartPose(*dsk, {.dy = travel}, plan.translate);
+    }
+    shell::chromeAnimateArrival(*dsk, plan.translate, {});
+  }
+  surface.requestLayout();
+}
+
+void OskPanel::leave() {
+  LayerSurface& surface = *m_window->surface;
+  // Never shown: there is nothing to animate, and an unmapped surface gets no end of an animation.
+  if (!surface.hasPresented()) {
+    destroyWindow();
+    return;
+  }
+  DskSurfaceClient* dsk = surface.dsk();
+  const auto& motion = MotionService::instance();
+  const shell::ChromeRetirePlan plan = shell::chromeRetirePlan(motion.enabled(), motion.reduced());
+  if (dsk == nullptr || !plan.animate) {
+    m_window->view.setOpen(false);
+    surface.requestLayout();
+    return;
+  }
+  const float travel = Tokens::spaceP32 * geometry(m_window->output).scale;
+  shell::chromeAnimateExit(
+      *dsk, {.dy = travel}, plan.translate,
+      // The end of an exit that a reopen replaced can arrive after a later close: only the latest exit acts.
+      [this, alive = std::weak_ptr<void>(m_alive), exit = ++m_exits](shell::ChromeTransition::EndReason /*reason*/) {
+        DeferredCall::callLaterIfAlive(alive, [this, exit] {
+          if (exit == m_exits && !m_open) {
+            destroyWindow();
+          }
+        });
+      }
+  );
+  surface.requestRedraw();
 }
 
 wl_surface* OskPanel::wlSurface() const { return m_window != nullptr ? m_window->surface->wlSurface() : nullptr; }
