@@ -1,7 +1,9 @@
 #include "scene/dsk_glass.h"
 
-#include "config/config.h"
+#include "design_tokens.h"
 #include "protocols/glass_material.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -131,13 +133,13 @@ namespace andromeda {
   }
 
   InkRules configInkRules() {
-    const bool light = config().appearance.scheme == ColorScheme::Light;
+    const bool light = appearanceSettings().scheme == ColorScheme::Light;
     const glass::RoleSettings settings = configRoleSettings();
     return {.lightScheme = light, .open = glass::openInk(light, settings), .looks = !settings.reduceTransparency};
   }
 
   InkRules windowInkRules() {
-    const bool light = config().appearance.scheme == ColorScheme::Light;
+    const bool light = appearanceSettings().scheme == ColorScheme::Light;
     return {.lightScheme = light, .open = light ? glass::Ink::Black : glass::Ink::White};
   }
 
@@ -154,7 +156,7 @@ namespace andromeda {
 
   std::optional<GlassLook> materialLook(const DskGlass& glass, bool popup, float shortSide) {
     const bool tinted = glass.tint[3] > 0.0F;
-    if (!config().appearance.blur.enabled || glass.tint[3] >= 1.0F || !(tinted || glass.seeThrough())) {
+    if (!appearanceSettings().blur.enabled || glass.tint[3] >= 1.0F || !(tinted || glass.seeThrough())) {
       return std::nullopt;
     }
     // An island that grows into a sheet, at least twice kBarSide, crosses from one role to the other with its size.

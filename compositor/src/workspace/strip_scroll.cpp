@@ -1,6 +1,9 @@
-#include "config/config.h"
+#include "core/animation.h"
+#include "design_tokens.h"
 #include "layout/scrolling.h"
 #include "output/output.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "scene/update_batch.h"
 #include "server/server.h"
 #include "view/view.h"
@@ -61,9 +64,9 @@ namespace andromeda {
 
     const ScrollingLayout* scrolling = scrollingLayout();
     const double target = scrolling != nullptr ? scrolling->scroll() : 0.0;
-    const bool settles = animate && release && config().animation.windowsMove.curve.easing == Easing::Spring;
+    const bool settles = animate && release && animationSettings().windowsMove.curve.easing == Easing::Spring;
     // Rulebook 7.8: under reduced motion a release settles on `close` and carries no speed.
-    const bool reduced = config().appearance.reduceMotion;
+    const bool reduced = appearanceSettings().reduceMotion;
     const SpringConfig spring = motionSpring(reduced ? Tokens::springClose : Tokens::springPage);
     const double speed = settles && !reduced ? *release : 0.0;
     const bool vertical = scrollingVertical();

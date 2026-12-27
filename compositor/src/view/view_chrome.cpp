@@ -1,12 +1,16 @@
-#include "config/config.h"
 #include "core/tracy.h"
+#include "design_tokens.h"
 #include "input/cursor.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
+#include "layout/layout_mode.h"
 #include "layout/scrolling.h"
 #include "output/output.h"
 #include "overview/overview.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
+#include "scene/ssd_frame_geometry.h"
 #include "scene/surface_blur.h"
 #include "server/background_effect.h"
 #include "server/dsk_surface.h"
@@ -42,7 +46,7 @@ namespace andromeda {
     if (rule.has_value()) {
       return *rule;
     }
-    const TitleBarMode global = config().appearance.titleBar.mode;
+    const TitleBarMode global = appearanceSettings().titleBar.mode;
     if (global == TitleBarMode::Auto) {
       return workspace != nullptr && workspace->layoutMode() == LayoutMode::Floating ? TitleBarMode::On
                                                                                      : TitleBarMode::Off;
@@ -174,7 +178,7 @@ namespace andromeda {
     if (m_ssdFrame == nullptr)
       return;
     const std::vector<TitleBarButton>& configured =
-        m_titleBarButtons ? *m_titleBarButtons : config().appearance.titleBar.buttons;
+        m_titleBarButtons ? *m_titleBarButtons : appearanceSettings().titleBar.buttons;
     const bool canMinimize = minimizable();
     std::array<TitleBarButton, kTitleBarButtonCount> shown{};
     size_t count = 0;
@@ -200,7 +204,7 @@ namespace andromeda {
     // A window that still fades in takes its focus look at once: a transition would outlast the fade by ~250 ms.
     const bool opening = m_fade.animating() && m_fade.target() > m_fade.from();
 
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const double focusLevel = focused ? 1.0 : 0.0;
     const Overview* overview = m_server->overview();
     const bool visible = shown() || (overview != nullptr && overview->active() && m_workspace != nullptr);

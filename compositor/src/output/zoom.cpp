@@ -1,12 +1,14 @@
 #include "output/zoom.h"
 
-#include "config/config.h"
+#include "core/animation.h"
 #include "core/animation_loop.h"
 #include "core/color.h"
 #include "core/log.h"
 #include "design_tokens.h"
 #include "output/magnifier.h"
 #include "output/output.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "scene/surface_shadow.h"
 #include "server/server.h"
 

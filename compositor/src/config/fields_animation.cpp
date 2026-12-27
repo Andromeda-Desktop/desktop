@@ -108,10 +108,10 @@ namespace andromeda {
 
     // These events run on a duration when one is configured for them, or for all of [animation], without a curve.
     template <typename E>
-    constexpr bool kTakesDuration = std::is_same_v<E, Config::Animation::WindowsOut>
-        || std::is_same_v<E, Config::Animation::Dialogs>
-        || std::is_same_v<E, Config::Animation::DimUnfocused>
-        || std::is_same_v<E, Config::Animation::Layers>;
+    constexpr bool kTakesDuration = std::is_same_v<E, AnimationSettings::WindowsOut>
+        || std::is_same_v<E, AnimationSettings::Dialogs>
+        || std::is_same_v<E, AnimationSettings::DimUnfocused>
+        || std::is_same_v<E, AnimationSettings::Layers>;
     const AnimationCurve kDurationCurve{.easing = Easing::EaseOutCubic};
 
     // An event whose exit has its own default curve; another curve than the built-in one drives both ways.
@@ -127,7 +127,7 @@ namespace andromeda {
     }
 
     // Every event under [animation] with a timeline, each fed by the shared duration and curve.
-    template <typename F> void forEachTimeline(Config::Animation& animation, F&& apply) {
+    template <typename F> void forEachTimeline(AnimationSettings& animation, F&& apply) {
       apply(animation.windowsIn);
       apply(animation.windowsOut);
       apply(animation.windowsMove);
@@ -148,7 +148,7 @@ namespace andromeda {
       return registry::custom<T>(
           key, registry::KeyDescription("string").withFormat("curve"),
           [member](const toml::node& node, const std::string& path, T& target, registry::ReadContext& context) {
-            const Config::Animation& animation = context.loaded.animation;
+            const AnimationSettings& animation = context.loaded.animation;
             if (const auto curve = parseCurve(node, path, animation.beziers, animation.springs)) {
               if constexpr (HidesOnOwnCurve<T>) {
                 setCurve(target, *curve);
@@ -220,11 +220,11 @@ namespace andromeda {
       return registry::choice("style", &E::style, std::move(choices));
     }
 
-    const registry::Fields<Config::Animation>& animationFields() {
+    const registry::Fields<AnimationSettings>& animationFields() {
       using registry::boolean;
       using registry::real;
       using registry::table;
-      using A = Config::Animation;
+      using A = AnimationSettings;
       static const registry::Fields<A::WindowsIn> windowsIn = eventFields<A::WindowsIn>({
           real("scale", 0.1, 1.0, &A::WindowsIn::scale),
           styleField<A::WindowsIn>({"popin", "zoom", "slide", "fade", "none"}),
@@ -377,7 +377,7 @@ namespace andromeda {
 
   } // namespace
 
-  void applyAnimationSpeed(Config::Animation& animation) {
+  void applyAnimationSpeed(AnimationSettings& animation) {
     const double speed = animation.speed;
     if (speed == 1.0 ||!std::isfinite(speed) || speed <= 0.0) {
       return;

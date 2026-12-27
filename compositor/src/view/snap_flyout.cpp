@@ -1,10 +1,12 @@
 #include "view/snap_flyout.h"
 
-#include "config/config.h"
+#include "core/animation.h"
 #include "core/animation_loop.h"
 #include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "scene/glass_panel.h"
 #include "server/server.h"
 #include "view/view.h"
@@ -136,7 +138,7 @@ namespace andromeda {
       return;
     }
     const auto& scheme = m_panel->ink() == glass::Ink::Black ? Tokens::schemeLight : Tokens::schemeDark;
-    const bool springs = animate && config().animation.enabled;
+    const bool springs = animate && animationSettings().enabled;
     size_t index = 0;
     for (const Mini& mini : m_minis) {
       for (const auto& entry : mini.zones) {
@@ -201,7 +203,7 @@ namespace andromeda {
 
   void SnapFlyout::draw() {
     const float opacity = m_grow.opacity();
-    const double ui = config().appearance.uiScale;
+    const double ui = appearanceSettings().uiScale;
     if (m_panel != nullptr) {
       m_panel->place(m_grow.apply(m_box), scaledRadius(Tokens::componentSnapFlyoutRadius, ui), opacity);
     }

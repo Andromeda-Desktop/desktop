@@ -363,6 +363,8 @@ namespace andromeda {
 
   const AppearanceSettings& appearanceSettings() { return config().appearance; }
 
+  const AnimationSettings& animationSettings() { return config().animation; }
+
   const std::vector<ConfigDiagnostic>& configDiagnostics() { return configStore().diagnostics(); }
 
   const std::filesystem::path& configRootPath() { return configStore().rootPath(); }

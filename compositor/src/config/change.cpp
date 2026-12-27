@@ -93,7 +93,7 @@ namespace andromeda {
       });
     }
 
-    bool sameAnimationEffects(const Config::Animation& before, const Config::Animation& after) {
+    bool sameAnimationEffects(const AnimationSettings& before, const AnimationSettings& after) {
       // Overview is the last event.
       for (unsigned slot = 0; slot <= static_cast<unsigned>(AnimationEvent::Overview); ++slot) {
         const auto event = static_cast<AnimationEvent>(slot);

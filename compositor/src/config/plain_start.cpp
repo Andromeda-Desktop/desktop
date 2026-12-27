@@ -19,7 +19,7 @@ namespace andromeda {
     // The user's own switch for solid panels: the shell gets it too (DesktopSettingsManager) and draws none of its
     // glass.
     config.appearance.reduceTransparency = true;
-    Config::Animation& animation = config.animation;
+    AnimationSettings& animation = config.animation;
     animation.enabled = false;
     for (std::string* effect :
          {&animation.windowsIn.effect, &animation.windowsOut.effect, &animation.windowsMove.effect,

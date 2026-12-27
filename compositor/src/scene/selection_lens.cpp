@@ -1,7 +1,9 @@
 #include "scene/selection_lens.h"
 
-#include "config/config.h"
+#include "core/animation.h"
 #include "core/color.h"
+#include "design_tokens.h"
+#include "scene/animation_settings.h"
 #include "wlr.h"
 
 #include <algorithm>
