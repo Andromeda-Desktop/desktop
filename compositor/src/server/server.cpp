@@ -3485,7 +3485,11 @@ namespace andromeda {
       }
     }
     for (const auto& output : m_outputs) {
-      if (output->wlr()->enabled && fx_renderer_redraw_pending(m_renderer, output->wlr())) {
+      // A dark output draws no frame, and its workspaces are arranged by the first one after it lights up.
+      if (!output->wlr()->enabled) {
+        continue;
+      }
+      if (fx_renderer_redraw_pending(m_renderer, output->wlr())) {
         return false;
       }
       const WorkspaceGroup* group = output->workspaceGroup();
