@@ -1149,6 +1149,13 @@ _noctalia_source_paths = [
 # layout, start-up and search paths stay at the build's level; debug builds stay unoptimised.
 _noctalia_cold_args = get_option('optimization') in ['0', 'g'] ? [] : ['-Os']
 _noctalia_cold_dirs = ['src/shell/settings/', 'src/calendar/', 'src/compositors/', 'src/dbus/']
+# In a header of its own, so that switching the option rebuilds only what includes it.
+_growth_build = configuration_data()
+_growth_build.set('ANDROMEDA_GROWTH_TEST', get_option('growth_test'))
+configure_file(output: 'growth_build.h', configuration: _growth_build)
+if get_option('growth_test')
+  _noctalia_source_paths += 'src/app/growth_features.cpp'
+endif
 _noctalia_sources = []
 _noctalia_cold_sources = []
 foreach path : _noctalia_source_paths
