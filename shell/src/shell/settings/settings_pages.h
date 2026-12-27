@@ -74,6 +74,11 @@ namespace settings {
   [[nodiscard]] std::string settingRowKey(const SettingEntry& entry);
   // The part that shows `entry`: its section's part, unless a path rule moves it (night light to Displays).
   [[nodiscard]] const SettingsPart& settingsPartForEntry(const SettingEntry& entry);
+  // The part a link or a search hit lands in, which stands open: a place's, else a registry row's, else `section`
+  // where that names one. Null for none.
+  [[nodiscard]] const SettingsPart* settingsPartForTarget(
+      std::string_view highlight, std::string_view section, std::span<const SettingEntry> registry
+  );
   [[nodiscard]] const SettingsPage& settingsPageForEntry(const SettingEntry& entry);
   // The place of a row the row table in settings_pages.cpp does not list.
   inline constexpr std::size_t kUnplacedRow = static_cast<std::size_t>(-1);

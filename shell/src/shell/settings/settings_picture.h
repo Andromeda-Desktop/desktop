@@ -63,6 +63,8 @@ namespace settings {
     // SVG shapes in the picture's units; `body` runs again when the palette changes.
     void art(std::function<std::string()> body);
     void symbol(std::string_view glyph, float cx, float cy, float size, ColorRole role);
+    // Any node, centred on (cx, cy); it takes no press.
+    void stand(std::unique_ptr<Node> node, float cx, float cy);
     // A part that can be pressed: it lights up under the pointer and names itself.
     void part(const picture::Place& at, float radius, std::string_view label, std::function<void()> press);
 

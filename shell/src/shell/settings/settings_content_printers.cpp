@@ -116,6 +116,7 @@ namespace settings {
       const float scale = ctx.scale;
       auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale, .fillWidth = true});
       line->setMinHeight(Tokens::sizeRow * scale);
+      line->setPadding(0.0F, Tokens::spaceP16 * scale);
       line->addChild(
           ui::label({
               .text = job.title,
@@ -138,32 +139,21 @@ namespace settings {
       return line;
     }
 
-    std::unique_ptr<Flex> jobList(const std::vector<JobInfo>& jobs, const SettingsPrintersContext& ctx) {
-      auto list = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
-      for (const JobInfo& job : jobs) {
-        list->addChild(jobLine(job, {}, ctx));
-      }
-      return list;
-    }
-
     // The first jobs of all the printers; each printer's own page has the rest.
-    std::unique_ptr<Flex> allJobs(const SettingsPrintersContext& ctx) {
+    void addAllJobs(Flex& card, const SettingsPrintersContext& ctx) {
       const auto& jobs = ctx.model->jobs();
       const auto& printers = ctx.model->printers();
-      auto list = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
       for (std::size_t i = 0; i < std::min(jobs.size(), kJobsOnPage); ++i) {
         const auto it = std::ranges::find(printers, jobs[i].printer, &PrinterInfo::name);
         const bool named = printers.size() > 1 && it != printers.end();
-        list->addChild(jobLine(jobs[i], named ? std::string_view(it->label) : std::string_view{}, ctx));
+        card.addChild(jobLine(jobs[i], named ? std::string_view(it->label) : std::string_view{}, ctx));
       }
       if (jobs.size() > kJobsOnPage) {
-        list->addChild(
-            pieces::note(
-                i18n::tr("settings.printers.more-jobs", "count", std::to_string(jobs.size() - kJobsOnPage)), ctx.scale
-            )
-        );
+        card.addChild(group::row(
+            i18n::tr("settings.printers.more-jobs", "count", std::to_string(jobs.size() - kJobsOnPage)), nullptr,
+            ctx.scale
+        ));
       }
-      return list;
     }
 
     void addPaper(Flex& card, const PrinterInfo& p, const SettingsPrintersContext& ctx) {
@@ -273,12 +263,14 @@ namespace settings {
           model->act(name, [name] { return pausePrinter(name); });
         }));
       }
-      content.addChild(
-          pieces::titled(
-              text("queue"), jobs.empty() ? pieces::note(text("no-jobs"), scale) : jobList(jobs, ctx), scale,
-              pieces::Room::Full, std::move(acts)
-          )
-      );
+      Flex& queue = group::add(content, text("queue"), scale, std::move(acts));
+      if (jobs.empty()) {
+        queue.addChild(group::row(text("no-jobs"), nullptr, scale));
+      }
+      for (const JobInfo& job : jobs) {
+        queue.addChild(jobLine(job, {}, ctx));
+      }
+      group::rule(queue, scale);
 
       auto remove = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .fillWidth = true});
       remove->addChild(group::button(text("remove"), ButtonVariant::Destructive, scale, [model, name, back = ctx.back] {
@@ -381,7 +373,9 @@ namespace settings {
       content.addChild(std::move(printers));
     }
     if (!model->jobs().empty()) {
-      content.addChild(pieces::titled(text("queue"), allJobs(ctx), scale));
+      Flex& queue = group::add(content, text("queue"), scale);
+      addAllJobs(queue, ctx);
+      group::rule(queue, scale);
     }
     addNearby(content, ctx);
   }

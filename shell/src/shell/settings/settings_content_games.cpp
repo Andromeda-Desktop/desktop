@@ -98,11 +98,13 @@ namespace settings {
                       card.setDirection(FlexDirection::Vertical);
                       card.setAlign(FlexAlign::Start);
                       card.setJustify(FlexJustify::Start);
+                      // From the top, so the pictures and names line up whatever a card's words take.
+                      card.setContentAlign(ButtonContentAlign::Start);
                       card.setGap(Tokens::spaceP8 * scale);
                       card.setMinWidth(wide * scale);
                       Picture drawing(
                           inner * scale, kSceneUnits, kSceneHeight,
-                          Style::scaledRadius(Tokens::radiusR8) * kSceneUnits / inner
+                          Style::scaledRadius(Tokens::radiusR8, kSceneUnits / inner)
                       );
                       drawing.art([feel] { return sceneBody(feel); });
                       drawing.root().setHitTestVisible(false);

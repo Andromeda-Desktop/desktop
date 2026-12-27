@@ -369,10 +369,6 @@ namespace settings {
     const RowPieces page(*ctx.factory, ctx.rows);
     const float scale = page.scale();
 
-    auto other = ui::row({.justify = FlexJustify::End, .fillWidth = true});
-    other->addChild(group::more(text("desktop-layout"), text("desktop-layout"), scale, ctx.openDesktop));
-    content.addChild(std::move(other));
-
     addLook(content, ctx, page);
     addText(content, ctx, page);
     addGlass(content, ctx, page);

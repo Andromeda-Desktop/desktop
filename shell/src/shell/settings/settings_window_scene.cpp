@@ -53,6 +53,7 @@
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_content_screenshot.h"
 #include "shell/settings/settings_content_windows.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sidebar.h"
@@ -64,6 +65,7 @@
 #include "system/battery_warning_monitor.h"
 #include "system/dependency_service.h"
 #include "system/distro_info.h"
+#include "system/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/box.h"
 #include "ui/controls/control_motion.h"
@@ -85,6 +87,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1148,6 +1151,12 @@ void SettingsWindow::addPageTitle(float scale) {
     );
     row->addChild(ui::toggle({.checked = shown->on, .scale = scale, .onChange = shown->set}));
   }
+  // The rest of how the desktop looks is one page over.
+  if (m_selectedSection == "appearance" && m_detail.empty()) {
+    const std::string name = i18n::tr("settings.appearance-page.desktop-layout");
+    row->addChild(ui::spacer());
+    row->addChild(settings::group::more(name, name, scale, [this] { navigateTo("desktop-layout"); }));
+  }
   if (android) {
     if (auto actions = settings::androidTitleActions(androidContext(scale)); actions != nullptr) {
       row->addChild(ui::spacer());
@@ -1285,9 +1294,22 @@ void SettingsWindow::addLauncherContent(const std::function<settings::SettingsCo
     return;
   }
   settings::SettingsControlFactory factory(contentContext());
+  std::vector<const DesktopEntry*> listed;
+  const auto entries = desktopEntriesSnapshot();
+  for (const auto& entry : *entries) {
+    if (!entry.noDisplay && !entry.hidden && !entry.icon.empty()) {
+      listed.push_back(&entry);
+    }
+  }
+  std::ranges::sort(listed, {}, &DesktopEntry::nameLower);
+  std::vector<settings::SettingsLauncherContext::App> apps;
+  for (const DesktopEntry* entry : listed | std::views::take(8)) {
+    apps.push_back({.name = entry->name, .icon = [this, entries, entry](float size) { return appIcon(*entry, size); }});
+  }
   settings::addSettingsLauncher(
       *m_contentContainer,
       settings::SettingsLauncherContext{
+          .apps = std::move(apps),
           .rows = shownRows(),
           .factory = &factory,
           .renderer = &m_surface->renderTarget().renderer(),
@@ -1415,6 +1437,8 @@ void SettingsWindow::addAccessibilityContent(const std::function<settings::Setti
           .pointerSize =
               m_compositorSettings != nullptr ? m_compositorSettings->value("input.cursor.size") : std::string{},
           .setPointerSize = [this](const std::string& px) { setCompositorSetting("input.cursor.size", px); },
+          .parts = openParts(),
+          .door = &m_accessDoor,
       }
   );
 }
@@ -1454,7 +1478,6 @@ void SettingsWindow::addAppearanceContent(const std::function<settings::Settings
       .renderer = &m_surface->renderTarget().renderer(),
       .wallpaper = pictureWallpaper(),
       .parts = openParts(),
-      .openDesktop = [this] { navigateTo("desktop-layout"); },
   };
   settings::addSettingsAppearance(*m_contentContainer, ctx);
 }
@@ -1571,7 +1594,8 @@ void SettingsWindow::rebuildSettingsContent() {
       continue;
     }
     // Users and password names its own groups, and its two parts interleave.
-    if (pageRows && !fromRow && parts.size() > 1 && m_selectedSection != "users-password") {
+    if (pageRows && !fromRow && parts.size() > 1 && m_selectedSection != "users-password"
+        && m_selectedSection != "date-language") {
       addPartHeading(*part, scale);
     }
     if (pageRows) {
@@ -1662,6 +1686,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addProblemsContent(scale, content);
       addChangesContent(scale);
       addSoftwareUpdateContent(scale);
+      addSupportContent(scale);
       addSetupContent(scale);
     }
     const bool detailRows = std::ranges::contains(m_settingsRegistry, m_detail, &settings::SettingEntry::detail);

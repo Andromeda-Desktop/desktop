@@ -16,9 +16,11 @@
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
 #include "shell/settings/settings_content_changes.h"
+#include "shell/settings/settings_content_datetime.h"
 #include "shell/settings/settings_home.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/vpn_page.h"
 #include "system/default_apps.h"
@@ -53,18 +55,6 @@ namespace {
   std::string minutesText(double seconds) {
     const auto minutes = static_cast<std::int64_t>(std::lround(seconds / 60.0));
     return i18n::trp("settings.home.after-minutes", minutes);
-  }
-
-  // "Kathmandu" for "Asia/Kathmandu".
-  std::string zoneCity() {
-    try {
-      std::string name(std::chrono::current_zone()->name());
-      name = name.substr(name.rfind('/') + 1);
-      std::ranges::replace(name, '_', ' ');
-      return name;
-    } catch (const std::exception&) {
-      return {};
-    }
   }
 
   std::string joined(std::string first, const std::string& second) {
@@ -201,7 +191,7 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return sessionDisplayName();
   }
   if (page == "date-language") {
-    return joined(zoneCity(), homeText(formatIs24Hour(cfg.shell.timeFormat) ? "24-hour" : "12-hour"));
+    return joined(settings::zoneCity(),homeText(formatIs24Hour(cfg.shell.timeFormat) ? "24-hour" : "12-hour"));
   }
   if (page == "updates-about") {
     const SoftwareUpdateService* updates = m_softwareUpdateProvider ? m_softwareUpdateProvider() : nullptr;
@@ -444,10 +434,10 @@ void SettingsWindow::openNeighbourPage(int delta) {
   navigateTo(std::string(m_pages[static_cast<std::size_t>((from + delta + count) % count)]->id));
 }
 
-void SettingsWindow::addResetPageRow(float scale) {
+std::unique_ptr<Flex> SettingsWindow::resetPageControl(float scale) {
   auto paths = currentPageResetPaths();
   if (paths.empty()) {
-    return;
+    return nullptr;
   }
   const std::string scope = resetPageScope();
   const auto button = [scale](std::string text, ButtonVariant variant, std::function<void()> onClick) {
@@ -477,5 +467,42 @@ void SettingsWindow::addResetPageRow(float scale) {
       requestResetPageConfirmation();
     }));
   }
-  m_contentContainer->addChild(std::move(row));
+  return row;
+}
+
+void SettingsWindow::addResetPageRow(float scale) {
+  // Updates and about keeps it in its own card, with the support report.
+  if (m_selectedSection == "updates-about") {
+    return;
+  }
+  if (auto row = resetPageControl(scale); row != nullptr) {
+    m_contentContainer->addChild(std::move(row));
+  }
+}
+
+void SettingsWindow::addSupportContent(float scale) {
+  if (m_buildPart != "support" || !m_detail.empty()) {
+    return;
+  }
+  auto card = settings::group::card(scale);
+  card->addChild(settings::group::row(
+      i18n::tr("settings.window.support-report"),
+      settings::group::button(
+          i18n::tr("settings.window.support-save"), ButtonVariant::Default, scale, [this] { saveSupportReport(); }
+      ),
+      scale
+  ));
+  card->addChild(settings::group::row(
+      i18n::tr("settings.window.export-config"),
+      settings::group::button(
+          i18n::tr("settings.window.support-export"), ButtonVariant::Default, scale,
+          [this] { openConfigExportDialog(); }
+      ),
+      scale
+  ));
+  if (auto reset = resetPageControl(scale); reset != nullptr) {
+    card->addChild(settings::group::row(i18n::tr("settings.window.reset-page"), std::move(reset), scale));
+  }
+  settings::group::rule(*card, scale);
+  m_contentContainer->addChild(std::move(card));
 }

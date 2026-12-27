@@ -3,6 +3,7 @@
 #include "core/build_info.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "ui/builders.h"
@@ -168,9 +169,15 @@ namespace settings {
         return;
       }
       clip += label + ": " + value + "\n";
-      auto piece = pieces::line({}, {}, pieces::figure(std::move(value), std::move(label), scale), scale);
-      piece->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
-      facts.addChild(std::move(piece));
+      auto cell = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * scale});
+      cell->addChild(makeLabel(std::move(label), Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Label2)));
+      cell->addChild(ui::label({
+          .text = std::move(value),
+          .fontSize = Style::fontSizeBody * scale,
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .maxLines = 2,
+      }));
+      facts.addChild(std::move(cell));
     }
 
   } // namespace
@@ -217,73 +224,53 @@ namespace settings {
     if (const std::string hw = prop("HardwareModel"); !hw.empty()) {
       model = model.empty() ? hw : model + " " + hw;
     }
-    std::string clip = name + "\n" + (model.empty() ? std::string{} : model + "\n");
-
-    constexpr float kTile = 48.0F;
-    constexpr float kTileGlyph = 32.0F;
-    auto r = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale});
-    r->addChild(ui::row(
-        {.align = FlexAlign::Center,
-         .justify = FlexJustify::Center,
-         .fill = colorSpecFromRole(ColorRole::Fill1),
-         .radius = Style::scaledRadius(Tokens::radiusR8, scale),
-         .width = kTile * scale,
-         .height = kTile * scale},
-        symbol(prop("Chassis") == "desktop" ? "device-desktop" : "device-laptop", kTileGlyph * scale, ColorRole::Label2)
-    ));
-    auto copy = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
-    copy->addChild(ui::label({.text = name, .fontSize = Tokens::typeTitle3.size * scale, .fontWeight = FontWeight::SemiBold,
-                              .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1}));
-    std::string sub = ctx.renaming ? i18n::tr("settings.about.renaming") : !ctx.renameError.empty() ? ctx.renameError : model;
-    if (!sub.empty()) {
-      copy->addChild(ui::label({.text = std::move(sub), .fontSize = Tokens::typeFootnote.size * scale,
-                                .color = colorSpecFromRole(ctx.renameError.empty() || ctx.renaming ? ColorRole::Label2
-                                                                                                   : ColorRole::DangerText),
-                                .maxLines = 2}));
-    }
-    r->addChild(std::move(copy));
-    if (ctx.openRename && !props.empty() && !ctx.renaming) {
-      r->addChild(plainButton(i18n::tr("settings.about.rename"), ButtonVariant::Default, scale,
-                              [open = ctx.openRename, name] { open(name); }));
-    }
-    auto hero = pieces::line({}, {}, std::move(r), scale);
-    hero->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
-    content.addChild(std::move(hero));
-
-    content.addChild(pieces::heading(i18n::tr("settings.about.hardware"), scale));
-    if (facts.hardware.has_value()) {
-      const AboutHardware& hw = *facts.hardware;
-      auto chips = pieces::pairs(scale);
-      addFact(*chips, clip, i18n::tr("settings.about.processor"), hw.processor, scale);
-      addFact(*chips, clip, i18n::tr("settings.about.graphics"), hw.graphics, scale);
-      auto rest = pieces::thirds(scale);
-      addFact(*rest, clip, i18n::tr("settings.about.memory"), hw.memory, scale);
-      addFact(*rest, clip, i18n::tr("settings.about.storage"), hw.storage, scale);
-      addFact(*rest, clip, i18n::tr("settings.about.display"), hw.display, scale);
-      content.addChild(std::move(chips));
-      content.addChild(std::move(rest));
-    } else {
-      content.addChild(pieces::note(i18n::tr("settings.services-page.loading"), scale));
-    }
+    std::string clip;
 
     utsname uts{};
     const std::string kernel = prop("KernelRelease").empty() && uname(&uts) == 0 ? uts.release : prop("KernelRelease");
-    content.addChild(pieces::heading(i18n::tr("settings.about.software"), scale));
-    auto software = pieces::thirds(scale);
-    addFact(*software, clip, "Andromeda", noctalia::build_info::displayVersion(), scale);
-    addFact(*software, clip, i18n::tr("settings.about.system"), prop("OperatingSystemPrettyName"), scale);
-    addFact(*software, clip, i18n::tr("settings.about.kernel"), kernel, scale);
-    content.addChild(std::move(software));
+    std::string system = prop("OperatingSystemPrettyName");
+    system += (system.empty() ? "" : " · ") + std::string("Andromeda ") + noctalia::build_info::displayVersion();
 
-    auto actions = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+    auto grid = std::make_unique<pieces::Grid>(3, Tokens::spaceP16 * scale, 160.0F * scale);
+    grid->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
+    addFact(*grid, clip, i18n::tr("settings.about.name"), name, scale);
+    addFact(*grid, clip, i18n::tr("settings.about.model"), model, scale);
+    if (ctx.facts != nullptr && ctx.facts->hardware.has_value()) {
+      const AboutHardware& hw = *ctx.facts->hardware;
+      addFact(*grid, clip, i18n::tr("settings.about.processor"), hw.processor, scale);
+      addFact(*grid, clip, i18n::tr("settings.about.graphics"), hw.graphics, scale);
+      addFact(*grid, clip, i18n::tr("settings.about.memory"), hw.memory, scale);
+      addFact(*grid, clip, i18n::tr("settings.about.storage"), hw.storage, scale);
+      addFact(*grid, clip, i18n::tr("settings.about.display"), hw.display, scale);
+    }
+    addFact(*grid, clip, i18n::tr("settings.about.system"), system, scale);
+    addFact(*grid, clip, i18n::tr("settings.about.kernel"), kernel, scale);
+
+    auto links = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+    if (ctx.openRename && !props.empty() && !ctx.renaming) {
+      links->addChild(group::button(
+          i18n::tr("settings.about.rename"), ButtonVariant::Ghost, scale, [open = ctx.openRename, name] { open(name); }
+      ));
+    }
     if (ctx.copyInfo) {
-      actions->addChild(plainButton(i18n::tr("settings.about.copy-info"), ButtonVariant::Default, scale,
-                                    [copyInfo = ctx.copyInfo, clip] { copyInfo(clip); }));
+      links->addChild(group::button(
+          i18n::tr("settings.about.copy-info"), ButtonVariant::Ghost, scale,
+          [copyInfo = ctx.copyInfo, clip] { copyInfo(clip); }
+      ));
     }
     if (ctx.openLegal) {
-      actions->addChild(plainButton(i18n::tr("settings.about.legal"), ButtonVariant::Default, scale, ctx.openLegal));
+      links->addChild(group::button(i18n::tr("settings.about.legal"), ButtonVariant::Ghost, scale, ctx.openLegal));
     }
-    content.addChild(std::move(actions));
+    Flex& card = group::add(content, i18n::tr("settings.about.this-computer"), scale, std::move(links));
+    card.addChild(std::move(grid));
+    if (ctx.facts == nullptr || !ctx.facts->hardware.has_value()) {
+      card.addChild(group::row(i18n::tr("settings.services-page.loading"), nullptr, scale));
+    }
+    if (ctx.renaming) {
+      content.addChild(pieces::note(i18n::tr("settings.about.renaming"), scale));
+    } else if (!ctx.renameError.empty()) {
+      content.addChild(pieces::note(ctx.renameError, scale, ColorRole::DangerText));
+    }
   }
 
 } // namespace settings

@@ -1,5 +1,6 @@
 #include "shell/settings/settings_pages.h"
 
+#include "shell/settings/settings_places.h"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -70,7 +71,7 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 38> kParts{{
+    constexpr std::array<SettingsPart, 40> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
         {"desktop-layout", "desktop-layout"},
@@ -106,8 +107,10 @@ namespace settings {
         {"language", "date-language", kLanguage},
         {"software-update", "updates-about"},
         {"about", "updates-about", kAbout},
-        {"problems", "updates-about"},
-        {"your-setup", "updates-about", kSetup},
+        {"update-options", "updates-about", {}, "history"},
+        {"problems", "updates-about", {}, "alert-circle"},
+        {"your-setup", "updates-about", kSetup, "download"},
+        {"support", "updates-about", {}, "settings"},
         {"changes", "changes"},
     }};
 
@@ -625,6 +628,19 @@ namespace settings {
     return entry.captionAlways || rule == nullptr || rule->caption;
   }
 
+  const SettingsPart* settingsPartForTarget(
+      std::string_view highlight, std::string_view section, std::span<const SettingEntry> registry
+  ) {
+    std::string_view target = section;
+    if (const auto* place = settingsPlaceFromId(highlight); place != nullptr) {
+      target = place->part;
+    } else if (const auto row = std::ranges::find(registry, highlight, settingEntryKey);
+               !highlight.empty() && row != registry.end()) {
+      target = settingsPartForEntry(*row).id;
+    }
+    return settingsPartFromId(target);
+  }
+
   bool settingEntryDrawnByPage(const SettingEntry& entry) {
     // The calendar's buttons: its accounts, and where the events are kept.
     const bool calendarButton = entry.section == SettingsSection::Calendar && entry.path.empty();
@@ -638,6 +654,8 @@ namespace settings {
             && settingsPartForEntry(entry).id == "lock-screen")
         // The Launcher page's: a cleared history, and clipboard storage that needs a hand.
         || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
+        // The Launcher page's nicknames and quick links open from a row of its own.
+        || (entry.section == SettingsSection::Launcher && entry.group == "short-names")
         // All of the Accessibility page's.
         || settingsPartForEntry(entry).id == "accessibility"
         // Text in pictures stands under the screenshots.
@@ -670,13 +688,13 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 30> kOwn{
+    constexpr std::array<std::string_view, 32> kOwn{
         "desktop-layout",
         "accessibility", "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance",
         "wallpaper",     "about",      "wifi",          "bluetooth", "network",         "printers", "sound",
         "mouse",         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",
         "power",         "windows",    "keyboard",      "shortcuts", "displays",
-        "your-setup",    "games",           "android",
+        "your-setup",    "games",           "android",   "update-options", "support",
     };
     return std::ranges::contains(kOwn, partId);
   }

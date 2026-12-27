@@ -1,6 +1,7 @@
 // Every settings section sits on exactly one part of a page, every part on one page, and every legacy id still opens
 // the page that holds what it named.
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_places.h"
 #include "shell/settings/settings_sidebar.h"
 
 #include <cstdio>
@@ -150,5 +151,20 @@ int main() {
   motion.path = {"andromeda", "appearance", "reduce_motion"};
   check(settingEntryOnPage(motion, "accessibility", "", ""), "Reduce Motion is not on the Accessibility page");
   check(settingsPageFromId("unknown-page") == nullptr, "an unknown id opened a page");
+  // A search hit or a link opens the part its row is in, though that part is closed until then.
+  const auto opens = [](const std::string& highlight, std::string_view section, std::span<const SettingEntry> rows) {
+    const auto* part = settingsPartForTarget(highlight, section, rows);
+    return part != nullptr ? part->id : std::string_view{};
+  };
+  SettingEntry drives;
+  drives.section = SettingsSection::Security;
+  drives.path = {"shell", "automount_drives"};
+  const std::vector<SettingEntry> rows{drives};
+  check(opens(settingEntryKey(drives), "", rows) == "services", "a row's hit does not open its part");
+  for (const auto& place : settingsPlaces()) {
+    check(opens(settingsPlaceId(place), "", rows) == place.part, std::string(place.words) + ": hit opens no part");
+  }
+  check(opens("", "plugins", rows) == "plugins", "a link to a part does not open it");
+  check(opens("", "", rows).empty(), "a link to a page opened a part");
   return 0;
 }

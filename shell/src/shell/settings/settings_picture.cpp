@@ -139,6 +139,13 @@ namespace settings {
     m_root->addChild(std::move(node));
   }
 
+  void Picture::stand(std::unique_ptr<Node> node, float cx, float cy) {
+    node->setParticipatesInLayout(false);
+    node->setHitTestVisible(false);
+    node->setPosition(cx * m_scale - node->width() * 0.5F, cy * m_scale - node->height() * 0.5F);
+    m_root->addChild(std::move(node));
+  }
+
   void Picture::part(const picture::Place& at, float radius, std::string_view label, std::function<void()> press) {
     auto button = ui::button({
         .variant = ButtonVariant::Ghost,

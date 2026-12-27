@@ -2,6 +2,7 @@
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
+#include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_changes.h"
 #include "shell/settings/settings_window.h"
 
@@ -47,6 +48,31 @@ void SettingsWindow::addChangesContent(float scale) {
                 }
               }
             });
+          },
+          .openPage = [this](std::string page) { navigateTo(std::move(page)); },
+          .undoAll = [this, scale](std::size_t count) {
+            settings::showSettingsAlert(
+                m_modalHost,
+                settings::SettingsAlertRequest{
+                    .title = i18n::trp("settings.changes.undo-all-ask", static_cast<long>(count)),
+                    .body = i18n::tr("settings.changes.undo-all-body"),
+                    .buttons = {
+                        {.text = i18n::tr("common.actions.cancel")},
+                        {.text = i18n::tr("settings.changes.undo-all"),
+                         .variant = ButtonVariant::Destructive,
+                         .onClick = [this] {
+                           DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+                             while (m_config != nullptr && !m_config->changeJournal().records().empty()
+                                    && undoChange(m_config->changeJournal().records().size() - 1)) {
+                             }
+                           });
+                         }},
+                    },
+                    // Cancel is the default, so Enter never undoes everything.
+                    .defaultIndex = 0,
+                    .scale = scale,
+                }
+            );
           },
       }
   );
