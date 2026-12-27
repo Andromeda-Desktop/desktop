@@ -32,6 +32,9 @@ p48 = 48.0
 p64 = 64.0
 chrome_gap = 8.0     # R8: floating chrome to the screen edge and to other chrome
 
+[interface]
+default_scale = 1.1  # accessibility.ui_scale and the compositor's mirror of it, until the user picks a size
+
 [size]  # rulebook 2.1
 control_s = 24.0
 control_m = 32.0
@@ -422,6 +425,9 @@ cell = 24.0          # workspace cell, capsule
 cell_inset = 4.0     # R7: 16 - 4 = 12 = capsule 24
 divider_height = 12.0
 privacy_dot = 6.0
+
+[component.bar]  # 9.1
+icon = 18.0          # a status symbol and the app icon in the bar
 
 [component.island_center]
 rest_width = 160.0

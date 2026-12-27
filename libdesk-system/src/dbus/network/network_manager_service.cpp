@@ -440,6 +440,7 @@ void NetworkManagerService::detach() {
   m_scanBaselineLastScan = 0;
   m_scan.cancel();
   m_pendingLocalWirelessEnabled.reset();
+  m_vpnWishes.clear();
 
   const bool hadSnapshot = m_hasStateSnapshot;
   m_state = {};
@@ -1200,10 +1201,32 @@ bool NetworkManagerService::activateVpnConnection(const VpnConnectionInfo& vpn) 
   }
   m_vpnFailures.erase(vpn.path);
   m_vpnKeeper.userOn(vpn.path);
-  return m_vpnActivation->activate(vpn.path);
+  Requested<bool>& wish = vpnWish(vpn.path);
+  const auto ticket = wish.request(true);
+  const bool sent = m_vpnActivation->activate(vpn.path);
+  if (sent) {
+    wish.accepted(ticket);
+  } else {
+    wish.end(ticket);
+  }
+  publishVpnWish();
+  return sent;
+}
+
+Requested<bool>& NetworkManagerService::vpnWish(const std::string& profilePath) {
+  return m_vpnWishes.try_emplace(profilePath, [this] { publishVpnWish(); }).first->second;
+}
+
+void NetworkManagerService::publishVpnWish() {
+  if (m_changeCallback) {
+    m_changeCallback(m_state, NetworkChangeOrigin::External);
+  }
 }
 
 void NetworkManagerService::onVpnFailed(const std::string& profilePath, VpnFailureKind kind) {
+  if (const auto wish = m_vpnWishes.find(profilePath); wish != m_vpnWishes.end()) {
+    wish->second.reset();
+  }
   if (!m_vpnKeeper.failed(profilePath, kind)) {
     tellVpnFailed(profilePath, kind);
   } else if (!m_vpnKeeper.dropped(profilePath) && kind != VpnFailureKind::NoSecret) {
@@ -1253,7 +1276,19 @@ bool NetworkManagerService::deactivateVpnConnection(const VpnConnectionInfo& vpn
   if (m_vpnActivation != nullptr) {
     m_vpnActivation->turnOff(vpn.path);
   }
-  return deactivateConnectionsByProfilePaths({vpn.path}, "vpn");
+  if (!available()) {
+    return false;
+  }
+  Requested<bool>& wish = vpnWish(vpn.path);
+  const auto ticket = wish.request(false);
+  const bool sent = deactivateConnectionsByProfilePaths({vpn.path}, "vpn");
+  if (sent) {
+    wish.accepted(ticket);
+  } else {
+    wish.end(ticket);
+  }
+  publishVpnWish();
+  return sent;
 }
 
 bool NetworkManagerService::deactivateCellularConnection() {
@@ -2334,6 +2369,9 @@ void NetworkManagerService::refreshVpnAndActiveConnections(const std::function<v
             for (VpnConnectionInfo& vpn : vpnState->vpns) {
               rules.emplace(vpn.path, vpn.turnOn);
               vpn.dropped = !vpn.connected && m_vpnKeeper.dropped(vpn.path);
+              if (const auto wish = m_vpnWishes.find(vpn.path); wish != m_vpnWishes.end()) {
+                wish->second.observe(vpn.active);
+              }
               if (vpn.active) {
                 m_vpnFailures.erase(vpn.path);
               } else if (const auto failure = m_vpnFailures.find(vpn.path); failure != m_vpnFailures.end()) {

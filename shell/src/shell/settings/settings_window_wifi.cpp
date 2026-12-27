@@ -572,20 +572,22 @@ void SettingsWindow::addUsersContent(
               },
           .rebuild = [this] { requestContentRebuild(); },
           .loginScreens = loginScreens,
-          .activeLoginScreen = display_manager::activeUnit(),
+          .activeLoginScreen = m_loginScreen.value(display_manager::activeUnit()),
           .loginScreenStatus = m_loginScreenStatus,
           .loginScreenError = m_loginScreenError,
           .switchLoginScreen =
               [this](std::string unit) {
                 m_loginScreenStatus = i18n::tr("settings.users.login-screen-switching");
                 m_loginScreenError = false;
+                const auto ticket = m_loginScreen.request(unit);
                 requestContentRebuild();
                 display_manager::switchTo(
                     m_systemBus, unit,
-                    [this, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
+                    [this, ticket, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
                       if (alive.expired()) {
                         return;
                       }
+                      (void)m_loginScreen.end(ticket);
                       m_loginScreenError = !ok;
                       m_loginScreenStatus = ok ? i18n::tr("settings.users.login-screen-next-start")
                                                : (denied ? i18n::tr("settings.users.login-screen-denied") : error);

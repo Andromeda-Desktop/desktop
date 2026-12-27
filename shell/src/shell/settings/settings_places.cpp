@@ -31,6 +31,7 @@ namespace settings {
         {"appearance", {}, "theme look style"},
         {"wallpaper", {}, "background picture"},
         {"lock-screen", {}, "lock password greeting"},
+        {"desktop-layout", {}, "preset style macos mac windows taskbar bar dock"},
         {"bar", {}, "panel top bar taskbar widgets tray"},
         {"desktop-dock", {}, "taskbar panel icons"},
         {"notifications", {}, "alerts pop-ups focus do not disturb"},

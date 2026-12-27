@@ -7,10 +7,10 @@
 class Glyph;
 class Node;
 
-// The symbol before a value of the stats pill: it says what the number is, 16 square times the scale.
+// The symbol before a value of the stats: it says what the number is, `size` square times the scale.
 class StatsSymbol {
 public:
-  StatsSymbol(stats_pick::Metric metric, float scale);
+  StatsSymbol(stats_pick::Metric metric, float size, float scale);
 
   // Its name in the symbol set.
   [[nodiscard]] static const char* glyphName(stats_pick::Metric metric);

@@ -181,19 +181,10 @@ namespace control_center {
   bool WifiDetailPage::available() const { return m_network != nullptr && m_network->available(); }
 
   std::unique_ptr<Flex> WifiDetailPage::createHeaderActions() {
-    return headerToggle(m_toggle, available() && m_network->state().wirelessEnabled, contentScale(), [this](bool on) {
-      if (!available()) {
-        return;
+    return headerToggle(m_toggle, available() && m_network->wirelessWanted(), contentScale(), [this](bool on) {
+      if (available()) {
+        m_network->setWirelessEnabled(on);
       }
-      m_pendingEnabled = on;
-      m_pendingSince = std::chrono::steady_clock::now();
-      const auto ticket = m_toggleRequest.begin();
-      m_network->setWirelessEnabled(on, [this, alive = std::weak_ptr<int>(m_lifetime), ticket](bool success) {
-        if (!alive.expired() && m_toggleRequest.current(ticket) && !success) {
-          m_pendingEnabled.reset();
-          sync();
-        }
-      });
     });
   }
 
@@ -227,15 +218,7 @@ namespace control_center {
       return;
     }
     m_toggle->setEnabled(available());
-    const bool enabled = available() && m_network->state().wirelessEnabled;
-    if (m_pendingEnabled.has_value()) {
-      if (*m_pendingEnabled == enabled || std::chrono::steady_clock::now() - m_pendingSince > kPendingTimeout) {
-        m_pendingEnabled.reset();
-      } else {
-        return;
-      }
-    }
-    m_toggle->setChecked(enabled);
+    m_toggle->setChecked(available() && m_network->wirelessWanted());
   }
 
   std::string WifiDetailPage::structureKey() const {
@@ -280,7 +263,7 @@ namespace control_center {
     }
     if (m_hotspot != nullptr && !m_hotspot->lastError().empty()) {
       addError(m_hotspot->lastError(), [this] {
-        (void)m_hotspot->setEnabled(m_hotspot->requestedOn());
+        m_hotspot->setEnabled(m_hotspot->requestedOn());
         requestRebuild();
       });
     }
@@ -1114,7 +1097,7 @@ namespace control_center {
   std::unique_ptr<Flex> HotspotDetailPage::createHeaderActions() {
     return headerToggle(m_toggle, m_hotspot != nullptr && m_hotspot->active(), contentScale(), [this](bool on) {
       if (m_hotspot != nullptr) {
-        (void)m_hotspot->setEnabled(on);
+        m_hotspot->setEnabled(on);
         requestFrame();
       }
     });
@@ -1139,7 +1122,6 @@ namespace control_center {
     if (m_toggle != nullptr) {
       m_toggle->setVisible(m_hotspot != nullptr);
       if (m_hotspot != nullptr) {
-        m_toggle->setEnabled(!m_hotspot->pending());
         m_toggle->setChecked(m_hotspot->active());
       }
     }
@@ -1203,7 +1185,7 @@ namespace control_center {
     }
     if (!m_hotspot->lastError().empty()) {
       addError(m_hotspot->lastError(), [this] {
-        (void)m_hotspot->setEnabled(m_hotspot->requestedOn());
+        m_hotspot->setEnabled(m_hotspot->requestedOn());
         requestRebuild();
       });
     }
@@ -1315,7 +1297,7 @@ namespace control_center {
   // ---- Bluetooth ----
 
   std::unique_ptr<Flex> BluetoothDetailPage::createHeaderActions() {
-    const bool on = m_bluetooth != nullptr && m_bluetooth->state().powered;
+    const bool on = m_bluetooth != nullptr && m_bluetooth->powerWanted();
     return headerToggle(m_toggle, on, contentScale(), [this](bool enabled) {
       if (m_bluetooth != nullptr) {
         m_bluetooth->setPowered(enabled);
@@ -1347,7 +1329,7 @@ namespace control_center {
     if (m_toggle != nullptr) {
       // No adapter: no switch at all, the empty state says why (a disabled switch reads as broken).
       m_toggle->setVisible(state.adapterPresent);
-      m_toggle->setChecked(state.powered);
+      m_toggle->setChecked(m_bluetooth->powerWanted());
     }
     setFooterVisible(state.adapterPresent);
     // The page scans while it is open; BlueZ may end a scan on its own, so the state decides.
@@ -1363,7 +1345,7 @@ namespace control_center {
       return "unavailable";
     }
     const BluetoothState& state = m_bluetooth->state();
-    std::string key = std::format("{}|{}|{}|{}|{}|{}", state.powered, state.discovering, state.discoverable, m_showNearby,
+    std::string key = std::format("{}|{}|{}|{}|{}|{}", state.powered, state.discovering, m_bluetooth->discoverableWanted(), m_showNearby,
                                   m_showAllPaired, m_error);
     if (m_agent != nullptr && m_agent->hasPendingRequest()) {
       const BluetoothPairingRequest req = m_agent->pendingRequest();
@@ -1532,7 +1514,7 @@ namespace control_center {
     }
     DetailRow visible;
     visible.title = tr("control-center.detail.bluetooth.visible");
-    visible.toggle = m_bluetooth->state().discoverable;
+    visible.toggle = m_bluetooth->discoverableWanted();
     visible.onToggle = [this](bool on) {
       m_error.clear();
       m_bluetooth->setDiscoverable(on, [this, alive = std::weak_ptr<int>(m_lifetime)](std::string error) {
@@ -2500,20 +2482,17 @@ namespace control_center {
 
   std::unique_ptr<Flex> PhoneDetailPage::createHeaderActions() {
     const LinkDevice* phone = device();
-    const bool on = phone != nullptr && !m_link->paused(phone->id);
+    const bool on = phone != nullptr && m_link->connectionWanted(phone->id);
     return headerToggle(m_toggle, on, contentScale(), [this](bool enabled) {
       const LinkDevice* current = device();
       if (current == nullptr) {
         return;
       }
-      m_pendingOn = enabled;
-      m_pendingSince = std::chrono::steady_clock::now();
       const std::weak_ptr<int> alive = m_alive;
       const auto done = [this, alive, enabled](bool ok) {
         if (alive.expired() || ok) {
           return;
         }
-        m_pendingOn.reset();
         showMessage(tr(enabled ? "control-center.detail.phone.connect-failed" : "control-center.detail.phone.pause-failed"));
       };
       if (enabled) {
@@ -2557,13 +2536,8 @@ namespace control_center {
     }
     syncCallTime();
     const LinkDevice* phone = device();
-    if (m_pendingOn.has_value()
-        && (*m_pendingOn == !m_link->paused(phone != nullptr ? phone->id : std::string{})
-            || std::chrono::steady_clock::now() - m_pendingSince > kPendingTimeout)) {
-      m_pendingOn.reset();
-    }
     if (m_toggle != nullptr && phone != nullptr) {
-      m_toggle->setChecked(m_pendingOn.value_or(!m_link->paused(phone->id)));
+      m_toggle->setChecked(m_link->connectionWanted(phone->id));
     }
     if (phone == nullptr || !phone->connected) {
       m_photosAsked = false;
@@ -3132,7 +3106,7 @@ namespace control_center {
     }
     std::string key;
     for (const VpnConnectionInfo& vpn : m_network->vpnConnections()) {
-      key += std::format("|{}:{}{}{}", vpn.name, vpn.active, vpn.connected, vpn.dropped);
+      key += std::format("|{}:{}{}{}{}", vpn.name, vpn.active, m_network->vpnWanted(vpn), vpn.connected, vpn.dropped);
       key += vpn.failure.has_value() ? static_cast<char>('a' + static_cast<int>(*vpn.failure)) : '-';
     }
     return key;
@@ -3153,7 +3127,7 @@ namespace control_center {
           : vpn.dropped             ? tr("control-center.detail.vpn.dropped")
           : vpn.failure.has_value() ? tr("control-center.detail.vpn.failed")
                                     : std::string{};
-      row.toggle = vpn.active;
+      row.toggle = m_network->vpnWanted(vpn);
       row.onToggle = [this, vpn](bool on) {
         if (!on) {
           (void)m_network->deactivateVpnConnection(vpn);

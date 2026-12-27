@@ -21,7 +21,7 @@ void OnScreenKeyboardWidget::create() {
         ui::glyph({
             .out = &m_glyph,
             .glyph = m_glyphId,
-            .glyphSize = Style::baseGlyphSize * m_contentScale,
+            .glyphSize = Tokens::componentBarIcon * m_contentScale,
             .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
         })
     );
@@ -52,7 +52,7 @@ void OnScreenKeyboardWidget::doLayout(Renderer& renderer, float /*containerWidth
     widget_custom_image::sync(*m_image, renderer, m_customImage, m_contentScale, color);
     node->setSize(m_image->width(), m_image->height());
   } else if (m_glyph != nullptr) {
-    m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+    m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
     m_glyph->setColor(color);
     m_glyph->measure(renderer);
     node->setSize(m_glyph->width(), m_glyph->height());

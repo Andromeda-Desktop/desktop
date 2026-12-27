@@ -272,12 +272,9 @@ namespace settings {
           pieces::line(
               {}, text("default-printer"),
               ui::toggle({
-                  .checked = p.isDefault,
+                  .checked = model->defaultWanted(p),
                   .scale = scale,
-                  .onChange =
-                      [model, name](bool on) {
-                        model->act(name, [name, on] { return setDefaultPrinter(on ? name : std::string{}); });
-                      },
+                  .onChange = [model, name](bool on) { model->setDefault(name, on); },
               }),
               scale
           )

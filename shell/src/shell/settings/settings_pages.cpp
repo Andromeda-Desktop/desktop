@@ -139,7 +139,7 @@ namespace settings {
       std::string_view prefix;
       std::string_view part;
     };
-    constexpr std::array<PartRule, 35> kPartRules{{
+    constexpr auto kPartRules = std::to_array<PartRule>({
         // The ways to unlock stand on Users and password, ahead of the rest of the lock screen's keys.
         {"lockscreen.face_on_request", "sign-in"},
         {"lockscreen.face", "sign-in"},
@@ -177,7 +177,7 @@ namespace settings {
         {"shell.time_format", "date-time"},
         {"shell.date_format", "date-time"},
         {"shell.keyboard_layout.", "keyboard"},
-    }};
+    });
 
     // Every row's card and place: rows show in this order on their page, and rows of one group share a card. A group
     // starting with '~' has no caption. A row that is not listed follows the listed rows of its group, or the page.

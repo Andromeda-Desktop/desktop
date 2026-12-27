@@ -522,7 +522,7 @@ void TrayWidget::rebuild(Renderer& renderer) {
       break;
     }
     if (hasDrawerItems) {
-      const float itemSize = m_customItemSize.value_or(Style::baseGlyphSize) * m_contentScale;
+      const float itemSize = m_customItemSize.value_or(Tokens::componentBarIcon) * m_contentScale;
       // Keep the trigger's InputArea across rebuilds so hover and press capture survive icon updates.
       std::unique_ptr<Node> triggerArea;
       InputArea* triggerPtr = nullptr;
@@ -607,7 +607,7 @@ void TrayWidget::rebuild(Renderer& renderer) {
     }
     const std::string iconPath = resolveIconPath(item);
     // Drawer items are round glass pieces (concept C): item 40, icon 24 or the configured size.
-    const float itemSize = (m_panelGridMode ? Tokens::componentTrayItem : m_customItemSize.value_or(Style::baseGlyphSize)) * m_contentScale;
+    const float itemSize = (m_panelGridMode ? Tokens::componentTrayItem : m_customItemSize.value_or(Tokens::componentBarIcon)) * m_contentScale;
     const float iconSize = iconLogicalSize();
     const int iconRequestSize = std::max(32, static_cast<int>(std::round(iconSize * 2.0F)));
 
@@ -942,7 +942,7 @@ float TrayWidget::iconLogicalSize() const {
   if (m_panelGridMode) {
     return m_customItemSize.value_or(Tokens::componentTrayIcon) * m_contentScale;
   }
-  return m_customItemSize.value_or(Style::baseGlyphSize) * m_contentScale;
+  return m_customItemSize.value_or(Tokens::componentBarIcon) * m_contentScale;
 }
 
 bool TrayWidget::isPinnedItem(const TrayItemInfo& item) const {

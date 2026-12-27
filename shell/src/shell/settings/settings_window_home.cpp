@@ -319,11 +319,11 @@ void SettingsWindow::onHomeValuesChanged() {
 std::optional<bool> SettingsWindow::homeSwitch(std::string_view page) const {
   if (page == "wifi") {
     const INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
-    return network != nullptr ? std::optional(network->state().wirelessEnabled) : std::nullopt;
+    return network != nullptr ? std::optional(network->wirelessWanted()) : std::nullopt;
   }
   if (page == "bluetooth") {
     const BluetoothService* bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr;
-    return bluetooth != nullptr && bluetooth->state().adapterPresent ? std::optional(bluetooth->state().powered)
+    return bluetooth != nullptr && bluetooth->state().adapterPresent ? std::optional(bluetooth->powerWanted())
                                                                      : std::nullopt;
   }
   return std::nullopt;

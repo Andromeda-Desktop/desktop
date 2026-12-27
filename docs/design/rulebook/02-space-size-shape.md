@@ -7,7 +7,7 @@
 | Space | 2 (inside controls only), 4, 8, 12, 16, 20, 24, 32, 40, 48, 64 |
 | Control height | 24 small, 32 regular, 40 large, 48 extra large (touch) |
 | Row height | 32 compact one-line, 40 one-line, 48 compact two-line, 56 two-line |
-| Symbol size | 12 inline, 16 standard, 20 large; 32, 48 in empty states |
+| Symbol size | 12 inline, 16 standard, 18 in the bar (`component.bar.icon`), 20 large; 32, 48 in empty states |
 | App icon size | 16, 24, 32, 48, 64, 96, 128 |
 | Radius | 4, 8, 12, 16, 20, 24, 28, capsule (height / 2), circle |
 | Hairline | 0.5 (glass stroke), 1 (separator); device-pixel exact |

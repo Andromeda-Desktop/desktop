@@ -298,7 +298,7 @@ void StatsWidget::read() {
         slot.root->removeChild(slot.symbolNode);
       }
       slot.metric = shown[i];
-      slot.symbol = std::make_unique<StatsSymbol>(shown[i], m_contentScale);
+      slot.symbol = std::make_unique<StatsSymbol>(shown[i], Tokens::componentBarIcon, m_contentScale);
       slot.symbolNode = slot.root->addChild(slot.symbol->takeRoot());
       slot.word->setText(shown[i] == Metric::GpuTemperature ? "GPU" : "");
     }

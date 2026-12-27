@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/requested.h"
 #include "core/timer_manager.h"
 #include "dbus/network/hotspot_clients.h"
 #include "dbus/network/hotspot_state.h"
@@ -32,7 +33,7 @@ public:
   [[nodiscard]] HotspotState state() const noexcept { return m_machine.state(); }
   // The requested state while a request is in flight, else the real one.
   [[nodiscard]] bool active() const noexcept {
-    return state() == HotspotState::On || state() == HotspotState::Activating;
+    return m_wish.value(state() == HotspotState::On || state() == HotspotState::Activating);
   }
   // Also true until the first plan reply, so no request takes the wrong path.
   [[nodiscard]] bool pending() const noexcept {
@@ -45,8 +46,8 @@ public:
   [[nodiscard]] bool requestedOn() const noexcept { return m_machine.requestedOn(); }
   // Turning the hotspot on now drops the connected Wi-Fi client.
   [[nodiscard]] bool turnsOffWifi() const noexcept { return m_plan.kind == ClientPlan::Kind::TurnsOffClient; }
-  // Returns false while a request is in flight or the hotspot is already in that state.
-  bool setEnabled(bool enabled);
+  // While another call is out, the request waits for it and is sent then; the newest one wins.
+  void setEnabled(bool enabled);
   // Runs after every state, error or details change.
   void setChangeCallback(std::function<void()> callback) { m_onChange = std::move(callback); }
 
@@ -95,6 +96,10 @@ private:
   void advance(bool changed);
   // Turns the hotspot on again once a restart for a new key has switched it off.
   void resumeRestart();
+  // Sends the user's wish once no call is out, or ends it when it is reached or its call was refused.
+  void followWish();
+  // False when the machine takes no such request now.
+  bool send(bool enabled);
   void clearDetails();
   void refreshClients();
   void run(HotspotWork work);
@@ -134,7 +139,9 @@ private:
   std::vector<hotspot_clients::Client> m_clients;
   // Drops credential replies that a newer refresh or a stop of the hotspot replaced.
   std::uint64_t m_detailsToken = 0;
-  // A new key is being saved: the hotspot takes no other request.
+  Requested<bool> m_wish{[this] { notify(true); }, std::chrono::seconds(60)};
+  bool m_wishSent = false; // the call that reaches m_wish is out or has ended
+  // A new key is being saved: a request waits for it.
   bool m_passwordBusy = false;
   // The hotspot is switching off to come back with the new key.
   bool m_restartPending = false;

@@ -311,7 +311,8 @@ void Application::initIpc() {
       return "error: no system bus\n";
     }
     // The result arrives later; `hotspot-status` shows it.
-    return m_hotspot->setEnabled(!m_hotspot->active()) ? "ok\n" : "error: a hotspot request is still running\n";
+    m_hotspot->setEnabled(!m_hotspot->active());
+    return "ok\n";
   });
   m_ipcService.bind(noctalia::cli::msg::hotspotStatus, [this](const std::string&) -> std::string {
     return m_hotspot != nullptr && m_hotspot->active() ? "on\n" : "off\n";
