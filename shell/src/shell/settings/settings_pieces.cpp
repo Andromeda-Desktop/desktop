@@ -138,7 +138,8 @@ namespace settings::pieces {
     // Four become two before they become one, so no row ends with a hole that a wider one had not.
     std::size_t columns = std::min(m_columns, shown.size());
     const auto columnWidth = [&] {
-      return std::floor((width - gap() * static_cast<float>(columns - 1)) / static_cast<float>(columns));
+      const float room = width - paddingLeft() - paddingRight();
+      return std::floor((room - gap() * static_cast<float>(columns - 1)) / static_cast<float>(columns));
     };
     while (columns > 1 && columnWidth() < m_minColumn) {
       columns /= 2;
@@ -146,7 +147,7 @@ namespace settings::pieces {
     const float column = columnWidth();
     LayoutConstraints constraints;
     constraints.setExactWidth(column);
-    float y = 0.0F;
+    float y = paddingTop();
     for (std::size_t row = 0; row < shown.size(); row += columns) {
       const std::size_t end = std::min(row + columns, shown.size());
       float height = 0.0F;
@@ -155,13 +156,13 @@ namespace settings::pieces {
       }
       y += row > 0 ? gap() : 0.0F;
       for (std::size_t i = row; arrangeChildren && i < end; ++i) {
-        const float left = static_cast<float>(i - row) * (column + gap());
+        const float left = paddingLeft() + static_cast<float>(i - row) * (column + gap());
         const float x = mirrorInRtl() && Style::rtl() ? width - left - column : left;
         shown[i]->arrange(renderer, LayoutRect{.x = x, .y = y, .width = column, .height = height});
       }
       y += height;
     }
-    return y;
+    return y + paddingBottom();
   }
 
   std::unique_ptr<Grid> pairs(float scale) {
