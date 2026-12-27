@@ -824,7 +824,6 @@ namespace settings {
       if (limit.supported && limit.enabledAvailable) {
         auto toggle = ui::toggle({
             .checked = limit.requestedEnabled.value_or(limit.enabled),
-            .enabled = !limit.requestPending,
             .scale = scale,
             .onChange = [&upower, path = battery.path](bool on) { (void)upower.enableChargeThreshold(path, on); },
         });
