@@ -27,6 +27,8 @@ namespace settings {
     [[nodiscard]] std::string fill(const Color& c, float alpha = 1.0F);
     [[nodiscard]] std::string fill(ColorRole role, float alpha = 1.0F);
     [[nodiscard]] std::string rect(const Place& r, float radius, const std::string& paint);
+    // Added to a light drawing's shapes, or a white one is lost on a pale wallpaper; empty in the dark.
+    [[nodiscard]] std::string paleEdge();
 
     // Bar, dock and menus over the wallpaper, and the paper of a window.
     [[nodiscard]] Color glassColor();
