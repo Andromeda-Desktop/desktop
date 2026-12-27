@@ -120,7 +120,7 @@ private:
     std::string text;
   };
   std::optional<Untold> m_untold;
-  std::map<recording::Id, std::string> m_exportUntold;
+  std::map<recording::Id, Untold> m_exportUntold;
   std::map<recording::Id, Work> m_work;
   std::vector<std::future<void>> m_tearingDown;
   std::map<recording::Id, std::unique_ptr<RecordingExport>> m_exports;

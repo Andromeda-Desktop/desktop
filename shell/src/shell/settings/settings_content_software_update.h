@@ -43,7 +43,7 @@ namespace settings {
   void addSoftwareUpdate(
       Flex& content, float scale, const SoftwareUpdateService* service, std::string_view detail,
       std::string_view shownDetails, const std::vector<std::pair<std::string, std::string>>& hookFailures,
-      bool checkDaily, const SoftwareUpdateActions& actions
+      bool checkDaily, bool options, const SoftwareUpdateActions& actions
   );
 
 } // namespace settings

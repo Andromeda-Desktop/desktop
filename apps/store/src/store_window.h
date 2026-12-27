@@ -48,6 +48,10 @@ private:
   void showSearch();
   void focusSearch();
   void rebuild();
+  // A rebuild for answers of the store: the ones that arrive together cause one.
+  void rebuildSoon();
+  // An answer that only some parts show: those take it over; a page that asked for it otherwise is built again.
+  void answered(const std::string& answer);
   void launch(const std::string& id);
   // Starts the app of a desktop file from `from`.
   bool start(const std::string& launch, AppWindow& from);
@@ -88,6 +92,7 @@ private:
   StoreSidebar* m_sidebar = nullptr;
   std::string m_typed;
   Timer m_searchDelay;
+  Timer m_gather; // answers on their way to one rebuild
   bool m_wantsSearchFocus = false;
   std::unique_ptr<WindowToast> m_toast;
   Timer m_toastTimer;

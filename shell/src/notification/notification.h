@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dbus/notice_target.h"
+
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -88,8 +90,10 @@ struct Notification {
   std::optional<NotificationImageData> imageData;
   std::optional<std::string> category;
   std::optional<std::string> desktopEntry;
-  // x-andromeda-settings-page hint: the default action opens this Settings page.
-  std::optional<std::string> settingsPage;
+  // What a tap opens: the shell's own target, or the page of another app's x-andromeda-settings-page hint.
+  NoticeTarget target = NoticeTarget::Nothing{};
+  // The shell's buttons that open something, by action key; saved with the history, unlike buttons that run code.
+  std::vector<std::pair<std::string, NoticeTarget>> buttonTargets = {};
   // x-andromeda-resident hint: an ongoing state; after a normal-length banner it rests in the centre island until closed.
   bool resident = false;
   // The "value" hint, 0..1: how far a download or a copy is. Not kept over a restart, its sender is gone then.
@@ -115,6 +119,11 @@ struct Notification {
     }
   }
   return false;
+}
+
+// A tap on it does something: it has a target, or the sender's "default" action.
+[[nodiscard]] inline bool opensOnTap(const Notification& notification) {
+  return !notification.target.nothing() || hasAction(notification, "default");
 }
 
 // The first `max` actions with a label, without "default" (the click on the notification itself).

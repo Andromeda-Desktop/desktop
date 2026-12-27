@@ -17,7 +17,7 @@ typedef struct _GFileMonitor GFileMonitor;
 // Network page (mockup files-v2-live.html §10, FILES-UI-SPEC §9) for FileBrowser::Listing::page: servers gvfs finds
 // on the LAN (network:///, which reads mDNS through Avahi in gvfsd, outside our process), saved servers, and a
 // "Connect to Server…" action. Mounts run through GIO (g_file_mount_enclosing_volume), so the share opens as a folder
-// under the gvfs FUSE path. All GIO calls are async on the GLib loop that libdesk-app pumps; nothing blocks the UI.
+// under the gvfs FUSE path. All GIO calls are async on the GLib loop that andromeda-app-kit pumps; nothing blocks the UI.
 class NetworkPage : public std::enable_shared_from_this<NetworkPage> {
 public:
   struct Actions {

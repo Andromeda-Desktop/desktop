@@ -20,6 +20,7 @@ namespace markup_app {
     ~MarkupApp() override;
 
   private:
+    void exportObjects(SessionBus& bus) override;
     void startup() override;
     void shutdown() override;
     void activate(const std::string& activationToken) override;

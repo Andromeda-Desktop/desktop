@@ -203,6 +203,18 @@ void OskView::setOpen(bool open) {
   }
 }
 
+void OskView::showAtRest() {
+  if (m_root == nullptr) {
+    return;
+  }
+  m_animations->cancel(std::exchange(m_openAnim, 0));
+  m_open = true;
+  m_shown = 1.0F;
+  m_root->setOpacity(1.0F);
+  m_root->setTranslation(0.0F, 0.0F);
+  m_root->setVisible(true);
+}
+
 void OskView::settle() {
   m_root->setVisible(m_open);
   if (!m_open && m_closed) {

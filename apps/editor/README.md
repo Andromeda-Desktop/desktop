@@ -1,7 +1,7 @@
 # Andromeda Text Editor (development build)
 
 Run from the repository root in a Linux Wayland development session with the
-normal libdesk-app dependencies, GCC 14+, Python 3, Meson, Ninja and just.
+normal andromeda-app-kit dependencies, GCC 14+, Python 3, Meson, Ninja and just.
 Build the matching shared libdesk rather than loading an older installed one.
 
 ```sh
@@ -13,12 +13,12 @@ just test editor
 For a clean checkout, the focused equivalent is:
 
 ```sh
-tools/build.sh meson setup apps/editor/build apps/editor --buildtype=debug -Ddebug=false -Dlibdesk-app:shared_app_lib=true
+tools/build.sh meson setup apps/editor/build apps/editor --buildtype=debug -Ddebug=false -Dandromeda-app-kit:shared_app_lib=true
 tools/build.sh ninja -C apps/editor/build -j2 andromeda-editor storage_test recovery_client
 tools/build.sh meson test -C apps/editor/build --no-rebuild --print-errorlogs editor_storage editor_recovery
-tools/build.sh meson setup libdesk-ui/build libdesk-ui --buildtype=debug -Ddebug=false
-tools/build.sh ninja -C libdesk-ui/build -j2 text_document_test
-tools/build.sh meson test -C libdesk-ui/build --no-rebuild --print-errorlogs text_document
+tools/build.sh meson setup andromeda-ui/build andromeda-ui --buildtype=debug -Ddebug=false
+tools/build.sh ninja -C andromeda-ui/build -j2 text_document_test
+tools/build.sh meson test -C andromeda-ui/build --no-rebuild --print-errorlogs text_document
 ```
 
 Run setup only for new build directories. The launcher and appd module share

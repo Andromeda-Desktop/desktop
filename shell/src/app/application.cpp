@@ -304,6 +304,9 @@ Application::Application()
       });
     }
   }
+  m_focusTimerSaved = m_focusTimer.changed().connect([this] {
+    (void)m_configService.setStateString("focus", "timer", focus_timer::store(m_focusTimer.state()));
+  });
   m_notificationManager.restoreMutes(m_configService.stateString("notifications", "muted").value_or(""));
   m_notificationManager.setOneAlert(m_configService.stateBool("android", "one_alert").value_or(true));
   m_notificationManager.setMutesChangedCallback([this] {
@@ -330,7 +333,10 @@ Application::Application()
       apps = i18n::tr("notifications.internal.focus-summary-more", "apps", apps, "count", held.size() - 3);
     }
     (void)m_notificationManager.addInternal(
-        kShellNotificationAppName, i18n::trp("notifications.internal.focus-summary", total, "focus", ended.name), apps
+        {.appName = kShellNotificationAppName,
+         .summary = i18n::trp("notifications.internal.focus-summary", total, "focus", ended.name),
+         .body = apps,
+         .target = NoticeTarget::NotificationPanel{}}
     );
   });
   m_notificationManager.setStateCallback([this] {
@@ -340,7 +346,9 @@ Application::Application()
     if (m_andromedaShellService != nullptr) {
       m_andromedaShellService->notificationStateChanged();
     }
+    m_settingsWindow.onNotificationStateChanged();
     scheduleNotificationShellRefresh();
+    m_desktopWidgetsController.requestUpdate();
   });
 }
 

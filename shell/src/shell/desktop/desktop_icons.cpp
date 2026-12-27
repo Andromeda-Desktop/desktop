@@ -95,6 +95,7 @@ namespace {
     Copy,
     Properties,
     DeletePermanently,
+    EditWidgets,
     OpenFastGraphics,
     AlwaysFastGraphics,
     OpenWithFirst = 100, // + index into the app list of the menu
@@ -337,13 +338,22 @@ void DesktopIcons::onDropTarget(float x, float y, std::uint32_t action, const st
     endSystemDrag(true);
     return;
   }
+  const std::vector<std::filesystem::path> dropped = urisToPaths(data);
+  if (m_fileDropHandler && m_surface != nullptr
+      && m_fileDropHandler(
+          m_output, x + static_cast<float>(m_surface->marginLeft()), y + static_cast<float>(m_surface->marginTop()),
+          dropped
+      )) {
+    done(true);
+    return;
+  }
   if (folder.has_value()) {
     kLog.debug("desktop drop {} into {}", move ? "moves" : "copies", Private{m_cells[*folder].info->name});
-    transferIn(urisToPaths(data), pathOf(*m_cells[*folder].info), move, std::nullopt, false, done);
+    transferIn(dropped, pathOf(*m_cells[*folder].info), move, std::nullopt, false, done);
   } else {
     const Slot slot = slotAt(x, y);
     kLog.debug("desktop drop {} in at {},{}", move ? "moves" : "copies", slot.column, slot.row);
-    transferIn(urisToPaths(data), m_dir, move, std::pair{x, y}, false, done);
+    transferIn(dropped, m_dir, move, std::pair{x, y}, false, done);
   }
 }
 
@@ -1803,6 +1813,9 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
       {.id = ChangeWallpaper, .label = i18n::tr("desktop-icons.change-wallpaper")},
       {.id = DesktopSettings, .label = i18n::tr("desktop-icons.settings")},
   };
+  if (m_editWidgets && m_config->config().desktopWidgets.enabled) {
+    entries.insert(entries.end() - 1, {.id = EditWidgets, .label = i18n::tr("desktop-icons.edit-widgets")});
+  }
   if (m_menu == nullptr) {
     m_menu = std::make_unique<ContextMenuPopup>(*m_wayland, *m_renderContext);
   }
@@ -1840,6 +1853,9 @@ void DesktopIcons::openDesktopMenu(float x, float y) {
       break;
     case DesktopSettings:
       PanelManager::instance().openSettingsWindow("desktop", true);
+      break;
+    case EditWidgets:
+      m_editWidgets();
       break;
     case IconSmall:
     case IconMedium:

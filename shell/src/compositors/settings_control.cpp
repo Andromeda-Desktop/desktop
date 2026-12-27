@@ -29,7 +29,10 @@ struct SettingsControlListeners {
   setting(void* data, dsk_settings_manager_v1* /*manager*/, const char* key, const char* value, uint32_t customized) {
     SettingsControl& control = self(data);
     // Settings arrive in batches closed by done, which notifies once.
-    control.m_settings.insert_or_assign(key, CompositorSetting{.value = value, .customized = customized != 0});
+    control.m_echoed.insert_or_assign(key, CompositorSetting{.value = value, .customized = customized != 0});
+    if (!control.m_sent.contains(key)) {
+      control.showEchoed(key);
+    }
   }
 
   static void keybind(
@@ -69,6 +72,7 @@ struct SettingsControlListeners {
     control.m_lastFailure = reason;
     if (*key == '\0') {
       control.m_answered = control.m_generation; // in place of applied
+      control.answer(control.m_answered);
     }
     if (control.m_onChange) {
       control.m_onChange();
@@ -79,6 +83,9 @@ struct SettingsControlListeners {
   static void applied(void* data, dsk_settings_manager_v1* /*manager*/, uint32_t generation) {
     SettingsControl& control = self(data);
     control.m_answered = generation;
+    if (control.answer(generation) && control.m_onChange) {
+      control.m_onChange();
+    }
     if (control.settled() && control.m_onSettled) {
       control.m_onSettled();
     }
@@ -142,7 +149,41 @@ void SettingsControl::set(const std::string& key, const std::string& value) {
     m_lastFailure.clear();
     dsk_settings_manager_v1_set(m_manager, key.c_str(), value.c_str());
     requestSent();
+    // A cleared key falls back to a default only the compositor knows; before version 3 nothing answers a commit.
+    if (m_version >= 3 && !value.empty()) {
+      m_settings.insert_or_assign(key, CompositorSetting{.value = value, .customized = true});
+      m_sent.insert_or_assign(key, m_batch == Batch::None ? m_generation : m_generation + 1);
+    } else {
+      m_sent.erase(key);
+      showEchoed(key);
+    }
   }
+}
+
+bool SettingsControl::showEchoed(const std::string& key) {
+  const auto real = m_echoed.find(key);
+  if (real == m_echoed.end()) {
+    return m_settings.erase(key) > 0;
+  }
+  const auto [shown, added] = m_settings.try_emplace(key, real->second);
+  if (added) {
+    return true;
+  }
+  const bool changed = shown->second.value != real->second.value || shown->second.customized != real->second.customized;
+  shown->second = real->second;
+  return changed;
+}
+
+bool SettingsControl::answer(std::uint32_t generation) {
+  bool changed = false;
+  std::erase_if(m_sent, [&](const auto& sent) {
+    if (sent.second > generation) {
+      return false;
+    }
+    changed = showEchoed(sent.first) || changed;
+    return true;
+  });
+  return changed;
 }
 
 void SettingsControl::setInLayer(const std::string& layer, const std::string& key, const std::string& value) {

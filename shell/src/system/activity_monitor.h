@@ -48,7 +48,9 @@ public:
   // unit ends or the shell leaves the bus.
   enum class Efficiency : std::uint8_t { Off, Requesting, On, Releasing };
   [[nodiscard]] Efficiency efficiency(const std::string& unit) const;
-  // Off -> Requesting -> On and On -> Releasing -> Off; a call in a Requesting or Releasing state does nothing.
+  // The newest choice, which a switch shows while a hold or a release is on its way.
+  [[nodiscard]] bool efficiencyWanted(const std::string& unit) const;
+  // Off -> Requesting -> On and On -> Releasing -> Off; a choice made while a call runs is carried out after it.
   // done gets the D-Bus error text, or "" on success.
   void setEfficiency(const std::string& unit, bool on, std::function<void(std::string error)> done);
   // Changes with every Efficiency state change.
@@ -66,6 +68,8 @@ private:
   void sampleNow();
   // Asks the compositor for each app unit's QoS tier; the reply updates the rows.
   void requestTiers();
+  void requestHold(const std::string& unit);
+  void releaseHold(const std::string& unit);
 
   WindowPids m_windowPids;
   ChangeCallback m_onChange;
@@ -81,6 +85,8 @@ private:
   struct EfficiencyHold {
     Efficiency state = Efficiency::Off;
     std::string holdId; // set in On and Releasing
+    bool wanted = false;
+    std::function<void(std::string error)> done; // of the newest choice
   };
   std::map<std::string, EfficiencyHold> m_efficiency; // by unit; Off units have no entry
   std::uint64_t m_efficiencyVersion = 0;

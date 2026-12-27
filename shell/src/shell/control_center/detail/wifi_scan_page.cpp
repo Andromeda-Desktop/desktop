@@ -239,7 +239,7 @@ namespace control_center {
   void WifiScanDetailPage::onFrame(qr_scan::Frame&& frame) {
     m_frame = std::move(frame);
     m_frameUploaded = false;
-    PanelManager::instance().requestUpdateOnly();
+    requestFrame(false);
   }
 
   void WifiScanDetailPage::onResult(qr_scan::Result&& result) {

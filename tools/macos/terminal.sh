@@ -7,7 +7,7 @@ root=$PWD
 out=${OUT:-/var/tmp/andromeda-macos}
 cross=$HOME/.cache/andromeda-mac/cross.ini
 [ -f "$cross" ] || tools/macos/deps.py
-ghostty_lib=$root/libdesk-term/libghostty-vt/prefix-macos/lib
+ghostty_lib=$root/andromeda-term/libghostty-vt/prefix-macos/lib
 
 tools/build-libghostty.sh macos
 [ -d apps/terminal/build-macos ] || meson setup apps/terminal/build-macos apps/terminal --cross-file "$cross" -Dplatform=macos --buildtype=release
@@ -35,9 +35,9 @@ CARGO_BUILD_TARGET=aarch64-apple-darwin tools/rust-notices.py "$res/licenses/rus
   apps/terminal/{ptyd,agentd,term-hook}/Cargo.toml system/crates/andromeda-app-updater/Cargo.toml
 
 mkdir -p "$res/assets" "$res/terminfo"
-rsync -a --exclude '*-wallpaper.png' libdesk-ui/assets/ "$res/assets/"
-cp -r libdesk-term/data/shell-integration "$res/"
-cp -r libdesk-ui/themes "$res/"
+rsync -a --exclude '*-wallpaper.png' andromeda-ui/assets/ "$res/assets/"
+cp -r andromeda-term/data/shell-integration "$res/"
+cp -r andromeda-ui/themes "$res/"
 tic -x -o "$res/terminfo" apps/terminal/data/andromeda.terminfo
 # macOS ncurses looks entries up under the hex name of their first letter.
 # tic on a Mac writes them so already.

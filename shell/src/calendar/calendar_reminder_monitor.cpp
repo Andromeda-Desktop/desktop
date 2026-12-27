@@ -4,7 +4,6 @@
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "i18n/i18n.h"
-#include "net/url_open.h"
 #include "notification/notification_manager.h"
 #include "time/time_format.h"
 
@@ -23,9 +22,7 @@ namespace {
   constexpr std::string_view kFiredKey = "fired";
   constexpr std::string_view kDigestDateKey = "digest_date";
 
-  // Outstanding clickable reminders tracked at once. Reminders are infrequent, so this only guards
-  // against unbounded growth when they are never clicked.
-  constexpr std::size_t kMaxTrackedActionUrls = 32;
+  constexpr const char* kCalendarApp = "dev.andromeda.Time";
   // A reminder must survive the user stepping away from the desk, so it never auto-expires:
   // NotificationManager treats a zero timeout as "no expiry". A notification filter with
   // allow_permanent = false can still downgrade it.
@@ -68,10 +65,6 @@ void CalendarReminderMonitor::initialize() {
     return;
   }
   loadPersistedState();
-  m_notifications.addInternalActionCallback([this](
-                                                std::uint32_t id, const std::string& actionKey,
-                                                const std::string& activationToken, const std::string& /*sender*/
-                                            ) { onNotificationAction(id, actionKey, activationToken); });
   m_initialized = true;
 }
 
@@ -216,34 +209,21 @@ void CalendarReminderMonitor::fireReminder(
       std::chrono::system_clock::to_time_t(event.start), m_configService.config().shell.timeFormat
   );
 
-  NotificationRequest request;
+  // A meeting link (resolveEventLink restricts it to http and https) opens from the tap.
+  NoticeTarget target = event.url.empty() ? NoticeTarget(NoticeTarget::App{kCalendarApp})
+                                          : NoticeTarget(NoticeTarget::Link{event.url});
   // The app name must match the other calendar notifications so notification filters can target them.
-  request.appName = i18n::tr("notifications.internal.calendar");
-  request.summary = event.title.empty() ? i18n::tr("notifications.internal.calendar-reminder-untitled") : event.title;
-  request.body = reminderBody(calendar::countdownMinutes(event.start, now), timeText, event.location);
-  request.urgency = Urgency::Normal; // Urgency::Low is excluded from history unconditionally
-  request.timeout = kStayUntilDismissed;
-  request.origin = NotificationOrigin::Internal;
-  request.dndPolicy = NotificationDndPolicy::Respect;
-  request.persistInHistory = true;
-  request.icon = std::string("andromeda-glyph:calendar-clock");
-
-  // Events with a resolved meeting link become clickable: the toast maps a left click on its body to
-  // the freedesktop "default" action.
-  const bool clickable = !event.url.empty();
-  if (clickable) {
-    request.actions = {"default", i18n::tr("notifications.internal.calendar-reminder-open")};
-  }
-
-  const std::uint32_t id = m_notifications.addOrReplace(std::move(request));
+  const std::uint32_t id = m_notifications.addInternal(
+      {.appName = i18n::tr("notifications.internal.calendar"),
+       .summary = event.title.empty() ? i18n::tr("notifications.internal.calendar-reminder-untitled") : event.title,
+       .body = reminderBody(calendar::countdownMinutes(event.start, now), timeText, event.location),
+       .target = std::move(target),
+       .timeout = kStayUntilDismissed,
+       .persistInHistory = true,
+       .icon = "andromeda-glyph:calendar-clock"}
+  );
   if (id == 0) {
     return;
-  }
-  if (clickable) {
-    m_actionUrls.emplace_back(id, event.url);
-    while (m_actionUrls.size() > kMaxTrackedActionUrls) {
-      m_actionUrls.pop_front();
-    }
   }
   if (calendar::countdownNextChange(event.start, now).has_value()) {
     if (m_countdowns.size() >= kMaxLiveCountdowns) {
@@ -276,36 +256,16 @@ CalendarReminderMonitor::refreshCountdowns(std::chrono::system_clock::time_point
   return wake;
 }
 
-void CalendarReminderMonitor::onNotificationAction(
-    std::uint32_t id, const std::string& actionKey, const std::string& activationToken
-) {
-  if (actionKey != "default") {
-    return;
-  }
-  const auto it = std::ranges::find(m_actionUrls, id, &std::pair<std::uint32_t, std::string>::first);
-  if (it == m_actionUrls.end()) {
-    return;
-  }
-  const std::string url = it->second;
-  m_actionUrls.erase(it);
-  // resolveEventLink already restricted this to http(s), so it is safe to hand to xdg-open.
-  if (!net::openInBrowser(url, activationToken)) {
-    kLog.warn("failed to open meeting link for notification #{}", id);
-  }
-}
-
 void CalendarReminderMonitor::fireCatchUpSummary(std::size_t remaining) {
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.calendar");
-  request.summary = i18n::tr("notifications.internal.calendar-reminder-catchup-title");
-  request.body = i18n::tr("notifications.internal.calendar-reminder-catchup-body", "count", remaining);
-  request.urgency = Urgency::Normal;
-  request.timeout = kStayUntilDismissed;
-  request.origin = NotificationOrigin::Internal;
-  request.dndPolicy = NotificationDndPolicy::Respect;
-  request.persistInHistory = true;
-  request.icon = std::string("andromeda-glyph:calendar-clock");
-  (void)m_notifications.addOrReplace(std::move(request));
+  (void)m_notifications.addInternal(
+      {.appName = i18n::tr("notifications.internal.calendar"),
+       .summary = i18n::tr("notifications.internal.calendar-reminder-catchup-title"),
+       .body = i18n::tr("notifications.internal.calendar-reminder-catchup-body", "count", remaining),
+       .target = NoticeTarget::App{kCalendarApp},
+       .timeout = kStayUntilDismissed,
+       .persistInHistory = true,
+       .icon = "andromeda-glyph:calendar-clock"}
+  );
 }
 
 void CalendarReminderMonitor::fireDigest(std::span<const CalendarEvent* const> events) {
@@ -322,15 +282,13 @@ void CalendarReminderMonitor::fireDigest(std::span<const CalendarEvent* const> e
     body += i18n::tr("notifications.internal.calendar-digest-more", "count", events.size() - listed);
   }
 
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.calendar");
-  request.summary = i18n::tr("notifications.internal.calendar-digest-title");
-  request.body = std::move(body);
-  request.urgency = Urgency::Normal;
-  request.timeout = kStayUntilDismissed;
-  request.origin = NotificationOrigin::Internal;
-  request.dndPolicy = NotificationDndPolicy::Respect;
-  request.persistInHistory = true;
-  request.icon = std::string("andromeda-glyph:calendar-event");
-  (void)m_notifications.addOrReplace(std::move(request));
+  (void)m_notifications.addInternal(
+      {.appName = i18n::tr("notifications.internal.calendar"),
+       .summary = i18n::tr("notifications.internal.calendar-digest-title"),
+       .body = std::move(body),
+       .target = NoticeTarget::App{kCalendarApp},
+       .timeout = kStayUntilDismissed,
+       .persistInHistory = true,
+       .icon = "andromeda-glyph:calendar-event"}
+  );
 }

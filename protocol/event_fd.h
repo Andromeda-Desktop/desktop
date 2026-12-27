@@ -6,7 +6,7 @@
 #include <cerrno>
 #include <cstdint>
 
-// The Linux wake signal between a thread and a poll loop (AR3), for every binary: libc only. libdesk-ui code uses
+// The Linux wake signal between a thread and a poll loop (AR3), for every binary: libc only. andromeda-ui code uses
 // sys::WakeFd and the compositor MainLoopWorker, which are built on it.
 namespace event_fd {
 

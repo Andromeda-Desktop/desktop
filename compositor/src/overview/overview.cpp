@@ -530,7 +530,8 @@ namespace andromeda {
     const bool fadeTint = tintable
         && config().appearance.blur.optimized
         && (!m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node.enabled
-            || countBuffers(state.output->layerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)) == 0);
+            || (countBuffers(state.output->layerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)) == 0
+                && countBuffers(state.output->desktopCoverTree()) == 0));
     const bool blurTint = tintable && (m_progress >= 1.0 || fadeTint);
     if (state.backgroundBlur.has_value()) {
       const float amount = blurTint ? backgroundTint[3] : 0.0F;
@@ -1419,6 +1420,7 @@ namespace andromeda {
     // background layer stays: it is the blur source and what shows around the filmstrip.
     if (config().overview.workspaceWallpaper) {
       wlr_scene_node_set_enabled(&m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, false);
+      wlr_scene_node_set_enabled(&m_server->desktopCoverTree()->node, false);
     }
 
     m_server->clearKeyboardFocus();
@@ -1984,6 +1986,7 @@ namespace andromeda {
       applyPinnedOpacity(1.0F);
     }
     wlr_scene_node_set_enabled(&m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM)->node, true);
+    wlr_scene_node_set_enabled(&m_server->desktopCoverTree()->node, true);
 
     m_active = false;
     m_closing = false;

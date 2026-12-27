@@ -68,6 +68,11 @@ public:
   void onKeyboardEvent(const KeyboardEvent& event);
   // Copies an app's .desktop file into ~/Desktop as a shortcut (one FileOps1 job, undo with Ctrl+Z).
   void addShortcut(const std::filesystem::path& desktopEntry);
+  using FileDropHandler =
+      std::function<bool(wl_output*, float, float, const std::vector<std::filesystem::path>&)>;
+  void setFileDropHandler(FileDropHandler handler) { m_fileDropHandler = std::move(handler); }
+  // The desktop menu's "Edit Widgets".
+  void setEditWidgetsHandler(std::function<void()> handler) { m_editWidgets = std::move(handler); }
 
 private:
   struct Slot {
@@ -251,6 +256,8 @@ private:
   std::vector<std::shared_ptr<const FileInfo>> m_singles;
   std::map<StackKind, std::vector<std::shared_ptr<const FileInfo>>> m_groups;
   std::unique_ptr<DesktopFileOps> m_fileOps;
+  FileDropHandler m_fileDropHandler;
+  std::function<void()> m_editWidgets;
   SessionBus* m_bus = nullptr;
   std::unique_ptr<sdbus::IProxy> m_fileManager;
   // The files this client put on the clipboard (the compositor gives no offer back to the owner).

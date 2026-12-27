@@ -65,7 +65,7 @@ A dev shell is also available via `nix develop`.
 
 ## Share picker
 
-The picker is an Andromeda window that shows previews of your screens and windows. It is built with `libdesk-app`.
+The picker is an Andromeda window that shows previews of your screens and windows. It is built with `andromeda-app-kit`.
 
 ## Configuration
 

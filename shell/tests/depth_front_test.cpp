@@ -430,7 +430,8 @@ namespace {
   std::optional<std::vector<std::uint8_t>> shownBy(
       ClockDepth& depth, const ClockBackdrop& backdrop, const GlassCoverage& coverage, const char* place = "clock"
   ) {
-    return depth.front(backdrop, coverage, {.place = place, .draw = [coverage] { return std::vector{coverage}; }});
+    const auto draw = [coverage] { return ClockFacesJob([coverage] { return std::vector{coverage}; }); };
+    return depth.front(backdrop, coverage, {.place = place, .draw = draw});
   }
 
   void aLateResultIsDropped() {

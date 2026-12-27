@@ -106,5 +106,8 @@ int main() {
   glyph.clearDirty();
   glyph.setCodepoint(U'\uE001');
   TEST_CHECK(glyph.selfPaintDirty());
+  glyph.clearDirty();
+  glyph.setFontSize(glyph.fontSize() + 1.0F);
+  TEST_CHECK(glyph.selfPaintDirty());
   return 0;
 }

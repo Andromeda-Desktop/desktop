@@ -8,7 +8,7 @@ project('andromeda-terminal', ['c', 'cpp'],
   ],
 )
 
-# Terminal (.agent/TASK-terminal.md): the app around libdesk-term (PTY, libghostty-vt, TerminalView).
+# Terminal (.agent/TASK-terminal.md): the app around andromeda-term (PTY, libghostty-vt, TerminalView).
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
 cpp = meson.get_compiler('cpp')
@@ -19,10 +19,10 @@ endif
 
 is_macos = get_option('platform') == 'macos'
 _platform_opt = ['platform=' + get_option('platform')]
-# libdesk-ui comes only through libdesk-app (apps/AGENTS.md).
-_desk_app_dep = subproject('libdesk-app', default_options: _platform_opt + ['shared_app_lib=true']).get_variable('desk_app_dep')
+# andromeda-ui comes only through andromeda-app-kit (apps/AGENTS.md).
+_desk_app_dep = subproject('andromeda-app-kit', default_options: _platform_opt + ['shared_app_lib=true']).get_variable('desk_app_dep')
 # PTY session, VT engine and the TerminalView grid; the Files pane hosts the same view.
-_desk_term_sp = subproject('libdesk-term', default_options: _platform_opt)
+_desk_term_sp = subproject('andromeda-term', default_options: _platform_opt)
 _desk_term_dep = _desk_term_sp.get_variable('desk_term_dep')
 # The .app bundle has no socket activation or libexec: ptyd and agentd sit beside the executable.
 _helpers_arg = is_macos ? ['-DANDROMEDA_HELPERS_BESIDE_EXE'] : []
@@ -100,7 +100,7 @@ _agent_dep = declare_dependency(link_with: _agent, include_directories: include_
 test('agent_session', executable('agent_session_test', 'tests/agent_session_test.cpp',
   dependencies: _agent_dep, cpp_args: _warnings))
 
-# Preferences file model (libdesk-term): TOML parse and write, no IO.
+# Preferences file model (andromeda-term): TOML parse and write, no IO.
 test('settings', executable('settings_test', 'tests/settings_test.cpp',
   dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings),
   args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
@@ -194,7 +194,7 @@ executable('andromeda-terminal', _app_src, 'src/main.cpp',
 )
 else
 # The app is a library (desk_app_main) so andromeda-appd can load it in a forked child; the executable only calls it.
-_desk_app_sp = subproject('libdesk-app')
+_desk_app_sp = subproject('andromeda-app-kit')
 _desk_shared_dep = _desk_app_sp.get_variable('desk_app_shared_dep')
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 _terminal_app = shared_library('andromeda-terminal', _app_src,

@@ -191,17 +191,15 @@ namespace setup {
         m_problemNotification = 0;
       }
     } else if (m_model.complain(m_problem->kind)) {
-      NotificationRequest request;
-      request.replacesId = m_problemNotification;
-      request.appName = i18n::tr("settings.window.native-title");
-      request.desktopEntry = "dev.andromeda.Settings";
-      request.summary = i18n::tr("notifications.internal.setup-folder-failed");
-      request.body = problemText(*m_problem);
-      request.origin = NotificationOrigin::Internal;
-      request.persistInHistory = true;
-      request.actions = {"default", i18n::tr("notifications.internal.setup-folder-show")};
-      request.settingsPage = "your-setup";
-      m_problemNotification = m_notifications.addOrReplace(std::move(request));
+      m_problemNotification = m_notifications.addInternal(
+          {.replacesId = m_problemNotification,
+           .appName = i18n::tr("settings.window.native-title"),
+           .summary = i18n::tr("notifications.internal.setup-folder-failed"),
+           .body = problemText(*m_problem),
+           .target = NoticeTarget::SettingsPage{"your-setup"},
+           .persistInHistory = true,
+           .desktopEntry = "dev.andromeda.Settings"}
+      );
     }
     if (differs && m_changed) {
       m_changed();
@@ -366,18 +364,16 @@ namespace setup {
     if (!m_model.announce(!m_status.outside.empty(), documents(*m_status.path))) {
       return;
     }
-    NotificationRequest request;
-    request.replacesId = m_notification;
-    // Without the desktop entry the name is matched against installed apps.
-    request.appName = i18n::tr("settings.window.native-title");
-    request.desktopEntry = "dev.andromeda.Settings";
-    request.summary = i18n::tr("notifications.internal.setup-folder-changed");
-    request.body = i18n::tr("notifications.internal.setup-folder-changed-body");
-    request.origin = NotificationOrigin::Internal;
-    request.persistInHistory = true;
-    request.actions = {"default", i18n::tr("notifications.internal.setup-folder-review")};
-    request.settingsPage = "your-setup";
-    m_notification = m_notifications.addOrReplace(std::move(request));
+    m_notification = m_notifications.addInternal(
+        {.replacesId = m_notification,
+         // Without the desktop entry the name is matched against installed apps.
+         .appName = i18n::tr("settings.window.native-title"),
+         .summary = i18n::tr("notifications.internal.setup-folder-changed"),
+         .body = i18n::tr("notifications.internal.setup-folder-changed-body"),
+         .target = NoticeTarget::SettingsPage{"your-setup"},
+         .persistInHistory = true,
+         .desktopEntry = "dev.andromeda.Settings"}
+    );
   }
 
   FileStamps Folder::documents(const std::filesystem::path& folder) {

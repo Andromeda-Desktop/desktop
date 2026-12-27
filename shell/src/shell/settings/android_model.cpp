@@ -141,7 +141,7 @@ void AndroidModel::refresh() {
     return;
   }
   m_refresh = Refresh::Running;
-  run({"settings"}, [this](Answer answer) {
+  run({"settings"}, [this, reading = std::exchange(m_toRead, {})](Answer answer) {
     const bool again = m_refresh == Refresh::Stale;
     m_refresh = Refresh::Idle;
     auto runner = answer.ok ? android::parseRunner(answer.text) : std::nullopt;
@@ -157,9 +157,14 @@ void AndroidModel::refresh() {
     } else {
       m_errors[""] = answer.text;
     }
+    bool ended = false;
+    for (const Wish& wish : reading) {
+      ended = m_choices.at(wish.choice).end(wish.ticket) || ended;
+    }
+    showChoices();
     // An app's icon comes with its desktop entry, which the desktop can see a moment after the runner lists the app.
     const auto entries = desktopEntriesVersion();
-    if (std::exchange(m_entries, entries) != entries || changed) {
+    if (std::exchange(m_entries, entries) != entries || changed || ended) {
       m_changed();
     }
     if (again) {
@@ -168,9 +173,20 @@ void AndroidModel::refresh() {
   });
 }
 
-void AndroidModel::act(const std::string& about, std::vector<std::string> args, std::function<void()> done) {
+void AndroidModel::showChoices() {
+  m_shown = m_runner;
+  for (const auto& [choice, wish] : m_choices) {
+    if (const auto value = wish.wanted()) {
+      android::choose(m_shown, choice.first, choice.second, *value);
+    }
+  }
+}
+
+void AndroidModel::act(
+    const std::string& about, std::vector<std::string> args, std::function<void()> done, std::optional<Wish> wish
+) {
   ++m_busy[about];
-  m_actions.push_back({.about = about, .args = std::move(args), .done = std::move(done)});
+  m_actions.push_back({.about = about, .args = std::move(args), .done = std::move(done), .wish = std::move(wish)});
   if (m_actions.size() == 1) {
     actNext();
   }
@@ -189,11 +205,17 @@ void AndroidModel::actNext() {
     }
     if (answer.ok) {
       m_errors.erase(action.about);
+      if (action.wish) {
+        m_toRead.push_back(*action.wish);
+      }
       if (action.done) {
         action.done();
       }
     } else {
       m_errors[action.about] = answer.text;
+      if (action.wish && m_choices.at(action.wish->choice).end(action.wish->ticket)) {
+        showChoices();
+      }
     }
     m_changed();
     refresh();
@@ -206,7 +228,15 @@ void AndroidModel::set(const std::string& package, const std::string& key, const
     args.insert(args.end(), {"--app", package});
   }
   args.insert(args.end(), {key, value});
-  act(package, std::move(args));
+  if (key == "keys_edit") { // opens the editor: there is no choice to show
+    act(package, std::move(args));
+    return;
+  }
+  const auto it = m_choices.try_emplace(Choice{package, key}).first;
+  const auto ticket = it->second.request(value);
+  // In place: the caller may hold the app it pressed on.
+  android::choose(m_shown, package, key, value);
+  act(package, std::move(args), {}, Wish{.choice = it->first, .ticket = ticket});
 }
 
 void AndroidModel::reset(const std::string& package) {
@@ -214,6 +244,12 @@ void AndroidModel::reset(const std::string& package) {
   if (!package.empty()) {
     args.insert(args.end(), {"--app", package});
   }
+  for (auto& [choice, wish] : m_choices) {
+    if (choice.first == package) {
+      wish.reset();
+    }
+  }
+  showChoices();
   act(package, std::move(args));
 }
 

@@ -36,6 +36,9 @@ namespace compositors {
     [[nodiscard]] virtual std::optional<std::string> focusedOutputName() const = 0;
     [[nodiscard]] virtual std::unordered_map<std::string, bool> outputPowerStates() const = 0;
     virtual void setOutputPowerChangeCallback(CompositorPlatform::ChangeCallback callback) = 0;
+    [[nodiscard]] virtual std::optional<std::unordered_map<std::string, OutputWorkArea>> outputWorkAreas() const = 0;
+    virtual void setOutputWorkAreaChangeCallback(CompositorPlatform::ChangeCallback callback) = 0;
+    virtual void requestOutputWorkAreas(CompositorPlatform::ChangeCallback done) = 0;
   };
 
   class OutputPowerBackend {
@@ -118,6 +121,25 @@ namespace {
     void setOutputPowerChangeCallback(CompositorPlatform::ChangeCallback callback) override {
       if constexpr (requires { m_backend.setOutputPowerChangeCallback(std::move(callback)); }) {
         m_backend.setOutputPowerChangeCallback(std::move(callback));
+      }
+    }
+
+    [[nodiscard]] std::optional<std::unordered_map<std::string, OutputWorkArea>> outputWorkAreas() const override {
+      if constexpr (requires { m_backend.outputWorkAreas(); }) {
+        return m_backend.outputWorkAreas();
+      }
+      return std::nullopt;
+    }
+
+    void setOutputWorkAreaChangeCallback(CompositorPlatform::ChangeCallback callback) override {
+      if constexpr (requires { m_backend.setOutputWorkAreaChangeCallback(std::move(callback)); }) {
+        m_backend.setOutputWorkAreaChangeCallback(std::move(callback));
+      }
+    }
+
+    void requestOutputWorkAreas(CompositorPlatform::ChangeCallback done) override {
+      if constexpr (requires { m_backend.requestOutputWorkAreas(std::move(done)); }) {
+        m_backend.requestOutputWorkAreas(std::move(done));
       }
     }
 
@@ -1181,6 +1203,29 @@ bool CompositorPlatform::shouldSuppressLockTransition() const {
 void CompositorPlatform::setOutputPowerChangeCallback(const ChangeCallback& callback) {
   for (auto& backend : m_focusedOutputBackends) {
     backend->setOutputPowerChangeCallback(callback);
+  }
+}
+
+bool CompositorPlatform::tracksOutputWorkAreas() const noexcept { return !m_focusedOutputBackends.empty(); }
+
+std::optional<std::unordered_map<std::string, OutputWorkArea>> CompositorPlatform::outputWorkAreas() const {
+  for (const auto& backend : m_focusedOutputBackends) {
+    if (auto areas = backend->outputWorkAreas()) {
+      return areas;
+    }
+  }
+  return std::nullopt;
+}
+
+void CompositorPlatform::setOutputWorkAreaChangeCallback(const ChangeCallback& callback) {
+  for (auto& backend : m_focusedOutputBackends) {
+    backend->setOutputWorkAreaChangeCallback(callback);
+  }
+}
+
+void CompositorPlatform::requestOutputWorkAreas(const ChangeCallback& done) {
+  for (auto& backend : m_focusedOutputBackends) {
+    backend->requestOutputWorkAreas(done);
   }
 }
 

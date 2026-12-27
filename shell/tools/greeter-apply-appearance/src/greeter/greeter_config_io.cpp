@@ -700,6 +700,9 @@ namespace {
       lockscreen.insert_or_assign("keyboard_look", ls.keyboardLook);
       lockscreen.insert_or_assign("keyboard_open", ls.keyboardOpen);
       lockscreen.insert_or_assign("language", ls.language);
+      if (ls.uiScale.has_value()) {
+        lockscreen.insert_or_assign("ui_scale", *ls.uiScale);
+      }
       root.insert("lockscreen", std::move(lockscreen));
     }
 

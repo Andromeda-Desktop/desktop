@@ -24,6 +24,12 @@ namespace settings {
   class SettingsControlFactory;
   struct SettingEntry;
 
+  // What the page holds open; the window clears it on leaving.
+  struct DisplaysPageState {
+    bool moreScreen = false;
+    bool moreNight = false;
+  };
+
   struct SettingsDisplaysContext {
     float scale = 1.0F;
     const OutputManagement* outputs = nullptr;
@@ -31,7 +37,6 @@ namespace settings {
     const MirrorControl* mirrors = nullptr;
     // Desired state, one entry per head, in head order.
     std::span<const OutputHeadConfig> edits;
-    bool dirty = false;
     int confirmSecondsLeft = 0; // > 0 while a just-applied change awaits Keep or Revert
     // Receives the countdown label while confirmSecondsLeft > 0.
     Label** confirmLabelOut = nullptr;
@@ -43,8 +48,6 @@ namespace settings {
     std::string selected; // head name of the display whose card is shown; empty = the first
     std::function<void(std::string)> select;
     std::function<void(OutputHeadConfig)> edit;
-    std::function<void()> apply;
-    std::function<void()> discard;
     std::function<void()> keep;
     std::function<void()> revert;
     // An empty source stops mirroring.
@@ -70,6 +73,10 @@ namespace settings {
     std::function<void(std::string target)> addColorProfile;
     // Receives the selected display's brightness slider, when it has one.
     Slider** brightnessSlider = nullptr;
+    DisplaysPageState* page = nullptr;
+    // A search result's row, which may stand behind "More".
+    std::string highlight;
+    std::function<void()> rebuild;
   };
 
   void addSettingsDisplays(Flex& content, const SettingsDisplaysContext& ctx);

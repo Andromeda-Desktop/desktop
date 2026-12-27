@@ -558,11 +558,16 @@ std::unique_ptr<Flex> NotificationCenterPanel::makeCard(const Notification& n) {
   // a Copy pill in front, and a web link an Open pill at the end; both work after the app has gone too. An open reply
   // field replaces the pills.
   const std::optional<VerificationCode> code = m_clipboard != nullptr ? notificationVerificationCode(n) : std::nullopt;
-  const bool appActions = m_notifications != nullptr && m_notifications->canInvokeActions(n.id);
   const std::optional<NotificationLink> link = notificationLink(n);
-  if (appActions || code.has_value() || link.has_value()) {
+  // The buttons that still do something: those of a sender that can be reached, and those with a saved target.
+  std::vector<std::pair<std::string, std::string>> named;
+  if (m_notifications != nullptr) {
+    named = namedActions(n, n.actions.size());
+    std::erase_if(named, [&](const auto& action) { return !m_notifications->canInvoke(n.id, action.first); });
+  }
+  if (!named.empty() || code.has_value() || link.has_value()) {
     const std::size_t own = (code.has_value() ? 1U : 0U) + (link.has_value() ? 1U : 0U);
-    auto named = appActions ? namedActions(n, 3U - own) : std::vector<std::pair<std::string, std::string>>{};
+    named.resize(std::min(named.size(), 3U - own));
     if (code.has_value()) {
       named.insert(named.begin(), {std::string(kCopyCodeAction),
                                    m_copiedId == n.id ? i18n::tr("notifications.copy-code.copied")
@@ -876,7 +881,7 @@ void NotificationCenterPanel::copyCode(std::uint32_t id) {
 }
 
 void NotificationCenterPanel::activate(std::uint32_t id, const std::string& action) {
-  if (m_notifications == nullptr || !m_notifications->canInvokeActions(id)) {
+  if (m_notifications == nullptr || !m_notifications->canInvoke(id, action)) {
     return;
   }
   const std::string token = m_platform != nullptr ? m_platform->requestActivationToken(m_platform->lastPointerSurface()) : std::string{};
@@ -890,12 +895,15 @@ void NotificationCenterPanel::openCard(std::uint32_t id) {
     return;
   }
   const Notification& n = entry->notification;
-  if (hasAction(n, "default") && m_notifications->canInvokeActions(id)) {
+  // A message that opens this list only unfolds in it.
+  if (opensOnTap(n) && !std::holds_alternative<NoticeTarget::NotificationPanel>(n.target.kind())
+      && m_notifications->canInvoke(id, "default")) {
     activate(id, "default");
     return;
   }
-  // The app sent no action, or it has gone since.
-  if (app_open::open(m_platform, n.desktopEntry.value_or("")) || app_open::open(m_platform, n.appName)) {
+  // Another app sent no action, or it has gone since. The shell's own message without one only unfolds.
+  if (n.origin != NotificationOrigin::Internal
+      && (app_open::open(m_platform, n.desktopEntry.value_or("")) || app_open::open(m_platform, n.appName))) {
     PanelManager::instance().closePanel();
     return;
   }

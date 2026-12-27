@@ -251,7 +251,7 @@ namespace {
     // SharedWorker thread only. `missing` runs on the bus thread when the app did not take the launch.
     void activate(const desktop_entry_launch::LaunchOptions& options, std::function<void()> missing) {
       constexpr auto kIface = "org.freedesktop.Application";
-      // As the forward in libdesk-app: under load a running app can take seconds to open its window.
+      // As the forward in andromeda-app-kit: under load a running app can take seconds to open its window.
       constexpr auto kActivateTimeout = std::chrono::seconds(5);
       std::optional<sdbus::AsyncMethodInvoker> call;
       try {

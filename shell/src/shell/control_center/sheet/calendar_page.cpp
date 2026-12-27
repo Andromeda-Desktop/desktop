@@ -666,6 +666,14 @@ void CalendarPage::restoreNavigation(const Navigation& navigation) {
   m_restoreEventScrollOffset = navigation.eventScrollOffset;
 }
 
+void CalendarPage::selectDate(calendar_view::Date date) {
+  focusToday();
+  m_selectedYear = date.year;
+  m_selectedMonth = date.month;
+  m_selectedDay = date.day;
+  m_monthOffset = calendar_view::monthOffsetOf(date, m_system).value_or(0);
+}
+
 void CalendarPage::onClose() {
   m_activeScene.reset();
   m_restoreEventScrollOffset.reset();

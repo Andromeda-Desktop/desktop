@@ -44,30 +44,28 @@ namespace markup_app {
 
   void MarkupApp::shutdown() { drainExports(); }
 
-  void MarkupApp::startup() {
-    registerCommands();
-    if (bus() == nullptr) {
-      return;
-    }
-    m_object = sdbus::createObject(bus()->connection(), sdbus::ObjectPath{markup_wire::kPath});
+  void MarkupApp::startup() { registerCommands(); }
+
+  void MarkupApp::exportObjects(SessionBus& bus) {
+    m_object = sdbus::createObject(bus.connection(), sdbus::ObjectPath{markup_wire::kPath});
     using Reply = sdbus::Result<std::uint32_t, sdbus::UnixFd, std::uint32_t, std::uint32_t>;
     m_object
         ->addVTable(
             sdbus::registerMethod(markup_wire::kEdit)
                 .withInputParamNames("picture", "width", "height", "options")
                 .withOutputParamNames("how", "picture", "width", "height")
-                .implementedAs([this](
+                .implementedAs([this, &bus](
                                    Reply&& result, sdbus::UnixFd fd, std::uint32_t width, std::uint32_t height,
                                    const Options& options
                                ) {
-                  requireNameOwner(bus()->connection(), markup_wire::kShell);
+                  requireNameOwner(bus.connection(), markup_wire::kShell);
                   auto pixels = markup_wire::read(fd, width, height);
                   if (!pixels.has_value()) {
                     result.returnError(sdbus::Error(sdbus::Error::Name{markup_wire::kNotOpened}, "not a picture"));
                     return;
                   }
                   auto reply = std::make_shared<Reply>(std::move(result));
-                  MarkupWindow::Request request{
+                  auto request = std::make_shared<MarkupWindow::Request>(MarkupWindow::Request{
                       .picture =
                           {.width = static_cast<int>(width),
                            .height = static_cast<int>(height),
@@ -75,9 +73,9 @@ namespace markup_app {
                       .title = text(options, markup_wire::kTitle),
                       .folder = text(options, markup_wire::kFolder),
                       .onDisk = flag(options, markup_wire::kOnDisk),
-                  };
-                  edit(
-                      std::move(request),
+                  });
+                  whenStarted([this, reply, request] { edit(
+                      std::move(*request),
                       [reply](markup_wire::How how, const markup::Picture& picture) {
                         // Whoever asked can be gone, and so can the bus.
                         try {
@@ -103,7 +101,7 @@ namespace markup_app {
                       [reply] {
                         reply->returnError(sdbus::Error(sdbus::Error::Name{markup_wire::kNotOpened}, "no window"));
                       }
-                  );
+                  ); });
                 })
         )
         .forInterface(markup_wire::kInterface);

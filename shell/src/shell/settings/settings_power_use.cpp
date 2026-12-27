@@ -6,6 +6,7 @@
 #include "protocols/app_energy_log.h"
 #include "protocols/screen_activity_log.h"
 #include "render/scene/accessible.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_selection_style.h"
@@ -45,12 +46,16 @@ namespace settings::power_use {
 
   namespace {
 
-    constexpr float kLevelHeight = 112.0F;
+    constexpr float kLevelHeight = 150.0F;
     constexpr float kBarsHeight = 104.0F;
-    constexpr float kGutter = 36.0F;
+    constexpr float kGutter = 45.0F;
     constexpr float kFillOpacity = 0.18F;
+    constexpr float kChargingOpacity = 0.1F;
     constexpr float kIdleOpacity = 0.35F;
     constexpr std::size_t kAppsShown = 4;
+    constexpr float kAppBarWidth = 200.0F;
+    constexpr float kAppBarHeight = 6.0F;
+    constexpr float kAppValueWidth = 56.0F;
 
     std::string text(std::string_view key) { return i18n::tr("settings.power." + std::string(key)); }
 
@@ -240,7 +245,7 @@ namespace settings::power_use {
         std::tm tm{};
         localtime_r(&when, &tm);
         char text[16] = {};
-        std::strftime(text, sizeof(text), tenDays ? "%a" : "%H", &tm);
+        std::strftime(text, sizeof(text), tenDays ? "%a" : "%H:%M", &tm);
         labels.emplace_back(fraction, text);
       }
       labels.emplace_back(1.0F, i18n::tr("settings.power.now"));
@@ -343,36 +348,23 @@ namespace settings::power_use {
       }
     }
 
-    // Charging time is hatched: thin stripes at 45 degrees, clipped to the span.
-    std::unique_ptr<Node> hatched(float width, float height, float scale) {
-      const float stripe = 2.0F * scale;
-      const float pitch = 6.0F * scale;
-      auto band = ui::node({});
-      band->setSize(width, height);
-      band->setClipChildren(true);
-      for (float x = -2.0F * height; x < width + 2.0F * height; x += pitch) {
-        auto line = ui::box({
-            .fill = colorSpecFromRole(ColorRole::Success),
-            .width = stripe,
-            .height = height + height + height,
-            .opacity = kFillOpacity,
-        });
-        line->setRotation(std::numbers::pi_v<float> / 4.0F);
-        put(*band, std::move(line), x, -height);
-      }
-      return band;
+    // A card that holds a drawing or a block, not rows.
+    Flex& addBlock(Flex& content, std::string title, float scale, std::unique_ptr<Node> trailing = nullptr) {
+      Flex& card = group::add(content, std::move(title), scale, std::move(trailing));
+      card.setPadding(Tokens::spaceP16 * scale);
+      return card;
     }
 
-    void addLevel(Flex& content, bool tenDays, float scale) {
+    void addLevel(Flex& content, bool tenDays, float scale, std::unique_ptr<Node> range) {
       const std::int64_t now = unixNow();
       const std::uint32_t span = tenDays ? 10 * kDay : kDay;
       BatteryLevelSeries level =
           batteryLevelSeries(historyCache().charge, static_cast<std::uint32_t>(now), span, tenDays ? 120 : 96);
+      Flex& card = addBlock(content, text("battery-level"), scale, std::move(range));
       if (level.level.empty()) {
-        content.addChild(pieces::titled(text("battery-level"), pieces::note(text("no-history"), scale), scale));
+        card.addChild(pieces::note(text("no-history"), scale));
         return;
       }
-      auto trailing = level.charging.empty() ? nullptr : quiet(text("charging-shaded"), scale);
       const auto draw = [level = std::move(level), times = timeLabels(now, span, tenDays),
                          scale](Node& root, float width) {
         const float height = kLevelHeight * scale;
@@ -380,7 +372,14 @@ namespace settings::power_use {
         const float plot = width - left;
         putGrid(root, {"0%", "50%", "100%"}, width, height, scale);
         for (const auto& [from, to] : level.charging) {
-          put(root, hatched((to - from) * plot, height, scale), left + from * plot, 0.0F);
+          put(root,
+              ui::box({
+                  .fill = colorSpecFromRole(ColorRole::Success),
+                  .width = (to - from) * plot,
+                  .height = height,
+                  .opacity = kChargingOpacity,
+              }),
+              left + from * plot, 0.0F);
         }
         auto graph = std::make_unique<Graph>();
         graph->setColor(colorSpecFromRole(ColorRole::Success));
@@ -390,12 +389,7 @@ namespace settings::power_use {
         put(root, std::move(graph), left + plot * level.startFraction, 0.0F);
         putTimes(root, times, left, plot, height, scale);
       };
-      content.addChild(
-          pieces::titled(
-              text("battery-level"), std::make_unique<Chart>((kLevelHeight + Tokens::spaceP20) * scale, draw), scale,
-              pieces::Room::Full, std::move(trailing)
-          )
-      );
+      card.addChild(std::make_unique<Chart>((kLevelHeight + Tokens::spaceP20) * scale, draw));
     }
 
     // A colour, what it stands for, and how long.
@@ -497,7 +491,7 @@ namespace settings::power_use {
       put(root, std::move(column), x, 0.0F);
     }
 
-    void addScreen(Flex& group, bool tenDays, float scale) {
+    void addScreen(Flex& content, bool tenDays, float scale) {
       std::vector<Bar> bars = screenBars(tenDays);
       std::int64_t on = 0;
       std::int64_t idle = 0;
@@ -523,14 +517,14 @@ namespace settings::power_use {
         }
         putTimes(root, times, left, width - left, height, scale);
       };
-      auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale});
-      body->addChild(std::make_unique<Chart>((kBarsHeight + Tokens::spaceP20) * scale, draw));
+      Flex& body = addBlock(content, text("screen-on"), scale);
+      body.setGap(Tokens::spaceP12 * scale);
+      body.addChild(std::make_unique<Chart>((kBarsHeight + Tokens::spaceP20) * scale, draw));
       auto keys =
           ui::row({.align = FlexAlign::Center, .wrap = true, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
       keys->addChild(key(ColorRole::Accent, 1.0F, text("sot-screen-on"), on, scale));
       keys->addChild(key(ColorRole::Accent, kIdleOpacity, text("sot-screen-idle"), idle, scale));
-      body->addChild(std::move(keys));
-      group.addChild(pieces::titled(text("screen-on"), std::move(body), scale));
+      body.addChild(std::move(keys));
     }
 
     std::unique_ptr<Node>
@@ -548,6 +542,20 @@ namespace settings::power_use {
       });
     }
 
+    // The history the periods are found in, with the moment the charger was pulled while it has not reported it yet.
+    std::vector<UPowerHistoryPoint> periodPoints(const SettingsPowerContext& ctx, const UPowerState& state) {
+      std::vector<UPowerHistoryPoint> points = sotCache().charge;
+      const std::int64_t unpluggedAt = ctx.upower->unpluggedAt();
+      if (state.state == BatteryState::Discharging && unpluggedAt > 0) {
+        points.push_back({
+            .time = static_cast<std::uint32_t>(unpluggedAt),
+            .value = state.percentage,
+            .state = BatteryState::Discharging,
+        });
+      }
+      return points;
+    }
+
     // Screen-on time since unplugged / since the last full charge: the compositor's measured state spans, the measured
     // drain, then two estimates from the measured screen-on drain.
     void addSince(Flex& content, const SettingsPowerContext& ctx, const UPowerState& state) {
@@ -556,28 +564,19 @@ namespace settings::power_use {
       const bool discharging = state.state == BatteryState::Discharging;
       const int periodIndex = sotPeriodIndex() >= 0 ? sotPeriodIndex() : (discharging ? 0 : 1);
       const SotPeriod period = periodIndex == 0 ? SotPeriod::SinceUnplugged : SotPeriod::SinceFullCharge;
-      std::vector<UPowerHistoryPoint> points = sotCache().charge;
-      const std::int64_t unpluggedAt = ctx.upower->unpluggedAt();
-      if (discharging && unpluggedAt > 0) {
-        points.push_back({
-            .time = static_cast<std::uint32_t>(unpluggedAt),
-            .value = state.percentage,
-            .state = BatteryState::Discharging,
-        });
-      }
+      const std::vector<UPowerHistoryPoint> points = periodPoints(ctx, state);
       const auto add = [&](std::unique_ptr<Node> body) {
-        content.addChild(
-            pieces::titled(
-                i18n::tr("settings.power-page.since"), std::move(body), scale, pieces::Room::Full,
-                picker(
-                    {text("sot-since-unplugged"), text("sot-since-full")}, static_cast<std::size_t>(periodIndex), scale,
-                    [rebuild = ctx.rebuild](std::size_t index) {
-                      sotPeriodIndex() = static_cast<int>(index);
-                      rebuild();
-                    }
-                )
+        addBlock(
+            content, i18n::tr("settings.power-page.since"), scale,
+            picker(
+                {text("sot-since-unplugged"), text("sot-since-full")}, static_cast<std::size_t>(periodIndex), scale,
+                [rebuild = ctx.rebuild](std::size_t index) {
+                  sotPeriodIndex() = static_cast<int>(index);
+                  rebuild();
+                }
             )
-        );
+        )
+            .addChild(std::move(body));
       };
       const std::optional<std::int64_t> start = sotPeriodStart(points, period);
       if (!start.has_value() || *start >= now) {
@@ -678,67 +677,74 @@ namespace settings::power_use {
       return tab;
     }
 
-    // An app and its share, as a line under its name; pressing it opens it in Activity.
+    // An app, its share and how much; pressing it opens it in Activity.
     std::unique_ptr<Node> appRow(
-        std::string name, std::string value, std::string tip, double share, float scale, std::function<void()> open
+        std::unique_ptr<Node> icon, std::string name, std::string value, std::string tip, double share, float scale,
+        std::function<void()> open
     ) {
       constexpr double kLeast = 0.02; // a near-0 % app still shows a sliver
-      auto lines = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale, .flexGrow = 1.0F});
-      auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-      top->addChild(
-          ui::label({
-              .text = name,
-              .fontSize = Style::fontSizeBody * scale,
-              .color = colorSpecFromRole(ColorRole::Label1),
-              .maxLines = 1,
-              .ellipsize = TextEllipsize::End,
-              .flexGrow = 1.0F,
-          })
-      );
-      top->addChild(quiet(std::move(value), scale));
-      lines->addChild(std::move(top));
-      lines->addChild(
-          std::make_unique<Chart>(
-              Tokens::spaceP4 * scale,
-              [part = static_cast<float>(std::clamp(share / 100.0, kLeast, 1.0)), scale](Node& root, float width) {
-                const float height = Tokens::spaceP4 * scale;
-                put(root,
-                    ui::box({
-                        .fill = colorSpecFromRole(ColorRole::Fill2),
-                        .radius = height * 0.5F,
-                        .width = width,
-                        .height = height,
-                    }),
-                    0.0F, 0.0F);
-                put(root,
-                    ui::box({
-                        .fill = colorSpecFromRole(ColorRole::Accent),
-                        .radius = height * 0.5F,
-                        .width = width * part,
-                        .height = height,
-                    }),
-                    0.0F, 0.0F);
-              }
-          )
-      );
+      const float height = kAppBarHeight * scale;
+      const float width = kAppBarWidth * scale;
+      auto bar = ui::node({});
+      bar->setSize(width, height);
+      put(*bar,
+          ui::box({
+              .fill = colorSpecFromRole(ColorRole::Fill2),
+              .radius = height * 0.5F,
+              .width = width,
+              .height = height,
+          }),
+          0.0F, 0.0F);
+      put(*bar,
+          ui::box({
+              .fill = colorSpecFromRole(ColorRole::Label1),
+              .radius = height * 0.5F,
+              .width = width * static_cast<float>(std::clamp(share / 100.0, kLeast, 1.0)),
+              .height = height,
+          }),
+          0.0F, 0.0F);
+      auto amount = ui::row({.justify = FlexJustify::End, .minWidth = kAppValueWidth * scale});
+      amount->addChild(quiet(std::move(value), scale));
       return ui::button({
           .contentAlign = ButtonContentAlign::Start,
           .variant = ButtonVariant::Ghost,
           .customPalette = rovingRowPalette(),
           .tooltip = std::move(tip),
-          .minHeight = Tokens::sizeRow * scale,
+          .minHeight = metrics::kGroupRowHeight * scale,
           .paddingV = 0.0F,
-          .paddingH = Tokens::spaceP8 * scale,
-          .radius = Style::scaledRadius(Tokens::radiusR8, scale),
+          .paddingH = 0.0F,
+          .gap = Tokens::spaceP12 * scale,
+          .radius = Style::scaledRadiusMd(scale),
           .onClick = std::move(open),
           .configure = [&](Button& button) {
-            button.setAccessible({.role = AccessibleRole::Button, .name = std::move(name), .actionName = "press"});
-            button.addChild(std::move(lines));
+            button.setAccessible({.role = AccessibleRole::Button, .name = name, .actionName = "press"});
+            if (icon != nullptr) {
+              button.addChild(std::move(icon));
+            }
+            button.addChild(
+                ui::label({
+                    .text = std::move(name),
+                    .fontSize = Style::fontSizeBody * scale,
+                    .color = colorSpecFromRole(ColorRole::Label1),
+                    .maxLines = 1,
+                    .ellipsize = TextEllipsize::End,
+                    .flexGrow = 1.0F,
+                })
+            );
+            button.addChild(std::move(bar));
+            button.addChild(std::move(amount));
+            button.addChild(
+                ui::glyph({
+                    .glyph = Style::rtl() ? "chevron-left" : "chevron-right",
+                    .glyphSize = Tokens::sizeSymbolInline * scale,
+                    .color = colorSpecFromRole(ColorRole::Label3),
+                })
+            );
           },
       });
     }
 
-    void addApps(Flex& group, const SettingsPowerContext& ctx, bool tenDays) {
+    void addApps(Flex& content, const SettingsPowerContext& ctx, bool tenDays) {
       if (ctx.activity == nullptr) {
         return;
       }
@@ -782,59 +788,47 @@ namespace settings::power_use {
       if (tab == 1) {
         std::ranges::stable_sort(ranked, std::greater{}, [&](const BatteryImpact& b) { return onScreen(*b.row); });
       }
-      auto list = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale});
+      auto head = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+      head->addChild(
+          picker(
+              {text("apps-battery"), text("apps-screen"), text("apps-background")}, static_cast<std::size_t>(tab), scale,
+              [rebuild = ctx.rebuild](std::size_t index) {
+                appsTab() = static_cast<int>(index);
+                rebuild();
+              }
+          )
+      );
       const auto open = [&ctx](std::string key) -> std::function<void()> {
         if (!ctx.openActivity) {
           return {};
         }
         return [call = ctx.openActivity, key = std::move(key)] { call(key); };
       };
+      if (ctx.openActivity) {
+        head->addChild(group::more(text("all-apps"), text("all-apps"), scale, open("")));
+      }
+      Flex& card = group::add(content, text("apps"), scale, std::move(head));
       const std::int64_t longest = ranked.empty() ? 0 : onScreen(*ranked.front().row);
       for (const BatteryImpact& impact : ranked | std::views::take(kAppsShown)) {
         const std::int64_t screen = onScreen(*impact.row);
         std::string value = tab == 1 && screen > 0 ? hoursMinutes(screen)
             : impact.wattHours >= 0.0              ? std::format("{:.1f} Wh", impact.wattHours)
                                                    : std::format("{:.0f} %", impact.sharePercent);
-        list->addChild(appRow(
-            identityFor(*impact.row).name, std::move(value),
+        const RowIdentity identity = identityFor(*impact.row);
+        card.addChild(appRow(
+            ctx.appIcon ? ctx.appIcon(identity.icon, Tokens::sizeSymbol * scale) : nullptr, identity.name,
+            std::move(value),
             screen > 0 ? i18n::tr("settings.power.on-screen", "time", hoursMinutes(screen)) : text("in-background"),
             tab == 1 && longest > 0 ? 100.0 * static_cast<double>(screen) / static_cast<double>(longest)
                                     : impact.sharePercent,
             scale, open(impact.row->key)
         ));
       }
-      if (ctx.openActivity) {
-        auto palette = rovingRowPalette();
-        for (auto* state : {&palette.normal, &palette.hover, &palette.pressed}) {
-          state->label = colorSpecFromRole(ColorRole::AccentText);
-        }
-        list->addChild(
-            ui::button({
-                .text = text("all-apps"),
-                .fontSize = Style::fontSizeBody * scale,
-                .contentAlign = ButtonContentAlign::Start,
-                .variant = ButtonVariant::Ghost,
-                .customPalette = palette,
-                .minHeight = Tokens::sizeControlS * scale,
-                .paddingV = 0.0F,
-                .paddingH = Tokens::spaceP8 * scale,
-                .radius = Style::scaledRadius(Tokens::radiusR8, scale),
-                .onClick = open(""),
-            })
-        );
+      if (ranked.empty()) {
+        card.setPadding(Tokens::spaceP16 * scale);
+        card.addChild(pieces::note(text("no-history"), scale));
       }
-      group.addChild(
-          pieces::titled(
-              text("apps"), std::move(list), scale, pieces::Room::Full,
-              picker(
-                  {text("apps-battery"), text("apps-screen"), text("apps-background")}, static_cast<std::size_t>(tab),
-                  scale, [rebuild = ctx.rebuild](std::size_t index) {
-                    appsTab() = static_cast<int>(index);
-                    rebuild();
-                  }
-              )
-          )
-      );
+      group::rule(card, scale);
     }
 
   } // namespace
@@ -867,23 +861,58 @@ namespace settings::power_use {
     return count == 0 ? std::string{} : std::format("{:.1f} W", sum / count);
   }
 
-  std::unique_ptr<Node> rangePicker(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {
-    return picker(
-        {text("range-day"), text("range-days")}, historyCache().tenDays ? 1 : 0, ctx.scale,
-        [upower = ctx.upower, path = battery.path, rebuild = ctx.rebuild](std::size_t index) {
-          historyCache().fetchedAt = 0;
-          fetchHistory(*upower, path, index == 1, rebuild);
-        }
-    );
+  std::string momentText(std::int64_t when) {
+    const std::time_t at = static_cast<std::time_t>(when);
+    const std::time_t now = std::time(nullptr);
+    std::tm then{};
+    std::tm today{};
+    localtime_r(&at, &then);
+    localtime_r(&now, &today);
+    return then.tm_year == today.tm_year && then.tm_yday == today.tm_yday ? clockTime(when) : dayAndTime(at);
   }
 
-  void add(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {
+  std::optional<std::int64_t> unpluggedSince(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {
+    if (battery.state.state != BatteryState::Discharging) {
+      return std::nullopt;
+    }
+    return sotPeriodStart(periodPoints(ctx, battery.state), SotPeriod::SinceUnplugged);
+  }
+
+  std::optional<ScreenHours> screenSinceUnplugged(const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {
+    if (battery.state.state != BatteryState::Discharging) {
+      return std::nullopt;
+    }
+    const std::int64_t now = unixNow();
+    const std::vector<UPowerHistoryPoint> points = periodPoints(ctx, battery.state);
+    const std::optional<std::int64_t> start = sotPeriodStart(points, SotPeriod::SinceUnplugged);
+    if (!start.has_value() || *start >= now) {
+      return std::nullopt;
+    }
+    const ScreenOnTime sot = screenOnTime(readScreenActivity().spans(*start, now), points, *start, now);
+    // Without a single recorded span the time is unknown, not zero.
+    if (sot.onSeconds + sot.idleSeconds + sot.offSeconds + sot.sleepSeconds == 0) {
+      return std::nullopt;
+    }
+    return ScreenHours{.on = sot.onSeconds, .idle = sot.idleSeconds};
+  }
+
+  void addUse(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {
     const bool tenDays = historyCache().tenDays;
-    addLevel(content, tenDays, ctx.scale);
-    auto both = pieces::pairs(ctx.scale);
-    addScreen(*both, tenDays, ctx.scale);
-    addApps(*both, ctx, tenDays);
-    content.addChild(std::move(both));
+    addLevel(
+        content, tenDays, ctx.scale,
+        picker(
+            {text("range-day"), text("range-days")}, tenDays ? 1 : 0, ctx.scale,
+            [upower = ctx.upower, path = battery.path, rebuild = ctx.rebuild](std::size_t index) {
+              historyCache().fetchedAt = 0;
+              fetchHistory(*upower, path, index == 1, rebuild);
+            }
+        )
+    );
+    addApps(content, ctx, tenDays);
+  }
+
+  void addHistory(Flex& content, const SettingsPowerContext& ctx, const UPowerDeviceInfo& battery) {
+    addScreen(content, historyCache().tenDays, ctx.scale);
     addSince(content, ctx, battery.state);
   }
 

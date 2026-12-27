@@ -51,10 +51,22 @@ namespace open_folders {
     return out;
   }
 
-  Service::Service(SessionBus& bus, Folders folders) : m_folders(std::move(folders)) {
+  Service::Service(SessionBus& bus, Folders folders, WhenUp whenUp) : m_folders(std::move(folders)) {
     m_object = sdbus::createObject(bus.connection(), kObjectPath);
+    using Reply = sdbus::Result<std::vector<std::string>>;
     m_object
-        ->addVTable(sdbus::registerMethod("List").withOutputParamNames("uris").implementedAs([this] { return uris(); }),
+        ->addVTable(sdbus::registerMethod("List").withOutputParamNames("uris").implementedAs(
+                        [this, whenUp = std::move(whenUp)](Reply&& result) {
+                          auto reply = std::make_shared<Reply>(std::move(result));
+                          whenUp([this, reply] {
+                            try {
+                              reply->returnResults(uris());
+                            } catch (const sdbus::Error& e) {
+                              kLog.debug("open folders not answered: {}", e.what());
+                            }
+                          });
+                        }
+                    ),
                     sdbus::registerSignal("Changed"))
         .forInterface(kInterface);
   }

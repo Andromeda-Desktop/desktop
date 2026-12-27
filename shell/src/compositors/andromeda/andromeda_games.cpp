@@ -174,6 +174,24 @@ namespace compositors::andromeda {
     changed();
   }
 
+  std::optional<AndromedaGames::Held> AndromedaGames::held() {
+    if (!m_current) {
+      return std::nullopt;
+    }
+    const auto rows = m_runtime.commandResult("frame-rates");
+    if (!rows || !rows->is_array()) {
+      return std::nullopt;
+    }
+    const auto row = std::ranges::find_if(*rows, [this](const nlohmann::json& entry) {
+      return entry.is_object() && text(entry, "id") == m_current->id;
+    });
+    const double limit = row != rows->end() ? number(*row, "frame_limit") : 0.0;
+    if (limit <= 0.0) {
+      return std::nullopt;
+    }
+    return Held{.title = m_current->title, .limit = limit};
+  }
+
   void AndromedaGames::setLimit(double framesPerSecond) {
     if (!m_current) {
       return;

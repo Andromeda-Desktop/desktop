@@ -19,6 +19,7 @@ namespace settings {
     std::function<void()> changed;
   };
 
+  // `card` is already in its parent, which takes the footnote of a full list.
   void addStatsValueRows(Flex& card, const StatsValueRows& rows);
 
 } // namespace settings

@@ -259,7 +259,8 @@ std::vector<StoreApp> StoreData::appsOf(const StoreTask& wanted) {
 }
 
 const StoreData::List& StoreData::browse(const std::string& place, const std::string& order, std::uint32_t count) {
-  const std::string key = "browse:" + order + ":" + place;
+  const std::string key = listKey(place, order);
+  m_read.insert(key);
   const auto [it, isNew] = m_lists.try_emplace(key);
   List& list = it->second;
   const auto known = static_cast<std::uint32_t>(list.apps.size());
@@ -278,7 +279,7 @@ const StoreData::List& StoreData::browse(const std::string& place, const std::st
       // An empty part before the end is a failure: the list ends there, so it is not asked for again and again.
       answered.total = apps.empty() ? static_cast<std::uint32_t>(answered.apps.size()) : total;
       std::ranges::move(apps, std::back_inserter(answered.apps));
-      m_callbacks.changed();
+      m_callbacks.answered(key);
     });
   }
   return list;
@@ -325,12 +326,13 @@ const StoreData::List& StoreData::similar(const std::string& id) {
 }
 
 const std::optional<StorePage>* StoreData::page(const std::string& id) {
+  m_read.insert(pageKey(id));
   const auto [it, isNew] = m_pages.try_emplace(id);
   if (isNew) {
     m_store.page(id, [this, id, generation = m_generation](std::optional<StorePage> page) {
       if (generation == m_generation) {
         m_pages[id] = {.answered = true, .value = std::move(page)};
-        m_callbacks.changed();
+        m_callbacks.answered(pageKey(id));
       }
     });
   }
@@ -338,12 +340,13 @@ const std::optional<StorePage>* StoreData::page(const std::string& id) {
 }
 
 const std::optional<StoreOffer>* StoreData::offer(const std::string& id) {
+  m_read.insert(offerKey(id));
   const auto [it, isNew] = m_offers.try_emplace(id);
   if (isNew) {
     m_store.offer(id, [this, id, generation = m_generation](std::optional<StoreOffer> offer) {
       if (generation == m_generation) {
         m_offers[id] = {.answered = true, .value = std::move(offer)};
-        m_callbacks.changed();
+        m_callbacks.answered(offerKey(id));
       }
     });
   }
@@ -355,7 +358,7 @@ const std::optional<std::string>* StoreData::picture(const std::string& address)
   if (isNew) {
     m_store.picture(address, [this, address](std::string file) {
       m_pictures[address] = {.answered = true, .value = std::move(file)};
-      m_callbacks.changed();
+      m_callbacks.answered(pictureKey(address));
     });
   }
   return it->second.answered ? &it->second.value : nullptr;

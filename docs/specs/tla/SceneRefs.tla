@@ -1,6 +1,6 @@
 ---------------------------- MODULE SceneRefs ----------------------------
 (* L1: an app keeps a raw pointer into the scene tree that every build replaces.
-   Models: libdesk-app/src/app/app_window.cpp AppWindow::buildScene (frees the old tree, then builds);
+   Models: andromeda-app-kit/src/app/app_window.cpp AppWindow::buildScene (frees the old tree, then builds);
            link/window/src/home.cpp LinkApp::content, skyColumn (Home/pair/Mirror skip pageBody);
            link/window/src/link_app.cpp pageBody (resets m_photoGrid, m_feedList, m_conversationList),
            setOnThumbnail callback (derefs them between builds).

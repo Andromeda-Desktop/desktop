@@ -14,9 +14,10 @@ namespace {
   constexpr Ink kInks[] = {Ink::White, Ink::Black};
 
   // Least contrast of primary text, by role, over the worst backdrop: white ink, black ink, white ink on smoky glass.
+  // Light clock glass carries no text, the digits are the glass: black ink has no floor there.
   constexpr float kFloor[kRoleCount][3] = {{3.9F, 3.4F, 3.9F}, {2.8F, 2.7F, 2.8F}, {3.2F, 3.4F, 3.2F},
                                            {3.9F, 4.5F, 6.4F}, {4.0F, 4.9F, 6.6F}, {5.2F, 6.4F, 7.2F},
-                                           {12.0F, 14.0F, 12.0F}, {8.0F, 6.4F, 8.0F}};
+                                           {12.0F, 14.0F, 12.0F}, {8.0F, 0.0F, 8.0F}};
 
   std::vector<RoleSettings> everySetting() {
     std::vector<RoleSettings> all;
@@ -137,18 +138,42 @@ ANDROMEDA_TEST(inkHoldsInsideTheBandAndMidTonesKeepWhite) {
   CHECK(nextInk(Ink::Black, 0.50F) == Ink::White);
 }
 
-// The clock's glass is read against its backdrop, not through an ink on it.
+// The clock's glass is read against its backdrop, not through an ink on it: it takes the glass that stands out more,
+// light glass (Ink::Black) or dark, and keeps the one it has 0.03 either side of where both stand out equally.
 ANDROMEDA_TEST(clockGlassStandsOutFromAnyBackdrop) {
+  const Recipe clock = recipe(Role::Clock, {});
   const auto light = [](float v) { return v <= 0.04045F ? v / 12.92F : std::pow((v + 0.055F) / 1.055F, 2.4F); };
-  for (int i = 0; i <= 100; ++i) {
-    const float backdrop = static_cast<float>(i) / 100.0F;
+  const auto contrast = [&](Ink glass, float backdrop) {
+    const float a = light(tone(clock.range(glass), glass, backdrop)) + 0.05F;
+    const float b = light(backdrop) + 0.05F;
+    return std::max(a, b) / std::min(a, b);
+  };
+  float equal = 0.0F;
+  while (equal < 1.0F && contrast(Ink::Black, equal) >= contrast(Ink::White, equal)) {
+    equal += 0.001F;
+  }
+  for (int i = 0; i <= 1000; ++i) {
+    const float backdrop = static_cast<float>(i) / 1000.0F;
     for (const Ink before : kInks) {
-      const Ink glass = nextClockGlass(before, backdrop);
-      const float a = light(tone(recipe(Role::Clock, {}).range(glass), glass, backdrop)) + 0.05F;
-      const float b = light(backdrop) + 0.05F;
-      CHECK(std::max(a, b) / std::min(a, b) >= 2.8F);
+      const Ink glass = nextClockGlass(before, backdrop, clock);
+      CHECK(contrast(glass, backdrop) >= 3.0F);
+      if (backdrop < equal - 0.032F) {
+        CHECK(glass == Ink::Black);
+      } else if (backdrop > equal + 0.032F) {
+        CHECK(glass == Ink::White);
+      } else if (std::abs(backdrop - equal) < 0.028F) {
+        CHECK(glass == before);
+      }
     }
   }
+}
+
+ANDROMEDA_TEST(clockKeepsItsWholeRimAtTheDefaultEdgeLight) {
+  const float whole = recipe(Role::Clock, {.edgeLight = 1.0F}).rim;
+  CHECK(whole > 0.0F);
+  CHECK(recipe(Role::Clock, {}).rim == whole);
+  CHECK(recipe(Role::Clock, {.edgeLight = 0.25F}).rim < whole);
+  CHECK(recipe(Role::Clock, {.edgeLight = 0.0F}).rim == 0.0F);
 }
 
 int main() { return RUN_TESTS(); }

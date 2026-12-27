@@ -6,5 +6,5 @@ artifacts/
 !docs/design/rulebook/*.md
 __pycache__/
 .wraplock
-libdesk-term/libghostty-vt/
+andromeda-term/libghostty-vt/
 /tools/remark/node_modules/

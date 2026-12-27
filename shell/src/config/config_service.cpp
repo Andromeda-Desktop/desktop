@@ -8,6 +8,7 @@
 #include "config/config_merge.h"
 #include "config/config_migrations.h"
 #include "config/config_validate.h"
+#include "config/desktop_widget_form.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
@@ -171,18 +172,7 @@ namespace {
         .count();
   }
 
-  std::optional<double> finiteDouble(const toml::node_view<const toml::node>& node) {
-    if (auto v = node.value<double>()) {
-      if (!std::isfinite(*v)) {
-        return std::nullopt;
-      }
-      return v;
-    }
-    if (auto v = node.value<int64_t>()) {
-      return static_cast<double>(*v);
-    }
-    return std::nullopt;
-  }
+  using noctalia::config::finiteDouble;
 
   std::vector<std::string> readStringArray(const toml::node& node) {
     std::vector<std::string> result;
@@ -253,11 +243,12 @@ namespace {
   void restoreInvalidComponents(
       Config& candidate, const Config& active, const noctalia::config::schema::Diagnostics& diagnostics
   ) {
-    const auto restorePlacementWidget = [](std::vector<DesktopWidgetState>& candidateWidgets,
-                                           const std::vector<DesktopWidgetState>& activeWidgets,
-                                           const std::string& id) {
-      const auto candidateWidget = std::ranges::find(candidateWidgets, id, &DesktopWidgetState::id);
-      const auto activeWidget = std::ranges::find(activeWidgets, id, &DesktopWidgetState::id);
+    const auto restorePlacementWidget = []<typename Widget>(
+                                            std::vector<Widget>& candidateWidgets,
+                                            const std::vector<Widget>& activeWidgets, const std::string& id
+                                        ) {
+      const auto candidateWidget = std::ranges::find(candidateWidgets, id, &Widget::id);
+      const auto activeWidget = std::ranges::find(activeWidgets, id, &Widget::id);
       if (activeWidget != activeWidgets.end()) {
         if (candidateWidget != candidateWidgets.end()) {
           *candidateWidget = *activeWidget;
@@ -287,19 +278,10 @@ namespace {
     }
   }
 
-  void validateDesktopWidgetColorSettings(const DesktopWidgetState& widget, std::string_view section) {
-    const auto fields = desktop_settings::desktopWidgetSettingSchema(widget.type);
-    for (const auto& [key, value] : widget.settings) {
-      if (findColorField(fields, key) == nullptr) {
-        continue;
-      }
-      validateWidgetColorSettingValue(value, std::string(section) + ".widget." + widget.id + ".settings." + key);
-    }
-  }
-
-  DesktopWidgetState
-  readDesktopWidgetState(std::string_view id, const toml::table& widgetTable, std::string_view colorSection) {
-    DesktopWidgetState widget;
+  // The fields a desktop and a lock screen widget share: identity and settings, not placement.
+  template <typename Widget>
+  void
+  readWidgetFields(Widget& widget, std::string_view id, const toml::table& widgetTable, std::string_view colorSection) {
     widget.id = std::string(id);
     if (auto explicitId = widgetTable["id"].value<std::string>()) {
       widget.id = *explicitId;
@@ -310,6 +292,37 @@ namespace {
     if (auto output = widgetTable["output"].value<std::string>()) {
       widget.outputName = *output;
     }
+    if (auto enabled = widgetTable["enabled"].value<bool>()) {
+      widget.enabled = *enabled;
+    }
+    if (const auto* settingsTable = widgetTable["settings"].as_table()) {
+      for (const auto& [key, value] : *settingsTable) {
+        if (auto parsed = noctalia::config::readWidgetSettingValue(value); parsed.has_value()) {
+          widget.settings.emplace(std::string(key.str()), std::move(*parsed));
+        }
+      }
+    }
+    const auto fields = desktop_settings::desktopWidgetSettingSchema(widget.type);
+    for (const auto& [key, value] : widget.settings) {
+      if (findColorField(fields, key) == nullptr) {
+        continue;
+      }
+      validateWidgetColorSettingValue(value, std::string(colorSection) + ".widget." + widget.id + ".settings." + key);
+    }
+  }
+
+  GridWidgetState
+  readGridWidgetState(std::string_view id, const toml::table& widgetTable, std::string_view colorSection) {
+    GridWidgetState widget;
+    readWidgetFields(widget, id, widgetTable, colorSection);
+    widget.spot = noctalia::config::readDesktopSpot(widgetTable, std::string(colorSection) + ".widget." + widget.id);
+    return widget;
+  }
+
+  DesktopWidgetState
+  readDesktopWidgetState(std::string_view id, const toml::table& widgetTable, std::string_view colorSection) {
+    DesktopWidgetState widget;
+    readWidgetFields(widget, id, widgetTable, colorSection);
     if (auto cx = finiteDouble(widgetTable["cx"])) {
       widget.cx = static_cast<float>(*cx);
     }
@@ -337,23 +350,13 @@ namespace {
     if (auto flipY = widgetTable["flip_y"].value<bool>()) {
       widget.flipY = *flipY;
     }
-    if (auto enabled = widgetTable["enabled"].value<bool>()) {
-      widget.enabled = *enabled;
-    }
-    if (const auto* settingsTable = widgetTable["settings"].as_table()) {
-      for (const auto& [key, value] : *settingsTable) {
-        if (auto parsed = noctalia::config::readWidgetSettingValue(value); parsed.has_value()) {
-          widget.settings.emplace(std::string(key.str()), std::move(*parsed));
-        }
-      }
-    }
-    validateDesktopWidgetColorSettings(widget, colorSection);
     return widget;
   }
 
+  template <typename Widget>
   void parseWidgetsPlacementSection(
-      const toml::table& sectionTbl, DesktopWidgetsGridState& grid, std::vector<DesktopWidgetState>& widgets,
-      std::string_view colorSection
+      const toml::table& sectionTbl, DesktopWidgetsGridState& grid, std::vector<Widget>& widgets,
+      std::string_view colorSection, Widget (*readWidget)(std::string_view, const toml::table&, std::string_view)
   ) {
     if (const auto* gridTable = sectionTbl["grid"].as_table()) {
       if (auto visible = (*gridTable)["visible"].value<bool>()) {
@@ -367,16 +370,16 @@ namespace {
       }
     }
     if (const auto* widgetsTable = sectionTbl["widget"].as_table()) {
-      std::vector<DesktopWidgetState> parsedWidgets;
+      std::vector<Widget> parsedWidgets;
       parsedWidgets.reserve(widgetsTable->size());
       for (const auto& [idNode, widgetNode] : *widgetsTable) {
         const auto* widgetTable = widgetNode.as_table();
         if (widgetTable == nullptr) {
           continue;
         }
-        DesktopWidgetState widget;
+        Widget widget;
         try {
-          widget = readDesktopWidgetState(idNode.str(), *widgetTable, colorSection);
+          widget = readWidget(idNode.str(), *widgetTable, colorSection);
         } catch (const std::exception& e) {
           kLog.warn("{}.widget.{}: {}", colorSection, idNode.str(), e.what());
           continue;
@@ -722,8 +725,12 @@ void ConfigService::notifySaveFailed(const std::filesystem::path& path) {
     m_notificationManager->close(m_saveFailedNotificationId);
   }
   m_saveFailedNotificationId = m_notificationManager->addInternal(
-      kShellNotificationAppName, i18n::tr("notifications.internal.save-failed-title"),
-      i18n::tr("notifications.internal.save-failed-body", "path", path.string()), Urgency::Critical, 0
+      {.appName = kShellNotificationAppName,
+       .summary = i18n::tr("notifications.internal.save-failed-title"),
+       .body = i18n::tr("notifications.internal.save-failed-body", "path", path.string()),
+       .target = NoticeTarget::Nothing{},
+       .urgency = Urgency::Critical,
+       .timeout = 0}
   );
 }
 
@@ -1312,6 +1319,8 @@ void ConfigService::refreshIncludeWatches() {
 void ConfigService::loadOverridesFromFile() {
   m_overridesTable = toml::table{};
   m_overridesParseError = {};
+  // The file is what counts from here.
+  m_overridesUnwritten = false;
 
   if (m_overridesPath.empty() || !configFileExists(m_overridesPath)) {
     m_defaultWallpaperPath.clear();
@@ -1319,11 +1328,13 @@ void ConfigService::loadOverridesFromFile() {
     m_monitorWallpaperPaths.clear();
     m_persistedOverridesTable = toml::table{};
     m_appliedOverridesContent.reset();
+    m_overridesOnDisk.reset();
     return;
   }
 
   kLog.info("loading {}", m_overridesPath);
   m_appliedOverridesContent = readTextFile(m_overridesPath);
+  m_overridesOnDisk = m_appliedOverridesContent;
   try {
     m_overridesTable = parseConfigFile(m_overridesPath);
     m_persistedOverridesTable = m_overridesTable;
@@ -1362,8 +1373,16 @@ void ConfigService::setConfigParseError(ConfigProblem problem) {
   const bool located = problem.origin.valid();
   std::string title = located ? problem.origin.shortFormat(m_configDir) : std::string("Config error");
   std::string body = located ? "Error: " + problem.message : std::move(problem.message);
+  // The tap opens the file the error is in.
+  NoticeTarget target =
+      located ? NoticeTarget(NoticeTarget::File{problem.origin.file}) : NoticeTarget(NoticeTarget::Nothing{});
   m_configErrorNotificationId = m_notificationManager->addInternal(
-      kShellNotificationAppName, std::move(title), std::move(body), Urgency::Critical, 0
+      {.appName = kShellNotificationAppName,
+       .summary = std::move(title),
+       .body = std::move(body),
+       .target = std::move(target),
+       .urgency = Urgency::Critical,
+       .timeout = 0}
   );
 }
 
@@ -1429,10 +1448,13 @@ void ConfigService::notifyLegacyConfigIssues() {
   const std::int64_t now = currentEpochSeconds();
   std::string title = issue.origin.valid() ? issue.origin.shortFormat(m_configDir)
                                            : i18n::tr("notifications.internal.config-migration-title");
+  NoticeTarget target =
+      issue.origin.valid() ? NoticeTarget(NoticeTarget::File{issue.origin.file}) : NoticeTarget(NoticeTarget::Nothing{});
   (void)m_notificationManager->addInternal(
-      kShellNotificationAppName, std::move(title),
-      i18n::tr("notifications.internal.config-migration-body", "path", issue.path + ": " + issue.message),
-      Urgency::Normal
+      {.appName = kShellNotificationAppName,
+       .summary = std::move(title),
+       .body = i18n::tr("notifications.internal.config-migration-body", "path", issue.path + ": " + issue.message),
+       .target = std::move(target)}
   );
   (void)m_stateStore.setString(kMigrationReminderOwner, kMigrationReminderKey, std::format("{}\n{}", now, fingerprint));
   m_legacyReminderPending = false;
@@ -1943,7 +1965,9 @@ void ConfigService::parseConfigTable(
     if (auto schemaVersion = (*desktopWidgetsTbl)["schema_version"].value<int64_t>()) {
       desktopWidgets.schemaVersion = static_cast<std::int32_t>(*schemaVersion);
     }
-    parseWidgetsPlacementSection(*desktopWidgetsTbl, desktopWidgets.grid, desktopWidgets.widgets, "desktop_widgets");
+    parseWidgetsPlacementSection(
+        *desktopWidgetsTbl, desktopWidgets.grid, desktopWidgets.widgets, "desktop_widgets", &readGridWidgetState
+    );
   }
 
   // Parse [lockscreen_widgets]
@@ -1956,7 +1980,8 @@ void ConfigService::parseConfigTable(
       lockscreenWidgets.schemaVersion = static_cast<std::int32_t>(*schemaVersion);
     }
     parseWidgetsPlacementSection(
-        *lockscreenWidgetsTbl, lockscreenWidgets.grid, lockscreenWidgets.widgets, "lockscreen_widgets"
+        *lockscreenWidgetsTbl, lockscreenWidgets.grid, lockscreenWidgets.widgets, "lockscreen_widgets",
+        &readDesktopWidgetState
     );
   }
 

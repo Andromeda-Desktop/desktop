@@ -43,6 +43,12 @@ namespace settings {
               .refreshMhz = entry.at("refresh_mhz").get<std::int32_t>(),
           };
         }
+        if (entry.contains("mirror")) {
+          display.mirrorOf = entry.at("mirror").get<std::string>();
+        }
+        if (entry.contains("hdr")) {
+          display.hdr = entry.at("hdr").get<std::string>();
+        }
         const bool sane = !display.config.name.empty()
             && display.config.scale > 0.0
             && display.config.transform >= 0
@@ -61,11 +67,31 @@ namespace settings {
 
   std::vector<DisplayBefore> joinedDisplays(std::vector<DisplayBefore> newer, const std::vector<DisplayBefore>& list) {
     for (const DisplayBefore& display : list) {
-      if (entryFor(newer, display.config.name, display.monitor) == newer.end()) {
+      const auto found = entryFor(newer, display.config.name, display.monitor);
+      if (found == newer.end()) {
         newer.push_back(display);
+        continue;
+      }
+      DisplayBefore& kept = newer[static_cast<std::size_t>(found - newer.cbegin())];
+      if (!kept.mirrorOf) {
+        kept.mirrorOf = display.mirrorOf;
+      }
+      if (!kept.hdr) {
+        kept.hdr = display.hdr;
       }
     }
     return newer;
+  }
+
+  std::vector<DisplayBefore>
+  connectedEntries(const std::vector<DisplayBefore>& list, std::span<const OutputHead> heads) {
+    std::vector<DisplayBefore> connected;
+    for (const OutputHead& head : heads) {
+      if (const auto display = entryFor(list, head.name, monitorOf(head)); display != list.end()) {
+        connected.push_back(*display);
+      }
+    }
+    return connected;
   }
 
   std::vector<OutputHeadConfig>
@@ -93,7 +119,7 @@ namespace settings {
       return {};
     }
     nlohmann::json entries = nlohmann::json::array();
-    for (const auto& [monitor, config] : list) {
+    for (const auto& [monitor, config, mirrorOf, hdr] : list) {
       nlohmann::json entry{
           {"monitor", monitor},
           {"name", config.name},
@@ -108,6 +134,12 @@ namespace settings {
         entry["width"] = config.savedMode->width;
         entry["height"] = config.savedMode->height;
         entry["refresh_mhz"] = config.savedMode->refreshMhz;
+      }
+      if (mirrorOf) {
+        entry["mirror"] = *mirrorOf;
+      }
+      if (hdr) {
+        entry["hdr"] = *hdr;
       }
       entries.push_back(std::move(entry));
     }

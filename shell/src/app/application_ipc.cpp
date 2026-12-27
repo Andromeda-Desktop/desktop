@@ -21,6 +21,7 @@
 #include "shell/live_activity/live_panel.h"
 #include "shell/stats/stats_panel.h"
 #include "shell/notification_center/notification_icon.h"
+#include "system/app_open.h"
 #include "system/default_app_candidates.h"
 #include "system/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
@@ -121,6 +122,7 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "compositors/settings_control.h"
 #include "util/string_utils.h"
+#include "protocols/xdg_dirs.h"
 
 #include <algorithm>
 #include <chrono>
@@ -143,6 +145,19 @@
 namespace {
   constexpr Logger kLog("app");
   constexpr std::chrono::seconds kPlainStartNoticeDelay{3};
+
+  // The compositor's file that a diagnostic ("<file>[:line[:column]]: <message>") names, else its config.toml.
+  NoticeTarget compositorConfigTarget(std::string_view diagnostic) {
+    const std::filesystem::path dir = std::filesystem::path(xdg::configHome()) / "andromeda";
+    for (const std::string_view name : {diagnostic.substr(0, diagnostic.find(':')), std::string_view("config.toml")}) {
+      const std::filesystem::path file = dir / name;
+      std::error_code ec;
+      if (file.is_absolute() && std::filesystem::is_regular_file(file, ec)) {
+        return NoticeTarget::File{file.string()};
+      }
+    }
+    return NoticeTarget::Nothing{};
+  }
 } // namespace
 
 void Application::initIpc() {
@@ -204,36 +219,35 @@ void Application::initIpc() {
     }
     bool error = false;
     std::string body;
+    std::string_view worst; // the first error, else the first warning
     for (const auto part : std::views::split(std::string_view(args), '\n')) {
       const std::string_view line(part.begin(), part.end());
       const auto space = line.find(' ');
-      error = error || line.substr(0, space) == "error";
+      const std::string_view text = space == std::string_view::npos ? line : line.substr(space + 1);
+      const bool isError = line.substr(0, space) == "error";
+      if (worst.empty() || (isError && !error)) {
+        worst = text;
+      }
+      error = error || isError;
       body += body.empty() ? "" : "\n";
-      body += space == std::string_view::npos ? line : line.substr(space + 1);
+      body += text;
     }
     m_configNotice = m_notificationManager.addInternal(
-        i18n::tr("notifications.internal.config"),
-        i18n::tr(error ? "notifications.internal.config-errors-title" : "notifications.internal.config-warnings-title"),
-        body, error ? Urgency::Critical : Urgency::Normal, error ? 0 : kDefaultNotificationTimeout,
-        std::string("andromeda-glyph:settings"), std::nullopt, std::nullopt, std::nullopt,
-        error ? NotificationDndPolicy::ShowToast : NotificationDndPolicy::Respect
+        {.appName = i18n::tr("notifications.internal.config"),
+         .summary = i18n::tr(
+             error ? "notifications.internal.config-errors-title" : "notifications.internal.config-warnings-title"
+         ),
+         .body = body,
+         .target = compositorConfigTarget(worst),
+         .urgency = error ? Urgency::Critical : Urgency::Normal,
+         .timeout = error ? 0 : kDefaultNotificationTimeout,
+         .dndPolicy = error ? NotificationDndPolicy::ShowToast : NotificationDndPolicy::Respect,
+         .icon = "andromeda-glyph:settings"}
     );
     return "ok\n";
   });
   // The compositor crashed twice in a minute and left effects, window rules and start commands out
   // (compositor/src/config/plain_start.h). It says so to every shell that binds; its config-reload action ends it.
-  m_notificationManager.addInternalActionCallback(
-      [this](std::uint32_t id, const std::string& action, const std::string&, const std::string&) {
-        if (id != m_plainStartNotice) {
-          return;
-        }
-        if (action == "report") {
-          crash_report::save(0);
-        } else if (action == "again") {
-          (void)m_compositorPlatform.andromedaRuntime().requestAction("config-reload");
-        }
-      }
-  );
   m_ipcService.bind(noctalia::cli::msg::plainStart, [this](const std::string& args) -> std::string {
     if (StringUtils::trim(args) != "on") {
       m_plainStartTimer.stop();
@@ -245,23 +259,30 @@ void Application::initIpc() {
     }
     // It comes as the shell starts, and the notification island drops banners until its surface is up.
     m_plainStartTimer.start(kPlainStartNoticeDelay, [this] {
-      NotificationRequest request;
-      request.appName = i18n::tr("notifications.internal.desktop");
-      request.summary = i18n::tr("notifications.internal.desktop-plain");
-      request.body = i18n::tr("notifications.internal.desktop-plain-body");
-      request.origin = NotificationOrigin::Internal;
-      request.timeout = 0; // stays until dismissed: it is why the desktop looks different
-      request.persistInHistory = true;
-      request.actions = {
-          "again", i18n::tr("notifications.internal.desktop-plain-again"), "report",
-          i18n::tr("notifications.internal.desktop-report")
-      };
-      m_plainStartNotice = m_notificationManager.addOrReplace(std::move(request));
+      m_plainStartNotice = m_notificationManager.addInternal(
+          {.appName = i18n::tr("notifications.internal.desktop"),
+           .summary = i18n::tr("notifications.internal.desktop-plain"),
+           .body = i18n::tr("notifications.internal.desktop-plain-body"),
+           .target = NoticeTarget::SettingsPage{"problems"},
+           .buttons = {
+               {"again", i18n::tr("notifications.internal.desktop-plain-again"),
+                [this](std::uint32_t, const std::string&) {
+                  (void)m_compositorPlatform.andromedaRuntime().requestAction("config-reload");
+                }},
+               {"report", i18n::tr("notifications.internal.desktop-report"),
+                [](std::uint32_t, const std::string&) { crash_report::save(0); }},
+           },
+           .timeout = 0, // stays until dismissed: it is why the desktop looks different
+           .persistInHistory = true}
+      );
     });
     return "ok\n";
   });
-  m_ipcService.bind(noctalia::cli::msg::airplaneToggle, [](const std::string&) -> std::string {
+  m_ipcService.bind(noctalia::cli::msg::airplaneToggle, [this](const std::string&) -> std::string {
     const RfkillSwitchResult result = setAllRadiosSoftBlocked(!areAllRadiosSoftBlocked());
+    if (result.success) {
+      m_desktopWidgetsController.requestUpdate();
+    }
     return result.success ? "ok\n" : "error: " + result.detail + "\n";
   });
   m_ipcService.bind(noctalia::cli::msg::globalShortcuts, [this](const std::string&) -> std::string {
@@ -311,7 +332,8 @@ void Application::initIpc() {
       return "error: no system bus\n";
     }
     // The result arrives later; `hotspot-status` shows it.
-    return m_hotspot->setEnabled(!m_hotspot->active()) ? "ok\n" : "error: a hotspot request is still running\n";
+    m_hotspot->setEnabled(!m_hotspot->active());
+    return "ok\n";
   });
   m_ipcService.bind(noctalia::cli::msg::hotspotStatus, [this](const std::string&) -> std::string {
     return m_hotspot != nullptr && m_hotspot->active() ? "on\n" : "off\n";
@@ -509,7 +531,7 @@ void Application::initIpc() {
     const std::string key = trimmed.empty() ? "default" : trimmed;
     const auto& notifications = m_notificationManager.all();
     for (const auto& notification : std::views::reverse(notifications)) {
-      if (hasAction(notification, key)) {
+      if (key == "default" ? opensOnTap(notification) : hasAction(notification, key)) {
         if (!m_notificationManager.invokeAction(notification.id, key, true)) {
           return "error: invokeAction failed\n";
         }
@@ -534,7 +556,8 @@ void Application::initIpc() {
       }
     }
     for (const auto& entry : std::views::reverse(m_notificationManager.history())) {
-      if (hasAction(entry.notification, key) && m_notificationManager.canInvokeActions(entry.notification.id)) {
+      if ((key == "default" ? opensOnTap(entry.notification) : hasAction(entry.notification, key))
+          && m_notificationManager.canInvoke(entry.notification.id, key)) {
         return &entry.notification;
       }
     }
@@ -748,10 +771,22 @@ void Application::initIpc() {
       }
     }
 
+    // Scripts that name only their app still open it.
+    const std::optional<std::string> app = desktopEntry.has_value() ? desktopEntry
+        : appName != kShellNotificationAppName                      ? app_open::onlyNamed(appName)
+                                                                    : std::nullopt;
+    NoticeTarget target = app.has_value() ? NoticeTarget(NoticeTarget::App{*app})
+                                          : NoticeTarget(NoticeTarget::Nothing{});
     (void)m_notificationManager.addInternal(
-        std::move(appName), std::move(summary), std::move(body), urgency, timeoutMs.value_or(defaultNotifyTimeout(urgency)),
-        std::move(icon), std::nullopt,
-        std::move(category), std::move(desktopEntry)
+        {.appName = std::move(appName),
+         .summary = std::move(summary),
+         .body = std::move(body),
+         .target = std::move(target),
+         .urgency = urgency,
+         .timeout = timeoutMs.value_or(defaultNotifyTimeout(urgency)),
+         .icon = std::move(icon),
+         .category = std::move(category),
+         .desktopEntry = std::move(desktopEntry)}
     );
     return "ok\n";
   });

@@ -20,7 +20,7 @@ void DebugIndicatorWidget::create() {
       ui::glyph({
           .out = &m_glyph,
           .glyph = "bug",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = colorSpecFromRole(ColorRole::DangerText),
       }),
       ui::label({
@@ -43,7 +43,7 @@ void DebugIndicatorWidget::doLayout(Renderer& renderer, float containerWidth, fl
 
   const bool isVertical = containerHeight > containerWidth;
   const float gap = Style::spaceXs * m_contentScale;
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
   m_glyph->setColor(colorSpecFromRole(ColorRole::DangerText));
   m_glyph->measure(renderer);
   m_label->setVisible(!isVertical);

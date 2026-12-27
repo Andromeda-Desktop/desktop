@@ -17,6 +17,8 @@ public:
   [[nodiscard]] virtual std::string_view iconOff() const = 0;
   [[nodiscard]] virtual bool isToggle() const { return false; }
   [[nodiscard]] virtual bool enabled() const { return true; }
+  // Why a press would do nothing now, for a screen reader; empty when it works or there is nothing to say.
+  [[nodiscard]] virtual std::string unavailableReason() const { return {}; }
 
   [[nodiscard]] virtual bool active() const { return false; }
 

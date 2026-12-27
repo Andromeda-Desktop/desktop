@@ -902,8 +902,7 @@ bool Dock::onPointerEvent(const PointerEvent& event) {
       if (!shell::chromeReservesEdge(m_hoveredInstance->config.hide) && !m_hoveredInstance->visibility.aside()
           && m_config != nullptr && m_platform != nullptr) {
         const bool shown = shell::dock::dockShouldShow(
-            *m_hoveredInstance, *m_platform, m_config->config().shell.shadow,
-            m_popupOwnerInstance == m_hoveredInstance
+            *m_hoveredInstance, *m_platform, m_config->config().shell.shadow, popupHolds(*m_hoveredInstance)
         );
         m_hoveredInstance->shown = shown;
         if (!shown) {
@@ -1171,7 +1170,7 @@ void Dock::reevaluateSmartAutoHide() {
     }
 
     const bool shown = shell::dock::dockShouldShow(
-        *instance, *m_platform, m_config->config().shell.shadow, m_popupOwnerInstance == instance
+        *instance, *m_platform, m_config->config().shell.shadow, popupHolds(*instance)
     );
     const bool changed = shown != instance->shown;
     instance->shown = shown;
@@ -1816,17 +1815,28 @@ void Dock::closeItemMenu() {
     owner->surface->requestRedraw();
   }
 
-  if (owner->pointerInside
+  hideAfterPopup(*owner);
+}
+
+bool Dock::popupHolds(const shell::dock::DockInstance& instance) const {
+  return m_popupOwnerInstance == &instance
+      || (m_previewInstance == &instance && m_preview != nullptr && m_preview->isOpen());
+}
+
+void Dock::hideAfterPopup(shell::dock::DockInstance& instance) {
+  if (instance.pointerInside
       || m_config == nullptr
       || m_platform == nullptr
-      || owner->hideOpacity <= 0.0F
-      || shell::chromeReservesEdge(owner->config.hide)) {
+      || instance.visibility.aside()
+      || instance.hideOpacity <= 0.0F
+      || shell::chromeReservesEdge(instance.config.hide)) {
     return;
   }
-  const bool shown = shell::dock::dockShouldShow(*owner, *m_platform, m_config->config().shell.shadow, false);
-  owner->shown = shown;
+  const bool shown =
+      shell::dock::dockShouldShow(instance, *m_platform, m_config->config().shell.shadow, popupHolds(instance));
+  instance.shown = shown;
   if (!shown) {
-    shell::dock::startHideFadeOut(*owner);
+    shell::dock::startHideFadeOut(instance);
   }
 }
 
@@ -1898,7 +1908,10 @@ void Dock::tryFulfillPendingLaunchFocus() {
     joined->first->stage = Stage::Unconfirmed;
   }
   for (const auto& [app, result] : notices) {
-    notify::info("Andromeda", app, i18n::tr(result == Result::Unfocused ? "dock.launch-unfocused" : "dock.launch-unconfirmed"));
+    notify::info(
+        "Andromeda", app, i18n::tr(result == Result::Unfocused ? "dock.launch-unfocused" : "dock.launch-unconfirmed"),
+        NoticeTarget::Nothing{}
+    );
   }
 }
 
@@ -1927,7 +1940,9 @@ void Dock::activateOrLaunchItem(shell::dock::DockInstance& instance, const shell
     m_launches.push_back(launch);
     if (!m_launchTimer.active()) scheduleLaunchDeadline();
   };
-  const auto unconfirmed = [&] { notify::info("Andromeda", launch.app, i18n::tr("dock.launch-unconfirmed")); };
+  const auto unconfirmed = [&] {
+    notify::info("Andromeda", launch.app, i18n::tr("dock.launch-unconfirmed"), NoticeTarget::Nothing{});
+  };
   const auto candidates = [&] {
     return shell::dock::windowsForDockItem(*m_platform, launch.idLower, launch.wmClassLower,
         shell::dock::dockFilterOutput(instance.config, instance.output));
@@ -2361,6 +2376,11 @@ void Dock::updateItemPreview(shell::dock::DockInstance& dock, const std::string&
   m_previewInstance = instance;
   if (m_preview == nullptr) {
     m_preview = std::make_unique<TaskbarPreview>(*m_platform, *m_config, *m_renderContext);
+    m_preview->setOnClosed([this] {
+      if (m_previewInstance != nullptr) {
+        hideAfterPopup(*m_previewInstance);
+      }
+    });
     m_preview->setOnPointerLeave([this] {
       m_previewCloseTimer.start(kPreviewCloseGrace, [this] {
         if (m_preview != nullptr && !m_preview->pointerInside()) {

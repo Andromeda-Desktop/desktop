@@ -221,4 +221,29 @@ namespace andromeda {
 
   std::vector<SurfaceMotion::Event> SurfaceMotion::takeEvents() { return std::exchange(m_events, {}); }
 
+  CoverTransform contentCoverTransform(const SurfaceMotion::Value& clip, const ContentCover& cover) {
+    // Below this the content of a sheet that grows out of a small pill is noise.
+    constexpr double kFloor = 0.2;
+    const auto& [x, y, width, height] = cover.rect;
+    if (cover.edge == ContentCover::Edge::None || clip[2] <= 0.0 || clip[3] <= 0.0 || width <= 0.0 || height <= 0.0) {
+      return {};
+    }
+    double scale = std::clamp(std::max(clip[2] / width, clip[3] / height), kFloor, 1.0);
+    // Less than half a pixel short shows as 1: resampling at 0.999 would smear 1 px lines.
+    if ((1.0 - scale) * std::max(width, height) < 0.5) {
+      scale = 1.0;
+    }
+    const double alongX = cover.edge == ContentCover::Edge::Left ? 0.0
+        : cover.edge == ContentCover::Edge::Right                ? 1.0
+                                                                 : 0.5;
+    const double alongY = cover.edge == ContentCover::Edge::Top ? 0.0
+        : cover.edge == ContentCover::Edge::Bottom              ? 1.0
+                                                                : 0.5;
+    return {
+        .scale = scale,
+        .x = clip[0] + clip[2] * alongX - scale * (x + width * alongX),
+        .y = clip[1] + clip[3] * alongY - scale * (y + height * alongY)
+    };
+  }
+
 } // namespace andromeda

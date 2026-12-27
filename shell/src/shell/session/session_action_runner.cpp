@@ -82,7 +82,9 @@ namespace {
     DeferredCall::callLater([name = std::string(action), message] {
       // Polkit currently returns AccessDenied both for denied and incomplete approval.
       // Report the outcome without accusing the user or raising a critical alert.
-      service_notice::info("Andromeda", i18n::tr(session_action::labelKey(name)), i18n::tr(message));
+      service_notice::info(
+          "Andromeda", i18n::tr(session_action::labelKey(name)), i18n::tr(message), NoticeTarget::Nothing{}
+      );
     });
   }
 
@@ -164,7 +166,9 @@ namespace {
       kLog.warn("{}: authorization failed: {}", action, e.what());
       if (notify) {
         DeferredCall::callLater([name = std::string(action), error = e.getMessage()] {
-          service_notice::error("Andromeda", i18n::tr(session_action::labelKey(name)), error);
+          service_notice::error(
+              "Andromeda", i18n::tr(session_action::labelKey(name)), error, NoticeTarget::Nothing{}
+          );
         });
       }
       return false;
@@ -187,7 +191,7 @@ namespace {
       }
       kLog.warn("reboot_uefi: {}", e.what());
       DeferredCall::callLater([error = e.getMessage()] {
-        service_notice::error("Andromeda", i18n::tr("session.actions.reboot-uefi"), error);
+        service_notice::error("Andromeda", i18n::tr("session.actions.reboot-uefi"), error, NoticeTarget::Nothing{});
       });
       return false;
     }
@@ -352,7 +356,8 @@ void SessionActionRunner::invoke(
   if (cfg.action == "lock" || cfg.action == "lock_down") {
     if (!(cfg.action == "lock_down" ? m_lockScreen.lockDown() : lock())) {
       notify::error(
-          kShellNotificationAppName, i18n::tr("session.errors.lock-title"), i18n::tr("session.errors.lock-body")
+          kShellNotificationAppName, i18n::tr("session.errors.lock-title"), i18n::tr("session.errors.lock-body"),
+          NoticeTarget::SettingsPage{"lock-screen"}
       );
     }
     return;
@@ -604,7 +609,7 @@ void SessionActionRunner::requestFirmwareReboot(bool interactive, std::function<
         // Preflight has not asked for authorization, so this is never a dismissed prompt.
         if (interactive) {
           service_notice::info("Andromeda", i18n::tr("session.actions.reboot-uefi"),
-                               i18n::tr("session.errors.firmware-reboot-unavailable"));
+                               i18n::tr("session.errors.firmware-reboot-unavailable"), NoticeTarget::Nothing{});
         }
         if (failed) {
           failed();

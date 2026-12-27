@@ -53,7 +53,7 @@ void ClipboardWidget::create() {
         ui::glyph({
             .out = &m_glyph,
             .glyph = m_barGlyphId,
-            .glyphSize = Style::baseGlyphSize * m_contentScale,
+            .glyphSize = Tokens::componentBarIcon * m_contentScale,
             .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
         })
     );
@@ -140,7 +140,7 @@ void ClipboardWidget::doLayout(Renderer& renderer, float /*containerWidth*/, flo
   if (m_glyph == nullptr) {
     return;
   }
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
   m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
   m_glyph->measure(renderer);
   if (auto* node = root(); node != nullptr) {

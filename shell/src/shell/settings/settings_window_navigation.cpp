@@ -1,17 +1,30 @@
 #include "config/config_service.h"
+#include "scripting/plugin_manager.h"
+#include "config/config_types.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/logind/power_config_service.h"
+#include "i18n/i18n.h"
+#include "shell/settings/android_model.h"
+#include "shell/settings/settings_content_problems.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_android.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_places.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_search.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_window.h"
+#include "util/file_utils.h"
+#include "system/easyeffects_service.h"
+#include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
+#include <algorithm>
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <variant>
@@ -29,6 +42,9 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   m_searchQuery.clear();
   m_searchOpen = false;
   m_searchDebounceTimer.stop();
+  if (entry.page != m_selectedSection) {
+    m_openPagePart.clear();
+  }
   m_selectedSection = entry.page;
   if (!entry.bar.empty()) {
     m_selectedBarName = entry.bar;
@@ -37,6 +53,30 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   m_detail = entry.detail;
   m_wifiJoin.close();
   closeSignIn();
+  if (entry.page != "wifi") {
+    m_wifiPage.reset();
+  }
+  m_wifiPage.forget.clear();
+  if (entry.page != "bluetooth") {
+    m_bluetoothPage.reset();
+  }
+  m_bluetoothPage.forget.clear();
+  if (entry.page != "displays") {
+    m_displaysPage = {};
+  }
+  if (entry.page != "desktop-dock") {
+    m_dockPage = {};
+  }
+  if (entry.page != "bar") {
+    m_barMore = false;
+    m_barRemoval.reset();
+  }
+  m_openPart.clear();
+  if (entry.page != "sound") {
+    m_soundPage.reset();
+  } else if (m_effectsProvider != nullptr && m_effectsProvider() != nullptr) {
+    m_effectsProvider()->refreshAsync();
+  }
   m_contentScrollState.offset = 0.0F;
   m_scrollSection.clear();
   // Swap, initramfs and logind can change outside Settings; the page shows them as they are now.
@@ -68,9 +108,94 @@ void SettingsWindow::navigateTo(
   NavEntry next{.page = std::move(page), .bar = std::move(bar), .monitor = std::move(monitor)};
   keepNavScroll();
   applyNavEntry(next);
+  // The part a search hit or a link lands in stands open.
+  if (const auto* part = settings::settingsPartForTarget(highlight, section, m_settingsRegistry); part != nullptr) {
+    m_openPagePart = part->id;
+  }
   m_scrollSection = highlight.empty() ? std::move(section) : std::string{};
   m_highlightKey = std::move(highlight);
   pushNavEntry(std::move(next));
+}
+
+bool SettingsWindow::addPartRow(const settings::SettingsPart& part, Flex*& card, float scale) {
+  const bool open = m_openPagePart == part.id;
+  // Rows that follow each other stand in one card; an open part's content ends it.
+  if (card == nullptr || m_contentContainer->children().back().get() != card) {
+    card = static_cast<Flex*>(m_contentContainer->addChild(settings::group::card(scale)));
+  } else {
+    card->addChild(
+        ui::separator(
+            {.thickness = settings::metrics::kRowSeparatorThickness * scale, .spacing = 0.0F, .gradientEdges = false}
+        )
+    );
+  }
+  std::string value;
+  if (part.id == "screenshot" && m_config != nullptr) {
+    const auto& shot = m_config->config().shell.screenshot;
+    value = i18n::tr(
+        shot.copyToClipboard && shot.saveToFile ? "settings.window.shot-copy-save"
+            : shot.copyToClipboard              ? "settings.window.shot-copy"
+            : shot.saveToFile                   ? "settings.window.shot-save"
+                                                : "settings.window.shot-neither"
+    );
+  } else if (part.id == "update-options") {
+    std::error_code error;
+    const bool off = std::filesystem::exists(
+        FileUtils::expandXdgBaseDir("$XDG_CONFIG_HOME/andromeda/update-check-off"), error
+    );
+    value = i18n::tr(off ? "settings.window.check-off-value" : "settings.window.check-daily-value");
+  } else if (part.id == "problems") {
+    loadCrashRecords();
+    if (m_crashRecords.has_value() && !m_crashRecordsLoading) {
+      value = m_crashRecords->empty()
+          ? i18n::tr("settings.window.none")
+          : i18n::trp("settings.window.report-count", static_cast<long>(m_crashRecords->size()));
+    }
+  } else if (part.id == "your-setup") {
+    value = i18n::tr("settings.window.export-or-import");
+  } else if (part.id == "services") {
+    loadBackgroundGrants();
+    if (m_backgroundLoaded) {
+      const int apps = backgroundAppCount();
+      value = apps == 0 ? i18n::tr("settings.window.none") : i18n::trp("settings.window.app-count", apps);
+    }
+  } else if (part.id == "android") {
+    androidModel().show();
+    value = settings::androidValue(androidModel());
+  } else if (part.id == "plugins") {
+    refreshPluginListIfNeeded();
+    if (m_pluginManager != nullptr && !m_pluginListDirty) {
+      const auto updates = std::ranges::count_if(m_pluginList, [](const auto& p) { return p.updateAvailable; });
+      value = updates == 0 ? i18n::tr("settings.window.up-to-date")
+                           : i18n::trp("settings.window.plugin-updates", static_cast<long>(updates));
+    }
+  } else if (part.id == "automation" && m_config != nullptr) {
+    std::size_t rules = 0;
+    for (const auto& commands : m_config->config().hooks.commands) {
+      rules += commands.size();
+    }
+    value = rules == 0 ? i18n::tr("settings.window.none")
+                       : i18n::trp("settings.window.rule-count", static_cast<long>(rules));
+  }
+  auto row = settings::group::link(
+      i18n::tr(settings::settingsPartLabelKey(part)), std::move(value), scale,
+      [this, id = std::string(part.id)] {
+        // Android is a page of its own, not a part that opens in place.
+        if (id == "android") {
+          openDetail(settings::android_page::mainDetail());
+          return;
+        }
+        m_openPagePart = m_openPagePart == id ? std::string{} : id;
+        requestContentRebuild();
+      }
+  );
+  settings::lead(*row, part.rowGlyph, scale);
+  Node* added = card->addChild(std::move(row));
+  if (m_scrollSection == part.id) {
+    m_pendingContentScrollTarget = added;
+    m_scrollToPendingContentTarget = true;
+  }
+  return open;
 }
 
 void SettingsWindow::openDetail(std::string detail) {
@@ -114,13 +239,16 @@ void SettingsWindow::keepNavScroll() {
 }
 
 bool SettingsWindow::navigateUp() {
-  if (m_detail.empty()) {
+  // A detail leads up to its page, a subpage to the page that holds it.
+  if (m_detail.empty() && sidebarPageId() == m_selectedSection) {
     return false;
   }
-  const NavEntry up{
-      .page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride,
-      .detail = settings::android_page::parentOf(m_detail)
-  };
+  const NavEntry up = m_detail.empty()
+      ? NavEntry{.page = sidebarPageId()}
+      : NavEntry{
+            .page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride,
+            .detail = settings::android_page::parentOf(m_detail)
+        };
   if (m_navIndex > 0 && m_navIndex < m_navHistory.size() && m_navHistory[m_navIndex - 1].entry == up) {
     navigateHistory(-1);
   } else if (!up.detail.empty()) {

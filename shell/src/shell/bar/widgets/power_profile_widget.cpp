@@ -19,7 +19,7 @@ void PowerProfileWidget::create() {
       ui::glyph({
           .out = &m_glyph,
           .glyph = "balanced",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
       })
   );
@@ -34,7 +34,7 @@ void PowerProfileWidget::doLayout(Renderer& renderer, float /*containerWidth*/, 
   }
   syncState(renderer);
 
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
   m_glyph->setColor(
       m_available ? widgetIconColorOr(colorSpecFromRole(ColorRole::Label1))
                   : colorSpecFromRole(ColorRole::Label2)

@@ -11,7 +11,7 @@ Two views may point to the same document. Only their cursor, selections, viewpor
 folds and wrap are local. History, draft identity, encoding and disk version are shared.
 
 Surface
-Use libdesk-app document chrome, no extra line at the rounded card, caption tools
+Use andromeda-app-kit document chrome, no extra line at the rounded card, caption tools
 and controls at the configured edge. Follow rulebook §§2,5,8,9,11: 240 sidebar,
 8 inset, concentric 24/16 radii, 40 caption at 1×, theme roles read at use, scale
 with ui_scale and corner_radius_scale, focus visible by keyboard, accessible names
@@ -36,7 +36,7 @@ the sidebar; preview proposed changes before applying. No writes to disk by Repl
 M1: Ln/Col, language, indentation, encoding and EOL open separate pickers. Suppress
 while typing or when it would cover the caret. Two panes scroll independently.
 
-P9 · libdesk-ui
+P9 · andromeda-ui
 Extend the existing Input/renderer/TextInputClient/a11y contracts, not another
 platform service. Keep an immutable UTF-8 original and append-only edit spans with
 indexed newline counts. Do not duplicate complete document snapshots on each key.
@@ -69,7 +69,7 @@ explicit save retires only that draft revision. Test edit → durable draft → 
 → restart with original untouched; also test conflict, deletion and write failure.
 
 Integration
-DeskApp with dev.andromeda.TextEditor, single-instance Open/Activate, libdesk-app
+DeskApp with dev.andromeda.TextEditor, single-instance Open/Activate, andromeda-app-kit
 commands/chooser, andromeda-appd shared module and direct launcher fallback.
 Register .desktop, D-Bus service, appd, package and build targets together. Switch
 session MIME defaults only with a launchable editor. Incremental tree-sitter colours

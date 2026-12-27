@@ -239,16 +239,7 @@ std::pair<float, float> ActiveWindowWidget::gapsBeside() const {
   if (section == nullptr) {
     return {0.0F, 0.0F};
   }
-  bool before = false;
-  bool after = false;
-  bool seen = false;
-  for (const auto& child : section->children()) {
-    if (child.get() == bounds) {
-      seen = true;
-    } else if (child->visible() && child->participatesInLayout()) {
-      (seen ? after : before) = true;
-    }
-  }
+  const auto [before, after] = section->gapsBeside(bounds);
   const float gap = section->gap();
   return {gap * static_cast<float>(int(before) + int(after)), before && after ? gap : 0.0F};
 }
@@ -262,14 +253,7 @@ void ActiveWindowWidget::setGapExcluded(bool excluded) {
   section->setChildGapExcluded(bounds, excluded);
   m_gapExcluded = excluded;
   // Without its gap the widget starts one gap earlier; the content moves by that gap so it does not jump.
-  bool before = false;
-  for (const auto& child : section->children()) {
-    if (child.get() == bounds) {
-      break;
-    }
-    before = before || (child->visible() && child->participatesInLayout());
-  }
-  const float shift = excluded && before ? section->gap() : 0.0F;
+  const float shift = excluded && section->gapsBeside(bounds).first ? section->gap() : 0.0F;
   const float delta = shift - m_contentShift;
   m_contentShift = shift;
   if (delta != 0.0F && m_icon != nullptr && m_title != nullptr) {

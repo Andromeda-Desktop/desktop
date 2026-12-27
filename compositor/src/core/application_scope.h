@@ -19,7 +19,7 @@ namespace andromeda {
 
   // The app id a systemd unit name carries: `app-<launcher>-<AppID>-<n>.scope`, `app-<AppID>@<n>.service`,
   // `flatpak-<AppID>-<n>.scope`, `dbus-<bus id>-<AppID>@<n>.service`. Empty for any other unit, and for a launcher's
-  // PID in place of the AppID. Mirrors appIdFromUnit in libdesk-system (dbus/systemd/systemd_unit_name.cpp), which this
+  // PID in place of the AppID. Mirrors appIdFromUnit in andromeda-services (dbus/systemd/systemd_unit_name.cpp), which this
   // target does not link; keep the two in step.
   [[nodiscard]] std::string appIdFromSystemdUnit(std::string_view unit);
 

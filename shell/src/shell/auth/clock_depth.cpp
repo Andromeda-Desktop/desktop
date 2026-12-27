@@ -32,26 +32,27 @@ namespace {
     return std::pair{number(16), number(20)};
   }
 
-  std::optional<DepthMask> readMask(const std::filesystem::path& file) {
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(file, ec)) {
-      return std::nullopt;
-    }
-    const auto source = pngSize(file);
-    auto picture = loadImageFile(WallpaperDepth::pictureFileFor(file).string());
-    if (!source || !picture) {
-      kLog.warn("cannot read the mask {}: {}", file.string(), source ? picture.error() : "not a PNG");
-      return std::nullopt;
-    }
-    return DepthMask{
-        .pixels = std::move(picture->rgba),
-        .width = picture->width,
-        .height = picture->height,
-        .sourceWidth = source->first,
-        .sourceHeight = source->second,
-    };
-  }
 } // namespace
+
+std::optional<DepthMask> readDepthMask(const std::filesystem::path& file) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(file, ec)) {
+    return std::nullopt;
+  }
+  const auto source = pngSize(file);
+  auto picture = loadImageFile(WallpaperDepth::pictureFileFor(file).string());
+  if (!source || !picture) {
+    kLog.warn("cannot read the mask {}: {}", file.string(), source ? picture.error() : "not a PNG");
+    return std::nullopt;
+  }
+  return DepthMask{
+      .pixels = std::move(picture->rgba),
+      .width = picture->width,
+      .height = picture->height,
+      .sourceWidth = source->first,
+      .sourceHeight = source->second,
+  };
+}
 
 struct ClockDepth::Loaded {
   // Where the mask is, or will be; empty for a wallpaper with none to come.
@@ -87,7 +88,10 @@ ClockDepth::front(const ClockBackdrop& backdrop, const GlassCoverage& coverage, 
   if (coverage.alpha.empty()) {
     return std::vector<std::uint8_t>{};
   }
-  const Key key{.backdrop = backdrop, .box = depthBox(coverage), .place = faces.place};
+  DepthBox box = depthBox(coverage);
+  box.x += backdrop.originX;
+  box.y += backdrop.originY;
+  const Key key{.backdrop = backdrop, .box = box, .place = faces.place};
   if (m_key != key) {
     stopAwaiting();
     m_key = key;
@@ -115,7 +119,7 @@ void ClockDepth::load(const ClockFaces& faces) {
   m_stale = false;
   BlockingPool::instance().run<Loaded>(
       m_alive,
-      [dir = m_cacheDir, key = *m_key, judge, every = judge ? faces.draw() : std::vector<GlassCoverage>{}] {
+      [dir = m_cacheDir, key = *m_key, judge, every = judge ? faces.draw() : ClockFacesJob{}] {
         Loaded loaded;
         const auto file = WallpaperDepth::maskFileFor(dir, key.backdrop.wallpaper);
         if (!file) {
@@ -125,11 +129,11 @@ void ClockDepth::load(const ClockFaces& faces) {
         std::error_code ec;
         loaded.there = std::filesystem::is_regular_file(*file, ec);
         // The picture is read for this cut alone and dropped with it.
-        if (const auto mask = readMask(*file)) {
+        if (const auto mask = readDepthMask(*file)) {
           loaded.found = true;
           loaded.cut = cropDepthFront(*mask, key.backdrop.view, key.box);
           if (judge && !loaded.cut.empty()) {
-            loaded.readable = depthFrontReadable(every, loaded.cut);
+            loaded.readable = depthFrontReadable(every(), loaded.cut);
           }
         }
         return loaded;

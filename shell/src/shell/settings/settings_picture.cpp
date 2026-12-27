@@ -31,6 +31,18 @@ namespace settings {
     );
   }
 
+  std::string picture::paleEdge() {
+    if (!isResolvedLightTheme()) {
+      return {};
+    }
+    const Color edge = colorForRole(ColorRole::Label3);
+    const auto byte = [](float v) { return static_cast<int>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
+    return std::format(
+        " stroke=\"#{:02x}{:02x}{:02x}\" stroke-opacity=\"{:.2f}\" stroke-width=\"0.8\"", byte(edge.r), byte(edge.g),
+        byte(edge.b), edge.a
+    );
+  }
+
   Color picture::glassColor() {
     return isResolvedLightTheme() ? rgba(1.0F, 1.0F, 1.0F, 0.78F) : rgba(0.12F, 0.13F, 0.19F, 0.86F);
   }
@@ -124,6 +136,13 @@ namespace settings {
     });
     node->setHitTestVisible(false);
     node->setPosition((cx - size * 0.5F) * m_scale, (cy - size * 0.5F) * m_scale);
+    m_root->addChild(std::move(node));
+  }
+
+  void Picture::stand(std::unique_ptr<Node> node, float cx, float cy) {
+    node->setParticipatesInLayout(false);
+    node->setHitTestVisible(false);
+    node->setPosition(cx * m_scale - node->width() * 0.5F, cy * m_scale - node->height() * 0.5F);
     m_root->addChild(std::move(node));
   }
 

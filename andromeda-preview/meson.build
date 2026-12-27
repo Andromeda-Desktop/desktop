@@ -10,14 +10,14 @@ project('andromeda-preview', ['c', 'cpp'],
 )
 
 # Quick Look window (docs/search.md §5). Decoding of untrusted PDF and text runs in helper/ (Rust, sandboxed).
-# Same standard-library settings as libdesk-ui: they link one archive, so the flags must match.
+# Same standard-library settings as andromeda-ui: they link one archive, so the flags must match.
 cpp = meson.get_compiler('cpp')
 if cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
   add_project_arguments('-fexperimental-library', language: 'cpp')
   add_project_link_arguments('-lc++experimental', language: 'cpp')
 endif
 
-desk_app_dep = subproject('libdesk-app').get_variable('desk_app_dep')
+desk_app_dep = subproject('andromeda-app-kit').get_variable('desk_app_dep')
 # The static libraries other apps link take libdesk headers only: each app brings its own libdesk (shared or static).
 _desk_headers = desk_app_dep.partial_dependency(compile_args: true, includes: true, sources: true)
 glycin_dep = dependency('glycin-2')

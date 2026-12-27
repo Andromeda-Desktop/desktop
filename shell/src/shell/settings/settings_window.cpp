@@ -34,6 +34,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_places.h"
 #include "shell/settings/settings_selection_style.h"
+#include "shell/settings/speaker_tuning.h"
 #include "shell/settings/vpn_page.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "picture_text/picture_text_models.h"
@@ -60,7 +61,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <linux/input-event-codes.h>
-#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -72,14 +72,11 @@ namespace {
 
   constexpr Logger kLog("settings");
 
-  // Golden rectangle oriented like the output: the constrained dimension takes the fraction,
-  // the other follows phi. The fixed size is only used when output geometry is unknown.
+  // The least size the window insists on is at most this much of the room.
   constexpr float kWindowOutputFraction = 0.66F;
-  constexpr float kGoldenRatio = std::numbers::phi_v<float>;
-  // The first screen shows whole at this size (metrics::HomeLayout has the narrower layouts), and the sidebar every
-  // name.
-  constexpr float kWindowWidth = 1152.0F;
-  constexpr float kWindowHeight = 800.0F;
+  // The sidebar shows every name at this size.
+  constexpr float kWindowWidth = 1160.0F;
+  constexpr float kWindowHeight = 864.0F;
   constexpr float kWindowRoom = 0.92F; // of the output
   constexpr float kWindowMinWidth = 360.0F;
   constexpr float kWindowMinHeight = 500.0F;
@@ -505,7 +502,8 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   }
   TooltipManager::instance().forceDestroy();
 
-  // Context forms: "bar:<name>", "window-rule:<app id>", "search:<query>", "place:<page>/<label key>", "<page or legacy section id>".
+  // Context forms: "bar:<name>", "window-rule:<app id>", "search:<query>", "place:<page>/<label key>",
+  // "date-time:add-account", "<page or legacy section id>".
   std::string page;
   std::string bar;
   std::string search;
@@ -530,6 +528,9 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     // "printer:<queue>" from a print notification opens that queue's details.
     page = "printers";
     detail = context + "\t" + context.substr(8);
+  } else if (context == "date-time:add-account") {
+    page = "date-time";
+    m_pendingAddCalendarAccount = true;
   } else if (context.starts_with("window-rule:")) {
     // "window-rule:<app id>" from a window's menu opens that app's sheet over the page.
     page = "windows";
@@ -547,6 +548,9 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     }
   }
   const bool navigate = openedEntry || !page.empty() || !search.empty();
+  if (!isOpen() && !openedEntry && page.empty()) {
+    page = lastPage();
+  }
   if (!page.empty()) {
     navigateTo(page, bar);
   }
@@ -613,6 +617,14 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
 
   m_surface = std::make_unique<ToplevelSurface>(*m_wayland);
   m_surface->setRenderContext(m_renderContext);
+  m_surface->setPresenceChangedCallback([this](SurfacePresence presence) {
+    syncPageHolds();
+    // A window that is not drawn steps no animation, so the microphone check ends here.
+    if (presence != SurfacePresence::Shown && m_soundPage.microphone != nullptr) {
+      m_soundPage.stopMicrophone();
+      requestContentRebuild();
+    }
+  });
   m_surface->setAnimationManager(&m_animations);
 
   m_surface->setClosedCallback([this] { destroyWindow(); });
@@ -647,16 +659,9 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     std::tie(minWidthF, minHeightF) = settingsWindowMinSize(roomW, roomH, scale);
     // It opens no lower than the usual minimum where the room is there, whatever the hint lets the user shrink it to.
     const float openHeight = std::min(kWindowMinHeight * scale, roomH);
-    const auto outputW = static_cast<float>(info->effectiveLogicalWidth());
-    const auto outputH = static_cast<float>(info->effectiveLogicalHeight());
-    if (outputW >= outputH) {
-      // The first screen shows whole at kWindowWidth by kWindowHeight; less room leaves a margin around it.
-      desiredHeight = util::clampOrdered(kWindowHeight * scale, openHeight, roomH * kWindowRoom);
-      desiredWidth = util::clampOrdered(kWindowWidth * scale, std::min(minWidthF, roomW), roomW * kWindowRoom);
-    } else {
-      desiredWidth = util::clampOrdered(outputW * kWindowOutputFraction, std::min(minWidthF, roomW), roomW);
-      desiredHeight = util::clampOrdered(desiredWidth * kGoldenRatio, openHeight, roomH);
-    }
+    // Less room than kWindowWidth by kWindowHeight leaves a margin around the window.
+    desiredHeight = util::clampOrdered(kWindowHeight * scale, openHeight, roomH * kWindowRoom);
+    desiredWidth = util::clampOrdered(kWindowWidth * scale, std::min(minWidthF, roomW), roomW * kWindowRoom);
   }
   const auto width = static_cast<std::uint32_t>(std::round(desiredWidth));
   const auto height = static_cast<std::uint32_t>(std::round(desiredHeight));
@@ -786,13 +791,25 @@ void SettingsWindow::onModelsChanged() {
 
 void SettingsWindow::destroyWindow() {
   const bool hadWindow = m_surface != nullptr;
+  syncPageHolds();
   leavePrivacy();
   leaveSignIn();
   if (!m_newUser.busy) {
     clearNewUser();
   }
+  m_wifiSearch.stop();
+  m_bluetoothSearch.stop();
   m_wifiJoin.close();
   closeSignIn();
+  m_wifiPage.reset();
+  m_bluetoothPage.reset();
+  m_soundPage.reset();
+  m_displaysPage = {};
+  m_dockPage = {};
+  m_barMore = false;
+  m_barRemoval.reset();
+  m_openPart.clear();
+  releaseHostedContent(false);
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
     models->setWatched(false);
   }
@@ -801,8 +818,12 @@ void SettingsWindow::destroyWindow() {
   }
   // The next open reads the update service again.
   m_softwareUpdateRead = false;
-  if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {
-    m_speakerPhase = *next;
+  if (m_speakerTuning != nullptr) {
+    m_speakerTuning->leave();
+  }
+  // Closing the window answers the display question with "Go back".
+  if (m_displayConfirmSecondsLeft > 0) {
+    finishDisplayConfirm(/*keep=*/false);
   }
   // A display that may have to go back keeps the binding after the window closes.
   if (!displaysInUse()) {
@@ -906,6 +927,7 @@ void SettingsWindow::destroyWindow() {
   m_highlightKey.clear();
   m_pendingOpenWidgetInspectorName.clear();
   m_pendingOpenPluginSettingsId.clear();
+  m_pendingAddCalendarAccount = false;
   m_pendingOpenWindowRule.clear();
   m_editingWidgetName.clear();
   m_editingCapsuleGroupId.clear();
@@ -917,7 +939,7 @@ void SettingsWindow::destroyWindow() {
   m_searchOpen = false;
   m_sidebarHidden = false;
   m_sidebarScrollState = {};
-  m_sceneWasHome = true;
+  m_sceneWasHome = false;
   m_openedAt = 0;
   m_contentScrollState = {};
   m_expandedSettingGroups.clear();
@@ -962,16 +984,12 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   const bool firstBuild = m_sceneRoot == nullptr;
   const bool sizeChanged = !firstBuild && (m_lastSceneWidth != width || m_lastSceneHeight != height);
   const float scale = uiScale();
+  if (!pageInBox() && sidebarShown()) {
+    leaveHomeForPage();
+  }
   // A change of ui_scale reaches every part of the window, the header and open sheets too.
   const bool needRebuild = firstBuild || m_rebuildRequested || scale != m_builtScale;
   const float logicalWidth = static_cast<float>(width) / scale;
-  // The first screen lays its columns out for a width, and the header drops what a narrow window has no room for.
-  if (const auto layout = settings::metrics::homeLayoutFor(logicalWidth); layout != m_homeLayout) {
-    m_homeLayout = layout;
-    if (!firstBuild) {
-      requestSceneRebuild();
-    }
-  }
   // The sidebar gives way in a narrow window.
   if (const bool shown = sidebarShown(); !firstBuild && shown != m_sidebarBuilt) {
     requestSceneRebuild();
@@ -981,12 +999,11 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   }
   // The page follows the window at once (layout only); pages with art sized to the column (charts) rebuild once the
   // size rests, so a window animation causes no rebuild storm.
-  if (const auto layout =
-          settings::metrics::pageLayoutFor(settings::metrics::pageRoomFor(logicalWidth, sidebarShown()));
-      layout != settings::metrics::livePageLayout()) {
-    const auto previous = std::exchange(settings::metrics::livePageLayout(), layout);
+  if (const float column = settings::metrics::pageColumnFor(logicalWidth, sidebarShown());
+      column != settings::metrics::livePageColumn()) {
+    settings::metrics::livePageColumn() = column;
     applyPageLayout(scale);
-    if (sizeChanged && previous.column != layout.column && m_selectedSection != settings::kSettingsHome) {
+    if (sizeChanged && m_selectedSection != settings::kSettingsHome) {
       m_columnRebuildTimer.start(std::chrono::milliseconds(200), [this] { requestContentRebuild(); });
     }
   }
@@ -1084,10 +1101,16 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
 }
 
 void SettingsWindow::maybeOpenPendingEditor() {
-  const bool pending = !m_pendingOpenWidgetInspectorName.empty()
+  const bool pending = m_pendingAddCalendarAccount
+      || !m_pendingOpenWidgetInspectorName.empty()
       || !m_pendingOpenPluginSettingsId.empty()
       || !m_pendingOpenWindowRule.empty();
   if (!pending || m_surface == nullptr || m_wayland == nullptr || m_config == nullptr) {
+    return;
+  }
+  if (m_pendingAddCalendarAccount) {
+    m_pendingAddCalendarAccount = false;
+    openNewCalendarAccountEditor();
     return;
   }
   if (!m_pendingOpenWindowRule.empty()) {
@@ -1440,6 +1463,15 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
 
+  // "Keep these display settings?": Enter keeps, Escape goes back.
+  if (event.pressed && m_displayConfirmSecondsLeft > 0 && m_selectedSection == "displays") {
+    const bool keep = KeybindMatcher::matches(KeybindAction::Validate, event.sym, event.modifiers);
+    if (keep || KeybindMatcher::matches(KeybindAction::Cancel, event.sym, event.modifiers)) {
+      finishDisplayConfirm(keep);
+      return;
+    }
+  }
+
   if (const InputArea* focused = m_inputDispatcher.focusedArea(); focused != nullptr && focused->capturesAllKeys()) {
     m_inputDispatcher.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
     requestSceneInvalidation(m_sceneRoot.get(), m_surface.get());
@@ -1494,7 +1526,7 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
     navigateHistory((event.sym == XKB_KEY_Left) != Style::rtl() ? -1 : 1);
     return;
   }
-  if (event.pressed && !m_modalHost.isOpen() && event.modifiers == 0 && event.sym == XKB_KEY_F9 && pageInBox()) {
+  if (event.pressed && !m_modalHost.isOpen() && event.modifiers == 0 && event.sym == XKB_KEY_F9) {
     m_sidebarHidden = !m_sidebarHidden;
     requestSceneRebuild();
     return;
@@ -1527,10 +1559,6 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
       }
       return;
     }
-  }
-  if (event.pressed && !event.preedit && event.modifiers == 0 && moveBetweenColumns(event.sym)) {
-    requestSceneInvalidation(m_sceneRoot.get(), m_surface.get());
-    return;
   }
   if (event.pressed
       && !event.preedit

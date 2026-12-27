@@ -12,11 +12,12 @@ namespace andromeda {
     if (!config().overview.workspaceWallpaper) {
       return;
     }
-    // Scene child order is bottom to top, so walking the two layer trees in place reproduces what renders below the
+    // Scene child order is bottom to top, so walking these trees in place reproduces what renders below the
     // windows. Children that are not a mapped layer surface (an unmap snapshot, for instance) have no surface to
     // mirror and drop out here.
-    for (const uint32_t layer : {ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM}) {
-      wlr_scene_tree* layerTree = output.layerTree(layer);
+    for (wlr_scene_tree* layerTree :
+         {output.layerTree(ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND), output.layerTree(ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM),
+          output.desktopCoverTree()}) {
       if (layerTree == nullptr) {
         continue;
       }

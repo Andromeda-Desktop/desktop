@@ -7,6 +7,7 @@
 #include "core/input/keybind_matcher.h"
 #include "render/core/wallpaper_types.h"
 #include "shell/chrome_hiding.h"
+#include "shell/desktop/widget_grid.h"
 #include "ui/shadow_style.h"
 #include "ui/style.h"
 
@@ -743,6 +744,42 @@ struct DesktopWidgetState {
   bool operator==(const DesktopWidgetState&) const = default;
 };
 
+// A desktop widget not yet on the grid: its centre on a screen of the stored logical size (0: size not stored).
+struct OldPlace {
+  float cx = 0.0F;
+  float cy = 0.0F;
+  float screenWidth = 0.0F;
+  float screenHeight = 0.0F;
+  float boxWidth = 0.0F;
+  float boxHeight = 0.0F;
+
+  bool operator==(const OldPlace&) const = default;
+};
+
+struct GridSpot {
+  desktop_widgets::GridSpan size;
+  desktop_widgets::GridPlace place;
+  // Where the user put a widget that a smaller screen had to relocate.
+  std::optional<desktop_widgets::GridPlace> home = std::nullopt;
+
+  bool operator==(const GridSpot&) const = default;
+};
+
+using DesktopSpot = std::variant<OldPlace, GridSpot>;
+
+struct GridWidgetState {
+  std::string id;
+  std::string type = "clock";
+  std::string outputName;
+  bool enabled = true;
+  std::unordered_map<std::string, WidgetSettingValue> settings;
+  DesktopSpot spot;
+
+  bool operator==(const GridWidgetState&) const = default;
+};
+
+inline constexpr std::int32_t kDesktopWidgetsSchemaVersion = 3;
+
 enum class DesktopIconsCorner : std::uint8_t { TopLeft, TopRight };
 
 constexpr EnumOption<DesktopIconsCorner> kDesktopIconsCorners[] = {
@@ -764,9 +801,9 @@ struct DesktopIconsConfig {
 
 struct DesktopWidgetsConfig {
   bool enabled = true;
-  std::int32_t schemaVersion = 2;
+  std::int32_t schemaVersion = kDesktopWidgetsSchemaVersion;
   DesktopWidgetsGridState grid;
-  std::vector<DesktopWidgetState> widgets;
+  std::vector<GridWidgetState> widgets;
 
   bool operator==(const DesktopWidgetsConfig&) const = default;
 };
@@ -1583,7 +1620,7 @@ constexpr EnumOption<CaptionsSize> kCaptionsSizes[] = {
 };
 
 struct AccessibilityConfig {
-  float uiScale = 1.0F;
+  float uiScale = Tokens::interfaceDefaultScale;
   float textScale = 1.05F; // text only; ui_scale scales the whole interface
   bool highContrast = false;
   bool flashScreenOnAlerts = false;

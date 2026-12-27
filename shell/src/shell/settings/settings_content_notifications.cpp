@@ -6,6 +6,7 @@
 #include "shell/settings/notification_apps.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
@@ -31,38 +32,132 @@ namespace settings {
       return row.path.size() == 3 && row.path[1] == "focus" && std::holds_alternative<ButtonSetting>(row.control);
     }
 
-    void addFocuses(Flex& content, const RowPieces& page, const std::vector<const SettingEntry*>& rows) {
+    // Off and each Focus as buttons side by side, the one that is on filled.
+    std::unique_ptr<Flex> focusButtons(const SettingsNotificationsContext& ctx, float scale) {
+      auto line = ui::row({
+          .align = FlexAlign::Center,
+          .wrap = true,
+          .gap = Tokens::spaceP8 * scale,
+          .paddingV = Tokens::spaceP12 * scale,
+          .fillWidth = true,
+      });
+      const auto add = [&](const std::string& id, std::string name, std::string glyph) {
+        const float height = Tokens::sizeControlM * scale;
+        line->addChild(
+            ui::button({
+                .text = std::move(name),
+                .glyph = std::move(glyph),
+                .fontSize = Style::fontSizeBody * scale,
+                .glyphSize = Tokens::sizeSymbolInline * scale,
+                .variant = ctx.focusOn == id ? ButtonVariant::Primary : ButtonVariant::Default,
+                .minHeight = height,
+                .paddingV = 0.0F,
+                .paddingH = Tokens::spaceP12 * scale,
+                .radius = height * 0.5F,
+                .onClick = [set = ctx.setFocus, id] { set(id); },
+            })
+        );
+      };
+      add({}, text("focus-off"), "bell");
+      for (const focus::Focus& mode : focus::builtInFocuses()) {
+        add(mode.id, mode.id == "dnd" ? i18n::tr("control-center.detail.focus.dnd") : mode.name, mode.glyph);
+      }
+      return line;
+    }
+
+    std::string typed(const SettingEntry* row) {
+      const auto* setting = row != nullptr ? std::get_if<TextSetting>(&row->control) : nullptr;
+      return setting != nullptr ? setting->value : std::string{};
+    }
+
+    // The Focus to choose, when one comes on by itself, and each one's own rules behind "Set up".
+    void addFocuses(
+        Flex& content, const RowPieces& page, const SettingsNotificationsContext& ctx,
+        const std::vector<const SettingEntry*>& rows
+    ) {
       const float scale = page.scale();
-      const auto modes = focus::builtInFocuses();
-      auto grid = pieces::thirds(scale);
-      for (const SettingEntry* row : rows) {
-        if (!opensFocus(*row)) {
-          continue;
-        }
-        const auto mode = std::ranges::find(modes, row->path.back(), &focus::Focus::id);
-        auto summary = ui::label({
-            .text = row->subtitle,
-            .fontSize = Style::fontSizeCaption * scale,
-            .color = colorSpecFromRole(ColorRole::Label2),
-            .maxLines = 2,
-        });
-        page.add(
-            *grid,
-            pieces::app(
-                page_rows::symbol(
-                    mode != modes.end() ? std::string_view(mode->glyph) : std::string_view("moon"),
-                    Tokens::spaceP20 * scale, ColorRole::Label2
-                ),
-                row->title, page_rows::chevronButton(row->title, scale, std::get<ButtonSetting>(row->control).action),
-                std::move(summary), scale
-            ),
-            {row}
+      std::vector<const SettingEntry*> focuses;
+      std::ranges::copy_if(rows, std::back_inserter(focuses), [](const SettingEntry* row) { return opensFocus(*row); });
+      bool setUp = false;
+      for (const SettingEntry* row : focuses) {
+        setUp = page.opened(ctx.parts, "focus-setup", {row}) || setUp;
+      }
+      std::unique_ptr<Node> action;
+      if (!focuses.empty()) {
+        action = group::more(
+            text("set-up"), text("set-up-name"), scale,
+            [open = ctx.parts.open, rebuild = ctx.parts.rebuild] {
+              *open = *open == "focus-setup" ? std::string{} : "focus-setup";
+              rebuild();
+            }
         );
       }
-      if (!grid->children().empty()) {
-        content.addChild(pieces::heading(text("focus"), scale));
-        content.addChild(std::move(grid));
+      Flex& card = group::add(content, text("focus"), scale, std::move(action));
+      if (ctx.setFocus) {
+        card.addChild(focusButtons(ctx, scale));
       }
+
+      std::string when;
+      std::function<void()> open;
+      int more = 0;
+      for (const SettingEntry* row : focuses) {
+        const std::string id = row->path.back();
+        const std::string start = typed(page.row("notification.focus_trigger." + id + ".start"));
+        const std::string end = typed(page.row("notification.focus_trigger." + id + ".end"));
+        if (start.empty() || end.empty()) {
+          continue;
+        }
+        if (open) {
+          ++more;
+          continue;
+        }
+        when = i18n::tr("settings.notifications-page.on-at", "name", row->title, "from", start, "until", end);
+        open = std::get<ButtonSetting>(row->control).action;
+      }
+      if (more > 0) {
+        when = i18n::tr("settings.notifications-page.and-more", "first", when, "count", std::to_string(more));
+      }
+      if (!focuses.empty()) {
+        if (!open) {
+          when = text("never");
+          open = std::get<ButtonSetting>(focuses.front()->control).action;
+        }
+        card.addChild(group::link(text("by-itself"), std::move(when), scale, std::move(open)));
+      }
+      group::rule(card, scale);
+
+      if (setUp) {
+        auto own = group::card(scale);
+        for (const SettingEntry* row : focuses) {
+          const auto modes = focus::builtInFocuses();
+          const auto mode = std::ranges::find(modes, row->path.back(), &focus::Focus::id);
+          auto line =
+              group::link(row->title, row->subtitle, scale, std::get<ButtonSetting>(row->control).action);
+          lead(*line, mode != modes.end() ? std::string_view(mode->glyph) : std::string_view("moon"), scale);
+          page.add(*own, std::move(line), {row});
+        }
+        group::rule(*own, scale);
+        content.addChild(std::move(own));
+      }
+    }
+
+    // What an app's rule does, in a line.
+    std::string ruleSummary(const NotificationFilterConfig& rule) {
+      if (!rule.enabled) {
+        return text("rule-off");
+      }
+      std::string summary = text(rule.showToast ? "rule-popups" : "rule-silent");
+      const auto add = [&summary](const std::string& more) { summary += ", " + more; };
+      if (rule.showToast && rule.playSound) {
+        add(text("rule-sound"));
+      }
+      if (rule.saveHistory) {
+        add(text("rule-kept"));
+      }
+      if (rule.bypassDnd) {
+        add(text("rule-through"));
+      }
+      return summary;
     }
 
     // The apps with a rule: a switch for each, and its rule behind the arrow.
@@ -81,23 +176,21 @@ namespace settings {
 
       const auto apps = desktopEntriesSnapshot();
       std::vector<std::string> listed;
-      auto grid = pieces::pairs(scale);
+      std::vector<SelectOption> named;
+      auto card = group::card(scale);
       for (std::size_t i = 0; i < rules->size(); ++i) {
         const DesktopEntry* app = notification_apps::appOf(*apps, (*rules)[i]);
         const std::string name = notification_apps::title(*apps, (*rules)[i]);
+        named.push_back({.value = std::to_string(i), .label = name, .description = {}});
         std::unique_ptr<Node> icon;
         if (app != nullptr) {
           listed.push_back(app->id);
           if (calls.appIcon) {
-            icon = calls.appIcon(*app, Tokens::spaceP20 * scale);
+            icon = calls.appIcon(*app, Tokens::spaceP24 * scale);
           }
         }
-        auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-        line->addChild(
-            icon != nullptr ? std::move(icon) : page_rows::symbol("bell", Tokens::spaceP20 * scale, ColorRole::Label2)
-        );
-        line->addChild(page_rows::title(name, scale));
-        line->addChild(
+        auto ends = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+        ends->addChild(
             ui::toggle({
                 .checked = (*rules)[i].enabled,
                 .scale = scale,
@@ -112,12 +205,18 @@ namespace settings {
                     },
             })
         );
-        line->addChild(page_rows::chevronButton(name, scale, [open = calls.openNotificationFilterEntryEditor, i] {
+        ends->addChild(page_rows::chevronButton(name, scale, [open = calls.openNotificationFilterEntryEditor, i] {
           if (open) {
             open(i);
           }
         }));
-        grid->addChild(pieces::line({}, {}, std::move(line), scale));
+        auto line = group::row(name, std::move(ends), scale, ruleSummary((*rules)[i]));
+        line->setGap(Tokens::spaceP12 * scale);
+        line->insertChildAt(
+            0,
+            icon != nullptr ? std::move(icon) : page_rows::symbol("bell", Tokens::spaceP24 * scale, ColorRole::Label2)
+        );
+        card->addChild(std::move(line));
       }
 
       const auto add = [rules, commit](const std::string& id) {
@@ -127,17 +226,39 @@ namespace settings {
           commit();
         }
       };
-      auto acts = page_rows::plainButton(
-          text("app-add"), ButtonVariant::Default, scale, [open = calls.openSearchPickerPopup, listed, add] {
+      auto acts = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+      // Past a screenful, one is found by name.
+      constexpr std::size_t kSearchPast = 8;
+      if (named.size() > kSearchPast) {
+        SearchPickerOpenRequest find{
+            .title = i18n::tr("settings.app-picker.title"),
+            .options = std::move(named),
+            .selectedValue = {},
+            .placeholder = i18n::tr("settings.app-picker.placeholder"),
+            .emptyText = i18n::tr("settings.app-picker.empty"),
+            .settingPath = {},
+            .onSelect = [edit = calls.openNotificationFilterEntryEditor](const std::string& index) {
+              if (edit) {
+                edit(static_cast<std::size_t>(std::stoul(index)));
+              }
+            },
+        };
+        acts->addChild(group::button(
+            text("search"), ButtonVariant::Ghost, scale,
+            [open = calls.openSearchPickerPopup, find = std::move(find)] { open(find); }
+        ));
+      }
+      acts->addChild(group::button(
+          text("app-add"), ButtonVariant::Ghost, scale, [open = calls.openSearchPickerPopup, listed, add] {
             open(appPickerRequest(*desktopEntriesSnapshot(), listed, add));
           }
-      );
+      ));
       page.add(content, pieces::heading(text("apps"), scale, std::move(acts)), {&row});
-      if (grid->children().empty()) {
-        content.addChild(pieces::note(text("apps-none"), scale));
-      } else {
-        content.addChild(std::move(grid));
+      if (!group::hasRows(*card)) {
+        card->addChild(group::row(text("apps-none"), nullptr, scale));
       }
+      group::rule(*card, scale);
+      content.addChild(std::move(card));
     }
 
     // The apps that break through as small buttons that take themselves away, and one that adds another.
@@ -223,22 +344,83 @@ namespace settings {
             {apps}
         );
       }
-      page.line(content, row("focus", "calls"), text("calls"), "phone");
-      auto also = pieces::pairs(scale);
-      page.line(*also, row("focus", "repeated_calls"), text("calls-twice"));
-      page.line(*also, row("focus", "time_sensitive"), text("alarms"));
-      content.addChild(std::move(also));
+      auto through = group::card(scale);
+      page.words(*through, row("focus", "calls"), text("calls"));
+      page.control(*through, row("focus", "repeated_calls"), text("calls-twice"));
+      page.control(*through, row("focus", "time_sensitive"), text("alarms"));
+      if (group::hasRows(*through)) {
+        group::rule(*through, scale);
+        content.addChild(std::move(through));
+      }
       content.addChild(pieces::note(text("calls-twice-note"), scale));
 
-      content.addChild(pieces::heading(text("schedule"), scale));
-      auto times = pieces::pairs(scale);
-      page.line(*times, row("focus_trigger", "start"), text("from"));
-      page.line(*times, row("focus_trigger", "end"), text("until"));
-      content.addChild(std::move(times));
+      Flex& times = group::add(content, text("schedule"), scale);
+      page.control(times, row("focus_trigger", "start"), text("from"));
+      page.control(times, row("focus_trigger", "end"), text("until"));
       if (const auto* days = row("focus_trigger", "days"); days != nullptr) {
-        page.add(content, pieces::titled(text("days"), page.several(*days), scale), {days});
+        page.add(times, group::row(text("days"), page.several(*days), scale), {days});
       }
+      group::rule(times, scale);
       content.addChild(pieces::note(text("schedule-note"), scale));
+    }
+
+    std::string chosen(const SettingEntry* row) {
+      const auto* select = row != nullptr ? std::get_if<SelectSetting>(&row->control) : nullptr;
+      if (select == nullptr) {
+        return {};
+      }
+      const auto option = std::ranges::find(select->options, select->selectedValue, &SelectOption::value);
+      return option != select->options.end() ? option->label : select->selectedValue;
+    }
+
+    bool isOn(const SettingEntry* row) {
+      const auto* toggle = row != nullptr ? std::get_if<ToggleSetting>(&row->control) : nullptr;
+      return toggle != nullptr && toggle->checked;
+    }
+
+    // Pop-ups, what is kept, the volume and brightness pop-ups, and the way to the sounds and the lock screen.
+    void addRest(Flex& content, const RowPieces& page, const SettingsNotificationsContext& ctx) {
+      const float scale = page.scale();
+      auto card = group::card(scale);
+      const auto* names = page.row("notification.show_app_name");
+      page.part(
+          *card, ctx.parts, "popups", text("popups"), text(isOn(names) ? "with-names" : "without-names"), {names},
+          [&](Flex& into) { page.control(into, names, text("app-name")); }, "bell"
+      );
+      const auto* keep = page.row("notification.keep_dismissed_in_history");
+      const auto* hours = page.row("notification.history_retention_hours");
+      page.part(
+          *card, ctx.parts, "history", text("keep"), isOn(keep) ? chosen(hours) : text("not-kept"), {keep, hours},
+          [&](Flex& into) {
+            page.control(into, keep, text("keep-on"));
+            page.control(into, hours, text("keep-for"));
+          },
+          "history"
+      );
+      const auto* levels = page.row("osd.enabled");
+      const auto* place = page.row("osd.position");
+      page.part(
+          *card, ctx.parts, "levels", text("levels"),
+          levels == nullptr || isOn(levels) ? chosen(place) : text("levels-off"), {levels, place},
+          [&](Flex& into) {
+            page.control(into, levels, text("levels-on"));
+            page.control(into, place, text("levels-place"));
+          },
+          "volume"
+      );
+      if (ctx.openPage) {
+        const auto link = [&](const char* name, const char* value, const char* target, const char* glyph) {
+          auto line = group::link(text(name), text(value), scale, [open = ctx.openPage, target] { open(target); });
+          lead(*line, glyph, scale);
+          card->addChild(std::move(line));
+        };
+        link("sound", "sound-where", "sound", "music");
+        link("locked", "locked-where", "lock-screen", "lock");
+      }
+      if (group::hasRows(*card)) {
+        group::rule(*card, scale);
+        content.addChild(std::move(card));
+      }
     }
 
   } // namespace
@@ -256,25 +438,12 @@ namespace settings {
         shown != nullptr && !std::get<ToggleSetting>(shown->control).checked) {
       content.addChild(pieces::note(text("off-body"), scale));
     }
-    auto top = pieces::pairs(scale);
-    page.line(*top, page.row("notification.show_app_name"), text("app-name"));
-    page.line(*top, page.row("notification.keep_dismissed_in_history"), text("keep"));
-    page.line(*top, page.row("notification.history_retention_hours"), text("keep-for"));
-    content.addChild(std::move(top));
-    page.buttons(content, SettingsSection::Notifications);
-
-    addFocuses(content, page, rows);
+    addFocuses(content, page, ctx, rows);
     if (const auto* apps = page.row("notification.filter"); apps != nullptr) {
       addApps(content, page, *apps);
     }
-
-    auto levels = pieces::pairs(scale);
-    page.line(*levels, page.row("osd.enabled"), text("levels-on"));
-    page.line(*levels, page.row("osd.position"), text("levels-place"));
-    if (!levels->children().empty()) {
-      content.addChild(pieces::heading(text("levels"), scale));
-      content.addChild(std::move(levels));
-    }
+    addRest(content, page, ctx);
+    page.buttons(content, SettingsSection::Notifications);
   }
 
 } // namespace settings

@@ -125,7 +125,7 @@ int main(int argc, char* argv[]) {
     }
     return runGreeterHost(argc, argv);
   }
-  // NetworkManager's importer, in a process of its own (libdesk-system dbus/network/openvpn_import.h).
+  // NetworkManager's importer, in a process of its own (andromeda-services dbus/network/openvpn_import.h).
   if (argc == 3 && std::strcmp(argv[1], "vpn-import") == 0) {
     return openvpn_import::helperMain(argv[2]);
   }

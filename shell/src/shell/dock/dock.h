@@ -171,6 +171,10 @@ private:
   void updateItemPreview(shell::dock::DockInstance& instance, const std::string& idLower);
   // Closes a preview kept up under an opening item menu: at the menu's first frame or when the menu goes first.
   void finishPreviewHandoff();
+  // Whether an open menu or preview of this dock keeps it on the screen.
+  [[nodiscard]] bool popupHolds(const shell::dock::DockInstance& instance) const;
+  // Hides an auto-hiding dock that the pointer left, now that its menu or preview is gone.
+  void hideAfterPopup(shell::dock::DockInstance& instance);
   std::unique_ptr<TaskbarPreview> m_preview;
   bool m_pendingPreviewHandoff = false;
   Timer m_previewOpenTimer;

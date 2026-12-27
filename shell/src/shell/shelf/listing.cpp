@@ -1,4 +1,5 @@
 #include "shell/shelf/listing.h"
+#include "capture/recording_folder.h"
 #include "core/files/file_info.h"
 #include "core/files/media_info.h"
 #include "i18n/i18n.h"
@@ -13,6 +14,7 @@
 #include <ctime>
 #include <glib.h>
 #include <poll.h>
+#include <unordered_set>
 
 namespace shelf {
   namespace fs = std::filesystem;
@@ -46,6 +48,28 @@ namespace shelf {
         })) break;
       }
       return !entries.empty();
+    }
+
+    // The newest files of a folder. Every file is looked at when the index has no answer or a name is searched.
+    bool newest(const fs::path& dir, const std::string& search, const auto& matches, Entries& rows) {
+      Entries found;
+      std::error_code ec;
+      bool limited = false;
+      if (!validPath(dir)) return false;
+      if (!search.empty() || !indexed(dir, found)) {
+        int scanned = 0;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+          if (++scanned > kScan) { limited = true; break; }
+          const auto& path = it->path();
+          if (path.filename().native().starts_with('.') || !matches(path) || !it->is_regular_file(ec)) continue;
+          const auto time = it->last_write_time(ec);
+          if (!ec) found.emplace_back(std::chrono::system_clock::to_time_t(fs::file_time_type::clock::to_sys(time)), path.string());
+        }
+        std::ranges::partial_sort(found, found.begin() + std::min<std::size_t>(found.size(), kResults), std::greater<>{});
+        if (found.size() > kResults) found.resize(kResults);
+      }
+      rows.insert(rows.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
+      return limited;
     }
 
     bool sameDay(const std::tm& a, const std::tm& b) { return a.tm_year == b.tm_year && a.tm_yday == b.tm_yday; }
@@ -85,27 +109,22 @@ namespace shelf {
     const auto matches = [&](const fs::path& path) {
       return search.empty() || StringUtils::toLower(path.filename().string()).contains(search);
     };
-    std::error_code ec;
     if (tab == Tab::Recent) {
+      // Apps list what they opened. A new download, screenshot or recording is in no such list.
+      std::error_code ec;
       const auto recent = FilesProvider::recentEntries();
       for (const auto& entry : *recent) {
         if (validPath(entry.second) && matches(entry.second) && fs::is_regular_file(entry.second, ec)) rows.push_back(entry);
         if (rows.size() == cap) break;
       }
-    } else {
-      const auto dir = folder(tab, screenshots);
-      if (!validPath(dir)) return out;
-      if (!search.empty() || !indexed(dir, rows)) {
-        int scanned = 0;
-        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-          if (++scanned > kScan) { out.limited = true; break; }
-          const auto& path = it->path();
-          if (path.filename().native().starts_with('.') || !matches(path) || !it->is_regular_file(ec)) continue;
-          const auto time = it->last_write_time(ec);
-          if (!ec) rows.emplace_back(std::chrono::system_clock::to_time_t(fs::file_time_type::clock::to_sys(time)), path.string());
-        }
-        std::ranges::partial_sort(rows, rows.begin() + std::min<std::size_t>(rows.size(), kResults), std::greater<>{});
+      for (const auto& dir : {folder(Tab::Downloads, {}), folder(Tab::Screenshots, screenshots), recording::folder()}) {
+        out.limited |= newest(dir, search, matches, rows);
       }
+      std::ranges::sort(rows, std::greater<>{});
+      std::unordered_set<std::string> seen;
+      std::erase_if(rows, [&](const auto& row) { return !seen.insert(row.second).second; });
+    } else {
+      out.limited |= newest(folder(tab, screenshots), search, matches, rows);
     }
     out.limited |= rows.size() >= cap;
     std::tm last{};

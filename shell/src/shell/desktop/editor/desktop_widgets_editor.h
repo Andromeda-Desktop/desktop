@@ -37,6 +37,8 @@ public:
 
   void initialize(const DesktopWidgetServices& services);
   void setExitRequestedCallback(std::function<void()> callback);
+  // Rewrites the widgets after a move or resize; the desktop snaps them to its grid with it.
+  void setSettleCallback(std::function<void(std::vector<DesktopWidgetState>&)> callback);
 
   void open(const DesktopWidgetsEditorSnapshot& snapshot);
   [[nodiscard]] const DesktopWidgetsEditorSnapshot& snapshot() const noexcept { return m_snapshot; }
@@ -230,6 +232,7 @@ private:
   std::unique_ptr<DesktopWidgetFactory> m_factory;
   std::string m_addWidgetType = "clock";
   std::function<void()> m_exitRequestedCallback;
+  std::function<void(std::vector<DesktopWidgetState>&)> m_settleCallback;
   DesktopWidgetsEditorSnapshot m_snapshot;
   std::vector<std::unique_ptr<OverlaySurface>> m_surfaces;
   std::string m_selectedWidgetId;

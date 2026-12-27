@@ -46,6 +46,7 @@ struct SystemStats {
   bool cpuFreqAvailable{false};
   std::optional<double> gpuTempC;
   std::optional<double> gpuUsagePercent;
+  bool gpuUsageAvailable{false}; // a source exists; its first percent can take two readings
   std::optional<std::uint64_t> gpuVramUsedBytes;
   std::optional<std::uint64_t> gpuVramTotalBytes;
   double netRxBytesPerSec{0.0};

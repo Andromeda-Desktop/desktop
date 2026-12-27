@@ -1,5 +1,4 @@
 #include "app/main_loop.h"
-#include "net/uri.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/bus_names.h"
 #include "protocols/shell_socket.h"
@@ -311,7 +310,7 @@ void Application::syncScheduledShutdown() {
                      i18n::tr(reboot ? "control-center.power-menu.scheduled-reboot-soon"
                                      : "control-center.power-menu.scheduled-shutdown-soon",
                               "minutes", std::to_string(mark.count())),
-                     i18n::tr("control-center.power-menu.scheduled-body"));
+                     i18n::tr("control-center.power-menu.scheduled-body"), NoticeTarget::SettingsPage{"power"});
         syncScheduledShutdown();
       });
       return;
@@ -664,7 +663,11 @@ void Application::syncNotificationDaemon() {
     m_poll.notification.setDbusService(nullptr);
     m_notificationDaemonMode = NotificationDaemonMode::Failed;
     m_notificationManager.addInternal(
-        kShellNotificationAppName, i18n::tr("notifications.internal.dbus-disabled"), ownerError.what(), Urgency::Low
+        {.appName = kShellNotificationAppName,
+         .summary = i18n::tr("notifications.internal.dbus-disabled"),
+         .body = ownerError.what(),
+         .target = NoticeTarget::SettingsPage{"problems"},
+         .urgency = Urgency::Low}
     );
   }
 }
@@ -815,7 +818,7 @@ void Application::syncPolkitAgent() {
         if (polkit_session::isNoSessionForPidError(error)) {
           notify::error(
               kShellNotificationAppName, i18n::tr("notifications.internal.polkit-agent"),
-              i18n::tr("notifications.internal.polkit-no-session")
+              i18n::tr("notifications.internal.polkit-no-session"), NoticeTarget::SettingsPage{"problems"}
           );
         }
         dropPolkitAgent();
@@ -957,8 +960,11 @@ void Application::initServices() {
   // can now be reported with a translated message.
   if (m_earlySessionBusError.has_value()) {
     m_notificationManager.addInternal(
-        kShellNotificationAppName, i18n::tr("notifications.internal.session-bus-unavailable"), *m_earlySessionBusError,
-        Urgency::Low
+        {.appName = kShellNotificationAppName,
+         .summary = i18n::tr("notifications.internal.session-bus-unavailable"),
+         .body = *m_earlySessionBusError,
+         .target = NoticeTarget::SettingsPage{"problems"},
+         .urgency = Urgency::Low}
     );
     m_earlySessionBusError.reset();
   }
@@ -1216,6 +1222,7 @@ void Application::initStyleThemeAndWayland() {
       m_hookManager.fire(HookKind::ColorsChanged);
     }
     if (previousMode.has_value() && *previousMode != resolvedMode) {
+      m_desktopWidgetsController.requestUpdate();
       m_hookManager.fire(
           HookKind::ThemeModeChanged,
           {{"ANDROMEDA_THEME_MODE", resolvedMode},
@@ -1386,7 +1393,9 @@ void Application::initWallpaperDepth() {
   m_wallpaperDepthChanged = m_wallpaperDepth->changed().connect([this] {
     m_lockScreen.onDepthMasksChanged();
     m_lockscreenWidgetsController.onDepthMasksChanged();
+    m_desktopWidgetsController.onDepthMasksChanged();
   });
+  m_desktopWidgetsController.setDepthWallpapersChanged([this] { syncWallpaperDepth(); });
   m_lockscreenWidgetsController.setLockEditorDepthCallback([this](const std::string& path) {
     m_editorDepthWallpaper = path;
     syncWallpaperDepth();
@@ -1395,7 +1404,8 @@ void Application::initWallpaperDepth() {
   syncWallpaperDepth();
 }
 
-// The lock wallpapers of every output while the lock shows a glass clock over them sharp, and the editor's preview.
+// The lock wallpapers of every output while the lock shows a glass clock over them sharp, the editor's preview, and
+// the desktop wallpapers under a glass clock that stands behind the scene.
 void Application::syncWallpaperDepth() {
   if (m_wallpaperDepth == nullptr) {
     return;
@@ -1419,6 +1429,7 @@ void Application::syncWallpaperDepth() {
   if (!m_editorDepthWallpaper.empty()) {
     paths.push_back(m_editorDepthWallpaper);
   }
+  std::ranges::move(m_desktopWidgetsController.depthWallpapers(), std::back_inserter(paths));
   const bool wanted = !paths.empty();
   m_wallpaperDepth->setWallpapers(std::move(paths));
   m_wallpaperDepth->setWanted(wanted);
@@ -1502,6 +1513,7 @@ void Application::initWaylandCallbacks() {
   });
   m_compositorPlatform.setKeyboardLayoutChangeCallback([this] {
     m_bar.refresh();
+    m_desktopWidgetsController.requestUpdate();
     m_keyboardLayoutOsd.onLayoutChanged(m_compositorPlatform, m_configService.config());
     if (m_lockScreen.isActive()) {
       m_lockScreen.onKeyboardLayoutChanged();
@@ -1611,6 +1623,7 @@ void Application::initWaylandCallbacks() {
     syncAppIdleInhibit();
     m_osdOverlay.show(caffeineOsdContent(m_idleInhibitor.enabled()));
     m_bar.refresh();
+    m_desktopWidgetsController.requestUpdate();
     if (shouldRefreshControlCenter()) {
       m_panelManager.refresh();
     }
@@ -1620,6 +1633,7 @@ void Application::initWaylandCallbacks() {
       m_configService.setOverride({"idle", "keep_awake_on_lid"}, m_idleInhibitor.lidKeepAwake());
     }
     m_settingsWindow.onPowerChanged();
+    m_desktopWidgetsController.requestUpdate();
     if (shouldRefreshControlCenter()) {
       m_panelManager.refresh();
     }
@@ -1663,6 +1677,7 @@ void Application::initAuxServicesAndHooks() {
   });
   m_gammaService.setChangeCallback([this, shouldRefreshControlCenter] {
     m_bar.refresh();
+    m_desktopWidgetsController.requestUpdate();
     if (shouldRefreshControlCenter()) {
       m_panelManager.refresh();
     }
@@ -1714,6 +1729,7 @@ void Application::initAuxServicesAndHooks() {
   m_themeService.setChangeCallback([this] {
     requestAllSurfacesRedraw();
     m_bar.refresh();
+    m_desktopWidgetsController.requestUpdate();
     m_lockScreen.onThemeChanged();
     m_onScreenKeyboard.onThemeChanged();
     ContextMenuPopup::relayoutOpen();
@@ -1810,6 +1826,7 @@ void Application::onSessionSleep(bool sleeping) {
   m_calendarService.requestRefresh();
   m_gammaService.reevaluateSchedule();
   m_notificationManager.onSystemResumed();
+  m_focusTimer.apply(focus_timer::Sync{});
   scheduleFocusUpdate();
   m_countdownService.onSystemResumed();
   m_alarmService.onSystemResumed();
@@ -1905,19 +1922,6 @@ void Application::initSystemBusServices() {
       m_peopleService->setRangCallback([this](std::uint32_t uid, const std::string& name, bool alarm) {
         onOthersRing(uid, name, alarm);
       });
-      m_notificationManager.addInternalActionCallback(
-          [this](std::uint32_t id, const std::string& key, const std::string&, const std::string&) {
-            const auto ring = std::ranges::find_if(m_othersRings, [id](const auto& r) { return r.second.notification == id; });
-            if (ring == m_othersRings.end() || key != "switch" || m_peopleService == nullptr) {
-              return;
-            }
-            const auto& others = m_peopleService->others();
-            if (const auto person = std::ranges::find(others, ring->first, &PeopleService::Person::uid);
-                person != others.end()) {
-              switchUser(person->login, person->name);
-            }
-          }
-      );
       m_powerOverlay.setPeople(m_peopleService.get());
     } catch (const std::exception& e) {
       kLog.warn("switch user is not followed: {}", e.what());
@@ -1949,37 +1953,20 @@ void Application::initSystemBusServices() {
             "automount"
         );
         m_udisksService->setMountedCallback([this](const UDisksService::Mounted& drive) {
-          NotificationRequest request;
-          request.appName = i18n::tr("notifications.internal.drive");
-          request.summary = i18n::tr("notifications.internal.drive-mounted", "label", drive.label);
-          request.body = drive.mountPoint;
-          request.origin = NotificationOrigin::Internal;
-          request.actions = {
-              "default",
-              i18n::tr("notifications.internal.drive-open"),
-              "eject",
-              i18n::tr("notifications.internal.drive-eject"),
-          };
-          const std::uint32_t id = m_notificationManager.addOrReplace(std::move(request));
-          if (id != 0) {
-            m_driveNotifications[id] = {drive.blockPath, drive.mountPoint};
-          }
-        });
-        m_notificationManager.addInternalActionCallback([this](
-                                                            std::uint32_t id, const std::string& actionKey,
-                                                            const std::string& activationToken, const std::string&
-                                                        ) {
-          const auto it = m_driveNotifications.find(id);
-          if (it == m_driveNotifications.end()) {
-            return;
-          }
-          const auto [blockPath, mountPoint] = it->second;
-          m_driveNotifications.erase(it);
-          if (actionKey == "default") {
-            (void)net::openInBrowser(uri::fileUri(mountPoint), activationToken);
-          } else if (actionKey == "eject" && m_udisksService != nullptr) {
-            m_udisksService->eject(blockPath);
-          }
+          m_notificationManager.addInternal(
+              {.appName = i18n::tr("notifications.internal.drive"),
+               .summary = i18n::tr("notifications.internal.drive-mounted", "label", drive.label),
+               .body = drive.mountPoint,
+               .target = NoticeTarget::File{drive.mountPoint},
+               .buttons = {
+                   {"eject", i18n::tr("notifications.internal.drive-eject"),
+                    [this, blockPath = drive.blockPath](std::uint32_t, const std::string&) {
+                      if (m_udisksService != nullptr) {
+                        m_udisksService->eject(blockPath);
+                      }
+                    }},
+               }}
+          );
         });
       } catch (const std::exception& e) {
         kLog.warn("drive automount disabled: {}", e.what());
@@ -1998,6 +1985,7 @@ void Application::initSystemBusServices() {
             .changed =
                 [this, shouldRefreshControlCenter](const PowerProfilesState& state, PowerProfilesChangeOrigin origin) {
                   m_bar.refresh();
+                  m_desktopWidgetsController.requestUpdate();
                   m_settingsWindow.onPowerChanged();
                   if (shouldRefreshControlCenter()) {
                     m_panelManager.refresh();
@@ -2028,6 +2016,7 @@ void Application::initSystemBusServices() {
                     bluetooth()->refreshBatteryFromUPower();
                   }
                   m_bar.refresh();
+                  m_desktopWidgetsController.requestUpdate();
                   m_settingsWindow.onExternalOptionsChanged();
                   if (shouldRefreshControlCenter()) {
                     m_panelManager.refresh();
@@ -2050,6 +2039,7 @@ void Application::initSystemBusServices() {
                     bluetooth()->refreshBatteryFromUPower();
                   }
                   m_bar.refresh();
+                  m_desktopWidgetsController.requestUpdate();
                   if (change.deviceCatalogChanged) {
                     m_settingsWindow.onExternalOptionsChanged();
                   }
@@ -2085,6 +2075,7 @@ void Application::initSystemBusServices() {
                   m_settingsWindow.onConnectivityChanged();
                   applyFocusTriggers();
                   m_bar.refresh();
+                  m_desktopWidgetsController.requestUpdate();
                   if (shouldRefreshControlCenter()) {
                     m_panelManager.refresh();
                   }
@@ -2097,6 +2088,7 @@ void Application::initSystemBusServices() {
     auto refreshBluetoothUi = [this, shouldRefreshControlCenter] {
       m_settingsWindow.onConnectivityChanged();
       m_bar.refresh();
+      m_desktopWidgetsController.requestUpdate();
       if (shouldRefreshControlCenter()) {
         m_panelManager.refresh();
       }
@@ -2119,10 +2111,16 @@ void Application::initSystemBusServices() {
                 [refreshBluetoothUi](const std::vector<BluetoothDeviceInfo>& /*devices*/) { refreshBluetoothUi(); },
             .pairingRequest =
                 [this, shouldRefreshControlCenter](const BluetoothPairingRequest& request) {
-                  const auto show = [this, shouldRefreshControlCenter, request] {
+                  const auto show = [this, shouldRefreshControlCenter, asked = request] {
+                    // Who holds the question may have changed while the phone was asked.
+                    BluetoothPairingRequest request = asked;
+                    if (request.kind != BluetoothPairingKind::None && bluetoothAgent() != nullptr) {
+                      request = bluetoothAgent()->pendingRequest();
+                    }
                     if (shouldRefreshControlCenter()) {
                       m_panelManager.refresh();
                     }
+                    m_settingsWindow.onConnectivityChanged();
                     std::string device = request.devicePath;
                     if (const auto it = std::ranges::find(bluetooth()->devices(), device, &BluetoothDeviceInfo::path);
                         it != bluetooth()->devices().end() && !it->alias.empty()) {
@@ -2140,6 +2138,11 @@ void Application::initSystemBusServices() {
                   // A phone that reported this code over its Link session is confirmed without asking.
                   if (request.kind == BluetoothPairingKind::Confirm && m_linkService != nullptr) {
                     const std::uint64_t id = request.id;
+                    // A change of holder reports the question again: the phone is asked once.
+                    if (std::exchange(m_phoneAskedPairing, id) == id) {
+                      show();
+                      return;
+                    }
                     m_linkService->confirmBluetoothPairing(request.passkey, [this, show, id](bool confirmed) {
                       // The question may have ended, and another one come, while the phone was asked.
                       if (bluetoothAgent() == nullptr || bluetoothAgent()->pendingRequest().id != id) {
@@ -2737,13 +2740,27 @@ void Application::onOthersRing(std::uint32_t uid, const std::string& name, bool 
   if (again) {
     return;
   }
-  NotificationRequest request;
-  request.appName = i18n::tr("notifications.internal.others-app");
-  request.summary = i18n::tr(alarm ? "notifications.internal.others-alarm" : "notifications.internal.others-timer", "name", name);
-  request.body = i18n::tr("notifications.internal.others-body", "name", name);
-  request.origin = NotificationOrigin::Internal;
-  request.actions = {"switch", i18n::tr("launcher.providers.people.switch-to", "name", name)};
-  ring.notification = m_notificationManager.addOrReplace(std::move(request));
+  ring.notification = m_notificationManager.addInternal(
+      {.appName = i18n::tr("notifications.internal.others-app"),
+       .summary = i18n::tr(
+           alarm ? "notifications.internal.others-alarm" : "notifications.internal.others-timer", "name", name
+       ),
+       .body = i18n::tr("notifications.internal.others-body", "name", name),
+       .target = NoticeTarget::App{"dev.andromeda.Time"},
+       .buttons = {
+           {"switch", i18n::tr("launcher.providers.people.switch-to", "name", name),
+            [this, uid](std::uint32_t, const std::string&) {
+              if (m_peopleService == nullptr) {
+                return;
+              }
+              const auto& others = m_peopleService->others();
+              if (const auto person = std::ranges::find(others, uid, &PeopleService::Person::uid);
+                  person != others.end()) {
+                switchUser(person->login, person->name);
+              }
+            }},
+       }}
+  );
   if (m_soundPlayer != nullptr) {
     m_soundPlayer->playAlert(std::string(SoundPlayer::kEventAlarm));
   }
@@ -2792,8 +2809,10 @@ void Application::notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedA
     times += std::format("{}{:%H:%M}", times.empty() ? "" : ", ", std::chrono::floor<std::chrono::minutes>(local));
   }
   m_notificationManager.addInternal(
-      kShellNotificationAppName, i18n::tr("lockscreen.failed-unlocks.summary", "count", rejectedAtMs.size()),
-      i18n::tr("lockscreen.failed-unlocks.body", "times", times), Urgency::Normal
+      {.appName = kShellNotificationAppName,
+       .summary = i18n::tr("lockscreen.failed-unlocks.summary", "count", rejectedAtMs.size()),
+       .body = i18n::tr("lockscreen.failed-unlocks.body", "times", times),
+       .target = NoticeTarget::SettingsPage{"lock-screen"}}
   );
 }
 
@@ -3138,10 +3157,13 @@ void Application::initSessionBusServices() {
       m_screenRecorder->setActiveCallback([this]() {
         m_recordingInterface.sync();
         syncLiveActivity();
+        m_desktopWidgetsController.requestUpdate();
       });
       if (m_systemBus != nullptr) {
         m_hotspot = std::make_unique<NmHotspot>(*m_systemBus);
         m_hotspot->setChangeCallback([this, shouldRefreshControlCenter] {
+          m_desktopWidgetsController.requestUpdate();
+          m_settingsWindow.onConnectivityChanged();
           if (shouldRefreshControlCenter()) {
             m_panelManager.refresh();
           }
@@ -3156,6 +3178,7 @@ void Application::initSessionBusServices() {
       m_linkService->setChangeCallback([this, shouldRefreshControlCenter]() {
         m_bar.refresh();
         m_liveActivity.refresh();
+        m_desktopWidgetsController.requestUpdate();
         m_settingsWindow.onPhonesChanged();
         if (shouldRefreshControlCenter() || m_panelManager.isOpenPanel("phone")) {
           m_panelManager.refresh();
@@ -3208,7 +3231,11 @@ void Application::initSessionBusServices() {
       kLog.warn("mpris disabled: {}", error);
       m_lockScreen.setLoginBoxServices(&m_sessionActionRunner, nullptr, &m_weatherService, &m_httpClient);
       m_notificationManager.addInternal(
-          kShellNotificationAppName, i18n::tr("notifications.internal.mpris-disabled"), error, Urgency::Low
+          {.appName = kShellNotificationAppName,
+           .summary = i18n::tr("notifications.internal.mpris-disabled"),
+           .body = error,
+           .target = NoticeTarget::SettingsPage{"problems"},
+           .urgency = Urgency::Low}
       );
     }
 

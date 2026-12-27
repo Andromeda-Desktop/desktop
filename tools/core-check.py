@@ -15,8 +15,8 @@ ALLOW = os.path.join(ROOT, "tools/core-check-allow.txt")
 # --staged (the pre-commit hook): check what the commit holds, not other sessions' unstaged edits in the shared tree.
 STAGED = "--staged" in sys.argv
 CPP = (".c", ".cc", ".cpp", ".h", ".hpp")
-CPP_DIRS = ("compositor/src/", "shell/src/", "libdesk-ui/src/", "libdesk-app/src/", "libdesk-system/src/",
-            "libdesk-markup/src/", "libdesk-term/src/", "apps/", "portal/src/", "indexer/src/",
+CPP_DIRS = ("compositor/src/", "shell/src/", "andromeda-ui/src/", "andromeda-app-kit/src/", "andromeda-services/src/",
+            "libdesk-markup/src/", "andromeda-term/src/", "apps/", "portal/src/", "indexer/src/",
             "andromeda-preview/", "session/", "system/")
 LINE_COMMENT = re.compile(r"^\s*//.*$", re.M)
 E2E = "tests/e2e/"
@@ -41,13 +41,13 @@ RULES = {
                  ("compositor/src/core/loop_bus.cpp", "compositor/src/core/scanout_keeper.cpp", "compositor/src/cli/")),
     "bus-floating": ("a bus callback with a floating slot outlives its owner: use bus::Client keep() or call() (AR3)",
                      ("compositor/src/",), CPP, r"\bsd_bus_\w+_async\(\s*[^,()]+,\s*nullptr\s*,", ()),
-    "thread-detach": ("blocking work runs on BlockingPool (libdesk-ui core/blocking_pool.h): capped, counted, joined (AR3); "
+    "thread-detach": ("blocking work runs on BlockingPool (andromeda-ui core/blocking_pool.h): capped, counted, joined (AR3); "
                       "app_loop ends the process on its GL-init timeout", CPP_DIRS, CPP,
-                      r"^\s*\}\)\.detach\(\);|std::thread\(.*\)\.detach\(\)", ("libdesk-app/src/app/app_loop.cpp",)),
-    "wake-fd": ("a thread wakes a loop through sys::WakeFd (libdesk-ui core/sys/sys.h) or DeferredCall; in the compositor "
+                      r"^\s*\}\)\.detach\(\);|std::thread\(.*\)\.detach\(\)", ("andromeda-app-kit/src/app/app_loop.cpp",)),
+    "wake-fd": ("a thread wakes a loop through sys::WakeFd (andromeda-ui core/sys/sys.h) or DeferredCall; in the compositor "
                 "through MainLoopWorker (core/main_loop_worker.h); a binary without either through protocol/event_fd.h "
                 "(AR3)", CPP_DIRS, CPP, r"\beventfd\s*\(", ()),
-    "event-loop": ("a process without its own loop runs on libdesk-ui PollLoop: GLib work through GlibSource, an fd "
+    "event-loop": ("a process without its own loop runs on andromeda-ui PollLoop: GLib work through GlibSource, an fd "
                    "through FdWatch, a timer through Timer; no GMainLoop, epoll or timerfd loop of its own (AR3); "
                    "hang_watch is the thread that looks at a loop that stands still", CPP_DIRS, CPP,
                    r"\bg_main_loop_(?:new|run)\s*\(|\bg_main_context_iteration\s*\(|\bepoll_create1?\s*\(|"
@@ -62,43 +62,43 @@ RULES = {
                   "(C6)", ("shell/src/",), CPP,
                   r"\bsetGlassMaterial\(|\bsetPaletteTone\(|\bglassMaterial\(", ()),
     "glass-measure": ("the compositor measures behind role glass and sends the ink; only the bare bar, which has no "
-                      "glass, reads the backdrop (C6)", ("shell/src/", "libdesk-ui/src/", "apps/"), CPP,
+                      "glass, reads the backdrop (C6)", ("shell/src/", "andromeda-ui/src/", "apps/"), CPP,
                       r"\bcompactTone\(|\badaptDensity\(|[.>]setBackdropProbe(?:Rect)?\(|[.>]setOnLuminance\(",
                       ("shell/src/shell/bar/bar_instance_state.cpp",)),
     "dsk-create": ("one dsk_surface_v1 per wl_surface: WaylandSurface::dsk() (a second is a protocol error)",
                    CPP_DIRS, CPP, r"make_unique<DskSurfaceClient>|\bnew DskSurfaceClient\b",
-                   ("libdesk-ui/src/wayland/surface.cpp",)),
+                   ("andromeda-ui/src/wayland/surface.cpp",)),
     "shell-timer": ("shell repeats under 1 s or of unknown interval go through the frame host (C5)",
                     ("shell/src/shell/",), CPP, r"\bstartRepeating\(\s*(?!std::chrono::(?:seconds|minutes|hours)\b)([\w:]*)", ()),
     "const-frame-tick": ("needsFrameTick states a fact, never a constant true (C5)", ("shell/src/",), CPP,
                          r"needsFrameTick\(\)[^{;]*\{\s*return\s+true;", ()),
     "hand-spring": ("springs from tokens via Style::spring, motionSpring in the compositor (C11)", CPP_DIRS, CPP,
-                    r"\.damping\s*=\s*[\w.:>-]+\.damping\b", ("libdesk-ui/src/ui/style.h", "compositor/src/config/config.h")),
+                    r"\.damping\s*=\s*[\w.:>-]+\.damping\b", ("andromeda-ui/src/ui/style.h", "compositor/src/config/config.h")),
     "radius-scale": ("radii through Style::scaledRadius, windowCornerRadius in the compositor (C11)", CPP_DIRS, CPP,
                      r"Tokens::\w*[Rr]adius\w*\s*\*|appearance\.cornerRadius\s*\*",
-                     ("libdesk-ui/src/ui/style.cpp", "compositor/src/config/config.h")),
+                     ("andromeda-ui/src/ui/style.cpp", "compositor/src/config/config.h")),
     "settings-control": ("a toggle or slider that writes config (setOverride) comes from SettingsControlFactory; "
                          "callback controls on live state use ui:: directly", ("shell/src/shell/settings/",), CPP,
                          r"\bui::(?:toggle|slider)\(\{(?:(?!\}\);)[\s\S]){0,1200}?\bsetOverride\b",
                          ("shell/src/shell/settings/settings_control_factory.cpp",)),
-    "shell-string": ("command strings run only through sys::shellArgv (libdesk-ui core/sys; process::shellArgv and "
-                     "runShell in libdesk-system) or execShell (compositor core/process) or portal AsyncProcess; fixed "
+    "shell-string": ("command strings run only through sys::shellArgv (andromeda-ui core/sys; process::shellArgv and "
+                     "runShell in andromeda-services) or execShell (compositor core/process) or portal AsyncProcess; fixed "
                      "commands pass argv (C12)", CPP_DIRS, CPP,
                      r"\"(/bin/)?sh\"\s*,\s*\"-l?c\"",
-                     ("libdesk-ui/src/core/sys/sys_posix.cpp", "compositor/src/core/process.cpp",
+                     ("andromeda-ui/src/core/sys/sys_posix.cpp", "compositor/src/core/process.cpp",
                       "portal/src/dbus/request.cpp")),
-    "raw-spawn": ("child processes via libdesk-system process; owners in binaries without it: compositor core/process "
-                  "(forkChild, spawnProgram), portable libdesk-ui code core/sys, portal AsyncProcess, indexer Extractor; "
+    "raw-spawn": ("child processes via andromeda-services process; owners in binaries without it: compositor core/process "
+                  "(forkChild, spawnProgram), portable andromeda-ui code core/sys, portal AsyncProcess, indexer Extractor; "
                   "stall_probe's test vfork is a wait in the kernel, not a program (C12)", CPP_DIRS, CPP,
                   r"\b(v?fork|posix_spawnp?)\s*\(",
-                  ("libdesk-system/src/core/process/", "compositor/src/core/process.cpp", "libdesk-ui/src/core/sys/",
+                  ("andromeda-services/src/core/process/", "compositor/src/core/process.cpp", "andromeda-ui/src/core/sys/",
                    "portal/src/dbus/request.cpp", "indexer/src/extractor.cpp",
                    "compositor/src/output/stall_probe.cpp")),
-    "exit-poll": ("child exit by pidfd in libdesk-system process; the compositor reaps in core/process (C12)", CPP_DIRS,
-                  CPP, r"\bWNOHANG\b", ("libdesk-system/src/core/process/", "compositor/src/core/process.cpp")),
-    "toml-include": ("toml++ through protocol/toml.h (its warning pragmas)", ("compositor/src/", "shell/src/", "libdesk-",
-                     "apps/"), CPP, r"#include\s*<toml\+\+/toml\.hpp>", ("libdesk-ui/protocols/toml.h",)),
-    "heap-trim": ("heap trim via heap::releaseFree (protocol/heap.h) or sys::releaseFreeHeap in libdesk-ui (C12)",
+    "exit-poll": ("child exit by pidfd in andromeda-services process; the compositor reaps in core/process (C12)", CPP_DIRS,
+                  CPP, r"\bWNOHANG\b", ("andromeda-services/src/core/process/", "compositor/src/core/process.cpp")),
+    "toml-include": ("toml++ through protocol/toml.h (its warning pragmas)", ("compositor/src/", "shell/src/", "andromeda-ui/", "andromeda-app-kit/", "andromeda-services/", "andromeda-term/", "libdesk-markup/",
+                     "apps/"), CPP, r"#include\s*<toml\+\+/toml\.hpp>", ("andromeda-ui/protocols/toml.h",)),
+    "heap-trim": ("heap trim via heap::releaseFree (protocol/heap.h) or sys::releaseFreeHeap in andromeda-ui (C12)",
                   CPP_DIRS, CPP, r"\bmalloc_trim\s*\(", ()),
     "sync-image": ("Image::load decides sync or async decode (C14)", ("shell/src/",), CPP,
                    r"\b(setSourceFile|setSourceFileAsync|setSourceFileBlurred|reloadSourceFile)\(", ()),
@@ -108,17 +108,17 @@ RULES = {
                                           "compositor/src/server/sleep_watch.cpp")),
     "log-owner": ("one logger: protocol/log.{h,cpp}; binaries supply only log_platform hooks (the compositor also its "
                   "wlr bridge)", CPP_DIRS, CPP, r"\bvoid\s+logMessage\s*\(\s*LogLevel[^;]*\)\s*\{", ()),
-    "raw-inotify": ("file watching goes through libdesk-ui DirectoryWatcher / FileWatcher; binaries without "
-                    "libdesk-ui own one watcher each (compositor config + socket, indexer, agentd, update)",
+    "raw-inotify": ("file watching goes through andromeda-ui DirectoryWatcher / FileWatcher; binaries without "
+                    "andromeda-ui own one watcher each (compositor config + socket, indexer, agentd, update)",
                     CPP_DIRS, CPP + (".rs",), r"\binotify_(init1?|add_watch|rm_watch)\b|\binotify::|fs::inotify",
-                    ("libdesk-ui/src/core/files/directory_watcher.cpp", "compositor/src/config/config_watcher.cpp",
+                    ("andromeda-ui/src/core/files/directory_watcher.cpp", "compositor/src/config/config_watcher.cpp",
                      "compositor/src/server/socket_recovery.cpp",
                      "indexer/src/live_index.cpp", "system/crates/andromeda-agentd/src/provider.rs",
                      "system/crates/andromeda-update/src/db_watch.rs")),
-    "notify-client": ("apps send notifications through AppNotifier (libdesk-app), system crates through "
+    "notify-client": ("apps send notifications through AppNotifier (andromeda-app-kit), system crates through "
                       "andromeda_rt::notify; the shell serves them", CPP_DIRS, CPP + (".rs",),
                       r"callMethod(Async)?\(\"(Notify|CloseNotification)\"\)|\"(Notify|CloseNotification)\",",
-                      ("libdesk-app/src/app/app_notifier_dbus.cpp", "system/crates/andromeda-rt/src/notify.rs",
+                      ("andromeda-app-kit/src/app/app_notifier_dbus.cpp", "system/crates/andromeda-rt/src/notify.rs",
                        "shell/src/dbus/notification/")),
     "rust-drop": ("D-Bus and job errors are logged, not dropped (C13)", ("system/", "apps/", "andromeda-preview/"),
                   (".rs",), r"let _ = [^;]*\.await|\.await\.ok\(\)", ()),
@@ -130,23 +130,23 @@ RULES = {
                   r"SOL_SOCKET\s*,\s*SO_PEER(CRED|PIDFD)\b|sockopt::Peer(Credentials|Pidfd)\b",
                   ("protocol/ipc_channel.", "system/crates/andromeda-rt/src/ipc.rs")),
     "unix-socket": ("Unix sockets are made and fds passed through protocol/ipc_channel (listenUnix, connectTo, sendFds, "
-                    "recvFds) (AR4); own: the libdesk-ui platform layer, libwayland's socket, sd_notify datagrams, the "
+                    "recvFds) (AR4); own: the andromeda-ui platform layer, libwayland's socket, sd_notify datagrams, the "
                     "portable terminal (no SOCK_CLOEXEC on macOS)", CPP_DIRS + ("protocol/",), CPP,
                     r"\b(socket|socketCloexec)\s*\(\s*(AF|PF)_(UNIX|LOCAL)\b|\bSCM_RIGHTS\b|\b(sendmsg|recvmsg)\w*\s*\(",
-                    ("protocol/ipc_channel.", "libdesk-ui/src/core/sys/", "libdesk-ui/src/wayland/wayland_connection.cpp",
-                     "compositor/src/core/process.cpp", "libdesk-term/src/holder_client.", "apps/terminal/src/control_socket.cpp")),
-    "secret-wipe": ("secrets are wiped only by util::secureWipe (libdesk-ui util/secure_wipe.h) and held in "
-                    "security::SecureBuffer (libdesk-system security/secure_buffer.h) (AR8 D5); askpass links no libdesk",
+                    ("protocol/ipc_channel.", "andromeda-ui/src/core/sys/", "andromeda-ui/src/wayland/wayland_connection.cpp",
+                     "compositor/src/core/process.cpp", "andromeda-term/src/holder_client.", "apps/terminal/src/control_socket.cpp")),
+    "secret-wipe": ("secrets are wiped only by util::secureWipe (andromeda-ui util/secure_wipe.h) and held in "
+                    "security::SecureBuffer (andromeda-services security/secure_buffer.h) (AR8 D5); askpass links no libdesk",
                     CPP_DIRS + ("protocol/",), CPP, r"\b(explicit_bzero|sodium_memzero|memset_s)\s*\(|volatile\s+char\s*\*",
-                    ("libdesk-ui/src/core/sys/sys_linux.cpp", "libdesk-ui/src/core/sys/sys_macos.cpp",
+                    ("andromeda-ui/src/core/sys/sys_linux.cpp", "andromeda-ui/src/core/sys/sys_macos.cpp",
                      "shell/src/askpass/askpass_main.cpp")),
-    "bus-credentials": ("a D-Bus caller is identified by busCaller (libdesk-system dbus/caller.h) or "
+    "bus-credentials": ("a D-Bus caller is identified by busCaller (andromeda-services dbus/caller.h) or "
                         "andromeda_rt::bus::caller; a pid alone names no caller (AR8 D3); the tray reads a pid for a "
                         "label only", CPP_DIRS + ("protocol/", "system/"), CPP + (".rs",),
                         r"GetConnection(UnixProcessID|UnixUser|Credentials)\b|"
                         r"get_connection_(unix_process_id|unix_user|credentials)\b",
-                        ("libdesk-system/src/dbus/caller.", "system/crates/andromeda-rt/src/bus.rs",
-                         "libdesk-system/src/dbus/tray/tray_service.cpp", "compositor/src/core/bus_caller.cpp")),
+                        ("andromeda-services/src/dbus/caller.", "system/crates/andromeda-rt/src/bus.rs",
+                         "andromeda-services/src/dbus/tray/tray_service.cpp", "compositor/src/core/bus_caller.cpp")),
     "bus-name": ("the System1, bus-daemon and portal frontend names come from busname:: (protocol/bus_names.h); "
                  "impl portals check the frontend with requirePortalFrontend (dbus/caller.h) (C13, AR8)", CPP_DIRS, CPP,
                  r"\"(org\.andromeda\.System1|org\.freedesktop\.DBus|/org/freedesktop/DBus|"
@@ -154,13 +154,13 @@ RULES = {
     "logind-direct": ("logind is reached through LogindService (Inhibit, session lock) or System1 (C13); own owners: "
                       "compositor sleep watch, greeter (GIO launcher), Files vault guard (own GIO main loop)", CPP_DIRS, CPP,
                       r"\"org\.freedesktop\.login1[\".]",
-                      ("libdesk-system/src/dbus/logind/logind_service.", "compositor/src/server/sleep_watch.cpp",
+                      ("andromeda-services/src/dbus/logind/logind_service.", "compositor/src/server/sleep_watch.cpp",
                        "shell/src/greeter/", "apps/files/src/vaults.cpp")),
-    "owner-watch": ("bus name owners are followed through NameOwnerWatch (libdesk-system dbus/name_owner_watch.h) "
-                    "(C13); the compositor has no libdesk-system and keeps its sd-bus matches",
+    "owner-watch": ("bus name owners are followed through NameOwnerWatch (andromeda-services dbus/name_owner_watch.h) "
+                    "(C13); the compositor has no andromeda-services and keeps its sd-bus matches",
                     CPP_DIRS, CPP, r"uponSignal\(\"NameOwnerChanged\"\)|member='NameOwnerChanged'",
-                    ("libdesk-system/src/dbus/name_owner_watch.", "compositor/src/")),
-    "reply-drop": ("an async D-Bus reply nothing reads goes to logReply (libdesk-system dbus/reply_log.h): failures "
+                    ("andromeda-services/src/dbus/name_owner_watch.", "compositor/src/")),
+    "reply-drop": ("an async D-Bus reply nothing reads goes to logReply (andromeda-services dbus/reply_log.h): failures "
                    "are logged, not dropped (C13)", CPP_DIRS, CPP,
                    r"uponReplyInvoke\(\[[^\]]*\]\(std::optional<sdbus::Error>[^)]*\)\s*\{\s*\}", ()),
     "uri-codec": ("file URIs, percent escapes and text/uri-list go through protocol/uri.h (C17)", CPP_DIRS,
@@ -181,16 +181,16 @@ RULES = {
                  r"for _ in \$\(seq [^)]*\); do(?:[^\n]*\n){0,4}?[^\n]*\b(?:break|return 0)\b(?:[^\n]*\n){0,2}?[^\n]*\bsleep\b",
                  ("tests/e2e/wait.sh", "tests/e2e/wallpaper_first_frame.sh", "tests/e2e/control_center_vbar.sh",
                   "tests/e2e/default_apps_watch.sh", "tests/e2e/settings_portal.sh")),
-    "index-client": ("andromeda-index queries go through IndexClient (libdesk-system system/index_client.h)",
-                     CPP_DIRS, CPP, r"andromeda-index\.sock", ("libdesk-system/src/system/index_client.cpp", "indexer/src/")),
+    "index-client": ("andromeda-index queries go through IndexClient (andromeda-services system/index_client.h)",
+                     CPP_DIRS, CPP, r"andromeda-index\.sock", ("andromeda-services/src/system/index_client.cpp", "indexer/src/")),
     "harness-wait": ("compositor harness checks wait through await_until and its await_* owners in "
                      "compositor/tests/harness/lib.sh", (HARNESS + "checks/",), (".sh",),
                      r"^\s*(wait_for_count|wait_for_windows|wait_for_window_count|wait_for_field|wait_field|"
                      r"wait_for_active|wait_for_focus|wait_for_window|wait_mapped|wait_for_workspace\w*|"
                      r"wait_for_log\w*)\s*\(\)", ()),
-    "poll-deadlines": ("per-source poll deadlines live in libdesk-ui PollSchedule (prepare/dispatch/forget); a loop "
+    "poll-deadlines": ("per-source poll deadlines live in andromeda-ui PollSchedule (prepare/dispatch/forget); a loop "
                        "keeps no PollSource*-to-time map", CPP_DIRS, CPP,
-                       r"<\s*(?:const\s+)?PollSource\s*\*\s*,[^;>]*time_point", ("libdesk-ui/src/core/poll_schedule",)),
+                       r"<\s*(?:const\s+)?PollSource\s*\*\s*,[^;>]*time_point", ("andromeda-ui/src/core/poll_schedule",)),
     "xdg-dirs": ("HOME-relative XDG base dirs come from protocol/xdg_dirs.h (xdg::configHome, runtimeDir, dataDirs...)",
                  CPP_DIRS + ("protocol/",), CPP,
                  r"getenv\(\"XDG_(?:(?:CONFIG|DATA|STATE|CACHE)_HOME|RUNTIME_DIR|(?:DATA|CONFIG)_DIRS)\"\)", ()),
@@ -199,32 +199,32 @@ RULES = {
     "main-io": ("a file write blocks its thread for 100s of ms under disk load: write through protocol/async_file_writer.h "
                 "(writeFileAsync, runFileOpAsync; the sync owners writeFileReplacing, writeKernelAttribute, writeTextFileAtomic "
                 "report a disk write on a running loop at run time), or put the raw write inside a runFileOpAsync, "
-                "SharedWorker::post or BlockingPool::run call", ("compositor/src/", "shell/src/", "libdesk-ui/src/", "apps/",
-                "libdesk-app/src/", "andromeda-preview/"),
+                "SharedWorker::post or BlockingPool::run call", ("compositor/src/", "shell/src/", "andromeda-ui/src/", "apps/",
+                "andromeda-app-kit/src/", "andromeda-preview/"),
                 CPP, r"\bstd::ofstream\b|\b(fsync|fdatasync)\s*\(|\bfopen\s*\([^;]*\"[wa]\+?b?x?\"",
                 ("compositor/src/config/generated_file.", "compositor/src/util/private_state_file.",
                  "shell/src/config/atomic_file.", "shell/src/security/encrypted_file_store.", "apps/files/src/state_file.",
-                 "libdesk-app/src/app/state_store.", "apps/files/src/exif_date.", "apps/files/src/pdf_save.cpp", "apps/files/src/photo_save.cpp",
+                 "andromeda-app-kit/src/app/state_store.", "apps/files/src/exif_date.", "apps/files/src/pdf_save.cpp", "apps/files/src/photo_save.cpp",
                  "apps/player/src/music_library.", "apps/viewer/src/save_file.")),
     "final-path-write": ("a write to the final path leaves a truncated file after a full disk or a crash: replace the file "
                          "whole (writeFileReplacing / writeFileAsync in protocol/async_file_writer.h, writeTextFileAtomic, "
-                         "Files writeStateFile, libdesk-app StateStore); sysfs, markers and debug dumps are allowlisted",
+                         "Files writeStateFile, andromeda-app-kit StateStore); sysfs, markers and debug dumps are allowlisted",
                          CPP_DIRS + ("shell/tools/",), CPP,
                          r"\bstd::ofstream\b(?:\s+\w+)?\s*\((?![^,)]*(?i:tmp|temp|part|\.new))",
-                         ("shell/src/config/atomic_file.", "apps/files/src/state_file.", "libdesk-app/src/app/state_store.")),
+                         ("shell/src/config/atomic_file.", "apps/files/src/state_file.", "andromeda-app-kit/src/app/state_store.")),
     "toml-wrapper": ("toml++ comes in through protocol/toml.h, which silences its warnings under the project flags",
                      CPP_DIRS + ("shell/tools/", "protocol/"), CPP, r"#include\s*<toml\+\+/", ("protocol/toml.h",)),
-    "app-desk-ui": ("apps get libdesk-ui only through libdesk-app's desk_app_dep (AR7)",
-                    ("apps/",), ("meson.build",), r"subproject\('libdesk-ui'|\b_?desk_ui_dep\b", ()),
+    "app-desk-ui": ("apps get andromeda-ui only through andromeda-app-kit's desk_app_dep (AR7)",
+                    ("apps/",), ("meson.build",), r"subproject\('andromeda-ui'|\b_?desk_ui_dep\b", ()),
     "defer-this": ("a deferred call that captures this can run after its owner is freed (a tab or window closed in the "
-                   "same loop pass): DeferredCall::callLaterIfAlive (libdesk-ui core/deferred_call.h) with the owner's alive "
+                   "same loop pass): DeferredCall::callLaterIfAlive (andromeda-ui core/deferred_call.h) with the owner's alive "
                    "token; a surface's closed callback is already deferred and dropped with the surface",
                    CPP_DIRS, CPP, r"DeferredCall::callLater\(\s*\[(?![^\]]*(?:[Aa]live|Guard))[^\]]*\bthis\b",
-                   ("libdesk-ui/src/core/deferred_call.",)),
+                   ("andromeda-ui/src/core/deferred_call.",)),
     "request-gen": ("a hand-rolled request counter: a late reply applies only while its request is current, through "
-                    "LatestRequest (libdesk-ui core/latest_request.h: begin, cancel, current)",
+                    "LatestRequest (andromeda-ui core/latest_request.h: begin, cancel, current)",
                     CPP_DIRS, CPP, r"\+\+m_\w*(?:Generation|Serial|Seq|Request|Ticket|Epoch)\w*\b",
-                    ("libdesk-ui/src/core/latest_request.",)),
+                    ("andromeda-ui/src/core/latest_request.",)),
     "log-names": ("every log line reaches the log file, and a report holds that file: a user's own words go in as "
                   "Private{...} (protocol/log.h); paths and addresses are hidden without it", CPP_DIRS + ("protocol/",), CPP,
                   r"\b(?:k?[Ll]og(?:ger)?\s*\.\s*(?:debug|info|warn|error)|log(?:Debug|Info|Warn|Error))\s*\(", ()),
@@ -232,6 +232,22 @@ RULES = {
                       "part of an exported setup carries it, or that it is never exported (docs/setup-file.md)",
                       CPP_DIRS + ("protocol/",), CPP + (".rs",),
                       r"\"(?:[^\"\n]*/)?([\w.-]+\.(?:toml|jsonl?|enc|conf))\"", ()),
+    "notice-raw": ("a message of the shell names what a tap opens: notify::*, service_notice or "
+                   "NotificationManager::addInternal with a ShellNotice; NotificationRequest is for the two D-Bus "
+                   "protocols (docs/app-contracts.md)", ("shell/src/",), CPP,
+                   r"\baddInternalActionCallback\b|\bNotificationRequest\b|\baddOrReplace\s*\(",
+                   ("shell/src/notification/", "shell/src/dbus/notification/")),
+    "app-object": ("an object on an app's own bus name is exported in DeskApp::exportObjects, before the first message "
+                   "is read (docs/app-contracts.md); the exempt files export for a second name before they request it, "
+                   "or hold the object exportObjects makes", ("apps/",), CPP, r"\bsdbus::createObject\b",
+                   ("apps/files/src/app_chooser_portal.cpp", "apps/files/src/email_portal.cpp",
+                    "apps/files/src/file_manager1.cpp", "apps/files/src/open_folders.cpp",
+                    "apps/files/src/picker_portal.cpp", "apps/files/src/print_portal.cpp",
+                    "apps/files/src/system_portals.cpp", "apps/player/src/mpris_server.cpp",
+                    "apps/terminal/src/control_dbus.cpp")),
+    "view-pending": ("the service that owns a value holds Requested<T> (core/requested.h) and views read it; a view keeps "
+                     "no pending flag of its own (docs/app-contracts.md)", ("shell/src/shell/", "apps/"), CPP,
+                     r"\bm_pending\w*(?:Enabled|On)\b", ()),
 }
 SCOPES = "protocol/settings-scopes.toml"
 UNCLAIMED = set()
@@ -296,7 +312,7 @@ def outside_workers(text, rx):
 def outside_function(text, rx, name):
     """Matches outside the body of function `name` (the one place a rule allows its pattern)."""
     bodies = [(m.end() - 1, _span_end(text, m.end() - 1, "{", "}"))
-              for m in re.finditer(rf"\b{re.escape(name)}\(\)\s*\{{", text)]
+              for m in re.finditer(rf"\b{re.escape(name)}\([^()]*\)\s*\{{", text)]
     return [m.group(0) for m in rx.finditer(text) if not any(a <= m.start() <= b for a, b in bodies)]
 
 
@@ -359,6 +375,8 @@ def scan():
                 hits = log_names(text, rx)
             elif rule == "clipboard-wait":
                 hits = outside_function(text, rx, "ClipboardService::drainPendingWrites")
+            elif rule == "app-object":
+                hits = outside_function(text, rx, "exportObjects")
             elif rule == "shell-timer":
                 hits = [m for m in rx.finditer(text) if not whole_seconds(text, m.group(1))]
             elif rule == "settings-file":

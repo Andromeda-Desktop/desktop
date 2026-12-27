@@ -7,6 +7,7 @@ DesktopWidgetsEditorProfile DesktopWidgetsEditorProfile::desktop() {
       .widgetIdPrefix = "desktop-widget-",
       .titleKey = "desktop-widgets.editor.title",
       .showLockscreenLoginPreview = false,
+      .rotatesAndFlips = false,
   };
 }
 

@@ -24,9 +24,6 @@ namespace settings {
     const RowPieces page(*ctx.factory, ctx.rows);
     auto top = pieces::pairs(scale);
     page.line(*top, page.row("shell.automount_drives"), text("drives"), "device-usb");
-    if (auto android = ctx.androidApps ? ctx.androidApps() : nullptr; android != nullptr) {
-      top->addChild(std::move(android));
-    }
     content.addChild(std::move(top));
 
     content.addChild(pieces::heading(text("background"), scale));

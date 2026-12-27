@@ -29,7 +29,7 @@ void NightLightWidget::create() {
       ui::glyph({
           .out = &m_glyph,
           .glyph = "nightlight-off",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = colorSpecFromRole(ColorRole::Label2),
       })
   );
@@ -43,7 +43,7 @@ void NightLightWidget::doLayout(Renderer& renderer, float /*containerWidth*/, fl
   }
 
   syncState(renderer);
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
   m_glyph->measure(renderer);
 
   if (auto* node = root(); node != nullptr) {
@@ -69,7 +69,7 @@ void NightLightWidget::syncState(Renderer& renderer) {
   m_lastForced = forced;
 
   m_glyph->setGlyph(glyphForState(enabled, forced));
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
 
   if (enabled) {
     m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::AccentText)));

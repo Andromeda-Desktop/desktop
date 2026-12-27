@@ -2,11 +2,11 @@
 (* A surface repaints only its damage into a reused buffer (EGL buffer age), so every change since that buffer was
    last drawn must be in the damage history or force a full repaint. Replacing the scene root damages nothing: the
    old tree's pixels have no nodes left to damage them. The Player's ghost capsule (a second, stale control bar).
-   Models: libdesk-ui/src/render/render_target.h takeDamageReset and forgetPixels,
-           libdesk-ui/src/render/render_context.cpp renderScene (full-repaint reasons, buffer age through
+   Models: andromeda-ui/src/render/render_target.h takeDamageReset and forgetPixels,
+           andromeda-ui/src/render/render_context.cpp renderScene (full-repaint reasons, buffer age through
            DamageHistory::regionFor, a failed beginFrame loses the collected damage),
-           libdesk-ui/src/platform/surface.cpp setSceneRoot,
-           libdesk-app/src/app/app_window.cpp buildScene (frees the old root, then allocates the new one: the
+           andromeda-ui/src/platform/surface.cpp setSceneRoot,
+           andromeda-app-kit/src/app/app_window.cpp buildScene (frees the old root, then allocates the new one: the
            allocator may hand back the freed address).
    Reset = "Address": the root's address decides the full repaint, the shipped bug (must fail).
    Reset = "Forget": setSceneRoot forgets the pixels (the fix). *)

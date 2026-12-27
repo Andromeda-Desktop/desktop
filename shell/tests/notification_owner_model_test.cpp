@@ -58,7 +58,6 @@ namespace {
             .appName = muted ? "muted" : "app",
             .summary = "s" + std::to_string(step),
             .owner = owner,
-            .origin = NotificationOrigin::External,
             .actions = {"default", "Open"},
         });
         if (replacing && it->second.held == Held::Active) {

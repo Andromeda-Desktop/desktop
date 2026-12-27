@@ -355,7 +355,7 @@ fn encoded(mut call: impl FnMut(*mut u8, usize, &mut usize) -> i32) -> Encoded {
     Encoded::Bytes(buf)
 }
 
-/// As libdesk-term's PtySession: the phone pages through the same history the window keeps.
+/// As andromeda-term's PtySession: the phone pages through the same history the window keeps.
 const SCROLLBACK_BYTES: usize = 10_000_000;
 const CONTINUATION_BYTES: usize = 1 << 20;
 

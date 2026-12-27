@@ -9,7 +9,7 @@ class IpcService;
 class MprisService;
 class PowerProfilesService;
 
-// IPC commands for libdesk-system services: the services hold no shell IPC code.
+// IPC commands for andromeda-services services: the services hold no shell IPC code.
 void registerPowerProfilesIpc(
     IpcService& ipc, PowerProfilesService& service, const std::function<void(std::string_view)>& stateFeedback = {}
 );

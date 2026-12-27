@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/files/directory_watcher.h"
 #include "core/latest_request.h"
 #include "dbus/file_manager1.h"
 #include "render/core/thumbnail_service.h"
@@ -71,6 +72,9 @@ namespace shelf {
     void copySelection();
     void select(Tab);
     void requestList();
+    // While the Shelf is open, a file that lands in or leaves one of its folders updates the list.
+    void watchFolders();
+    void listChanged();
     void display(Listing, bool refresh = false);
     void choose(bool tray, std::size_t index, bool focus);
     void showKeyRing(bool show);
@@ -115,6 +119,8 @@ namespace shelf {
     bool m_open = false, m_inTray = false, m_queued = false, m_expanded = false;
     bool m_searchIndexed = false, m_browseRail = false, m_transitionPending = false;
     DirectoryWatcher* m_dirs = nullptr;
+    std::vector<DirectoryWatcher::WatchId> m_watches;
+    Timer m_settle;
     std::unique_ptr<FileModelView> m_browseView;
     std::filesystem::path m_browseDirectory;
     std::array<std::optional<std::filesystem::path>, 3> m_browseLocations;

@@ -51,7 +51,7 @@ int main() {
   };
   int notices = 0;
   std::string lastBody;
-  service_notice::setSink([&](service_notice::Level level, std::string, std::string title, std::string body) {
+  service_notice::setSink([&](service_notice::Level level, std::string, std::string title, std::string body, NoticeTarget) {
     TEST_CHECK(level == service_notice::Level::Error && !title.empty());
     lastBody = std::move(body);
     ++notices;
@@ -77,7 +77,9 @@ int main() {
   drives.eject(block);
   pump([&] { return notices == 2; });
   TEST_CHECK(lastBody == service_notice::failureReason(reason));
-  service_notice::actionFailed("Drives", "Eject", "org.freedesktop.UDisks2.Error.NotAuthorizedDismissed");
+  service_notice::actionFailed(
+      "Drives", "Eject", NoticeTarget::Nothing{}, "org.freedesktop.UDisks2.Error.NotAuthorizedDismissed"
+  );
   TEST_CHECK(notices == 2);
 
   std::string received;

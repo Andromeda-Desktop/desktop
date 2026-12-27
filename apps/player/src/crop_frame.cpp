@@ -22,7 +22,7 @@ using photo_edit::Recipe;
 using video_cut::View;
 
 namespace {
-  // As in the photo editor (libdesk-ui/src/ui/files/photo_editor.cpp).
+  // As in the photo editor (andromeda-ui/src/ui/files/photo_editor.cpp).
   constexpr float kReach = 16.0F;
   constexpr float kMark = 24.0F;
   constexpr float kMarkLine = 4.0F;

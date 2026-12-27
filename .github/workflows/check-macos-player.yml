@@ -18,9 +18,9 @@ on:
     branches: [main, "ci/**"]
     paths:
       - apps/player/**
-      - libdesk-ui/**
-      - libdesk-app/**
-      - libdesk-system/**
+      - andromeda-ui/**
+      - andromeda-app-kit/**
+      - andromeda-services/**
       - tools/macos/**
       - tools/stage-macos.py
       - tools/app_definition.py

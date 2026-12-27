@@ -464,7 +464,7 @@ namespace andromeda {
       return out;
     }
 
-    // Strips the logger's level prefix: C++ (compositor, libdesk-ui) "HH:MM:SS.mmm [WRN] ", Rust env_logger
+    // Strips the logger's level prefix: C++ (compositor, andromeda-ui) "HH:MM:SS.mmm [WRN] ", Rust env_logger
     // "[<time> WARN  target] " or, on the journal, "[WARN target] ". The loggers now send the sd-daemon priority;
     // entries from before that are all priority 6, so for those (`fromText`) the prefix sets the level.
     void takeLevelFromPrefix(LogEntry& entry, bool fromText) {

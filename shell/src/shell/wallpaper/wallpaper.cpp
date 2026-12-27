@@ -9,6 +9,7 @@
 #include "ipc/ipc_service.h"
 #include "render/animation/animation.h"
 #include "render/backend/render_backend.h"
+#include "render/core/image_file_loader.h"
 #include "render/core/render_styles.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/render_context.h"
@@ -1550,6 +1551,7 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
     // Decoding off the main thread; what is on screen goes on until onImageChanged() starts the change.
     instance.loadingImage = std::move(image);
     instance.loadingPath = path;
+    m_changed.emit();
     return;
   }
 
@@ -1734,17 +1736,14 @@ void Wallpaper::startTransitionAnimation(
 
   updateRendererState(instance);
   instance.surface->requestRedraw();
+  m_changed.emit();
 }
 
 void Wallpaper::finishTransition(WallpaperInstance& instance) {
-  const bool displayedWallpaperChanged = instance.transitionDirection == WallpaperTransitionDirection::Forward;
   settleTransition(instance);
   updateRendererState(instance);
   instance.surface->requestRedraw();
-
-  if (displayedWallpaperChanged) {
-    m_changed.emit();
-  }
+  m_changed.emit();
 }
 
 void Wallpaper::settleTransition(WallpaperInstance& instance) {
@@ -1775,6 +1774,52 @@ void Wallpaper::discardPendingWallpaper(WallpaperInstance& instance) {
   instance.pendingPath.clear();
 }
 
+Color Wallpaper::fillColorOf(const WallpaperInstance& instance) const {
+  WaylandOutput output;
+  output.name = instance.outputName;
+  output.connectorName = instance.connectorName;
+  output.description = instance.description;
+  output.output = instance.output;
+  output.scale = instance.scale;
+  output.done = true;
+  return resolveWallpaperFillColor(m_config->config().wallpaper, output);
+}
+
+ShownWallpaper Wallpaper::shownOn(const std::string& connector) const {
+  ShownWallpaper shown;
+  const auto it = std::ranges::find_if(m_instances, [&connector](const auto& instance) {
+    return instance->connectorName == connector;
+  });
+  if (it == m_instances.end() || (*it)->surface == nullptr || m_config == nullptr || m_wayland == nullptr) {
+    return shown;
+  }
+  const WallpaperInstance& instance = **it;
+  shown.fillMode = m_config->config().wallpaper.fillMode;
+  if (shown.fillMode == WallpaperFillMode::Span) {
+    shown.span = computeWallpaperSpanParams(m_wayland->outputs(), instance.outputName);
+  }
+  const bool incoming = instance.transitioning;
+  const WallpaperSourceKind kind = incoming ? instance.nextSourceKind : instance.currentSourceKind;
+  if (kind == WallpaperSourceKind::Color) {
+    shown.luma = colorLumaGrid(incoming ? instance.nextColor : instance.currentColor);
+    return shown;
+  }
+  const SharedTextureCache::Lease& image = incoming ? instance.nextImage : instance.currentImage;
+  const auto size = image.size();
+  shown.luma = lumaGridOnScreen(
+      image.luma(), size.width, size.height,
+      {.width = static_cast<int>(instance.surface->width()),
+       .height = static_cast<int>(instance.surface->height()),
+       .fillMode = shown.fillMode,
+       .fillColor = fillColorOf(instance),
+       .span = shown.span}
+  );
+  if (!incoming && instance.loadingPath.empty()) {
+    shown.picture = instance.currentPath;
+  }
+  return shown;
+}
+
 void Wallpaper::updateRendererState(WallpaperInstance& instance) {
   auto* wallpaperNode = instance.wallpaperNode;
   if (wallpaperNode == nullptr) {
@@ -1787,14 +1832,7 @@ void Wallpaper::updateRendererState(WallpaperInstance& instance) {
   }
 
   const auto& wpConfig = m_config->config().wallpaper;
-  WaylandOutput output;
-  output.name = instance.outputName;
-  output.connectorName = instance.connectorName;
-  output.description = instance.description;
-  output.output = instance.output;
-  output.scale = instance.scale;
-  output.done = true;
-  const Color fillColor = resolveWallpaperFillColor(wpConfig, output);
+  const Color fillColor = fillColorOf(instance);
 
   if (instance.fillNode != nullptr) {
     instance.fillNode->setStyle(

@@ -167,7 +167,17 @@ namespace control_center {
 
   void DetailPage::requestRebuild() {
     m_dirty = true;
-    PanelManager::instance().refresh();
+    requestFrame();
+  }
+
+  void DetailPage::requestFrame(bool refresh) {
+    if (m_host.changed) {
+      m_host.changed();
+    } else if (refresh) {
+      PanelManager::instance().refresh();
+    } else {
+      PanelManager::instance().requestUpdateOnly();
+    }
   }
 
   void DetailPage::rebuild() {
@@ -182,7 +192,11 @@ namespace control_center {
     build();
     nameRows();
     m_reflow.built();
-    PanelManager::instance().requestLayout();
+    if (m_host.changed) {
+      m_host.changed();
+    } else {
+      PanelManager::instance().requestLayout();
+    }
   }
 
   void DetailPage::nameRows() {
@@ -216,7 +230,12 @@ namespace control_center {
     if (m_dirty || (!deferRebuild() && structureKey() != m_key)) {
       // A rebuild frees the pressed control, and the click or the drag with it: it waits for the release.
       auto& panels = PanelManager::instance();
-      if (panels.inputDispatcher().pointerCaptured() && !m_content->children().empty()) {
+      if (m_host.pointerDown) {
+        // The host draws again on release.
+        if (!m_host.pointerDown() || m_content->children().empty()) {
+          rebuild();
+        }
+      } else if (panels.inputDispatcher().pointerCaptured() && !m_content->children().empty()) {
         panels.updateOnRelease();
       } else {
         rebuild();

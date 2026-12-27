@@ -95,6 +95,37 @@ namespace {
     return reply;
   }
 
+  nlohmann::json screen(const char* name, int x, int usableY, int usableWidth, int usableHeight) {
+    return {
+        {"name", name},
+        {"position", {{"x", x}, {"y", 0}}},
+        {"usable_area", {{"x", x}, {"y", usableY}, {"width", usableWidth}, {"height", usableHeight}}},
+    };
+  }
+
+  // Work areas come from the stream alone; a relayout follows each report that differs from the one before.
+  void checkWorkAreas(AndromedaRuntime& runtime) {
+    AndromedaOutputBackend backend(runtime);
+    int relayouts = 0;
+    backend.setOutputWorkAreaChangeCallback([&relayouts] { ++relayouts; });
+    TEST_CHECK(!backend.outputWorkAreas().has_value());
+
+    // A disabled output reports an empty usable area and is left out.
+    const auto report = nlohmann::json::array({screen("DP-1", 1920, 48, 1280, 672), screen("DP-2", 0, 0, 0, 0)});
+    backend.handleEvent("outputs", report);
+    TEST_CHECK(relayouts == 1);
+    const std::unordered_map<std::string, OutputWorkArea> expected{{"DP-1", {0, 48, 1280, 672}}};
+    TEST_CHECK(backend.outputWorkAreas() == expected);
+
+    backend.handleStreamReset();
+    TEST_CHECK(backend.outputWorkAreas() == expected);
+    backend.handleEvent("outputs", report);
+    TEST_CHECK(relayouts == 1);
+
+    backend.handleEvent("outputs", nlohmann::json::array({screen("DP-1", 1920, 0, 1280, 720)}));
+    TEST_CHECK(relayouts == 2);
+  }
+
 } // namespace
 
 int main() {
@@ -113,5 +144,7 @@ int main() {
   old.erase("physical");
   TEST_CHECK(!server.answer(outputs({old}), drives));
   TEST_CHECK(!server.answer(error("unknown command: outputs"), drives));
+  // Last: the backend opens an event stream on the socket, which the requests above must not meet.
+  checkWorkAreas(runtime);
   return EXIT_SUCCESS;
 }

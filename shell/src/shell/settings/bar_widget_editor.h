@@ -75,6 +75,16 @@ namespace settings {
   // Where the lane at `lanePath` sits on screen: Left, Center, Right, or Top, Center, Bottom on a vertical bar.
   [[nodiscard]] std::string barLaneLabel(const Config& cfg, const std::vector<std::string>& lanePath);
 
+  // Whether the lane is a screen's that still follows the bar's.
+  [[nodiscard]] bool barLaneInherited(const Config& cfg, const std::vector<std::string>& lanePath);
+
+  // Moves entry `index` of lane `from` (0 to 2) to before `at` of lane `to`, as a drag in the lane lists does.
+  // `firstLanePath` is the first lane's.
+  void moveBarLaneEntry(
+      const BarWidgetEditorContext& ctx, const std::vector<std::string>& firstLanePath, std::size_t from,
+      std::size_t index, std::size_t to, std::size_t at
+  );
+
   // Adds one titled card per lane to `content`; returns the added section.
   Flex* addBarWidgetLaneEditor(Flex& content, const SettingEntry& entry, const BarWidgetEditorContext& ctx);
 

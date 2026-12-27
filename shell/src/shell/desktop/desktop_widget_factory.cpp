@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_runtime_context.h"
+#include "shell/desktop/glass_clock_widget.h"
 #include "shell/desktop/widgets/desktop_audio_visualizer_widget.h"
 #include "shell/desktop/widgets/desktop_button_widget.h"
 #include "shell/desktop/widgets/desktop_calendar_widget.h"
@@ -11,6 +12,16 @@
 #include "shell/desktop/widgets/desktop_fancy_audio_visualizer_widget.h"
 #include "shell/desktop/widgets/desktop_label_widget.h"
 #include "shell/desktop/widgets/desktop_login_box_widget.h"
+#include "shell/desktop/cards/battery_card.h"
+#include "shell/desktop/cards/day_card.h"
+#include "shell/control_center/shortcut_registry.h"
+#include "shell/control_center/shortcut_services.h"
+#include "shell/desktop/cards/focus_card.h"
+#include "shell/desktop/cards/photo_card.h"
+#include "shell/desktop/cards/photo_card_model.h"
+#include "shell/desktop/cards/quick_card.h"
+#include "shell/desktop/cards/music_card.h"
+#include "shell/desktop/cards/weather_card.h"
 #include "shell/desktop/widgets/desktop_media_player_widget.h"
 #include "shell/desktop/widgets/desktop_sticker_widget.h"
 #include "shell/desktop/widgets/desktop_sysmon_widget.h"
@@ -184,8 +195,58 @@ namespace {
 
 DesktopWidgetFactory::DesktopWidgetFactory(DesktopWidgetRuntimeServices services)
     : m_calendar(services.calendar), m_platform(services.platform), m_pipewire(services.pipewire), m_pipewireSpectrum(services.pipewireSpectrum),
-      m_weather(services.weather), m_mpris(services.mpris), m_httpClient(services.httpClient),
-      m_sysmon(services.sysmon), m_scriptDeps(services.scriptDeps) {}
+      m_weather(services.weather), m_location(services.location), m_mpris(services.mpris),
+      m_httpClient(services.httpClient), m_sysmon(services.sysmon), m_upower(services.upower), m_link(services.link),
+      m_focusTimer(services.focusTimer), m_shortcuts(services.shortcuts), m_dirWatcher(services.dirWatcher),
+      m_scriptDeps(services.scriptDeps) {}
+
+std::unique_ptr<DesktopWidget> DesktopWidgetFactory::createCard(
+    const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale,
+    desktop_widgets::GridSpan size
+) const {
+  // The cards have no mini design: one draws its small card into a mini box.
+  const auto named = desktop_widgets::namedSize(size).value_or(desktop_widgets::WidgetSize::Small);
+  const auto drawn = named == desktop_widgets::WidgetSize::Mini ? desktop_widgets::WidgetSize::Small : named;
+  std::unique_ptr<DesktopWidget> widget;
+  // The clock has no card and no named size: its box is its own footprint.
+  if (type == "clock" && desktop_clock::drawsClock(settings)) {
+    widget = std::make_unique<DesktopGlassClock>(desktop_clock::settingsFrom(settings), m_scriptDeps.configService);
+  } else if (type == "weather" && m_weather != nullptr) {
+    widget = std::make_unique<desktop_cards::WeatherCard>(drawn, *m_weather, m_location, m_scriptDeps.configService);
+  } else if (type == "calendar") {
+    widget = std::make_unique<desktop_cards::DayCard>(drawn, m_calendar, m_scriptDeps.configService);
+  } else if (type == "battery") {
+    widget = std::make_unique<desktop_cards::BatteryCard>(
+        drawn,
+        desktop_cards::BatteryCard::Services{
+            .upower = m_upower, .link = m_link, .config = m_scriptDeps.configService
+        }
+    );
+  } else if (type == "media_player" && m_mpris != nullptr) {
+    widget = std::make_unique<desktop_cards::MusicCard>(
+        drawn,
+        desktop_cards::MusicCard::Services{.mpris = *m_mpris, .platform = m_platform, .http = m_httpClient},
+        getBoolSetting(settings, "hide_when_no_media", false)
+    );
+  } else if (type == "focus" && m_focusTimer != nullptr) {
+    // One size, the small one: the card is a circle.
+    widget = std::make_unique<desktop_cards::FocusCard>(
+        *m_focusTimer, desktop_cards::focusLength(getIntSetting(settings, "minutes", 25))
+    );
+  } else if (type == "quick" && m_shortcuts != nullptr) {
+    // One size, the mini one: a button is one circle.
+    const std::string action = getStringSetting(settings, "action", "wifi");
+    widget = std::make_unique<desktop_cards::QuickCard>(
+        action, ShortcutRegistry::create(action, *m_shortcuts), m_scriptDeps.configService
+    );
+  } else if (type == "photo") {
+    widget = std::make_unique<desktop_cards::PhotoCard>(drawn, desktop_cards::photoSettingsFrom(settings), m_dirWatcher);
+  }
+  if (widget != nullptr) {
+    widget->setContentScale(contentScale);
+  }
+  return widget;
+}
 
 std::unique_ptr<DesktopWidget> DesktopWidgetFactory::create(
     const std::string& type, const std::unordered_map<std::string, WidgetSettingValue>& settings, float contentScale

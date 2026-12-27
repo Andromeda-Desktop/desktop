@@ -90,7 +90,7 @@ void MediaWidget::create() {
       ui::glyph({
           .out = &m_emptyGlyph,
           .glyph = "music-off",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = colorSpecFromRole(ColorRole::Label2),
           .visible = false,
       })
@@ -123,7 +123,7 @@ void MediaWidget::doLayout(Renderer& renderer, float containerWidth, float conta
                                         : colorSpecFromRole(ColorRole::Label2)
   );
   m_emptyGlyph->setGlyph(active.has_value() ? "disc" : "music-off");
-  m_emptyGlyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_emptyGlyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
   m_emptyGlyph->setColor(colorSpecFromRole(ColorRole::Label2));
   m_emptyGlyph->measure(renderer);
 

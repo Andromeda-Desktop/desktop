@@ -524,7 +524,10 @@ void PluginPanel::reloadScript() {
   auto name = m_sourcePath.filename().string();
   if (source.empty() || m_runtime == nullptr) {
     kLog.warn("hot reload: failed to reload '{}'", name);
-    notify::error(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name);
+    notify::error(
+        kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name,
+        NoticeTarget::SettingsPage{"plugins"}
+    );
     return;
   }
 
@@ -540,5 +543,5 @@ void PluginPanel::reloadScript() {
   }
   startTickTimer();
   kLog.info("hot reload: reloaded '{}'", name);
-  notify::info(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reloaded"), name);
+  notify::info(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reloaded"), name, NoticeTarget::Nothing{});
 }

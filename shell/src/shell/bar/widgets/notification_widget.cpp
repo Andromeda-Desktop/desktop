@@ -39,7 +39,7 @@ void NotificationWidget::create() {
       ui::glyph({
           .out = &m_glyph,
           .glyph = "bell",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
       })
   );
@@ -97,7 +97,7 @@ void NotificationWidget::doLayout(Renderer& renderer, float containerWidth, floa
   }
 
   const float s = m_contentScale;
-  m_glyph->setGlyphSize(Style::baseGlyphSize * s);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * s);
   m_glyph->setGlyph(shownGlyph());
   m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
   m_glyph->measure(renderer);

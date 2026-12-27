@@ -194,6 +194,20 @@ int main() {
     expectTrue(
         "A newer entry wins", joined.size() == 2 && joined[0].config.scale == 3.0 && joined[1].config.name == "DP-1"
     );
+
+    // Mirroring and HDR go back on the same list, also after an earlier change of the same display.
+    std::vector<DisplayBefore> mirrored{before[1]};
+    mirrored[0].mirrorOf = "";
+    mirrored[0].hdr = "off";
+    const auto both = readDisplayUndo(displayUndoText(joinedDisplays({before[1]}, mirrored)));
+    expectTrue(
+        "The way back from mirroring and HDR survives its text",
+        both.size() == 1 && both[0].mirrorOf == "" && both[0].hdr == "off"
+    );
+    expectTrue(
+        "Only a connected display's entry is put back",
+        connectedEntries(both, std::vector{laptop}).empty() && connectedEntries(both, std::vector{monitor}).size() == 1
+    );
   }
 
   if (g_failures != 0) {

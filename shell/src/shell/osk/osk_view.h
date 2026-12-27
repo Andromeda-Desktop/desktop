@@ -30,6 +30,8 @@ public:
   void build(Node& parent, AnimationManager& animations);
   // Grows in from the bottom, or fades with reduced motion; closing runs the same way back.
   void setOpen(bool open);
+  // Shown at rest at once, on a surface the compositor moves as one with its glass.
+  void showAtRest();
   [[nodiscard]] bool open() const noexcept { return m_open; }
   // Runs when a close has played to its end.
   void setClosedCallback(std::function<void()> callback) { m_closed = std::move(callback); }
