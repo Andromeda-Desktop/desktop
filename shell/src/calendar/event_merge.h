@@ -23,4 +23,11 @@ namespace calendar {
       const std::map<std::string, std::vector<CalendarEvent>>& eventsByAccount, bool dedupe
   );
 
+  // What an account shows after a sync that reached only some of its calendars: the synced events, and those already
+  // known of the calendars in `failedCalendars` (CalendarEvent::calendarId).
+  [[nodiscard]] std::vector<CalendarEvent> keepFailedCalendars(
+      std::vector<CalendarEvent> synced, std::vector<CalendarEvent> known,
+      const std::vector<std::string>& failedCalendars
+  );
+
 } // namespace calendar

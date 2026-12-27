@@ -277,7 +277,7 @@ void FileModel::startWatch() {
     if (auto self = weak.lock()) {
       self->onWatch(event, name, to);
     }
-  });
+  }, DirectoryWatcher::Follow::Path);
 }
 
 void FileModel::reload() {
@@ -437,8 +437,11 @@ void FileModel::onWatch(DirectoryWatcher::Event event, const std::string& name, 
     }
     m_flush.stop();
     m_pending.clear();
-    m_watcher.unwatch(m_watch);
+    // The watch goes on by path: a folder made again there is listed again (Overflow).
+#ifdef __APPLE__
+    m_watcher.unwatch(m_watch); // kqueue cannot follow a path; reload() watches again
     m_watch = -1;
+#endif
     m_entries.clear();
     m_status = Status::Missing;
     notify({.type = Change::Type::Reset});

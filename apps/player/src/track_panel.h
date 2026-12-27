@@ -2,6 +2,7 @@
 
 #include "app/app_popover.h"
 #include "mpv_player.h"
+#include "subtitle_timing.h"
 #include "ui/controls/context_menu.h"
 
 #include <optional>
@@ -30,6 +31,7 @@ public:
     std::vector<ContextMenuControlEntry> subtitles; // Off, then one row per track
     std::size_t audioRows = 0;                      // rows shown before a list scrolls
     std::size_t subtitleRows = 0;
+    bool timing = false; // subtitles are on: when they show can be set
   };
   // The layout for a track count and window width, its rows fitted to `available` height (all logical px).
   static Layout layoutFor(std::size_t audioTracks, float windowWidth);
@@ -40,7 +42,7 @@ public:
   using Pick = std::function<void(std::int32_t)>;
   using Apply = std::function<bool(Caption)>;
   TrackPanel(float scale, Page page, int direction, const Lists& lists, Caption style, bool boxSupported, Pick pick,
-             Apply apply);
+             Apply apply, SubtitleTiming::Host timing);
   bool handlePopoverKey(const KeyboardEvent& event) override;
 
 private:
@@ -74,6 +76,8 @@ private:
   bool m_boxSupported;
   Pick m_pick;
   Apply m_apply;
+  SubtitleTiming::Host m_timingHost;
+  SubtitleTiming* m_timing = nullptr;
   Node* m_page = nullptr;
   List m_audio;
   List m_subtitles;

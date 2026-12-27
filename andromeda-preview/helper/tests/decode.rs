@@ -282,6 +282,43 @@ fn broken_pdf_is_an_error_and_ends_the_helper() {
 }
 
 /// One 300 x 100 pt page with "Hello Quick Look" on a baseline 50 pt from the top.
+fn stream(data: &[u8]) -> String {
+    let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
+    format!("<</Length {}/Filter/ASCIIHexDecode>>\nstream\n{hex}\nendstream", hex.len())
+}
+
+/// A PDF of these objects, the first of them its catalog.
+fn written(objects: &[Vec<u8>]) -> tempfile::NamedTempFile {
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (i, object) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", pdf.len());
+        pdf.extend([format!("{} 0 obj\n", i + 1).as_bytes(), object, b"\nendobj\n"].concat());
+    }
+    let start = pdf.len();
+    pdf.extend(format!("{table}trailer\n<</Size {}/Root 1 0 R>>\nstartxref\n{start}\n%%EOF\n", objects.len() + 1).bytes());
+    temp_with(&pdf)
+}
+
+/// The file says "Helvetica" and holds no font, as many forms and older files do.
+#[test]
+fn a_font_the_file_only_names_shows_its_words() {
+    let words = b"BT /F1 40 Tf 20 80 Td (Hello) Tj ET";
+    let objects = [
+        "<</Type/Catalog/Pages 2 0 R>>".to_owned(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_owned(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 5 0 R/Resources<</Font<</F1 4 0 R>>>>>>".to_owned(),
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>".to_owned(),
+        stream(words),
+    ];
+    let file = written(&objects.map(Into::into));
+    let helper = Helper::start("pdf", file.path());
+    let (page, fd) = helper.ask(Msg::new(OP_RENDER, 0, 200, 200, 0));
+    assert_eq!(page.op, OP_PAGE, "error code {}", page.a);
+    let dark = read_fd(fd.unwrap()).as_chunks::<4>().0.iter().filter(|p| p[0] < 128).count();
+    assert!(dark > 300, "{dark} dark pixels");
+}
+
 fn text_pdf() -> tempfile::NamedTempFile {
     let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
     let surface = cairo::PdfSurface::new(300.0, 100.0, file.path()).unwrap();
@@ -332,6 +369,114 @@ fn select_over_the_line_returns_its_text_and_rects() {
     let text = std::str::from_utf8(&bytes[count * 16..][..reply.a as usize]).unwrap();
     assert_eq!(text.trim(), "Hello Quick Look");
     assert!(rects(&bytes, count).iter().all(|[x0, y0, x1, y1]| x1 > x0 && y1 > y0 && *y0 < 50.0));
+}
+
+/// Nepali as the fonts from before Unicode store it: "g]kfn" shows as "नेपाल" in them.
+#[test]
+fn nepali_of_an_old_font_is_found_and_copied_as_it_shows() {
+    let file = tempfile::Builder::new().suffix(".pdf").tempfile().unwrap();
+    let surface = cairo::PdfSurface::new(300.0, 100.0, file.path()).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    cr.set_font_size(12.0);
+    cr.move_to(20.0, 50.0);
+    cr.show_text("g]kfn ;/sf/ lzIff ljefu").unwrap();
+    drop(cr);
+    surface.finish();
+    let helper = Helper::start("pdf", file.path());
+    let (reply, fd) = helper.ask_with(Msg::new(OP_FIND, 0, 0, 0, 0), "शिक्षा".as_bytes());
+    assert_eq!((reply.op, reply.b), (OP_FIND_REPLY, 1));
+    let [x0, _, x1, _] = rects(&read_fd(fd.unwrap()), 1)[0];
+    assert!(x0 > 60.0 && x1 < 140.0, "x {x0}..{x1}");
+    let area: Vec<u8> = [0.0_f32, 0.0, 300.0, 100.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let (reply, fd) = helper.ask_with(Msg::new(OP_SELECT, 0, SELECT_WORD, 0, 0), &area);
+    let bytes = read_fd(fd.unwrap());
+    let text = std::str::from_utf8(&bytes[reply.b as usize * 16..][..reply.a as usize]).unwrap();
+    assert_eq!(text.trim(), "नेपाल सरकार शिक्षा विभाग");
+}
+
+/// The tables of a font with nothing in it but which letters its glyphs are: the plain ones by its own list, glyph 10 as
+/// the r over a letter (6 and 7), glyph 12 as another shape of the sign i (4).
+fn letters_of_a_font() -> Vec<u8> {
+    let words = |all: &[u16]| all.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<u8>>();
+    let letters = [(1, 'क'), (2, 'म'), (3, 'ल'), (4, 'ि'), (5, 'ा'), (6, 'र'), (7, '्'), (8, 'छ'), (9, 'प'), (13, ' ')];
+    let mut cmap = words(&[0, 1, 3, 10, 0, 12, 12, 0, 0, 16 + 12 * 10, 0, 0, 0, 10]);
+    for (glyph, letter) in letters {
+        cmap.extend([u32::from(letter), u32::from(letter), glyph].iter().flat_map(|w| w.to_be_bytes()));
+    }
+    // The version, and where the scripts (none), the features and the lookups are.
+    let mut gsub = words(&[1, 0, 10, 12, 38]);
+    gsub.extend(words(&[0, 2]));
+    gsub.extend([b"rphf", &[0, 14][..], b"pres", &[0, 20]].concat());
+    gsub.extend(words(&[0, 1, 0, 0, 1, 1]));
+    gsub.extend(words(&[2, 6, 38]));
+    // Two glyphs that become one, and one that becomes another.
+    gsub.extend(words(&[4, 0, 1, 8, /**/ 1, 8, 1, 14, /**/ 1, 1, 6, /**/ 1, 4, /**/ 10, 2, 7]));
+    gsub.extend(words(&[1, 0, 1, 8, /**/ 2, 8, 1, 12, /**/ 1, 1, 4]));
+    let mut font = [&[0, 1, 0, 0][..], &words(&[2, 0, 0, 0])].concat();
+    let mut at = 12 + 2 * 16;
+    for (name, table) in [(b"GSUB", &gsub), (b"cmap", &cmap)] {
+        font.extend(name);
+        font.extend([0, at, table.len() as u32].iter().flat_map(|w| w.to_be_bytes()));
+        at += table.len() as u32;
+    }
+    [font, gsub, cmap].concat()
+}
+
+/// Word names the glyphs of a syllable one by one after its letters, though they are drawn in another order.
+#[test]
+fn nepali_that_the_file_names_wrongly_is_read_from_its_font() {
+    let says: String = [(12, 'म'), (2, 'ि'), (3, 'ल'), (5, 'ा'), (9, 'प'), (8, 'र'), (10, 'छ'), (13, ' ')]
+        .iter()
+        .map(|(glyph, letter)| format!("<{glyph:04x}> <{:04x}>\n", u32::from(*letter)))
+        .collect();
+    let says = format!("begincmap\n1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n8 beginbfchar\n{says}endbfchar\nendcmap");
+    let file = written(&[
+        b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>".to_vec(),
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>".to_vec(),
+        stream(b"BT /F1 20 Tf 20 50 Td <000c000200030005 0009 000d 00090008000a> Tj ET").into_bytes(),
+        b"<</Type/Font/Subtype/Type0/BaseFont/AAAAAA+Own/Encoding/Identity-H/DescendantFonts[6 0 R]/ToUnicode 7 0 R>>".to_vec(),
+        b"<</Type/Font/Subtype/CIDFontType2/BaseFont/AAAAAA+Own/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>\
+          /DW 500/W[10[0]]/CIDToGIDMap/Identity/FontDescriptor 8 0 R>>".to_vec(),
+        stream(says.as_bytes()).into_bytes(),
+        b"<</Type/FontDescriptor/FontName/AAAAAA+Own/Flags 4/FontBBox[0 -200 1000 800]/ItalicAngle 0/Ascent 800/Descent -200/CapHeight 700\
+          /StemV 80/FontFile2 9 0 R>>".to_vec(),
+        stream(&letters_of_a_font()).into_bytes(),
+    ]);
+    let helper = Helper::start("pdf", file.path());
+    let area: Vec<u8> = [0.0_f32, 0.0, 200.0, 100.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let (reply, fd) = helper.ask_with(Msg::new(OP_SELECT, 0, SELECT_WORD, 0, 0), &area);
+    let bytes = read_fd(fd.unwrap());
+    let text = std::str::from_utf8(&bytes[reply.b as usize * 16..][..reply.a as usize]).unwrap();
+    assert_eq!(text.trim(), "मिलाप पर्छ");
+    let (reply, fd) = helper.ask_with(Msg::new(OP_FIND, 0, 0, 0, 0), "पर्छ".as_bytes());
+    assert_eq!((reply.op, reply.b), (OP_FIND_REPLY, 1));
+    let [x0, _, x1, _] = rects(&read_fd(fd.unwrap()), 1)[0];
+    assert!((79.0..81.0).contains(&x0) && (99.0..101.0).contains(&x1), "x {x0}..{x1}");
+}
+
+#[test]
+fn hindi_of_an_old_font_is_found_and_copied_as_it_shows() {
+    // "भारतीय बैंक", with letters named by their numbers and the font parted in two.
+    let page = "BT 20 50 Td /F1 20 Tf (\\001\\002\\002) Tj /F2 20 Tf (\\001) Tj /F1 20 Tf (\\003\\002\\004\\005\\002) Tj /F2 20 Tf (\\002) Tj /F1 20 Tf \
+                (\\006\\002) Tj /F2 20 Tf (\\003\\004\\005) Tj ET";
+    let font = |names: &str| format!("<</Type/Font/Subtype/Type1/BaseFont/AkrutiOfficePriyaNormal/FirstChar 1/LastChar 6/Widths[500 500 500 500 500 500]/Encoding<</Differences[1{names}]>>>>");
+    let file = written(&[
+        b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>".to_vec(),
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 6 0 R>>>>>>".to_vec(),
+        stream(page.as_bytes()).into_bytes(),
+        font("/G158/G184/G247/G250/G161/G164").into_bytes(),
+        font("/G163/G32/G255/G136/G197").into_bytes(),
+    ]);
+    let helper = Helper::start("pdf", file.path());
+    let area: Vec<u8> = [0.0_f32, 0.0, 300.0, 100.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let (reply, fd) = helper.ask_with(Msg::new(OP_SELECT, 0, SELECT_WORD, 0, 0), &area);
+    let bytes = read_fd(fd.unwrap());
+    let text = std::str::from_utf8(&bytes[reply.b as usize * 16..][..reply.a as usize]).unwrap();
+    assert_eq!(text.trim(), "भारतीय बैंक");
+    let (reply, _) = helper.ask_with(Msg::new(OP_FIND, 0, 0, 0, 0), "बैंक".as_bytes());
+    assert_eq!((reply.op, reply.b), (OP_FIND_REPLY, 1));
 }
 
 #[test]
@@ -385,12 +530,12 @@ fn pdf_links_give_their_area_and_target() {
     let bytes = read_fd(fd.unwrap());
     let f = |i: usize| f32::from_le_bytes(bytes[i * 4..][..4].try_into().unwrap()).round();
     let u = |i: usize| u32::from_le_bytes(bytes[i * 4..][..4].try_into().unwrap());
-    let mut links: Vec<_> = (0..3).map(|r| ([f(r * 6), f(r * 6 + 1), f(r * 6 + 2), f(r * 6 + 3)], u(r * 6 + 4), u(r * 6 + 5))).collect();
+    let mut links: Vec<_> = (0..3).map(|r| ([f(r * 8), f(r * 8 + 1), f(r * 8 + 2), f(r * 8 + 3)], u(r * 8 + 4), u(r * 8 + 5))).collect();
     links.sort_by(|a, b| (a.1, a.0[1]).partial_cmp(&(b.1, b.0[1])).unwrap());
     assert_eq!(links[0], ([10.0, 10.0, 60.0, 30.0], proto::LINK_PAGE, 1));
     assert_eq!(links[1], ([10.0, 50.0, 60.0, 70.0], proto::LINK_PAGE, 1));
     assert_eq!(links[2], ([100.0, 50.0, 180.0, 70.0], proto::LINK_URI, 21));
-    assert_eq!(&bytes[72..], b"https://example.org/a");
+    assert_eq!(&bytes[96..], b"https://example.org/a");
     let (none, fd) = helper.ask(Msg::new(proto::OP_LINKS, 1, 0, 0, 0));
     assert_eq!((none.op, none.b), (proto::OP_LINKS_REPLY, 0));
     assert!(fd.is_none());
@@ -413,10 +558,22 @@ fn pdf_outline_is_flat_in_reading_order() {
     let (reply, fd) = helper.ask(Msg::new(proto::OP_OUTLINE, 0, 0, 0, 0));
     assert_eq!((reply.op, reply.b), (proto::OP_OUTLINE_REPLY, 3));
     let bytes = read_fd(fd.unwrap());
+    assert_eq!(chapters(&bytes, 3).iter().map(|c| (c.1, c.2, c.4.as_str())).collect::<Vec<_>>(), [(0, 0, "One"), (1, 1, "One a"), (0, 2, "Two")]);
+}
+
+/// id, depth, page, how far down, title.
+type Chapter = (u32, u32, u32, f32, String);
+
+fn chapters(bytes: &[u8], count: usize) -> Vec<Chapter> {
     let u = |i: usize| u32::from_le_bytes(bytes[i * 4..][..4].try_into().unwrap());
-    let rows: Vec<_> = (0..3).map(|r| (u(r * 3), u(r * 3 + 1), u(r * 3 + 2))).collect();
-    assert_eq!(rows, [(0, 0, 3), (1, 1, 5), (0, 2, 3)]);
-    assert_eq!(&bytes[36..], b"OneOne aTwo");
+    let mut text = count * 20;
+    (0..count)
+        .map(|r| {
+            let long = u(r * 5 + 4) as usize;
+            text += long;
+            (u(r * 5), u(r * 5 + 1), u(r * 5 + 2), f32::from_bits(u(r * 5 + 3)), String::from_utf8(bytes[text - long..text].to_vec()).unwrap())
+        })
+        .collect()
 }
 
 #[test]

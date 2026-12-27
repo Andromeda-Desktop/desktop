@@ -345,6 +345,7 @@ namespace settings {
   struct RegistryEnvironment {
     // The compositor's own settings, once its settings manager has sent them; null leaves their pages out.
     const SettingsControl* compositorSettings = nullptr;
+    bool layoutBarStashed = false;              // desktop_layout::Snapshot::rowStashed
     bool layoutGlassStashed = false;            // desktop_layout::Snapshot::glassStashed
     bool andromedaCompositor = false;           // the session runs on the andromeda compositor
     bool andromedaOverviewCloseOnLaunchSupported = false;

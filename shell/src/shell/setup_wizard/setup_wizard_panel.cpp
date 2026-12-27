@@ -285,7 +285,10 @@ void SetupWizardPanel::create() {
   m_preview = false;
   // Update1 lists pacman or apt updates; the client exists whenever there is a session bus.
   m_updateChecker = static_cast<bool>(m_updates);
-  probeLogin();
+  // Back from a password prompt, the switch that asked for it may still run or have its answer to show.
+  if (m_firstStart != first_start::State::Prompted) {
+    probeLogin();
+  }
   probeKeyboard();
   if (m_systemBus != nullptr && m_timedate == nullptr) {
     m_timedate = std::make_unique<TimeDateService>(*m_systemBus, [this] { syncTimezone(); });
@@ -1726,10 +1729,6 @@ void SetupWizardPanel::syncTimezone() {
 }
 
 void SetupWizardPanel::probeLogin() {
-  // A refused switch keeps its message when the wizard opens again after the polkit panel.
-  if (m_loginState == LoginState::Failed && display_manager::activeUnit() != "greetd.service") {
-    return;
-  }
   m_loginState = LoginState::Hidden;
   const auto dms = display_manager::installed();
   const std::string unit = display_manager::activeUnit();
@@ -1743,24 +1742,17 @@ void SetupWizardPanel::probeLogin() {
 // The old display manager stays installed; Settings › Users switches back.
 void SetupWizardPanel::switchLogin() {
   m_loginState = LoginState::Switching;
-  // The polkit password panel replaces this one; the reply opens the wizard again where it was.
-  m_awaitingAuth = true;
   syncPages();
   display_manager::switchTo(m_systemBus, "greetd.service", [this, alive = std::weak_ptr<bool>(m_alive)](bool ok, bool denied, std::string error) {
     if (alive.expired()) {
       return;
     }
-    m_awaitingAuth = false;
     m_loginState = ok ? LoginState::On : LoginState::Failed;
     if (ok) {
       kLog.info("login screen: greetd enabled");
     } else {
       m_loginError = denied ? i18n::tr("setup-wizard.login-denied") : i18n::tr("setup-wizard.login-failed", "reason", error);
       kLog.warn("login screen: enabling greetd failed: {}", error);
-    }
-    if (m_root == nullptr) {
-      PanelManager::instance().openPanel("setup-wizard", PanelOpenRequest{.context = kPageNames[kLogin]});
-      return;
     }
     syncPages();
   });
@@ -2003,8 +1995,8 @@ void SetupWizardPanel::apply(first_start::Event event) {
     }
     break;
   case first_start::Action::ShowCard:
-    kLog.info("back from Settings");
-    PanelManager::instance().openPanel("setup-wizard", PanelOpenRequest{});
+    kLog.info("back from {}", m_firstStart == first_start::State::Aside ? "Settings" : "a password prompt");
+    PanelManager::instance().openPanel("setup-wizard", PanelOpenRequest{.context = kPageNames[m_step]});
     break;
   case first_start::Action::RecordFinished:
     if (m_config != nullptr) {
@@ -2023,6 +2015,10 @@ void SetupWizardPanel::onSettingsGone() {
     }
   });
 }
+
+void SetupWizardPanel::onPromptShown() { apply(first_start::Event::PromptShown); }
+
+void SetupWizardPanel::onPromptGone() { apply(first_start::Event::PromptGone); }
 
 void SetupWizardPanel::onOpen(std::string_view context) {
   apply(first_start::Event::CardOpened);
@@ -2093,19 +2089,19 @@ void SetupWizardPanel::onOpen(std::string_view context) {
 
 void SetupWizardPanel::onClose() {
   m_phoneTimer.stop();
-  if (m_link != nullptr && m_link->pairing().has_value()) {
-    m_link->cancelPairing();
-  }
-  stopEnrol();
   if (m_import != nullptr) {
     m_import->close();
   }
   m_root = nullptr;
   m_frame = nullptr;
   m_stepsBox = nullptr;
-  if (m_awaitingAuth) {
-    return; // closed by the polkit panel, not by the user: not finished, and its services stay bound
+  if (m_firstStart == first_start::State::Prompted) {
+    return; // the wizard comes back: its services stay bound, and a pairing or enrollment goes on behind the prompt
   }
+  if (m_link != nullptr && m_link->pairing().has_value()) {
+    m_link->cancelPairing();
+  }
+  stopEnrol();
   if (m_import != nullptr) {
     m_import->finished();
   }

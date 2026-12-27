@@ -611,11 +611,12 @@ namespace shell::dock {
   ChromeRect dockRestPanelRect(const DockInstance& instance, const ShellConfig::ShadowConfig& shadowConfig) {
     const DockConfig& cfg = instance.config;
     const std::size_t appCount = instance.surface == nullptr ? cfg.pinned.size() : instance.items.size();
-    const auto geometry = shell::dock::computeSurfaceGeometry(
+    auto geometry = shell::dock::computeSurfaceGeometry(
         cfg, shadowConfig, appCount + shell::dock::dockLauncherButtonCount(cfg) + instance.trashCells(),
         instance.fractionalScale, instance.outputLogicalWidth, instance.outputLogicalHeight,
         instance.separatorCount(), shell::dock::dockGlyphCells(cfg, instance.trashCells())
     );
+    raiseFromEdge(geometry, cfg.position, instance.barDepth);
     const auto outW = static_cast<float>(instance.outputLogicalWidth);
     const auto outH = static_cast<float>(instance.outputLogicalHeight);
     const auto surfW = static_cast<float>(

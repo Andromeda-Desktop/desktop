@@ -188,7 +188,23 @@ void IdleManager::setOnBattery(bool onBattery) {
     return;
   }
   m_onBattery = onBattery;
-  recreateBehaviorNotifications();
+
+  // A behavior for any power source counts on, unless it shares a fade that one for the old source ends.
+  const auto followsSource = [](const BehaviorState* behavior) { return behavior->config.power != "any"; };
+  const auto* fading = std::get_if<GraceFading>(&m_grace);
+  const bool endsFade = fading != nullptr && std::ranges::any_of(fading->behaviors, followsSource);
+  std::vector<BehaviorState*> restarted;
+  for (const auto& behavior : m_behaviors) {
+    if (followsSource(behavior.get()) || (endsFade && behavior->phase == BehaviorPhase::Fading)) {
+      restarted.push_back(behavior.get());
+    }
+  }
+  if (endsFade) {
+    cancelActiveGrace(true);
+  }
+  for (auto* behavior : restarted) {
+    recreateBehaviorNotification(*behavior);
+  }
 }
 
 double IdleManager::effectiveTimeoutSeconds(const IdleBehaviorConfig& config) const {
@@ -208,6 +224,13 @@ std::uint32_t IdleManager::effectiveTimeoutMilliseconds(const IdleBehaviorConfig
 }
 
 void IdleManager::reload(const IdleConfig& config) {
+  // The new behaviors never see the input that would undo a dimmed or dark screen, so it is undone here.
+  cancelActiveGrace(true);
+  for (auto& behavior : m_behaviors) {
+    if (behavior->phase == BehaviorPhase::Idled) {
+      runResumeBehavior(*behavior);
+    }
+  }
   clearBehaviors();
   m_idleConfig = config;
 

@@ -4,8 +4,8 @@
 # added for a level-1 keysym) through the portal's EIS sender, a remembered grant restores without asking and hands out an EIS fd, revoking it ends the session, a
 # caller other than the frontend cannot create a session, a session with sources streams the chooser's output and
 # places absolute motion on it, a remembered token restores devices and sources without panel or chooser, a
-# mode-1 grant ends when its app leaves the bus, and the clipboard moves both ways only for a session whose consent
-# covered it, pauses while locked and ends with the session.
+# mode-1 grant ends when its app leaves the bus, the clipboard moves both ways only for a session whose consent
+# covered it, pauses while locked and ends with the session, and a session ends with its frontend.
 set -euo pipefail
 umask 077
 
@@ -99,7 +99,8 @@ await_bus_name org.freedesktop.impl.portal.PermissionStore
 PIDS+=("$!")
 await_bus_name org.freedesktop.impl.portal.desktop.andromeda
 XDG_DATA_DIRS=/usr/share "$FRONTEND" --replace > "$RUNTIME/frontend.log" 2>&1 &
-PIDS+=("$!")
+readonly FRONTEND_PID=$!
+PIDS+=("$FRONTEND_PID")
 await_bus_name org.freedesktop.portal.Desktop
 
 physical() { printf '%s\n' "$@" >&"$PHYSICAL_FD"; }
@@ -280,6 +281,17 @@ for _ in $(seq 50); do
 done
 (($(grants) == 0)) || { echo "the mode-1 grant outlived its app: $("$BUILD/andromeda" input-capture-permissions --json)"; exit 1; }
 
+await_withdrawn() {
+  for _ in $(seq 50); do
+    if ! timeout 5 wl-paste --list-types > "$RUNTIME/types.log" 2>&1 && grep -q 'Nothing is copied' "$RUNTIME/types.log"; then
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "$1 still owns the selection: $(cat "$RUNTIME/types.log")"
+  return 1
+}
+
 # Clipboard: RequestClipboard before Start puts it in the consent; Enter enables it.
 "$BUILD/andromeda" input-capture-revoke all > /dev/null
 client clip
@@ -338,15 +350,7 @@ await_events "$RUNTIME/clip.log" 'owner-changed owner=1 types=text/plain' 2 "unl
 # Closing the owning session withdraws its selection.
 send_clip close
 await_events "$RUNTIME/clip.log" closed 1 "clip: closed"
-withdrawn=0
-for _ in $(seq 50); do
-  if ! timeout 5 wl-paste --list-types > "$RUNTIME/types.log" 2>&1 && grep -q 'Nothing is copied' "$RUNTIME/types.log"; then
-    withdrawn=1
-    break
-  fi
-  sleep 0.1
-done
-(( withdrawn )) || { echo "the closed session still owns the selection: $(cat "$RUNTIME/types.log")"; exit 1; }
+await_withdrawn "the closed session"
 
 # Model: random sequences of local copies and pastes, session sets and reads, races and locks over two sessions.
 for name in model_a model_b; do
@@ -364,6 +368,16 @@ for seed in ${CLIPBOARD_SEEDS:-1 2 3}; do
   python3 -I "$HERE/clipboard_model.py" "$seed" "${CLIPBOARD_STEPS:-30}" "$BUILD/tests/lock-client" "$RUNTIME" \
     model_a model_b
 done
+
+# A frontend that dies takes its sessions along: nobody else could close them.
+send_model_a 'set text/plain last words'
+for _ in $(seq 100); do
+  [[ $(timeout 5 wl-paste --no-newline --type text/plain 2> /dev/null) == "last words" ]] && break
+  sleep 0.1
+done
+[[ $(timeout 5 wl-paste --no-newline --type text/plain) == "last words" ]] || { echo "model_a does not own the selection"; exit 1; }
+kill -9 "$FRONTEND_PID"
+await_withdrawn "a session whose frontend died"
 SUCCESS=1
 echo "remote desktop portal: frontend check, consent, EIS motion, restore, ConnectToEIS, revoke, sources," \
-  "absolute motion, source restore, mode-1 expiry and the clipboard hold"
+  "absolute motion, source restore, mode-1 expiry, the clipboard and the end with the frontend hold"

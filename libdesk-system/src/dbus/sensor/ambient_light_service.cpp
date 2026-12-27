@@ -12,6 +12,7 @@
 #include <optional>
 #include <sdbus-c++/IProxy.h>
 #include <sdbus-c++/Types.h>
+#include <utility>
 
 namespace {
   constexpr Logger kLog("ambient-light");
@@ -22,8 +23,10 @@ namespace {
   constexpr auto kMaxSampleInterval = std::chrono::seconds(15);
 } // namespace
 
-AmbientLightService::AmbientLightService(SystemBus& bus, ReadingCallback onReading)
-    : m_onReading(std::move(onReading)) {
+AmbientLightService::AmbientLightService(
+    SystemBus& bus, ReadingCallback onReading, std::function<void()> onNoSensor
+)
+    : m_onReading(std::move(onReading)), m_onNoSensor(std::move(onNoSensor)) {
   m_proxy = sdbus::createProxy(bus.connection(), kBusName, kPath);
   sample();
 }
@@ -46,10 +49,13 @@ void AmbientLightService::sample() {
           m_readFailed = true;
           if (err->getName() != "org.freedesktop.DBus.Error.NotSupported") {
             m_nextSample.start(kMaxSampleInterval, [this] { sample(); });
+          } else if (!std::exchange(m_noSensor, true) && m_onNoSensor) {
+            m_onNoSensor();
           }
           return;
         }
         m_readFailed = false;
+        m_noSensor = false;
         onReading(lux, static_cast<int>(std::min<std::uint32_t>(kelvin, 100000)));
         m_nextSample.start(m_interval, [this] { sample(); });
       });

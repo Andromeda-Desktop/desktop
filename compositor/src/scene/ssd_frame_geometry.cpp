@@ -1,5 +1,7 @@
 #include "scene/ssd_frame_geometry.h"
 
+#include "design_tokens.h"
+
 #include <algorithm>
 #include <cmath>
 #include <ranges>
@@ -21,12 +23,12 @@ namespace andromeda {
     const bool mac = style == TitleBarStyle::Macos;
     // Andromeda grows its buttons with the bar, on even sizes so they centre: 12 up to a 34 px bar, 16 at the default 40.
     const int diameter = cells ? std::min(u(10), height / 2)
-        : mac                  ? std::min(u(12), height)
+        : mac                  ? std::min(u(Tokens::componentWindowButtonsLight), height)
                                : std::clamp(height * 2 / 5 / 2 * 2, std::min(u(12), height), u(16));
     const int inset = (height - diameter) / 2;
     const int edge = u(12);
     const int gap = u(kTitleBarButtonGap);
-    const int cellWidth = cells ? u(46) : diameter + gap;
+    const int cellWidth = cells ? u(Tokens::componentWindowButtonsCell) : diameter + gap;
     const int pitch = cellWidth;
     const int padding = u(cells ? kTitleBarTitlePadding + 4 : kTitleBarTitlePadding);
     TitleBarLayout result{.title = {padding, 0, 0, height}, .centredTitle = style == TitleBarStyle::Macos};

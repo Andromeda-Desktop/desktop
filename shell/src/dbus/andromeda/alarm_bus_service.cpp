@@ -2,6 +2,7 @@
 
 #include "alarm/alarm_service.h"
 #include "dbus/session_bus.h"
+#include "util/json_text.h"
 
 #include <cstdint>
 #include <exception>
@@ -61,7 +62,7 @@ AlarmBusService::AlarmBusService(SessionBus& bus, AlarmService& alarms)
     : m_object(sdbus::createObject(bus.connection(), kObjectPath)) {
   m_object
       ->addVTable(
-          sdbus::registerMethod("List").implementedAs([&alarms] { return alarms.json().dump(); }),
+          sdbus::registerMethod("List").implementedAs([&alarms] { return jsonText(alarms.json()); }),
           sdbus::registerMethod("Set").implementedAs([&alarms](const std::string& text) { return set(alarms, text); }),
           sdbus::registerMethod("Remove").implementedAs(withId(alarms, &AlarmService::remove)),
           sdbus::registerMethod("Stop").implementedAs(withId(alarms, &AlarmService::stop)),

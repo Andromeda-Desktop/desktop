@@ -472,19 +472,21 @@ namespace noctalia::cli {
         false
     };
     inline constexpr Command barHideSet{
-        "bar-hide-set", "Set when a bar hides", {}, {}, {}, kMsgBarHideSetPositionals, {}, false
+        "bar-hide-set", "Set when a system bar hides", {}, {}, {}, kMsgBarHideSetPositionals, {}, false
     };
-    inline constexpr Command barHide{"bar-hide", "Hide one or all bars and release their layout gaps",
+    inline constexpr Command barHide{"bar-hide", "Hide one or all system bars and release their layout gaps",
                                      {},         {},
                                      {},         kMsgBarHidePositionals,
                                      {},         false};
     inline constexpr Command barLayerSet{
-        "bar-layer-set", "Set one or all bar layers", {}, {}, {}, kMsgBarLayerSetPositionals, {}, false
+        "bar-layer-set", "Set one or all system bar layers", {}, {}, {}, kMsgBarLayerSetPositionals, {}, false
     };
     inline constexpr Command appMenu{"app-menu", "Open the focused window's app menu", {}, {}, {}, {}, {}, false};
-    inline constexpr Command barShow{"bar-show", "Show one or all bars", {}, {}, {}, kMsgBarShowPositionals, {}, false};
+    inline constexpr Command barShow{
+        "bar-show", "Show one or all system bars", {}, {}, {}, kMsgBarShowPositionals, {}, false
+    };
     inline constexpr Command barToggle{
-        "bar-toggle", "Toggle visibility for one or all bars", {}, {}, {}, kMsgBarTogglePositionals, {}, false
+        "bar-toggle", "Toggle visibility for one or all system bars", {}, {}, {}, kMsgBarTogglePositionals, {}, false
     };
     inline constexpr Command bluetoothDisable{"bluetooth-disable", "Disable Bluetooth", {}, {}, {}, {}, {}, false};
     inline constexpr Command bluetoothEnable{"bluetooth-enable", "Enable Bluetooth", {}, {}, {}, {}, {}, false};
@@ -803,7 +805,14 @@ namespace noctalia::cli {
         false
     };
     inline constexpr Command focusShell{
-        "focus-shell", "Move the keyboard focus into the bar and dock, or back to the window", {}, {}, {}, {}, {}, false
+        "focus-shell",
+        "Move the keyboard focus into the system bar and dock, or back to the window",
+        {},
+        {},
+        {},
+        {},
+        {},
+        false
     };
     inline constexpr Command focusStart{
         "focus-start", "Start a Focus", {}, {}, {}, kMsgFocusStartPositionals, {}, false
@@ -874,7 +883,7 @@ namespace noctalia::cli {
         "live-card", "Print the rows of the open card of live things: title, subtitle, second button and button, or none", {}, {}, {}, {}, {}, false
     };
     inline constexpr Command statsStatus{
-        "stats", "Print the numbers in the bar in their order, or none", {}, {}, {}, {}, {}, false
+        "stats", "Print the numbers in the system bar in their order, or none", {}, {}, {}, {}, {}, false
     };
     inline constexpr Command statsCardStatus{
         "stats-card", "Print the rows of the open card of the computer's numbers: name, value and caption, or none", {}, {}, {}, {}, {}, false
@@ -1045,6 +1054,16 @@ namespace noctalia::cli {
         "config-diagnostics", "Show the compositor's configuration problems (the compositor sends it)", {}, {}, {}, {},
         {}, true
     };
+    inline constexpr Command plainStart{
+        "plain-start",
+        "Say that the compositor left the user's extras out: on or off (the compositor sends it)",
+        {},
+        {},
+        {},
+        {},
+        {},
+        true
+    };
     inline constexpr Command reportSave{
         "report-save", "Save what just happened (logs, crashes, versions) in one text file and open it", {}, {}, {}, {},
         {}, false
@@ -1081,7 +1100,7 @@ namespace noctalia::cli {
     };
     inline constexpr Command settingsOpenWidget{
         "settings-open-widget",
-        "Open the settings window at a bar widget; from a widget gesture, targets that widget",
+        "Open the settings window at a system bar widget; from a widget gesture, targets that widget",
         {},
         {},
         {},
@@ -1520,6 +1539,7 @@ namespace noctalia::cli {
       msg::gameTools,
       msg::powerOverlay,
       msg::configDiagnostics,
+      msg::plainStart,
       msg::reportSave,
       msg::settingsOpen,
       msg::settingsOpenPlugin,

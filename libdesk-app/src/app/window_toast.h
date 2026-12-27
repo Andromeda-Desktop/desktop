@@ -21,6 +21,8 @@ public:
   void hide();
   // px that a control at the bottom edge takes: the next message stands above it. 0: 44 above the edge, as usual.
   void setBottom(float px) { m_bottom = px; }
+  // px above the edge at which the next message stands in the place of such a control, which hides for it. 0: above it.
+  void setInstead(float px) { m_instead = px; }
   // Adds the capsule to a newly built content of width x height.
   void attach(Node& content, Renderer& renderer, float scale, float width, float height);
   void detach();
@@ -54,4 +56,5 @@ private:
   float m_width = 0.0F;
   float m_height = 0.0F;
   float m_bottom = 0.0F;
+  float m_instead = 0.0F;
 };

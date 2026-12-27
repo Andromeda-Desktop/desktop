@@ -38,6 +38,7 @@
 #include <numbers>
 #include <utility>
 #include <wayland-client-core.h>
+#include <wayland-client-protocol.h>
 
 namespace capture {
   namespace {
@@ -723,6 +724,18 @@ namespace capture {
       if (const auto area = capture_selection::areaOf(m_state.selection)) {
         target = capture_session::AreaTarget{*area};
       }
+    } else if (m_state.mode == Mode::Page) {
+      const auto area = capture_selection::areaOf(m_state.selection);
+      if (const auto page = area ? capture_selection::onOneScreen(m_desktop, *area) : std::nullopt) {
+        target = capture_session::PageTarget{.output = page->output, .rect = page->rect};
+        // The overlay fades out over the live screen, and the page's first picture must not have it.
+        for (wl_surface* surface : surfaces()) {
+          if (WaylandSurface* shown = WaylandSurface::fromWl(surface)) {
+            shown->setShownInCaptures(false);
+            wl_surface_commit(surface);
+          }
+        }
+      }
     } else if (const auto* window = std::get_if<capture_selection::LitWindow>(&m_state.selection)) {
       target = capture_session::WindowTarget{window->identifier};
     } else if (const auto* screen = std::get_if<capture_selection::LitScreen>(&m_state.selection)) {
@@ -736,7 +749,7 @@ namespace capture {
       return;
     }
     m_done = true;
-    const std::uint8_t delay = m_hasBar ? m_settings.timer : std::uint8_t{0};
+    const std::uint8_t delay = m_hasBar && m_state.mode != Mode::Page ? m_settings.timer : std::uint8_t{0};
     // Each answer is a copy: it may destroy the overlay that holds the original.
     DeferredCall::callLaterIfAlive(m_alive, [answer = m_callbacks.take, target = std::move(*target), action, delay] {
       answer(target, action, delay);
@@ -761,9 +774,11 @@ namespace capture {
       return;
     }
     (void)feed(capture_selection::SetMode{mode});
-    // The area that another mode put away comes back; an earlier screenshot's only where the setting asks for it.
-    const auto back = m_sessionArea ? m_sessionArea : (m_settings.sameArea ? m_earlierArea : std::nullopt);
-    if (mode == Mode::Area && back && !capture_selection::areaOf(m_state.selection)) {
+    // The area that another mode put away comes back; an earlier screenshot's only where the setting asks for it, and
+    // never for a page.
+    const auto back =
+        m_sessionArea ? m_sessionArea : (m_settings.sameArea && mode == Mode::Area ? m_earlierArea : std::nullopt);
+    if ((mode == Mode::Area || mode == Mode::Page) && back && !capture_selection::areaOf(m_state.selection)) {
       (void)feed(capture_selection::Place{*back});
     }
     // The screen with the bar is lit at once, so that Capture has something to take.
@@ -1046,8 +1061,9 @@ namespace capture {
     const bool focused = barOn != nullptr && barOn->input.focusedArea() != nullptr;
 
     if (matches(KeybindAction::Cancel)) {
-      const auto abandoned =
-          m_state.mode == Mode::Text ? std::nullopt : capture_selection::areaOf(m_state.selection);
+      const auto abandoned = m_state.mode == Mode::Text || m_state.mode == Mode::Page
+          ? std::nullopt
+          : capture_selection::areaOf(m_state.selection);
       m_pressed = false;
       if (feed(capture_selection::Escape{}) == capture_selection::Action::Close) {
         cancel(abandoned);
@@ -1678,9 +1694,12 @@ namespace capture {
   }
 
   void CaptureOverlay::updateBar(Screen& screen, Renderer& renderer) {
-    const bool canCapture = capture_selection::drawsArea(m_state.mode)
-        ? capture_selection::areaOf(m_state.selection).has_value()
-        : !std::holds_alternative<capture_selection::Nothing>(m_state.selection);
+    const auto area = capture_selection::areaOf(m_state.selection);
+    const bool canCapture = m_state.mode == Mode::Page
+        ? area && capture_selection::onOneScreen(m_desktop, *area)
+        : (capture_selection::drawsArea(m_state.mode)
+               ? area.has_value()
+               : !std::holds_alternative<capture_selection::Nothing>(m_state.selection));
     const auto* lit = std::get_if<capture_selection::LitScreen>(&m_state.selection);
     m_bar->setView({
         .mode = m_state.mode,

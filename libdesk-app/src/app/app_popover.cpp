@@ -256,6 +256,7 @@ void AppPopover::morphTo(float width, float height, Content content) {
   } else {
     crossFaces();
   }
+  focusContent(); // while the face still fades in: the next letter is for it
 
   // The surface holds the larger of both sizes until the card settles, so the card never clips.
   resizePopup(popupConfig(std::max(width, m_cardWidth), std::max(height, m_cardHeight)));
@@ -392,6 +393,29 @@ void AppPopover::clearMotion() {
   m_cardGlass.reset();
 }
 
+namespace {
+  InputArea* focusArea(Node* node) {
+    if (node == nullptr || !node->visible()) {
+      return nullptr;
+    }
+    if (auto* area = dynamic_cast<InputArea*>(node); area != nullptr && area->tabFocusKey() == AppPopover::kFocusKey) {
+      return area;
+    }
+    for (const auto& child : node->children()) {
+      if (InputArea* found = focusArea(child.get())) {
+        return found;
+      }
+    }
+    return nullptr;
+  }
+} // namespace
+
+InputArea* AppPopover::initialFocusArea() {
+  auto* handler = dynamic_cast<KeyHandler*>(m_body);
+  InputArea* area = handler != nullptr ? handler->popoverFocus() : nullptr;
+  return area != nullptr ? area : focusArea(m_body);
+}
+
 void AppPopover::refresh() {
   if (!isOpen() || m_parent == nullptr) {
     return;
@@ -407,12 +431,14 @@ void AppPopover::refresh() {
     m_body->setOpacity(0.0F);
     m_body->setScale(kFaceScale);
   }
+  focusContent();
   requestLayout();
 }
 
-InputArea* AppPopover::initialFocusArea() {
-  auto* handler = dynamic_cast<KeyHandler*>(m_body);
-  return handler != nullptr ? handler->popoverFocus() : nullptr;
+void AppPopover::focusContent() {
+  if (InputArea* area = initialFocusArea()) {
+    m_inputDispatcher.setFocus(area);
+  }
 }
 
 bool AppPopover::preDispatchKeyboard(const KeyboardEvent& event) {

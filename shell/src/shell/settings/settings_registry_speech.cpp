@@ -21,6 +21,7 @@ namespace settings::registry_detail {
       case ModelState::Broken:
         return tr("settings.accessibility.damaged");
       case ModelState::Included:
+        return tr("settings.picture-text.included");
       case ModelState::Absent:
         break;
       }

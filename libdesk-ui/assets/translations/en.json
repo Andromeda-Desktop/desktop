@@ -472,6 +472,7 @@
     "name": "Screenshot",
     "options": "Options",
     "other-folder": "Other in Settings…",
+    "page": "Page",
     "photo": "Photo",
     "pointer": "Pointer",
     "preview": {
@@ -511,6 +512,18 @@
       "none": "No text found"
     },
     "timer": "Timer",
+    "whole-page": {
+      "close": "Close",
+      "done": "Done",
+      "full": "The page is as long as it can be",
+      "lost": "Scroll back a little",
+      "page-end": "End of the page",
+      "scroll": "Scroll the page",
+      "scroll-itself": "Scroll by itself",
+      "scrolling": "Scrolling…",
+      "stop": "Stop",
+      "title": "Whole page"
+    },
     "window": "Window"
   },
   "calendar": {
@@ -2355,6 +2368,10 @@
     "wrong-password-forgotten": "Wrong password. Forgot it? Another administrator of this computer can set a new one.",
     "wrong-password-or-sensor": "Wrong password — try again or touch the sensor",
     "waiting": "Waiting for lock confirmation…",
+    "plain": {
+      "body": "Yours kept closing. Same password.",
+      "title": "Simple lock screen"
+    },
     "phone-lock": {
       "body": "Face unlock is off until you type your password",
       "title": "Locked from your phone"
@@ -2432,6 +2449,8 @@
       "others-alarm": "{name}'s alarm is ringing",
       "others-body": "Only {name} can see what it is for.",
       "drive-eject": "Eject",
+      "drive-ejected": "You can unplug {label} now",
+      "drive-mount-failed": "{label} could not be opened",
       "drive-unmount-failed": "Could not unmount the drive",
       "drive-power-off-failed": "The volume was unmounted, but the drive could not be powered off",
       "drive-busy": "Close files on the drive and try again.",
@@ -2583,8 +2602,14 @@
       "screen-time-reset": "Screen Time",
       "screen-time-reset-success": "Usage history cleared.",
       "session-bus-unavailable": "Session bus unavailable",
+      "lock-plain": "Your lock screen kept closing",
+      "lock-plain-again": "Use mine again",
+      "lock-plain-body": "It opened in a simple form this time. Your settings are safe.",
       "shell-restarted": "The desktop shell restarted",
       "shell-restarted-body": "It stopped unexpectedly. Your windows were not affected.",
+      "desktop-plain": "Your desktop kept stopping",
+      "desktop-plain-body": "It started without effects and window rules. Your settings are safe.",
+      "desktop-plain-again": "Use mine again",
       "desktop-restarted": "The desktop restarted after a problem",
       "desktop-restarted-body": "{count} apps closed.",
       "desktop-restarted-none": "Your apps kept their windows.",
@@ -2677,6 +2702,17 @@
     "sign-in": "Sign In",
     "unlock": "Unlock"
   },
+  "photo-grid": {
+    "count": "{count} selected",
+    "count-plural": "{count} selected",
+    "delete": "Delete",
+    "done": "Clear selection",
+    "paste": "Paste Edit",
+    "paste-tip": "Light, color and look of this photo (Ctrl+Shift+V)",
+    "send": "Send",
+    "star": "Star",
+    "video": "Video"
+  },
   "plugins": {
     "auto-disabled": {
       "body-errors": "{plugin} hit too many errors and was disabled. Reload it after fixing the issue.",
@@ -2743,6 +2779,20 @@
       "hours": "hour|hours|hr|hrs",
       "days": "day|days",
       "weeks": "week|weeks"
+    }
+  },
+  "safe-mode": {
+    "title": "Safe mode",
+    "body": "Andromeda kept closing, so it started without your plugins and extras. Your settings are safe.",
+    "report": "Save a report",
+    "leave": "Try normal again",
+    "setting-is-off": "This is off in safe mode. Leave safe mode to change it.",
+    "off": {
+      "title": "What is off",
+      "count": "{count} plugin and more",
+      "count-plural": "{count} plugins and more",
+      "plugins": "Plugins to use when you go back",
+      "others": "Also off for now: desktop widgets, changes to your system bar, your own commands, clipboard and notification history."
     }
   },
   "session": {
@@ -2890,6 +2940,223 @@
     "pause": "Pause"
   },
   "settings": {
+    "android": {
+      "title": "Android apps",
+      "loading": "Looking at your Android apps…",
+      "close": "Close",
+      "failed": "That did not work. Try it again.",
+      "install-failed": "It could not be installed here.",
+      "file-failed": "This file is not an Android app, or it is damaged.",
+      "part-failed": "That did not work. Check the internet and try again.",
+      "none": "None",
+      "one-app": "1 app",
+      "some-apps": "{count} apps",
+      "install-file": "Install a file…",
+      "on-this-computer": "On this computer",
+      "open-now": "Open now",
+      "under-a-mb": "Under 1 MB",
+      "none-yet": "No Android apps yet",
+      "none-yet-hint": "Open an app file you downloaded, or bring an app over from your phone.",
+      "on-your-phone": "On your phone",
+      "no-phone": "No phone connected",
+      "no-phone-hint": "Connect an Android phone to see its apps here and bring them over.",
+      "open-link": "Open Link",
+      "on-phone": "On {phone}",
+      "all-apps": "All {count} apps",
+      "apps-on": "Apps on {phone}",
+      "find-app": "Find an app",
+      "can-run": "Can run here",
+      "from-phone": "From the phone",
+      "stays": "Only for phones",
+      "here": "On this computer",
+      "copying": "Copying, {percent}%",
+      "installing": "Installing…",
+      "stop-copying": "Stop copying {name}",
+      "bring": "Bring here",
+      "try-again": "Try again",
+      "open": "Open",
+      "show-phone": "Show phone",
+      "bring-hint": "You sign in once to an app you bring here. An app made only for phones stays there, and you can use it through the phone.",
+      "copy-failed": "The copy stopped. Keep the phone connected and try again.",
+      "no-room": "There is not enough room on this computer.",
+      "phone-off": "{phone} keeps its apps to itself",
+      "phone-off-hint": "Ask, and allow it on the phone. Only the apps can be read, not what is in them.",
+      "phone-ask": "Ask the phone",
+      "phone-ask-again": "Ask again",
+      "phone-asked": "Look at {phone}",
+      "phone-asked-hint": "Allow it there, and its apps show here.",
+      "phone-denied": "{phone} said no",
+      "phone-denied-hint": "You can turn on \"Apps on this phone\" in Link there at any time.",
+      "phone-old": "Link on {phone} is too old for this",
+      "phone-old-hint": "Update Link on the phone, then come back.",
+      "phone-failed": "{phone} did not answer",
+      "phone-failed-hint": "Keep it near and unlocked, then try again.",
+      "phone-loading": "Looking at {phone}",
+      "phone-loading-hint": "This takes a moment the first time.",
+      "phone-empty": "This phone has no apps to show.",
+      "nothing-found": "No app of that name.",
+      "can-run-here": "Can run on this computer",
+      "stay-on-phone": "Stay on the phone",
+      "stay-hint": "These show in a window here, but the phone does the work and has to stay connected.",
+      "every-app": "For every Android app",
+      "first-answer": "When an app wants something for the first time",
+      "first-ask": "Ask me",
+      "first-stand-in": "Give a stand-in",
+      "first-no": "Say no",
+      "stand-in-hint": "A stand-in keeps the app working without your real things: an empty address book, a silent microphone, a place you pick.",
+      "stand-in-place": "Stand-in place",
+      "keep-size-all": "Windows keep their size",
+      "keep-running-all": "Keep running after you close them",
+      "one-alert": "One alert when the phone has the app too",
+      "alerts": "Alerts",
+      "notifications-page": "Notifications page",
+      "folders": "Folders they may see",
+      "folder-download": "Downloads",
+      "folder-pictures": "Pictures",
+      "folder-music": "Music",
+      "folder-movies": "Videos",
+      "folder-documents": "Documents",
+      "parts": "Extra parts",
+      "part-web": "Web pages inside apps",
+      "part-web-hint": "For apps that show websites",
+      "part-google": "Google alerts and sign-in",
+      "part-google-hint": "For apps that wait for Google",
+      "part-phone-only": "Apps made only for phones",
+      "part-phone-only-hint": "Slower, still being tried",
+      "part-voices": "Read aloud",
+      "part-voices-hint": "English voices",
+      "part-add": "Add",
+      "part-remove": "Remove",
+      "downloading": "Downloading, {percent}%",
+      "working": "Getting it ready…",
+      "more": "More",
+      "password-app": "Password app",
+      "back-swipe": "Swiping right goes back",
+      "blocked": "Blocked addresses",
+      "problems": "Find and fix problems",
+      "blocked-hint": "No Android app reaches these. A star stands for everything before it, as in *.example.com.",
+      "blocked-add": "Add an address",
+      "blocked-remove": "Remove {site}",
+      "found": "What was found",
+      "looking": "Looking…",
+      "problem-pipewire": "No sound, camera or microphone",
+      "problem-pipewire-hint": "The sound service of this computer is not running. Restart the computer and look again.",
+      "problem-fdk-aac": "Some streams may be silent",
+      "problem-fdk-aac-hint": "A part that plays one newer kind of sound is not on this computer.",
+      "problem-libpulse": "Web pages inside apps are silent",
+      "problem-libpulse-hint": "A sound part they need is not on this computer.",
+      "problem-ffmpeg": "Most videos will not play",
+      "problem-ffmpeg-hint": "The part that plays them is not on this computer.",
+      "problem-keyring": "Sign-ins are kept in a plain place",
+      "problem-keyring-hint": "No password store is running, so apps keep them in a private file of yours.",
+      "problem-sandbox": "Apps can't be kept apart from your files",
+      "problem-sandbox-hint": "This computer does not allow it, so only apps with full access open.",
+      "problem-wayland": "Apps can't open windows",
+      "problem-wayland-hint": "They found no desktop to open them on.",
+      "problem-cef-libraries": "Web pages inside apps stay empty",
+      "problem-cef-libraries-hint": "Some parts they need are not on this computer.",
+      "problem-disk-space": "There is little room left",
+      "problem-disk-space-hint": "Android apps need some room to start.",
+      "problem-stale-caches": "Old files take up room",
+      "problem-stale-caches-hint": "Fix clears them. Your apps and their files stay.",
+      "problem-orphaned-data": "Files of removed apps are still here",
+      "problem-orphaned-data-hint": "You can keep them for when you install the app again.",
+      "problem-orphan-entries": "Removed apps still show among your apps",
+      "problem-orphan-entries-hint": "Fix takes them away.",
+      "problem-app-entries": "Some apps do not show among your apps",
+      "problem-app-entries-hint": "Install them again to bring them back.",
+      "problem-app-files": "An app's own file is missing",
+      "problem-app-files-hint": "Install the app again, or remove it.",
+      "problem-other": "The part that runs Android apps is not whole",
+      "problem-other-hint": "Update Andromeda, then look again.",
+      "all-fine": "All fine.",
+      "fix": "Fix",
+      "look-again": "Look again",
+      "full-logs": "Record everything for a day",
+      "full-logs-hint": "Turn it on, let the problem happen again, then look under What went wrong on the app's page. The records stay on this computer.",
+      "reset": "Reset this page",
+      "reset-app": "Reset this app's settings",
+      "reset-title": "Reset the choices for every Android app?",
+      "reset-body": "Your apps, their files and each app's own settings stay.",
+      "reset-app-title": "Reset this app's settings?",
+      "reset-app-body": "It asks again before it uses anything. Its files stay.",
+      "reset-do": "Reset",
+      "may-use": "What it may use",
+      "may-allow": "Allowed",
+      "may-this-computer": "This computer",
+      "may-stand-in": "A stand-in",
+      "may-stand-in-picture": "A stand-in picture",
+      "may-ask": "Ask me",
+      "may-no": "Never",
+      "group-camera": "Camera",
+      "group-microphone": "Microphone",
+      "group-location": "Location",
+      "group-notifications": "Notifications",
+      "group-storage": "Photos and files",
+      "group-contacts": "Contacts",
+      "group-calendar": "Calendar",
+      "group-call_log": "Call history",
+      "group-phone": "Phone calls",
+      "group-sms": "Text messages",
+      "group-nearby_devices": "Devices nearby",
+      "group-body_sensors": "Body sensors",
+      "group-physical_activity": "Movement",
+      "window": "Window",
+      "window-own": "Its own",
+      "window-phone": "Phone",
+      "window-tablet": "Tablet",
+      "window-any": "Any size",
+      "keep-size": "Keep its size",
+      "size": "Text and buttons",
+      "like-desktop": "Like the desktop",
+      "size-smaller": "Smaller",
+      "size-larger": "Larger",
+      "size-largest": "Largest",
+      "network-space": "Network and space",
+      "internet": "Internet",
+      "keep-running": "Keep running after you close it",
+      "the-app": "The app",
+      "own-files": "Its own files",
+      "kept": "Kept to open faster",
+      "clear": "Clear",
+      "clear-files": "Clear…",
+      "clear-title": "Clear the files of {name}?",
+      "clear-body": "It starts again as if it were new. You sign in again, and what is only in the app is gone.",
+      "language": "Language",
+      "look": "Light or dark",
+      "look-light": "Light",
+      "look-dark": "Dark",
+      "open-links": "Open its links here",
+      "finger-mouse": "Mouse works like a finger",
+      "keys": "Keys for touch games",
+      "keys-choose": "Choose keys",
+      "keys-count": "{count} set",
+      "keys-open-first": "Open the app to choose",
+      "memory": "Memory it may use",
+      "trouble": "What went wrong",
+      "trouble-none": "Nothing lately",
+      "trouble-some": "It stopped",
+      "trouble-title": "{name} stopped",
+      "trouble-record": "Open the record",
+      "sounds": "Sounds and pop-ups",
+      "gone": "This app is not here any more",
+      "remove": "Remove…",
+      "remove-title": "Remove {name}?",
+      "remove-body": "You can keep its files for when you install it again.",
+      "remove-keep": "Keep its files",
+      "remove-all": "Remove all",
+      "install": "Install",
+      "install-title": "Install {name} {version}?",
+      "install-body-ask": "It asks you before it uses your camera, your place or your files.",
+      "install-body-stand-in": "It gets stand-ins for your camera, your place and your files until you allow more on its page.",
+      "install-body-no": "It can't use your camera, your place or your files until you allow it on its page.",
+      "install-update": "It takes the place of {version}. Its files stay.",
+      "install-unsigned": "Nobody signed this file, or it was changed later, so there is no telling who made it. Only go on if you trust where it came from.",
+      "install-other-signer": "The one you have was made by someone else. If you go on, this one gets its files.",
+      "install-refused": "{name} can't be installed",
+      "install-phone-only": "It is made only for phones. \"Apps made only for phones\" under Extra parts may open it.",
+      "install-not-whole": "Parts of it are missing, or it would take the place of a part of the system."
+    },
     "app-picker": {
       "add": "Add App…",
       "empty": "No apps found",
@@ -2963,7 +3230,7 @@
       "shortcuts-remove-all-title": "Remove All Apps?",
       "shortcuts-remove-all-body": "{count} apps lose their global shortcuts at once. An app can ask again the next time it starts.",
       "shortcuts-remove-all-button": "Remove All",
-      "microphone-note": "Desktop apps use the microphone without asking. The privacy dot in the bar shows when one does.",
+      "microphone-note": "Desktop apps use the microphone without asking. The privacy dot in the system bar shows when one does.",
       "password": "Password",
       "password-use": "For the screen and admin prompts",
       "password-current": "Current password",
@@ -3107,13 +3374,13 @@
       "bar": {
         "create": "Create",
         "delete": "Delete",
-        "delete-confirm-desc": "The bar and its settings are removed.",
+        "delete-confirm-desc": "The system bar and its settings are removed.",
         "delete-confirm-title": "Delete \"{name}\"?",
         "id-placeholder": "Name",
-        "label": "Bar: {name}",
+        "label": "System Bar: {name}",
         "move-down": "Move Down",
         "move-up": "Move Up",
-        "new": "New Bar",
+        "new": "New System Bar",
         "rename": "Rename",
         "rename-save": "Save"
       },
@@ -3155,7 +3422,7 @@
           "drawer-columns": "Drawer Columns",
           "drawer-columns-description": "Number of widgets per row in the drawer panel",
           "drawer-detached": "Detached Panel",
-          "drawer-detached-description": "Open the drawer as a floating panel with its own background instead of merging with the bar",
+          "drawer-detached-description": "Open the drawer as a floating panel with its own background instead of merging with the system bar",
           "drawer-enabled": "Drawer",
           "drawer-enabled-description": "Move group widgets into a drawer panel toggled by a button",
           "drawer-glyph-closed": "Closed Icon",
@@ -3175,15 +3442,15 @@
           "padding": "Padding",
           "padding-description": "Inner padding between the capsule edge and its widgets, in pixels",
           "radius": "Radius",
-          "radius-description": "Capsule corner radius in pixels; Auto inherits the bar's capsule radius",
+          "radius-description": "Capsule corner radius in pixels; Auto inherits the system bar's capsule radius",
           "remove-from-group": "Remove from group",
           "remove-orphan": "Remove unknown group",
-          "remove-widget": "Remove from bar",
+          "remove-widget": "Remove from system bar",
           "style": "Style",
           "title": "Capsule Group",
           "ungroup": "Ungroup",
           "widget-spacing": "Spacing",
-          "widget-spacing-description": "Gap between widgets in this group, in pixels; Auto inherits the bar's widget spacing"
+          "widget-spacing-description": "Gap between widgets in this group, in pixels; Auto inherits the system bar's widget spacing"
         },
         "inspector": {
           "add-instance-title": "Add new named {widget} widget to {lane}",
@@ -3193,7 +3460,7 @@
         "instance": {
           "create-save": "Create",
           "delete": "Delete",
-          "delete-confirm-desc": "This named widget will be removed from every bar and its settings discarded.",
+          "delete-confirm-desc": "This named widget will be removed from every system bar and its settings discarded.",
           "delete-confirm-title": "Delete \"{name}\"?",
           "id-description": "Use letters, numbers, underscores, or hyphens only. No spaces; must be unique.",
           "id-placeholder": "Widget ID",
@@ -3238,10 +3505,10 @@
       "avatar-load": "Could not load the selected image. Use PNG, JPEG, WebP, GIF, BMP, or SVG.",
       "avatar-write": "Could not prepare the avatar image for saving.",
       "bar": {
-        "create": "Could not create bar.",
-        "delete": "Could not delete bar.",
-        "move": "Could not move bar.",
-        "rename": "Could not rename bar."
+        "create": "Could not create system bar.",
+        "delete": "Could not delete system bar.",
+        "move": "Could not move system bar.",
+        "rename": "Could not rename system bar."
       },
       "batch-write": "Some settings could not be saved.",
       "brightness-schedule-location": "Scheduled brightness needs a city, Find My Location, or your own Night Light hours.",
@@ -3399,7 +3666,7 @@
       "fast-why": "Each frame shows at once, so lines can cross the picture. Turn V-Sync off in the game as well.",
       "feel": "How games feel",
       "forget": "Remove {game}",
-      "in-bar": "In the bar while a game is open",
+      "in-bar": "In the system bar while a game is open",
       "like-all": "Like all games",
       "no-limit": "No limit",
       "none-yet": "Games show here once you have played them.",
@@ -3715,6 +3982,7 @@
       "event-memory-guard-paused": "{app} paused to keep memory free",
       "event-memory-guard-resumed": "{app} resumed",
       "event-memory-guard-stopped": "{app} stopped: memory ran out",
+      "event-memory-closed": "{app} was closed: memory ran out",
       "process-pid": "process {pid}",
       "event-on": "{rule} on",
       "event-off": "{rule} off",
@@ -3791,7 +4059,7 @@
       "appearance": "Appearance",
       "wallpaper": "Wallpaper and icons",
       "desktop-dock": "Dock",
-      "bar": "Bar",
+      "bar": "System Bar",
       "lock-screen": "Lock screen",
       "displays": "Displays",
       "sound": "Sound",
@@ -3861,7 +4129,7 @@
     "appearance-page": {
       "animations": "Animations",
       "apps-follow": "Apps follow the main color",
-      "bar-and-menus": "Bar and menus",
+      "bar-and-menus": "System bar and menus",
       "bending": "Bending",
       "blur": "Blur",
       "button-lines": "Lines around buttons",
@@ -4034,9 +4302,9 @@
     },
     "bar-page": {
       "all-screens": "All",
-      "another": "Another bar",
+      "another": "Another system bar",
       "hide": "Hide",
-      "in-bar": "Show in the bar",
+      "in-bar": "Show in the system bar",
       "large": "Large",
       "more": "More",
       "own": "Different on one screen",
@@ -4049,7 +4317,7 @@
       "size": "Size",
       "small": "Small",
       "tooltips": "Names when you point",
-      "which": "Which bar"
+      "which": "Which system bar"
     },
     "lock-page": {
       "before-sleep": "Before the computer sleeps",
@@ -4204,12 +4472,12 @@
         "clipboard": "Clipboard",
         "community": "Community",
         "control-center": "Control Center",
-        "dead-zone": "Empty bar area",
+        "dead-zone": "Empty system bar area",
         "position-spacing": "Position and spacing",
         "corners": "Corners",
         "border-shadow": "Border and shadow",
-        "empty-clicks": "Clicks on empty bar",
-        "empty-scroll": "Scroll on empty bar",
+        "empty-clicks": "Clicks on empty system bar",
+        "empty-scroll": "Scroll on empty system bar",
         "panel-look": "Panel look",
         "panel-placement": "Where panels open",
         "dock-indicators": "Running indicators",
@@ -4302,7 +4570,7 @@
         "user": "User",
         "wallpaper": "Wallpaper",
         "weather": "Weather",
-        "widget-list": "Widgets on the Bar",
+        "widget-list": "Widgets on the System Bar",
         "widgets": "Widgets",
         "window-switcher": "Window Switcher",
         "window-layout": "Window Layout",
@@ -4328,7 +4596,7 @@
       "sections": {
         "accessibility": "Accessibility",
         "appearance": "Style",
-        "bar": "Bar",
+        "bar": "System Bar",
         "calendar": "Calendar",
         "control-center": "Control Center",
         "desktop": "Desktop Widgets",
@@ -4473,7 +4741,7 @@
         "normal": "Normal"
       },
       "panel-position": {
-        "auto": "Follow Bar"
+        "auto": "Follow System Bar"
       },
       "plugins": {
         "auto-update": {
@@ -4621,15 +4889,15 @@
           "label": "Layer"
         },
         "open-near-click": {
-          "description": "When opened by clicking its bar widget, open the panel next to the widget instead of at its Position",
+          "description": "When opened by clicking its system bar widget, open the panel next to the widget instead of at its Position",
           "label": "Open Near Clicked Widget"
         },
         "placement": {
-          "description": "Attach the panel to the bar or float it near the bar edge",
+          "description": "Attach the panel to the system bar or float it near the bar edge",
           "label": "Placement"
         },
         "position": {
-          "description": "Floating: where the panel sits on screen; Follow Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
+          "description": "Floating: where the panel sits on screen; Follow System Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
           "label": "Position"
         }
       },
@@ -4757,7 +5025,7 @@
           "label": "Tint Color"
         },
         "app-icon-colorize": {
-          "description": "App icons in the dock, bar and launcher take one color",
+          "description": "App icons in the dock, system bar and launcher take one color",
           "label": "Tint App Icons"
         },
         "borders": {
@@ -4776,7 +5044,7 @@
           "label": "Card Borders"
         },
         "corner-roundness": {
-          "description": "How round panels, the bar, the dock, cards and buttons are",
+          "description": "How round panels, the system bar, the dock, cards and buttons are",
           "label": "Interface Corners"
         },
         "from-wallpaper": {
@@ -4824,7 +5092,7 @@
         },
         "shell-theme-mode": {
           "description": "Follow uses the mode above; Dark or Light keeps the desktop in that mode",
-          "label": "Bar and Panels"
+          "label": "System Bar and Panels"
         },
         "sync-color-scheme": {
           "description": "Browsers and other apps use the same light or dark mode",
@@ -4841,11 +5109,11 @@
       },
       "bar": {
         "border": {
-          "description": "Color role for the bar outline; fixed hex colors are also supported",
+          "description": "Color role for the system bar outline; fixed hex colors are also supported",
           "label": "Border"
         },
         "border-width": {
-          "description": "Inside outline width for the bar",
+          "description": "Inside outline width for the system bar",
           "label": "Border Width"
         },
         "capsule-border": {
@@ -4877,38 +5145,38 @@
           "label": "Capsule Radius"
         },
         "capsule-thickness": {
-          "description": "Capsule size across the bar as a fraction of the bar thickness (1.0 fills the bar)",
+          "description": "Capsule size across the system bar as a fraction of the bar thickness (1.0 fills the bar)",
           "label": "Capsule Thickness"
         },
         "center-widgets": {
-          "description": "Widgets in the center of the bar",
+          "description": "Widgets in the center of the system bar",
           "label": "Center Widgets"
         },
         "compositor-blur": {
-          "description": "Allow the compositor to blur behind this bar when the background effect protocol is available",
+          "description": "Allow the compositor to blur behind this system bar when the background effect protocol is available",
           "label": "Background Blur"
         },
         "concave-edge-corners": {
-          "description": "Carve concave notches into two of the bar's corners (requires Edge Margin to be 0); with Ends Margin at 0, the corners on the bar's inner edge are carved, otherwise the corners touching the screen edge are carved",
+          "description": "Carve concave notches into two of the system bar's corners (requires Edge Margin to be 0); with Ends Margin at 0, the corners on the bar's inner edge are carved, otherwise the corners touching the screen edge are carved",
           "label": "Concave Edge Corners"
         },
         "contact-shadow": {
-          "description": "Dark gradient between an attached panel and the bar to suggest depth at the seam"
+          "description": "Dark gradient between an attached panel and the system bar to suggest depth at the seam"
         },
         "content-scale": {
-          "description": "Scale factor for bar content",
+          "description": "Scale factor for system bar content",
           "label": "Content Scale"
         },
         "enabled": {
-          "description": "Turn the bar on or off",
-          "label": "Show Bar"
+          "description": "Turn the system bar on or off",
+          "label": "Show System Bar"
         },
         "end-widgets": {
-          "description": "Widgets on the end (right/bottom) side of the bar",
+          "description": "Widgets on the end (right/bottom) side of the system bar",
           "label": "End Widgets"
         },
         "font-scale": {
-          "description": "Scale factor for text across all widgets on this bar; per-widget font_scale multiplies this",
+          "description": "Scale factor for text across all widgets on this system bar; per-widget font_scale multiplies this",
           "label": "Font Scale"
         },
         "hide": {
@@ -4923,33 +5191,33 @@
           "label": "Split Into Islands"
         },
         "layer": {
-          "description": "Overlay shows the bar above fullscreen apps; Auto does so only while a panel attached to the bar is open",
+          "description": "Overlay shows the system bar above fullscreen apps; Auto does so only while a panel attached to the bar is open",
           "label": "Wayland Layer"
         },
         "panel-overlap": {
-          "description": "Pixels an attached panel overlaps the bar edge to hide the seam (adjust if you see a line or gap)",
+          "description": "Pixels an attached panel overlaps the system bar edge to hide the seam (adjust if you see a line or gap)",
           "label": "Panel Overlap"
         },
         "position": {
-          "description": "Which screen edge the bar sits on"
+          "description": "Which screen edge the system bar sits on"
         },
         "shadow": {
-          "description": "Cast the global surface shadow from the bar"
+          "description": "Cast the global surface shadow from the system bar"
         },
         "show-tooltip": {
           "description": "Rest the pointer on a widget to see its name and details",
           "label": "Show Tooltips"
         },
         "start-widgets": {
-          "description": "Widgets on the start (left/top) side of the bar",
+          "description": "Widgets on the start (left/top) side of the system bar",
           "label": "Start Widgets"
         },
         "thickness": {
-          "description": "Icons and text grow with the bar",
+          "description": "Icons and text grow with the system bar",
           "label": "Size"
         },
         "widget-spacing": {
-          "description": "Space between bar widgets",
+          "description": "Space between system bar widgets",
           "label": "Widget Spacing"
         }
       },
@@ -5527,11 +5795,11 @@
           "label": "Monitors"
         },
         "offset-x": {
-          "description": "Absolute horizontal margin from the screen or bar edge",
+          "description": "Absolute horizontal margin from the screen or system bar edge",
           "label": "Horizontal Margin"
         },
         "offset-y": {
-          "description": "Absolute vertical margin from the screen or bar edge",
+          "description": "Absolute vertical margin from the screen or system bar edge",
           "label": "Vertical Margin"
         },
         "position": {
@@ -5567,7 +5835,7 @@
           "pocket": "Pocket"
         },
         "enabled": {
-          "description": "Shows its button on the lock and login screens and in the bar",
+          "description": "Shows its button on the lock and login screens and in the system bar",
           "label": "On-Screen Keyboard"
         },
         "look": {
@@ -5618,7 +5886,7 @@
           "label": "Floating Panel Layer"
         },
         "floating-offset": {
-          "description": "Gap in pixels between a floating or detached panel and the bar edge",
+          "description": "Gap in pixels between a floating or detached panel and the system bar edge",
           "label": "Floating Offset"
         },
         "home-avatar-border": {
@@ -5767,15 +6035,15 @@
           "label": "List Item Background"
         },
         "open-near-click-session": {
-          "description": "When opened by clicking its bar widget, open the session panel next to the widget instead of at its Position",
+          "description": "When opened by clicking its system bar widget, open the session panel next to the widget instead of at its Position",
           "label": "Open Near Clicked Widget"
         },
         "placement-session": {
-          "description": "Choose whether the session panel attaches to the bar or floats at a chosen screen position",
+          "description": "Choose whether the session panel attaches to the system bar or floats at a chosen screen position",
           "label": "Placement"
         },
         "position-session": {
-          "description": "Floating: where the session panel sits on screen; Follow Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
+          "description": "Floating: where the session panel sits on screen; Follow System Bar keeps it near the bar. Attached: a position along the bar's edge aligns it to that end of the bar",
           "label": "Position"
         },
         "shadow": {
@@ -6053,7 +6321,7 @@
         },
         "date-format": {
           "description": "How the date reads",
-          "label": "Date in the Bar"
+          "label": "Date in the System Bar"
         },
         "greeter-sync-auto": {
           "description": "Copies again when the wallpaper, colors or font change. It can ask for the administrator password",
@@ -6384,7 +6652,7 @@
         },
         "appearance-glass-tint": {
           "label": "Tint",
-          "description": "How frosted the bar, dock, menus and panels are, from Clear to Frosted"
+          "description": "How frosted the system bar, dock, menus and panels are, from Clear to Frosted"
         },
         "appearance-glass-blur": {
           "label": "Blur",
@@ -7021,28 +7289,28 @@
             "label": "Annotate screen"
           },
           "bar-auto-hide-set": {
-            "description": "Set auto-hide state for a bar",
-            "label": "Set bar auto-hide"
+            "description": "Set auto-hide state for a system bar",
+            "label": "Set system bar auto-hide"
           },
           "bar-hide": {
-            "description": "Hide one or all bars and release their layout gaps",
-            "label": "Hide bar"
+            "description": "Hide one or all system bars and release their layout gaps",
+            "label": "Hide system bar"
           },
           "bar-layer-set": {
-            "description": "Set one or all bar layers",
-            "label": "Set bar layer"
+            "description": "Set one or all system bar layers",
+            "label": "Set system bar layer"
           },
           "bar-reserve-toggle": {
-            "description": "Toggle reserve space for one or all bars",
-            "label": "Toggle bar reserved space"
+            "description": "Toggle reserve space for one or all system bars",
+            "label": "Toggle system bar reserved space"
           },
           "bar-show": {
-            "description": "Show one or all bars",
-            "label": "Show bar"
+            "description": "Show one or all system bars",
+            "label": "Show system bar"
           },
           "bar-toggle": {
-            "description": "Toggle visibility for one or all bars",
-            "label": "Toggle bar"
+            "description": "Toggle visibility for one or all system bars",
+            "label": "Toggle system bar"
           },
           "bluetooth-disable": {
             "description": "Disable Bluetooth",
@@ -7381,7 +7649,7 @@
             "label": "Open plugin settings"
           },
           "settings-open-widget": {
-            "description": "Open the settings window at a bar widget; from a widget gesture, targets that widget",
+            "description": "Open the settings window at a system bar widget; from a widget gesture, targets that widget",
             "label": "Open widget settings"
           },
           "settings-toggle": {
@@ -7576,7 +7844,7 @@
         },
         "bar-slots": {
           "description": "Icons beyond this number move into the drawer.",
-          "label": "Icons in Bar"
+          "label": "Icons in System Bar"
         },
         "capsule": {
           "label": "Background"
@@ -7592,7 +7860,7 @@
           "label": "Device"
         },
         "display": {
-          "active-window-description": "Vertical bars show only the icon.",
+          "active-window-description": "Vertical system bars show only the icon.",
           "label": "Display"
         },
         "display-mode": {
@@ -7683,7 +7951,7 @@
           "label": "Only Active Workspace"
         },
         "pinned": {
-          "description": "Tray item IDs that stay in the bar when the drawer is on.",
+          "description": "Tray item IDs that stay in the system bar when the drawer is on.",
           "label": "Pinned Items",
           "taskbar-label": "Pinned Apps"
         },
@@ -8145,7 +8413,7 @@
       "weather-unit": "Units",
       "weather-note": "From open-meteo.com, for the place on the Privacy page.",
       "other-system": "Beside another system",
-      "bar-date": "Date in the bar",
+      "bar-date": "Date in the system bar",
       "calendar": "Calendar",
       "first-weekday": "First day of the week",
       "week-numbers": "Week numbers",
@@ -8221,9 +8489,9 @@
     },
     "changes": {
       "added": "Added",
-      "bar": "Bar {name}",
-      "bar-on-screen": "Bar on {name}",
-      "bar-widgets": "Bar widgets",
+      "bar": "System bar {name}",
+      "bar-on-screen": "System bar on {name}",
+      "bar-widgets": "System bar widgets",
       "default": "Default",
       "dock-on-screen": "Dock on {name}",
       "empty": "No changes yet",
@@ -8245,7 +8513,7 @@
     },
     "problems": {
       "desktop": "Desktop",
-      "shell": "Bar and panels",
+      "shell": "System bar and panels",
       "stopped": "Stopped unexpectedly, {when}",
       "stopped-times": "Stopped unexpectedly {count} times, last {when}",
       "froze": "Stopped responding, {when}",
@@ -8507,7 +8775,7 @@
         "action": "Export…",
         "saved": "Saved as {name}.",
         "theme": "theme",
-        "bar": "bar",
+        "bar": "system bar",
         "dock": "dock",
         "nothing": "Nothing changed",
         "wallpapers": "{count} wallpaper",
@@ -8910,7 +9178,7 @@
     "skip": "Skip",
     "subtitle": "A few quick choices to get you started.",
     "tip-control-center": "Control Center",
-    "tip-control-center-how": "Click this icon in the bar",
+    "tip-control-center-how": "Click this icon in the system bar",
     "tip-search": "Search apps and files",
     "tip-workspaces": "Switch workspaces",
     "tip-workspaces-how": "Three-finger swipe",
@@ -8969,7 +9237,7 @@
     "memory": "Memory",
     "menu": {
       "full": "Three show. Switch one off first",
-      "pick": "Show in the bar",
+      "pick": "Show in the system bar",
       "pick-game": "Show while a game is open"
     },
     "names": {
@@ -9340,7 +9608,8 @@
         "draw": "Draw",
         "hide": "Hide",
         "light": "Light",
-        "looks": "Looks"
+        "looks": "Looks",
+        "remove": "Remove"
       },
       "groups": "What to change",
       "hide-how": "Drag over what others shouldn’t see",
@@ -9373,7 +9642,40 @@
       "note-kept": "The original is kept",
       "note-new": "Saves as a new photo",
       "note-pictures": "Saves to Pictures",
+      "note-raw": "Raw, stays as it is",
+      "note-raw-reading": "Reading the raw file…",
       "original-kept": "Original kept",
+      "parts": {
+        "add": "Part",
+        "add-tip": "Change only a part of the photo (P)",
+        "again": "Try again",
+        "brush-less": "Brush over what doesn’t belong to it",
+        "brush-more": "Brush over what belongs to it",
+        "brush-new": "Brush over the part you mean",
+        "done": "Done",
+        "failed": "One press doesn’t work now. Brush over it instead",
+        "get": "Find it with one press ({size})",
+        "less": "Take away",
+        "less-tip": "Take something out of this part",
+        "loading": "Downloading, {percent}%. You can brush meanwhile",
+        "looking": "Finding it…",
+        "more": "Add",
+        "more-tip": "Add to this part",
+        "no-memory": "Too little free memory for one press. Brush over it instead",
+        "no-space": "There is no room for the download",
+        "nothing": "Nothing to find there. Brush over it instead",
+        "offline": "The download didn’t get through",
+        "part": "Part {number}",
+        "press-less": "Press or brush what doesn’t belong to it",
+        "press-more": "Press or brush what belongs to it",
+        "press-new": "Press the part you mean, or brush over it",
+        "remove": "Remove this part’s changes (Delete)",
+        "rest": "Everything else",
+        "rest-tip": "Turn this part around: change all but this",
+        "stop": "Stop the download",
+        "title": "What the sliders change",
+        "whole": "Whole photo"
+      },
       "redo": "Redo (Ctrl+Shift+Z)",
       "remove": "Remove (Delete)",
       "save": "Save",
@@ -9381,6 +9683,7 @@
       "save-copy-note": "A new photo beside this one",
       "save-more": "More ways to save",
       "save-note": "Replaces the photo, keeps the original",
+      "save-photo": "Save as Photo",
       "save-tip": "Save (Ctrl+S)",
       "saving": "Saving…",
       "shadows": "Shadows",
@@ -9391,6 +9694,17 @@
       },
       "straighten": "Straighten",
       "strength": "Strength",
+      "take-out": {
+        "again": "Try again",
+        "again-tip": "Fill the place in another way",
+        "back": "Bring back",
+        "back-tip": "Put back what was there (Delete)",
+        "brush": "Brush",
+        "brush-over": "Brush over what should go",
+        "note": "Filled in from the rest of the photo, on this computer",
+        "press": "Press what should go, or brush over it",
+        "unfilled": "Too little of the photo is left to fill that from"
+      },
       "text": "Text on the photo",
       "text-size": "Size",
       "thickness": "Thickness",
@@ -9410,7 +9724,9 @@
       "turn-left-tip": "Turn left (Shift+R)",
       "turn-tip": "Turn right (R)",
       "undo": "Undo (Ctrl+Z)",
-      "warmth": "Warmth"
+      "warmth": "Warmth",
+      "unshown": "This photo can’t be shown",
+      "zoom-fit": "Show the whole photo (Ctrl+0)"
     },
     "edit": {
       "copy": "Copy",
@@ -9571,6 +9887,7 @@
       "no-tags": "No Tags"
     },
     "place": {
+      "open-now": "Open now",
       "favourites": "Favourites",
       "home": "Home",
       "desktop": "Desktop",

@@ -23,10 +23,10 @@ concurrency:
   group: check-ubuntu-${{ github.ref }}
   cancel-in-progress: true
 
-# docs/ubuntu-port.md 4: the same build on Ubuntu 26.04, the apt update backend's tests, and the debs installed with
-# apt. The tools/ scripts run their own containers, so the jobs run on the host. The build and the debs share no
-# output (each has its own image, ccache and cargo dirs), so they run side by side on two runners: the run takes as
-# long as the slower of the two, not their sum.
+# docs/ubuntu-port.md 4: the same build on Ubuntu 26.04, the tests of the apt update backend and of the preview's Rust
+# crates (the PDF engine is one), and the debs installed with apt. The tools/ scripts run their own containers, so the
+# jobs run on the host. The build and the debs share no output (each has its own image, ccache and cargo dirs), so they
+# run side by side on two runners: the run takes as long as the slower of the two, not their sum.
 # The build caches are kept in the repo's registry (tools/ci-cache.sh), which every branch reads and writes; releases
 # keep their own in GitHub's cache. A run that compiled more than 300 files itself leaves its cache for the next one,
 # and only when the step that fills it ran.
@@ -77,6 +77,8 @@ jobs:
               cargo test -p "$crate" --no-default-features --features apt || exit 1; done'
       - name: Apt update backend against a local repo
         run: tests/ubuntu/apt_update.sh 26.04
+      - name: Preview helper, thumbnailer and PDF engine
+        run: tools/ubuntu-preview-test.sh 26.04
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -89,8 +91,7 @@ jobs:
     timeout-minutes: 200
     env:
       UBUNTU_BUILD_CPUS: 4
-      # No debug info and no fat LTO objects: the check's compiles differ from a release's, so they keep their own
-      # cache.
+      # No debug info: the check's compiles differ from a release's, so they keep their own cache.
       UBUNTU_DEB_CHECK: "1"
       # A cold build fills 1.6 GiB (run 48796856018); the rest is room for other branches.
       UBUNTU_DEB_CCACHE_SIZE: 3G

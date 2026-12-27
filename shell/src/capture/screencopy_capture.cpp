@@ -23,6 +23,7 @@ struct ScreencopyCapturePending {
   int stride = 0;
   bool bufferDone = false;
   bool yInvert = false;
+  ScreencopyCapture::When when = ScreencopyCapture::When::Now;
 };
 
 namespace {
@@ -243,7 +244,14 @@ namespace {
         pending->pool, 0, pending->width, pending->height, pending->stride, pending->shmFormat
     );
     wl_buffer_add_listener(pending->buffer, &kBufferListener, pending);
-    zwlr_screencopy_frame_v1_copy(pending->frame, pending->buffer);
+    switch (pending->when) {
+    case ScreencopyCapture::When::Now:
+      zwlr_screencopy_frame_v1_copy(pending->frame, pending->buffer);
+      break;
+    case ScreencopyCapture::When::AfterChange:
+      zwlr_screencopy_frame_v1_copy_with_damage(pending->frame, pending->buffer);
+      break;
+    }
     wl_display_flush(pending->owner->wayland().display());
   }
 
@@ -316,7 +324,7 @@ namespace {
               pending->owner->fail("screencopy frame failed");
             }
           },
-      // copy_with_damage only; SHM path uses copy().
+      // Which part changed is not read: the pictures themselves are compared.
       .damage = [](void* /*data*/, zwlr_screencopy_frame_v1* /*frame*/, std::uint32_t /*x*/, std::uint32_t /*y*/,
                    std::uint32_t /*width*/, std::uint32_t /*height*/) {},
       // Advertised on v3; we capture via wl_shm only.
@@ -342,7 +350,7 @@ ScreencopyCapture::~ScreencopyCapture() { destroyPending(); }
 bool ScreencopyCapture::available() const noexcept { return m_wayland.hasScreencopy() && m_wayland.shm() != nullptr; }
 
 void ScreencopyCapture::capture(
-    wl_output* output, std::optional<LogicalRect> region, bool overlayCursor, CompletionCallback onComplete
+    wl_output* output, std::optional<LogicalRect> region, bool overlayCursor, CompletionCallback onComplete, When when
 ) {
   if (m_busy) {
     if (onComplete) {
@@ -371,6 +379,7 @@ void ScreencopyCapture::capture(
   m_onComplete = std::move(onComplete);
   m_pending = std::make_unique<ScreencopyCapturePending>();
   m_pending->owner = this;
+  m_pending->when = when;
 
   if (region.has_value() && region->width > 0 && region->height > 0) {
     m_pending->frame = zwlr_screencopy_manager_v1_capture_output_region(

@@ -29,19 +29,25 @@ namespace andromeda {
   void writeFileAsync(std::filesystem::path path, std::string text, WriteFn write = {}, WriteDone done = {});
 
   // The default write: a temporary file in the same directory, then rename. Missing directories get `dirMode`, the
-  // file `fileMode` (both less the umask). A WriteFn for private files passes 0600 and 0700.
+  // file `fileMode` (both less the umask). A WriteFn for private files passes 0600 and 0700. `synced`: for text that
+  // is nowhere else, on the disk before it replaces the old file; costs a disk flush, so never on a loop thread.
   bool writeFileReplacing(
-      const std::filesystem::path& path, std::string_view text, unsigned fileMode = 0666, unsigned dirMode = 0777
+      const std::filesystem::path& path, std::string_view text, unsigned fileMode = 0666, unsigned dirMode = 0777,
+      bool synced = false
   );
   // The same, for a file written from several buffers in order (a header and a payload) without joining them.
   bool writeFileReplacing(
       const std::filesystem::path& path, std::initializer_list<std::string_view> parts, unsigned fileMode = 0666,
-      unsigned dirMode = 0777
+      unsigned dirMode = 0777, bool synced = false
   );
 
   // Atomic swap for conditional saves. The caller owns and verifies the displaced file before cleanup.
   // A missing destination, a cross-directory operation or an unsupported backend never replaces anything.
   [[nodiscard]] bool exchangeExistingFiles(const std::filesystem::path& staged, const std::filesystem::path& destination);
+
+  // Waits until a file's bytes, or a directory's new names, are on the disk; true where the file system cannot sync.
+  // For a save that then removes the only other copy.
+  [[nodiscard]] bool syncPublishedPath(const std::filesystem::path& path);
 
   // Writes `value` to a kernel attribute file (sysfs, cgroupfs) in place: no create, no truncate, no temporary file.
   // These files live in memory, so the write never waits on a disk. Empty on success, else the OS error (errno on POSIX).

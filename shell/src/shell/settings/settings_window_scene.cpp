@@ -34,6 +34,7 @@
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_bar_management.h"
 #include "shell/settings/settings_content.h"
+#include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_content_accessibility.h"
 #include "shell/settings/settings_content_appearance.h"
 #include "shell/settings/settings_content_bar.h"
@@ -59,6 +60,7 @@
 #include "ui/builders.h"
 #include "ui/controls/control_motion.h"
 #include "ui/controls/select_dropdown_popup.h"
+#include "ui/controls/window_buttons.h"
 #include "ui/palette.h"
 #include "ui/scroll_into_view.h"
 #include "ui/style.h"
@@ -686,6 +688,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   settings::RegistryEnvironment env;
   if (m_config != nullptr) {
     env.shellAvatarPath = shell::resolvedAvatarPath(m_accounts, m_config->config());
+    env.layoutBarStashed = m_config->hasStash(desktop_layout::kBarStash);
     env.layoutGlassStashed = m_config->hasStash(desktop_layout::kGlassStash);
   }
   if (m_compositorSettings != nullptr && m_compositorSettings->ready()) {
@@ -1018,7 +1021,7 @@ void SettingsWindow::releaseHiddenParts() {
   if (!pageHasPart("default-apps") && m_mimeAppsWatchId >= 0) {
     m_fileWatcher->unwatch(std::exchange(m_mimeAppsWatchId, -1));
   }
-  if (!pageHasPart("displays") && !pageHasPart("games") && m_displayConfirmSecondsLeft == 0) {
+  if (!pageHasPart("displays") && !pageHasPart("games") && !displaysInUse()) {
     m_outputManagement.reset();
     m_mirrorControl.reset();
     m_displayEdits.clear();
@@ -1111,6 +1114,12 @@ void SettingsWindow::addPageTitle(float scale) {
       .minHeight = Tokens::sizeRow * scale,
       .fillWidth = true,
   });
+  const bool android = settings::android_page::owns(m_detail) && m_config != nullptr;
+  if (android) {
+    if (auto icon = settings::androidTitleIcon(androidContext(scale)); icon != nullptr) {
+      row->addChild(std::move(icon));
+    }
+  }
   row->addChild(makeLabel(
       pageTitle(), Tokens::typeTitle1.size * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold
   ));
@@ -1120,6 +1129,12 @@ void SettingsWindow::addPageTitle(float scale) {
         makeLabel(shown->name, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium)
     );
     row->addChild(ui::toggle({.checked = shown->on, .scale = scale, .onChange = shown->set}));
+  }
+  if (android) {
+    if (auto actions = settings::androidTitleActions(androidContext(scale)); actions != nullptr) {
+      row->addChild(ui::spacer());
+      row->addChild(std::move(actions));
+    }
   }
   m_contentContainer->addChild(std::move(row));
   m_contentContainer->spanLast();
@@ -1496,6 +1511,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addAboutContent(scale);
       addAutomationContent(scale);
       addServicesContent(scale, content);
+      addAndroidContent(scale);
       if (detailOpen) {
         addWorkspacesContent(scale);
       }
@@ -1583,7 +1599,7 @@ void SettingsWindow::rebuildSettingsContent() {
     addResetPageRow(scale);
   }
   settings::SettingsControlFactory::bindRowClicks(*m_contentContainer);
-  if (pageRows && (m_highlightKey.starts_with("place:") || m_highlightKey.starts_with("andromeda.input."))) {
+  if ((pageRows || settings::android_page::owns(m_detail)) && (m_highlightKey.starts_with("place:") || m_highlightKey.starts_with("andromeda.input."))) {
     highlightPlace(content());
   }
   controlMotion.resume(*m_contentContainer);
@@ -1689,34 +1705,19 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   row->setMinHeight((home ? settings::metrics::kTitleBarHeight : settings::metrics::kPageTitleBarHeight) * scale);
   row->setFillWidth(true);
   row->setPadding(0.0F, (home ? Tokens::spaceP24 : Tokens::spaceP12) * scale);
-  const auto windowButton = [&](const char* glyph, std::function<void()> onClick) {
+  const auto windowButtons = [&] {
     row->addChild(
-        ui::button({
-            .glyph = glyph,
-            .glyphSize = Tokens::sizeSymbolInline * scale,
-            .variant = ButtonVariant::Ghost,
-            .minWidth = Tokens::sizeControlS * scale,
-            .minHeight = Tokens::sizeControlS * scale,
-            .padding = 0.0F,
-            .radius = Tokens::sizeControlS * 0.5F * scale,
-            .onClick = std::move(onClick),
-            .configure = [](Button& button) { button.setTabStop(false); },
+        std::make_unique<WindowButtons>(WindowButtons::Spec{
+            .scale = scale,
+            .ghost = true,
+            .maximized = m_surface->state().maximized,
+            .active = m_surface->state().activated,
+            .activeChanged = &m_activeChanged,
+            .close = Style::closeButtonsEnabled() ? std::function<void()>{[this] { close(); }} : std::function<void()>{},
+            .minimize = [this] { m_surface->setMinimized(); },
+            .maximize = [this] { m_surface->setMaximized(!m_surface->state().maximized); },
         })
     );
-  };
-  // The desktop's button layout (Settings › Appearance › Title Bar): close, minimize, maximize leading the header, or
-  // minimize, maximize, close ending it.
-  const auto windowButtons = [&](bool left) {
-    if (left && Style::closeButtonsEnabled()) {
-      windowButton("close", [this] { close(); });
-    }
-    windowButton("minus", [this] { m_surface->setMinimized(); });
-    windowButton(m_surface->state().maximized ? "minimize" : "square", [this] {
-      m_surface->setMaximized(!m_surface->state().maximized);
-    });
-    if (!left && Style::closeButtonsEnabled()) {
-      windowButton("close", [this] { close(); });
-    }
   };
   // A round button that is only its symbol.
   const auto iconButton = [scale](std::string_view glyph, std::string_view tooltip, std::function<void()> onClick) {
@@ -1734,13 +1735,14 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   };
 
   if (Style::windowButtonsLeft()) {
-    windowButtons(true);
+    windowButtons();
   }
   if (!home) {
     // The one way out of a page's box: from search to the page, from a detail to its page, from a page to every page.
     const auto* page = settings::settingsPageFromId(m_selectedSection);
     const std::string target = searching      ? i18n::tr("settings.window.back")
         : m_detail.empty() || page == nullptr ? i18n::tr("settings.window.all-settings")
+        : !settings::android_page::parentOf(m_detail).empty() ? i18n::tr("settings.android.title")
                                               : i18n::tr(settings::settingsPageLabelKey(*page));
     if (narrow && field) {
       row->addChild(iconButton(Style::rtl() ? "chevron-right" : "chevron-left", "settings.window.back", [this] {
@@ -1788,7 +1790,10 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   row->addChild(ui::spacer());
   if (home) {
     // Room beside the field: the back button or the title, and the buttons at the end.
-    const float beside = narrow ? 252.0F : 460.0F;
+    const int buttons = Style::closeButtonsEnabled() ? 3 : 2;
+    const float wider = WindowButtons::width(Style::windowButtonStyle(), buttons, 1.0F)
+        - WindowButtons::width(Style::WindowButtonStyle::Andromeda, buttons, 1.0F);
+    const float beside = (narrow ? 252.0F : 460.0F) + wider;
     const float width = std::min(settings::metrics::kSearchFieldWidth, windowWidth - beside);
     row->setMiddle(row->addChild(ui::row({.width = std::max(width, 160.0F) * scale}, buildSearchField(scale))));
     row->addChild(ui::spacer());
@@ -1845,7 +1850,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
     row->addChild(std::move(menu));
   }
   if (!Style::windowButtonsLeft()) {
-    windowButtons(false);
+    windowButtons();
   }
   return row;
 }

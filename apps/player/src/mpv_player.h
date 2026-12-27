@@ -3,12 +3,14 @@
 #include "core/latest_request.h"
 #include "core/poll_source.h"
 #include "core/sys/sys.h"
+#include "cut_view.h"
 #include "transport_progress.h"
 #include "video_scaling.h"
 
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -79,6 +81,7 @@ public:
     std::string title;
     double duration = 0.0; // seconds; 0 until known
     double position = 0.0;
+    bool positionKnown = false; // false while a file loads or leaves: its position reads 0 then
     double cachedUntil = 0.0;
     bool seekable = false;
     bool partiallySeekable = false;
@@ -95,6 +98,7 @@ public:
     std::int64_t width = 0; // video size in pixels
     std::int64_t height = 0;
     double volume = 100.0;
+    double subtitleDelay = 0.0;
     bool muted = false;
     bool eof = false;
     std::int64_t queuePos = -1; // index in mpv's playlist
@@ -129,7 +133,7 @@ public:
   [[nodiscard]] const MpvLib* lib() const noexcept { return m_lib; }
 
   // True means mpv accepted the asynchronous command, not that the media decoded.
-  enum class LoadMode { ReplaceAndPlay, PrepareHandoff };
+  enum class LoadMode { ReplaceAndPlay, ReplaceAndHold, PrepareHandoff };
   enum class Handoff { None, Loading, Loaded, Ready, Failed };
   [[nodiscard]] Handoff handoff() const noexcept { return m_handoff; }
   [[nodiscard]] bool finishHandoffFrom(MpvPlayer& previous);
@@ -149,7 +153,16 @@ public:
   void setAutoAdvance(bool advance);
   bool append(std::span<const std::string> paths);
   // A queue (album, playlist) as mpv's playlist: gapless joins, ReplayGain per album or per track.
-  void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0);
+  void loadList(const std::vector<std::string>& paths, bool albumGain, std::size_t start = 0, bool shuffled = false);
+  // The queue of the last start: it stands at `start`, `seconds` in, and waits for Play.
+  void loadListPaused(const std::vector<std::string>& paths, bool albumGain, std::size_t start, double seconds, bool shuffled);
+  // Another order around the playing file, which goes on undisturbed and is `paths[current]` then.
+  void reorder(const std::vector<std::string>& paths, std::size_t current, bool shuffled);
+  void insert(const std::vector<std::string>& paths, std::size_t at);
+  void moveEntry(std::size_t from, std::size_t to); // before the one at `to`
+  void removeEntry(std::size_t index);
+  // Asked of mpv itself; the state follows a moment later. -1: none.
+  [[nodiscard]] std::int64_t queuePosition() const;
   void next();
   void previous();
   bool setPaused(bool paused);
@@ -160,20 +173,36 @@ public:
   void stop();
   // Off -> each subtitle track -> off.
   void cycleSubtitles();
+  // Seconds the subtitles come later than they say.
+  void setSubtitleDelay(double seconds);
+  [[nodiscard]] double timeNow() const; // of the picture on screen, not that of the last event
   void selectTrack(TrackKind kind, std::int64_t id);
   void addSubtitle(const std::string& path);
   void toggleMute();
   void setSpeed(double speed);
   void setRepeat(Repeat repeat);
+  // Normal speed and no repeat. Both are set from the video controls: music has no button that shows or ends them.
+  void resetModes();
   void setOutput(const std::string& id);
   // The lowest the bottom of a subtitle may sit, in percent of the video area's height from its top.
   void setSubtitleCeiling(int percent = 150);
   // The pixels the video is drawn into: mpv resizes the picture with the cheapest filter that keeps its detail there.
   void setViewSize(int width, int height);
+  // How the video is shown: turned by quarters clockwise more than its file asks for, a part of its stored pixels (none:
+  // all), and what stays free around it as shares of the view: left, top, right, bottom.
+  struct Framing {
+    int turns = 0;
+    std::optional<video_cut::StoredRect> crop;
+    std::array<float, 4> free{};
+    bool operator==(const Framing&) const = default;
+  };
+  void setFraming(const Framing& framing);
   // A paused, local-only software frame on a worker, independent of the playing handle.
   [[nodiscard]] static std::vector<std::uint8_t> preview(const std::string& path, int second, int width, int height);
 
   [[nodiscard]] const State& state() const noexcept { return m_state; }
+  // Of the newest video whose picture is known.
+  [[nodiscard]] const VideoShape& shape() const noexcept { return m_shape; }
   // After any property change; `seeked` is true for a seek the user or MPRIS made (MPRIS Seeked).
   void setChangedCallback(std::function<void(bool seeked)> callback) { m_onChanged = std::move(callback); }
 
@@ -190,6 +219,9 @@ private:
   bool command(std::initializer_list<const char*> args, std::uint64_t request = 0);
   bool loadFile(const std::string& path, const char* mode, double startSeconds, std::uint64_t request = 0);
   void leaveEnd();
+  bool startList(const std::vector<std::string>& paths, bool albumGain, std::size_t start);
+  bool syncCommand(std::initializer_list<const char*> args);
+  void askStart(std::function<double(const std::string&)> start);
 
   const MpvLib* m_lib = nullptr;
   mpv_handle* m_mpv = nullptr;
@@ -220,6 +252,7 @@ private:
   void updateScaling();
   bool m_ownScaling = true; // false when ANDROMEDA_PLAYER_MPV_OPTIONS names a filter or places the picture
   VideoShape m_shape;
+  Framing m_framing;
   VideoScaling m_scaling = VideoScaling::Standard;
   int m_viewWidth = 0;
   int m_viewHeight = 0;
@@ -228,6 +261,8 @@ private:
   bool m_soundRetry = false; // Play waits for the output it asked for
   LatestRequest m_seekRequest;
   SeekPhase m_seekPhase = SeekPhase::Idle;
+  bool m_opens = false;    // the file has not played from its start place yet
+  bool m_seekRuns = false; // mpv began the seek it accepted
   State m_state;
   std::function<void(bool)> m_onChanged;
   std::function<double(const std::string&)> m_startOf;

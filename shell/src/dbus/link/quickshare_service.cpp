@@ -11,6 +11,7 @@
 #include "util/string_utils.h"
 #include "clipboard/clipboard_service.h"
 
+#include <algorithm>
 #include <array>
 #include <fcntl.h>
 #include <filesystem>
@@ -266,7 +267,13 @@ void QuickShareService::onFinished(
   if (offer != m_offers.end()) {
     m_offers.erase(offer);
   }
-  std::erase_if(m_offerNotifications, [id](const auto& entry) { return entry.second == id; });
+  // The sender can leave before an answer: its Accept and Decline go with it.
+  const auto shown = std::ranges::find(m_offerNotifications, id, [](const auto& entry) { return entry.second; });
+  if (shown != m_offerNotifications.end()) {
+    const std::uint32_t notification = shown->first;
+    m_offerNotifications.erase(shown);
+    m_notifications.close(notification);
+  }
   if (status == "failed") {
     m_notifications.addInternal(i18n::tr("quick-share.app"), i18n::tr("quick-share.failed"), error);
     return;

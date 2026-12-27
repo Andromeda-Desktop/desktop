@@ -1,5 +1,5 @@
 #include "core/deferred_call.h"
-#include "dbus/andromeda/dbus_speech_client.h"
+#include "dbus/speech/dbus_speech_client.h"
 #include "test_check.h"
 
 #include <chrono>
@@ -37,11 +37,13 @@ namespace {
     std::optional<std::uint32_t> id;
     std::optional<SpeechClient::Error> error;
     std::vector<std::uint32_t> sentences;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> words;
     std::optional<SpeechClient::EndReason> end;
 
     SpeechClient::Session session() {
       return {
           .sentence = [this](std::uint32_t start, std::uint32_t) { sentences.push_back(start); },
+          .word = [this](std::uint32_t start, std::uint32_t end) { words.emplace_back(start, end); },
           .heard = {},
           .level = {},
           .ended = [this](SpeechClient::EndReason reason) { end = reason; },
@@ -97,6 +99,7 @@ int main() {
             }};
           }),
           sdbus::registerSignal("Sentence").withParameters<std::uint32_t, std::uint32_t, std::uint32_t>(),
+          sdbus::registerSignal("Word").withParameters<std::uint32_t, std::uint32_t, std::uint32_t>(),
           sdbus::registerSignal("Ended").withParameters<std::uint32_t, std::string>()
       )
       .forInterface(kInterface);
@@ -121,6 +124,9 @@ int main() {
   client.speak("Hello.", "", 1.0, done.session(), done.started());
   TEST_CHECK(pumpUntil(*bus, [&] { return !done.sentences.empty(); }));
   TEST_CHECK(done.id == 7U);
+  object->emitSignal("Word").onInterface(kInterface).withArguments(std::uint32_t{7}, std::uint32_t{0}, std::uint32_t{5});
+  TEST_CHECK(pumpUntil(*bus, [&] { return !done.words.empty(); }));
+  TEST_CHECK(done.words.front() == std::pair(0U, 5U));
   object->emitSignal("Ended").onInterface(kInterface).withArguments(std::uint32_t{7}, std::string("done"));
   TEST_CHECK(pumpUntil(*bus, [&] { return done.end.has_value() && !client.connected(); }));
   TEST_CHECK(done.end == SpeechClient::EndReason::Done);

@@ -103,6 +103,14 @@ StatusRow::StatusRow(float scale) : m_scale(scale) {
       m_onDrag(DragPhase::Move, data.sceneX, data.sceneY);
     }
   });
+  // The pointer was taken away (a lock, a grab): no release follows.
+  area->setOnCancel([this] {
+    if (m_drag == Drag::Dragging) {
+      cancelDrag();
+    } else {
+      m_drag = Drag::Idle;
+    }
+  });
   area->setOnClick([this](const InputArea::PointerData& data) {
     if (data.button == BTN_LEFT && m_drag == Drag::Dropped) {
       m_drag = Drag::Idle;

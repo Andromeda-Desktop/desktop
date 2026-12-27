@@ -5,6 +5,7 @@
 #include "dbus/network/network_backend.h"
 #include "dbus/network/network_secret_agent.h"
 
+#include <array>
 #include <functional>
 #include <memory>
 
@@ -39,4 +40,5 @@ private:
   std::unique_ptr<NetworkBackend> m_service;
   std::unique_ptr<NetworkSecretAgent> m_secretAgent;
   NameOwnerWatch m_nmOwner;
+  std::array<NameOwnerWatch, 2> m_standaloneOwners; // wpa_supplicant and iwd
 };

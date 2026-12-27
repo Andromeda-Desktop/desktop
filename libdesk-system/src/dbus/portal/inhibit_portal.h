@@ -8,16 +8,17 @@
 #include <string>
 #include <vector>
 
+#include "dbus/name_owner_watch.h"
 #include "protocols/ipc_channel.h"
 
 class SessionBus;
 class LogindService;
 
 // Serves org.freedesktop.impl.portal.Inhibit under org.freedesktop.impl.portal.desktop.andromeda.shell. Each request holds
-// logind block inhibitors (idle, sleep) until xdg-desktop-portal closes it; the shell's idle chain already honours
-// logind's idle BlockInhibited. Logout requests are kept with their reason for the session end, which lists them and
-// tells monitors Query End, then Ending (session-state 2, 3), so apps can save first. It closes windows once the
-// monitors have answered Query End.
+// logind block inhibitors (idle, sleep) until xdg-desktop-portal closes it or leaves the bus; the shell's idle chain
+// already honours logind's idle BlockInhibited. Logout requests are kept with their reason for the session end, which
+// lists them and tells monitors Query End, then Ending (session-state 2, 3), so apps can save first. It closes windows
+// once the monitors have answered Query End.
 class InhibitPortal {
 public:
   InhibitPortal(SessionBus& bus, LogindService* logind);
@@ -62,9 +63,11 @@ private:
   void createMonitor(const std::string& sessionHandle);
   void answered(const std::string& sessionHandle);
   void close(const std::string& handle);
+  void closeAll();
 
   SessionBus& m_bus;
   std::unique_ptr<sdbus::IObject> m_object;
+  NameOwnerWatch m_frontendWatch;
   LogindService* m_logind;
   std::uint64_t m_nextEntryId = 0;
   std::shared_ptr<int> m_aliveToken = std::make_shared<int>(0);

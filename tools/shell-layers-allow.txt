@@ -45,7 +45,7 @@ shell shell/switcher 1
 shell/activity shell/settings 3
 shell/auth shell/wallpaper 2
 shell/bar capture 4
-shell/bar shell/dock 8
+shell/bar shell/dock 7
 shell/bar shell/live_activity 17
 shell/bar shell/phone 1
 shell/bar shell/settings 1

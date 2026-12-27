@@ -42,7 +42,7 @@ public:
   void setOnSecondaryClick(std::function<void(float sceneX, float sceneY)> callback);
   // A left-button drag past a few px: Move per motion, then Drop on release (no click). The row dims while it drags.
   enum class DragPhase : std::uint8_t { Move, Drop, Cancel };
-  // Ends a drag in progress with Cancel (Escape); the release that follows neither drops nor clicks.
+  // Ends a drag in progress with Cancel (Escape; also when the pointer is taken away); the release that follows neither drops nor clicks.
   void cancelDrag();
   void setOnDrag(std::function<void(DragPhase phase, float sceneX, float sceneY)> callback) { m_onDrag = std::move(callback); }
   // The name becomes a field holding `name`; done gets the new text on Return or focus loss, nullopt on Escape.

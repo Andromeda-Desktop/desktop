@@ -58,10 +58,10 @@ bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).
 Settings: Tint moves every range toward a frosted end, so it never makes text harder to read; Blur, Lens and Edge light follow
 their sliders; Edge light rests at half of its brightest. Reduce transparency makes every role one flat tone.
 
-Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper over a top scrim, 56 px from the
-screen edge: black 32 % -> 12 % at half -> 0 behind white ink, white 45 % -> 15 % -> 0 behind label_1 ink. The
-compositor samples the backdrop under the bar; the ink flips at glass::kAdaptLuminance with glass::kAdaptDeadband
-hysteresis, and the scrim follows the ink. No per-item shadow. Ink meets 4.5:1 over the scrimmed backdrop.
+Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper. White ink has a scrim, 56 px from the
+screen edge: black 32 % -> 12 % at half -> 0; label_1 ink, on a bright wallpaper, has none. The compositor samples the
+backdrop under the bar; the ink flips at `bar_scrim.ink_flip` with glass::kAdaptDeadband hysteresis. No per-item shadow.
+Ink meets 4.5:1 over an even backdrop.
 
 ### 5.4 Elevation
 

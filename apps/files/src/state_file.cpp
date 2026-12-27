@@ -5,6 +5,8 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <fstream>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <unistd.h>
 
@@ -36,4 +38,22 @@ bool writeStateFile(const std::filesystem::path& path, std::string_view content)
     ::unlink(tmp.c_str());
   }
   return ok;
+}
+
+bool writeStateJson(const std::filesystem::path& path, const nlohmann::json& doc, int indent) {
+  std::error_code ec;
+  const auto size = std::filesystem::file_size(path, ec);
+  if (ec != std::errc::no_such_file_or_directory && (ec || size > 0)) {
+    std::ifstream in(path);
+    const auto old = nlohmann::json::parse(in, nullptr, false);
+    if (old.type() != doc.type() && !old.is_null()) {
+      std::filesystem::rename(path, path.string() + ".bad", ec);
+      if (ec) {
+        kLog.warn("save {}: its old text cannot be kept: {}", path.string(), ec.message());
+        return false;
+      }
+      kLog.warn("{} could not be read: kept as .bad", path.string());
+    }
+  }
+  return writeStateFile(path, doc.dump(indent) + '\n');
 }

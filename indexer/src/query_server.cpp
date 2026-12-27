@@ -12,6 +12,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <optional>
 
 namespace andromeda::index {
@@ -20,6 +21,7 @@ namespace andromeda::index {
     constexpr std::size_t kMaxLine = 4096;
     constexpr std::size_t kContentRows = 3;
     constexpr long kMinTextQuery = 4;
+    constexpr std::size_t kPageBytes = 64UL * 1024; // of paths
     constexpr std::string_view kKindPrefix = "kind:";
     constexpr int kFirstPassedFd = 3; // SD_LISTEN_FDS_START
     constexpr LatestRequest::Ticket kNoTicket{};
@@ -34,6 +36,19 @@ namespace andromeda::index {
           return 'r';
       }
       return 'f';
+    }
+
+    void addRow(std::string& out, const FileRow& row, char match) {
+      // A path with a tab or a newline cannot be framed in this protocol.
+      if (row.path.find_first_of("\t\n") == std::string::npos) {
+        out += std::format("{}\t{}\t{}\t{}\t{}\n", row.path, row.mtime, row.size, typeLetter(row.type), match);
+      }
+    }
+
+    template <typename T> std::optional<T> parseNumber(std::string_view text) {
+      T value{};
+      const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+      return error == std::errc{} && end == text.data() + text.size() ? std::optional(value) : std::nullopt;
     }
 
     int passedSocket() {
@@ -69,8 +84,8 @@ namespace andromeda::index {
     fds.push_back({.fd = m_listen, .events = POLLIN, .revents = 0});
     fds.push_back({.fd = m_passages.fd(), .events = POLLIN, .revents = 0});
     for (const auto& [fd, client] : m_clients) {
-      // A client that waits for its passage is only watched for hanging up.
-      fds.push_back({.fd = fd, .events = client.waiting == kNoTicket ? short{POLLIN} : short{0}, .revents = 0});
+      // A client that waits for its answer is only watched for hanging up.
+      fds.push_back({.fd = fd, .events = client.waits() ? short{0} : short{POLLIN}, .revents = 0});
     }
   }
 
@@ -85,7 +100,7 @@ namespace andromeda::index {
         sendPassages();
       } else if (const auto client = m_clients.find(p.fd); client == m_clients.end()) {
         continue; // dropped while the passages went out
-      } else if (client->second.waiting != kNoTicket || !serve(p.fd)) {
+      } else if (client->second.waits() || !serve(p.fd)) {
         m_clients.erase(p.fd);
       }
     }
@@ -105,7 +120,7 @@ namespace andromeda::index {
         continue; // the client sees end of file
       }
       const int fd = peer->conn.get();
-      m_clients.emplace(fd, Client{.conn = std::move(peer->conn), .reader = ipc::LineReader(kMaxLine), .slot = std::move(*slot), .waiting = {}});
+      m_clients.emplace(fd, Client{.conn = std::move(peer->conn), .reader = ipc::LineReader(kMaxLine), .slot = std::move(*slot), .waiting = {}, .changes = {}});
     }
   }
 
@@ -113,25 +128,25 @@ namespace andromeda::index {
     ipc::LineReader& reader = m_clients.at(fd).reader;
     // A client that half-closes after its request still gets the answer.
     std::string out;
-    const auto& waiting = m_clients.at(fd).waiting;
+    const Client& client = m_clients.at(fd);
     do {
-      while (waiting == kNoTicket) {
+      while (!client.waits()) {
         auto line = reader.nextLine();
         if (!line) {
           break;
         }
-        if (!askPassage(fd, *line)) {
+        if (!askPassage(fd, *line) && !askChanges(fd, *line)) {
           out += answer(*line);
         }
       }
-    } while (waiting == kNoTicket && reader.readFrom(fd) > 0);
+    } while (!client.waits() && reader.readFrom(fd) > 0);
     if (reader.state() == ipc::LineReader::State::TooLong) {
       return false;
     }
-    // Answers are at most kMaxLimit rows and fit the socket buffer; a client that does not read is dropped
+    // Answers are at most kMaxLimit rows or kPageBytes and fit the socket buffer; a client that does not read is dropped
     // rather than allowed to block the daemon.
     const bool sent = out.empty() || send(fd, out.data(), out.size(), MSG_NOSIGNAL | MSG_DONTWAIT) == static_cast<ssize_t>(out.size());
-    return sent && (waiting != kNoTicket || reader.state() == ipc::LineReader::State::Reading);
+    return sent && (client.waits() || reader.state() == ipc::LineReader::State::Reading);
   }
 
   bool QueryServer::askPassage(int fd, std::string_view line) {
@@ -145,6 +160,60 @@ namespace andromeda::index {
     m_passages.ask(ticket, std::string(line.substr(tab + 1)),
                    std::string(line.substr(kPassage.size(), tab - kPassage.size())));
     return true;
+  }
+
+  bool QueryServer::askChanges(int fd, std::string_view line) {
+    constexpr std::string_view kChanges = "changes ";
+    if (!line.starts_with(kChanges)) {
+      return false;
+    }
+    line.remove_prefix(kChanges.size());
+    const std::size_t space = line.find(' ');
+    const auto kind = parseKind(line.substr(0, space));
+    const auto seen = space != std::string_view::npos ? parseNumber<std::uint64_t>(line.substr(space + 1)) : std::nullopt;
+    if (!kind || !seen) {
+      return false; // answer() gives the empty line
+    }
+    m_clients.at(fd).changes = Client::Changes{.kind = *kind, .seen = *seen};
+    return true;
+  }
+
+  void QueryServer::tellChanges() {
+    std::vector<int> ready;
+    for (const auto& [fd, client] : m_clients) {
+      if (client.changes && m_db.changes(client.changes->kind) != client.changes->seen) {
+        ready.push_back(fd);
+      }
+    }
+    for (const int fd : ready) {
+      Client& client = m_clients.at(fd);
+      const std::string out = std::format("at {}\n\n", m_db.changes(client.changes->kind));
+      client.changes.reset();
+      if (send(fd, out.data(), out.size(), MSG_NOSIGNAL | MSG_DONTWAIT) != static_cast<ssize_t>(out.size()) || !serve(fd)) {
+        m_clients.erase(fd);
+      }
+    }
+  }
+
+  std::string QueryServer::answerEvery(std::string_view request) const {
+    const std::size_t space = request.find(' ');
+    const auto kind = parseKind(request.substr(0, space));
+    const auto after = space != std::string_view::npos ? parseNumber<std::int64_t>(request.substr(space + 1)) : std::nullopt;
+    if (!kind || !after) {
+      return "\n";
+    }
+    std::string out = std::format("at {}\n", m_db.changes(*kind));
+    if (*after == 0) {
+      for (const Child& root : m_db.children(0)) {
+        out += root.name.contains('\n') ? std::string() : std::format("root {}\n", root.name);
+      }
+    }
+    const FilePage page = m_db.filesOf(*kind, *after, kPageBytes);
+    for (const FileRow& row : page.rows) {
+      addRow(out, row, 'n');
+    }
+    out += page.next != 0 ? std::format("more {}\n\n", page.next) : "\n";
+    return out;
   }
 
   void QueryServer::sendPassages() {
@@ -164,6 +233,9 @@ namespace andromeda::index {
   }
 
   std::string QueryServer::answer(std::string_view line) const {
+    if (constexpr std::string_view kEvery = "every "; line.starts_with(kEvery)) {
+      return answerEvery(line.substr(kEvery.size()));
+    }
     const bool listing = line.starts_with("newest ");
     const bool scoped = line.starts_with("within ");
     const std::string_view kQuery = listing ? "newest " : scoped ? "within " : "query ";
@@ -230,27 +302,11 @@ namespace andromeda::index {
     // Names first; up to kContentRows rows stay free for files that match by their text.
     names.resize(std::min(names.size(), static_cast<std::size_t>(limit) - std::min(content.size(), kContentRows)));
     std::string out;
-    const auto add = [&out](const FileRow& row, char match) {
-      // A path with a tab or a newline cannot be framed in this protocol.
-      if (row.path.find_first_of("\t\n") != std::string::npos) {
-        return;
-      }
-      out += row.path;
-      out += '\t';
-      out += std::to_string(row.mtime);
-      out += '\t';
-      out += std::to_string(row.size);
-      out += '\t';
-      out += typeLetter(row.type);
-      out += '\t';
-      out += match;
-      out += '\n';
-    };
     for (const FileRow& row : names) {
-      add(row, 'n');
+      addRow(out, row, 'n');
     }
     for (std::size_t i = 0; names.size() + i < static_cast<std::size_t>(limit) && i < content.size(); ++i) {
-      add(content[i], 'c');
+      addRow(out, content[i], 'c');
     }
     out += '\n';
     return out;

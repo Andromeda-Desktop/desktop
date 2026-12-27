@@ -70,8 +70,9 @@ public:
     std::string id;             // matches listingId() while that listing shows
     bool dropTrash = false;     // a drop on this row moves to the Trash
     std::string art;            // Files art set name (files-icons/<art>.svg); empty = the glyph
-    // Favourites: above home. Tags: under the caption "Tags". Last: no caption (Trash).
-    enum class Group : std::uint8_t { Favourites, Locations, Tags, Last } group = Group::Locations;
+    // OpenNow: the first group, under the caption "Open now". Favourites: above home. Tags: under the caption "Tags".
+    // Last: no caption (Trash).
+    enum class Group : std::uint8_t { OpenNow, Favourites, Locations, Tags, Last } group = Group::Locations;
     std::optional<Color> dot;   // set: a 12 px round dot in this colour replaces the art (tags)
     std::optional<float> usage; // set: a 40 x 4 usage bar, 0..1 used (This PC)
     bool eject = false;         // an eject button that runs onEject
@@ -79,7 +80,10 @@ public:
     bool dropFiles = false;     // a host place that takes dropped files (a phone): DropTarget::place = id
     // Set: a drag moves this row before or after another row of its group that also sets onReorder.
     std::function<void(const Place& target, bool after)> onReorder;
+    std::string tooltip;
   };
+  // A sidebar row for a folder, with the name and picture it has under Favourites (home, Downloads).
+  [[nodiscard]] static Place placeFor(const std::filesystem::path& folder);
 
   struct Host {
     std::function<void()> invalidate;                           // a node changed in place: relayout + repaint
@@ -118,6 +122,8 @@ public:
     // Per-folder views (FILES-UI-SPEC §16): the view a folder opens with (nullopt = keep the current one), and the
     // view to keep after the user changes it there. Folders only: listings (Trash, Recents, search) never ask.
     std::function<std::optional<struct FileBrowserViewState>(const std::filesystem::path&)> viewFor;
+    // Set and returning true: the host shows something else in place of the view the Gallery was opened from.
+    std::function<bool()> leaveGallery;
     std::function<void(const std::filesystem::path&, const struct FileBrowserViewState&)> viewSaved;
     std::function<void(const std::filesystem::path&)> copyPath; // set: a path part's menu offers Copy Path
     // Set: a path part's menu has the host's "Open In" submenu for the folder, with entry ids from `firstId`; openIn
@@ -181,10 +187,15 @@ public:
     std::filesystem::path dropFolder;
     // Set: the listing draws this page instead of rows (This PC); built again on each content build.
     std::function<std::unique_ptr<Node>(float scale)> page;
+    // The page shows the listing's rows itself (the photo library): it stays when they change, its host keeps the
+    // selection with setSelection(), and the Gallery shows the rows one by one as for any listing.
+    bool pageOfRows = false;
     // Set: activating a row runs this first (folders inside an archive); true = handled.
     std::function<bool(const FileInfo&)> open;
     // Set: a bar above the rows (the archive Extract bar); built again on each content build.
     std::function<std::unique_ptr<Node>(float scale)> banner;
+    // Set: the order this listing opens in; a refresh under the same id keeps the order chosen since.
+    std::optional<FileSort> sort;
   };
 
   // The user's choices for the whole app (Files Settings); the defaults are what pickers and Photos do.
@@ -363,8 +374,14 @@ public:
   [[nodiscard]] std::vector<std::filesystem::path> selectedPaths() const;
   [[nodiscard]] std::vector<std::shared_ptr<const FileInfo>> selectedRows() const;
   [[nodiscard]] std::size_t selectionCount() const noexcept { return m_selected.size(); }
+  // Something is selected that did not come selected with the folder (Up selects the folder it left).
+  [[nodiscard]] bool selectionPicked() const { return !m_selected.empty() && m_selected != m_openedSelection; }
+  // The next layout has another width: the cursor's item stays in view if it is in view now.
+  void keepCursorInView();
   [[nodiscard]] std::filesystem::path pathOf(const FileInfo& info) const;
   void selectNames(const std::vector<std::string>& names);
+  void leaveGallery(); // back to the view it was opened from, or where Host::leaveGallery goes
+  void setSelection(std::set<std::string> names); // row names, all in the listing (Listing::pageOfRows)
   // FileManager1: exact siblings, including dotfiles only while selected in this folder view.
   void revealNames(const std::vector<std::string>& names);
   // Opens the file's folder with the file selected (Go to Folder on a file path, Show in Folder).
@@ -503,6 +520,7 @@ private:
   [[nodiscard]] std::vector<std::size_t> walkSelection() const;
   [[nodiscard]] std::optional<std::size_t> cursorIndex() const;
   [[nodiscard]] std::optional<std::size_t> indexOf(const std::string& name) const;
+  [[nodiscard]] std::optional<std::size_t> indexOfPath(const std::filesystem::path& path) const;
   [[nodiscard]] bool rowEnabled(const FileInfo& info) const;
   [[nodiscard]] HistoryEntry current() const;
   [[nodiscard]] std::size_t columns() const;
@@ -514,8 +532,8 @@ private:
   void syncGallery();
   void galleryStep(int delta);
   void galleryAction(std::string_view action, float sceneX, float sceneY);
-  void leaveGallery(); // Esc or the back button: the view the Gallery was opened from
   void syncCustomPage(Page& page);
+  [[nodiscard]] bool ownPageShown() const; // the listing's page, not hidden behind the Gallery
   void logGeometry();
   void springLoad();
   void placeRenameField();
@@ -571,7 +589,9 @@ private:
   struct PendingSelection {
     std::vector<std::string> names;
     bool exact = false;
+    bool opened = false; // comes with the folder
   } m_pendingSelect;
+  std::set<std::string> m_openedSelection; // what the folder opened with, until a press or a key selects
   bool m_pruneRevealPosted = false;
   void selectMatching(const std::vector<std::string>& names, bool exact);
   TypeAhead m_typeAhead;
@@ -684,6 +704,7 @@ private:
   std::optional<DropTarget> m_lastDrop;
 
   struct Rename {
+    std::uint64_t id = 0;     // a reply that comes late belongs to the field that asked
     std::string name; // FileInfo::name of the row
     std::string error;
     std::string text;    // the field text, kept across content rebuilds
@@ -692,6 +713,7 @@ private:
     bool busy = false;
   };
   std::optional<Rename> m_rename;
+  std::uint64_t m_renames = 0;
   std::string m_renamePending;
   std::string m_geometry; // last DESK_FILES_GEOMETRY dump
   int m_peekListener = 0;

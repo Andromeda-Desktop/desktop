@@ -6,6 +6,7 @@
 #include "render/core/render_styles.h"
 #include "render/scene/input_area.h"
 #include "render/scene/rect_node.h"
+#include "ui/controls/slider.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -117,24 +118,26 @@ RangeSlider::RangeSlider() {
     if (step <= 0.0) {
       return;
     }
-    auto nudge = [&](double delta) {
+    auto nudge = [&](double count) {
+      const double from = adjustHigh ? m_high : m_low;
+      const double next = m_step > 0.0 ? stopsAway(from, count, m_min, m_step) : from + count * step;
       if (adjustHigh) {
-        setHighValue(m_high + delta);
+        setHighValue(next);
       } else {
-        setLowValue(m_low + delta);
+        setLowValue(next);
       }
       if (m_onDragEnd) {
         m_onDragEnd();
       }
     };
     if (KeybindMatcher::matches(KeybindAction::Left, key.sym, key.modifiers)) {
-      nudge(Style::rtl() ? step : -step);
+      nudge(Style::rtl() ? 1.0 : -1.0);
     } else if (KeybindMatcher::matches(KeybindAction::Right, key.sym, key.modifiers)) {
-      nudge(Style::rtl() ? -step : step);
+      nudge(Style::rtl() ? -1.0 : 1.0);
     } else if (KeySymbol::isPageDown(key.sym)) {
-      nudge(-step * 10.0);
+      nudge(-10.0);
     } else if (KeySymbol::isPageUp(key.sym)) {
-      nudge(step * 10.0);
+      nudge(10.0);
     } else if (KeySymbol::isHome(key.sym)) {
       if (adjustHigh) {
         setHighValue(m_low);
@@ -364,10 +367,5 @@ float RangeSlider::thumbCenterX(double value) const noexcept {
 }
 
 double RangeSlider::snapped(double value) const noexcept {
-  const double clamped = std::clamp(value, m_min, m_max);
-  if (m_step <= 0.0 || m_max <= m_min) {
-    return clamped;
-  }
-  const double steps = std::round((clamped - m_min) / m_step);
-  return std::clamp(m_min + steps * m_step, m_min, m_max);
+  return nearestStop(value, m_min, m_max, m_step);
 }

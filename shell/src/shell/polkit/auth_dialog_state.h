@@ -30,7 +30,7 @@ struct AuthDialogActions {
   bool cancelPolkit = false;
   bool cancelAskpass = false;
   bool armIdleTimer = false;
-  // The mode changed: wipe the typed text, so it never goes to the other request.
+  // The shown request ended or another one takes its place: wipe the typed text, so it never goes to the other one.
   bool clearInput = false;
   // Make the panel match mode(): open, refresh or close it. Run deferred, never from inside a panel callback.
   bool syncPanel = false;

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -21,6 +22,8 @@ namespace {
   // Each session holds its whole input until end of file.
   constexpr std::size_t kMaxSessions = 8;
   constexpr std::size_t kMaxInputBytes = 16 * 1024 * 1024;
+  // An open may first ask the compositor for the focused output, which takes at most 250 ms.
+  constexpr auto kOpenDeadline = std::chrono::seconds(1);
 
 } // namespace
 
@@ -244,6 +247,13 @@ void DmenuIpcService::finalizeSession(Session& session) {
   );
   m_launcher.addProvider(std::move(provider));
   m_launcher.setScopedProvider(providerId, prompt);
+  // The panel says nothing when it cannot open (no usable screen): the client then gets its answer here.
+  session.openCheck.start(kOpenDeadline, [this, connFd] {
+    if (!m_panelManager->isOpenPanel("launcher")) {
+      kLog.warn("dmenu: the launcher did not open; closing the session");
+      completeSession(connFd, std::nullopt);
+    }
+  });
   m_panelManager->openPanel("launcher", PanelOpenRequest{});
 }
 

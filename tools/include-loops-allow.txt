@@ -1,5 +1,5 @@
 # include-loops allowlist: each loop is '<module> <count>' followed by its members. Loops only shrink; tools/include-loops.py --update.
-shell 40
+shell 39
   alarm
   calendar
   capture
@@ -37,7 +37,6 @@ shell 40
   shell/switcher
   shell/tray
   shell/wallpaper
-  speech
   system
   theme
 compositor 17

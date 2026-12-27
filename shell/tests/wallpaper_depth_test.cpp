@@ -403,6 +403,27 @@ namespace {
     TEST_CHECK(!awaitWorker(200) && f.cachedMasks() == 0);
   }
 
+  // A picture that takes the place of the old one while a worker reads it: a failure on it counts for the new version,
+  // so the helper never sees it twice. The delay sweeps over the time a worker needs.
+  void checkReplacedWhileRead() {
+    Fixture f;
+    f.want(true);
+    for (int round = 0; round < 200; ++round) {
+      f.helper.failed.clear(); // the shades come round again
+      f.write(0);
+      f.show({0});
+      TEST_CHECK(awaitWorker()); // the lookup; its answer starts the read
+      const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(2 * round);
+      while (std::chrono::steady_clock::now() < until) {
+      }
+      f.write(0);
+      f.awaitHelper();
+      f.helper.finish(Reply::BadExit);
+      f.show({0});
+      f.settle({0});
+    }
+  }
+
   void checkRandomSequences() {
     for (unsigned seed = 1; seed <= 60; ++seed) {
       std::mt19937 random(seed);
@@ -483,6 +504,7 @@ int main() {
   checkLateAndStaleResults();
   checkCacheKeepsTheRecentlyUsed();
   checkDestroyedWhileRunning();
+  checkReplacedWhileRead();
   checkRandomSequences();
   std::println("wallpaper_depth: ok");
   return 0;

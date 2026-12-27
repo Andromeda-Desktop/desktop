@@ -2,8 +2,10 @@
 #include "shell/desktop/desktop_icons.h"
 #include "core/input/cursor_shape.h"
 
+#include "a11y/a11y_roots.h"
 #include "config/atomic_file.h"
 #include "config/config_service.h"
+#include "config/safe_layer.h"
 #include "dbus/session_bus.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -15,6 +17,7 @@
 #include "render/render_target.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "shell/chrome_edges.h"
 #include "shell/desktop/desktop_file_ops.h"
 #include "shell/desktop/desktop_icon_name.h"
 #include "shell/panel/panel_manager.h"
@@ -34,6 +37,8 @@
 #include "ui/files/file_icon.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/file_utils.h"
+#include "util/json_text.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/drag_icon_surface.h"
 #include "wayland/dsk_surface_client.h"
@@ -207,6 +212,8 @@ void DesktopIcons::sync() {
     m_output = first;
     open();
   } else if (want) {
+    const shell::ChromeEdges edges = shell::unreservedRestingEdges(m_config->config(), outputs.front());
+    m_surface->setMargins(edges.top, edges.right, edges.bottom, edges.left);
     rebuildCells();
   }
 }
@@ -229,7 +236,9 @@ void DesktopIcons::open() {
       rebuildCells();
     });
   }
-  // Covers the usable area (exclusive zone 0), under windows; the keyboard only after a click on it.
+  // Covers the usable area (exclusive zone 0) that no resting bar or dock stands on, under windows; the keyboard only
+  // after a click on it.
+  const shell::ChromeEdges edges = shell::unreservedRestingEdges(m_config->config(), m_wayland->outputs().front());
   m_surface = std::make_unique<LayerSurface>(
       *m_wayland,
       LayerSurfaceConfig{
@@ -237,6 +246,10 @@ void DesktopIcons::open() {
           .layer = LayerShellLayer::Bottom,
           .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
           .exclusiveZone = 0,
+          .marginTop = edges.top,
+          .marginRight = edges.right,
+          .marginBottom = edges.bottom,
+          .marginLeft = edges.left,
           .keyboard = LayerShellKeyboard::OnDemand,
       }
   );
@@ -260,6 +273,7 @@ void DesktopIcons::open() {
       build();
     }
     syncContentRegion();
+    syncPlain();
   });
   if (!m_surface->initialize(m_output)) {
     kLog.warn("desktop icons: no surface on the first output");
@@ -900,6 +914,7 @@ void DesktopIcons::close() {
   m_sceneRoot.reset();
   m_dsk = nullptr;
   m_surface.reset();
+  m_plain = false;
   m_band = nullptr;
   m_cells.clear();
   m_output = nullptr;
@@ -1048,6 +1063,10 @@ std::string DesktopIcons::outputKey() const {
 }
 
 std::filesystem::path DesktopIcons::slotsFile() const {
+  // Beside the shell's own directory; in safe mode a copy that starts empty (FileUtils::setHistoryDir).
+  if (safe_layer::active()) {
+    return std::filesystem::path(FileUtils::stateDir()) / "desktop-icons.json";
+  }
   return std::filesystem::path(xdg::stateHome()) / "andromeda" / "desktop-icons.json";
 }
 
@@ -1092,7 +1111,7 @@ void DesktopIcons::saveSlots() const {
     output[name] = free != m_freeAt.end() ? nlohmann::json{slot.column, slot.row, free->second.first, free->second.second}
                                           : nlohmann::json{slot.column, slot.row};
   }
-  writeTextFileAtomicAsync(file, json.dump(2) + '\n');
+  writeTextFileAtomicAsync(file, jsonText(json, 2) + '\n');
 }
 
 void DesktopIcons::onCellMotion(float sceneX, float sceneY) {
@@ -1597,6 +1616,28 @@ void DesktopIcons::updateBand(float x, float y) {
     }
   }
   syncBand();
+}
+
+void DesktopIcons::syncPlain() {
+  const bool band = m_banding && (m_bandX0 != m_bandX1 || m_bandY0 != m_bandY1);
+  const bool empty = m_cells.empty() && !band && !m_dragging && !m_systemDrag;
+  if (!empty) {
+    if (std::exchange(m_plain, false)) {
+      m_surface->holdRender(false);
+    }
+    return;
+  }
+  const std::pair size{m_surface->width(), m_surface->height()};
+  if (m_plain && m_plainSize == size) {
+    return;
+  }
+  if (m_surface->showPlain(rgba(0.0F, 0.0F, 0.0F, 0.0F))) {
+    m_plain = true;
+    m_plainSize = size;
+    m_surface->holdRender(true);
+    // The held surface never renders, and a render is what tells assistive technology of the emptied tree.
+    a11y::markDirty();
+  }
 }
 
 void DesktopIcons::syncContentRegion() {

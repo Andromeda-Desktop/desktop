@@ -134,8 +134,12 @@ namespace xdpu {
       }
 
       if (pid == 0) {
-        // The portal ignores SIGPIPE; the command starts with the default.
+        // The portal ignores SIGPIPE and blocks SIGTERM; the command starts with the defaults.
         std::signal(SIGPIPE, SIG_DFL);
+        sigset_t none;
+        sigemptyset(&none);
+        ::sigprocmask(SIG_SETMASK, &none, nullptr);
+        ::setpgid(0, 0);
         ::dup2(stdinPipe[0], STDIN_FILENO);
         ::dup2(stdoutPipe[1], STDOUT_FILENO);
         closeFd(stdinPipe[0]);
@@ -146,12 +150,13 @@ namespace xdpu {
         _exit(127);
       }
 
+      ::setpgid(pid, pid); // also here: the child may not have come that far when it has to end
       closeFd(stdinPipe[0]);
       closeFd(stdoutPipe[1]);
       pidfd = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
       if (pidfd < 0) {
         std::fprintf(stderr, "dbus: pidfd_open failed for '%s': %s\n", command.c_str(), std::strerror(errno));
-        ::kill(pid, SIGKILL);
+        ::kill(-pid, SIGKILL);
         ::waitpid(pid, nullptr, 0);
         pid = -1;
         closeFd(stdinPipe[1]);
@@ -294,7 +299,7 @@ namespace xdpu {
       closeStdin();
       closeStdout();
       if (pid > 0) {
-        ::kill(pid, SIGTERM);
+        ::kill(-pid, SIGTERM); // the group: a shell can stay between the portal and the picker
         watchExit(self);
       }
     }
@@ -326,7 +331,7 @@ namespace xdpu {
         return;
       }
       // The loop reaps the terminated child after this object is gone.
-      ::kill(pid, SIGTERM);
+      ::kill(-pid, SIGTERM);
       // The watch owns itself through its callback and destroys itself there.
       auto reaper = std::make_shared<std::unique_ptr<FdWatch>>();
       *reaper = std::make_unique<FdWatch>(loop, pidfd, POLLIN, [reaper, child = pid, fd = pidfd](short) {

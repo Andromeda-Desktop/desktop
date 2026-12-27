@@ -66,7 +66,7 @@ struct StoreInstalled {
   std::vector<std::string> permissions;
   // When the store first saw it here, in unix seconds.
   std::int64_t since = 0;
-  // flathub, system (the distribution's packages) or snap.
+  // flathub, system (the distribution's packages), snap or file (an AppImage or a Debian package somebody opened).
   std::string source;
   // The desktop file that starts it, without ".desktop".
   std::string launch;
@@ -188,10 +188,56 @@ struct StoreJob {
   // the tool's own message.
   std::string reason;
   std::string message;
-  // Where the app comes from: flathub, system or snap.
+  // Where the app comes from: flathub, system, snap or file.
   std::string source;
 
   [[nodiscard]] bool ended() const noexcept { return state != "waiting" && state != "running"; }
+};
+
+// A downloaded AppImage or Debian package, and what an install of it would do on this computer.
+struct StoreFile {
+  // deb, appimage, page (a web page saved in its place), empty or other.
+  std::string kind;
+  // Of whoever made the file; `name` comes from the file's name when nothing inside tells it.
+  std::string name;
+  std::string summary;
+  std::string maker;
+  std::string version;
+  std::string package;
+  std::string homepage;
+  std::string icon;
+  std::uint64_t size = 0;
+  // The download stopped early: the bytes it should have, 0 when unknown.
+  bool cut = false;
+  std::uint64_t whole = 0;
+  bool noApp = false;   // a driver, a library, a command
+  bool updates = false; // it adds its maker's own source, so the system's updates bring its next version
+  // Where a browser says it came from: the host, and the address of the page.
+  std::string host;
+  std::string page;
+  // What this computer's distribution calls itself.
+  std::string system;
+  // What lookInside saw: an install of a file that changed since is refused.
+  std::string stamp;
+  // Empty, distribution (a Debian package on another system) or architecture (another kind of processor).
+  std::string fits;
+  // The same app in the store, or empty; its version is same, newer or older than the file, or it can't be compared.
+  std::string store;
+  std::string storeVersion;
+  std::string storeRelation;
+  bool storeHere = false;
+  // The version that is on this computer already; the file is the same, newer or older.
+  std::string here;
+  std::string hereId; // its id in installed(), empty when it did not come from a file
+  std::string hereLaunch;
+  std::string relation;
+  // Of a Debian package: what the person has to agree to, in words for installFile; and names of packages.
+  std::vector<std::string> accept;
+  std::vector<std::string> adds;
+  std::vector<std::string> renews;
+  std::vector<std::string> removes;
+  std::vector<std::string> missing;
+  std::uint64_t download = 0; // bytes for what it needs, without the file
 };
 
 // The app store: org.andromeda.Store1 (docs in system/data/org.andromeda.Store1.xml). Every call returns at once and
@@ -298,6 +344,16 @@ public:
   // Publishes a review for everybody to read; `done` gets the reason of a failure, or nothing.
   void writeReview(const std::string& id, const StoreReview& review, Failed done);
   void takeBackReview(const std::string& id, Failed done);
+  using File = std::function<void(std::optional<StoreFile>, std::string reason)>;
+  // What a downloaded file is, as far as its start tells, at once; lookInside reads all of it and asks what an install
+  // would do. Nothing of the file runs.
+  void lookAt(const std::string& path, File done);
+  void lookInside(const std::string& path, File done);
+  // `accepted`: StoreFile::accept, once the person agreed. `done` gets the job's number, or the reason of a refusal.
+  void installFile(const std::string& path, const StoreFile& file, const std::vector<std::string>& accepted,
+                   std::function<void(std::uint32_t job, std::string reason)> done);
+  // Starts an AppImage from a copy that is gone when the app is closed.
+  void openOnce(const std::string& path, const StoreFile& file, const std::string& activationToken, Failed done);
   // Fetches Flathub's list again.
   void refresh();
   void setInstalledCallback(std::function<void()> callback) { m_onInstalled = std::move(callback); }

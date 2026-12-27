@@ -25,8 +25,8 @@ namespace thumbnail_pipeline {
   // Asks an out-of-process thumbnailer to fill the freedesktop cache; true when it reports the file ready.
   using Thumbnailer = std::function<bool(const std::string& path, int targetPx)>;
 
-  // PNG, JPEG, GIF and BMP decode in process with wuffs and fill the WebP cache. Every other file, and one of those
-  // that wuffs cannot decode, goes to `thumbnailer`.
+  // PNG, JPEG, GIF, BMP and the picture inside a camera's raw file decode in process with wuffs and fill the WebP cache.
+  // Every other file, and one of those that wuffs cannot decode, goes to `thumbnailer`.
   [[nodiscard]] std::optional<Pixels>
   generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer);
 

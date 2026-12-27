@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/poll_source.h"
+#include "core/timer_manager.h"
 
 #include <cstddef>
 #include <functional>
@@ -51,6 +52,7 @@ private:
     std::string response;
     std::size_t responseSent = 0;
     std::string providerId; // set when the ephemeral provider has been added
+    Timer openCheck;        // ends the session when the launcher does not open
   };
 
   void acceptConnections();

@@ -150,6 +150,7 @@
     "name": "Chụp màn hình",
     "options": "Tùy chọn",
     "other-folder": "Khác trong Cài đặt…",
+    "page": "Trang",
     "photo": "Ảnh",
     "pointer": "Con trỏ",
     "preview": {
@@ -181,6 +182,18 @@
     "shown": "Hiện",
     "stop-timer": "Dừng hẹn giờ, còn {seconds} giây",
     "timer": "Hẹn giờ",
+    "whole-page": {
+      "close": "Đóng",
+      "done": "Xong",
+      "full": "Trang đã đạt độ dài tối đa",
+      "lost": "Cuộn ngược lại một chút",
+      "page-end": "Cuối trang",
+      "scroll": "Cuộn trang",
+      "scroll-itself": "Tự động cuộn",
+      "scrolling": "Đang cuộn…",
+      "stop": "Dừng",
+      "title": "Toàn trang"
+    },
     "window": "Cửa sổ"
   },
   "clipboard": {

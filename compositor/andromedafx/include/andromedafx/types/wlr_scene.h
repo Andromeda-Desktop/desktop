@@ -1615,6 +1615,14 @@ enum wlr_scene_capture_exclusion wlr_scene_output_capture_exclusion(const struct
 struct wlr_scene_buffer* wlr_scene_output_direct_scanout_buffer(const struct wlr_scene_output* scene_output);
 
 /**
+ * The dmabuf a plane gets for the buffer's content: the client's, or the staging copy of a shm buffer. The format is the
+ * content's own, also where the plane gets it without its alpha channel. False when no plane can take the content.
+ */
+bool wlr_scene_buffer_get_plane_dmabuf(
+    const struct wlr_scene_buffer* scene_buffer, struct wlr_dmabuf_attributes* attribs
+);
+
+/**
  * Draw the whole output again, as after a change of the color transform its
  * frames are built with.
  */

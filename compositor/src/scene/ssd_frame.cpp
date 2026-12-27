@@ -361,14 +361,26 @@ namespace andromeda {
     const bool mac = style == TitleBarStyle::Macos;
     // Untouched Andromeda lights: minimize #f5c824, maximize accent, close danger.
     const bool ownColors = colors == std::remove_cvref_t<decltype(colors)>{};
-    button(m_close, mac ? rgba(0xff5f57ffU) : ownColors ? rgba(tokens.danger) : colors.close, SsdFramePart::Close, true);
     button(
-        m_maximize, mac ? rgba(0x28c840ffU) : ownColors ? rgba(tokens.accent) : colors.maximize, SsdFramePart::Maximize,
-        m_maximizeEnabled
+        m_close,
+        mac ? rgba(Tokens::componentWindowButtonsClose)
+            : ownColors ? rgba(tokens.danger)
+                        : colors.close,
+        SsdFramePart::Close, true
     );
     button(
-        m_minimize, mac ? rgba(0xfebc2effU) : ownColors ? rgba(0xf5c824ffU) : colors.minimize, SsdFramePart::Minimize,
-        true
+        m_maximize,
+        mac ? rgba(Tokens::componentWindowButtonsZoom)
+            : ownColors ? rgba(tokens.accent)
+                        : colors.maximize,
+        SsdFramePart::Maximize, m_maximizeEnabled
+    );
+    button(
+        m_minimize,
+        mac ? rgba(Tokens::componentWindowButtonsMinimize)
+            : ownColors ? rgba(0xf5c824ffU)
+                        : colors.minimize,
+        SsdFramePart::Minimize, true
     );
 
     // Glyphs: Windows always (label_1, white on the close fill); lights only while the group is hovered.

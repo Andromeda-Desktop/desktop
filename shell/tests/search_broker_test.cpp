@@ -163,6 +163,11 @@ int main() {
   again.forget("Apps", "a");
   TEST_CHECK(again.getCount("Apps", "a") == 0 && !again.hasPicks("text 300"));
   TEST_CHECK(std::ranges::none_of(again.recent(), [](const UsageTracker::Use& use) { return use.resultId == "a"; }));
+  // A file name need not be UTF-8; such a result counts, and the rest is still saved.
+  again.record("Files", "/tmp/caf\xE9.txt");
+  again.recordPick("cafe", "Files", "/tmp/caf\xE9.txt");
+  again.recordSearch("caf\xE9");
+  TEST_CHECK(again.getCount("Files", "/tmp/caf\xE9.txt") == 1);
   again.clear();
   TEST_CHECK(again.searches().empty() && again.recent().empty());
 

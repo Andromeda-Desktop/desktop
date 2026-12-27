@@ -6,11 +6,25 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 
 using namespace editor;
+
+namespace {
+  // Takes the place of fsync(2) in this process: the tests see what is on disk at each sync, and can refuse it.
+  std::function<int(const Path&)> onSync;
+}
+
+extern "C" int fsync(int fd) {
+  if (!onSync) return 0;
+  std::error_code ec;
+  const int error=onSync(std::filesystem::read_symlink("/proc/self/fd/"+std::to_string(fd),ec));
+  errno=error;
+  return error ? -1 : 0;
+}
 
 namespace {
   void check(bool ok, const char* what) {
@@ -209,6 +223,72 @@ namespace {
     check(saveAs(fresh,draft).has_value() && load(fresh)->text=="replacement","a confirmed Save as still creates");
   }
 
+  // A power cut can land between any two steps of a save. What a step removes must already be on disk elsewhere.
+  void powerLoss(const Path& dir) {
+    const auto folder=dir/"power";
+    std::filesystem::create_directory(folder);
+    const auto file=folder/"doc.txt";
+    const auto read=[](const Path& path) {
+      std::ifstream stream(path);
+      return std::string(std::istreambuf_iterator<char>(stream),{});
+    };
+    const auto holds=[&](std::string_view text) {
+      return std::ranges::any_of(std::filesystem::directory_iterator(folder),
+                                 [&](const auto& e){ return read(e.path())==text; });
+    };
+    const auto entries=[&] { return std::ranges::distance(std::filesystem::directory_iterator(folder)); };
+    const auto write=[&](std::string_view text) { std::ofstream(file)<<text; return *version(file); };
+    const Draft draft{.text=Snapshot("typed")};
+
+    auto prior=write("before");
+    std::vector<std::string> steps;
+    onSync=[&](const Path& path) {
+      if (path==folder) steps.push_back("folder:"+read(file)+(holds("before") ? "+before" : ""));
+      else steps.push_back("bytes:"+read(path)+"/"+read(file));
+      return 0;
+    };
+    check(save(file,draft,prior).has_value(),"save an open file");
+    check(steps==std::vector<std::string>{"bytes:typed/before","folder:typed+before"},
+          "the new text is on disk before it takes the name, the name before the old text goes");
+    check(entries()==1 && read(file)=="typed","nothing is left beside the file");
+
+    std::filesystem::remove(file);
+    steps.clear();
+    check(save(file,draft,std::nullopt).has_value() && steps==std::vector<std::string>{"bytes:typed/","folder:typed"},
+          "a new file is on disk before the save reports it");
+
+    prior=write("before");
+    onSync=[&](const Path& path) { return path==folder ? 0 : EIO; };
+    const auto refused=save(file,draft,prior);
+    check(!refused && refused.error()==Failure::IO && read(file)=="before" && entries()==1,
+          "bytes the disk did not take never replace the file");
+    onSync=[&](const Path& path) { return path==folder ? EIO : 0; };
+    Path retained;
+    const auto unsure=save(file,draft,prior,&retained);
+    check(!unsure && unsure.error()==Failure::Retained && read(file)=="typed" && read(retained)=="before",
+          "both texts stay when the name may not be on disk");
+    std::filesystem::remove(retained);
+
+    prior=write("before");
+    onSync=[](const Path&) { return EINVAL; };
+    check(save(file,draft,prior).has_value() && read(file)=="typed" && entries()==1,
+          "a file system without sync still saves");
+
+    const auto id=draftPath(folder/"drafts");
+    steps.clear();
+    onSync=[&](const Path& path) {
+      steps.push_back(path==id.parent_path() ? "folder" : recover(id) ? "bytes, old draft" : "bytes, no draft");
+      return 0;
+    };
+    check(checkpoint(id,draft) && checkpoint(id,draft) &&
+          steps==std::vector<std::string>{"bytes, no draft","folder","bytes, old draft"},
+          "a draft is on disk before it replaces the last one, and a first draft keeps its name");
+    onSync=[](const Path&) { return EIO; };
+    check(!checkpoint(id,Draft{.text=Snapshot("later")}) && recover(id)->text.read()=="typed",
+          "a draft the disk did not take leaves the last one");
+    onSync=nullptr;
+  }
+
   std::string filler(std::size_t bytes) {
     std::string text;
     text.reserve(bytes+80);
@@ -314,6 +394,7 @@ int main() {
   links(dir);
   keepsGroup(dir);
   overwrite(dir);
+  powerLoss(dir);
   searching(dir);
   encodings(dir);
   roundTrip(dir);

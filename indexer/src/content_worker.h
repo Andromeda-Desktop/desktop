@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -29,6 +30,8 @@ namespace andromeda::index {
     // Files changed: look for work again. Live: the live lane first, then the bulk lane.
     void wake();
     void wakeLive();
+    // A lane found the index damaged and ended.
+    [[nodiscard]] bool damaged() const { return m_damaged; }
 
   private:
     struct Lane {
@@ -48,6 +51,7 @@ namespace andromeda::index {
     Lane m_live;
     std::unordered_set<std::int64_t> m_claimed;
     bool m_stop = false;
+    std::atomic<bool> m_damaged = false;
     std::thread m_bulkThread;
     std::thread m_liveThread;
   };

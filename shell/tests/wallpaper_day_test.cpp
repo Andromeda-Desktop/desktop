@@ -66,5 +66,15 @@ int main() {
   for (const char* broken : {"", "2", "2 ", "2 5000", "2 soon /home/me/two words.jpg", " 5000 /home/me/two words.jpg"}) {
     TEST_CHECK(!wallpaper::wasShown(broken, DayPart::Evening, 1, "/home/me/two words.jpg"));
   }
+
+  // Pictures on a timer: the first at once, the next an interval later.
+  std::int64_t last = -1;
+  TEST_CHECK(wallpaper::rotationDue(last, 9000, 600));
+  last = 9000;
+  TEST_CHECK(!wallpaper::rotationDue(last, 9599, 600) && wallpaper::rotationDue(last, 9600, 600));
+  // The clock went back by two hours: the next picture is one interval away, not two hours and one interval.
+  last = 9000;
+  TEST_CHECK(!wallpaper::rotationDue(last, 1800, 600));
+  TEST_CHECK(!wallpaper::rotationDue(last, 2399, 600) && wallpaper::rotationDue(last, 2400, 600));
   return 0;
 }
