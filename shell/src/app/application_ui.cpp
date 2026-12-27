@@ -322,6 +322,7 @@ void Application::initUiRenderSurfacesAndSettings() {
       }
   );
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
+  m_settingsWindow.setSpeakerTuning(&m_speakerTuning);
   m_settingsWindow.setBrightnessProvider([this] { return m_brightnessService.get(); });
   m_settingsWindow.setSpeechModels([this] { return m_speech ? &m_speech->models() : nullptr; });
   m_settingsWindow.setPictureTextModels([this] { return m_pictureText ? &m_pictureText->models() : nullptr; });
@@ -1743,7 +1744,7 @@ void Application::offerWindowsSpeakerTuning() {
                                            .summary = i18n::tr(key),
                                            .target = NoticeTarget::SettingsPage{"sound"}}
                                       );
-                                      m_settingsWindow.reloadSpeakerStatus();
+                                      m_speakerTuning.reload();
                                     });
                                   }},
         // The udisks mount may wait for the user's password.

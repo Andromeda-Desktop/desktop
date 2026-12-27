@@ -817,6 +817,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content_network.cpp',
   'src/shell/settings/settings_content_sound.cpp',
   'src/shell/settings/speaker_sound.cpp',
+  'src/shell/settings/speaker_tuning.cpp',
   'src/shell/settings/settings_content_users.cpp',
   'src/shell/settings/settings_content_privacy.cpp',
   'src/shell/settings/global_shortcuts_page_state.cpp',

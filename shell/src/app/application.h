@@ -85,6 +85,7 @@
 #include "shell/plugin_layer/plugin_layer_host.h"
 #include "shell/session/session_action_runner.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/speaker_tuning.h"
 #include "shell/session/power_overlay.h"
 #include "shell/stats/game_view.h"
 #include "shell/session/session_guard.h"
@@ -759,6 +760,7 @@ private:
   Signal<>::ScopedConnection m_wallpaperDepthChanged;
   // The wallpaper the lock editor's preview wants a mask for; empty = none.
   std::string m_editorDepthWallpaper;
+  settings::SpeakerTuning m_speakerTuning;
   SettingsWindow m_settingsWindow;
   LayerPopupHostRegistry m_layerPopupHosts;
   ColorPickerDialogPopup m_colorPickerDialogPopup;

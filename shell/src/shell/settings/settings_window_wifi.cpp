@@ -1,7 +1,5 @@
 #include "clipboard/clipboard_service.h"
 #include "config/config_service.h"
-#include "core/deferred_call.h"
-#include "core/process/process.h"
 #include "core/shared_worker.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
@@ -25,6 +23,7 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/speaker_tuning.h"
 #include "shell/settings/vpn_page.h"
 #include "system/desktop_entry.h"
 #include "system/display_manager.h"
@@ -296,15 +295,25 @@ void SettingsWindow::addBluetoothContent(
   );
 }
 
+void SettingsWindow::setSpeakerTuning(settings::SpeakerTuning* tuning) {
+  m_speakerTuning = tuning;
+  m_speakerTuningChanged = tuning->changed().connect([this] {
+    if (isOpen()) {
+      requestContentRebuild();
+    }
+  });
+}
+
 void SettingsWindow::addSoundContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
   if (m_buildPart != "sound") {
     return;
   }
-  if (m_speakerPhase == settings::SpeakerPhase::Unloaded) {
-    runSpeaker({"status"}, settings::SpeakerEvent::Open);
+  if (m_speakerTuning != nullptr) {
+    m_speakerTuning->open();
   }
+  const auto speakers = m_speakerTuning != nullptr ? m_speakerTuning->shown() : std::nullopt;
   PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr;
   m_soundSignature = settings::soundDeviceSignature(audio);
   m_soundProgramSliders.clear();
@@ -317,11 +326,21 @@ void SettingsWindow::addSoundContent(
           .outputSlider = &m_soundOutputSlider,
           .inputSlider = &m_soundInputSlider,
           .programSliders = &m_soundProgramSliders,
-          .speakerPhase = m_speakerPhase,
-          .speakerStatus = shownSpeakers() ? &*shownSpeakers() : nullptr,
-          .speakerError = m_speakerError,
-          .changeSpeakers = [this](const auto& edit) { changeSpeakers(edit); },
-          .importSpeakers = [this] { runSpeaker({"import-windows"}, settings::SpeakerEvent::Import); },
+          .speakerPhase = m_speakerTuning != nullptr ? m_speakerTuning->phase() : settings::SpeakerPhase::Unloaded,
+          .speakerStatus = speakers ? &*speakers : nullptr,
+          .speakerError = m_speakerTuning != nullptr ? m_speakerTuning->error() : std::string(),
+          .changeSpeakers =
+              [tuning = m_speakerTuning](const auto& edit) {
+                if (tuning != nullptr) {
+                  tuning->change(edit);
+                }
+              },
+          .importSpeakers =
+              [tuning = m_speakerTuning] {
+                if (tuning != nullptr) {
+                  tuning->importWindows();
+                }
+              },
           .rows = shownRows(),
           .factory = &factory,
           .appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); },
@@ -332,120 +351,6 @@ void SettingsWindow::addSoundContent(
           .testSound = m_testSound,
       }
   );
-}
-
-void SettingsWindow::reloadSpeakerStatus() {
-  // A running command reads the status itself when it ends.
-  if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {
-    m_speakerPhase = *next;
-    if (isOpen()) {
-      requestContentRebuild();
-    }
-  }
-}
-
-const std::optional<settings::SpeakerStatus>& SettingsWindow::shownSpeakers() const {
-  return m_speakersWanted ? m_speakersWanted : m_speakerStatus;
-}
-
-// The card shows the wanted sound at once. The command takes a second or so; what changes meanwhile goes to one more
-// command after it.
-void SettingsWindow::changeSpeakers(const std::function<void(settings::SpeakerStatus&)>& edit) {
-  if (!shownSpeakers()) {
-    return;
-  }
-  settings::SpeakerStatus wanted = *shownSpeakers();
-  edit(wanted);
-  if (wanted == *shownSpeakers()) {
-    return;
-  }
-  const bool switched = wanted.enabled != shownSpeakers()->enabled;
-  m_speakersWanted = std::move(wanted);
-  if (settings::speakerBusy(m_speakerPhase)) {
-    m_speakersChanged = true;
-  } else {
-    runSpeaker(settings::speakerArgs(*m_speakersWanted), settings::SpeakerEvent::Apply);
-  }
-  if (switched) {
-    requestContentRebuild();
-  }
-}
-
-// One andromeda-sound command at a time: speakerTransition rejects a second one.
-void SettingsWindow::runSpeaker(std::vector<std::string> args, settings::SpeakerEvent start) {
-  const auto next = settings::speakerTransition(m_speakerPhase, start);
-  if (!next) {
-    return;
-  }
-  const auto notice = settings::speakerNotice(std::exchange(m_speakerPhase, *next));
-  startSpeakerCommand(std::move(args));
-  if (settings::speakerNotice(m_speakerPhase) != notice) {
-    requestContentRebuild();
-  }
-}
-
-void SettingsWindow::startSpeakerCommand(std::vector<std::string> args) {
-  const bool status = args.front() == "status";
-  const bool import = args.front() == "import-windows";
-  args.insert(args.begin(), "andromeda-sound");
-  auto finish = [this, alive = std::weak_ptr<void>(m_aliveGuard), status, import](process::RunResult result) {
-    std::optional<settings::SpeakerStatus> parsed =
-        status && result ? settings::parseSpeakerStatus(result.out) : std::nullopt;
-    const bool ok = static_cast<bool>(result);
-    DeferredCall::callLater([this, alive, status, import, ok, parsed = std::move(parsed),
-                             err = std::move(result.err)]() mutable {
-      if (!alive.expired()) {
-        onSpeakerCommandDone(status, import, ok, std::move(parsed), err);
-      }
-    });
-  };
-  // Import can wait for the user's password (udisks mount); apply restarts the filter chain.
-  const auto timeout = import ? std::chrono::seconds(120) : std::chrono::seconds(15);
-  if (!process::runAsync(args, process::RunCallbacks{.onExit = std::move(finish)},
-                         process::RunOptions{.timeout = timeout})) {
-    onSpeakerCommandDone(status, import, false, std::nullopt, {});
-  }
-}
-
-void SettingsWindow::onSpeakerCommandDone(bool status, bool import, bool ok,
-                                          std::optional<settings::SpeakerStatus> parsed, const std::string& err) {
-  using E = settings::SpeakerEvent;
-  const auto shown = shownSpeakers();
-  const auto notice = settings::speakerNotice(m_speakerPhase);
-  E event = E::CommandDone;
-  if (status) {
-    event = parsed ? E::StatusOk : E::StatusFailed;
-    if (parsed) {
-      m_speakerStatus = std::move(parsed);
-    }
-  } else if (!import && !ok) {
-    event = E::ApplyFailed;
-    m_speakerError = i18n::tr("settings.sound.apply-error");
-  } else if (import && !ok) {
-    event = E::ImportFailed;
-    m_speakerError = i18n::tr(settings::speakerImportErrorKey(err));
-  }
-  if (const auto after = settings::speakerTransition(m_speakerPhase, event)) {
-    m_speakerPhase = *after;
-  }
-  // Apply and import end in Loading: read the new state.
-  if (m_speakerPhase == settings::SpeakerPhase::Loading) {
-    startSpeakerCommand({"status"});
-  } else if (m_speakerPhase == settings::SpeakerPhase::Ready && std::exchange(m_speakersChanged, false)) {
-    runSpeaker(settings::speakerArgs(*m_speakersWanted), E::Apply);
-  } else {
-    m_speakersChanged = false;
-    m_speakersWanted.reset();
-    // Closed during a command: the next open reads the status again.
-    if (!isOpen()) {
-      if (const auto closed = settings::speakerTransition(m_speakerPhase, E::Close)) {
-        m_speakerPhase = *closed;
-      }
-    }
-  }
-  if (isOpen() && (shownSpeakers() != shown || settings::speakerNotice(m_speakerPhase) != notice)) {
-    requestContentRebuild();
-  }
 }
 
 void SettingsWindow::onAudioChanged() {
