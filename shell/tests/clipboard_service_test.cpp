@@ -12,8 +12,10 @@
 #include "tests/test_deferred.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <fcntl.h>
@@ -29,6 +31,22 @@
 #include <thread>
 #include <unistd.h>
 #include <vector>
+
+namespace {
+
+  constexpr std::string_view kWatched = "first";
+  std::atomic<bool> gWatchFrees = false;
+  std::atomic<bool> gFreedReadable = false;
+
+} // namespace
+
+// Sees each block as it is freed, the last moment its bytes may be read.
+void operator delete(void* block, std::size_t size) noexcept {
+  if (gWatchFrees && std::string_view(static_cast<const char*>(block), size).contains(kWatched)) {
+    gFreedReadable = true;
+  }
+  ::operator delete(block);
+}
 
 namespace {
 
@@ -587,6 +605,15 @@ int main() {
 
         expect(load() == "first", "an evicted payload did not load again");
         expect(clipboard.history().front().data.empty(), "a payload loaded without a hold stayed after done");
+
+        {
+          auto hold = clipboard.holdPayloads();
+          expect(load() == "first", "an evicted payload did not load again");
+          gWatchFrees = true;
+          hold = {};
+          gWatchFrees = false;
+          expect(!gFreedReadable, "an evicted payload was freed without being overwritten");
+        }
 
         outlives = clipboard.holdPayloads();
         simulateCopy(clipboard, &offerIds[1], "text/plain;charset=utf-8", bytesOf("second"));
