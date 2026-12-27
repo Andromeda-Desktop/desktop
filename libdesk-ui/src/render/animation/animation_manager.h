@@ -104,6 +104,9 @@ public:
   // Steps every animation to frame time `now` by desk::motion::frameStepMs. A time earlier than the last
   // tick counts as the last tick, so surfaces that share this manager never step it twice or backwards.
   void tickAt(std::chrono::steady_clock::time_point now);
+  // Moves springs no tick has reached by one frame, for a frame drawn at `now` that would show them at their start
+  // value: the ones a surface started while it prepared that frame. Their completions and gates wait for the next tick.
+  void stepNew(std::chrono::steady_clock::time_point now);
   [[nodiscard]] bool hasActive() const;
 
 private:

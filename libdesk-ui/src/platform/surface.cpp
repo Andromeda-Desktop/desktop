@@ -1186,6 +1186,7 @@ void Surface::renderNow() {
     cancelQueuedFrameWork();
     cancelQueuedRender();
     preparePendingFrame();
+    stepNewAnimations();
     render();
   }
 }
@@ -1604,10 +1605,23 @@ void Surface::renderQueuedFrame() {
   }
 
   preparePendingFrame();
+  stepNewAnimations();
   const bool invalidated = m_sceneRoot != nullptr && (m_sceneRoot->paintDirty() || m_sceneRoot->layoutDirty());
   if (m_redrawRequested || invalidated) {
     render();
   }
+}
+
+void Surface::stepNewAnimations() {
+  if (m_animationManager == nullptr) {
+    return;
+  }
+  {
+    // The setters ask for a redraw; this frame is it.
+    ScopedBoolFlag preparing{m_inPrepareFrame};
+    m_animationManager->stepNew(std::chrono::steady_clock::now());
+  }
+  preparePendingFrame();
 }
 
 void Surface::queueStateCommit() {
