@@ -1876,14 +1876,6 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
           })
       );
     }
-    if (windowWidth >= settings::metrics::kSidebarBreak) {
-      row->addChild(iconButton(
-          "layout-sidebar", m_sidebarHidden ? "settings.window.show-sidebar" : "settings.window.hide-sidebar", [this] {
-            m_sidebarHidden = !m_sidebarHidden;
-            requestSceneRebuild();
-          }
-      ));
-    }
   } else if (searching) {
     row->addChild(iconButton(Style::rtl() ? "arrow-right" : "arrow-left", "settings.window.all-settings", [this] {
       goBack();
@@ -1959,7 +1951,8 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
   } else if (!home && searchHere) {
     row->addChild(iconButton("search", "settings.window.search", [this] { openSearch({}); }));
   }
-  if (home) {
+  // A page's menu holds the sidebar's switch too, so it stands wherever there is room for a sidebar.
+  if (home || windowWidth >= settings::metrics::kSidebarBreak) {
     auto menu = iconButton("more-vertical", "settings.window.more", [this] { openActionsMenu(); });
     m_actionsMenuButton = menu.get();
     row->addChild(std::move(menu));
