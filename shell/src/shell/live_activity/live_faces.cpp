@@ -1,4 +1,4 @@
-#include "shell/bar/widgets/live_faces.h"
+#include "shell/live_activity/live_faces.h"
 
 #include "calendar/calendar_service.h"
 #include "clipboard/clipboard_service.h"
@@ -8,7 +8,7 @@
 #include "net/url_open.h"
 #include "notification/notification_manager.h"
 #include "shell/live_activity/left_behind.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 #include "system/weather_service.h"
 #include "time/time_format.h"
 

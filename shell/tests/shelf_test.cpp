@@ -1,4 +1,4 @@
-#include "shell/shelf/held_files.h"
+#include "shelf/held_files.h"
 #include "core/files/directory_watcher.h"
 #include "platform/drop_target.h"
 #include "protocols/async_file_writer.h"

@@ -1,3 +1,4 @@
+#include "app/session_lock.h"
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
@@ -155,7 +156,7 @@ label = "Restart to firmware now"
       ++hooks;
       done(true);
     };
-    SessionActionRunner runner(platform, lockScreen, runnerHooks);
+    SessionActionRunner runner(platform, sessionLockOf(lockScreen), runnerHooks);
     if (interactive) {
       runner.requestFirmwareReboot(true, [&] { ++failures; });
     } else {
@@ -189,7 +190,7 @@ label = "Restart to firmware now"
       ++hooks;
       done(true);
     };
-    SessionActionRunner runner(platform, lockScreen, runnerHooks);
+    SessionActionRunner runner(platform, sessionLockOf(lockScreen), runnerHooks);
     SessionProvider launcher(&config, &runner);
     const auto results = launcher.query("");
     const auto item = std::ranges::find(results, "Restart to firmware now", &LauncherResult::title);
@@ -219,7 +220,7 @@ label = "Restart to firmware now"
     availability = "challenge";
     powerError = dismissal;
     int completed = 0;
-    SessionActionRunner runner(platform, lockScreen, {});
+    SessionActionRunner runner(platform, sessionLockOf(lockScreen), {});
     runner.requestFirmwareReboot(true, [&] { ++completed; });
     pump([&] { return completed != 0; });
     TEST_CHECK(completed == 1 && queries == 1 && sent == 1 && requestedInteractive && notices.empty());
@@ -243,7 +244,7 @@ label = "Restart to firmware now"
       hooksAfterAuthorization += authorized == 1 ? 1 : 0;
       done(true);
     };
-    SessionActionRunner runner(platform, lockScreen, runnerHooks);
+    SessionActionRunner runner(platform, sessionLockOf(lockScreen), runnerHooks);
     runner.requestFirmwareReboot(true, [&] { ++completed; });
     const bool granted = authorizeError.empty();
     pump([&] { return granted ? sent == 1 : completed == 1; });
@@ -275,7 +276,7 @@ label = "Restart to firmware now"
 
   queries = sent = 0;
   requestedInteractive = false;
-  SessionActionRunner runner(platform, lockScreen);
+  SessionActionRunner runner(platform, sessionLockOf(lockScreen));
   ControlCenterServices services{.ipc = &ipc, .sessionGuard = &guard};
   runSessionAction("reboot", services, true);
   TEST_CHECK(sessions == 0 && ordinaryRestarts == 0); // Missing callback must not restart normally.

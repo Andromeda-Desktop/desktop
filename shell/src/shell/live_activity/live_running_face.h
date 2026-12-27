@@ -2,7 +2,7 @@
 
 #include "countdown/countdown.h"
 #include "i18n/i18n.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 #include "shell/live_activity/live_place_view.h"
 
 #include <algorithm>

@@ -1,7 +1,7 @@
 #include "core/deferred_call.h"
 #include "render/core/image_encoder.h"
 #include "render/core/image_file_loader.h"
-#include "shell/wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "tests/test_check.h"
 
 #include <algorithm>

@@ -8,7 +8,7 @@
 #include "core/log.h"
 #include "i18n/i18n.h"
 #include "render/render_context.h"
-#include "shell/settings/settings_selection_style.h"
+#include "design_tokens.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/wallpaper/panel/wallpaper_panel.h"
 #include "ui/builders.h"
@@ -351,7 +351,7 @@ bool WallpaperWindow::onPointerEvent(const PointerEvent& event) {
     if (onThis || m_pointerInside) {
       m_inputDispatcher.pointerMotion(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
       // The header row doubles as the title bar: a press on empty space there moves the window.
-      const bool inTitleBar = event.sy < settings::metrics::kTitleBarHeight * uiScale();
+      const bool inTitleBar = event.sy < Tokens::sizeRowTwo * uiScale();
       if (event.pressed && event.button == BTN_LEFT && inTitleBar && m_inputDispatcher.hoveredArea() == nullptr) {
         m_surface->beginMove(event.serial);
       } else {

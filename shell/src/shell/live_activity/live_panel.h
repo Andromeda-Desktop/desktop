@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shell/bar/widgets/live_faces.h"
+#include "shell/live_activity/live_faces.h"
 #include "shell/live_activity/live_place_view.h"
 #include "shell/panel/panel.h"
 

@@ -1,7 +1,7 @@
 // The auto-hide slide moves the dock panel, with its shadow, off its surface toward the anchored edge, while the
 // hidden hover strip stays on that screen edge (docs/architecture-v2.md §7).
 #include "config/config_types.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "tests/test_check.h"
 #include "ui/shadow_style.h"
 #include "wayland/surface.h"

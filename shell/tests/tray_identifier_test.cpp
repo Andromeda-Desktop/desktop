@@ -1,4 +1,4 @@
-#include "shell/tray/tray_identifier.h"
+#include "system/tray_identifier.h"
 #include "tests/test_check.h"
 
 int main() {

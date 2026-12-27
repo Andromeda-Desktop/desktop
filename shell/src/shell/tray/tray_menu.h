@@ -17,6 +17,12 @@ class RenderContext;
 class WaylandConnection;
 struct PointerEvent;
 
+// What the menu takes from the tray widget's settings.
+struct TrayMenuSettings {
+  bool drawer = false;
+  std::vector<std::string> pinned;
+};
+
 // The dbusmenu of a tray item in the shell's menu: it loads the rows, keeps them current while the menu is open and
 // tells the app what opened, closed and was picked.
 class TrayMenu {
@@ -26,7 +32,11 @@ public:
   TrayMenu(const TrayMenu&) = delete;
   TrayMenu& operator=(const TrayMenu&) = delete;
 
-  void initialize(WaylandConnection& wayland, ConfigService* config, TrayService* tray, RenderContext* renderContext);
+  // `settings` answers for `config` as it is at the call.
+  void initialize(
+      WaylandConnection& wayland, ConfigService* config, TrayService* tray, RenderContext* renderContext,
+      std::function<TrayMenuSettings()> settings
+  );
   void onTrayChanged();
 
   void toggleForItem(const std::string& itemId, float contentScale, const TrayMenuAnchor& anchor);
@@ -61,6 +71,7 @@ private:
   ConfigService* m_config = nullptr;
   TrayService* m_tray = nullptr;
   RenderContext* m_renderContext = nullptr;
+  std::function<TrayMenuSettings()> m_settings;
 
   std::unique_ptr<ContextMenuPopup> m_menu;
   bool m_open = false;

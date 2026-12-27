@@ -18,7 +18,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/chrome_edges.h"
-#include "shell/desktop/desktop_file_ops.h"
+#include "dbus/desktop_file_ops.h"
 #include "shell/desktop/desktop_icon_name.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"

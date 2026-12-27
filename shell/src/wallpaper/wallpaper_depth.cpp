@@ -1,4 +1,4 @@
-#include "shell/wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_depth.h"
 
 #include "core/blocking_pool.h"
 #include "core/files/directory_scanner.h"

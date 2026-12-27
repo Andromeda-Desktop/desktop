@@ -2,7 +2,7 @@
 
 #include "core/files/file_watcher.h"
 #include "render/core/glass_shape.h"
-#include "shell/wallpaper/depth_front.h"
+#include "wallpaper/depth_front.h"
 
 #include <cstdint>
 #include <filesystem>

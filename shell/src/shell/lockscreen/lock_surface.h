@@ -29,7 +29,7 @@
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
 #include "shell/osk/osk_overlay.h"
-#include "shell/wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "wayland/surface.h"
 
 #include <array>

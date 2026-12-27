@@ -2,7 +2,7 @@
 
 #include "core/timer_manager.h"
 #include "shell/bar/widget.h"
-#include "shell/bar/widgets/live_faces.h"
+#include "shell/live_activity/live_faces.h"
 #include "shell/live_activity/live_place_view.h"
 
 #include <functional>

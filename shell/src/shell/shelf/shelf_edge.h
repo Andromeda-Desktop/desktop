@@ -6,7 +6,8 @@
 #include "wayland/glass_surface.h"
 #include "wayland/layer_surface.h"
 
-class Dock;
+#include <functional>
+
 class Box;
 class ConfigService;
 class Label;
@@ -17,10 +18,18 @@ class DragIconSurface;
 
 namespace shelf {
   class Store;
+  // What the Shelf does with the dock; `app/` sets all three.
+  struct DockHooks {
+    // Gives the dock the held files to draw, or takes them back with nullptr; the function runs when the dock's
+    // visibility changed.
+    std::function<void(Store*, std::function<void()>)> setShelf;
+    std::function<void()> shelfChanged;
+    std::function<bool(wl_output*)> visibleOn;
+  };
   // One surface at a time, even when a client crosses outputs or the dock auto-hides during a drag.
   class Edge {
   public:
-    Edge(Store&, ShellWaylandConnection&, ConfigService&, RenderContext&, Dock&);
+    Edge(Store&, ShellWaylandConnection&, ConfigService&, RenderContext&, std::function<bool(wl_output*)> dockVisibleOn);
     ~Edge();
     void drag(const ShellWaylandConnection::ShelfDrag&);
     void sync();
@@ -46,7 +55,7 @@ namespace shelf {
     ShellWaylandConnection& m_wayland;
     ConfigService& m_config;
     RenderContext& m_context;
-    Dock& m_dock;
+    std::function<bool(wl_output*)> m_dockVisibleOn;
     std::unique_ptr<LayerSurface> m_surface;
     GlassSurface m_glass;
     AnimationManager m_motion;

@@ -1,7 +1,7 @@
 #include "core/files/resource_paths.h"
 #include "shell/dock/dock_items.h"
 
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 #include "ui/controls/count_badge.h"
 #include "ui/controls/progress_bar.h"
 #include "config/app_icon_settings.h"
@@ -15,7 +15,7 @@
 #include "render/core/renderer.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
 #include "shell/dock/dock_model.h"
 #include "shell/tooltip/tooltip_manager.h"

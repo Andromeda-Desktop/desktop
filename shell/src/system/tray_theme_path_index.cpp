@@ -1,10 +1,10 @@
-#include "shell/tray/tray_theme_path_index.h"
+#include "system/tray_theme_path_index.h"
 
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "core/shared_worker.h"
 #include "protocols/xdg_dirs.h"
-#include "shell/tray/tray_identifier.h"
+#include "system/tray_identifier.h"
 #include "util/string_utils.h"
 
 #include <cstdlib>

@@ -101,7 +101,7 @@
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
-#include "shell/tray/tray_drawer_panel.h"
+#include "shell/bar/widgets/tray_drawer_panel.h"
 #include "shell/wallpaper/panel/wallpaper_panel.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/brightness_service.h"
@@ -1129,7 +1129,7 @@ void Application::initIpc() {
   );
 
   registerCalendarIpc(m_ipcService, m_calendarService);
-  registerSessionIpc(m_ipcService, m_sessionActionRunner, m_lockScreen, m_configService);
+  registerSessionIpc(m_ipcService, m_sessionActionRunner, m_configService);
 
   if (powerProfiles() != nullptr) {
     registerPowerProfilesIpc(m_ipcService, *powerProfiles(), [this](std::string_view profile) {

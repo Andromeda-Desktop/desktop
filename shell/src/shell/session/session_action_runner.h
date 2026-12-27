@@ -9,7 +9,16 @@
 #include <string_view>
 
 class CompositorPlatform;
-class LockScreen;
+
+// The lock screen as session actions use it. All four are set from construction (app/session_lock.h).
+struct SessionLock {
+  // False when the lock could not be requested.
+  std::function<bool()> lock;
+  std::function<bool()> lockDown;
+  // Runs `then` once the session is locked.
+  std::function<void(std::function<void()> then)> runAfterLocked;
+  std::function<void()> prepareForSleep;
+};
 
 struct SessionActionHooks {
   using AsyncHook = std::function<void(std::function<void(bool ok)> done)>;
@@ -32,8 +41,9 @@ public:
   // Only explicit Launcher actions may ask the authentication agent during a hibernate request.
   enum class PowerInteraction : std::uint8_t { Unattended, Manual };
 
-  explicit SessionActionRunner(CompositorPlatform& platform, LockScreen& lockScreen, SessionActionHooks hooks = {});
+  explicit SessionActionRunner(CompositorPlatform& platform, SessionLock lock, SessionActionHooks hooks = {});
 
+  [[nodiscard]] const SessionLock& sessionLock() const noexcept { return m_lock; }
   void setHooks(SessionActionHooks hooks);
   void setPowerConfig(const SessionSettings::PowerConfig& power);
   // `failed` runs on the main loop when the action could not start or its command exited non-zero.
@@ -88,7 +98,7 @@ private:
   void runCommand(const SessionAction& run, std::string command, std::function<void()> failed) const;
 
   CompositorPlatform& m_platform;
-  LockScreen& m_lockScreen;
+  SessionLock m_lock;
   SessionActionHooks m_hooks;
   std::shared_ptr<void> m_aliveGuard = std::make_shared<int>(0);
   // Main loop only.

@@ -2,8 +2,8 @@
 
 #include "config/config_service.h"
 #include "render/scene/node.h"
-#include "shell/bar/widgets/live_running_face.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity/live_running_face.h"
+#include "shell/live_activity.h"
 #include "ui/style.h"
 
 #include <algorithm>

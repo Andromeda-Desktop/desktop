@@ -78,18 +78,6 @@ namespace shell::dock {
     return x >= ax && x < ax + area->width() && y >= ay && y < ay + area->height();
   }
 
-  std::vector<std::filesystem::path> localPaths(const std::string& uriList, bool requireAll) {
-    std::vector<std::filesystem::path> out;
-    for (const std::string& uri : uri::parseUriList(uriList)) {
-      if (std::string path = pathOf(uri); !path.empty()) {
-        out.emplace_back(std::move(path));
-      } else if (requireAll) {
-        return {};
-      }
-    }
-    return out;
-  }
-
   bool takesFiles(const DesktopEntry& entry) {
     for (const char* code : {"%f", "%F", "%u", "%U"}) {
       if (entry.exec.find(code) != std::string::npos) {

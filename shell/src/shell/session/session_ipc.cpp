@@ -5,7 +5,6 @@
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
 #include "session/session_settings.h"
-#include "shell/lockscreen/lock_screen.h"
 #include "shell/session/session_action_meta.h"
 #include "shell/session/session_action_runner.h"
 
@@ -27,8 +26,8 @@ namespace {
 
 } // namespace
 
-void registerSessionIpc(IpcService& ipc, SessionActionRunner& runner, LockScreen& lockScreen, ConfigService& config) {
-  const auto dispatch = [&runner, &lockScreen, &config](const std::string& args) -> std::string {
+void registerSessionIpc(IpcService& ipc, SessionActionRunner& runner, ConfigService& config) {
+  const auto dispatch = [&runner, &config](const std::string& args) -> std::string {
     const auto parts = noctalia::ipc::splitWords(args);
     if (parts.empty()) {
       return "error: session requires "
@@ -45,7 +44,7 @@ void registerSessionIpc(IpcService& ipc, SessionActionRunner& runner, LockScreen
       if (!config.isLockScreenEnabled()) {
         return "error: lock screen disabled\n";
       }
-      if (*action == "lock_down" ? lockScreen.lockDown() : lockScreen.lock()) {
+      if (*action == "lock_down" ? runner.sessionLock().lockDown() : runner.sessionLock().lock()) {
         return "ok\n";
       }
       return "error: lock screen unavailable\n";

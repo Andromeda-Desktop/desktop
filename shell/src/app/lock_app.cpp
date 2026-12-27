@@ -11,6 +11,7 @@
 #include "protocols/heap.h"
 #include "protocols/run_record.h"
 #include "app/main_loop.h"
+#include "app/session_lock.h"
 #include "core/build_info.h"
 #include "app/timer_poll_source.h"
 #include "compositors/compositor_platform.h"
@@ -666,7 +667,7 @@ namespace {
     std::unique_ptr<NetworkLockClient> m_network;
 
     LockScreen m_lock;
-    SessionActionRunner m_sessionActions{m_platform, m_lock};
+    SessionActionRunner m_sessionActions{m_platform, sessionLockOf(m_lock)};
     scripting::ScriptApiContext m_scriptApi;
     // Declared after m_lock: hide() on destruction detaches its nodes from the live lock surfaces.
     LockscreenWidgetsHost m_widgetsHost;

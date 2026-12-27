@@ -8,7 +8,7 @@
 #include "motion/desk_motion.h"
 #include "ui/controls/lens_track.h"
 #include "shell/chrome_transition.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "render/scene/input_dispatcher.h"
 #include "shell/dock/dock_items.h"
 #include "shell/dock/dock_model.h"

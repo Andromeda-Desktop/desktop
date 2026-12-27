@@ -13,7 +13,7 @@
 #include "shell/auth/clock_glass_sync.h"
 #include "shell/lockscreen/lock_editor_slots.h"
 #include "shell/auth/auth_column.h"
-#include "shell/wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "wayland/layer_surface.h"
 
 #include <functional>

@@ -14,6 +14,7 @@
 #include "alerts/background_activity_monitor.h"
 #include "alerts/battery_warning_monitor.h"
 #include "app/service_host.h"
+#include "app/session_lock.h"
 #include "calendar/calendar_reminder_monitor.h"
 #include "calendar/calendar_service.h"
 #include "capture/recording_interface.h"
@@ -96,7 +97,7 @@
 #include "shell/window_menu/window_menu.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/wallpaper.h"
-#include "shell/wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "shell/activity/activity_window.h"
 #include "shell/wallpaper/wallpaper_window.h"
 #include "system/container_service.h"
@@ -691,7 +692,7 @@ private:
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;
   LockscreenWidgetsController m_lockscreenWidgetsController;
-  SessionActionRunner m_sessionActionRunner{m_compositorPlatform, m_lockScreen};
+  SessionActionRunner m_sessionActionRunner{m_compositorPlatform, sessionLockOf(m_lockScreen)};
   // Before m_panelManager: the polkit panel holds a pointer to it.
   AskpassBroker m_askpassBroker;
   AuthDialogState m_authDialog;

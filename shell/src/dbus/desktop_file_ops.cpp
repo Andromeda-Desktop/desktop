@@ -1,4 +1,4 @@
-#include "shell/desktop/desktop_file_ops.h"
+#include "dbus/desktop_file_ops.h"
 
 #include "core/deferred_call.h"
 #include "core/log.h"

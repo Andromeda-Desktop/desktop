@@ -11,14 +11,10 @@
 
 namespace {
 
-  // The runner keeps these references for logout and lock only, which this test never runs.
+  // The runner keeps this reference for logout only, which this test never runs.
   CompositorPlatform& unusedPlatform() {
     static int storage = 0;
     return *reinterpret_cast<CompositorPlatform*>(&storage);
-  }
-  LockScreen& unusedLockScreen() {
-    static int storage = 0;
-    return *reinterpret_cast<LockScreen*>(&storage);
   }
 
   SessionAction action(const char* name) { return {.action = name}; }
@@ -41,7 +37,7 @@ int main() {
     ++suspendArms;
     armedOffMain = armedOffMain || std::this_thread::get_id() != mainThread;
   };
-  SessionActionRunner runner(unusedPlatform(), unusedLockScreen(), hooks);
+  SessionActionRunner runner(unusedPlatform(), SessionLock{}, hooks); // this test never locks
   // Overrides keep the test away from logind: each power call launches `true`.
   runner.setPowerConfig({.suspend = "true", .reboot = "true"});
 

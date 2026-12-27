@@ -14,8 +14,8 @@
 #include "ipc/ipc_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
-#include "shell/bar/bar_corner_shape.h"
-#include "shell/bar/bar_reserved_zone.h"
+#include "bar/bar_corner_shape.h"
+#include "bar/bar_reserved_zone.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/chrome_motion.h"
@@ -23,7 +23,7 @@
 #include "shell/bar/widgets/dock_trash_widget.h"
 #include "shell/bar/widgets/shelf_widget.h"
 #include "shell/bar/widgets/taskbar_widget.h"
-#include "shell/dock/dock_drop.h"
+#include "net/uri.h"
 #include "shell/dock/dock_trash.h"
 #include "app_catalog/desktop_entry.h"
 #include "shell/shelf/shelf_store.h"
@@ -175,7 +175,7 @@ namespace {
                 [inst, settle](float x, float y, std::uint32_t, const std::string&, std::string data, DropTarget::Done done) {
                   settle();
                   if (const DockTrashWidget* trash = trashAt(*inst, x, y); trash != nullptr) {
-                    if (const auto paths = shell::dock::localPaths(data); paths.empty()) {
+                    if (const auto paths = uri::localPaths(data); paths.empty()) {
                       done(false);
                     } else if (done.take()) {
                       trash->trash().put(paths, std::move(done));

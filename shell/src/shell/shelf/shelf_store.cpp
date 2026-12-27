@@ -4,7 +4,7 @@
 #include "core/deferred_call.h"
 #include "core/freedesktop_thumbnails.h"
 #include "protocols/async_file_writer.h"
-#include "shell/dock/dock_drop.h"
+#include "net/uri.h"
 #include "util/file_utils.h"
 
 #include <algorithm>
@@ -281,7 +281,7 @@ namespace shelf {
       const auto list = std::make_shared<std::string>(bytes);
       BlockingPool::instance().run<bool>(
         m_alive, [result, data = std::move(bytes), captures = m_files.captures()]() mutable {
-          auto paths = shell::dock::localPaths(data, true);
+          auto paths = uri::localPaths(data, true);
           if (paths.empty()) {
             const auto urls = uri::parseUriList(data);
             result->web = !urls.empty() && std::ranges::all_of(urls, [](const auto& url) { return isWebUrl(url); });

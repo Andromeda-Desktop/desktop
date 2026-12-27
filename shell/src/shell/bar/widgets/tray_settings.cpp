@@ -1,4 +1,4 @@
-#include "shell/tray/tray_settings.h"
+#include "shell/bar/widgets/tray_settings.h"
 
 #include "config/config_service.h"
 

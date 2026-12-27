@@ -1,5 +1,5 @@
 #pragma once
-#include "shell/shelf/held_files.h"
+#include "shelf/held_files.h"
 #include <cstddef>
 #include <cstdint>
 #include <memory>

@@ -2,7 +2,7 @@
 // the icons inside the output.
 
 #include "config/config_types.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "tests/test_check.h"
 #include "ui/shadow_style.h"
 #include "wayland/surface.h"

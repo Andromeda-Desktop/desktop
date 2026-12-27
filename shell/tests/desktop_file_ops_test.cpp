@@ -2,7 +2,7 @@
 // and touches only its own.
 #include "core/timer_manager.h"
 #include "dbus/session_bus.h"
-#include "shell/desktop/desktop_file_ops.h"
+#include "dbus/desktop_file_ops.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"
 
