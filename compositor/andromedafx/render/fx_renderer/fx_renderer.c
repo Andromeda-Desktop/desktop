@@ -971,6 +971,8 @@ static bool warm_tex(void* shader) { return ensure_tex_program(shader); }
 static bool warm_glass(void* shader) { return ensure_glass_program(shader); }
 static bool warm_composite(void* shader) { return ensure_blur2_composite_program(shader); }
 static bool warm_probe(void* shader) { return ensure_probe_program(shader); }
+static bool fill_glass(void* shader) { return fill_glass_program(shader); }
+static bool fill_composite(void* shader) { return fill_blur2_composite_program(shader); }
 
 const struct wlr_drm_format_set* fx_renderer_get_render_formats(struct wlr_renderer* wlr_renderer) {
   return fx_get_render_formats(wlr_renderer);
@@ -1002,6 +1004,9 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   // The level sources first: the bar and the dock draw with them in the first frames.
   for (int source = GLASS_TONED; glass_programs && source >= GLASS_FINISHED; --source) {
     for (int part = GLASS_WHOLE; part <= GLASS_MAPPED; ++part) {
+      if (part == GLASS_FLARED || part == GLASS_SHAPED || part == GLASS_FRONTED) {
+        continue;
+      }
       jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[source][part]};
     }
   }
@@ -1010,9 +1015,7 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
   }
   struct blur2_composite_shader* glass[] = {
       &renderer->shaders.blur2_glass_composite,
-      &renderer->shaders.blur2_glass_composite_flares,
       &renderer->shaders.blur2_with_effects_glass_composite,
-      &renderer->shaders.blur2_with_effects_glass_composite_flares,
       &renderer->shaders.blur2_glass_composite_interior,
       &renderer->shaders.blur2_with_effects_glass_composite_interior,
   };
@@ -1025,7 +1028,46 @@ bool fx_renderer_warm_programs(struct wlr_renderer* wlr_renderer, bool glass_pro
     jobs[count++] = (struct program_job){warm_tex, &renderer->shaders.tex_content_rgbx};
     jobs[count++] = (struct program_job){warm_tex, &renderer->shaders.tex_content_effects_rgbx};
   }
+  if (glass_programs && program_cache_usable()) {
+    for (int source = GLASS_TONED; source >= GLASS_FINISHED; --source) {
+      jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[source][GLASS_FLARED]};
+      jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[source][GLASS_SHAPED]};
+      jobs[count++] = (struct program_job){fill_glass, &renderer->shaders.glass[source][GLASS_FRONTED]};
+    }
+    jobs[count++] = (struct program_job){fill_composite, &renderer->shaders.blur2_glass_composite_flares};
+    jobs[count++] = (struct program_job){fill_composite, &renderer->shaders.blur2_with_effects_glass_composite_flares};
+  }
   assert(count <= sizeof(jobs) / sizeof(jobs[0]));
   renderer->warmup = program_warmup_start(renderer->egl, jobs, count);
+  if (renderer->warmup != NULL && glass_programs) {
+    renderer->deferred_glass = 1u << FX_GLASS_FLARED | 1u << FX_GLASS_SHAPED | 1u << FX_GLASS_FRONTED;
+  }
   return renderer->warmup != NULL;
+}
+
+void fx_renderer_warm_glass_part(struct wlr_renderer* wlr_renderer, enum fx_glass_variant variant) {
+  if (!wlr_renderer_is_fx(wlr_renderer)) {
+    return;
+  }
+  struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  if ((renderer->deferred_glass & 1u << variant) == 0) {
+    return;
+  }
+  renderer->deferred_glass &= ~(1u << variant);
+  static const enum glass_part parts[] = {
+      [FX_GLASS_FLARED] = GLASS_FLARED,
+      [FX_GLASS_SHAPED] = GLASS_SHAPED,
+      [FX_GLASS_FRONTED] = GLASS_FRONTED,
+  };
+  struct program_job jobs[5];
+  size_t count = 0;
+  for (int source = GLASS_TONED; source >= GLASS_FINISHED; --source) {
+    jobs[count++] = (struct program_job){warm_glass, &renderer->shaders.glass[source][parts[variant]]};
+  }
+  if (variant == FX_GLASS_FLARED) {
+    jobs[count++] = (struct program_job){warm_composite, &renderer->shaders.blur2_glass_composite_flares};
+    jobs[count++] = (struct program_job){warm_composite, &renderer->shaders.blur2_with_effects_glass_composite_flares};
+  }
+  assert(count <= sizeof(jobs) / sizeof(jobs[0]));
+  program_warmup_add(renderer->warmup, jobs, count);
 }
