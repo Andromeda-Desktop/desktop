@@ -1,7 +1,6 @@
 #include "core/sys/sys.h"
 #include "application.h"
 #include "protocols/async_file_writer.h"
-#include "protocols/crash_capture.h"
 #include "protocols/heap.h"
 #include "protocols/run_record.h"
 #include "protocols/xdg_dirs.h"
@@ -102,9 +101,10 @@
 #include "app/speech_features.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
-#include "shell/launcher/launcher_panel.h"
+#include "shell/launcher/launcher.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
+#include "shell/safe_mode/safe_mode_panel.h"
 #include "shell/setup/setup_folder.h"
 #include "shell/setup/setup_keep_prompt.h"
 #include "shell/setup/setup_steps.h"
@@ -129,6 +129,7 @@
 #include "ui/dialogs/search_picker_popup.h"
 #include "ui/style.h"
 #include "util/file_utils.h"
+#include "util/json_text.h"
 #include "util/string_utils.h"
 
 #include <charconv>
@@ -193,14 +194,15 @@ namespace {
 void Application::writeShellHandoff() const {
   const std::filesystem::path path = runtimePath("andromeda/handoff.json");
   const std::string& panel = m_panelManager.activePanelId();
-  if (path.empty() || panel.empty() || m_panelManager.activePanel() == nullptr) {
+  // Only safe mode has its card, and shows it by itself.
+  if (path.empty() || panel.empty() || panel == SafeModePanel::kPanelId || m_panelManager.activePanel() == nullptr) {
     return;
   }
   const nlohmann::json handoff{
       {"version", 1}, {"panel", panel}, {"context", m_panelManager.activePanel()->handoffContext()}
   };
   // Synchronous: the shell exits right after, and the next shell must find the file.
-  if (!andromeda::writeFileReplacing(path, handoff.dump())) {
+  if (!andromeda::writeFileReplacing(path, jsonText(handoff))) {
     kLog.warn("cannot save the open panel '{}' for the next shell", panel);
     return;
   }
@@ -241,12 +243,17 @@ void trimAllocator() {
 }
 
 Application::Application()
-    : m_calculator(&m_configService, &m_httpClient, &m_dirWatcher),
+    : m_calculator(&m_httpClient, &m_dirWatcher, [this] { return m_configService.config().shell.offlineMode; }),
       m_lockKeysService(m_wayland),
       m_calendarService(m_configService, m_httpClient, m_secretStore, m_storageKeyProvider, m_dirWatcher,
                         &m_notificationManager),
       m_gammaService(m_wayland), m_locationService(m_configService, m_httpClient),
-      m_weatherService(m_configService, m_httpClient) {
+      m_weatherService(m_configService, m_httpClient),
+      m_hotCorners({
+          .runCommand = [this](const std::string& command) { (void)runShellCommand(command); },
+          .triggerAction = [this](const std::string& action, wl_output* output) { triggerShellAction(action, output); },
+          .layerForOutput = [this](wl_output* output) { return hotCornerLayerForOutput(output); },
+      }) {
   m_notificationManager.loadPersistedHistory();
   notify::setInstance(&m_notificationManager);
 
@@ -303,6 +310,7 @@ Application::Application()
     }
   }
   m_notificationManager.restoreMutes(m_configService.stateString("notifications", "muted").value_or(""));
+  m_notificationManager.setOneAlert(m_configService.stateBool("android", "one_alert").value_or(true));
   m_notificationManager.setMutesChangedCallback([this] {
     (void)m_configService.setStateString("notifications", "muted", m_notificationManager.storeMutes());
     if (m_panelManager.isOpenPanel("notification-center") || m_panelManager.isOpenPanel("control-center")) {
@@ -378,7 +386,6 @@ Application::~Application() {
 void Application::run(const std::function<void()>& startupReadyCallback) {
   const andromeda::run_record::LogEnd lastLog = andromeda::run_record::logEnd("shell/noctalia.log");
   initLogFile("shell/noctalia.log");
-  andromeda::crash::install("andromeda-shell", noctalia::build_info::displayVersion());
   andromeda::run_record::RunRecord runRecord("andromeda-shell", noctalia::build_info::displayVersion(), lastLog);
   initLogLevelFromEnvironment();
   kLog.info("andromeda-shell {}", noctalia::build_info::displayVersion());
@@ -484,6 +491,7 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
     }
   });
   m_mainLoop->run();
+  giveBackLevelsAtExit();
   if (s_displayLost) {
     writeShellHandoff();
   }

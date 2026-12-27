@@ -6,6 +6,7 @@
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"
+#include "util/file_utils.h"
 
 #include <filesystem>
 #include <fstream>
@@ -35,6 +36,61 @@ namespace {
     TEST_CHECK(runDeferredUntil([&] { return answered; }));
     TEST_CHECK(bytes == payload.data(mime));
     return bytes;
+  }
+
+  // A file on a drive that is not mounted stays; one that was deleted goes, its folder with it or not.
+  void driveTests() {
+    char home[] = "/tmp/shelf-drive-XXXXXX";
+    TEST_CHECK(::mkdtemp(home));
+    const fs::path base = home;
+    ::setenv("XDG_DATA_HOME", (base / "data").c_str(), 1);
+    ::setenv("ANDROMEDA_STATE_HOME", (base / "state").c_str(), 1);
+
+    // /proc is a drive of its own everywhere; a plain folder is not one.
+    TEST_CHECK(driveOf("/proc/self/status") == "/proc" && driveOf("/proc") == "/proc" && mounted("/proc"));
+    TEST_CHECK(!driveOf("/no/such/file") && !mounted(base) && !mounted(base / "stick"));
+    fs::create_directories(base / "gvfs/share");
+    TEST_CHECK(mounted(base / "gvfs/share") && !mounted(base / "gvfs/other"));
+
+    const auto stick = base / "stick";
+    const auto file = stick / "photos/a.txt";
+    HeldFiles files;
+    TEST_CHECK(files.park({file, "/proc/deleted", base / "folder/deleted", "/proc/version", stick}, 1).empty());
+    const auto ids = files.ids();
+    TEST_CHECK(files.onDrives({{ids[0], stick}, {ids[1], "/proc"}, {ids[4], stick}}));
+    TEST_CHECK(!files.onDrives({{ids[0], stick}, {99, stick}}));
+    const auto found = look(files.entries());
+    TEST_CHECK((found.gone == std::vector<Id>{ids[1], ids[2]}) && (found.away == std::set<fs::path>{file, stick}));
+    TEST_CHECK((found.drives == std::vector<std::pair<Id, fs::path>>{{ids[3], "/proc"}}));
+    fs::create_directories(stick); // the empty folder that a drive from fstab leaves
+    TEST_CHECK((look(files.entries()).away == std::set<fs::path>{file, stick}));
+    (void)files.remove({ids[4]}, 2);
+
+    // The drive is saved with the file and survives Undo.
+    const auto undo = files.remove({ids[0]}, 2);
+    TEST_CHECK(files.restore(undo) == 1 && files.entries()[0].drive == stick);
+    const auto state = fs::path(FileUtils::stateDir()) / "shelf.json";
+    fs::create_directories(state.parent_path());
+    std::ofstream(state) << files.encode();
+    TEST_CHECK(HeldFiles::read(state, base / "data").encode() == files.encode());
+
+    {
+      DirectoryWatcher dirs;
+      Store store([](Reason, const std::string&, const std::function<void()>&) {}, [] {});
+      store.start(dirs);
+      TEST_CHECK(runDeferredUntil([&] { return store.enabled(); }));
+      TEST_CHECK(store.files().has(file) && store.files().has("/proc/version") && store.files().entries().size() == 2);
+      TEST_CHECK(store.detail(file).info == nullptr);
+      fs::create_directories(file.parent_path());
+      std::ofstream(file) << "back";
+      store.validate();
+      TEST_CHECK(runDeferredUntil([&] { return store.detail(file).info != nullptr; }));
+      TEST_CHECK(store.files().has(file) && store.detail(file).bytes == 4);
+      fs::remove_all(stick);
+      store.validate();
+      TEST_CHECK(runDeferredUntil([&] { return !store.files().has(file); }));
+    }
+    removeTree(base);
   }
 
   void storeTests() {
@@ -271,4 +327,5 @@ int main() {
   TEST_CHECK(trusted);
   removeTree(root);
   storeTests();
+  driveTests();
 }

@@ -334,6 +334,7 @@ public:
   void registerSurfaceOutput(wl_surface* surface, wl_output* output);
   void notifySurfaceOutputEnter(wl_surface* surface, wl_output* output);
   void notifySurfaceOutputLeave(wl_surface* surface, wl_output* output);
+  void forgetOutput(wl_output* output);
   void registerLayerSurface(const LayerSurface& layerSurface);
   void unregisterSurface(wl_surface* surface);
   [[nodiscard]] zwlr_layer_surface_v1* layerSurfaceFor(wl_surface* surface) const noexcept;

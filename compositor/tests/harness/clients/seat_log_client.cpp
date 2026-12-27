@@ -585,7 +585,8 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
   const char* title = argc > 1 ? argv[1] : "seat-log-client";
-  const std::string_view mode = argc > 2 ? argv[2] : "";
+  // An option of a Chromium that this client stands in for is for the compositor to read.
+  const std::string_view mode = argc > 2 && !std::string_view(argv[2]).starts_with("--") ? argv[2] : "";
   if (!mode.empty() && mode != "move-on-press" && mode != "move-on-motion" && mode != "resize-on-press") {
     std::println(stderr, "seat-log-client: unknown mode '{}'", mode);
     return EXIT_FAILURE;

@@ -6,6 +6,7 @@
 #include <wayland-server-core.h>
 
 struct wlr_cursor_shape_manager_v1;
+struct wlr_keyboard;
 struct wlr_seat;
 struct wlr_seat_client;
 
@@ -27,9 +28,17 @@ namespace andromeda {
     [[nodiscard]] ToplevelDragManager& toplevelDrags() const { return *m_toplevelDrags; }
 
     void applyConfig();
+    // The keyboard clients get their keymap from; null when no device has one yet.
+    [[nodiscard]] wlr_keyboard* keyboard() const;
+    // Null when the last keyboard left: clients then keep a keymap of the configured layout.
+    void setKeyboard(wlr_keyboard* keyboard);
+    // The configured layout, for clients that bind the keyboard while no device is there.
+    void applyKeymap();
     void updateCapabilities(bool hasTouch);
     void updateShelfDrag();
     void notifyPointerModifiers(bool clear = false);
+    // Ends a pointer data drag without a drop; the source client hears it was cancelled. False when there is none.
+    bool cancelPointerDrag();
 
   private:
     static void onRequestCursor(wl_listener* listener, void* data);
@@ -60,7 +69,12 @@ namespace andromeda {
     void sendPointerModifiers(wlr_seat_client* client, bool clear);
     void updateDragModifierClient(wlr_seat_client* client);
 
+    struct KeyboardDeleter {
+      void operator()(wlr_keyboard* keyboard) const;
+    };
+
     std::unique_ptr<ToplevelDragManager> m_toplevelDrags;
+    std::unique_ptr<wlr_keyboard, KeyboardDeleter> m_standIn; // the seat's keyboard while no device has a keymap
     Server* m_server = nullptr;
     wlr_seat* m_seat = nullptr;
     wlr_cursor_shape_manager_v1* m_cursorShapeManager = nullptr;

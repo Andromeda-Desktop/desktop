@@ -8,6 +8,10 @@ Requires=andromeda-index.socket
 Slice=background.slice
 ExecStart=@bindir@/andromeda-index serve
 Restart=on-failure
+# The first crawl fails while the disk is full: it is tried again ever more slowly.
+RestartSec=1
+RestartSteps=5
+RestartMaxDelaySec=5min
 # The first crawl and the sweeps must not slow the desktop; queries read pages that stay in the page cache.
 Nice=10
 IOSchedulingClass=idle

@@ -240,7 +240,7 @@ int main() {
   // cleared.
   std::filesystem::remove(overrides);
   compositor = {
-      {"appearance.corner_radius", {std::format("{}", noctalia::config::kWindowCornerShellWritten.front())}},
+      {"appearance.corner_radius", {std::format("{}", andromeda::config::kWindowCornerShellWritten.front())}},
       {"appearance.blur.saturation", {std::format("{}", lightBuiltIn)}},
   };
   TEST_CHECK(!migrate());

@@ -8,6 +8,7 @@
 #include "ipc/ipc_service.h"
 #include "notification/notification_manager.h"
 #include "time/time_format.h"
+#include "util/json_text.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -533,5 +534,5 @@ void AlarmService::registerIpc(IpcService& ipc) {
   ipc.bind(msg::alarmRemove, withId([this](std::uint32_t id) { return remove(id); }));
   ipc.bind(msg::alarmStop, withId([this](std::uint32_t id) { return stop(id); }));
   ipc.bind(msg::alarmSnooze, withId([this](std::uint32_t id) { return snooze(id); }));
-  ipc.bind(msg::alarmStatus, [this](const std::string&) -> std::string { return json().dump() + "\n"; });
+  ipc.bind(msg::alarmStatus, [this](const std::string&) -> std::string { return jsonText(json()) + "\n"; });
 }

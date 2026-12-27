@@ -69,6 +69,7 @@ public:
   void closeAllInstances();
   void onOutputChange();
   void refresh();
+  void onTimeTick();
   // The bars a Focus leaves on screen (Bar::setFocusBars): a hidden one holds no dock.
   void setFocusBars(std::optional<std::vector<std::string>> names);
   void toggleVisibility();
@@ -176,7 +177,6 @@ private:
   Timer m_previewCloseTimer;
   Signal<>::ScopedConnection m_appIconColorizeConn;
   bool m_overlayDisplaySuppressed = false;
-  bool m_hadInstancesBeforeOverlaySuppress = false;
   bool m_smartAutoHideReevalQueued = false;
   shelf::Store* m_shelf = nullptr;
   std::function<void()> m_visibilityChanged;

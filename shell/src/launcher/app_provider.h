@@ -1,6 +1,7 @@
 #pragma once
 
 #include "launcher/launcher_provider.h"
+#include "launcher/provider_roles.h"
 #include "system/desktop_entry.h"
 
 #include <cstdint>
@@ -11,10 +12,9 @@
 class ConfigService;
 class CompositorPlatform;
 
-class AppProvider : public LauncherProvider {
+class AppProvider : public LauncherProvider, public LauncherAppRole {
 public:
   explicit AppProvider(ConfigService* config, CompositorPlatform* platform = nullptr);
-  [[nodiscard]] static std::string actionResultId(std::string_view desktopEntryPath, std::string_view desktopActionId);
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return ""; }
   [[nodiscard]] bool allowCustomPrefix() const override { return false; }
@@ -34,9 +34,7 @@ public:
   bool activate(const LauncherResult& result) override;
   void selected(const LauncherResult& result) const override;
   [[nodiscard]] bool opensWindow(const LauncherResult& result) const override;
-  // Launches on the output the launcher sits on, with the launcher's input surface for the activation token.
-  // `fastGraphics` starts it on the fast graphics card this once.
-  void launchEntry(const DesktopEntry& entry, const DesktopAction* action, bool fastGraphics = false);
+  void launchEntry(const DesktopEntry& entry, const DesktopAction* action, bool fastGraphics = false) override;
 
 private:
   void refreshEntriesIfNeeded() const;

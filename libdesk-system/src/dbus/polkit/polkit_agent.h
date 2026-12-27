@@ -29,7 +29,6 @@ struct PolkitRequest {
   std::string cookie;
   // The command a pkexec request runs (details "command_line", else "program"); empty for other callers.
   std::string commandLine;
-  bool isInternal = false;
   std::vector<PolkitRequestIdentity> identities;
   // The unix-user whose password the helper asks for.
   std::optional<std::uint32_t> activeUid;
@@ -50,7 +49,8 @@ public:
   PolkitAgent& operator=(const PolkitAgent&) = delete;
 
   // Kicks off asynchronous polkit session lookup + agent registration.
-  // The ReadyCallback (if set) fires once registration succeeds or fails.
+  // The ReadyCallback (if set) fires with true after each registration and with false when there will be none. A
+  // registration that fails is tried again until it works.
   void start();
   [[nodiscard]] bool registered() const noexcept;
 
@@ -62,8 +62,6 @@ public:
   // Answers pam_gaze's confirmation request after a face match.
   void confirmFace();
   void cancelRequest();
-
-  void markNextRequestInternal();
 
   void addPollFds(std::vector<pollfd>& fds) const;
   [[nodiscard]] int pollTimeoutMs() const;

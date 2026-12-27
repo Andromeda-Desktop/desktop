@@ -31,6 +31,17 @@ pub type Row = (String, String, String, String, u64);
 /// unix seconds, reason of a failure: network | timeout | tool | busy | other, the tool's own message)
 pub type Source = (String, String, i64, String, String);
 
+/// The groups of the "system" source.
+const PACKAGES: [&str; 3] = ["andromeda", "system", "held"];
+
+fn package_rows((list, held): (Vec<packages::Update>, Vec<packages::Update>)) -> Vec<Row> {
+    let rows = list.into_iter().map(|u| {
+        let group = if u.ours { "andromeda" } else { "system" };
+        (group.into(), u.name, u.old, u.new, u.size)
+    });
+    rows.chain(held.into_iter().map(|u| ("held".into(), u.name, u.old, u.new, 0))).collect()
+}
+
 /// What one source answered: its rows, or `None` when it does not exist on this system.
 type Answer<T> = anyhow::Result<Option<T>>;
 
@@ -130,6 +141,11 @@ fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
+/// A time that is still to come was written while the clock was ahead: it counts for nothing.
+fn notified_lately(last: i64, now: i64) -> bool {
+    (0..20 * 3600).contains(&(now - last))
+}
+
 async fn bounded<T>(what: &str, work: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
     tokio::time::timeout(SOURCE_TIMEOUT, work).await.unwrap_or_else(|_| Err(anyhow::anyhow!("{what}: timed out")))
 }
@@ -193,8 +209,8 @@ impl Update {
     }
 
     /// A package database change at `changed` (`db_watch`): starts a check unless one began after it. False while a
-    /// check that began before it still runs; the caller asks again later. Skipped on a metered network, as the
-    /// scheduled check.
+    /// check that began before it still runs; the caller asks again later. On a metered network, where the scheduled
+    /// check is skipped too, only what was installed leaves the list.
     pub async fn check_after_change(&self, conn: &Connection, changed: Instant) -> bool {
         {
             let state = self.lock();
@@ -207,6 +223,11 @@ impl Update {
         }
         if metered().await {
             log::info!("package database changed; check skipped: metered network");
+            if self.relist(packages::relist(&self.cache.join(DB))).await
+                && let Ok(iface) = conn.object_server().interface::<_, Self>(PATH).await
+            {
+                self.updates_changed(iface.signal_emitter()).await.logged("emit updates_changed");
+            }
             return true;
         }
         let Some(guard) = CheckGuard::begin(&self.state, false) else { return false };
@@ -215,6 +236,34 @@ impl Update {
             self.checking_changed(iface.signal_emitter()).await.logged("emit checking_changed");
         }
         self.spawn_check(conn.clone(), guard);
+        true
+    }
+
+    /// Puts `left` in the place of the last check's package rows; false when there was none, or another check began.
+    async fn relist(
+        &self,
+        left: impl Future<Output = anyhow::Result<(Vec<packages::Update>, Vec<packages::Update>)>>,
+    ) -> bool {
+        let started = {
+            let state = self.lock();
+            if state.last_check == 0 {
+                return false;
+            }
+            state.started
+        };
+        let rows = match bounded("system", left).await {
+            Ok(left) => package_rows(left),
+            Err(e) => {
+                log::warn!("the last list again: {e:#}");
+                return false;
+            }
+        };
+        let mut state = self.lock();
+        if state.run != Run::Idle || state.started != started {
+            return false;
+        }
+        state.updates.retain(|row| !PACKAGES.contains(&row.0.as_str()));
+        state.updates.extend(rows);
         true
     }
 
@@ -235,7 +284,7 @@ impl Update {
     }
 
     async fn run_check(&self, conn: Connection, guard: CheckGuard) {
-        let db = self.cache.join("checkup-db");
+        let db = self.cache.join(DB);
         {
             let mut state = self.lock();
             state.errors.clear();
@@ -249,14 +298,7 @@ impl Update {
         tokio::join!(
             async {
                 let answer = bounded("system", async { packages::check(&db).await.map(Some) }).await;
-                self.source_done(&conn, "system", &["andromeda", "system", "held"], answer, |(list, held)| {
-                    let rows = list.into_iter().map(|u| {
-                        let group = if u.ours { "andromeda" } else { "system" };
-                        (group.into(), u.name, u.old, u.new, u.size)
-                    });
-                    rows.chain(held.into_iter().map(|u| ("held".into(), u.name, u.old, u.new, 0))).collect()
-                })
-                .await;
+                self.source_done(&conn, "system", &PACKAGES, answer, package_rows).await;
             },
             async {
                 let answer = bounded("apps", flatpak::check()).await;
@@ -354,7 +396,7 @@ impl Update {
         // At most one a day: 20 h apart, so the daily timer's random delay never skips a day.
         let file = self.state_dir.join("notified-at");
         let last = read_number(&file).await;
-        if now() - last < 20 * 3600 {
+        if notified_lately(last, now()) {
             return;
         }
         let body =
@@ -459,7 +501,7 @@ impl Update {
             .map_err(|e| zbus::fdo::Error::IOError(e.to_string()))
     }
 
-    /// The daily timer's check (andromeda-update-check.timer, on AC only): skipped on a metered network, where a
+    /// The daily timer's check (andromeda-update-check.timer): skipped on a metered network, where a
     /// sync of the package databases and the Flatpak and firmware metadata costs the user data.
     async fn check_scheduled(
         &self,
@@ -497,6 +539,8 @@ impl Update {
 }
 
 const SAVED: &str = "last-check.json";
+/// The private copy of the package databases, in the cache.
+const DB: &str = "checkup-db";
 
 /// The saved result, or nothing when a package was installed or a database synced after it: its list is stale then.
 fn load(file: &Path, watches: &[Watch]) -> Option<State> {
@@ -528,9 +572,13 @@ async fn read_number(file: &Path) -> i64 {
     }
 }
 
+/// Replaced whole: a file cut short would read as 0 or as another number.
 async fn write_number(dir: &Path, file: &Path, value: i64) -> std::io::Result<()> {
     tokio::fs::create_dir_all(dir).await?;
-    tokio::fs::write(file, value.to_string()).await
+    let part = file.with_extension("part");
+    tokio::fs::write(&part, value.to_string()).await?;
+    tokio::fs::File::open(&part).await?.sync_all().await?;
+    tokio::fs::rename(&part, file).await
 }
 
 #[cfg(test)]
@@ -563,6 +611,52 @@ mod tests {
         assert!(load(&file, &watch).is_none(), "the package database changed after the check");
         std::fs::remove_dir_all(&dir)?;
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn what_was_installed_leaves_the_list_without_a_check() {
+        let update = Update::new("/nowhere".into(), "/nowhere".into());
+        let package =
+            |name: &str| packages::Update { name: name.into(), old: "1".into(), new: "2".into(), size: 0, ours: false };
+        assert!(!update.relist(async { Ok((vec![package("mesa")], vec![])) }).await, "no check yet");
+        {
+            let mut state = update.lock();
+            state.last_check = 5;
+            for (group, name) in [("system", "linux"), ("system", "mesa"), ("andromeda", "shell"), ("apps", "a.b.C")] {
+                state.updates.push((group.into(), name.into(), "1".into(), "2".into(), 0));
+            }
+        }
+        assert!(!update.relist(async { Err(anyhow::anyhow!("no database")) }).await);
+        assert_eq!(update.lock().updates.len(), 4);
+        assert!(update.relist(async { Ok((vec![package("mesa")], vec![])) }).await);
+        let left: Vec<String> = update.lock().updates.iter().map(|row| row.1.clone()).collect();
+        assert_eq!(left, ["a.b.C", "mesa"]);
+        assert_eq!(update.lock().last_check, 5);
+        let state = update.state.clone();
+        let during = async move {
+            drop(CheckGuard::begin(&state, false));
+            Ok((vec![], vec![]))
+        };
+        assert!(!update.relist(during).await, "that check knows better");
+        assert_eq!(update.lock().updates.len(), 2);
+    }
+
+    #[test]
+    fn a_notice_from_the_future_does_not_silence_the_next() {
+        assert!(notified_lately(1_000_000, 1_000_060));
+        assert!(!notified_lately(1_000_000, 1_000_000 + 20 * 3600));
+        assert!(!notified_lately(1_000_060, 1_000_000));
+    }
+
+    #[tokio::test]
+    async fn a_number_is_replaced_and_never_cut_short() -> std::io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("andromeda-number-{}", std::process::id()));
+        let file = dir.join("n");
+        write_number(&dir, &file, 12).await?;
+        tokio::fs::hard_link(&file, dir.join("before")).await?;
+        write_number(&dir, &file, 345).await?;
+        assert_eq!((read_number(&file).await, read_number(&dir.join("before")).await), (345, 12));
+        tokio::fs::remove_dir_all(&dir).await
     }
 
     #[test]

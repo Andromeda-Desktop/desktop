@@ -34,6 +34,7 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <glib.h>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -47,10 +48,6 @@ namespace {
   bool g_readlineShortcuts = false;
   std::function<bool(std::uint32_t, std::uint32_t)> g_validateKeyMatcher;
   std::function<void(Input&, float, float)> g_contextMenu;
-
-  std::optional<std::string> readClipboardText() {
-    return g_clipboard != nullptr ? g_clipboard->clipboardText() : std::nullopt;
-  }
 
   constexpr float kMinWidth = 48.0F;
   constexpr float kCursorWidth = 1.25F;
@@ -125,6 +122,20 @@ namespace {
   }
 
   Color resolved(const Node* node, ColorRole role, float alpha = 1.0F) { return colorForRole(role, alpha, node); }
+
+  // Whether text cut before `at` would tear a letter from its marks: a vowel sign, or a consonant joined to the one
+  // before it, as in Nepali.
+  bool insideLetter(std::string_view text, std::size_t at) {
+    constexpr int kVirama = 9; // the canonical combining class of the sign that joins two consonants
+    if (at == 0 || at >= text.size()) {
+      return false;
+    }
+    const char* from = text.data() + at;
+    const gunichar next = g_utf8_get_char(from);
+    const gunichar previous = g_utf8_get_char(g_utf8_prev_char(from));
+    constexpr gunichar kJoiner = 0x200D;
+    return g_unichar_ismark(next) || next == kJoiner || previous == kJoiner || g_unichar_combining_class(previous) == kVirama;
+  }
 
   bool isUtf8ContinuationByte(unsigned char value) noexcept { return (value & 0xC0U) == 0x80U; }
 
@@ -880,6 +891,30 @@ void Input::publishPrimary() {
   }
 }
 
+bool Input::insertPaste(const std::optional<std::string>& text) {
+  if (!text.has_value()) {
+    return false;
+  }
+  pushUndoSnapshot(EditCoalesceKind::Discrete);
+  if (hasSelection()) {
+    deleteSelection();
+  }
+  insertValue(m_cursorPos, *text);
+  m_cursorPos += text->size();
+  m_selectionAnchor = m_cursorPos;
+  return true;
+}
+
+void Input::applyLateEdit() {
+  updateDisplayText();
+  markTextContentChanged();
+  revealCursor();
+  notifyTextInputStateChanged(TextInputChangeCause::Other);
+  if (m_onChange) {
+    m_onChange(m_value);
+  }
+}
+
 void Input::pastePrimaryAt(std::size_t offset) {
   if (g_clipboard == nullptr || !m_enabled || isReadOnlyVisual()) {
     return;
@@ -893,17 +928,19 @@ void Input::pastePrimaryAt(std::size_t offset) {
     while (at > 0 && at < m_value.size() && (static_cast<unsigned char>(m_value[at]) & 0xC0U) == 0x80U) {
       --at; // the value may have changed since the click: never split a UTF-8 sequence
     }
+    // Text an input method still composes goes first, as for Ctrl+V: its next event would cut at the old place.
+    const std::size_t composed = m_preeditStart;
+    const std::size_t composedEnd = m_preeditStart + m_preeditLen;
+    const std::size_t replaced = m_preeditSelection.size();
+    if (removePreeditText() && at > composed) {
+      at = at >= composedEnd ? at - (composedEnd - composed) + replaced : composed;
+      at = std::min(at, m_value.size());
+    }
     pushUndoSnapshot(EditCoalesceKind::Discrete);
     insertValue(at, *text);
     m_cursorPos = at + text->size();
     m_selectionAnchor = m_cursorPos;
-    updateDisplayText();
-    markTextContentChanged();
-    revealCursor();
-    notifyTextInputStateChanged(TextInputChangeCause::Other);
-    if (m_onChange) {
-      m_onChange(m_value);
-    }
+    applyLateEdit();
   });
 }
 
@@ -1266,6 +1303,9 @@ std::size_t Input::visibleLabelStartByte() const {
       break;
     }
   }
+  while (insideLetter(m_value, startByte)) {
+    startByte = prevCharPos(m_value, startByte);
+  }
   return startByte;
 }
 
@@ -1276,7 +1316,7 @@ std::size_t Input::visibleLabelEndByte(float contentWidth, std::size_t startByte
   const float originX = stopXForByte(startByte);
   const float endX = originX + contentWidth;
   for (std::size_t i = 1; i < m_stopByte.size(); ++i) {
-    if (m_stopX[i] >= endX - 0.5F) {
+    if (m_stopX[i] >= endX - 0.5F && !insideLetter(m_value, m_stopByte[i])) {
       return m_stopByte[i];
     }
   }
@@ -1701,16 +1741,20 @@ void Input::handleKey(std::uint32_t sym, std::uint32_t utf32, std::uint32_t modi
     }
   } else if (pasteShortcut) {
     if (g_clipboard != nullptr) {
-      if (auto text = readClipboardText(); text.has_value()) {
-        pushUndoSnapshot(EditCoalesceKind::Discrete);
-        if (hasSelection()) {
-          deleteSelection();
+      // Known already, as nearly always: part of this key. Else it follows once the copying app has sent it.
+      const auto inKey = std::make_shared<bool>(true);
+      std::optional<std::string> known;
+      g_clipboard->whenClipboardText([this, inKey, &known, alive](std::optional<std::string> text) {
+        if (*inKey) {
+          known = std::move(text);
+        } else if (!alive.expired() && text.has_value() && m_enabled && !isReadOnlyVisual()) {
+          removePreeditText();
+          (void)insertPaste(text);
+          applyLateEdit();
         }
-        insertValue(m_cursorPos, *text);
-        m_cursorPos += text->size();
-        m_selectionAnchor = m_cursorPos;
-        changed = true;
-      }
+      });
+      *inKey = false;
+      changed = insertPaste(known) || changed;
     }
   } else if (KeySymbol::isBackspace(sym)) {
     if (hasSelection()) {
@@ -2641,6 +2685,7 @@ void Input::revealCursor() {
 
 void Input::restartCursorBlink() {
   m_cursorBlinkVisible = true;
+  m_cursorBlinkSince = std::chrono::steady_clock::now();
   updateCursorVisibility();
   markPaintDirty();
   if (m_caretShown && m_windowActive && m_inputArea != nullptr && m_inputArea->focused()) {
@@ -2676,6 +2721,12 @@ void Input::startCursorBlink() {
     m_cursorBlinkVisible = !m_cursorBlinkVisible;
     updateCursorVisibility();
     markPaintDirty();
+    // Each blink wakes the panel out of self refresh, so a field left alone keeps a steady caret, as the terminal does.
+    // The next key, click or focus blinks it again.
+    const auto timeout = std::chrono::milliseconds(static_cast<int>(Tokens::componentTerminalCursorBlinkTimeoutMs));
+    if (m_cursorBlinkVisible && std::chrono::steady_clock::now() - m_cursorBlinkSince >= timeout) {
+      m_cursorBlinkTimer.stop();
+    }
   });
 }
 

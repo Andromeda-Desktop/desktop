@@ -35,6 +35,13 @@ int main() {
   assert(stayed("denied") == "It wasn't removed. This computer didn't allow it.");
   // Another place has its own words where Flathub's would be wrong.
   assert(failure("network", "system") != failure("network") && failure("space", "system") == failure("space"));
+  assert(failure("conflict", "file") != failure("conflict") && failure("space", "file") == failure("space"));
+  for (const char* reason : {"changed", "script", "half", "broken", "distribution", "architecture"}) {
+    assert(failure(reason, "file") != failure("other"));
+  }
+  // What a window or a file manager hands over: a file, never another address.
+  assert(pathOf("/home/ada/a b.deb") == "/home/ada/a b.deb" && pathOf("file:///home/ada/a%20b.deb") == "/home/ada/a b.deb");
+  assert(!pathOf("https://example.com/a.deb") && !pathOf("--page=x") && !pathOf("appstream:org.gimp.GIMP"));
   assert(failure("space") != failure("other") && failure("never heard of") == failure("other"));
   assert(openSource("GPL-3.0-or-later") && !openSource("LicenseRef-proprietary=https://x") && !openSource(""));
 }

@@ -221,7 +221,8 @@ void WaylandToplevels::onHandleTitle(zwlr_foreign_toplevel_handle_v1* handle, co
   if (it == m_handles.end()) {
     return;
   }
-  std::string next = StringUtils::windowTitleSingleLine(title != nullptr ? title : "");
+  // Neither the title nor the app id of a window has to be UTF-8.
+  std::string next = StringUtils::toValidUtf8(StringUtils::windowTitleSingleLine(title != nullptr ? title : ""));
   if (next == it->second.title) {
     return;
   }
@@ -235,7 +236,7 @@ void WaylandToplevels::onHandleAppId(zwlr_foreign_toplevel_handle_v1* handle, co
   if (it == m_handles.end()) {
     return;
   }
-  std::string next = appId != nullptr ? appId : "";
+  std::string next = StringUtils::toValidUtf8(appId != nullptr ? appId : "");
   if (next == it->second.appId) {
     return;
   }

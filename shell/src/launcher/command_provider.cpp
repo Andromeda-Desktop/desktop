@@ -1,7 +1,7 @@
 #include "launcher/command_provider.h"
 
 #include "i18n/i18n.h"
-#include "shell/settings/shortcut_actions.h"
+#include "compositors/shortcut_actions.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -87,15 +87,6 @@ launcher::TypedValue launcher::typedValue(std::string_view text) {
   }
   words.resize(words.find_last_not_of(' ', space) + 1);
   return {.words = std::move(words), .value = value};
-}
-
-std::string launcher::chordText(std::string_view chord) {
-  std::string key(chord);
-  std::ranges::replace(key, '+', ' ');
-  if (key.starts_with("Mod ")) {
-    key.replace(0, 3, "Super");
-  }
-  return key;
 }
 
 std::vector<launcher::Command> launcher::commands(

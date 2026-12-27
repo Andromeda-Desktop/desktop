@@ -35,7 +35,7 @@ namespace {
 } // namespace
 
 int main() {
-  const fs::path root = fs::temp_directory_path() / ("noctalia-app-typo-" + std::to_string(getpid()));
+  const fs::path root = fs::temp_directory_path() / ("andromeda-app-typo-" + std::to_string(getpid()));
   const fs::path applications = root / "data/applications";
   fs::create_directories(applications);
   writeEntry(applications, "probe-plimsoll", "Plimsoll Viewer");

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocols/glass_material.h"
+#include "ui/style.h"
 
 #include <array>
 #include <cstdint>
@@ -53,6 +54,8 @@ public:
   // org.gnome.desktop.wm.preferences button-layout: GTK and Chromium title bars show minimize, maximize and close
   // on the same side as the compositor's title bars.
   void setButtonsLeft(bool left);
+  // org.andromeda.appearance window-button-style: apps draw their own window buttons as the title bars do.
+  void setButtonStyle(Style::WindowButtonStyle style);
   // org.gnome.desktop.interface clock-format, '24h' or '12h': apps and toolkits write times as the shell does.
   void setClock(bool hour24);
   // org.andromeda.picture-text keep-line-breaks and select-in-viewer (1 = on): how apps copy and select the text in
@@ -91,6 +94,7 @@ public:
     double liquidTint = 0.5;
     double liquidBlur = 0.1;
     std::string buttonLayout = ":minimize,maximize,close";
+    std::string buttonStyle = "andromeda";
     std::string clockFormat = "24h";
     std::uint32_t keepLineBreaks = 1;
     std::uint32_t selectInViewer = 1;

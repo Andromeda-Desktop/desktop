@@ -6,11 +6,11 @@
 #include "wayland/layer_surface.h"
 #include "wayland/wayland_seat.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
-class Application;
 class SettingsControl;
 class ConfigService;
 class RenderContext;
@@ -19,7 +19,13 @@ struct wl_output;
 
 class HotCorners {
 public:
-  HotCorners(Application* app);
+  struct Hooks {
+    std::function<void(const std::string& command)> runCommand;
+    std::function<void(const std::string& action, wl_output* output)> triggerAction;
+    std::function<LayerShellLayer(wl_output* output)> layerForOutput;
+  };
+
+  explicit HotCorners(Hooks hooks);
   ~HotCorners();
 
   HotCorners(const HotCorners&) = delete;
@@ -57,7 +63,7 @@ private:
   // Moves corners configured here to the compositor's hot corners once, when the compositor has none of its own.
   void migrateToCompositor();
 
-  Application* m_app = nullptr;
+  Hooks m_hooks;
   ShellWaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;
   RenderContext* m_renderContext = nullptr;

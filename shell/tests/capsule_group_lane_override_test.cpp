@@ -66,7 +66,7 @@ start = [ "clock", "weather" ]
     group.members = {"weather", "volume"};
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> grouping;
     grouping.emplace_back(lanePath, std::vector<std::string>{"clock", "group:g1"});
-    grouping.emplace_back(groupPath, std::vector<BarCapsuleGroupStyle>{group});
+    grouping.emplace_back(groupPath, overrideRows(std::vector<BarCapsuleGroupStyle>{group}));
     expect(config.setOverrides(std::move(grouping)), "grouping writes");
 
     expect(config.hasOverride(lanePath), "lane override stored after grouping");
@@ -108,7 +108,7 @@ members = [ "network", "bluetooth" ]
     group.members = {"network", "bluetooth", "volume"};
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> grouping;
     grouping.emplace_back(lanePath, std::vector<std::string>{"clock", "group:g1"});
-    grouping.emplace_back(groupPath, std::vector<BarCapsuleGroupStyle>{group});
+    grouping.emplace_back(groupPath, overrideRows(std::vector<BarCapsuleGroupStyle>{group}));
     expect(config.setOverrides(std::move(grouping)), "grouping writes (file group)");
 
     // The lane list is back to its file value, so only the group array still overrides the lane's
@@ -154,7 +154,7 @@ members = [ "battery", "clock" ]
     third.members = {"cpu", "memory"};
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> edits;
     edits.emplace_back(lanePath, std::vector<std::string>{"clock", "group:g1", "group:g3"});
-    edits.emplace_back(groupPath, std::vector<BarCapsuleGroupStyle>{first, second, third});
+    edits.emplace_back(groupPath, overrideRows(std::vector<BarCapsuleGroupStyle>{first, second, third}));
     expect(config.setOverrides(std::move(edits)), "lane and groups overridden");
     expect(config.hasEffectiveBarLaneOverride(lanePath), "start lane overridden through its groups");
     expect(config.hasEffectiveBarLaneOverride({"bar", "default", "end"}), "end lane overridden through g2");

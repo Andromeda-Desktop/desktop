@@ -98,6 +98,7 @@ namespace term {
       id = target->openSession(shell);
     } else {
       m_nextOrigins = {std::move(shell)};
+      keepSavedWindows();
       AppWindow& window = createWindow();
       target = m_windows.at(&window).get();
       id = target->sessions().sessions().front().id;

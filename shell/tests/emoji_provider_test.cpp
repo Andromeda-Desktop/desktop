@@ -56,11 +56,11 @@ int main(int argc, char** argv) {
 
   // A launcher that opens on emoji has its list at once, in the session's first open only.
   EmojiProvider opened(nullptr, nullptr);
-  opened.loadBeforeFirstGrid();
+  opened.loadBeforeFirstResults();
   TEST_CHECK(!opened.isLoading());
   expectFirst(opened, "grinning face", "\U0001F600");
   opened.reset();
-  opened.loadBeforeFirstGrid();
+  opened.loadBeforeFirstResults();
   TEST_CHECK(opened.query("grinning face").empty() && opened.isLoading());
   return failures == 0 ? 0 : 1;
 }

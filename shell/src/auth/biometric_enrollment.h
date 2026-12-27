@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dbus/name_owner_watch.h"
+
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -64,6 +66,8 @@ private:
   void probeFinger();
   void listFingers();
   void finish(bool ok);
+  // The daemon left the bus: nothing answers for the enrollment it ran.
+  void serviceGone(Method method);
   void releaseFace();
   void releaseFinger();
   void changed();
@@ -73,6 +77,8 @@ private:
   std::function<void()> m_onChanged;
   std::function<void(Method, bool)> m_onFinished;
 
+  NameOwnerWatch m_gazeOwner;
+  NameOwnerWatch m_fprintOwner;
   std::unique_ptr<sdbus::IProxy> m_gaze;
   std::unique_ptr<sdbus::IProxy> m_fprintDevice;
   std::string m_fingerDevice;

@@ -14,6 +14,8 @@ namespace settings {
     std::string_view label;
     // Other words people type for it, folded for search: lower case, no accents.
     std::string_view words;
+    // The page the row is on where that opens from the part, for now only "android"; empty for the part's own page.
+    std::string_view page = {};
   };
 
   struct PlaceHit {

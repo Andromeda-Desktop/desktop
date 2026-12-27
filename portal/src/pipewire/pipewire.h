@@ -32,8 +32,6 @@ namespace xdpu {
         uint32_t width, uint32_t height, const CaptureConstraints& constraints, uint32_t maxFps, bool cursorMetadata
     );
     [[nodiscard]] bool supportsCursorMetadata() const;
-    // Process any pending PipeWire events (e.g. to resolve node IDs after stream connect).
-    void processPending();
 
   private:
     struct Impl;
@@ -49,6 +47,7 @@ namespace xdpu {
     PipeWireStream(const PipeWireStream&) = delete;
     PipeWireStream& operator=(const PipeWireStream&) = delete;
 
+    // 0 until PipeWire has answered; onNode tells when.
     uint32_t nodeId() const;
 
     struct pw_buffer* dequeueBuffer();
@@ -75,6 +74,8 @@ namespace xdpu {
     // The stream failed or PipeWire ended it (node destroyed, daemon gone); clear it before disconnect().
     // Runs inside the stream's own state callback: the stream must not be destroyed before it returns.
     std::function<void()> onLost;
+    // PipeWire gave the stream its node. Runs inside the state callback, like onLost.
+    std::function<void()> onNode;
 
   private:
     friend class PipeWireContext;

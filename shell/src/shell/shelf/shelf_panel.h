@@ -25,7 +25,11 @@ class ToastOverlay;
 namespace shelf {
   class ShelfPanel final : public Panel {
   public:
-    ShelfPanel(ShellWaylandConnection&, ConfigService&, RenderContext&, Dock&, ToastOverlay&, ThumbnailService&, SessionBus*);
+    // `screenshotFolder` answers the folder set for screenshots (empty: the default one), asked at each use.
+    ShelfPanel(
+        ShellWaylandConnection&, ConfigService&, RenderContext&, Dock&, ToastOverlay&, ThumbnailService&, SessionBus*,
+        std::function<std::string()> screenshotFolder
+    );
     ~ShelfPanel() override;
     void start(DirectoryWatcher&);
     void lock(bool);
@@ -100,6 +104,7 @@ namespace shelf {
     ConfigService& m_config;
     Dock& m_dock;
     ThumbnailService& m_thumbnails;
+    std::function<std::string()> m_screenshotFolder;
     ThumbnailService::Subscription m_pending;
     FileManager1 m_manager;
     std::unique_ptr<QuickLookClient> m_preview;

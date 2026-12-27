@@ -80,12 +80,16 @@ public:
   // while this instance has its own lock pending or held, everything stays in process.
   void setRemote(LockClient* client);
   [[nodiscard]] bool remote() const noexcept;
+  // After crashes (lock_recovery.h): no account picture, and a card that says why the lock screen looks simple.
+  void setPlain(bool plain) { m_plain = plain; }
   void setNoticeProvider(LockNoticeProvider notices);
   // Call requestUpdate() when the list changes.
   void setTimers(LockTimers timers);
   // For the lock process: surfaces made after this wait on `files` for a depth mask that is not there yet.
   void setFileWatcher(FileWatcher* files) { m_files = files; }
   void setOpenPlayer(LockOpenPlayer openPlayer);
+  // An output is there and no lock surface can be made for any, try after try: only the compositor's blank shows.
+  void setNoSurfaceCallback(std::function<void()> callback) { m_onNoSurface = std::move(callback); }
   // Wall-clock ms of each rejected password since the last unlock; clears it.
   [[nodiscard]] std::vector<std::int64_t> takeRejectedWhileLocked() { return std::exchange(m_rejectedAt, {}); }
   // relock: the compositor already holds the secure blank, so the lock runs even with the lock screen turned off.
@@ -195,6 +199,9 @@ private:
   };
 
   void syncInstances();
+  // Runs a second later; makes the surfaces again when none is there for an output.
+  void armSurfaceCheck();
+  void checkSurfaces();
   // The outputs not captured within the timeout get no entry transition.
   [[nodiscard]] bool captureDesktopSnapshots(std::chrono::milliseconds timeout);
   void invalidateDesktopCaptures();
@@ -231,7 +238,6 @@ private:
   void releaseLockObject(LockLifecycle::Wire wire);
   [[nodiscard]] bool unlocking() const noexcept { return m_lifecycle.phase() == LockLifecycle::Phase::Unlocking; }
   [[nodiscard]] bool starting() const noexcept { return m_lifecycle.phase() == LockLifecycle::Phase::Starting; }
-  [[nodiscard]] bool deferred() const noexcept { return m_lifecycle.phase() == LockLifecycle::Phase::Deferred; }
   void clearInstances();
   void updatePromptOnSurfaces();
   void updateIndicatorsOnSurfaces();
@@ -342,6 +348,7 @@ private:
   std::function<void()> m_onSessionLocked;
   std::function<void()> m_onSessionUnlocked;
   std::function<void()> m_onLockAborted;
+  std::function<void()> m_onNoSurface;
   std::function<void()> m_onReadyForSleep;
   std::shared_ptr<void> m_aliveGuard = std::make_shared<int>(0);
   SessionActionRunner* m_sessionActions = nullptr;
@@ -360,6 +367,8 @@ private:
   PeopleService* m_people = nullptr;
   Timer m_suspendTimeoutTimer;
   Timer m_outputPowerOffTimer;
+  Timer m_surfaceCheckTimer;
+  int m_failedSurfaceChecks = 0;
   // CLOCK_BOOTTIME millis of the last resume or output power-on; guards wake keys.
   std::int64_t m_wokeAtMillis = 0;
   // Asked for while the screens were off (resume, a lock that turns them off); it plays when they wake.
@@ -375,6 +384,7 @@ private:
   PasswordRequirement m_passwordRequirement;
   Timer m_passwordAgeTimer;
   bool m_away = false;
+  bool m_plain = false;
   Timer m_leavingTimer; // from lockForSwitch() until AtScreen says who came, or the switch has failed
   // A reader answered in this process: only then does the lock screen explain why face and fingerprint are off.
   bool m_biometricsSeen = false;

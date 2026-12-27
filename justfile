@@ -28,9 +28,11 @@ system:
     dbus-run-session -- system/tests/store_bus.py || [ $? = 77 ]
     system/tests/gpu_power_rules.py
     system/tests/mock_bus.sh
+    system/tests/closed_bus.sh
     system/tests/sleep_report_bus.sh
     system/tests/boot_report_bus.sh
     system/tests/people_bus.sh
+    system/tests/memory_service.sh
 
 # Known faults (RustSec) and withdrawn versions in the crates of every Cargo.lock here (deny.toml).
 rust-advisories:
@@ -62,7 +64,7 @@ wait *args:
 where word:
     @tools/where.sh {{quote(word)}}
 
-# Build, test and scenario of one feature from docs/map.toml: one ok line, or the first failure with its log.
+# Build, test and scenario of one feature from docs/map.toml: one line that starts with PASS, FAIL (with the first failure and its log), SKIPPED, NOT RUN or NO TEST; only PASS exits 0.
 verify +feature:
     @tools/verify.sh {{quote(feature)}}
 
@@ -143,6 +145,14 @@ e2e-run +scripts:
 modules:
     @tools/module-check.py
 
+# Shell layers: fails on a new include against the layers of docs/modules.toml or a new include loop; --update tightens tools/shell-layers-allow.txt.
+shell-layers *flags:
+    @tools/shell-layers.py {{flags}}
+
+# Include loops: fails when a loop in shell, compositor or libdesk-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
+include-loops *flags:
+    @tools/include-loops.py {{flags}}
+
 # Core owners: fails when code bypasses an owner (.agent/TASK-core.md); --update tightens tools/core-check-allow.txt.
 core-check *flags:
     @tools/core-check.py {{flags}}
@@ -188,12 +198,12 @@ win-check:
 macos-terminal:
     tools/macos/terminal.sh
 
-# The gate a session runs: module boundaries, core owners, and the unit tests of each module that differs from its green record (refs/green/<module>).
-check: modules core-check
+# The gate a session runs: shell layers, include loops, module boundaries, core owners, and the unit tests of each module that differs from its green record (refs/green/<module>).
+check: shell-layers include-loops modules core-check
     @tools/quiet.sh check
 
 # Every suite, with the compositor checks and the E2E scripts. Too long for a session: GitHub runs these.
-check-all: modules core-check test link system
+check-all: shell-layers include-loops modules core-check test link system
     cd compositor && just check
     just e2e
 

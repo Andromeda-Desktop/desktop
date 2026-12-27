@@ -1,7 +1,7 @@
 // The game's part of the stats card: the frame limits it offers, the stutters it marks, what it says holds the frame
 // rate, and whose volume its sliders move.
 
-#include "shell/stats/game_tools.h"
+#include "system/game_tools.h"
 
 #include "tests/test_check.h"
 

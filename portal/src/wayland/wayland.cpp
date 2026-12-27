@@ -380,6 +380,8 @@ namespace xdpu {
     if (source != nullptr) {
       ext_image_capture_source_v1_destroy(source);
     }
+    // Without a next request the compositor would go on counting the source as captured.
+    impl.flushDisplay();
   }
 
   bool WaylandContext::CaptureSession::hasCursorMetadata() const { return cursor != nullptr; }

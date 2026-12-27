@@ -542,8 +542,10 @@ namespace shelf {
   };
 
   ShelfPanel::ShelfPanel(ShellWaylandConnection& connection, ConfigService& config, RenderContext& context, Dock& dock,
-                         ToastOverlay& toast, ThumbnailService& thumbnails, SessionBus* bus)
-      : m_wayland(connection), m_config(config), m_dock(dock), m_thumbnails(thumbnails), m_manager(bus),
+                         ToastOverlay& toast, ThumbnailService& thumbnails, SessionBus* bus,
+                         std::function<std::string()> screenshotFolder)
+      : m_wayland(connection), m_config(config), m_dock(dock), m_thumbnails(thumbnails),
+        m_screenshotFolder(std::move(screenshotFolder)), m_manager(bus),
         m_preview(bus ? std::make_unique<QuickLookClient>(*bus) : nullptr), m_toast(toast),
         m_store([this](Reason reason, const std::string& name, auto undo) {
                   const bool done = reason == Reason::Removed || reason == Reason::Unpinned;
@@ -890,7 +892,7 @@ namespace shelf {
       m_input->setValue(m_query);
       m_searchIndexed = transition->indexed;
       goBrowse(m_browseLocations[static_cast<std::size_t>(m_tab)].value_or(
-          folder(m_tab, m_config.config().shell.screenshot.directory)), false, false);
+          folder(m_tab, m_screenshotFolder())), false, false);
     } else if (transition && !m_expanded && context == kCompactContext && m_compactView) {
       auto previous = std::move(*m_compactView);
       m_compactView.reset();
@@ -1152,7 +1154,7 @@ namespace shelf {
     clearPress();
     if (m_expanded) {
       goBrowse(m_browseLocations[static_cast<std::size_t>(tab)].value_or(
-          folder(tab, m_config.config().shell.screenshot.directory)), false);
+          folder(tab, m_screenshotFolder())), false);
       return;
     }
     display(m_last[static_cast<std::size_t>(tab)]);
@@ -1171,7 +1173,7 @@ namespace shelf {
       return;
     }
     BlockingPool::instance().run<Listing>(
-        m_alive, [tab = m_tab, screenshots = m_config.config().shell.screenshot.directory, query = m_query, expanded = m_expanded] {
+        m_alive, [tab = m_tab, screenshots = m_screenshotFolder(), query = m_query, expanded = m_expanded] {
           return list(tab, screenshots, query, expanded);
         }, [this, request = ++m_sequence](Listing result) {
           if (!m_open || request != m_sequence) return;
@@ -1444,7 +1446,7 @@ namespace shelf {
   }
 
   void ShelfPanel::showAll() {
-    const auto path = m_expanded ? m_browseDirectory : folder(m_tab, m_config.config().shell.screenshot.directory);
+    const auto path = m_expanded ? m_browseDirectory : folder(m_tab, m_screenshotFolder());
     const auto url = path.empty() ? "recent:///" : uri::fileUri(path.string());
     auto& manager = PanelManager::instance();
     manager.requestActivationToken("shelf", [this, url, alive = std::weak_ptr(m_alive)](const auto& token) {
@@ -1486,7 +1488,7 @@ namespace shelf {
     m_placeButtons[0]->setSelected(m_browseDirectory == fs::path(g_get_home_dir()));
     m_placeButtons[1]->setSelected(m_browseDirectory == folder(Tab::Downloads, {}));
     m_placeButtons[2]->setSelected(m_browseDirectory.empty());
-    m_placeButtons[3]->setSelected(m_browseDirectory == folder(Tab::Screenshots, m_config.config().shell.screenshot.directory));
+    m_placeButtons[3]->setSelected(m_browseDirectory == folder(Tab::Screenshots, m_screenshotFolder()));
     refreshBreadcrumbs();
   }
 
@@ -1561,7 +1563,7 @@ namespace shelf {
       case 0: goBrowse(fs::path(g_get_home_dir())); break;
       case 1: m_tab = Tab::Downloads; goBrowse(folder(m_tab, {})); break;
       case 2: m_tab = Tab::Recent; goBrowse({}); break;
-      case 3: m_tab = Tab::Screenshots; goBrowse(folder(m_tab, m_config.config().shell.screenshot.directory)); break;
+      case 3: m_tab = Tab::Screenshots; goBrowse(folder(m_tab, m_screenshotFolder())); break;
       default: break;
     }
   }

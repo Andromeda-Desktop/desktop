@@ -113,8 +113,9 @@ wait_log "$m" 'filter "gamma" shows' || fail "Ctrl+F and Ctrl+V did not put the 
 m=$(mark); run "$POINTER" 1280 720 move $((WX + $(jq .w <<< "$w") - 260)) $((WY + 24)) click 273 > /dev/null
 wait_log "$m" "popup configured" || fail "a right click on the search field opened no edit menu"
 keys tap 1
-# Middle click pastes the primary selection: "gamma" + "zzz" matches nothing.
-run "$ANDROMEDA" settle > /dev/null
+# Middle click pastes the primary selection: "gamma" + "zzz" matches nothing. The menu has to be gone first: a slow
+# computer still draws it when Escape has been handled, and it takes the click.
+settle
 run wl-copy --primary zzz
 m=$(mark); run "$POINTER" 1280 720 move $((WX + $(jq .w <<< "$w") - 260)) $((WY + 24)) click 274 > /dev/null
 wait_log "$m" 'filter "(gamma)?zzz(gamma)?" shows 0' || fail "a middle click on the search field did not paste the primary selection"

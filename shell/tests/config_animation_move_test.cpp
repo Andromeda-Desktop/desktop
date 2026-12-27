@@ -111,7 +111,7 @@ int main() {
     expect(!config.config().dock.enabled, "a config file with [shell.animation] did not load");
     expect(!config.config().dock.showRunning, "an overrides file with [shell.animation] did not load");
     expect(
-        std::ranges::contains(config.legacyConfigIssues(), "shell.animation", &noctalia::config::LegacyConfigIssue::path),
+        std::ranges::contains(config.legacyConfigIssues(), "shell.animation", &andromeda::config::LegacyConfigIssue::path),
         "the config file's [shell.animation] raised no reminder"
     );
 
@@ -151,7 +151,7 @@ int main() {
     ConfigService config;
     expect(
         std::ranges::contains(
-            config.legacyConfigIssues(), "shell.screen_corners", &noctalia::config::LegacyConfigIssue::path
+            config.legacyConfigIssues(), "shell.screen_corners", &andromeda::config::LegacyConfigIssue::path
         ),
         "the config file's [shell.screen_corners] raised no reminder"
     );

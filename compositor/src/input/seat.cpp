@@ -3,6 +3,7 @@
 #include "config/config.h"
 #include "input/cursor.h"
 #include "input/input_capture.h"
+#include "input/keyboard_layout.h"
 #include "input/toplevel_drag.h"
 #include "output/output.h"
 #include "protocols/uri.h"
@@ -11,6 +12,8 @@
 #include "wlr.h"
 
 namespace {
+  constexpr wlr_keyboard_impl kStandInKeyboardImpl{.name = "andromeda-no-keyboard", .led_update = nullptr};
+
   wlr_drag* pointerDrag(wlr_seat* seat) {
     wlr_drag* drag = seat->drag;
     return drag != nullptr
@@ -51,6 +54,16 @@ namespace andromeda {
     m_startDrag.notify = onStartDrag;
     wl_signal_add(&m_seat->events.start_drag, &m_startDrag);
     m_toplevelDrags = std::make_unique<ToplevelDragManager>(server);
+
+    m_standIn.reset(new wlr_keyboard{});
+    wlr_keyboard_init(m_standIn.get(), &kStandInKeyboardImpl, "Andromeda without a keyboard");
+    applyKeymap();
+    setKeyboard(nullptr);
+  }
+
+  void Seat::KeyboardDeleter::operator()(wlr_keyboard* keyboard) const {
+    wlr_keyboard_finish(keyboard);
+    delete keyboard;
   }
 
   Seat::~Seat() {
@@ -171,8 +184,34 @@ namespace andromeda {
     }
   }
 
+  wlr_keyboard* Seat::keyboard() const {
+    wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_seat);
+    return keyboard != m_standIn.get() ? keyboard : nullptr;
+  }
+
+  void Seat::setKeyboard(wlr_keyboard* keyboard) {
+    if (keyboard == nullptr && m_standIn->keymap != nullptr) {
+      keyboard = m_standIn.get();
+    }
+    wlr_seat_set_keyboard(m_seat, keyboard);
+  }
+
+  void Seat::applyKeymap() {
+    const Config::Input::Keyboard& settings = config().input.keyboard;
+    xkb_keymap* keymap = m_server->compileKeymap(resolveXkbNames(settings, nullptr, m_server->systemKeymap()));
+    if (keymap == nullptr) {
+      keymap = m_server->compileKeymap({}); // a layout that does not exist: any keymap keeps the apps running
+    }
+    if (keymap != nullptr && !wlr_keyboard_keymaps_match(m_standIn->keymap, keymap)) {
+      wlr_keyboard_set_keymap(m_standIn.get(), keymap);
+    }
+    xkb_keymap_unref(keymap);
+    wlr_keyboard_set_repeat_info(m_standIn.get(), settings.repeatRate, settings.repeatDelay);
+  }
+
   // Pointer and keyboard stay advertised with no device: a client binds wl_keyboard only after the capability
-  // appears, so a keyboard that comes later would lose its first key to that round trip.
+  // appears, so a keyboard that comes later would lose its first key to that round trip. The protocol promises a keymap
+  // with every wl_keyboard, and Chromium crashes at its first window without one: m_standIn has it until a device does.
   void Seat::updateCapabilities(bool hasTouch) {
     uint32_t caps = WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD;
     if (hasTouch) {
@@ -302,14 +341,31 @@ namespace andromeda {
     sendPointerModifiers(client, clear);
   }
 
+  bool Seat::cancelPointerDrag() {
+    wlr_drag* drag = pointerDrag(m_seat);
+    if (drag == nullptr || m_server->sessionLocked()) {
+      return false;
+    }
+    // Either way wlroots frees the drag and gives the pointer and the keyboard back.
+    if (drag->source != nullptr) {
+      wlr_data_source_destroy(drag->source);
+    } else {
+      wlr_seat_pointer_end_grab(m_seat);
+    }
+    return true;
+  }
+
   void Seat::sendPointerModifiers(wlr_seat_client* client, bool clear) {
     const bool capturing = m_server->inputCapture() != nullptr && (m_server->inputCapture()->capabilities() & 1U) != 0;
     if (capturing && !clear) {
       return;
     }
     wlr_keyboard* keyboard = wlr_seat_get_keyboard(m_seat);
+    // wlroots sends the keyboard-focused client its modifiers, except during a drag, when it drops them all.
+    const bool alreadySent =
+        client == m_seat->keyboard_state.focused_client && (clear || pointerDrag(m_seat) == nullptr);
     if (client == nullptr
-        || client == m_seat->keyboard_state.focused_client
+        || alreadySent
         || (!clear && (keyboard == nullptr || keyboard->keymap == nullptr))) {
       return;
     }

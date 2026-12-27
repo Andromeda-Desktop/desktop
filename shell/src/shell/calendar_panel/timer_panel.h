@@ -1,6 +1,6 @@
 #pragma once
 
-#include "shell/calendar_panel/timer_card.h"
+#include "shell/timer_card.h"
 #include "shell/panel/panel.h"
 
 #include <cstdint>

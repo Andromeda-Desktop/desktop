@@ -248,20 +248,6 @@ namespace {
 AppProvider::AppProvider(ConfigService* config, CompositorPlatform* platform)
     : m_config(config), m_platform(platform) {}
 
-std::string AppProvider::actionResultId(std::string_view desktopEntryPath, std::string_view desktopActionId) {
-  constexpr std::string_view prefix = "desktop-action:";
-  const std::string pathLength = std::to_string(desktopEntryPath.size());
-  std::string result;
-  result.reserve(prefix.size() + pathLength.size() + 2 + desktopEntryPath.size() + desktopActionId.size());
-  result.append(prefix);
-  result.append(pathLength);
-  result.push_back(':');
-  result.append(desktopEntryPath);
-  result.push_back(':');
-  result.append(desktopActionId);
-  return result;
-}
-
 void AppProvider::initialize() { refreshEntriesIfNeeded(); }
 
 void AppProvider::onLauncherOpened() { m_defaultAppsStale = true; }

@@ -7,7 +7,7 @@
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_selection_style.h"
-#include "shell/window_menu/window_rule_choices.h"
+#include "system/window_rule_choices.h"
 #include "system/app_identity.h"
 #include "system/desktop_entry.h"
 #include "ui/builders.h"

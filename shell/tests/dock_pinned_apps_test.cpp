@@ -1,4 +1,4 @@
-#include "shell/dock/pinned_apps.h"
+#include "system/pinned_apps.h"
 #include "system/internal_app_metadata.h"
 #include "tests/test_check.h"
 

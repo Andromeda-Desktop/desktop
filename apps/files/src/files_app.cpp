@@ -208,6 +208,11 @@ void FilesApp::search(const void* pane, const fs::path& folder, const std::strin
 }
 
 FilesApp::~FilesApp() {
+  if (m_fileOps != nullptr) {
+    for (const std::string& job : m_unattended.take()) {
+      m_fileOps->cancel(job); // as a window does with its jobs when Files quits
+    }
+  }
   if (m_mounts != nullptr) {
     g_signal_handlers_disconnect_by_data(m_mounts, this);
     g_object_unref(m_mounts);
@@ -239,6 +244,13 @@ void FilesApp::startup() {
   if (bus() != nullptr) {
     m_fileOps = std::make_unique<FileOpsClient>(*bus());
     m_fileOps->setJobChangedCallback([this](const FileOpsClient::Job& job) { onJobChanged(job); });
+    m_fileOps->setJobRemovedCallback([this](const std::string& job) {
+      m_history.dropped(job);
+      m_movesApplied.erase(job);
+      for (auto& [appWindow, window] : m_windows) {
+        window->onJobRemoved(job);
+      }
+    });
     m_notifier = std::make_unique<AppNotifier>(*this);
   } else {
     kLog.warn("no session bus: file operations are off");
@@ -319,12 +331,14 @@ void FilesApp::startup() {
                 },
         },
         std::filesystem::path(g_get_user_state_dir()) / "andromeda" / "print.ini");
+    m_openFoldersOfFiles = std::make_unique<open_folders::Client>(*bus(), kAppId, [this] { foldersChanged(); });
     scheduleIdleQuit();
     return;
   }
   if (bus() != nullptr) {
     m_linkShare = std::make_unique<LinkShare>(*bus());
     m_linkShare->setChanged([this] { refreshPlaces(); });
+    m_openFolders = std::make_unique<open_folders::Service>(*bus(), [this] { return openFolders(); });
     m_fileManager = std::make_unique<FileManager1>(
         *bus(), [this](FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId) {
           SingleInstance::requireLiveOwner(quitting());
@@ -672,22 +686,77 @@ void FilesApp::tagWhenWritten(const fs::path& file, std::vector<std::string> tag
   });
 }
 
+std::vector<fs::path> FilesApp::openFolders() const {
+  if (m_openFoldersOfFiles != nullptr) {
+    return m_openFoldersOfFiles->folders();
+  }
+  std::vector<fs::path> open;
+  for (const auto& [window, files] : m_windows) {
+    if (!files->isPicker() && !files->isPhotos() && window->isOpen()) {
+      open.append_range(files->folders());
+    }
+  }
+  // A tab in a vault that was locked from elsewhere still shows its folder, which is an empty one outside the vault now.
+  std::erase_if(open, [this](const fs::path& folder) {
+    return std::ranges::any_of(m_vaults.list(), [&](const Vaults::Vault& vault) {
+      return std::ranges::mismatch(vault.mount, folder).in1 == vault.mount.end() && !Vaults::unlocked(vault);
+    });
+  });
+  return m_folderUse.order(std::move(open));
+}
+
+void FilesApp::folderUsed(const fs::path& folder) {
+  m_folderUse.used(folder);
+  foldersChanged();
+}
+
+void FilesApp::foldersChanged() {
+  if (m_openFolders != nullptr) {
+    m_openFolders->check();
+  }
+  for (auto& [window, files] : m_windows) {
+    if (files->isPicker()) {
+      files->openFoldersChanged();
+    }
+  }
+}
+
 void FilesApp::refreshPlaces() {
   for (auto& [window, files] : m_windows) {
     files->refreshPlaces();
   }
+  if (!m_picker) {
+    foldersChanged(); // a vault was locked, a drive is gone
+  }
 }
 
-void FilesApp::unmounted(const std::filesystem::path& mount, const std::string& error) {
-  if (!error.empty()) {
-    if (FilesWindow* active = activeFilesWindow()) {
-      active->unmounted(mount, error);
-    }
-    return;
+void FilesApp::ejecting(const std::filesystem::path& mount) {
+  if (FilesWindow* active = activeFilesWindow()) {
+    active->ejecting(mount);
   }
+}
+
+void FilesApp::unmounted(const std::filesystem::path& mount, const std::string& error, bool unplug) {
+  const FilesWindow* active = activeFilesWindow();
   for (auto& [window, files] : m_windows) {
-    files->unmounted(mount, error);
+    files->unmounted(mount, error, unplug, files.get() == active);
   }
+}
+
+void FilesApp::setCopiedEdit(CopiedEdit edit) {
+  m_copiedEdit = std::move(edit);
+  for (const auto& [surface, window] : m_windows) {
+    window->copiedEditChanged();
+  }
+}
+
+photo_copy::Want FilesApp::sendAs() {
+  return {.smaller = state().get<bool>("/photos/send_smaller", false), .place = state().get<bool>("/photos/send_place", true)};
+}
+
+void FilesApp::setSendAs(photo_copy::Want want) {
+  state().set("/photos/send_smaller", want.smaller);
+  state().set("/photos/send_place", want.place);
 }
 
 AppWindow& FilesApp::createWindow() {
@@ -697,9 +766,9 @@ AppWindow& FilesApp::createWindow() {
       .appId = photos ? std::string("dev.andromeda.Photos") : info().id,
       .title = photos ? i18n::tr("files.window.photos") : info().name,
       .stateKey = photos ? std::string("photos") : std::string("main"),
-      .navigation = true,
+      .navigation = !photos,
       .sidebarWidth = 240.0F,
-      .moreMenu = true,
+      .moreMenu = !photos,
       .moreTop = {"file.new-tab", "view.split", std::string(AppWindow::kFindCommand), "window.shortcuts", "app.settings"},
       .sidebarToggle = !photos,
       .sidebarResizable = !photos,
@@ -729,6 +798,14 @@ AppWindow& FilesApp::createWindow() {
   }
   if (plainLaunch) {
     files->restoreTabs(savedTabs);
+  }
+  if (!m_picker) {
+    // Once the window is open: the jobs that the last one left behind show in it.
+    DeferredCall::callLaterIfAlive(m_alive, [this] {
+      if (const std::set<std::string> jobs = m_unattended.take(); !jobs.empty()) {
+        handOverJobs(jobs);
+      }
+    });
   }
   return window;
 }
@@ -770,26 +847,56 @@ void FilesApp::windowClosed(AppWindow& window) {
       // Closed from the window frame or Ctrl+W: the request ends as cancelled.
       pickerAnswered(*id, {.response = 1, .uris = {}, .filter = {}});
     }
-    for (auto& [other, files] : m_windows) {
-      if (other != &window && other->isOpen() && !files->isPicker()) {
-        files->adoptJobs(it->second->takeJobs());
-        break;
-      }
-    }
+    // The picker service opens no Files window: its windows cancel their own jobs.
+    const std::set<std::string> jobs = m_picker ? std::set<std::string>() : it->second->takeJobs();
     m_windows.erase(it);
+    foldersChanged();
+    handOverJobs(jobs);
   }
 }
 
-bool FilesApp::adoptLateDropJob(const std::string& path) {
-  // Same recipient rule as the ordinary handoff of jobs from a closing window.
+void FilesApp::rememberImport(std::vector<fs::path> files, fs::path dest) {
+  // A conflict the user skipped copied nothing: only a photo that is now in the destination counts as imported (same
+  // name and size), so a skipped one is offered again next time.
+  BlockingPool::instance().run([this, files = std::move(files), dest = std::move(dest),
+                                alive = std::weak_ptr<bool>(m_alive)] {
+    std::vector<fs::path> done;
+    for (const fs::path& f : files) {
+      std::error_code a;
+      std::error_code b;
+      const auto size = fs::file_size(f, a);
+      if (!a && fs::file_size(dest / f.filename(), b) == size && !b) {
+        done.push_back(f);
+      }
+    }
+    DeferredCall::callLaterIfAlive(alive, [this, done = std::move(done), dest] {
+      m_imports.remember(done);
+      kLog.debug("imported {} files to {}", done.size(), dest.string());
+    });
+  });
+}
+
+bool FilesApp::handOverJobs(const std::set<std::string>& jobs) {
   for (auto& [window, files] : m_windows) {
     if (window->isOpen() && !files->isPicker()) {
-      files->adoptJobs({path}); // replay current state, including an already waiting conflict
+      files->adoptJobs(jobs); // replay current state, including an already waiting conflict
       return true;
     }
   }
-  return false;
+  if (m_picker || m_fileOps == nullptr) {
+    return false;
+  }
+  for (const std::string& path : jobs) {
+    const FileOpsClient::Job* job = m_fileOps->job(path);
+    m_unattended.leave(path, job, [this](const std::string& waiting) { m_fileOps->cancel(waiting); });
+    if (job != nullptr && job->finished()) {
+      onJobChanged(FileOpsClient::Job(*job)); // it ended while the window closed: no change follows
+    }
+  }
+  return true;
 }
+
+bool FilesApp::adoptLateDropJob(const std::string& path) { return handOverJobs({path}); }
 
 FilesWindow& FilesApp::openWindow(const fs::path& location) {
   m_nextLocation = location;
@@ -1089,13 +1196,23 @@ void FilesApp::onJobChanged(const FileOpsClient::Job& job) {
     starred().moved(job.moves);
     pins().moved(job.moves);
   }
+  const auto unattended =
+      m_unattended.changed(job, [this](const std::string& path) { m_fileOps->cancel(path); });
+  if (unattended == UnattendedJobs::Change::Ended) {
+    m_history.ended(job);
+  } else if (unattended == UnattendedJobs::Change::Stopped && m_notifier != nullptr) {
+    const std::string name = job.conflict.has_value() ? job.conflict->second.filename().string() : std::string();
+    m_notifier->notify({.body = i18n::tr("files.job.stopped-conflict", "name", name)}, {},
+                       [this](const std::string& token, int /*button*/) { activate(token); });
+  }
   if (!job.finished()) {
     if (!m_jobLeases.contains(job.path)) {
       m_jobLeases.emplace(job.path, lease());
     }
   } else if (const auto held = m_jobLeases.find(job.path); held != m_jobLeases.end()) {
     // With no window open, the toast cannot show: the result goes to a desktop notification.
-    if (windows().empty() && job.state != "cancelled" && m_notifier != nullptr) {
+    if ((windows().empty() || unattended == UnattendedJobs::Change::Ended) && job.state != "cancelled" &&
+        m_notifier != nullptr) {
       m_notifier->notify({.body = jobResultText(job)}, {}, [this](const std::string& token, int /*button*/) { activate(token); });
     }
     m_jobLeases.erase(held);
@@ -1199,6 +1316,10 @@ void FilesApp::addCommands() {
        [](FilesWindow& w) { w.duplicateSelection(); }},
       {"file.copy-text", i18n::tr("files.commands.file-copy-text"), "File", std::nullopt,
        [](const FilesWindow& w) { return w.canCopyText(); }, [](FilesWindow& w) { w.copyText(); }},
+      {"photo.copy-edit", i18n::tr("files.commands.photo-copy-edit"), "Edit", chord(XKB_KEY_C, KeyMod::Ctrl | KeyMod::Shift),
+       [](const FilesWindow& w) { return w.canCopyEdit(); }, [](FilesWindow& w) { w.copyEdit(); }},
+      {"photo.paste-edit", i18n::tr("files.commands.photo-paste-edit"), "Edit", chord(XKB_KEY_V, KeyMod::Ctrl | KeyMod::Shift),
+       [](const FilesWindow& w) { return w.canPasteEdit(); }, [](FilesWindow& w) { w.pasteEdit(); }},
       {"file.copy-to", i18n::tr("files.commands.file-copy-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(false); }},
       {"file.move-to", i18n::tr("files.commands.file-move-to"), "File", std::nullopt, canSend, [](FilesWindow& w) { w.sendToFolder(true); }},
       {"edit.find", i18n::tr("files.commands.edit-find"), "Edit", chord(XKB_KEY_f, KeyMod::Ctrl), [](const FilesWindow&) { return true; },

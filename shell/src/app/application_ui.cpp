@@ -2,6 +2,7 @@
 #include "dbus/andromeda/store_service.h"
 #include "app/main_loop.h"
 #include "app/picture_text_features.h"
+#include "app/safe_mode.h"
 #include "app/speech_features.h"
 #include "dbus/picture_text/dbus_picture_text_client.h"
 #include "application.h"
@@ -10,6 +11,7 @@
 #include "shell/shelf/shelf_panel.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/lockscreen/lock_client.h"
+#include "shell/lockscreen/lock_recovery.h"
 #include "application_internal.h"
 #include "compositors/andromeda/andromeda_games.h"
 #include "compositors/andromeda/andromeda_runtime.h"
@@ -25,6 +27,7 @@
 #include "shell/settings/speaker_sound.h"
 #include "system/crash_report.h"
 #include "capture/screen_recorder.h"
+#include "capture/screenshot_settings.h"
 #include "core/input/cursor_shape.h"
 #include "dbus/accounts/accounts_service.h"
 #include "dbus/andromeda/shell_service.h"
@@ -67,7 +70,8 @@
 #include "launcher/clipboard_provider.h"
 #include "launcher/command_provider.h"
 #include "launcher/emoji_provider.h"
-#include "shell/settings/shortcut_actions.h"
+#include "compositors/shortcut_actions.h"
+#include "launcher/launcher_settings.h"
 #include "launcher/math_provider.h"
 #include "launcher/panel_provider.h"
 #include "launcher/settings_provider.h"
@@ -108,12 +112,12 @@
 #include "shell/display_mode/display_mode_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/lockscreen/lock_surface.h"
-#include "shell/launcher/launcher_panel.h"
+#include "shell/launcher/launcher.h"
 #include "shell/notification_center/notification_center_panel.h"
 #include "shell/osk/osk_overlay.h"
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/calendar_panel/timer_panel.h"
-#include "shell/stats/game_tools.h"
+#include "system/game_tools.h"
 #include "shell/stats/stats_panel.h"
 #include "system/battery_impact.h"
 #include "shell/panel/plugin_panel.h"
@@ -179,6 +183,9 @@
 #include <sdbus-c++/sdbus-c++.h>
 
 namespace {
+
+  // The unit starts it again after two seconds at most (session/andromeda-lock.service), and it takes one to start.
+  constexpr std::chrono::seconds kLockProcessReturn{6};
 
   // App ids of the windows open before the last compositor crash (written by the compositor, docs/resilience.md §5).
   std::vector<std::string> crashSessionAppIds() {
@@ -306,6 +313,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setPictureTextModels([this] { return m_pictureText ? &m_pictureText->models() : nullptr; });
   m_settingsWindow.setMprisProvider([this] { return mpris(); });
   m_settingsWindow.setLinkProvider([this] { return m_linkService.get(); });
+  m_settingsWindow.setOneAlertSwitch([this](bool on) { m_notificationManager.setOneAlert(on); });
   m_settingsWindow.setPowerProfilesProvider([this] { return powerProfiles(); });
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
   m_settingsWindow.setIdleInhibitor(&m_idleInhibitor);
@@ -367,7 +375,10 @@ void Application::initUiRenderSurfacesAndSettings() {
     }
     m_lockscreenWidgetsController.toggleEdit();
   });
-  m_settingsWindow.setSyncGreeterAppearance([this] { m_greeterSync.sync(); });
+  m_settingsWindow.setSyncGreeterAppearance(
+      [this] { m_greeterSync.sync(); },
+      [this] { return greeter::appearanceSyncAvailable(m_configService.config().shell.greeterSync); }
+  );
   m_settingsWindow.setWallpaperAccent([this] {
     refreshWallpaperAccent(true);
     return m_wallpaperAccent;
@@ -519,6 +530,7 @@ void Application::initLockScreenAndSession() {
         m_hookManager.fire(HookKind::SessionUnlocked);
         syncLockScreenDoNotDisturb();
         notifyFailedUnlocks(m_lockScreen.takeRejectedWhileLocked());
+        showSafeModeCard();
         m_lockBeforeSleep.onLockEnded();
         requestAllSurfacesRedraw();
         // The bar skipped ticks while locked; refresh it now rather than at the next minute.
@@ -546,6 +558,7 @@ void Application::initLockScreenAndSession() {
     m_lockScreen.onOutputPowerChanged();
     syncLockStreamPause();
     syncBarUnseen();
+    syncAmbientPause();
     const bool screenOn = !m_compositorPlatform.allOutputsOff();
     applyPresence(m_presenceWatch.setScreenOn(screenOn));
     m_screenOffLock.setScreenOn(screenOn);
@@ -575,29 +588,46 @@ void Application::initLockScreenAndSession() {
   }
 
   SessionActionHooks sessionActionHooks;
-  // Update lock: logout, restart and power-off wait for a running system update, and say so.
-  auto afterUpdate = [this](HookKind kind, std::string_view waitKey, std::function<void(bool)> done) {
+  // Update lock: logout, restart and power-off wait for a running system update, and say so. The session goes on
+  // meanwhile, so the end starts anew after the wait and asks for the windows opened since.
+  sessionActionHooks.onWait = [this](const SessionPanelActionConfig& run, std::function<void(bool)> done) {
     SoftwareUpdateService* update = softwareUpdateService();
-    auto run = [this, kind, done = std::move(done)](bool /*waited*/) mutable {
-      m_hookManager.fireAsync(kind, std::move(done));
-    };
     if (update == nullptr) {
-      run(false);
+      done(false);
       return;
     }
-    update->afterSystemUpdate(std::move(run), [this, waitKey = std::string(waitKey)] {
-      m_notificationManager.addInternal("Andromeda", i18n::tr("settings.update.lock-title"), i18n::tr(waitKey),
-                                        Urgency::Normal);
-    });
+    update->afterSystemUpdate(
+        [this, run, done](bool waited) {
+          if (waited) {
+            // The end of the update frees a refused idle sleep too: this choice goes first.
+            m_refusedSleep.drop();
+            m_powerOverlay.endAfterWait(run);
+          } else {
+            done(false);
+          }
+        },
+        [this, action = run.action, done] {
+          done(true);
+          m_notificationManager.addInternal(
+              "Andromeda", i18n::tr("settings.update.lock-title"),
+              i18n::tr(
+                  action == "logout"         ? "settings.update.lock-logout"
+                      : action == "shutdown" ? "settings.update.lock-shutdown"
+                                             : "settings.update.lock-restart"
+              ),
+              Urgency::Normal
+          );
+        }
+    );
   };
-  sessionActionHooks.onLogout = [afterUpdate](std::function<void(bool)> done) {
-    afterUpdate(HookKind::LoggingOut, "settings.update.lock-logout", std::move(done));
+  sessionActionHooks.onLogout = [this](std::function<void(bool)> done) {
+    m_hookManager.fireAsync(HookKind::LoggingOut, std::move(done));
   };
-  sessionActionHooks.onReboot = [afterUpdate](std::function<void(bool)> done) {
-    afterUpdate(HookKind::Rebooting, "settings.update.lock-restart", std::move(done));
+  sessionActionHooks.onReboot = [this](std::function<void(bool)> done) {
+    m_hookManager.fireAsync(HookKind::Rebooting, std::move(done));
   };
-  sessionActionHooks.onShutdown = [afterUpdate](std::function<void(bool)> done) {
-    afterUpdate(HookKind::ShuttingDown, "settings.update.lock-shutdown", std::move(done));
+  sessionActionHooks.onShutdown = [this](std::function<void(bool)> done) {
+    m_hookManager.fireAsync(HookKind::ShuttingDown, std::move(done));
   };
   sessionActionHooks.onBeforeUnlockedSuspend = [this] {
     m_lockBeforeSleep.setSkipNextLock(true);
@@ -709,9 +739,25 @@ void Application::initInputDispatch() {
   // Waits for the lock process query: a shell that restarts while the lock process holds the lock must not race it.
   m_wayland.setRelockCallback([this] {
     auto relock = [this] {
-      if (!m_lockScreen.isLockHeldOrQueued()) {
-        m_lockScreen.lock(true);
+      if (m_lockScreen.isLockHeldOrQueued()) {
+        return;
       }
+      // systemd starts a crashed lock process again within two seconds, simple if it must be (lock_recovery.h). Its
+      // lock screen here instead would run into the same crash and take the desktop along.
+      const bool comesBack = m_lockClient != nullptr
+          && !m_lockClient->owned()
+          && (m_lockClient->delegating() || lock_recovery::crashedLately());
+      if (!comesBack) {
+        m_lockScreen.lock(true);
+        return;
+      }
+      m_relockTimer.start(kLockProcessReturn, [this] {
+        if (!m_lockClient->owned() && !m_lockScreen.isLockHeldOrQueued()) {
+          kLog.warn("the lock process does not come back; the shell shows the lock screen");
+          m_lockScreen.setPlain(true);
+          m_lockScreen.lock(true);
+        }
+      });
     };
     if (m_lockClient != nullptr) {
       m_lockClient->whenResolved(std::move(relock));
@@ -764,6 +810,46 @@ void Application::initInputDispatch() {
     request.actions.push_back(i18n::tr("notifications.internal.desktop-report"));
     *restoreId = m_notificationManager.addOrReplace(std::move(request));
   });
+  if (m_lockClient != nullptr) {
+    auto plainId = std::make_shared<std::uint32_t>(0);
+    m_notificationManager.addInternalActionCallback(
+        [this, plainId](std::uint32_t id, const std::string& action, const std::string&, const std::string&) {
+          if (id != *plainId) {
+            return;
+          }
+          if (action == "again") {
+            m_lockClient->leavePlain();
+          } else if (action == "report") {
+            crash_report::save(0);
+          }
+        }
+    );
+    m_lockClient->setPlainCallback([this, plainId] {
+      kLog.info("the lock screen runs plain after crashes");
+      NotificationRequest request;
+      request.appName = i18n::tr("notifications.internal.desktop");
+      request.summary = i18n::tr("notifications.internal.lock-plain");
+      request.body = i18n::tr("notifications.internal.lock-plain-body");
+      request.origin = NotificationOrigin::Internal;
+      request.timeout = 0; // stays until dismissed: it may come up while nobody looks
+      request.persistInHistory = true;
+      request.actions = {
+          "again", i18n::tr("notifications.internal.lock-plain-again"), "report",
+          i18n::tr("notifications.internal.desktop-report")
+      };
+      *plainId = m_notificationManager.addOrReplace(std::move(request));
+    });
+    // A changed lock screen may be the way out of the crash: the next lock shows it.
+    m_configService.addReloadCallback(
+        [this] {
+          const ConfigChangeSet& change = m_configService.lastChange();
+          if (change.lockscreen || change.lockscreenWidgets) {
+            m_lockClient->leavePlain();
+          }
+        },
+        "lock-plain"
+    );
+  }
   m_wayland.setLockKeysChangeCallback([this] {
     if (m_lockScreen.isActive()) {
       m_lockScreen.onLockKeysChanged();
@@ -948,13 +1034,15 @@ void Application::initPanelManagerAndPanels() {
     });
   });
   m_panelManager.registerPanel("clipboard", std::move(clipboardPanel));
-  auto shelfPanel = std::make_unique<shelf::ShelfPanel>(m_wayland, m_configService, m_renderContext, m_dock,
-                                                       m_toastOverlay, m_thumbnailService, m_bus.get());
+  auto shelfPanel = std::make_unique<shelf::ShelfPanel>(
+      m_wayland, m_configService, m_renderContext, m_dock, m_toastOverlay, m_thumbnailService, m_bus.get(),
+      [this] { return screenshotSettings(m_configService.config()).directory; }
+  );
   m_shelf = shelfPanel.get();
   m_panelManager.registerPanel("shelf", std::move(shelfPanel));
   m_panelManager.registerPanel("quick-capture", std::make_unique<QuickCapturePanel>(m_notes, m_configService));
   // The Spotlight launcher owns clipboard history as a mode (DESIGN.md "Launcher media modes").
-  if (m_configService.config().shell.launcher.layout == ShellConfig::LauncherLayout::Full) {
+  if (launcherSettings(m_configService.config()).layout == LauncherLayout::Full) {
     m_panelManager.setPanelAlias("clipboard", "launcher", "mode:Clipboard");
   }
   syncClipboardService();
@@ -1024,8 +1112,7 @@ void Application::initPanelManagerAndPanels() {
   ControlCenterPanel* controlCenterPanelPtr = controlCenterPanel.get();
   m_panelManager.registerPanel("control-center", std::move(controlCenterPanel));
   {
-    auto launcherPanel =
-        std::make_unique<LauncherPanel>(&m_configService, m_accountsService.get(), &m_asyncTextureCache);
+    auto launcherPanel = createLauncher(&m_configService, m_accountsService.get(), &m_asyncTextureCache);
     auto apps = std::make_unique<AppProvider>(&m_configService, &m_compositorPlatform);
     AppProvider* const appProvider = apps.get();
     launcherPanel->addProvider(std::move(apps));
@@ -1216,7 +1303,7 @@ void Application::initPanelManagerAndPanels() {
           std::make_unique<StoreBusService>(*m_bus),
           StoreProvider::Hooks{
               .allowed = [this]() -> std::optional<bool> {
-                const auto& providers = m_configService.config().shell.launcher.providers;
+                const auto& providers = launcherSettings(m_configService.config()).providers;
                 const auto it = std::ranges::find(providers, "store", &LauncherProviderConfig::name);
                 return it != providers.end() ? it->global : std::nullopt;
               },
@@ -1529,6 +1616,8 @@ void Application::initPanelManagerAndPanels() {
     // Widgets that stay visible while their panel is open re-evaluate on the next update.
     m_bar.refresh();
     m_shellFocus->panelClosed();
+    // Deferred: the panel that took this one's place is open by then.
+    DeferredCall::callLaterIfAlive(m_alive, [this] { returnSetupWizard(); });
   });
   m_wallpaperWindow.initialize(
       m_wayland, &m_configService, &m_renderContext,
@@ -1576,6 +1665,7 @@ void Application::initPanelManagerAndPanels() {
           },
   });
   m_panelManager.registerPanel("setup-keep", m_setupKeep->makePanel());
+  initSafeMode();
   auto setupWizard = std::make_unique<SetupWizardPanel>(&m_configService, &m_wayland, m_linkService.get(),
                                                         m_systemBus.get(), [this] { return softwareUpdateService(); });
   m_setupWizard = setupWizard.get();
@@ -1673,7 +1763,8 @@ void Application::initNotificationAndOsd() {
   // session/andromeda-shell.service writes this marker when the previous run failed.
   if (const std::string runtime = xdg::runtimeDir(); !runtime.empty()) {
     std::error_code ec;
-    if (std::filesystem::remove(std::filesystem::path(runtime) / "andromeda-shell-crashed", ec)) {
+    if (std::filesystem::remove(std::filesystem::path(runtime) / "andromeda-shell-crashed", ec)
+        && !safe_mode::active()) {
       m_notificationManager.addInternal(
           kShellNotificationAppName, i18n::tr("notifications.internal.shell-restarted"),
           i18n::tr("notifications.internal.shell-restarted-body")
@@ -1705,6 +1796,7 @@ void Application::initNotificationAndOsd() {
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
   m_liveActivity.setSpaceProvider([this](wl_output* output) { return m_bar.centerIslandSpace(output); });
   m_liveActivity.setCoverCallback([this](wl_output* output, bool covered) { m_bar.setCenterCovered(output, covered); });
+  m_liveActivity.setClockWidthCallback([this](wl_output* output, float width) { m_bar.setClockWidth(output, width); });
   m_liveActivity.setTransitionPredicate([this](wl_output* output) { return m_bar.isTransitioning(output); });
   m_liveActivity.setRestSources(
       [this] { return pipewire(); }, [this] { return mpris(); }, &m_notificationManager,
@@ -1842,6 +1934,7 @@ void Application::initNotificationAndOsd() {
   m_idleManager.setLiveIdleChangeCallback([this] {
     if (m_idleManager.liveIdleSeconds() == 0) {
       m_sleepAfterTimers.reset();
+      m_refusedSleep.drop();
       m_screenOnForAlarm = false;
       applyPresence(m_presenceWatch.activity());
     }
@@ -1873,6 +1966,7 @@ void Application::initNotificationAndOsd() {
   m_audioOsd.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setLockedProbe([this] { return m_lockScreen.isActive(); });
+  m_screenshotService.setPageScrollingChanged([this] { syncAppIdleInhibit(); });
   m_screenshotService.setRenderContext(&m_renderContext);
   // A bottom dock stands on what a bottom bar reserves.
   m_screenshotService.setBottomTakenProbe([this](wl_output* output) {
@@ -2281,6 +2375,7 @@ void Application::initWidgetControllersAndCallbacks() {
   m_timeService.setTickCallback([this] {
     m_liveActivity.onTimeTick();
     m_wallpaper.onSecondTick();
+    m_dock.onTimeTick();
     if (m_lockScreen.isActive()) {
       m_lockscreenWidgetsController.onSecondTick();
     } else {
@@ -2412,8 +2507,10 @@ void Application::initWidgetControllersAndCallbacks() {
     Style::setGlass(appearance.glass, appearance.blurEnabled);
     // Reduce Transparency turns the lock clock's depth off.
     syncWallpaperDepth();
-    if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft) {
+    if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft
+        || Style::windowButtonStyle() != appearance.titleBarStyle) {
       Style::setWindowButtonsLeft(appearance.titleBarButtonsLeft);
+      Style::setWindowButtonStyle(appearance.titleBarStyle);
       m_settingsWindow.onWindowButtonsChanged();
     }
     MainLoop::setDeveloperDiagnostics(appearance.developerDiagnostics);
@@ -2427,6 +2524,7 @@ void Application::initWidgetControllersAndCallbacks() {
       m_settingsPortal->setAnimationSpeed(appearance.animationEnabled ? appearance.animationSpeed : 0.0);
       m_settingsPortal->setGlass(appearance.glass, appearance.blurEnabled);
       m_settingsPortal->setButtonsLeft(appearance.titleBarButtonsLeft);
+      m_settingsPortal->setButtonStyle(appearance.titleBarStyle);
       m_settingsPortal->publish();
     }
     syncToolkitTheme();
@@ -2520,6 +2618,11 @@ void Application::refreshSleepInhibitors() {
           m_sleepInhibitorPids = std::move(pids);
           syncAppActivity();
         }
+        if (const auto sleep = m_refusedSleep.onBlocked(!m_sleepInhibitorPids.empty());
+            sleep.has_value() && m_idleManager.liveIdleSeconds() > 0) {
+          kLog.info("nothing blocks the idle sleep any more, and nobody came");
+          (void)runIdleAction(*sleep);
+        }
       });
 }
 
@@ -2545,12 +2648,13 @@ SoftwareUpdateService* Application::softwareUpdateService() {
   return m_softwareUpdateService.get();
 }
 
-// One app idle inhibit: D-Bus ScreenSaver locks and portal idle requests. The idle behaviors, plugin watches and the
-// compositor (through a Wayland inhibitor) all follow it. While the session is locked it does not count, as the
-// compositor ignores the apps' own Wayland inhibitors then; Caffeine still does.
+// One app idle inhibit: D-Bus ScreenSaver locks, portal idle requests and a page that scrolls by itself. The idle
+// behaviors, plugin watches and the compositor (through a Wayland inhibitor) all follow it. While the session is locked
+// it does not count, as the compositor ignores the apps' own Wayland inhibitors then; Caffeine still does.
 void Application::syncAppIdleInhibit() {
   const std::int64_t locks = (screenSaver() != nullptr ? screenSaver()->inhibitLocks() : 0)
-      + (m_inhibitPortal != nullptr ? m_inhibitPortal->idleInhibitorCount() : 0);
+      + (m_inhibitPortal != nullptr ? m_inhibitPortal->idleInhibitorCount() : 0)
+      + (m_screenshotService.pageScrolling() ? 1 : 0);
   m_idleManager.setScreenSaverInhibitLocks(locks);
   const bool inhibited = locks > 0 && !m_idleManager.sessionLocked();
   m_pluginIdleWatches.setScreenSaverInhibited(inhibited || m_idleInhibitor.enabled());

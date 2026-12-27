@@ -19,6 +19,9 @@ namespace store_words {
   // with ".desktop" behind, which is also how some ids end ("org.telegram.desktop"): StoreData::find tells.
   [[nodiscard]] std::optional<std::string> appOf(std::string_view address);
 
+  // The path of a file: address, or of a plain absolute path; nullopt for anything else.
+  [[nodiscard]] std::optional<std::string> pathOf(std::string_view address);
+
   // The app of a line of the battery record: a window's own name, or the unit a Flatpak app runs in
   // ("app-flatpak-org.kde.krita-1234.scope").
   [[nodiscard]] std::string appOfUnit(std::string_view name);

@@ -164,10 +164,14 @@ private:
   // Returns at EOF with the holder's wait status (held), or nullopt (local).
   std::optional<int> readHeld(const HeldSession& held);
   std::optional<int> readLocal(const LocalChild& local);
+  // After the last read: a program can close its tty and run on. False when the session closes first.
+  bool awaitExit(const LocalChild& local);
   void parse(std::span<const std::uint8_t> output);
   void finish(std::optional<int> heldStatus);
   int renderHoldPollTimeout() const;
-  int pollTimeout(); // IO thread: until the render hold expires or history is packed, whichever is first
+  int pollTimeout(); // IO thread: until the render hold expires, history is packed or a secret prompt is looked at again
+  void checkSecret(); // IO thread: reads the pty's mode
+  void setSecret(bool secret); // IO thread
   // Packs old history (LZ4, 13 to 18 times smaller) once it has rested; the engine unpacks what is read again. A step
   // holds the terminal lock for about kPackStep at most and gives way to a waiting UI thread.
   void packHistory();      // IO thread, after each poll

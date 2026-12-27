@@ -124,9 +124,8 @@ void IwdService::setSecretAgent(std::unique_ptr<IwdSecretAgent> agent) {
   m_secretAgent = std::move(agent);
   if (m_secretAgent != nullptr) {
     m_secretAgent->setRequestCallback([this](const IwdSecretAgent::SecretRequest& request) {
-      (void)request;
-      if (m_pendingPsk.has_value()) {
-        m_secretAgent->submitSecret(m_pendingPsk->text());
+      if (pendingPskIsFor(request.networkPath)) {
+        m_secretAgent->submitSecret(m_pendingPsk->psk.text());
         m_pendingPsk.reset();
       } else {
         m_secretAgent->cancelSecret();
@@ -424,7 +423,23 @@ void IwdService::requestScan() {
   refresh();
 }
 
+bool IwdService::pendingPskIsFor(const std::string& networkPath) const {
+  if (!m_pendingPsk.has_value()) {
+    return false;
+  }
+  if (!m_pendingPsk->networkPath.empty()) {
+    return m_pendingPsk->networkPath == networkPath;
+  }
+  const auto listed = std::ranges::find(m_accessPoints, networkPath, &AccessPointInfo::path);
+  return listed == m_accessPoints.end() || listed->ssid == m_pendingPsk->ssid;
+}
+
 bool IwdService::activateAccessPoint(const AccessPointInfo& ap) {
+  m_pendingPsk.reset();
+  return connectNetwork(ap);
+}
+
+bool IwdService::connectNetwork(const AccessPointInfo& ap) {
   try {
     // Starting a new connect supersedes any previous in-flight one.
     m_connectProxy = sdbus::createProxy(m_bus.connection(), kIwdBusName, sdbus::ObjectPath{ap.path});
@@ -456,8 +471,10 @@ bool IwdService::activateAccessPoint(const AccessPointInfo& ap, const std::strin
     return false;
   }
   // Store the PSK for the agent to submit when RequestPassphrase is called
-  m_pendingPsk.emplace(std::string_view(psk));
-  return activateAccessPoint(ap);
+  m_pendingPsk.emplace(
+      PendingPsk{.networkPath = ap.path, .ssid = ap.ssid, .psk = security::SecureBuffer(std::string_view(psk))}
+  );
+  return connectNetwork(ap);
 }
 
 bool IwdService::joinHiddenNetwork(const std::string& ssid, HiddenSecurity security, const std::string& psk) {
@@ -472,7 +489,11 @@ bool IwdService::joinHiddenNetwork(const std::string& ssid, HiddenSecurity secur
       kLog.warn("IWD secret agent not available; cannot connect to secured network");
       return false;
     }
-    m_pendingPsk.emplace(std::string_view(psk));
+    m_pendingPsk.emplace(
+        PendingPsk{.networkPath = {}, .ssid = ssid, .psk = security::SecureBuffer(std::string_view(psk))}
+    );
+  } else {
+    m_pendingPsk.reset();
   }
   try {
     m_connectProxy =

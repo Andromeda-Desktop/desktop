@@ -8,11 +8,14 @@
 #include <cstring>
 #include <ctime>
 #include <format>
+#include <functional>
 #include <print>
 #include <random>
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -308,12 +311,33 @@ namespace {
     return true;
   }
 
+  // A join that stops short of the view's edge is right only where the rows it leaves out stayed in place since the
+  // picture before: nothing then tells them from a bar over the page.
+  bool mayBeBar(const ScreencopyImage& before, const ScreencopyImage& now, int rows, Edge at) {
+    if (rows == 0) {
+      return true;
+    }
+    const std::size_t rowBytes = static_cast<std::size_t>(now.width) * 4U;
+    const std::size_t from = at == Edge::Start ? 0 : static_cast<std::size_t>(now.height - rows) * rowBytes;
+    return rows > 0
+        && rows <= now.height
+        && std::memcmp(before.rgba.data() + from, now.rgba.data() + from, static_cast<std::size_t>(rows) * rowBytes)
+        == 0;
+  }
+
+  // Seeds that once failed: 64908 joined four rows off, and in the others rows of a band that repeats were taken for a
+  // bar.
+  constexpr std::array<unsigned, 13> kFailedSeeds{25800, 31400, 45120, 48256, 49460, 53325, 59400,
+                                                  60465, 64908, 66204, 68725, 69915, 78594};
+
   void testRandomRuns(unsigned runCount) {
     std::set<std::size_t> outcomesSeen;
     bool sawRecoveryAfterLost = false;
     bool sawScrollUpFirst = false;
 
-    for (unsigned seed = 1; seed <= runCount && g_failures == 0; ++seed) {
+    constexpr auto kOnce = static_cast<unsigned>(kFailedSeeds.size());
+    for (unsigned run = 0; run < kOnce + runCount && g_failures == 0; ++run) {
+      const unsigned seed = run < kOnce ? kFailedSeeds[run] : run - kOnce + 1;
       std::mt19937 rng(seed * 2654435761U);
       const int width = std::uniform_int_distribution<int>(64, 192)(rng);
       const int viewH = std::uniform_int_distribution<int>(100, 220)(rng);
@@ -359,6 +383,7 @@ namespace {
       int steps = std::uniform_int_distribution<int>(18, 36)(rng);
 
       const bool scrollUpFirst = (seed % 4U == 0U && y > 40);
+      ScreencopyImage previous;
       for (int step = 0; step < steps && g_failures == 0; ++step) {
         if (step > 0) {
           if (step == 1 && scrollUpFirst) {
@@ -408,21 +433,29 @@ namespace {
           check(stitcher.width() == width && stitcher.height() == viewH, "wrong size after Started");
           check(pageEqualsSource(stitcher, page, covStart), "Started bytes differ from source");
           lastAcceptedY = y;
+          previous = std::move(frame);
           continue;
         }
 
+        const ScreencopyImage before = std::exchange(previous, frame);
         check(hadPage, "page unexpectedly empty");
         if (const auto* grew = std::get_if<Grew>(&out)) {
           check(!repeating, "repeating page must never produce Grew");
           check(grew->rows > 0, "Grew with non-positive rows");
           if (grew->at == Edge::End) {
-            const int expectedY = covEnd + grew->rows - viewH;
-            check(y == expectedY, std::format("Grew End wrong shift: expected y={}, actual y={}", expectedY, y));
             covEnd += grew->rows;
+            const int leftOut = y + viewH - covEnd;
+            check(
+                mayBeBar(before, frame, leftOut, Edge::End),
+                std::format("Grew End wrong shift: {} rows short of the view", leftOut)
+            );
           } else {
-            const int expectedY = covStart - grew->rows;
-            check(y == expectedY, std::format("Grew Start wrong shift: expected y={}, actual y={}", expectedY, y));
             covStart -= grew->rows;
+            const int leftOut = covStart - y;
+            check(
+                mayBeBar(before, frame, leftOut, Edge::Start),
+                std::format("Grew Start wrong shift: {} rows short of the view", leftOut)
+            );
             if (step == 1 && scrollUpFirst) {
               sawScrollUpFirst = true;
             }
@@ -618,6 +651,37 @@ namespace {
     check(s.add(makeFrame(90)) == Outcome{Grew{.rows = 90, .at = Edge::End}}, "grow with 20% sidebar");
     check(s.add(makeFrame(180)) == Outcome{Grew{.rows = 90, .at = Edge::End}}, "second grow with 20% sidebar");
     check(s.add(makeFrame(90)) == Outcome{Seen{.offset = 90}}, "Seen with 20% sidebar");
+
+    // By half pixels the row picked beside a shift reaches the page's end: reading past it aborts the test.
+    std::mt19937 again(102);
+    const Canvas tall = makePage(PageKind::TextLight, W, 1400, again);
+    const auto halfFrame = [&](double top) {
+      ScreencopyImage f = cropHalfPixel(tall, top, viewH);
+      Canvas c(W, viewH);
+      c.rgba = std::move(f.rgba);
+      drawChrome(c, 0, 0, sidebarW);
+      f.rgba = std::move(c.rgba);
+      return f;
+    };
+    PageStitcher half;
+    (void)half.add(halfFrame(401.0));
+    for (const double top : {441.5, 482.0, 522.5}) {
+      const Outcome joined = half.add(halfFrame(top));
+      const auto* grew = std::get_if<Grew>(&joined);
+      check(grew != nullptr && (grew->rows == 40 || grew->rows == 41), "half pixels beside a sidebar join");
+    }
+
+    PageStitcher wide;
+    const auto makeWide = [&](int top) {
+      ScreencopyImage f = body.crop(top, viewH);
+      Canvas c(W, viewH);
+      c.rgba = std::move(f.rgba);
+      drawChrome(c, 0, 0, W * 2 / 5);
+      f.rgba = std::move(c.rgba);
+      return f;
+    };
+    (void)wide.add(makeWide(0));
+    check(wide.add(makeWide(90)) == Outcome{Lost{}}, "Lost with 40% sidebar");
   }
 
   void testScrollbar() {
@@ -1139,6 +1203,328 @@ namespace {
     check(st.height() == 180, "table unchanged after Lost");
   }
 
+  // A number in 5x7 figures, each of their pixels `wide` columns and 2 rows, 2 columns between the figures.
+  void drawNumber(Canvas& c, int x, int y, int value, int figures, int wide = 2) {
+    constexpr std::array<std::array<std::uint8_t, 7>, 10> kFigures{{
+        {14, 17, 19, 21, 25, 17, 14},
+        {4, 12, 4, 4, 4, 4, 14},
+        {14, 17, 1, 2, 4, 8, 31},
+        {31, 2, 4, 2, 1, 17, 14},
+        {2, 6, 10, 18, 31, 2, 2},
+        {31, 16, 30, 1, 1, 17, 14},
+        {6, 8, 16, 30, 17, 17, 14},
+        {31, 1, 2, 4, 8, 8, 8},
+        {14, 17, 17, 14, 17, 17, 14},
+        {14, 17, 17, 15, 1, 2, 12},
+    }};
+    for (int f = figures - 1; f >= 0; --f, value /= 10) {
+      const auto& figure = kFigures[static_cast<std::size_t>(value % 10)];
+      for (int row = 0; row < 7; ++row) {
+        for (int column = 0; column < 5; ++column) {
+          if ((figure[static_cast<std::size_t>(row)] >> (4 - column) & 1) != 0) {
+            c.fillRect(x + f * (5 * wide + 2) + column * wide, y + row * 2, wide, 2, {20, 20, 20, 255});
+          }
+        }
+      }
+    }
+  }
+
+  // Lines that all hold the same words and differ only in numbers: a log with a line number and another one on each
+  // line, or a ruled table with one narrow column of numbers.
+  Canvas numberedPage(int width, int height, int lineH, bool table) {
+    Canvas page(width, height);
+    for (int i = 0; i * lineH < height; ++i) {
+      const int y = i * lineH;
+      std::mt19937 words(91);
+      drawNumber(page, 40, y + 2, table ? i * 7919 : i + 1, 4);
+      drawTextLine(page, words, y + 2, 14, 180, 30, {30, 30, 30, 255});
+      if (table) {
+        page.fillRect(0, y + lineH - 1, width, 1, {190, 190, 190, 255});
+      } else {
+        drawNumber(page, 420, y + 2, i * 7919, 5);
+      }
+    }
+    return page;
+  }
+
+  // Every picture of a scroll down joins at the true distance.
+  void expectJoins(const Canvas& page, int viewH, int step, const std::function<void(ScreencopyImage&, int)>& paint) {
+    PageStitcher s;
+    ScreencopyImage first = page.crop(0, viewH);
+    paint(first, 0);
+    check(std::holds_alternative<Started>(s.add(first)), "Started");
+    for (int i = 1; i <= 6; ++i) {
+      ScreencopyImage next = page.crop(i * step, viewH);
+      paint(next, i);
+      const Outcome out = s.add(next);
+      check(out == Outcome{Grew{.rows = step, .at = Edge::End}}, std::format("picture {} joins", i));
+    }
+  }
+
+  void testNumberedLines() {
+    constexpr int W = 600;
+    constexpr int viewH = 400;
+    const auto asIs = [](ScreencopyImage&, int) {};
+    // A caret that blinks, and a mark that changes where it stands.
+    const auto caret = [](ScreencopyImage& f, int i) {
+      for (int y = 210; i % 2 != 0 && y < 224; ++y) {
+        std::memset(f.rgba.data() + (static_cast<std::size_t>(y) * W + 300) * 4U, 0, 8);
+      }
+    };
+    const auto mark = [](ScreencopyImage& f, int i) {
+      for (int y = 100; y < 108; ++y) {
+        std::memset(f.rgba.data() + (static_cast<std::size_t>(y) * W + 500) * 4U, i * 30, 40 * 4);
+      }
+    };
+    for (const auto& [name, lineH, table] : {
+             std::tuple{"log of 80-row lines", 80, false},
+             std::tuple{"log", 24, false},
+             std::tuple{"table with one narrow number column", 24, true},
+         }) {
+      const Canvas page = numberedPage(W, 1400, lineH, table);
+      // A scroll by whole lines, 72 or 80 rows, leaves the words that every line holds where they were.
+      for (const int step : {72, 80, 100, 37}) {
+        g_where = std::format("numbered {}, scrolled by {}", name, step);
+        expectJoins(page, viewH, step, asIs);
+        g_where = std::format("numbered {}, scrolled by {}, with a caret", name, step);
+        expectJoins(page, viewH, step, caret);
+        g_where = std::format("numbered {}, scrolled by {}, with a change in place", name, step);
+        expectJoins(page, viewH, step, mark);
+      }
+
+      g_where = std::format("numbered {}, scrolled by half pixels", name);
+      PageStitcher s;
+      check(std::holds_alternative<Started>(s.add(cropHalfPixel(page, 0.0, viewH))), "Started");
+      double off = 0.0; // the page's height less the source rows it stands for
+      for (int i = 1; i <= 6; ++i) {
+        const double top = i * 80.5;
+        const Outcome out = s.add(cropHalfPixel(page, top, viewH));
+        check(std::holds_alternative<Grew>(out), std::format("picture {} joins", i));
+        const double now = s.height() - (top + viewH);
+        check(std::abs(now - off) <= 0.5, std::format("picture {} at the true place", i));
+        off = now;
+      }
+    }
+  }
+
+  // Things that change in place over the view: two carets, a spinner, a scrollbar's thumb and a clock in a corner.
+  enum Element : unsigned { kCaret = 1, kSecondCaret = 2, kSpinner = 4, kThumb = 8, kClock = 16 };
+
+  // Draws those of `shown`; `phase` sets where the spinner and the thumb are and what the clock says.
+  void drawElements(ScreencopyImage& frame, unsigned shown, int phase) {
+    Canvas c(1, 1);
+    c.width = frame.width;
+    c.height = frame.height;
+    c.rgba = std::move(frame.rgba);
+    const std::array<std::uint8_t, 4> ink{30, 90, 200, 255};
+    if ((shown & kCaret) != 0) {
+      c.fillRect(c.width * 2 / 5, c.height / 4, 2, 14, ink);
+    }
+    if ((shown & kSecondCaret) != 0) {
+      c.fillRect(c.width * 3 / 5, c.height * 2 / 3, 2, 14, ink);
+    }
+    if ((shown & kSpinner) != 0) {
+      const int side = std::min(24, c.width / 20);
+      const int x = c.width / 2 + (phase % 2) * side / 2;
+      c.fillRect(x, c.height / 2 + (phase / 2 % 2) * side / 2, side / 2, side / 2, ink);
+      c.fillRect(x, c.height / 2, side, 2, ink);
+    }
+    if ((shown & kThumb) != 0) {
+      c.fillRect(c.width - 8, (phase * 17) % std::max(1, c.height - 40), 6, 40, {120, 120, 120, 255});
+    }
+    if ((shown & kClock) != 0) {
+      drawNumber(c, c.width - 14 * 2 - 2, 2, phase, 2);
+    }
+    frame.rgba = std::move(c.rgba);
+  }
+
+  // A ruled table of equal cells with one column of numbers, `number` of line i on line i.
+  Canvas columnTable(int width, int height, int lineH, int figures, int wide, const std::function<int(int)>& number) {
+    Canvas page(width, height);
+    for (int i = 0; i * lineH < height; ++i) {
+      const int y = i * lineH;
+      std::mt19937 words(91);
+      drawNumber(page, 40, y + 2, number(i), figures, wide);
+      drawTextLine(page, words, y + 2, std::min(14, lineH - 4), 110, width / 3, {30, 30, 30, 255});
+      page.fillRect(0, y + lineH - 1, width, 1, {190, 190, 190, 255});
+    }
+    return page;
+  }
+
+  // A move that changes only a narrow column may join nothing, but it never passes for a view that rests.
+  void testNarrowNumberColumn() {
+    constexpr int viewH = 400;
+    for (const int width : {600, 1600}) {
+      for (const bool consecutive : {true, false}) {
+        const Canvas page =
+            columnTable(width, 2000, 24, 4, 2, [&](int i) { return consecutive ? 1000 + i : i * 7919; });
+        const std::string_view numbers = consecutive ? "consecutive" : "scattered";
+        for (const int step : {24, 72, 80, 100, 37, 160, 240}) {
+          g_where = std::format("{} wide table with {} numbers, scrolled by {}", width, numbers, step);
+          PageStitcher s;
+          (void)s.add(page.crop(0, viewH));
+          const Outcome out = s.add(page.crop(step, viewH));
+          const bool joined = out == Outcome{Grew{.rows = step, .at = Edge::End}};
+          check(joined || out == Outcome{Same{.changed = true}} || out == Outcome{Lost{}}, "a true join or a word");
+          check(s.height() == viewH + (joined ? step : 0), "page height");
+        }
+      }
+    }
+  }
+
+  // What changes in a view that rests is told once: the picture that brings it, not those that show it again.
+  void testChangedInPlace() {
+    g_where = "changed in place";
+    std::mt19937 rng(113);
+    const Canvas page = makePage(PageKind::TextLight, 320, 900, rng);
+    PageStitcher s;
+    (void)s.add(page.crop(0, 300));
+    check(s.add(page.crop(0, 300)) == Outcome{Same{}}, "as before");
+    ScreencopyImage playing = page.crop(0, 300);
+    for (std::size_t y = 100; y < 104; ++y) {
+      std::memset(playing.rgba.data() + (y * 320U + 80U) * 4U, 90, 40U * 4U);
+    }
+    check(s.add(playing) == Outcome{Same{.changed = true}}, "a picture that changed");
+    check(s.add(playing) == Outcome{Same{}}, "the same picture again");
+  }
+
+  // Equal rows cannot tell how far they moved, and nothing that changes in place over them may seem to.
+  void testChangesOverEqualRows() {
+    constexpr int viewH = 400;
+    for (const int width : {600, 1600}) {
+      const Canvas page = columnTable(width, 1400, 24, 4, 2, [](int) { return 7; });
+      for (const unsigned elements :
+           {unsigned{kSpinner}, unsigned{kCaret}, kCaret | kSecondCaret, unsigned{kThumb}, unsigned{kClock},
+            kCaret | kSpinner | kThumb | kClock}) {
+        for (const int step : {0, 24, 240, 13}) {
+          for (const auto& [before, after] : {std::pair{elements, 0U}, {0U, elements}, {elements, elements}}) {
+            g_where = std::format("{} wide equal rows, elements {} to {}, scrolled by {}", width, before, after, step);
+            PageStitcher s;
+            ScreencopyImage first = page.crop(0, viewH);
+            drawElements(first, before, 1);
+            ScreencopyImage next = page.crop(step, viewH);
+            drawElements(next, after, 2);
+            (void)s.add(first);
+            const Outcome out = s.add(next);
+            check(std::holds_alternative<Same>(out) || std::holds_alternative<Lost>(out), "no join");
+            check(s.height() == viewH, "page unchanged");
+          }
+        }
+      }
+    }
+  }
+
+  // The row of `source` at which the page lies as one piece, leaving out the columns that drawElements draws in; -1
+  // when it is no piece of the source.
+  int rowInSource(const PageStitcher& s, const Canvas& source) {
+    const std::vector<std::uint8_t> page = snapshotPage(s);
+    const int w = source.width;
+    const std::array<std::pair<int, int>, 4> compared{{
+        {0, w * 2 / 5},
+        {w * 2 / 5 + 2, w / 2},
+        {w / 2 + 40, w * 3 / 5},
+        {w * 3 / 5 + 2, w - 30},
+    }};
+    const std::size_t rowBytes = static_cast<std::size_t>(w) * 4U;
+    for (int at = 0; at + s.height() <= source.height; ++at) {
+      const auto row = [&](int y) {
+        const std::size_t mine = static_cast<std::size_t>(y) * rowBytes;
+        const std::size_t theirs = static_cast<std::size_t>(at + y) * rowBytes;
+        return std::ranges::all_of(compared, [&](const auto& columns) {
+          const auto from = static_cast<std::size_t>(columns.first) * 4U;
+          const auto size = static_cast<std::size_t>(columns.second - columns.first) * 4U;
+          return std::memcmp(page.data() + mine + from, source.rgba.data() + theirs + from, size) == 0;
+        });
+      };
+      int y = 0;
+      while (y < s.height() && row(y)) {
+        ++y;
+      }
+      if (y == s.height()) {
+        return at;
+      }
+    }
+    return -1;
+  }
+
+  // Ruled tables whose lines differ in one column of numbers, scrolled by whole lines and otherwise, with things that
+  // change in place. A seed draws the page and the path; these paths lose the view and once joined wrongly after.
+  void testNumberPages() {
+    for (const unsigned seed : {769U, 857U, 2008U, 7912U, 8566U, 15067U}) {
+      std::mt19937 rng(seed * 2246822519U);
+      const auto pick = [&](int low, int high) { return std::uniform_int_distribution<int>(low, high)(rng); };
+      const int width = pick(0, 2) == 0 ? 1600 : 600;
+      const int viewH = pick(120, 600);
+      const int lineH = std::array{18, 20, 24, 32}[static_cast<std::size_t>(pick(0, 3))];
+      const int wide = pick(1, 2);
+      const int numbering = pick(0, 4); // below 2 consecutive, above scattered
+      const int first = pick(0, 8000);
+      const Canvas page = columnTable(width, viewH + pick(250, 900), lineH, 4, wide, [&](int i) {
+        return numbering < 2 ? first + i : (first + i) * 7919;
+      });
+      const unsigned elements = pick(0, 1) == 0 ? 0U : static_cast<unsigned>(pick(1, 31));
+
+      const int maxY = page.height - viewH;
+      int y = pick(0, maxY);
+      PageStitcher s;
+      for (int step = 0; step < 24; ++step) {
+        if (step > 0) {
+          const int roll = pick(0, 9);
+          const int lines = pick(1, std::max(1, (viewH - 50) / lineH)) * lineH;
+          const int rows = roll <= 3 ? lines : roll <= 7 ? pick(1, viewH - 50) : roll == 8 ? viewH + pick(1, 200) : 0;
+          y = std::clamp(y + (pick(0, 3) == 0 ? -rows : rows), 0, maxY);
+        }
+        g_where = std::format("number page {}, picture {}", seed, step);
+        ScreencopyImage frame = page.crop(y, viewH);
+        const int phase = pick(0, 99);
+        drawElements(frame, elements == 0 ? 0U : elements & static_cast<unsigned>(pick(0, 31)), phase);
+        const Outcome out = s.add(frame);
+        const int at = rowInSource(s, page);
+        const auto* seen = std::get_if<Seen>(&out);
+        const bool right = at >= 0 && (seen == nullptr || y == at + seen->offset);
+        check(right, "the page is a piece of the table, and the view is where it says");
+        if (!right) {
+          break;
+        }
+      }
+    }
+  }
+
+  void testEqualRows() {
+    constexpr int W = 600;
+    constexpr int viewH = 400;
+    Canvas same(W, 1400);
+    for (int y = 0; y < same.height; y += 24) {
+      std::mt19937 words(91);
+      drawNumber(same, 40, y + 2, 7, 4);
+      drawTextLine(same, words, y + 2, 14, 110, 40, {30, 30, 30, 255});
+    }
+    for (const int step : {72, 80, 100}) {
+      g_where = std::format("equal rows, scrolled by {}", step);
+      PageStitcher s;
+      (void)s.add(same.crop(0, viewH));
+      const Outcome out = s.add(same.crop(step, viewH));
+      check(out == Outcome{Lost{}} || out == Outcome{Same{}}, "never a guess");
+      check(s.height() == viewH, "page unchanged");
+    }
+
+    // A log whose 15 lines come round again: the pictures are alike for a scroll of d and of d + 360 rows, and the
+    // longer one leaves fewer rows in common than a match is searched on.
+    const Canvas lines = numberedPage(W, 360, 24, false);
+    Canvas looping(W, 1400);
+    const std::size_t rowBytes = static_cast<std::size_t>(W) * 4U;
+    for (int y = 0; y < looping.height; ++y) {
+      std::memcpy(looping.rgba.data() + static_cast<std::size_t>(y) * rowBytes, lines.rowPtr(y % 360), rowBytes);
+    }
+    for (const int step : {4, 8}) {
+      g_where = std::format("a log that comes round again, scrolled by {}", step);
+      PageStitcher s;
+      (void)s.add(looping.crop(0, viewH));
+      check(s.add(looping.crop(step, viewH)) == Outcome{Lost{}}, "Lost");
+      check(s.height() == viewH, "page unchanged");
+    }
+  }
+
   void runBench() {
     constexpr int W = 1600;
     constexpr int viewH = 1200;
@@ -1285,6 +1671,12 @@ int main(int argc, char** argv) {
   testNoCopyBlocksAndLimits();
   testBgraAndYInvert();
   testRepeatAndBlank();
+  testNumberedLines();
+  testEqualRows();
+  testNarrowNumberColumn();
+  testChangedInPlace();
+  testChangesOverEqualRows();
+  testNumberPages();
   testRandomRuns(runs);
 
   if (g_failures != 0) {

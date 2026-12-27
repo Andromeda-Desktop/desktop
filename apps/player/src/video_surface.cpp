@@ -222,6 +222,7 @@ void VideoSurface::onMpvUpdate(void* data) {
   const auto& token = *static_cast<const UpdateToken*>(data);
   DeferredCall::callLater([alive = token.alive, self = token.self] {
     if (!alive.expired()) {
+      self->m_told = true;
       self->scheduleRender();
     }
   });
@@ -253,6 +254,15 @@ void VideoSurface::setGeometry(std::int32_t x, std::int32_t y, std::int32_t widt
       wl_surface_set_buffer_scale(m_surface, whole);
     }
     wl_egl_window_resize(m_window, m_bufferWidth, m_bufferHeight, 0, 0);
+    if (m_frames == 0 && m_eglSurface != EGL_NO_SURFACE) {
+      // mpv may have touched the drawing buffer while it set itself up. Without a graphics card Mesa keeps that one until
+      // it is shown, small as it was: the first picture would be its lower left corner, and a paused video stay so.
+      eglDestroySurface(m_gl.display(), m_eglSurface);
+      m_eglSurface = EGL_NO_SURFACE;
+      if (!createEglSurface()) {
+        return;
+      }
+    }
     m_player.setViewSize(m_bufferWidth, m_bufferHeight);
     wl_region* opaque = wl_compositor_create_region(m_wayland.compositor());
     wl_region_add(opaque, 0, 0, width, height);
@@ -282,7 +292,11 @@ void VideoSurface::render() {
     return;
   }
   const MpvLib& lib = *m_player.lib();
-  if ((lib.renderUpdate(m_render) & MPV_RENDER_UPDATE_FRAME) == 0 && !m_dirty) {
+  // mpv waits 0.2 s for a frame to be drawn, then counts it as shown: a paused player whose shaders were still being built
+  // would stay black, and say of no frame that it is new.
+  const bool missed = std::exchange(m_told, false) && m_player.state().paused && m_player.state().positionKnown;
+  const bool frame = (lib.renderUpdate(m_render) & MPV_RENDER_UPDATE_FRAME) != 0 || missed;
+  if (!frame && (!m_dirty || (m_overAnother && m_frames == 0))) {
     return;
   }
   m_dirty = false;

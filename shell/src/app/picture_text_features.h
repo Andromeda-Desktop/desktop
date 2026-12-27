@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
-#include "picture_text/copy_text.h"
+#include "shell/live_activity/copy_text.h"
 
 #include <functional>
 #include <memory>

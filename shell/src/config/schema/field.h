@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "config/enum_option.h"
 #include "config/schema/diagnostics.h"
 #include "protocols/toml.h"
 #include "util/file_utils.h"
@@ -15,7 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace noctalia::config::schema {
+namespace andromeda::config::schema {
 
   // Optional numeric constraint carried by a Field. Single source for parse-time
   // clamping, GUI slider bounds, and range validation. Either bound may be
@@ -462,6 +462,25 @@ namespace noctalia::config::schema {
     return Field<Struct>{key, std::move(read), std::move(write), nullptr, std::move(row)};
   }
 
+  template <typename Struct>
+  Field<Struct> optionalBoolField(std::optional<bool> Struct::* member, std::string_view key) {
+    return custom<Struct>(
+        key,
+        [member, key](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
+          if (auto v = tbl[key].value<bool>()) {
+            out.*member = v;
+          } else {
+            warnWrongType(tbl, key, parentPath, diag, "a boolean");
+          }
+        },
+        [member, key](toml::table& tbl, const Struct& in) {
+          if ((in.*member).has_value()) {
+            tbl.insert_or_assign(key, *(in.*member));
+          }
+        }
+    );
+  }
+
   // A key removed from the schema: read and dropped, never written, so old files load without an unknown-key warning.
   template <typename Struct> Field<Struct> retiredField(std::string_view key) {
     auto result = custom<Struct>(
@@ -626,4 +645,4 @@ namespace noctalia::config::schema {
     };
   }
 
-} // namespace noctalia::config::schema
+} // namespace andromeda::config::schema

@@ -736,7 +736,7 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
       (*m_sessionActionsEditState)[index] = *rowState;
     }
     syncSessionActionInlineSummary(index, *rowState);
-    setSettingOverride({"shell", "session", "actions"}, next);
+    setSettingOverride({"shell", "session", "actions"}, overrideRows(next));
     if (m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
       m_editorSheetModal->setSheetTitle(sessionActionTitle(*rowState));
       m_editorSheetModal->requestLayout();
@@ -752,7 +752,7 @@ void SettingsWindow::openSessionActionEntryEditor(std::size_t index) {
       return;
     }
     next.erase(next.begin() + static_cast<std::ptrdiff_t>(index));
-    setSettingOverride({"shell", "session", "actions"}, next);
+    setSettingOverride({"shell", "session", "actions"}, overrideRows(next));
     if (m_editorSheetModal != nullptr) {
       m_editorSheetModal->close();
     }
@@ -837,7 +837,7 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
     normalizeNotificationFilterNames(next);
     *rowState = next[targetIndex];
     *rowKey = rowState->name;
-    setSettingOverride({"notification", "filter"}, next);
+    setSettingOverride({"notification", "filter"}, overrideRows(next));
     requestContentRebuild();
     if (m_editorSheetModal != nullptr && m_editorSheetModal->isOpen()) {
       m_editorSheetModal->requestLayout();
@@ -854,7 +854,7 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
     }
     next.erase(next.begin() + static_cast<std::ptrdiff_t>(index));
     normalizeNotificationFilterNames(next);
-    setSettingOverride({"notification", "filter"}, next);
+    setSettingOverride({"notification", "filter"}, overrideRows(next));
     if (m_editorSheetModal != nullptr) {
       m_editorSheetModal->close();
     }

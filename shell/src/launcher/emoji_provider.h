@@ -32,7 +32,7 @@ public:
   void reset() override;
   // For a launcher that opens on emoji: the first grid of a session draws its glyphs for about 100 ms, so its list is
   // read here, before the launcher's first frame. Read on the worker, the grid would stop the opening halfway.
-  void loadBeforeFirstGrid();
+  void loadBeforeFirstResults() override;
 
   [[nodiscard]] std::vector<LauncherCategory> categories() const override;
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;

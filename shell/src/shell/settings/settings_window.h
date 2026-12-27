@@ -18,6 +18,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/biometric_enroll_sheet.h"
 #include "shell/settings/config_export_dialog_modal.h"
+#include "shell/settings/display_undo.h"
 #include "shell/settings/settings_color_profiles.h"
 #include "shell/settings/settings_content_about.h"
 #include "shell/settings/settings_content_privacy.h"
@@ -43,6 +44,7 @@
 #include "ui/controls/select_dropdown_popup.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "ui/dialogs/search_picker_popup.h"
+#include "ui/signal.h"
 #include "wayland/toplevel_surface.h"
 
 #include <cstdint>
@@ -63,6 +65,7 @@ class BiometricEnrollment;
 class SessionBus;
 class Box;
 class BluetoothService;
+class AndroidModel;
 class PrintersModel;
 class MprisService;
 class BrightnessService;
@@ -123,6 +126,7 @@ namespace setup {
 namespace settings {
   class VpnPage;
   class SettingsDialogPresenter;
+  struct SettingsAndroidContext;
   struct SettingsContentContext;
   struct SettingsBarManagementContext;
   struct SettingsPage;
@@ -171,7 +175,7 @@ public:
   [[nodiscard]] bool onPointerEvent(const PointerEvent& event);
   void onKeyboardEvent(const KeyboardEvent& event);
   void onThemeChanged();
-  // Title bar button position changed (Style::windowButtonsLeft): the header moves its window buttons.
+  // Title bar button side or style changed (Style::windowButtonsLeft, windowButtonStyle): the header rebuilds them.
   void onWindowButtonsChanged();
   // Settings › Glass or Reduce Transparency changed: the window glass follows at once.
   void onGlassChanged();
@@ -196,7 +200,10 @@ public:
     m_themeService = theme;
   }
   void setPluginManager(scripting::PluginManager* manager) { m_pluginManager = manager; }
-  void setSyncGreeterAppearance(std::function<void()> callback) { m_syncGreeterAppearance = std::move(callback); }
+  void setSyncGreeterAppearance(std::function<void()> callback, std::function<bool()> available) {
+    m_syncGreeterAppearance = std::move(callback);
+    m_greeterSyncAvailable = std::move(available);
+  }
   // The From Wallpaper accent ("#rrggbb"), or empty before it is picked.
   void setWallpaperAccent(std::function<std::string()> provider) { m_wallpaperAccent = std::move(provider); }
   // The theme's and the custom accent ("#rrggbb", empty when unknown) for the scheme: light when true.
@@ -243,9 +250,11 @@ public:
   // Rebuilds an open page that lists downloadable models.
   void onModelsChanged();
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
-  void setLinkProvider(std::function<const LinkService*()> link) { m_linkProvider = std::move(link); }
-  // Rebuilds an open Phone and printers page.
+  void setLinkProvider(std::function<LinkService*()> link) { m_linkProvider = std::move(link); }
+  // Rebuilds an open Phone and printers page, and tells the Android apps page.
   void onPhonesChanged();
+  // One alert when the phone and an Android app here both have one.
+  void setOneAlertSwitch(std::function<void(bool)> set) { m_setOneAlert = std::move(set); }
   void setPowerProfilesProvider(std::function<PowerProfilesService*()> profiles) {
     m_powerProfilesProvider = std::move(profiles);
   }
@@ -470,6 +479,14 @@ private:
   [[nodiscard]] bool takesVpnDrop() const;
   void setVpnDropping(bool dropping);
   void addPrintersContent(float scale);
+  // Android apps: the line on Apps and tools, and the pages it opens. The model is made with the first of them.
+  AndroidModel& androidModel();
+  [[nodiscard]] settings::SettingsAndroidContext androidContext(float scale);
+  void addAndroidContent(float scale);
+  // Null without the runner.
+  [[nodiscard]] std::unique_ptr<Flex> androidEntry(float scale);
+  void chooseAndroidFile();
+  [[nodiscard]] bool androidShown() const;
   void openPrinterAddressSheet();
   void addGesturesContent(settings::SettingsControlFactory& factory);
   void addWindowRulesContent(float scale);
@@ -502,9 +519,17 @@ private:
   void pushNavEntry(NavEntry entry);
   void editDisplay(OutputHeadConfig config);
   void addColorProfile(std::string target);
-  void applyDisplays(std::vector<OutputHeadConfig> config, bool confirm);
+  void applyDisplays(std::vector<OutputHeadConfig> config);
   void finishDisplayConfirm(bool keep);
-  // A confirmation outlives the window only until it and its revert are over; then the Displays binding goes.
+  // Puts back the displays of m_displayUndo that are connected; tries again when that fails or a display comes.
+  void undoDisplays();
+  void retryUndoDisplays();
+  // Keeps the displays that still have to go back in the state file.
+  void saveDisplayUndo();
+  [[nodiscard]] bool displaysInUse() const noexcept {
+    return m_displayConfirmSecondsLeft != 0 || !m_displayUndo.empty();
+  }
+  // The binding outlives the window while a confirmation runs or a display still has to go back.
   void releaseDisplaysAfterClose();
   void maybeOpenPendingEditor();
   void applyPendingContentScrollTarget(float margin);
@@ -610,6 +635,7 @@ private:
   // m_sceneRoot must be destroyed before m_animations — ~Node() calls cancelForOwner().
   AnimationManager m_animations;
   std::unique_ptr<ToplevelSurface> m_surface;
+  Signal<bool> m_activeChanged; // for window buttons that dim with the window
   std::unique_ptr<Node> m_sceneRoot;
   Flex* m_mainContainer = nullptr; // Outer Flex inside m_sceneRoot, sized to the window
   Box* m_panelBackground = nullptr;
@@ -711,11 +737,12 @@ private:
   std::vector<OutputHeadConfig> m_displayEdits;
   // The server state m_displayEdits was last reconciled with.
   std::vector<OutputHeadConfig> m_displayBaseline;
-  // Without mode handles: a display can change its mode or reconnect before the revert.
-  std::vector<OutputHeadConfig> m_displayRevertTo;
+  // The displays from before an Apply that was not kept; each stays until it is back.
+  std::vector<settings::DisplayBefore> m_displayUndo;
   std::vector<OutputHeadConfig> m_displayTried;
-  // Heads a closed lid held off when the revert was taken: their "off" was the hold, so a revert leaves them as they are.
-  std::vector<std::string> m_displayRevertHeld;
+  Timer m_displayUndoTimer;
+  int m_displayUndoTries = 0;
+  std::vector<std::uint64_t> m_displayHeads; // connected at the last change, by OutputHead::id
   Timer m_displayConfirmTimer;
   int m_displayConfirmSecondsLeft = 0;
   // The countdown text of the Keep/Revert bar, updated in place: a content rebuild would drop a Keep press in progress.
@@ -779,13 +806,16 @@ private:
   std::function<BluetoothService*()> m_bluetoothProvider;
   // Created when the Printers page first shows.
   std::unique_ptr<PrintersModel> m_printers;
+  std::unique_ptr<AndroidModel> m_android;
+  std::shared_ptr<std::string> m_androidFilter = std::make_shared<std::string>();
+  std::function<void(bool)> m_setOneAlert;
   // Created when the Network page first shows.
   std::unique_ptr<settings::VpnPage> m_vpnPage;
   bool m_vpnDropping = false; // A file is dragged over a page that takes it.
   std::function<PipeWireService*()> m_audioProvider;
   std::function<BrightnessService*()> m_brightnessProvider;
   std::function<MprisService*()> m_mprisProvider;
-  std::function<const LinkService*()> m_linkProvider;
+  std::function<LinkService*()> m_linkProvider;
   std::function<SpeechModels*()> m_speechModels;
   std::function<ModelList<picture_text::Client>*()> m_pictureTextModels;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;
@@ -890,6 +920,7 @@ private:
   std::function<void()> m_openWallpaperPanel;
   std::function<void()> m_onClosed;
   std::function<void()> m_syncGreeterAppearance;
+  std::function<bool()> m_greeterSyncAvailable;
   std::function<std::string()> m_wallpaperAccent;
   std::function<AccentChoices(bool light)> m_accentChoices;
   std::function<void()> m_gameLimitsChanged;

@@ -314,12 +314,16 @@ namespace andromeda {
     if (appId && std::regex_match(appId->begin(), appId->end(), kZen)) {
       resolved.ignoreOpaqueRegion = true;
     }
-    // Built-in rule: the Player's picture-in-picture window floats pinned in the bottom-right corner.
+    // Built-in rule: the Player's small windows, picture in picture and music, float pinned in the bottom-right corner,
+    // round as a card unless windows are square.
     if (appId == "dev.andromeda.Player.PiP") {
       resolved.defaultFloating = true;
       resolved.defaultPinned = true;
       resolved.defaultPosition = WindowPosition{.x = 16, .y = 16, .anchor = WindowPositionAnchor::BottomRight};
       resolved.titleBar = TitleBarMode::Off;
+      if (config.appearance.cornerRadius > 0) {
+        resolved.cornerRadius = std::max(config.appearance.cornerRadius, static_cast<int>(Tokens::radiusR20));
+      }
     }
     if (appId == "dev.andromeda.Calculator") {
       resolved.defaultFloating = true;

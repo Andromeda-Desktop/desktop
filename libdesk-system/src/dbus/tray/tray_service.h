@@ -141,6 +141,8 @@ private:
   void startAsWatcherClient();
   void connectToExternalWatcher();
   void disconnectExternalWatcher();
+  // The outside watcher left and no other came: this service becomes the watcher and takes its items back.
+  void takeOverWatcher();
   void onExternalItemRegistered(const std::string& service);
   void onExternalItemUnregistered(const std::string& service);
   [[nodiscard]] bool externalWatcherHasOwner() const;
@@ -192,6 +194,9 @@ private:
   std::unordered_set<std::string> m_pathOnlyResolutionsInFlight;
   bool m_hostRegistered = true;
   bool m_externalWatcherConnected = false;
+  // Runs while no outside watcher owns the name; the ids are the live items of the one that left.
+  Timer m_watcherGone;
+  std::vector<std::string> m_itemsLeftBehind;
   bool m_started = false;
   ChangeCallback m_changeCallback;
   MenuToggleCallback m_menuToggleCallback;

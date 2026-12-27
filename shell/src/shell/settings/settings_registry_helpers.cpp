@@ -100,8 +100,8 @@ namespace settings {
 
 
     std::vector<SelectOption>
-    runtimeOptions(noctalia::config::schema::RowSpec::Options options, const RegistryEnvironment* env) {
-      using Options = noctalia::config::schema::RowSpec::Options;
+    runtimeOptions(andromeda::config::schema::RowSpec::Options options, const RegistryEnvironment* env) {
+      using Options = andromeda::config::schema::RowSpec::Options;
       std::vector<SelectOption> opts;
       switch (options) {
       case Options::None:

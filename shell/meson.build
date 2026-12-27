@@ -295,18 +295,6 @@ luau_dep = declare_dependency(
   include_directories: _luau_inc,
 )
 
-# Tests link vendored archives selectively. The application keeps link_whole so
-# release LTO sees every member, but propagating that policy to every small test
-# would embed all vendored code in every test executable.
-_mcu_selective_dep = declare_dependency(
-  link_with: _mcu_lib,
-  include_directories: include_directories('third_party/material_color_utilities', is_system: true),
-)
-_luau_selective_dep = declare_dependency(
-  link_with: _luau_lib,
-  include_directories: _luau_inc,
-)
-
 # ── Wayland protocol generation ───────────────────────────────────────────────
 wayland_scanner    = find_program('wayland-scanner')
 wayland_protos_dir = wayland_protos_dep.get_variable('pkgdatadir')
@@ -373,6 +361,10 @@ foreach _p : [
   )
   _protocol_sources += _c
   _protocol_headers += _h
+  # A test that serves a protocol compiles its code: private-code is hidden in the test library.
+  if _name == 'wlr-screencopy-unstable-v1'
+    _wlr_screencopy_code = _c
+  endif
 endforeach
 
 # ── Main sources ──────────────────────────────────────────────────────────────
@@ -384,6 +376,8 @@ _noctalia_source_paths = [
   'src/app/application_plugins.cpp',
   'src/app/application_poll_sources.cpp',
   'src/app/application_services.cpp',
+  'src/app/bluetooth_pairing_notice.cpp',
+  'src/app/feature_list.cpp',
   'src/app/modules/bluetooth_module.cpp',
   'src/app/modules/mpris_module.cpp',
   'src/app/modules/ui_modules.cpp',
@@ -393,7 +387,9 @@ _noctalia_source_paths = [
   'src/app/service_host.cpp',
   'src/app/application_ui.cpp',
   'src/app/greeter_sync.cpp',
+  'src/app/application_safe_mode.cpp',
   'src/app/lock_app.cpp',
+  'src/app/frozen_end.cpp',
   'src/app/main_loop.cpp',
   'src/app/single_instance_lock.cpp',
   'src/auth/biometric_enrollment.cpp',
@@ -425,7 +421,6 @@ _noctalia_source_paths = [
   'src/notes/notes_service.cpp',
   'src/calendar/sync_failure.cpp',
   'src/calendar/vdir_reader.cpp',
-  'src/config/atomic_file.cpp',
   'src/config/change_journal.cpp',
   'src/config/config_export.cpp',
   'src/config/config_merge.cpp',
@@ -435,6 +430,7 @@ _noctalia_source_paths = [
   'src/config/config_service.cpp',
   'src/config/config_types.cpp',
   'src/config/config_validate.cpp',
+  'src/config/feature_values.cpp',
   'src/config/widget_config.cpp',
   'src/config/schema/config_schema.cpp',
   'src/config/schema/config_sections.cpp',
@@ -452,7 +448,6 @@ _noctalia_source_paths = [
   'src/dbus/link/link_service.cpp',
   'src/dbus/link/link_device_state.cpp',
   'src/dbus/link/quickshare_service.cpp',
-  'src/dbus/andromeda/dbus_speech_client.cpp',
   'src/dbus/andromeda/lock_notice_client.cpp',
   'src/dbus/andromeda/lock_service.cpp',
   'src/dbus/andromeda/alarm_bus_service.cpp',
@@ -485,6 +480,7 @@ _noctalia_source_paths = [
   'src/launcher/command_provider.cpp',
   'src/launcher/emoji_provider.cpp',
   'src/launcher/files_provider.cpp',
+  'src/launcher/launcher_settings.cpp',
   'src/launcher/typed_path.cpp',
   'src/launcher/menu_provider.cpp',
   'src/launcher/math_provider.cpp',
@@ -498,7 +494,6 @@ _noctalia_source_paths = [
   'src/launcher/sticker_provider.cpp',
   'src/launcher/symbol_provider.cpp',
   'src/launcher/web_search_provider.cpp',
-  'src/launcher/web_links.cpp',
   'src/launcher/quicklink_provider.cpp',
   'src/launcher/store_provider.cpp',
   'src/launcher/script_provider.cpp',
@@ -506,11 +501,7 @@ _noctalia_source_paths = [
   'src/launcher/focus_provider.cpp',
   'src/launcher/wallpaper_provider.cpp',
   'src/launcher/window_provider.cpp',
-  'src/launcher/launcher_actions.cpp',
-  'src/launcher/search_broker.cpp',
-  'src/launcher/search_ranker.cpp',
   'src/launcher/timer_provider.cpp',
-  'src/launcher/usage_tracker.cpp',
   'src/net/http_client.cpp',
   'src/net/uri.cpp',
   'src/net/url_open.cpp',
@@ -582,6 +573,7 @@ _noctalia_source_paths = [
   'src/shell/bar/bar_surface.cpp',
   'src/shell/bar/bar_widget_host.cpp',
   'src/shell/clipboard/clipboard_paste.cpp',
+  'src/shell/clock_icon.cpp',
   'src/shell/dock/dock.cpp',
   'src/shell/dock/dock_context_menu.cpp',
   'src/shell/dock/dock_focus.cpp',
@@ -590,7 +582,7 @@ _noctalia_source_paths = [
   'src/shell/dock/dock_drop.cpp',
   'src/shell/dock/dock_items.cpp',
   'src/shell/dock/dock_model.cpp',
-  'src/shell/dock/pinned_apps.cpp',
+  'src/system/pinned_apps.cpp',
   'src/shell/desktop/desktop_widget.cpp',
   'src/shell/desktop/desktop_widget_factory.cpp',
   'src/shell/desktop/desktop_widget_settings_registry.cpp',
@@ -632,26 +624,19 @@ _noctalia_source_paths = [
   'src/shell/control_center/shortcut_registry.cpp',
   'src/shell/control_center/sheet/weather_page.cpp',
   'src/shell/control_center/sheet/power_menu_page.cpp',
-  'src/shell/launcher/launcher_panel.cpp',
   'src/shell/notification_center/notification_center_model.cpp',
   'src/shell/notification_center/notification_center_panel.cpp',
   'src/shell/notification_center/notification_icon.cpp',
   'src/shell/notification_center/notification_reply_field.cpp',
   'src/shell/calendar_panel/calendar_panel.cpp',
-  'src/shell/calendar_panel/timer_card.cpp',
+  'src/shell/timer_card.cpp',
   'src/shell/calendar_panel/timer_panel.cpp',
   'src/shell/stats/game_part.cpp',
   'src/shell/stats/game_view.cpp',
+  'src/shell/safe_mode/safe_mode_panel.cpp',
   'src/shell/stats/stats_panel.cpp',
-  'src/shell/launcher/launcher_panel_actions.cpp',
-  'src/shell/launcher/launcher_panel_habits.cpp',
-  'src/shell/launcher/launcher_panel_suggestions.cpp',
-  'src/shell/launcher/launcher_panel_control.cpp',
-  'src/shell/launcher/launcher_panel_input.cpp',
-  'src/shell/launcher/launcher_panel_modes.cpp',
-  'src/shell/launcher/launcher_panel_navigation.cpp',
-  'src/shell/launcher/launcher_panel_start.cpp',
   'src/shell/switcher/window_switcher.cpp',
+  'src/shell/switcher/window_switcher_settings.cpp',
   'src/shell/switcher/window_switcher_style.cpp',
   'src/shell/switcher/window_switcher_carousel_style.cpp',
   'src/shell/switcher/window_switcher_compact_style.cpp',
@@ -677,6 +662,7 @@ _noctalia_source_paths = [
   'src/shell/lockscreen/lock_editor_wallpaper.cpp',
   'src/shell/lockscreen/lock_thumbnail.cpp',
   'src/shell/lockscreen/lock_notice_groups.cpp',
+  'src/shell/lockscreen/lock_recovery.cpp',
   'src/shell/lockscreen/lock_screen.cpp',
   'src/shell/lockscreen/lockscreen_session_actions.cpp',
   'src/shell/lockscreen/lock_phone_row.cpp',
@@ -729,6 +715,7 @@ _noctalia_source_paths = [
   'src/shell/session/people_tile.cpp',
   'src/shell/session/session_guard.cpp',
   'src/shell/display_mode/display_mode_panel.cpp',
+  'src/app/safe_mode.cpp',
   'src/shell/desktop_layout/desktop_layout.cpp',
   'src/shell/setup_wizard/setup_wizard_import.cpp',
   'src/shell/setup_wizard/setup_wizard_panel.cpp',
@@ -751,6 +738,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_page_columns.cpp',
   'src/shell/settings/settings_content_plugins.cpp',
   'src/shell/settings/settings_color_profiles.cpp',
+  'src/shell/settings/display_undo.cpp',
   'src/shell/settings/settings_content_displays.cpp',
   'src/shell/settings/gesture_choices.cpp',
   'src/shell/settings/settings_content_appearance.cpp',
@@ -768,7 +756,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_window_displays.cpp',
   'src/shell/settings/settings_content_input.cpp',
   'src/shell/settings/settings_content_shortcuts.cpp',
-  'src/shell/settings/shortcut_actions.cpp',
+  'src/compositors/shortcut_actions.cpp',
   'src/shell/settings/settings_window_input.cpp',
   'src/shell/settings/settings_content_datetime.cpp',
   'src/shell/settings/settings_window_changes.cpp',
@@ -800,6 +788,10 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content_bluetooth.cpp',
   'src/shell/settings/settings_content_printers.cpp',
   'src/shell/settings/printers_model.cpp',
+  'src/shell/settings/android_info.cpp',
+  'src/shell/settings/android_model.cpp',
+  'src/shell/settings/settings_content_android.cpp',
+  'src/shell/settings/settings_window_android.cpp',
   'src/shell/settings/settings_window_printers.cpp',
   'src/shell/settings/settings_content_network.cpp',
   'src/shell/settings/settings_content_sound.cpp',
@@ -866,7 +858,7 @@ _noctalia_source_paths = [
   'src/shell/tray/tray_settings.cpp',
   'src/shell/tray/tray_menu.cpp',
   'src/shell/window_menu/window_menu.cpp',
-  'src/shell/window_menu/window_rule_choices.cpp',
+  'src/system/window_rule_choices.cpp',
   'src/shell/tray/tray_theme_path_index.cpp',
   'src/app/speech_features.cpp',
   'src/app/picture_text_features.cpp',
@@ -874,7 +866,7 @@ _noctalia_source_paths = [
   'src/speech/live_captions.cpp',
   'src/speech/read_aloud.cpp',
   'src/models/model_text.cpp',
-  'src/picture_text/copy_text.cpp',
+  'src/shell/live_activity/copy_text.cpp',
   'src/speech/voice_typing.cpp',
   'src/system/accessibility_bus.cpp',
   'src/system/accessibility_follow.cpp',
@@ -916,6 +908,7 @@ _noctalia_source_paths = [
   'src/shell/bar/widgets/clock_widget.cpp',
   'src/shell/bar/widgets/clock_widget_definition.cpp',
   'src/shell/bar/widgets/debug_indicator_widget.cpp',
+  'src/shell/bar/widgets/safe_mode_widget.cpp',
   'src/shell/bar/widgets/sticky_keys_widget.cpp',
   'src/shell/bar/widgets/keyboard_layout_widget.cpp',
   'src/shell/bar/widgets/keyboard_layout_widget_definition.cpp',
@@ -1022,10 +1015,16 @@ _noctalia_source_paths = [
   'src/capture/code_reader.cpp',
   'src/capture/color_reader.cpp',
   'src/capture/screenshot_service.cpp',
+  'src/capture/screenshot_settings.cpp',
   'src/capture/capture_selection.cpp',
   'src/capture/capture_preview.cpp',
   'src/capture/capture_preview_ui.cpp',
   'src/capture/page_stitcher.cpp',
+  'src/compositors/area_scroller.cpp',
+  'src/capture/page_capture.cpp',
+  'src/capture/page_scroller.cpp',
+  'src/capture/page_preview.cpp',
+  'src/capture/page_view.cpp',
   'src/capture/capture_overlay.cpp',
   'src/capture/capture_overlay_countdown.cpp',
   'src/capture/capture_bar.cpp',
@@ -1069,7 +1068,6 @@ _noctalia_source_paths = [
   'src/system/weather_service.cpp',
   'src/system/xdg_autostart.cpp',
   'src/time/time_service.cpp',
-  'src/calendar/bikram_sambat.cpp',
   'src/calendar/calendar_view.cpp',
   'src/scripting/pixel_stream_view.cpp',
   'src/shell/settings/keybind_recorder.cpp',
@@ -1205,10 +1203,8 @@ foreach _l : [
   _lazy_sonames += _lazy_soname
 endforeach
 configure_file(output: 'lazy-sonames.txt', command: ['printf', '%s\\n'] + _lazy_sonames, capture: true)
+_lazy_dep = declare_dependency(compile_args: _lazy_args)
 _noctalia_system_dependencies = [
-  declare_dependency(compile_args: _lazy_args),
-  desk_ui_dep,
-  desk_system_dep,
   sdbus_cpp_dep,
   wayland_client_dep,
   egl_dep,
@@ -1250,15 +1246,7 @@ _noctalia_system_dependencies = [
   qrencode_dep.partial_dependency(compile_args: true, includes: true),
 ] + (dl_dep.found() ? [dl_dep] : [])
 
-_noctalia_dependencies = _noctalia_system_dependencies + [
-  mcu_dep,
-  luau_dep,
-]
-
-_noctalia_test_dependencies = _noctalia_system_dependencies + [
-  _mcu_selective_dep,
-  _luau_selective_dep,
-]
+_noctalia_dependencies = [_lazy_dep, desk_ui_dep, desk_system_dep] + _noctalia_system_dependencies + [mcu_dep, luau_dep]
 
 _noctalia_compile_definitions = [
   '-DNOCTALIA_INSTALL_PREFIX="' + get_option('prefix') + '"',
@@ -1272,9 +1260,7 @@ _noctalia_cpp_args = [
   '-Werror=return-type',
 ] + _noctalia_compile_definitions
 
-# Production sources and generated protocols compile once. The shell links the
-# archive whole; tests link it normally so only the objects they exercise enter
-# each test executable.
+# Production sources and generated protocols compile once, for the shell and for the tests.
 # Lock, greeter and polkit auth UI, with the people it offers to switch to; the greeter-mode launcher links it too.
 noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
   sources: files(
@@ -1304,6 +1290,53 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
   cpp_args: _noctalia_cpp_args,
 )
 
+atomic_file_lib = static_library('atomic_file',
+  sources: files('src/config/atomic_file.cpp'),
+  dependencies: [desk_ui_dep],
+  include_directories: _noctalia_inc,
+  cpp_args: _noctalia_cpp_args,
+)
+
+launcher_model_lib = static_library('launcher_model',
+  sources: files(
+    'src/launcher/launcher_actions.cpp',
+    'src/launcher/search_broker.cpp',
+    'src/launcher/search_ranker.cpp',
+    'src/launcher/usage_tracker.cpp',
+    'src/launcher/web_links.cpp',
+    'src/launcher/habit_text.cpp',
+    'src/launcher/provider_roles.cpp',
+  ),
+  dependencies: [desk_ui_dep, desk_system_dep],
+  link_with: atomic_file_lib,
+  include_directories: _noctalia_inc,
+  cpp_args: _noctalia_cpp_args,
+)
+
+launcher_model_dep = declare_dependency(
+  link_with: [launcher_model_lib, atomic_file_lib],
+  dependencies: [desk_ui_dep, desk_system_dep],
+  include_directories: _noctalia_inc,
+  compile_args: _noctalia_compile_definitions,
+)
+
+launcher_lib = static_library('launcher',
+  sources: files(
+    'src/shell/launcher/launcher_panel.cpp',
+    'src/shell/launcher/launcher_panel_actions.cpp',
+    'src/shell/launcher/launcher_panel_control.cpp',
+    'src/shell/launcher/launcher_panel_habits.cpp',
+    'src/shell/launcher/launcher_panel_input.cpp',
+    'src/shell/launcher/launcher_panel_modes.cpp',
+    'src/shell/launcher/launcher_panel_navigation.cpp',
+    'src/shell/launcher/launcher_panel_start.cpp',
+    'src/shell/launcher/launcher_panel_suggestions.cpp',
+  ) + _protocol_headers,
+  dependencies: _noctalia_dependencies,
+  include_directories: _noctalia_inc,
+  cpp_args: _noctalia_cpp_args,
+)
+
 noctalia_core_lib = static_library('noctalia_core',
   sources: _noctalia_sources + _protocol_sources + _protocol_headers + [_git_revision_h],
   dependencies: _noctalia_dependencies,
@@ -1319,9 +1352,38 @@ noctalia_cold_lib = static_library('noctalia_cold',
   cpp_args: _noctalia_cpp_args + _noctalia_cold_args,
 )
 
+_shell_module_libs = [
+  noctalia_core_lib,
+  noctalia_cold_lib,
+  noctalia_auth_ui_lib,
+  launcher_lib,
+  launcher_model_lib,
+  atomic_file_lib,
+]
+_shell_module_objects = []
+foreach _lib : _shell_module_libs
+  _shell_module_objects += _lib.extract_all_objects(recursive: false)
+endforeach
+
+# The whole shell and its toolkit once, for all tests: a test is only its own code, and is linked again only when the
+# symbols of this library change. Never installed.
+andromeda_test_shell_lib = shared_library('andromeda-test-shell',
+  sources: _protocol_headers,
+  objects: _shell_module_objects,
+  link_whole: [_desk_ui_sp.get_variable('desk_ui_lib'), _desk_system.get_variable('desk_system_lib')],
+  dependencies: _noctalia_dependencies,
+  build_by_default: false,
+)
 noctalia_core_dep = declare_dependency(
-  link_with: [noctalia_core_lib, noctalia_cold_lib, noctalia_auth_ui_lib],
-  dependencies: _noctalia_test_dependencies,
+  link_with: andromeda_test_shell_lib,
+  dependencies: [
+    _lazy_dep,
+    desk_ui_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+    desk_system_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+  ] + _noctalia_system_dependencies + [
+    mcu_dep.partial_dependency(includes: true),
+    luau_dep.partial_dependency(includes: true),
+  ],
   include_directories: _noctalia_inc,
   compile_args: _noctalia_compile_definitions,
   sources: _protocol_headers,
@@ -1335,8 +1397,7 @@ noctalia_shell_module = shared_module('andromeda-shell',
   dependencies: _noctalia_dependencies,
   include_directories: _noctalia_inc,
   cpp_args: _noctalia_cpp_args,
-  objects: [noctalia_core_lib.extract_all_objects(recursive: false), noctalia_cold_lib.extract_all_objects(recursive: false),
-    noctalia_auth_ui_lib.extract_all_objects(recursive: false)],
+  objects: _shell_module_objects,
   link_args: ['-Wl,-Bsymbolic', '-Wl,-z,defs', '-Wl,--version-script=' + meson.current_source_dir() / 'src/app/shell_module.map'],
   link_depends: files('src/app/shell_module.map'),
   name_prefix: '',
@@ -1436,6 +1497,7 @@ if build_tests
   _cpp_test_names = [
     'async_file_writer',
     'desktop_theme',
+    'frozen_end',
     'theme_switch_model',
     'theme_package',
     'theme_resolve',
@@ -1486,11 +1548,13 @@ if build_tests
     'battery_tone',
     'brightness_schedule',
     'idle_dim',
+    'dimmed_levels',
     'idle_times',
     'battery_health',
     'battery_hook_state',
     'battery_warning_threshold',
     'bikram_sambat',
+    'bluetooth_pairing_notice',
     'bluetooth_uuid_names',
     'bounded_cache',
     'button_layout',
@@ -1499,6 +1563,7 @@ if build_tests
     'calendar_cache_permissions',
     'calendar_credential_store',
     'calendar_discovery_state',
+    'calendar_late_cache',
     'calendar_local_edit',
     'calendar_stale_refresh',
     'calendar_reminder_monitor',
@@ -1517,6 +1582,8 @@ if build_tests
     'surface_presence',
     'service_readiness',
     'surface_state_commit',
+    'surface_scale_drain',
+    'signal',
     'chrome_hiding',
     'chrome_transition',
     'clipboard_persistence_model',
@@ -1625,11 +1692,13 @@ if build_tests
     'input_bidi',
     'input_dispatcher',
     'input_password_mode',
+    'input_late_paste',
     'large_text',
     'shell_focus',
     'input_readline_shortcuts',
     'multi_click',
     'dmenu_exec',
+    'dmenu_ipc',
     'emoji_provider',
     'ipc_service',
     'askpass_request',
@@ -1639,7 +1708,6 @@ if build_tests
     'iwd_diagnostics',
     'jxl_decoder',
     'keyboard_layout_label',
-    'launcher_actions',
     'launcher_category_state',
     'launcher_full_look',
     'launcher_panel_pick',
@@ -1649,7 +1717,6 @@ if build_tests
     'window_provider',
     'command_provider',
     'typed_path',
-    'web_links',
     'quicklink_provider',
     'store_provider',
     'script_provider',
@@ -1678,9 +1745,12 @@ if build_tests
     'lock_lifecycle',
     'lock_before_sleep',
     'screen_off_lock',
+    'refused_sleep',
     'password_requirement',
+    'safe_mode',
     'session_action_runner',
     'lock_client_state',
+    'lock_recovery',
     'lock_notice_groups',
     'lock_prompt_hint',
     'power_inhibitors',
@@ -1699,6 +1769,7 @@ if build_tests
     'picture_read',
     'galaxy_render',
     'glyph_change_render',
+    'joined_letters_render',
     'render_occlusion',
     'lockscreen_session_actions',
     'legacy_home_move',
@@ -1716,7 +1787,9 @@ if build_tests
     'focus',
     'focus_triggers',
     'app_access',
+    'android_info',
     'app_mutes',
+    'one_alert',
     'notification_center_panel',
     'notification_dnd',
     'notification_filter',
@@ -1760,8 +1833,6 @@ if build_tests
     'screenshot_ipc_request',
     'scrollbar_geometry',
     'selection_list',
-    'search_broker',
-    'search_ranker',
     'secret_store',
     'secret_service_state',
     'security_primitives',
@@ -1816,10 +1887,12 @@ if build_tests
     'virtual_list_view',
     'wallpaper_scan_symlink',
     'wallpaper_day',
+    'wallpaper_external_outputs',
     'wallpaper_shuffle_state',
     'wayland_output_scale',
     'wayland_toplevels_identity',
     'webp_decoder',
+    'color_profile',
     'widget_action',
     'widget_definition',
     'widget_settings_schema',
@@ -1834,7 +1907,6 @@ if build_tests
     'workspaces_widget',
     'zoom_pan',
     'xdg_autostart',
-    'launcher_view',
     'launcher_settings',
     'menu_provider',
     'notification_center_model',
@@ -1853,36 +1925,50 @@ if build_tests
     'voice_typing',
   ]
 
-  foreach test_name : _cpp_test_names
-    if test_name == 'plugin_git_export' and not git_program.found()
-      continue
-    endif
-    test_exe = executable(test_name + '_test',
-      sources: files('tests' / (test_name + '_test.cpp')),
-      dependencies: noctalia_core_dep,
-      override_options: ['b_ndebug=false'],
-    )
-    test_args = []
-    if test_name == 'app_access' or test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows' or test_name == 'settings_search'
-      test_args = [_assets_dir]
-    elif test_name == 'setup_words'
-      test_args = [_assets_dir]
-    elif test_name == 'theme_package'
-      test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']
-    elif test_name == 'settings_scopes'
-      test_args = [meson.project_source_root() / 'protocols' / 'settings-scopes.toml']
-    elif test_name == 'i18n_supported_languages'
-      test_args = [_assets_dir / 'translations']
-    elif test_name == 'settings_rows_generated'
-      test_args = [
-        meson.project_source_root() / 'tests' / 'settings_rows_generated' / 'hand_written_rows.tsv',
-        _assets_dir / 'translations' / 'en.json',
-        meson.project_source_root() / 'tests' / 'settings_rows_generated' / 'hand_written_allowed.tsv',
-      ]
-    endif
-    # render_occlusion: 12800 GPU renders with readback; ~40 s on a debug build, more on llvmpipe.
-    test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
-      timeout: test_name == 'render_occlusion' ? 240 : 30)
+  _launcher_model_test_names = [
+    'launcher_actions',
+    'launcher_view',
+    'search_broker',
+    'search_ranker',
+    'web_links',
+  ]
+
+  foreach _test_group : [
+    [noctalia_core_dep, _cpp_test_names],
+    [launcher_model_dep, _launcher_model_test_names],
+  ]
+    _test_dep = _test_group[0]
+    foreach test_name : _test_group[1]
+      if test_name == 'plugin_git_export' and not git_program.found()
+        continue
+      endif
+      test_exe = executable(test_name + '_test',
+        sources: files('tests' / (test_name + '_test.cpp')),
+        dependencies: _test_dep,
+        override_options: ['b_ndebug=false'],
+      )
+      test_args = []
+      if test_name == 'app_access' or test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows' or test_name == 'settings_search'
+        test_args = [_assets_dir]
+      elif test_name == 'setup_words'
+        test_args = [_assets_dir]
+      elif test_name == 'theme_package'
+        test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']
+      elif test_name == 'settings_scopes'
+        test_args = [meson.project_source_root() / 'protocols' / 'settings-scopes.toml']
+      elif test_name == 'i18n_supported_languages'
+        test_args = [_assets_dir / 'translations']
+      elif test_name == 'settings_rows_generated'
+        test_args = [
+          meson.project_source_root() / 'tests' / 'settings_rows_generated' / 'hand_written_rows.tsv',
+          _assets_dir / 'translations' / 'en.json',
+          meson.project_source_root() / 'tests' / 'settings_rows_generated' / 'hand_written_allowed.tsv',
+        ]
+      endif
+      # render_occlusion: 12800 GPU renders with readback; ~40 s on a debug build, more on llvmpipe.
+      test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
+        timeout: test_name == 'render_occlusion' ? 240 : 30)
+    endforeach
   endforeach
 
   fake_nvml = shared_library('nvidia-ml',
@@ -1931,7 +2017,7 @@ if build_tests
   )
 
   screencopy_connection_isolation_exe = executable('screencopy_connection_isolation_test',
-    sources: files('tests/screencopy_connection_isolation_test.cpp') + [_wlr_screencopy_test_server_h],
+    sources: files('tests/screencopy_connection_isolation_test.cpp') + [_wlr_screencopy_test_server_h, _wlr_screencopy_code],
     dependencies: [noctalia_core_dep, wayland_server_dep],
     override_options: ['b_ndebug=false'],
   )
@@ -1964,9 +2050,16 @@ if build_tests
   page_stitcher_test_exe = executable('page_stitcher_test',
     sources: files('tests/page_stitcher_test.cpp', 'src/capture/page_stitcher.cpp'),
     include_directories: include_directories('src'),
-    override_options: ['b_ndebug=false'],
+    override_options: ['b_ndebug=false', 'optimization=2'],
   )
   test('page_stitcher', page_stitcher_test_exe)
+
+  page_scroller_test_exe = executable('page_scroller_test',
+    sources: files('tests/page_scroller_test.cpp', 'src/capture/page_scroller.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('page_scroller', page_scroller_test_exe)
 
   recording_state_test_exe = executable('recording_state_test',
     sources: files('tests/recording_state_test.cpp', 'src/capture/recording_state.cpp'),
@@ -2043,7 +2136,7 @@ if build_tests
 
   speaker_auto_mute_exe = executable('speaker_auto_mute_test',
     sources: files('tests/speaker_auto_mute_test.cpp', 'src/pipewire/speaker_auto_mute.cpp'),
-    include_directories: include_directories('src'),
+    include_directories: include_directories('.', 'src'),
     link_args: ['-Wl,--wrap=open,--wrap=open64,--wrap=ioctl,--wrap=close'],
     override_options: ['b_ndebug=false'],
   )
@@ -2085,6 +2178,11 @@ if build_tests
   )
   fingerprint_integration_exe = executable('fingerprint_authenticator_integration_test',
     sources: files('tests/fingerprint_authenticator_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  biometric_enrollment_integration_exe = executable('biometric_enrollment_integration_test',
+    sources: files('tests/biometric_enrollment_integration_test.cpp'),
     dependencies: noctalia_core_dep,
     override_options: ['b_ndebug=false'],
   )
@@ -2171,6 +2269,44 @@ if build_tests
       ],
       depends: polkit_owner_exe,
     )
+    polkit_queue_exe = executable('polkit_queue_integration_test',
+      sources: files('tests/polkit_queue_integration_test.cpp'),
+      include_directories: include_directories('.'),
+      dependencies: desk_system_dep,
+      link_args: ['-Wl,--wrap=access,--wrap=connect'],
+      override_options: ['b_ndebug=false'],
+    )
+    test('polkit_queue_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', polkit_queue_exe.full_path(),
+      ],
+      depends: polkit_queue_exe,
+    )
+    foreach name : [
+      'bluetooth_adapter',
+      'bluetooth_agent',
+      'hibernate_trial',
+      'inhibit_portal',
+      'screensaver_inhibit',
+      'software_update_check',
+    ]
+      _system_test_exe = executable(name + '_integration_test',
+        sources: files('tests/' + name + '_integration_test.cpp'),
+        include_directories: include_directories('.'),
+        dependencies: desk_system_dep,
+        override_options: ['b_ndebug=false'],
+      )
+      test(name + '_integration', dbus_run_session,
+        args: [
+          '--', 'sh', '-c',
+          'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+          'sh', _system_test_exe.full_path(),
+        ],
+        depends: _system_test_exe,
+      )
+    endforeach
     name_owner_watch_integration_exe = executable('name_owner_watch_integration_test',
       sources: files('tests/name_owner_watch_integration_test.cpp'),
       dependencies: noctalia_core_dep,
@@ -2181,7 +2317,7 @@ if build_tests
       args: ['--', name_owner_watch_integration_exe.full_path()],
       depends: name_owner_watch_integration_exe,
     )
-    foreach mode : ['registration', 'discovery', 'vanished', 'connections']
+    foreach mode : ['registration', 'discovery', 'vanished', 'connections', 'takeover']
       test('tray_' + mode + '_integration',
         dbus_run_session,
         args: ['--', tray_registration_integration_exe.full_path(), mode],
@@ -2216,6 +2352,15 @@ if build_tests
         'sh', fingerprint_integration_exe.full_path(),
       ],
       depends: fingerprint_integration_exe,
+    )
+    test('biometric_enrollment_integration',
+      dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', biometric_enrollment_integration_exe.full_path(),
+      ],
+      depends: biometric_enrollment_integration_exe,
     )
     gtk_menu_reload_integration_exe = executable('gtk_menu_reload_integration_test',
       sources: files('tests/gtk_menu_reload_integration_test.cpp'),
@@ -2483,6 +2628,32 @@ if build_tests
       dbus_run_session,
       args: ['--', notification_reply_integration_exe.full_path()],
       depends: notification_reply_integration_exe,
+    )
+  endif
+
+  link_service_state_integration_exe = executable('link_service_state_integration_test',
+    sources: files('tests/link_service_state_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  if dbus_run_session.found()
+    test('link_service_state_integration',
+      dbus_run_session,
+      args: ['--', link_service_state_integration_exe.full_path()],
+      depends: link_service_state_integration_exe,
+    )
+  endif
+
+  screensaver_uninhibit_integration_exe = executable('screensaver_uninhibit_integration_test',
+    sources: files('tests/screensaver_uninhibit_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  if dbus_run_session.found()
+    test('screensaver_uninhibit_integration',
+      dbus_run_session,
+      args: ['--', screensaver_uninhibit_integration_exe.full_path()],
+      depends: screensaver_uninhibit_integration_exe,
     )
   endif
 

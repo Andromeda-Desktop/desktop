@@ -3,6 +3,7 @@
 #include "config/config_types.h"
 #include "core/timer_manager.h"
 #include "notification/app_mutes.h"
+#include "notification/one_alert.h"
 #include "notification.h"
 #include "notification/focus.h"
 #include "security/storage_key_provider.h"
@@ -143,7 +144,7 @@ public:
   void addInternalActionCallback(ActionInvokeCallback callback);
   void setCloseCallback(CloseCallback callback);
   // In-process observers of the moment a notification is gone for the user, with the same reason and timing as
-  // the D-Bus NotificationClosed: an expired one with actions reports only once dismissed from history.
+  // the D-Bus NotificationClosed: an expired one with actions in the history reports only once dismissed from it.
   void addCloseObserver(CloseCallback callback);
   // The user copied the login code notification `id` brought, so whatever else offers it lets it go.
   void codeCopied(uint32_t id) const {
@@ -200,6 +201,8 @@ public:
   [[nodiscard]] const std::deque<NotificationHistoryEntry>& history() const noexcept;
   [[nodiscard]] const NotificationHistoryEntry* findHistoryEntry(uint32_t id) const noexcept;
   [[nodiscard]] std::uint64_t changeSerial() const noexcept;
+  // Both leave a live notification alone: its banner and its island activity stay until it closes, and neither the
+  // close nor the next step of a task (a notification with progress) puts it back.
   void removeHistoryEntry(uint32_t id, std::optional<CloseReason> dbusCloseReason = std::nullopt);
   void clearHistory();
   void setFilters(std::vector<NotificationFilterConfig> filters);
@@ -244,6 +247,8 @@ public:
   [[nodiscard]] std::vector<AppMute> mutedApps() const;
   [[nodiscard]] std::string storeMutes() const { return m_mutes.store(); }
   void restoreMutes(std::string_view stored);
+  // One alert for an app that is here and on the phone (one_alert.h).
+  void setOneAlert(bool on) { m_oneAlert.setOn(on); }
   void setMutesChangedCallback(std::function<void()> callback) { m_mutesChangedCallback = std::move(callback); }
   void setScreenShared(bool shared) noexcept { m_screenShared = shared; }
   [[nodiscard]] bool screenShared() const noexcept { return m_screenShared; }
@@ -281,7 +286,8 @@ public:
 
 private:
   void cleanupOldHistoryEntries();
-  void upsertHistory(const Notification& notification, bool active, std::optional<CloseReason> closeReason);
+  // Puts a live notification in the newest slot.
+  void upsertHistory(const Notification& notification);
   void markHistoryClosed(uint32_t id, CloseReason reason);
   void rebuildHistoryIndex();
   void schedulePersistHistory();
@@ -307,6 +313,8 @@ private:
       const std::optional<std::string>& desktopEntry, std::string_view summary, std::string_view body, bool transient,
       bool persistInHistory
   ) const;
+  // The Added event and the sound of a live notification: when it comes, or when a replace shows one that was held.
+  void announce(Notification& notification, bool sound);
   uint32_t suppressExternal(std::string_view appName, Urgency urgency, NotificationOwner owner);
 
   int m_historyRetentionHours = 0;
@@ -336,8 +344,10 @@ private:
   std::unordered_set<uint32_t> m_popupClaims;
   std::vector<NotificationFilterConfig> m_filters;
   AppMutes m_mutes;
+  OneAlert m_oneAlert;
   std::function<void()> m_mutesChangedCallback;
-  /// Expired notifications with actions: NotificationClosed deferred until dismiss, action, or history removal.
+  /// Expired notifications with actions and a history entry: NotificationClosed deferred until dismiss, action, or
+  /// history removal.
   /// The deferred signal still reaches the notification's sender, and its owner can still close it.
   struct PendingClose {
     NotificationOwner owner;

@@ -9,7 +9,8 @@
 
 // The one network service the shell shows (C13, K25): NetworkManager while its bus name has an owner, else a
 // standalone wpa_supplicant or iwd. The choice is made again on every NetworkManager owner change, so a late or
-// restarted NetworkManager replaces the standalone daemon. The pointer stays the same across every switch.
+// restarted NetworkManager replaces the standalone daemon, and one that starts late is found too. The pointer stays the
+// same across every switch.
 class NetworkBackend final : public INetworkService {
 public:
   // Null when no standalone daemon is on the bus.
@@ -22,6 +23,8 @@ public:
 
   // The NetworkManager bus name got (true) or lost (false) its owner; the first call ends Pending.
   void setNetworkManagerOwned(bool owned);
+  // A standalone daemon came on the bus: it is taken when there is no network service so far.
+  void standaloneAppeared();
   [[nodiscard]] Active active() const noexcept { return m_active; }
 
   void setChangeCallback(ChangeCallback callback) override;
@@ -82,6 +85,7 @@ public:
 
 private:
   [[nodiscard]] INetworkService& current() const noexcept;
+  void useStandalone();
   void emitCurrent();
   void cancelWirelessRequest();
 

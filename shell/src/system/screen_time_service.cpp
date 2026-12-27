@@ -9,6 +9,7 @@
 #include "system/internal_app_metadata.h"
 #include "time/time_format.h"
 #include "util/file_utils.h"
+#include "util/json_text.h"
 #include "util/string_utils.h"
 #include "compositors/wayland_toplevels.h"
 
@@ -875,7 +876,7 @@ void ScreenTimeService::save(bool async) {
   }
 
   // Temporary file + rename: a crash mid-write no longer truncates the history.
-  std::string text = root.dump(2) + '\n';
+  std::string text = jsonText(root, 2) + '\n';
   m_dirty = false;
   const std::uint64_t generation = ++m_saveVersion;
   if (!async) {

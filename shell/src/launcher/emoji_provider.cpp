@@ -4,6 +4,7 @@
 #include "core/log.h"
 #include "core/shared_worker.h"
 #include "i18n/i18n.h"
+#include "launcher/launcher_settings.h"
 #include "util/string_utils.h"
 #include "clipboard/clipboard_service.h"
 #include "config/config_service.h"
@@ -71,7 +72,7 @@ void EmojiProvider::load() const {
   });
 }
 
-void EmojiProvider::loadBeforeFirstGrid() {
+void EmojiProvider::loadBeforeFirstResults() {
   if (!m_loadedOnce) {
     m_load.reset();
     m_list = listReader()();
@@ -172,7 +173,7 @@ EmojiProvider::CategoryLabels EmojiProvider::categoryLabels() const {
 LauncherResult EmojiProvider::resultFor(const EmojiEntry& entry, double score, const CategoryLabels& labels) const {
   LauncherResult r;
   const auto tone =
-      m_config == nullptr ? 0U : static_cast<std::size_t>(m_config->config().shell.launcher.emojiSkinTone);
+      m_config == nullptr ? 0U : static_cast<std::size_t>(launcherSettings(m_config->config()).emojiSkinTone);
   const std::string& emoji = tone > 0 && tone <= entry.tones.size() ? entry.tones[tone - 1] : entry.emoji;
   r.id = "emoji-" + emoji;
   r.title = entry.name;

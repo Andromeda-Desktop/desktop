@@ -1,0 +1,180 @@
+#!/bin/sh
+# Keeps a computer whose memory fills up usable (andromeda-memory.service, root). Without swap the kernel can only drop
+# the pages of program files and read them back a moment later, over and over: apps stand still while the disk works.
+#   start   no swap at all: compressed swap in memory (zram). Swap on a disk: the same swap, which sleep to disk needs,
+#           with compression in front of it (zswap). Swap that is compressed already stays as the system or the user set
+#           it up, and so does a computer that has none on purpose (no_swap_wanted).
+#           With either, the kernel keeps what was used in the last second, and closes something when it cannot.
+#   stop    takes back what start did. For good: systemctl stop andromeda-memory, then systemctl mask andromeda-memory
+#   status  key=value lines: kind=zram|zswap|own|none, reason=<why nothing was set up>
+# It runs late in the boot, the login screen does not wait for it, and every setting lives in the running kernel only: a
+# restart without it has none of them. It exits 0 when it leaves things alone, since the computer then works as before.
+set -u
+PATH=/usr/bin:/usr/sbin:/bin:/sbin
+# A test brings its own root with stub commands.
+root=${ANDROMEDA_MEMORY_ROOT:-}
+[ -z "$root" ] || PATH=$root/bin:$PATH
+run=$root/run/andromeda-memory
+state=$root/var/lib/andromeda-memory
+zswap=$root/sys/module/zswap/parameters
+control=$root/sys/class/zram-control
+vm=$root/proc/sys/vm
+ttl=$root/sys/kernel/mm/lru_gen/min_ttl_ms
+# Best first; a kernel has some of them.
+algorithms="zstd lz4 lzo-rle"
+
+say() { echo "$*"; }
+leave() { say "$1"; echo "$1" >"$run/reason"; }
+value() { cat "$1" 2>/dev/null; }
+
+# keep FILE VALUE: sets VALUE and notes the old one for stop.
+keep() {
+  old=$(value "$1") || return 1
+  [ "$old" != "$2" ] || return 0
+  { echo "$2" >"$1"; } 2>/dev/null || return 1
+  echo "$1 $2 $old" >>"$run/kept"
+}
+
+# prefer FILE KERNEL_DEFAULT VALUE: only while nobody has chosen another value.
+prefer() { [ "$(value "$1")" != "$2" ] || keep "$1" "$3"; }
+
+meminfo() { sed -n "s/^$1: *\([0-9]*\) kB/\1/p" "$root/proc/meminfo"; }
+
+# Why this computer has no swap on purpose; empty when nothing says so.
+no_swap_wanted() {
+  # kubelet does not start on a computer with swap.
+  for unit in "$root"/etc/systemd/system/*.wants/kubelet.service; do
+    [ ! -e "$unit" ] || { echo "kubelet runs here and refuses swap"; return; }
+  done
+  if [ "$(readlink "$root/etc/systemd/system/swap.target")" = /dev/null ]; then
+    echo "swap is masked (swap.target)"
+    return
+  fi
+  # The empty file is zram-generator's off switch; with devices in it, it makes its own swap.
+  for file in "$root/etc/systemd/zram-generator.conf" "$root/usr/local/lib/systemd/zram-generator.conf"; do
+    [ ! -e "$file" ] || { echo "${file#"$root"} decides about swap in memory"; return; }
+  done
+}
+
+zram_start() {
+  [ -d "$control" ] || modprobe zram num_devices=0 2>/dev/null
+  id=$(value "$control/hot_add")
+  case $id in '' | *[!0-9]*) leave "this kernel has no compressed swap in memory (zram)"; return ;; esac
+  dev=/dev/zram$id sys=$root/sys/block/zram$id
+  echo "$id" >"$run/zram"
+  for name in $algorithms; do
+    grep -qE "(^|[ [])$name([] ]|\$)" "$sys/comp_algorithm" && break
+  done
+  # Twice the memory: pages shrink to about a third, so a full one takes two thirds of it. With once the memory a
+  # 2 GB computer had swap full of old pages while there was room to pack more. 8 GiB at most: more only gives a
+  # program that runs away more room before it is closed.
+  size=$(($(meminfo MemTotal) * 2))
+  [ "$size" -le 8388608 ] || size=8388608
+  if echo "$name" >"$sys/comp_algorithm" && echo "${size}K" >"$sys/disksize" && mkswap "$dev" >/dev/null \
+    && swapon --priority 100 "$dev"; then
+    # zswap in front of it would compress every page twice.
+    [ "$(value "$zswap/enabled")" != Y ] || keep "$zswap/enabled" N
+    # No disk seek to save: one page at a time, and as readily as dropping the pages of a file.
+    prefer "$vm/page-cluster" 3 0
+    prefer "$vm/swappiness" 60 100
+    say "compressed swap in memory: $dev, up to $((size / 1024)) MiB, $name"
+  else
+    leave "$dev could not be set up as swap"
+    zram_stop
+  fi
+}
+
+zram_stop() {
+  id=$(value "$run/zram") || return 0
+  dev=/dev/zram$id sys=$root/sys/block/zram$id
+  used=$(awk -v d="$dev" '$1 == d { print $4 }' "$root/proc/swaps")
+  if [ -n "$used" ]; then
+    # Its pages come back into memory; without room for them the computer would stand still here.
+    if [ $((used + used / 4)) -ge "$(meminfo MemAvailable)" ] || ! swapoff "$dev"; then
+      say "$dev is in use and goes with the next restart"
+      return 0
+    fi
+  fi
+  echo 1 >"$sys/reset"
+  echo "$id" >"$control/hot_remove"
+  rm -f "$run/zram"
+}
+
+zswap_start() {
+  if [ ! -e "$zswap/enabled" ]; then
+    leave "this kernel cannot compress in front of a disk swap (zswap)"
+  elif grep -qE '(^| )zswap\.' "$root/proc/cmdline"; then
+    leave "the kernel command line decides about zswap"
+  else
+    for name in $algorithms; do
+      # Writing a name loads its module; an unknown one fails.
+      keep "$zswap/compressor" "$name" && break
+    done
+    [ ! -e "$zswap/shrinker_enabled" ] || keep "$zswap/shrinker_enabled" Y
+    if keep "$zswap/enabled" Y; then
+      : >"$run/zswap"
+      say "compression in front of the disk swap: zswap, $(value "$zswap/compressor")"
+    else
+      leave "zswap could not be switched on"
+    fi
+  fi
+}
+
+start() {
+  mkdir -p "$run" "$state"
+  [ ! -e "$run/zram" ] && [ ! -e "$run/zswap" ] || { say "already set up"; return; }
+  rm -f "$run/reason"
+  kernel=$(uname -r)
+  # The file is there only while the lines below run. One left by an earlier boot means that the computer stopped inside
+  # them: this kernel does not get a second try.
+  if [ "$(value "$state/trying")" = "$kernel" ]; then
+    leave "the computer stopped while this was set up on kernel $kernel; it is tried again on the next kernel"
+    return
+  fi
+  echo "$kernel" >"$state/trying"
+  sync "$state/trying"
+  swaps=$(awk 'NR > 1 { print $1 }' "$root/proc/swaps")
+  case $swaps in
+    '')
+      why=$(no_swap_wanted)
+      if [ -n "$why" ]; then leave "$why"; else zram_start; fi
+      ;;
+    */dev/zram*) leave "own: compressed swap in memory was set up before" ;;
+    *)
+      if [ "$(value "$zswap/enabled")" = Y ]; then leave "own: zswap was on before"; else zswap_start; fi
+      ;;
+  esac
+  # When even swap is full, the kernel may take the pages that every program needs at once, and the computer stands still
+  # for minutes before anything is closed. With this it closes the largest app instead.
+  [ ! -e "$ttl" ] || prefer "$ttl" 0 1000
+  rm -f "$state/trying"
+}
+
+stop() {
+  zram_stop
+  # Newest first, and only what still has our value.
+  if [ -e "$run/kept" ]; then
+    sed '1!G;h;$!d' "$run/kept" | while read -r file ours old; do
+      [ "$(value "$file")" != "$ours" ] || echo "$old" >"$file"
+    done
+    rm -f "$run/kept"
+  fi
+  rm -f "$run/zswap" "$run/reason"
+}
+
+status() {
+  if [ -e "$run/zram" ]; then echo kind=zram
+  elif [ -e "$run/zswap" ]; then echo kind=zswap
+  else
+    reason=$(value "$run/reason")
+    case $reason in own:*) echo kind=own ;; *) echo kind=none ;; esac
+    [ -z "$reason" ] || echo "reason=${reason#own: }"
+  fi
+}
+
+case ${1:-} in
+  start) start ;;
+  stop) stop ;;
+  status) status ;;
+  *) echo "usage: $0 start|stop|status" >&2; exit 2 ;;
+esac

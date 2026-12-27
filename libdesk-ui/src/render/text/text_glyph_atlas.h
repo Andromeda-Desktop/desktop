@@ -12,6 +12,7 @@
 // colour glyphs (emoji). A full page is cleared (generation() changes).
 class TextGlyphAtlas {
 public:
+  static constexpr int kPad = 1; // empty texels around each glyph, so linear filtering never reads a neighbour
   static constexpr int kSubpixelSteps = 4; // x phases per pixel, as Cairo's image backend places glyphs
 
   // Device pixels. left/top place the bitmap relative to the pen position on the baseline (y down).
@@ -22,6 +23,7 @@ public:
     std::uint16_t height = 0;
     std::int16_t left = 0;
     std::int16_t top = 0;
+    std::uint32_t ink = 0; // where its inked() bits start (Alpha pages)
   };
 
   // The page is `size` texels square. When it is full it starts over at twice that, up to `maxSize`.
@@ -33,6 +35,12 @@ public:
 
   // Rasterizes and uploads on first use. Null for a glyph without ink, or when the page cannot be made.
   const Glyph* glyph(TextureManager& textures, cairo_scaled_font_t* font, std::uint32_t glyphIndex, int phase);
+  // Whether `b`, placed (dx, dy) device pixels from `a`, puts ink on ink of `a`. Alpha pages only.
+  [[nodiscard]] bool overlap(const Glyph& a, const Glyph& b, int dx, int dy) const noexcept {
+    // Most letters stand clear of the one before.
+    return dx < a.width - 2 * kPad && dx + b.width > 2 * kPad && dy < a.height - 2 * kPad && dy + b.height > 2 * kPad
+        && inkMeets(a, b, dx, dy);
+  }
   [[nodiscard]] TextureId texture() const noexcept { return m_texture.id; }
   [[nodiscard]] std::uint64_t generation() const noexcept { return m_generation; }
   [[nodiscard]] int size() const noexcept { return m_size; }
@@ -61,6 +69,7 @@ private:
   };
 
   [[nodiscard]] int bytesPerTexel() const noexcept { return m_format == TextureDataFormat::Rgba ? 4 : 1; }
+  [[nodiscard]] bool inkMeets(const Glyph& a, const Glyph& b, int dx, int dy) const noexcept;
   // False when the page is full.
   bool place(int width, int height, int& x, int& y);
   void forgetGlyphs();
@@ -74,4 +83,5 @@ private:
   int m_nextShelfY = 0;
   std::uint64_t m_generation = 1;
   std::vector<std::uint8_t> m_scratch;
+  std::vector<bool> m_ink; // Alpha pages: a bit per texel of every glyph, set where it covers a good part of the pixel
 };

@@ -4,7 +4,7 @@
 #include "config/config_types.h"
 #include "core/log.h"
 #include "notification/notification_manager.h"
-#include "shell/dock/pinned_apps.h"
+#include "system/pinned_apps.h"
 #include "system/app_identity.h"
 #include "util/string_utils.h"
 #include "compositors/wayland_toplevels.h"

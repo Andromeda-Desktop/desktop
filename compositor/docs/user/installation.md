@@ -30,7 +30,7 @@ sudo meson install -C build-release --no-rebuild
 
 The release binary is written to `build-release/andromeda`. `just debug` builds the debug binary at `build-debug/andromeda`.
 
-libxkbcommon 1.10.0 or newer is required at build time and runtime. Its pkg-config name is `xkbcommon`; Andromeda uses its server-side modifier API to preserve keyboard locks and latches.
+libxkbcommon 1.11.0 or newer is required at build time and runtime. Its pkg-config name is `xkbcommon`; Andromeda uses its server-side modifier API to preserve keyboard locks and latches.
 
 X11 window shapes require the `xcb-shape` library from libxcb. Debian and Ubuntu need `libxcb-shape0-dev` for building and `libxcb-shape0` at runtime. On openSUSE, `libxcb-devel` provides the build files and `libxcb-shape0` provides the runtime library. Arch, Fedora, Alpine, Nix, Guix, and Void bundle the shape library with libxcb.
 

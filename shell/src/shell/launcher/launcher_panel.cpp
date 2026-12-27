@@ -8,7 +8,6 @@
 
 #include "core/scoped_timer.h"
 #include "core/shared_worker.h"
-#include "launcher/emoji_provider.h"
 #include "platform/surface.h"
 #include "render/render_context.h"
 #include "render/render_target.h"
@@ -20,9 +19,14 @@ LauncherPanel::LauncherPanel(ConfigService* config, AccountsService* accounts, A
 
 LauncherPanel::~LauncherPanel() = default;
 
+std::unique_ptr<Launcher>
+createLauncher(ConfigService* config, AccountsService* accounts, AsyncTextureCache* asyncTextures) {
+  return std::make_unique<LauncherPanel>(config, accounts, asyncTextures);
+}
+
 bool LauncherPanel::usesBrowserLayout() const {
   return m_scopedProviderId.empty()
-      && (m_config == nullptr || m_config->config().shell.launcher.layout == ShellConfig::LauncherLayout::Full);
+      && (m_config == nullptr || launcherSettings(m_config->config()).layout == LauncherLayout::Full);
 }
 
 float LauncherPanel::preferredWidth() const {
@@ -30,7 +34,9 @@ float LauncherPanel::preferredWidth() const {
     return scaled(Tokens::componentLauncherStartWidth);
   }
   const bool chosen = m_config != nullptr && usesBrowserLayout();
-  return scaled(chosen ? static_cast<float>(m_config->config().shell.launcher.width) : Tokens::componentLauncherWidth);
+  return scaled(
+      chosen ? static_cast<float>(launcherSettings(m_config->config()).width) : Tokens::componentLauncherWidth
+  );
 }
 
 float LauncherPanel::preferredHeight() const {
@@ -68,7 +74,7 @@ float LauncherPanel::measureContentHeight(Renderer& /*renderer*/, float /*conten
         + Tokens::typeBody.line + Tokens::typeFootnote.line) * scale;
   }
   if (emojiGridLoading()) {
-    const bool recent = (m_config == nullptr || m_config->config().shell.launcher.trackUsage)
+    const bool recent = (m_config == nullptr || launcherSettings(m_config->config()).trackUsage)
         && m_usageTracker.getRecentlyUsedCount("Emoji") > 0;
     return field + edge + (2.0F * Tokens::componentLauncherTabs + launcherEmojiGridHeight(recent)) * scale;
   }
@@ -104,7 +110,7 @@ void LauncherPanel::applyProviderConfig(LauncherProvider& provider) const {
   std::string prefix(kLauncherProviderPrefix);
   std::optional<bool> global;
   if (m_config != nullptr) {
-    const auto& launcherCfg = m_config->config().shell.launcher;
+    const auto& launcherCfg = launcherSettings(m_config->config());
     if (provider.allowCustomPrefix()) {
       const std::string key = StringUtils::toLower(provider.id());
       auto it = std::ranges::find(launcherCfg.providers, key, &LauncherProviderConfig::name);
@@ -126,7 +132,7 @@ void LauncherPanel::applyProviderConfig(LauncherProvider& provider) const {
 void LauncherPanel::finishActivation(
     LauncherProvider& provider, const std::string& resultId, bool copied, bool appLaunch
 ) {
-  const bool trackUsage = m_config == nullptr || m_config->config().shell.launcher.trackUsage;
+  const bool trackUsage = m_config == nullptr || launcherSettings(m_config->config()).trackUsage;
   if (trackUsage && provider.trackUsage()) {
     m_usageTracker.record(provider.id(), resultId);
     // What this very text meant, for the main search only: a mode has its own order.
@@ -699,13 +705,16 @@ void LauncherPanel::updatePageDots(std::size_t page, std::size_t pages) {
 
 bool LauncherPanel::shouldUseAppGrid() const {
   if (usesStartLayout()) {
-    return m_query.empty() && m_view.providerViewId().empty() && startView() == ShellConfig::LauncherStartView::Grid
+    return m_query.empty() && m_view.providerViewId().empty() && startView() == LauncherStartView::Grid
         && !m_results.empty();
   }
   if (m_browserMode) {
     return appsView() && !m_results.empty() && supportsResultGrid();
   }
-  return m_config != nullptr && m_config->config().shell.launcher.appGrid && !m_results.empty() && supportsResultGrid();
+  return m_config != nullptr
+      && launcherSettings(m_config->config()).appGrid
+      && !m_results.empty()
+      && supportsResultGrid();
 }
 
 bool LauncherPanel::supportsResultGrid() const {
@@ -917,12 +926,10 @@ void LauncherPanel::onOpen(std::string_view context) {
   } else if (isAppsQuery(initialValue)) {
     initialValue.clear(); // the Start and plain layouts open on their app list
   }
-  if (const auto provider = std::ranges::find(m_providers, "Emoji", [](const auto& p) { return p->id(); });
-      provider != m_providers.end()
-      && (modeProviderId() == "Emoji"
-          || (!(*provider)->prefix().empty() && initialValue.starts_with((*provider)->prefix())))) {
-    if (auto* emoji = dynamic_cast<EmojiProvider*>(provider->get())) {
-      emoji->loadBeforeFirstGrid();
+  for (const auto& provider : m_providers) {
+    if (modeProviderId() == provider->id()
+        || (!provider->prefix().empty() && initialValue.starts_with(provider->prefix()))) {
+      provider->loadBeforeFirstResults();
     }
   }
   if (m_ui.input != nullptr) {
@@ -1108,8 +1115,8 @@ void LauncherPanel::onInputChanged(const std::string& text) {
     m_activeCategorySlotIndex =
         allSlot == m_categoryFilterSlots.end() ? 0 : static_cast<std::size_t>(allSlot - m_categoryFilterSlots.begin());
   }
-  static const ShellConfig::LauncherConfig kDefaultLauncher{};
-  const auto& launcher = m_config != nullptr ? m_config->config().shell.launcher : kDefaultLauncher;
+  static const LauncherSettings kDefaultLauncher{};
+  const auto& launcher = m_config != nullptr ? launcherSettings(m_config->config()) : kDefaultLauncher;
   const bool trackUsage = m_config == nullptr || launcher.trackUsage;
   m_searchBroker.setOverviewPrefix("/");
   auto outcome = m_searchBroker.search({
@@ -1167,7 +1174,7 @@ void LauncherPanel::onInputChanged(const std::string& text) {
 
   updatePinnedApplicationState();
   const bool hasPinnedApplications = m_config != nullptr
-      && !shell::dock::pinned_apps::resolveEntries(m_config->config().shell.launcher.pinned).empty();
+      && !shell::dock::pinned_apps::resolveEntries(launcherSettings(m_config->config()).pinned).empty();
 
   bool categoriesChanged =
       (m_browserMode && m_categoryFilterSlots.empty()) || newCategories.size() != m_currentCategories.size();

@@ -1,4 +1,4 @@
-#include "launcher/quicklink_provider.h"
+#include "launcher/provider_roles.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/launcher/launcher_panel_detail.h"
 #include "ui/controls/input.h"
@@ -8,7 +8,9 @@
 
 using namespace launcher_detail;
 
-bool LauncherPanel::tracksUsage() const { return m_config == nullptr || m_config->config().shell.launcher.trackUsage; }
+bool LauncherPanel::tracksUsage() const {
+  return m_config == nullptr || launcherSettings(m_config->config()).trackUsage;
+}
 
 std::vector<LauncherResult> LauncherPanel::suggestions() {
   // The rows seen without scrolling, the last search among them.
@@ -27,7 +29,7 @@ std::vector<LauncherResult> LauncherPanel::suggestions() {
     out.push_back(std::move(*result));
   };
   if (m_config != nullptr) {
-    const auto& launcher = m_config->config().shell.launcher;
+    const auto& launcher = launcherSettings(m_config->config());
     for (const DesktopEntry& entry : shell::dock::pinned_apps::resolveEntries(launcher.pinned)) {
       add(std::string(kApplicationsProviderId), entry.path, false);
     }
@@ -124,7 +126,8 @@ bool LauncherPanel::enterQuicklink(const std::string& text) {
   if (!m_browserMode || m_ui.input == nullptr || !m_scopedProviderId.empty() || !m_view.is<launcher_view::Default>()) {
     return false;
   }
-  const auto* links = dynamic_cast<const QuicklinkProvider*>(providerOf({.providerId = std::string(QuicklinkProvider::kId)}));
+  const auto* links =
+      dynamic_cast<const LauncherQuicklinkRole*>(providerOf({.providerId = std::string(LauncherQuicklinkRole::kId)}));
   auto split = links == nullptr ? std::nullopt : links->splitValue(text);
   if (!split.has_value()) {
     return false;
@@ -152,7 +155,8 @@ void LauncherPanel::syncFieldToken() {
   const std::string_view name = m_view.quicklink();
   const bool shown = filesScope() || !name.empty();
   if (!name.empty()) {
-    const auto* links = dynamic_cast<const QuicklinkProvider*>(providerOf({.providerId = std::string(QuicklinkProvider::kId)}));
+    const auto* links =
+      dynamic_cast<const LauncherQuicklinkRole*>(providerOf({.providerId = std::string(LauncherQuicklinkRole::kId)}));
     m_ui.filesTokenLabel->setText(links != nullptr ? links->site(name) : std::string(name));
   } else if (filesScope() && m_kindIndex == 0) {
     m_ui.filesTokenLabel->setText(i18n::tr("launcher.files.title"));

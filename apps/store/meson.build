@@ -26,7 +26,7 @@ _desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
 _app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
-_store_sources = files('src/app_main.cpp', 'src/desktop_file.cpp', 'src/store_data.cpp', 'src/store_pages.cpp', 'src/store_parts.cpp',
+_store_sources = files('src/app_main.cpp', 'src/desktop_file.cpp', 'src/file_window.cpp', 'src/store_data.cpp', 'src/store_pages.cpp', 'src/store_parts.cpp',
   'src/store_reviews.cpp', 'src/store_sets.cpp', 'src/store_sidebar.cpp', 'src/store_updates.cpp', 'src/store_window.cpp', 'src/store_words.cpp', 'src/store_yours.cpp')
 _store_app = shared_library('andromeda-app-store',
   sources: _store_sources,
@@ -60,4 +60,12 @@ if get_option('buildtype') != 'release'
     include_directories: include_directories('src'),
     cpp_args: _warnings + ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"'],
     override_options: ['b_ndebug=false']))
+  _dbus_run_session = find_program('dbus-run-session', required: false)
+  if _dbus_run_session.found()
+    _store_state_exe = executable('store_state_dbus_test',
+      sources: files('tests/store_state_dbus_test.cpp', 'src/store_data.cpp', 'src/desktop_file.cpp', 'src/store_words.cpp'),
+      dependencies: _desk_app_sp.get_variable('desk_app_shared_dep'),
+      include_directories: include_directories('src'), cpp_args: _warnings)
+    test('store_state_dbus', _dbus_run_session, args: ['--', _store_state_exe.full_path()], depends: _store_state_exe)
+  endif
 endif

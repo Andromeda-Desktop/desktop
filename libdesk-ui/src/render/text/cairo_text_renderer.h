@@ -168,6 +168,7 @@ private:
     TextAlign align = TextAlign::Start;
     TextEllipsize ellipsize = TextEllipsize::End;
     bool useMarkup = false;
+    bool joined = false; // the raster of a text whose glyphs overlap, for see-through colours
 
     bool operator==(const CacheKey& other) const noexcept;
   };
@@ -254,6 +255,7 @@ private:
     std::vector<float> quadPositions; // Atlas: x, y per vertex, raster px from the surface top-left
     std::vector<float> quadTexcoords;
     std::vector<QuadRun> runs;
+    bool overlaps = false; // Atlas, Runs: glyphs lie on one another, as joined Devanagari and Arabic letters do
     std::uint64_t atlasGeneration = 0; // atlasOf(entry).generation() the quads were built against
     std::uint64_t colorGeneration = 0; // Runs: the colour atlas's
   };

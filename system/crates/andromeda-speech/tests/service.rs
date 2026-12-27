@@ -54,13 +54,22 @@ struct Setup<'a> {
     idle: u64,
     real: Option<&'a Path>,
     graph: Value,
+    /// With a voice for `ne` and `hi` that has no files.
+    plain: bool,
     /// Models beside the two installed ones.
     remote: &'a [(&'a str, String, &'a [u8])],
 }
 
 impl Default for Setup<'_> {
     fn default() -> Self {
-        Self { trusted: true, idle: 600, real: None, graph: graph(&["Audio/Sink", "Audio/Source"]), remote: &[] }
+        Self {
+            trusted: true,
+            idle: 600,
+            real: None,
+            plain: false,
+            graph: graph(&["Audio/Sink", "Audio/Source"]),
+            remote: &[],
+        }
     }
 }
 
@@ -136,6 +145,9 @@ async fn world(setup: Setup<'_>) -> World {
     }
     for (name, url, content) in setup.remote {
         list += &entry(name, "voice", &[("model.onnx", content.len() as u64, sha(content), url.clone())]);
+    }
+    if setup.plain {
+        list += &entry("plain", "voice", &[]).replace("language='en'", "language='ne hi'");
     }
     std::fs::create_dir_all(dir.path().join("share/andromeda/speech")).unwrap();
     std::fs::write(dir.path().join("share/andromeda/speech/models.toml"), list).unwrap();
@@ -305,6 +317,26 @@ async fn only_andromeda_programs_may_call() {
 }
 
 #[tokio::test]
+async fn a_language_without_a_recorded_voice_is_read_by_the_included_one() {
+    let world = world(Setup { plain: true, ..Setup::default() }).await;
+    let mut caller = Caller::new(&world).await;
+    let models: Models = caller.call("Models", &()).await.unwrap();
+    let plain = models.iter().find(|m| m.0 == "plain").unwrap();
+    assert_eq!((plain.2.as_str(), plain.6, plain.7.as_str()), ("ne hi", 0, "included"));
+    for (text, voice) in
+        [("यो पुस्तकालय ठूलो छ।", ""), ("यह पुस्तकालय बड़ा है।", ""), ("It is open.", ""), ("पुस्तकालय", "plain:hi")]
+    {
+        let id: u32 = caller.call("Speak", &(text, voice, 1.0_f64)).await.unwrap();
+        assert_eq!(caller.ended(id).await.last(), Some(&Signal::Ended(id, "done".into())));
+    }
+    let started = std::fs::read_to_string(world.dir.path().join("started")).unwrap();
+    assert_eq!(started.lines().collect::<Vec<_>>(), ["plain ne", "plain hi", "voice", "plain hi"]);
+    let refused = caller.call::<_, u32>("Speak", &("текст", "plain:ru", 1.0_f64)).await;
+    assert_eq!(error_name(refused), "org.andromeda.Speech1.Error.NoModel");
+    assert!(caller.call::<_, ()>("Remove", &"plain").await.is_err());
+}
+
+#[tokio::test]
 async fn a_text_is_read_with_offsets_in_bytes_and_ends_done() {
     use Signal::{Ended, Sentence, Word};
     let world = world(Setup::default()).await;
@@ -380,6 +412,30 @@ async fn pause_holds_the_reading_and_skip_moves_by_sentences() {
     caller.call::<_, ()>("SetRate", &(id, 2.0_f64)).await.unwrap();
     caller.call::<_, ()>("Skip", &(id, 100_i32)).await.unwrap();
     assert_eq!(caller.ended(id).await.pop(), Some(Signal::Ended(id, "done".into())));
+}
+
+#[tokio::test]
+async fn a_text_ends_at_once_while_its_voice_loads() {
+    let world = world(Setup::default()).await;
+    let mut caller = Caller::new(&world).await;
+    let loading = world.dir.path().join("loading");
+    std::fs::write(&loading, "").unwrap();
+    let ended = |id, reason: &str| vec![Signal::Ended(id, reason.into())];
+
+    let stopped = caller.speak(&long_text()).await;
+    caller.call::<_, ()>("Stop", &stopped).await.unwrap();
+    assert_eq!(caller.ended(stopped).await, ended(stopped, "stopped"));
+    let replaced = caller.speak(&long_text()).await;
+    let last = caller.speak("One. Two. Three.").await;
+    assert_eq!(caller.ended(replaced).await, ended(replaced, "replaced"));
+
+    // What was told while the voice loaded counts, and the voice that loaded all along is used.
+    caller.call::<_, ()>("Skip", &(last, 2_i32)).await.unwrap();
+    std::fs::remove_file(loading).unwrap();
+    let told = caller.ended(last).await;
+    assert_eq!(told.last(), Some(&Signal::Ended(last, "done".into())));
+    assert!(!told.contains(&Signal::Word(last, 5, 8)), "the second sentence was read: {told:?}");
+    assert_eq!(std::fs::read_to_string(world.dir.path().join("started")).unwrap(), "voice\n");
 }
 
 #[tokio::test]

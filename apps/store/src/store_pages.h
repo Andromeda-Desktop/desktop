@@ -101,6 +101,7 @@ private:
   void list(Flex& page, StoreVisit& visit, float width);
   void compare(Flex& page, const std::string& task, float width);
   void app(Flex& page, StoreVisit& visit, float width);
+  void fromFile(Flex& page, const StoreInstalled& here, float width);
   void search(Flex& page, const std::string& text, float width);
   void shelf(Flex& page, const std::string& title, const std::string& note, const std::vector<StoreApp>& apps, float width,
              const std::string& more = {}, std::function<void()> onMore = {});

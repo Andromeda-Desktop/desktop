@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # greetd's view of greeter mode: session/greetd/andromeda-greeter-session starts a headless `andromeda --greeter`
-# whose only client is `andromeda-shell greeter`. Greeter mode hides virtual keyboards, so nothing can type: the mock's face
-# scenario authenticates without a password. The greeter starts the session and exits, and the compositor (the
+# whose only client is `andromeda-shell greeter`. Greeter mode hides virtual keyboards, so nothing can type: the mock's look
+# scenario authenticates without a password, and gives the greeter the time to draw. The greeter starts the session and exits, and the compositor (the
 # whole greeter session) ends with it. Writes requests.jsonl and session.log to $OUT.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/greeter-mode-session}
@@ -16,7 +16,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 source "$ROOT/tests/e2e/wait.sh"
 
 sock=$RUNTIME/greetd.sock
-MOCK_SCENARIOS=face python3 -I "$ROOT/tests/e2e/mock_greetd.py" "$sock" "$OUT/requests.jsonl" > "$OUT/mock.log" 2>&1 &
+MOCK_SCENARIOS=look python3 -I "$ROOT/tests/e2e/mock_greetd.py" "$sock" "$OUT/requests.jsonl" > "$OUT/mock.log" 2>&1 &
 wait_for "the mock did not start" grep -q ready "$OUT/mock.log"
 mkdir -p "$RUNTIME/share/wayland-sessions" "$RUNTIME/state"
 cp "$ROOT/compositor/data/andromeda.desktop" "$RUNTIME/share/wayland-sessions/"

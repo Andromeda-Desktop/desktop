@@ -14,7 +14,7 @@
 #include <unistd.h>
 #include <vector>
 
-using namespace noctalia::config;
+using namespace andromeda::config;
 
 namespace {
 

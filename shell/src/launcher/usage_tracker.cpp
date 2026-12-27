@@ -2,6 +2,7 @@
 
 #include "config/atomic_file.h"
 #include "util/file_utils.h"
+#include "util/json_text.h"
 
 #include <chrono>
 #include <filesystem>
@@ -292,9 +293,9 @@ void UsageTracker::ensureLoaded() {
 
 // Serialized here, written by the background file writer: a launch must never wait on the disk.
 void UsageTracker::save() const {
-  writeTextFileAtomicAsync(m_usageCountsPath, nlohmann::json(m_counts).dump(2) + '\n');
-  writeTextFileAtomicAsync(m_recentlyUsedPath, nlohmann::json(m_recentlyUsed).dump(2) + '\n');
-  writeTextFileAtomicAsync(m_lastUsedPath, nlohmann::json(m_lastUsed).dump(2) + '\n');
+  writeTextFileAtomicAsync(m_usageCountsPath, jsonText(m_counts, 2) + '\n');
+  writeTextFileAtomicAsync(m_recentlyUsedPath, jsonText(m_recentlyUsed, 2) + '\n');
+  writeTextFileAtomicAsync(m_lastUsedPath, jsonText(m_lastUsed, 2) + '\n');
   // "ps": {"Applications:/usr/share/applications/gimp.desktop": [count, last use]}
   auto picks = nlohmann::json::object();
   for (const auto& [text, results] : m_picks) {
@@ -302,6 +303,6 @@ void UsageTracker::save() const {
       picks[text][key] = {pick.count, pick.lastUsed};
     }
   }
-  writeTextFileAtomicAsync(m_picksPath, picks.dump(2) + '\n');
-  writeTextFileAtomicAsync(m_searchesPath, nlohmann::json(m_searches).dump(2) + '\n');
+  writeTextFileAtomicAsync(m_picksPath, jsonText(picks, 2) + '\n');
+  writeTextFileAtomicAsync(m_searchesPath, jsonText(m_searches, 2) + '\n');
 }

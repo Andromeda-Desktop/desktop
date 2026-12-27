@@ -94,6 +94,7 @@ private:
   PowerConfigState m_state;
   ChangeCallback m_changeCallback;
   std::time_t m_trialSince = 0;
+  bool m_trialResumed = false; // the machine came back from the trial in the same boot; only the check is left
   std::string m_trialFingerprint;
   std::shared_ptr<int> m_aliveToken = std::make_shared<int>(0);
   NameOwnerWatch m_ownerWatch;

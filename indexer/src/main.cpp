@@ -15,6 +15,7 @@
 
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -35,13 +36,13 @@ namespace {
   }
 
   int usage() {
-    std::fprintf(stderr, "usage: andromeda-index crawl [root] | serve [root] | watch [root] | query <text> [limit]\n");
+    std::fprintf(stderr, "usage: andromeda-index crawl [root...] | serve [root...] | watch [root...] | query <text> [limit]\n");
     return 2;
   }
 
-  // The folder the caller names, else everything This PC covers.
+  // The folders the caller names, the home folder first, else everything This PC covers.
   andromeda::index::SearchRoots rootsFrom(int argc, char** argv) {
-    return argc > 2 ? andromeda::index::SearchRoots{.kept = {argv[2]}, .opened = {}} : andromeda::index::searchRoots(xdg::home());
+    return argc > 2 ? andromeda::index::SearchRoots{.kept = {argv + 2, argv + argc}, .opened = {}} : andromeda::index::searchRoots(xdg::home());
   }
 
   // A crawl builds a fresh file and swaps it in, so readers never see a half-built index.
@@ -58,7 +59,11 @@ namespace {
         return false;
       }
       stats = andromeda::index::crawl(bulk, roots);
-      bulk.finishBulk();
+      if (!bulk.finishBulk()) { // most likely a full disk: its space is needed, and a part of an index misleads
+        std::error_code ec;
+        std::filesystem::remove(fresh, ec);
+        return false;
+      }
     }
     // The write-ahead log of the file being replaced must not be replayed into the new one.
     for (const char* suffix : {"-wal", "-shm"}) {
@@ -76,19 +81,12 @@ namespace {
     return true;
   }
 
-} // namespace
+  enum class End : std::uint8_t { Failed, Damaged };
 
-int main(int argc, char** argv) {
-  andromeda::crash::install("andromeda-index", ANDROMEDA_RELEASE);
-  using namespace andromeda::index;
-  if (argc < 2) {
-    return usage();
-  }
-  const std::string command = argv[1];
-  if (command == "crawl") {
-    return crawlInto(dbPath(), rootsFrom(argc, argv).kept) ? 0 : 1;
-  }
-  if (command == "watch" || command == "serve") {
+  // Follows the disk, and answers queries when there is a socket, until the index turns out to be damaged. One built
+  // in this start (`fresh`) is not built again: what works of it stays in use.
+  End follow(const andromeda::index::SearchRoots& roots, int listenFd, int mounts, bool fresh) {
+    using namespace andromeda::index;
     constexpr int kQuietMs = 200;
     constexpr int kBurstMs = 2000; // a folder that never goes quiet is still rescanned this often
     constexpr int kSweepMs = 10 * 60 * 1000;
@@ -96,53 +94,42 @@ int main(int argc, char** argv) {
     // An opened drive cannot be ejected in the moment one of its folders is read, so a slice on it is followed by a rest
     // of this many times its length.
     constexpr int kDriveRest = 5;
-    const bool serve = command == "serve";
-    // A write to an extract helper that died must fail with EPIPE, not end the daemon.
-    std::signal(SIGPIPE, SIG_IGN);
-    // One heap for both threads, so malloc_trim gives back what the content worker freed.
-    mallopt(M_ARENA_MAX, 1);
-    // Opened first: poll() then reports a drive that is mounted while the first crawl runs. It passes over -1.
-    const int mounts = argc > 2 ? -1 : open(kMountTable, O_RDONLY | O_CLOEXEC);
-    const SearchRoots roots = rootsFrom(argc, argv);
-    // The socket listens before the first crawl, so early clients wait in the backlog instead of failing.
-    const int listenFd = serve ? QueryServer::listenSocket(socketPath()) : -1;
-    if (serve && listenFd < 0) {
-      std::perror("andromeda-index: socket");
-      return 1;
-    }
-    if (!indexIsCurrent(dbPath(), roots.kept.front()) && !crawlInto(dbPath(), roots.kept)) {
-      return 1;
-    }
+    constexpr int kRetryMs = 60 * 1000; // after a write that failed, as on a full disk
+    // Unwatched folders a sweep reads again for files written in place: about 5 ms of work with a warm cache and no
+    // write to disk, and not at all on battery. A home of 10,000 folders is gone through in 17 hours.
+    constexpr std::size_t kRereadFolders = 100;
     IndexDb db(dbPath());
     if (!db.ok()) {
-      return 1;
+      return db.damaged() ? End::Damaged : End::Failed;
     }
     // Opened drives are read again at each start: FAT keeps no time that shows what changed on another computer.
     db.setRoots(roots.kept);
     std::optional<QueryServer> server;
     std::optional<ContentWorker> content;
-    if (serve) {
+    if (listenFd >= 0) {
+      db.setOwnFolders(ownFolders(roots.kept.front(), xdg::configHome()));
       db.loadNames();
-      server.emplace(db, listenFd);
+      server.emplace(db, fcntl(listenFd, F_DUPFD_CLOEXEC, 0)); // the socket outlives an index that is built again
       content.emplace(dbPath());
     }
     LiveIndex live(db, roots.kept);
     const int fd = live.start();
     if (fd < 0) {
-      return 1;
+      return End::Failed;
     }
-    live.setRoots(roots);
+    bool rootsSet = live.setRoots(roots);
     using Clock = std::chrono::steady_clock;
     // Changes made while no watcher ran are found by a sweep at start; it runs in slices, so queries are answered
     // from the first loop pass (a cold start sweep of 30k folders took 1.2 s).
     auto sweepStart = Clock::now();
-    live.beginSweep();
+    const auto beginSweep = [&] { live.beginSweep(batteryLow(100) ? 0 : kRereadFolders); };
+    beginSweep();
     std::fprintf(stderr, "watching %zu folders\n", live.watchCount());
     auto nextSweep = Clock::now() + std::chrono::milliseconds(kSweepMs);
     auto quietAt = Clock::now();
     auto restedAt = Clock::now();
     std::optional<Clock::time_point> burstStart; // first event not yet flushed
-    while (true) {
+    while (fresh || (!db.damaged() && (!content || !content->damaged()))) {
       // Events only mark folders dirty; rescans wait for kQuietMs after the last event, so a burst costs one
       // pass, but no longer than kBurstMs after the first. Queries do not move that deadline.
       const auto wakeAt = live.sweeping() ? Clock::now() : live.dirty() ? std::max(quietAt, restedAt) : nextSweep;
@@ -150,6 +137,7 @@ int main(int argc, char** argv) {
       std::vector<pollfd> fds{{.fd = fd, .events = POLLIN, .revents = 0},
                               {.fd = mounts, .events = POLLPRI, .revents = 0}};
       if (server) {
+        server->tellChanges();
         server->addPollFds(fds);
       }
       if (poll(fds.data(), fds.size(), static_cast<int>(std::max<long long>(0, timeout))) > 0) {
@@ -163,7 +151,7 @@ int main(int argc, char** argv) {
               std::min(at + std::chrono::milliseconds(kQuietMs), *burstStart + std::chrono::milliseconds(kBurstMs));
         }
         if (fds[1].revents != 0) {
-          live.setRoots(searchRoots(xdg::home()));
+          rootsSet = live.setRoots(searchRoots(xdg::home()));
         }
         if (server) {
           server->handle(std::span(fds).subspan(2));
@@ -194,15 +182,63 @@ int main(int argc, char** argv) {
           const auto end = Clock::now();
           restedAt = end + kDriveRest * (end - now);
         }
+        if (live.writeFailed()) {
+          restedAt = Clock::now() + std::chrono::milliseconds(kRetryMs);
+        }
       } else if (now >= nextSweep) {
         // Folders still waiting for quiet are rescanned when the sweep ends.
+        if (!rootsSet) {
+          rootsSet = live.setRoots(mounts >= 0 ? searchRoots(xdg::home()) : roots);
+        }
         sweepStart = now;
-        live.beginSweep();
+        beginSweep();
       }
       if (!live.dirty()) {
         burstStart.reset();
       }
     }
+    return End::Damaged;
+  }
+
+} // namespace
+
+int main(int argc, char** argv) {
+  andromeda::crash::install("andromeda-index", ANDROMEDA_RELEASE);
+  using namespace andromeda::index;
+  if (argc < 2) {
+    return usage();
+  }
+  const std::string command = argv[1];
+  if (command == "crawl") {
+    return crawlInto(dbPath(), rootsFrom(argc, argv).kept) ? 0 : 1;
+  }
+  if (command == "watch" || command == "serve") {
+    const bool serve = command == "serve";
+    // A write to an extract helper that died must fail with EPIPE, not end the daemon.
+    std::signal(SIGPIPE, SIG_IGN);
+    // One heap for both threads, so malloc_trim gives back what the content worker freed.
+    mallopt(M_ARENA_MAX, 1);
+    // Opened first: poll() then reports a drive that is mounted while the first crawl runs. It passes over -1.
+    const int mounts = argc > 2 ? -1 : open(kMountTable, O_RDONLY | O_CLOEXEC);
+    // The socket listens before the first crawl, so early clients wait in the backlog instead of failing.
+    const int listenFd = serve ? QueryServer::listenSocket(socketPath()) : -1;
+    if (serve && listenFd < 0) {
+      std::perror("andromeda-index: socket");
+      return 1;
+    }
+    const auto build = [&] { return crawlInto(dbPath(), rootsFrom(argc, argv).kept); };
+    bool fresh = false;
+    if (!indexIsCurrent(dbPath(), rootsFrom(argc, argv).kept.front())) {
+      fresh = build();
+      if (!fresh) {
+        return 1;
+      }
+    }
+    if (follow(rootsFrom(argc, argv), listenFd, mounts, fresh) == End::Damaged && !fresh) {
+      build(); // else what works of the damaged one stays in use
+      follow(rootsFrom(argc, argv), listenFd, mounts, true);
+    }
+    return 1;
   }
   if (command == "query" && argc > 2) {
     const IndexDb db(dbPath());

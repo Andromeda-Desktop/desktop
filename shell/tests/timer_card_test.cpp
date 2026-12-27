@@ -1,7 +1,7 @@
 // Draws the calendar's timer card offscreen in each of its states and presses its buttons. The parts of a row share one
 // centre line and the card has the same space at both ends.
 // TIMER_CARD_SHOTS=dir also writes each state there as raw RGBA (name-WxH.rgba), dark and light.
-#include "shell/calendar_panel/timer_card.h"
+#include "shell/timer_card.h"
 
 #include "config/config_service.h"
 #include "core/deferred_call.h"

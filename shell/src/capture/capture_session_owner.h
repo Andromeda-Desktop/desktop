@@ -115,6 +115,30 @@ namespace capture {
     take(bool pointer, bool toggle, std::function<void(std::optional<StillFailure>)> done) = 0;
   };
 
+  struct PageFailure {
+    // The user closed the page.
+    bool cancelled = false;
+    bool screenRemoved = false;
+    std::string reason = {};
+  };
+  using PageResult = std::expected<Picture, PageFailure>;
+
+  // One page that grows while its area is scrolled, as long as this object lives. Its callback runs once; it may
+  // destroy the object, and nothing runs after that.
+  class GrowingPage {
+  public:
+    virtual ~GrowingPage() = default;
+    // Takes what is on the screen now into the page and answers with the page. A second call does nothing.
+    virtual void finish() = 0;
+  };
+
+  class PagePort {
+  public:
+    virtual ~PagePort() = default;
+    [[nodiscard]] virtual std::unique_ptr<GrowingPage>
+    grow(const capture_session::PageTarget& target, std::function<void(PageResult)> done) = 0;
+  };
+
   class OverlayPort {
   public:
     virtual ~OverlayPort() = default;
@@ -168,7 +192,7 @@ namespace capture {
     virtual void pipe(const CaptureJob& job, std::shared_ptr<const std::vector<std::uint8_t>> png) = 0;
     virtual void
     saved(capture_session::SessionId session, const CaptureJob& job, const std::filesystem::path& path) = 0;
-    // Called before a still is taken, and when the last held one is released.
+    // Called before a still is taken or a page grows, and when the last of them ends.
     virtual void stillAhead() {}
     virtual void stillOver() {}
     // A picture that goes to the clipboard or a file, before its encode is done; then its encoded bytes. `scale` is its
@@ -189,6 +213,7 @@ namespace capture {
 
   struct CapturePorts {
     StillPort& still;
+    PagePort& page;
     OverlayPort& overlay;
     ClipboardPort& clipboard;
     EncodePort& encoder;
@@ -253,6 +278,7 @@ namespace capture {
     capture_session::State m_state;
     std::map<capture_session::SessionId, Work> m_work;
     std::map<capture_session::SessionId, std::unique_ptr<HeldStill>> m_stills;
+    std::map<capture_session::SessionId, std::unique_ptr<GrowingPage>> m_pages;
     std::deque<Queued> m_queue;
     // Prints with a target that came while another picture is picked or read: each has its turn after it.
     std::deque<Queued> m_waiting;

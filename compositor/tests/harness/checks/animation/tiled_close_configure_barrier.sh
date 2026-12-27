@@ -209,6 +209,9 @@ expect_log "$ANDROMEDA_RUNTIME_DIR/close-configure-stale-third.log" '^unmapped$'
   "stale-size closer did not unmap"
 # The survivor presents again once it has acknowledged its target configure, still at its old size.
 expect_log_since "$STALE_LOG" "$stale_mark" '^mapped 640x720' "stale-size survivor did not acknowledge its target"
+# The motion waits for the redraw up to its time limit, then goes on without it.
+"$ANDROMEDA" clock-advance 16
+"$ANDROMEDA" clock-advance 160
 "$ANDROMEDA" clock-advance 1200
 grim "$SHOTS/stale-final.png"
 read -r final_x final_y final_w final_h <<< "$(pattern_bounds "$SHOTS/stale-final.png")"

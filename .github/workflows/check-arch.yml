@@ -55,6 +55,10 @@ jobs:
             system
       - name: Core owners
         run: just core-check
+      - name: Shell layers
+        run: |
+          just shell-layers
+          just include-loops
       - name: Build
         id: build
         run: |

@@ -11,7 +11,7 @@
 #include <system_error>
 #include <unistd.h>
 
-namespace noctalia::config {
+namespace andromeda::config {
 
   namespace {
 
@@ -185,4 +185,4 @@ namespace noctalia::config {
     }
   }
 
-} // namespace noctalia::config
+} // namespace andromeda::config

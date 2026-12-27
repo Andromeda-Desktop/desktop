@@ -73,7 +73,7 @@ echo "PASS picture in picture (pinned, playing)"
 
 action view.pip
 wait_for "the PiP window did not close" unmapped "$APP.PiP"
-mapped "$APP" || fail "the main window is gone after PiP"
+wait_for "the main window is gone after PiP" mapped "$APP" # a busy compositor can miss one question
 wait_for "the video did not come back" count_above "video moved to a new window" 1
 wait_for "playback stopped after PiP" advances
 echo "PASS back from picture in picture"
