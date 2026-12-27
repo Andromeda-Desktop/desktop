@@ -90,6 +90,7 @@ namespace shell::dock {
     // The dock glass as one dsk shape (v10): the compositor draws its blur, tint and shadow.
     std::unique_ptr<DskShapeClient> shape;
     std::array<double, 4> shapeClip{};
+    float shapeOpacity = 1.0F;
     // sceneRoot must be destroyed before `animations` — ~Node() calls cancelForOwner().
     AnimationManager animations;
     std::unique_ptr<Node> sceneRoot;
@@ -158,6 +159,8 @@ namespace shell::dock {
     [[nodiscard]] std::size_t separatorCount() const { return (snapshot.hasSeparator() ? 1U : 0U) + trashCells(); }
     // Auto-hide: tracks visibility [0,1] driven by chromeShown.
     float hideOpacity = 1.0F;
+    // The fade of a dock that was just created; multiplies the reveal of the slide.
+    float arrivalOpacity = 1.0F;
     bool shown = true;
     bool keyboardHeld = false; // the keyboard is in this dock, which stays shown meanwhile
     // Aside: the Andromeda overview is open, the dock slides away on the auto-hide path and takes no input.
@@ -222,7 +225,7 @@ namespace shell::dock {
   // Grows the pill, its glass, viewport and input region `start` and `end` px past its rest ends on the main axis.
   void applyDockZoomGrow(DockInstance& instance, const DockSettings& cfg, float start, float end);
   // Slides the dock toward `target` (0 hidden, 1 shown); a running slide keeps its velocity. The value stays in 0..1.
-  void animateDockHide(DockInstance& instance, float target);
+  void animateDockHide(DockInstance& instance, bool visible);
   void startHideFadeOut(DockInstance& instance);
   // Fades the dock with an overview swipe's finger progress (0 closed, 1 open) instead of its own spring.
   void followOverviewGesture(DockInstance& instance, float progress);
