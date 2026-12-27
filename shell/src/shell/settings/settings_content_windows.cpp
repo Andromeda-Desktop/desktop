@@ -208,9 +208,27 @@ namespace settings {
         {cornerRow(page, kCorners[0]), cornerRow(page, kCorners[1]), cornerRow(page, kCorners[2]),
          cornerRow(page, kCorners[3])},
         [&](Flex& card) {
+          // Two by two, each corner's choice where the corner is.
+          auto screen = pieces::pairs(scale);
           for (const std::string_view corner : kCorners) {
-            page.control(card, cornerRow(page, corner), cornerName(corner));
+            const auto* row = cornerRow(page, corner);
+            if (row == nullptr) {
+              continue;
+            }
+            auto cell = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * scale});
+            cell->setPadding(Tokens::spaceP8 * scale, 0.0F);
+            cell->addChild(
+                ui::label({
+                    .text = cornerName(corner),
+                    .fontSize = Style::fontSizeBody * scale,
+                    .color = colorSpecFromRole(ColorRole::Label2),
+                    .maxLines = 1,
+                })
+            );
+            cell->addChild(page.factory().makeEntryControl(*row));
+            page.add(*screen, std::move(cell), {row});
           }
+          card.addChild(std::move(screen));
           card.addChild(pieces::note(text("corners-note"), scale));
         }
     );
