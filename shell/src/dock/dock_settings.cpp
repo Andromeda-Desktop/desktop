@@ -1,4 +1,3 @@
-#include "bar/bar_widget_config.h"
 #include "dock/dock_settings.h"
 
 #include "config/config_service.h"
@@ -42,16 +41,6 @@ namespace {
         optionalStringVectorField(&DockMonitorOverride::pinned, "pinned"),
     };
     return s;
-  }
-
-  // The Windows taskbar takes the dock's place, so it starts with the dock's apps until it has a list of its own, an
-  // empty one included.
-  void seedTaskbarPins(Config& config) {
-    auto& widgets = config.features.get<BarWidgets>().byName;
-    const auto taskbar = widgets.find("windows_taskbar");
-    if (taskbar != widgets.end() && !taskbar->second.hasSetting("pinned")) {
-      taskbar->second.settings["pinned"] = dockSettings(config).pinned;
-    }
   }
 
   bool namesDisplay(const DockMonitorOverride& override, std::string_view match) {
@@ -176,7 +165,6 @@ const andromeda::config::FeatureSettings& dockFeatureSettings() {
     andromeda::config::FeatureSettings declared =
         andromeda::config::declareSettings<DockSettings>("", "dock", "idle", dockSettingsSchema());
     declared.overrides = {.tablesInFiles = monitorTablesInFiles, .listedTable = listedDockTable};
-    declared.amendConfig = seedTaskbarPins;
     return declared;
   }();
   return feature;

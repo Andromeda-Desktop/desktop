@@ -51,6 +51,15 @@ Each folder of `src/` (and of `src/shell/`) is a component in one layer. A compo
 
 Services and chrome hold no include loops. The list is the `[shell]` table of `docs/modules.toml`; `just shell-layers` fails on a new violation and holds today's ones in `tools/shell-layers-allow.txt`, where a count only falls.
 
+### A feature's own library and tests
+
+`launcher` in `meson.build` is the example. Below the features the libraries are `shell_services` (with `_cold`), `shell_config`, `shell_scripting` and `shell_chrome`, each using only those before it; `shell_base_dep` links them all.
+
+1. Move the feature's sources out of `_noctalia_source_paths` into `static_library('<feature>', ...)` and add it to `_shell_module_libs`.
+2. It includes no other feature. What it needs from one, or from the app, is handed in by `src/app/` as a function or a value (`app/launcher_hooks.h`).
+3. Its tests link `declare_dependency(link_with: <feature>_lib, dependencies: shell_base_dep)`, not `noctalia_core_dep`.
+4. They define `config::featureSettings()` in one file of their own that lists only the features they use (`tests/launcher_feature_list.cpp`).
+
 ## Layer Boundaries
 
 **Shell and widget code** (`src/shell/`) uses only controls from `src/ui/controls/` (`Label`, `Button`, `Glyph`, `Box`, `Separator`, ...). It never creates raw scene nodes such as `TextNode`, `RectNode`, or `IconNode`. `InputArea` is the only exception. Use `Box` for backgrounds, `Separator` for dividers, and `Label` for text.

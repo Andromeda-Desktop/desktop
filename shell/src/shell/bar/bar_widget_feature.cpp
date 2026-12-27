@@ -3,6 +3,7 @@
 #include "bar/bar_widget_config.h"
 #include "config/config_validate.h"
 #include "core/log.h"
+#include "dock/dock_settings.h"
 #include "scripting/plugin_manager.h"
 #include "scripting/plugin_registry.h"
 #include "shell/bar/bar_widget_registry.h"
@@ -18,6 +19,16 @@ namespace settings {
   namespace {
 
     constexpr Logger kLog("config");
+
+    // The Windows taskbar takes the dock's place, so it starts with the dock's apps until it has a list of its own, an
+    // empty one included.
+    void seedTaskbarPins(Config& config) {
+      auto& widgets = config.features.get<BarWidgets>().byName;
+      const auto taskbar = widgets.find("windows_taskbar");
+      if (taskbar != widgets.end() && !taskbar->second.hasSetting("pinned")) {
+        taskbar->second.settings["pinned"] = dockSettings(config).pinned;
+      }
+    }
 
     // Throws what makes a load leave the widget out.
     void checkLoadedWidget(const std::string& name, const WidgetConfig& widget) {
@@ -157,6 +168,7 @@ namespace settings {
                                 ) { return path.size() == 3 && path[0] == "widget" && path[2] == "type"; },
           .overrideInEffect = overrideInEffect,
       };
+      declared.amendConfig = seedTaskbarPins;
       return declared;
     }();
     return feature;

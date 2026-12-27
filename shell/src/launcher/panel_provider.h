@@ -2,14 +2,33 @@
 
 #include "launcher/launcher_provider.h"
 
-#include "shell/control_center/shortcut_registry.h"
-#include "shell/control_center/shortcut_services.h"
-
+#include <functional>
+#include <optional>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 class PanelManager;
-class ControlCenterPanel;
-class ConfigService;
+
+// A Control Center page a row can open.
+struct PanelTab {
+  std::string key;
+  std::string title;
+  std::string glyph;
+};
+
+// A Control Center switch as it stands when asked.
+struct PanelSwitch {
+  std::string id;
+  std::string title;
+  // The tile's own name, also searched.
+  std::string name;
+  std::string subtitle;
+  std::string glyph;
+  bool enabled = false;
+  bool on = false;
+  std::function<void()> click;
+};
 
 // Lists every panel PanelManager knows about (built-in or plugin-registered),
 // plus Control Center's currently-visible tabs as their own rows, and toggles
@@ -17,8 +36,13 @@ class ConfigService;
 // shell.launcher.panels.ignored are left out.
 class PanelProvider : public LauncherProvider {
 public:
-  PanelProvider(PanelManager* panelManager, ControlCenterPanel* controlCenterPanel, ConfigService* config,
-                ShortcutServices shortcuts = {});
+  // Unset: no rows of that kind.
+  struct Hooks {
+    std::function<std::vector<PanelTab>()> tabs;
+    std::function<std::vector<PanelSwitch>()> switches;
+  };
+
+  explicit PanelProvider(PanelManager* panelManager, Hooks hooks = {});
 
   [[nodiscard]] std::string_view defaultPrefix() const override { return "pan"; }
   [[nodiscard]] std::string_view id() const override { return "Panels"; }
@@ -45,13 +69,11 @@ private:
   [[nodiscard]] std::vector<LauncherResult> panels(std::string_view text, bool prefixed) const;
   // The Control Center's switches: "wifi" finds one, "wifi off" also says what Enter does.
   void addToggles(std::vector<LauncherResult>& results, const std::string& query) const;
-  [[nodiscard]] Shortcut* toggleFor(const LauncherResult& result) const;
-  [[nodiscard]] bool toggleOn(const Shortcut& shortcut) const;
+  [[nodiscard]] std::optional<PanelSwitch> toggleFor(const LauncherResult& result) const;
+  [[nodiscard]] bool toggleOn(const PanelSwitch& toggle) const;
   // Switches flipped since the launcher opened: a radio reports its new state a moment later.
   mutable std::unordered_map<std::string, bool> m_expected;
-  std::vector<std::unique_ptr<Shortcut>> m_shortcuts;
+  Hooks m_hooks;
   std::function<void()> m_changed;
   PanelManager* m_panelManager = nullptr;
-  ControlCenterPanel* m_controlCenterPanel = nullptr;
-  ConfigService* m_config = nullptr;
 };
