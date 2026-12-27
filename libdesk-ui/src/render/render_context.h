@@ -54,10 +54,6 @@ public:
   // Repaints what changed since the last frame; false when nothing was presented: nothing changed, or the frame failed
   // (RenderTarget::pixelsForgotten()).
   bool renderScene(RenderTarget& target, Node* sceneRoot, const WallpaperMaskDrawParams* wallpaperMask = nullptr);
-  // The targets the idle sweep visits (RenderTarget::noteDrawn, destroy), and a sweep one idle period from now.
-  void trackIdleTarget(RenderTarget& target) { m_idleTargets.push_back(&target); }
-  void untrackIdleTarget(RenderTarget& target) { std::erase(m_idleTargets, &target); }
-  void scheduleIdleSweep();
   // Returns false if the surface could not be made current (e.g. teardown);
   // best-effort callers may ignore it, render paths must skip the frame.
   bool makeCurrent(RenderTarget& target);
@@ -102,8 +98,11 @@ public:
   // The cache every Image load on this context decodes through; it must outlive its use here.
   void setAsyncTextures(AsyncTextureCache* cache) noexcept { m_asyncTextures = cache; }
   [[nodiscard]] AsyncTextureCache* asyncTextures() const noexcept { return m_asyncTextures; }
-  // Call after a surface dropped its target and no frame follows.
+  // Call after a surface dropped its target: the driver lets go of its buffers, at once and from its cache 2 s later.
   void forgetLastTarget();
+  // Draws the unchanged scene of the last frame into the buffer that the next frame gets, when that one holds nothing
+  // yet: the next frame then draws only what changed.
+  void drawSpare(RenderTarget& target, Node& sceneRoot, const WallpaperMaskDrawParams* wallpaperMask);
 
 private:
   friend class ScaledRenderer;
@@ -183,11 +182,11 @@ private:
   // ANDROMEDA_PROFILE frame stats: nodes drawn and culled in the current renderScene.
   std::uint32_t m_statDrawn = 0;
   std::uint32_t m_statCulled = 0;
-  // Frees text and icon textures of a shell that stopped drawing (step 5 runs only inside frames), and the window
-  // buffers of each target that did.
+  // Frees text and icon textures of a shell that stopped drawing (step 5 runs only inside frames).
   void expireIdleCaches();
   Timer m_cacheExpiryTimer;
-  std::vector<RenderTarget*> m_idleTargets;
+  Timer m_driverCacheTimer;
+  void drawWhole(RenderTarget& target, Node* sceneRoot, const WallpaperMaskDrawParams* wallpaperMask);
   std::chrono::steady_clock::time_point m_lastSceneDraw;
   // Repaint rects of a damage frame, drawn in one scene walk. They do not overlap in buffer pixels, so a node drawn
   // once per rect blends each pixel once. Empty in a full repaint.

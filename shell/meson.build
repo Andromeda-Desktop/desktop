@@ -1584,6 +1584,7 @@ if build_tests
     'service_readiness',
     'surface_state_commit',
     'surface_scale_drain',
+    'surface_rest',
     'signal',
     'chrome_hiding',
     'chrome_transition',
