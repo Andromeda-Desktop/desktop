@@ -37,6 +37,22 @@ namespace {
 
 } // namespace
 
+double nearestStop(double value, double minValue, double maxValue, double step) noexcept {
+  const double clamped = std::clamp(value, minValue, maxValue);
+  if (step <= 0.0) {
+    return clamped;
+  }
+  const double stop = std::clamp(minValue + std::round((clamped - minValue) / step) * step, minValue, maxValue);
+  return maxValue - clamped < std::abs(clamped - stop) ? maxValue : stop;
+}
+
+double stopsAway(double from, double count, double minValue, double step) noexcept {
+  const double steps = (from - minValue) / step;
+  const double whole = std::round(steps);
+  const bool between = std::abs(steps - whole) > kValueEpsilon;
+  return minValue + ((between ? (count < 0.0 ? std::ceil(steps) : std::floor(steps)) : whole) + count) * step;
+}
+
 struct Slider::Sections final : Node {
   struct Segment {
     RectNode* track;
@@ -225,8 +241,7 @@ double Slider::stepped(double from, double count) const noexcept {
   if (m_stepRatio > 0.0) {
     return thousandths(std::clamp(from * std::pow(m_stepRatio, count), m_min, m_max));
   }
-  const double step = m_step > 0.0 ? m_step : (m_max - m_min) * 0.05;
-  return from + count * step;
+  return m_step > 0.0 ? stopsAway(from, count, m_min, m_step) : from + count * (m_max - m_min) * 0.05;
 }
 
 double Slider::positionOf(double value) const noexcept {
@@ -563,11 +578,5 @@ void Slider::applyVisualState() {
 float Slider::normalizedValue() const noexcept { return static_cast<float>(positionOf(m_value)); }
 
 double Slider::snapped(double value) const noexcept {
-  const double clamped = std::clamp(value, m_min, m_max);
-  if (m_step <= 0.0 || m_stepRatio > 0.0 || m_max <= m_min) {
-    return clamped;
-  }
-
-  const double steps = std::round((clamped - m_min) / m_step);
-  return std::clamp(m_min + steps * m_step, m_min, m_max);
+  return nearestStop(value, m_min, m_max, m_stepRatio > 0.0 ? 0.0 : m_step);
 }

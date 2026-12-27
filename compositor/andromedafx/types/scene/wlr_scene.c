@@ -3262,12 +3262,25 @@ inline void wlr_scene_blur_set_corner_radius(struct wlr_scene_blur* blur, int co
   wlr_scene_blur_set_corner_radii(blur, corner_radii_all(corner_radius));
 }
 
+// The scene reaches its renderers through its outputs; without one the programs link on their first draw.
+static void scene_blur_warm_glass(struct wlr_scene_blur* blur, enum fx_glass_variant variant) {
+  struct wlr_scene_output* output;
+  wl_list_for_each(output, &scene_node_get_root(&blur->node)->outputs, link) {
+    if (output->output->renderer != NULL) {
+      fx_renderer_warm_glass_part(output->output->renderer, variant);
+    }
+  }
+}
+
 void wlr_scene_blur_set_corner_radii(struct wlr_scene_blur* blur, struct fx_corner_radii corners) {
   if (fx_corner_radii_eq(blur->corners, corners)) {
     return;
   }
 
   blur->corners = corners;
+  if (corners.top_left < 0 || corners.top_right < 0 || corners.bottom_left < 0 || corners.bottom_right < 0) {
+    scene_blur_warm_glass(blur, FX_GLASS_FLARED);
+  }
   scene_node_update(&blur->node, NULL);
 }
 
@@ -3353,6 +3366,9 @@ void wlr_scene_blur_set_front(struct wlr_scene_blur* blur, struct wlr_scene_buff
     }
   }
   blur->front_strength = strength;
+  if (source != NULL) {
+    scene_blur_warm_glass(blur, FX_GLASS_FRONTED);
+  }
 
   scene_node_update(&blur->node, NULL);
 }
@@ -3547,6 +3563,9 @@ void wlr_scene_blur_set_shape(struct wlr_scene_blur* blur, float spread, float t
 
   blur->shape_spread = spread;
   blur->shape_thickness = thickness;
+  if (spread > 0.0f) {
+    scene_blur_warm_glass(blur, FX_GLASS_SHAPED);
+  }
   scene_node_update(&blur->node, NULL);
 }
 
@@ -4617,6 +4636,32 @@ void wlr_scene_node_for_each_buffer(
   scene_node_for_each_scene_buffer(node, 0, 0, user_iterator, user_data);
 }
 
+void wlr_scene_node_import_client_buffers(struct wlr_scene_node* node, struct wlr_renderer* renderer) {
+  if (node->type == WLR_SCENE_NODE_TREE) {
+    struct wlr_scene_node* child;
+    wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link) {
+      wlr_scene_node_import_client_buffers(child, renderer);
+    }
+    return;
+  }
+  if (node->type != WLR_SCENE_NODE_BUFFER) {
+    return;
+  }
+  struct wlr_buffer* buffer = wlr_scene_buffer_from_node(node)->buffer;
+  struct wlr_client_buffer* client = buffer != NULL ? wlr_client_buffer_get(buffer) : NULL;
+  if (client == NULL || client->source == NULL || (client->texture != NULL && client->texture->renderer == renderer)) {
+    return;
+  }
+  struct wlr_texture* texture = wlr_texture_from_buffer(renderer, client->source);
+  if (texture == NULL) {
+    return;
+  }
+  // The old texture goes with its renderer, whose context may be lost.
+  client->texture = texture;
+  wl_list_remove(&client->renderer_destroy.link);
+  wl_signal_add(&renderer->events.destroy, &client->renderer_destroy);
+}
+
 struct node_at_data {
   const struct wlr_scene_node* excluded;
   double lx, ly;
@@ -5206,7 +5251,11 @@ static void scene_entry_render_joined(
         scene_entry_render(glass, data);
       }
       fx_pass->animation_failed = true;
-      scene_output_damage(data->output, &render_region);
+      // Try again only what a later frame can import. A client's buffer gets its texture with a commit and a released
+      // buffer never again, and either damages the output when it is replaced.
+      if (scene_buffer->buffer != NULL && wlr_client_buffer_get(scene_buffer->buffer) == NULL) {
+        scene_output_damage(data->output, &render_region);
+      }
       break;
     }
 
@@ -7366,6 +7415,8 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
     wlr_buffer_unlock(scene_output->shown_picture);
     scene_output->shown_picture = NULL;
     scene_output_set_picture(scene_output, NULL);
+    // The next frame may be long in coming, and the client may show this buffer on another output until then.
+    scene_output_unlock_layer_buffers(scene_output);
   }
   if (state->committed & (WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE)) {
     scene_output->overlay_video_block = 0;
@@ -7630,17 +7681,17 @@ bool wlr_scene_output_planes_active(const struct wlr_scene_output* scene_output)
   return scene_output->plane_layout != WLR_SCENE_PLANE_NONE;
 }
 
-void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output) {
+void wlr_scene_output_discard_frame(struct wlr_scene_output* scene_output, bool failed) {
   wlr_damage_ring_add_whole(&scene_output->damage_ring);
   wlr_damage_ring_add_whole(&scene_output->backdrop_damage_ring);
   scene_output_set_picture(scene_output, NULL);
-  if (scene_output->plane_layout != WLR_SCENE_PLANE_NONE) {
+  if (failed && scene_output->plane_layout != WLR_SCENE_PLANE_NONE) {
     // The display refused a frame that had passed its test: composite for a while, longer each time in a row.
-    const struct wlr_scene_plane_test* refused = &scene_output->plane_tested;
-    if (refused->video != NULL) {
+    const struct wlr_scene_plane_test* tested = &scene_output->plane_tested;
+    if (tested->video != NULL) {
       scene_output_block_video(
-          scene_output, VIDEO_BLOCK_ATTEMPTS << scene_output->plane_refusals, refused->video_format,
-          refused->video_modifier
+          scene_output, VIDEO_BLOCK_ATTEMPTS << scene_output->plane_refusals, tested->video_format,
+          tested->video_modifier
       );
     }
     scene_output->overlay_backoff = 60 << scene_output->plane_refusals;
@@ -8146,6 +8197,13 @@ static struct wlr_buffer* scene_buffer_scanout_buffer(const struct wlr_scene_buf
       client_buffer->texture != NULL ? fx_texture_get_scanout_buffer(client_buffer->texture) : NULL;
   struct wlr_dmabuf_attributes dmabuf;
   return shown != NULL || wlr_buffer_get_dmabuf(buffer, &dmabuf) ? shown : buffer;
+}
+
+bool wlr_scene_buffer_get_plane_dmabuf(
+    const struct wlr_scene_buffer* scene_buffer, struct wlr_dmabuf_attributes* attribs
+) {
+  struct wlr_buffer* buffer = scene_buffer->buffer != NULL ? scene_buffer_scanout_buffer(scene_buffer) : NULL;
+  return buffer != NULL && wlr_buffer_get_dmabuf(buffer, attribs);
 }
 
 // The same, locked, and without an alpha channel when what the plane shows of it is opaque.
@@ -8843,6 +8901,15 @@ static void picture_changes(
   pixman_region32_fini(&content);
 }
 
+// Whether the drawing of the picture is done. A frame that shows it again may have only the window's fence to wait for,
+// and a picture whose commit was refused as busy has not been waited for yet.
+static bool picture_finished(const struct wlr_scene_output* scene_output) {
+  bool signalled = false;
+  return scene_output->in_timeline == NULL
+      || (wlr_drm_syncobj_timeline_check(scene_output->in_timeline, scene_output->plane_picture_point, 0, &signalled)
+          && signalled);
+}
+
 // Whether the last drawn picture still shows everything this frame's picture would.
 static bool picture_reusable(const struct wlr_scene_output* scene_output, const struct plane_frame* planes) {
   const struct wlr_buffer* picture = scene_output->plane_picture;
@@ -8858,7 +8925,7 @@ static bool picture_reusable(const struct wlr_scene_output* scene_output, const 
   picture_changes(scene_output, planes, &changed);
   const bool same = pixman_region32_empty(&changed);
   pixman_region32_fini(&changed);
-  return same;
+  return same && picture_finished(scene_output);
 }
 
 // Records what the buffer this frame draws holds (NULL: everything), and damages where that differs from the last one.
@@ -10334,6 +10401,7 @@ static bool scene_output_build_state(
   wlr_damage_ring_rotate_buffer(&scene_output->damage_ring, aged_buffer, &render_data.damage);
   wlr_damage_ring_rotate_buffer(&scene_output->backdrop_damage_ring, aged_buffer, &backdrop);
   scene_output_set_picture(scene_output, planes.picture);
+  scene_output->plane_picture_point = scene_output->in_point;
   // What the effects and a full redraw add below counts as backdrop.
   pixman_region32_t recorded;
   pixman_region32_init(&recorded);
@@ -10684,7 +10752,7 @@ static bool scene_output_build_state(
     wlr_buffer_unlock(buffer);
 
     // if we failed to render the buffer, it will have undefined contents
-    wlr_scene_output_discard_frame(scene_output);
+    wlr_scene_output_discard_frame(scene_output, true);
 
     TRACY_MARK_FRAME;
     return false;

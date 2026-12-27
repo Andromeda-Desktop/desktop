@@ -31,7 +31,9 @@ namespace capture {
           Overload{
               [&](const AnyOf<
                   capture_session::Stilling, capture_session::Selecting, capture_session::Counting,
-                  capture_session::Reading> auto& picture) { return picture.session == session; },
+                  capture_session::Reading, capture_session::Growing> auto& picture) {
+                return picture.session == session;
+              },
               [&](const capture_session::Delivering& delivering) { return delivering.delivery.session == session; },
               [](const capture_session::Idle&) { return false; },
           },
@@ -74,6 +76,7 @@ namespace capture {
     // A reply that is still on its way finds nobody.
     m_alive = std::make_shared<int>(0);
     m_stills.clear();
+    m_pages.clear();
     m_work.clear();
     m_waiting.clear();
     m_state = {};
@@ -202,7 +205,39 @@ namespace capture {
               );
             },
             [this](const capture_session::ReleaseStill& release) {
-              if (m_stills.erase(release.session) > 0 && m_stills.empty()) {
+              if (m_stills.erase(release.session) > 0 && m_stills.empty() && m_pages.empty()) {
+                m_ports.shell.stillOver();
+              }
+            },
+            [this](const capture_session::StartPage& start) {
+              m_work.at(start.session).job.outputs = start.outputs;
+              m_ports.shell.stillAhead();
+              m_pages[start.session] = m_ports.page.grow(
+                  start.target,
+                  whileAlive(m_alive, [this, session = start.session, target = start.target](PageResult page) {
+                    if (!page) {
+                      if (page.error().cancelled) {
+                        feed(capture_session::Cancelled{session});
+                      } else if (page.error().screenRemoved) {
+                        feed(capture_session::ScreenRemoved{});
+                      } else {
+                        feed(capture_session::PageFailed{session, std::move(page.error().reason)});
+                      }
+                      return;
+                    }
+                    if (const auto it = m_work.find(session); it != m_work.end()) {
+                      CaptureJob& job = it->second.job;
+                      it->second.pictures = {std::move(*page)};
+                      job.path = m_ports.shell.filePath(job, target);
+                      m_ports.shell.shutter(target);
+                    }
+                    feed(capture_session::PageDone{session});
+                  })
+              );
+            },
+            [this](const capture_session::FinishPage& finish) { m_pages.at(finish.session)->finish(); },
+            [this](const capture_session::StopPage& stop) {
+              if (m_pages.erase(stop.session) > 0 && m_stills.empty() && m_pages.empty()) {
                 m_ports.shell.stillOver();
               }
             },

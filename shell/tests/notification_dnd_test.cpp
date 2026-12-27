@@ -119,6 +119,20 @@ int main() {
   ok &= check(endedFocus == "Work", "ending the Focus reports it");
   ok &= check(summary == std::vector<std::pair<std::string, int>>{{"dnd-test", 2}}, "the summary counts held by app");
 
+  // A held one that its app raises to critical shows as a new one, once; a held one that stays normal does not.
+  ok &= check(manager.startFocus("work", std::nullopt, "user"), "Work Focus starts again");
+  banners = 0;
+  const auto battery = [&manager](uint32_t replaces, std::string text, Urgency urgency) {
+    return manager.addOrReplace(NotificationRequest{
+        .replacesId = replaces, .appName = "Battery", .summary = std::move(text), .urgency = urgency, .timeout = 0, .transient = true,
+    });
+  };
+  const uint32_t batteryId = battery(0, "20%", Urgency::Normal);
+  ok &= check(battery(batteryId, "15%", Urgency::Normal) == batteryId && banners == 0, "a held one stays held by a replace");
+  ok &= check(battery(batteryId, "5%", Urgency::Critical) == batteryId && banners == 1, "a held one raised to critical shows");
+  ok &= check(battery(batteryId, "4%", Urgency::Critical) == batteryId && banners == 1, "its next replace is an update");
+  manager.endFocus();
+
   // A rule hold takes over from an ending trigger Focus by replacing it: readers never see DND off in between, and
   // the replaced Focus still reports what it held.
   ok &= check(manager.startFocus("work", std::nullopt, "trigger:work"), "trigger Focus starts");

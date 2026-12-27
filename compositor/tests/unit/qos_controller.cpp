@@ -3,6 +3,7 @@
 #include "qos/holds.h"
 
 #include "check.h"
+#include "private_bus.h"
 
 #include <wayland-server-core.h>
 
@@ -15,6 +16,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -23,6 +25,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/stat.h>
+#include <systemd/sd-bus.h>
 #include <unistd.h>
 
 using andromeda::SystemdUnits;
@@ -41,6 +44,7 @@ namespace {
   constexpr const char* kBrowser = "app-org.example.Browser-600.scope";
   constexpr const char* kLaunch = "app-andromeda-launch.sh-22.scope";
   constexpr const char* kNested = "dev-headless-1a2b.scope";
+  constexpr const char* kSnap = "snap.firefox.firefox-3f1c0a5e-7d0b-4a0e-9a53-6b1b8a1f2c4d.scope";
 
   class FakeUnits : public SystemdUnits {
   public:
@@ -68,7 +72,7 @@ namespace {
   // started a windowed app (pid 400) and a build (pid 201). The editor (pid 300) has its own scope; a shell started
   // from it (pid 500) runs there too. The browser (pid 600) moved into its own scope after it forked its renderer host
 // (pid 601), which stays in the launch scope; its audio service (pid 602) was forked after the move. A nested session
-// (pid 700, `just dev-nested`) runs in its tools/scope.sh scope.
+// (pid 700, `just dev-nested`) runs in its tools/scope.sh scope, a snap (pid 800) in the one snapd made.
   struct Fixture {
     Fixture() {
       root = std::filesystem::temp_directory_path() / std::format("qos-controller-{}", getpid());
@@ -91,6 +95,7 @@ namespace {
       process(601, kLaunch);
       process(602, kBrowser);
       process(700, kNested);
+      process(800, kSnap);
       write(root / "power/BAT0/type", "Battery\n");
       write(root / "power/BAT0/status", "Discharging\n");
       setenv("ANDROMEDA_QOS_TEST_POWER_SUPPLY", (root / "power").c_str(), 1);
@@ -242,6 +247,49 @@ namespace {
     const char* m_name;
   };
 
+  // org.freedesktop.systemd1 on a private bus. It notes every call with the unit it names, and answers each one
+  // unless `silent`.
+  class FakeManager {
+  public:
+    explicit FakeManager(const std::string& address) {
+      if (sd_bus_new(&m_bus) < 0
+          || sd_bus_set_address(m_bus, address.c_str()) < 0
+          || sd_bus_set_bus_client(m_bus, 1) < 0
+          || sd_bus_start(m_bus) < 0
+          || sd_bus_add_filter(m_bus, nullptr, onMessage, this) < 0
+          || sd_bus_request_name(m_bus, "org.freedesktop.systemd1", 0) < 0) {
+        std::perror("fake systemd");
+        std::exit(2);
+      }
+    }
+    ~FakeManager() { sd_bus_flush_close_unref(m_bus); }
+    FakeManager(const FakeManager&) = delete;
+    FakeManager& operator=(const FakeManager&) = delete;
+
+    void process() {
+      while (sd_bus_process(m_bus, nullptr) > 0) {
+      }
+    }
+    [[nodiscard]] bool saw(const std::string& call) const { return std::ranges::contains(calls, call); }
+
+    std::vector<std::string> calls; // "<method> <unit>"
+    bool silent = false;
+
+  private:
+    static int onMessage(sd_bus_message* message, void* data, sd_bus_error* /*error*/) {
+      auto* self = static_cast<FakeManager*>(data);
+      const char* unit = nullptr;
+      if (sd_bus_message_is_method_call(message, "org.freedesktop.systemd1.Manager", nullptr) <= 0
+          || sd_bus_message_read(message, "s", &unit) < 0) {
+        return 0;
+      }
+      self->calls.push_back(std::format("{} {}", sd_bus_message_get_member(message), unit));
+      return self->silent ? 1 : sd_bus_reply_method_return(message, "");
+    }
+
+    sd_bus* m_bus = nullptr;
+  };
+
   // Runs until the file has text or 3 s pass.
   bool waitForText(const Fixture& fixture, const std::filesystem::path& path) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(3);
@@ -307,6 +355,44 @@ ANDROMEDA_TEST(focusRaisesAThrottledAppAtOnce) {
   controller.focus(300);
   wl_event_loop_dispatch_idle(fixture.loop);
   CHECK(registry().apps.at(kEditor).tier == Tier::Focus);
+}
+
+ANDROMEDA_TEST(aSnapIsAnAppAndItsEndIsRemembered) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(800, false, Rule::Normal, false, "firefox")};
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.focus(800);
+  controller.schedule();
+  CHECK(reaches(fixture, kSnap, Tier::Focus));
+  CHECK_EQ(registry().apps.at(kSnap).windows, 1);
+  CHECK(!units.started.contains(800));
+  std::filesystem::remove_all(fixture.root / std::format("sys/fs/cgroup{}{}", kAppSlice, kSnap));
+  snapshot.windows.clear();
+  controller.schedule();
+  CHECK(fixture.runUntil([] { return !registry().apps.contains(kSnap); }));
+  CHECK(registry().ended.find(kSnap) == "firefox");
+}
+
+ANDROMEDA_TEST(anAppWithoutWindowsKnowsSinceWhen) {
+  Fixture fixture;
+  FakeUnits units;
+  Snapshot snapshot;
+  snapshot.windows = {window(300, false)};
+  Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+  controller.schedule();
+  CHECK(fixture.runUntil([] { return registry().apps.contains(kEditor); }));
+  CHECK_EQ(registry().apps.at(kEditor).windowlessSinceMs, 0U);
+  snapshot.windows.clear();
+  controller.schedule();
+  CHECK(fixture.runUntil([] { return registry().apps.at(kEditor).windowlessSinceMs != 0; }));
+  CHECK_EQ(registry().apps.at(kEditor).windows, 0);
+  const std::uint64_t since = registry().apps.at(kEditor).windowlessSinceMs;
+  fixture.run(20);
+  controller.schedule();
+  fixture.run(20);
+  CHECK_EQ(registry().apps.at(kEditor).windowlessSinceMs, since);
 }
 
 ANDROMEDA_TEST(aShellInsideAnAppUnitTakesThatUnitOutOfQos) {
@@ -488,6 +574,52 @@ ANDROMEDA_TEST(aFreezeHoldEndsWhileTheAppIsOpenedOrVisible) {
   snapshot.opensUnknown = true;
   CHECK(!frozenWith());
   registry().holds.releaseOwner(":1.5");
+}
+
+// The bus goes while systemd still owes the answer to a freeze, and the app comes back to the front meanwhile.
+ANDROMEDA_TEST(anAppFollowsItsTierAgainAfterTheBusCameBack) {
+  Fixture fixture;
+  PrivateBus daemon{.address = "unix:path=" + (fixture.root / "bus").string()};
+  daemon.start();
+  setenv("DBUS_SESSION_BUS_ADDRESS", daemon.address.c_str(), 1);
+  auto manager = std::make_unique<FakeManager>(daemon.address);
+  manager->silent = true;
+  SystemdUnits units(fixture.loop);
+  Snapshot snapshot;
+  snapshot.windows = {window(300, true)};
+  registry().freezeHidden = true;
+  const std::string freeze = std::format("FreezeUnit {}", kEditor);
+  const std::string properties = std::format("SetUnitProperties {}", kEditor);
+  const auto sees = [&](const std::string& call) {
+    return fixture.runUntil([&] {
+      manager->process();
+      return manager->saw(call);
+    });
+  };
+  {
+    Controller controller(fixture.loop, units, false, [&snapshot] { return snapshot; }, fixture.root.string());
+    controller.schedule();
+    CHECK(sees(freeze));
+
+    daemon.stop();
+    CHECK(fixture.runUntil([&units] { return !units.active(); }));
+    snapshot.windows = {window(300, false)};
+    controller.focus(300);
+    fixture.run(10);
+    CHECK(registry().apps.at(kEditor).tier == Tier::Focus);
+
+    std::filesystem::remove(fixture.root / "bus");
+    daemon.start();
+    manager = std::make_unique<FakeManager>(daemon.address);
+    CHECK(sees(properties));
+
+    snapshot.windows = {window(300, true)};
+    controller.schedule();
+    CHECK(sees(freeze));
+  }
+  registry().freezeHidden = false;
+  manager.reset();
+  daemon.stop();
 }
 
 int main() { return RUN_TESTS(); }

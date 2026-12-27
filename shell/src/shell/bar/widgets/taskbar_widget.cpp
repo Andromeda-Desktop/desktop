@@ -1578,6 +1578,9 @@ void TaskbarWidget::doUpdate(Renderer& renderer) {
   }
   updateModels();
   syncProgress();
+  for (const auto& clock : m_clocks) {
+    shell::dock::syncClockHands(clock);
+  }
   if (isDock() && !m_rebuildPending) {
     syncDockTiles(renderer);
   }
@@ -1600,6 +1603,7 @@ void TaskbarWidget::rebuild(Renderer& renderer) {
   }
   m_menuTile = nullptr;
   m_menuCell = nullptr;
+  m_clocks.clear();
   m_taskTiles.clear();
   m_taskTiles.reserve(m_tasks.size());
   // The strip's children are about to be destroyed; drop the gesture and its visuals so nothing
@@ -1792,17 +1796,6 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     }
     const TaskModel& task = *taskModel;
     const auto tooltipCandidates = cycleCandidates;
-    std::size_t minimizedCount = task.minimizedCount;
-    if (!cycleCandidates.empty()) {
-      minimizedCount = 0;
-      for (const TaskRef candidate : cycleCandidates) {
-        const TaskModel* member = resolveTask(m_tasks, candidate, m_taskVersion);
-        if (member != nullptr) {
-          minimizedCount += member->minimizedCount;
-        }
-      }
-    }
-    const std::size_t windowCount = cycleCandidates.empty() ? task.instanceCount : cycleCandidates.size();
     auto area = ui::inputArea({});
     area->setFrameSize(tileWidthWithTitle, tileSize);
     float tileOpacity = task.active ? m_activeOpacity : m_inactiveOpacity;
@@ -2040,10 +2033,20 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
           requestRedraw();
         }
       });
+      const std::string clockFace = task.icon.symbolic ? std::string() : shell::dock::clockFacePath(task.icon.path);
+      const int decodeSize = static_cast<int>(std::round(iconSize));
       const bool shown =
-          image->load(renderer, task.icon.path, {.targetSize = static_cast<int>(std::round(iconSize)), .mipmap = true})
+          image->load(
+              renderer, clockFace.empty() ? task.icon.path : clockFace, {.targetSize = decodeSize, .mipmap = true}
+          )
           != ImageLoad::Failed;
       if (shown) {
+        if (!clockFace.empty()) {
+          m_clocks.push_back(shell::dock::addClockHands(
+              renderer, *image, iconSize, decodeSize,
+              effectiveShellAppIconColorizationTint(m_configService.config().shell), [this] { requestRedraw(); }
+          ));
+        }
         iconHost->addChild(std::move(image));
       } else {
         auto glyph = ui::glyph({
@@ -2062,34 +2065,6 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       iconHost->addChild(std::move(glyph));
     }
 
-    const float markerWidth =
-        std::min(iconSize, std::round(std::clamp(iconSize * 0.6F, 10.0F * m_contentScale, 14.0F * m_contentScale)));
-    const float markerHeight = std::min(iconSize, std::round(7.0F * m_contentScale));
-    const float minusWidth = std::max(0.0F, markerWidth - 4.0F * m_contentScale);
-    const float minusHeight = std::min(markerHeight, std::round(2.0F * m_contentScale));
-    auto minimizeIndicator = ui::box({
-        .fill = colorSpecFromRole(ColorRole::SolidRegular),
-        .border = colorSpecFromRole(ColorRole::Accent),
-        .borderWidth = m_contentScale,
-        .radius = markerHeight * 0.5F,
-        .width = markerWidth,
-        .height = markerHeight,
-        .visible = !isDock() && windowCount > 0 && minimizedCount == windowCount,
-        .participatesInLayout = false,
-    });
-    Box* minimizeIndicatorPtr = minimizeIndicator.get();
-    minimizeIndicator->setPosition(0.0F, std::round(iconSize - markerHeight));
-    minimizeIndicator->setHitTestVisible(false);
-    auto minus = ui::box({
-        .fill = colorSpecFromRole(ColorRole::Label1),
-        .radius = minusHeight * 0.5F,
-        .width = minusWidth,
-        .height = minusHeight,
-        .participatesInLayout = false,
-    });
-    minus->setPosition(std::round((markerWidth - minusWidth) * 0.5F), std::round((markerHeight - minusHeight) * 0.5F));
-    minimizeIndicator->addChild(std::move(minus));
-    iconHost->addChild(std::move(minimizeIndicator));
     content->addChild(std::move(iconHost));
 
     Label* titleLabelPtr = nullptr;
@@ -2256,7 +2231,6 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         .titleLabel = titleLabelPtr,
         .activeIndicator = indicatorPtr,
         .activeCell = activeCellPtr,
-        .minimizeIndicator = minimizeIndicatorPtr,
         .progress = progressPtr,
         .badge = badgePtr,
         .badgeLabel = badgeLabelPtr,
@@ -3820,9 +3794,6 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
         if ((comparison.titlesChanged || comparison.minimizeStatesChanged) && tile.area != nullptr) {
           tile.area->requestTooltipRefresh();
         }
-        if (comparison.minimizeStatesChanged && tile.minimizeIndicator != nullptr && !isDock()) {
-          tile.minimizeIndicator->setVisible(allWindowsMinimized(task));
-        }
         if (comparison.activesChanged) {
           if (tile.area != nullptr) {
             float opacity = task.active ? m_activeOpacity : m_inactiveOpacity;
@@ -3844,7 +3815,7 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
       if (textChanged && root() != nullptr) {
         root()->markLayoutDirty();
       }
-      if (comparison.activesChanged || comparison.minimizeStatesChanged) {
+      if (comparison.activesChanged) {
         requestRedraw();
       }
     }

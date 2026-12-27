@@ -141,6 +141,8 @@ public:
   // Gradient clock colors, packed 0xRRGGBBAA.
   void setClockGradient(std::uint32_t from, std::uint32_t to);
   void setTextureCache(SharedTextureCache* cache) noexcept { m_textureCache = cache; }
+  // LockScreen::setPlain. Set it before setPeople().
+  void setPlain(bool plain) noexcept { m_plain = plain; }
   void setWallpaperPath(std::string wallpaperPath);
   void setWallpaperFillMode(WallpaperFillMode fillMode);
   // This output's part of a spanned wallpaper; all zero in every other fill mode.
@@ -480,6 +482,7 @@ private:
   std::function<void()> m_onCycleLayout;
   std::function<void(const std::string&)> m_onPasswordChanged;
   bool m_locked = false;
+  bool m_plain = false;
   std::string m_user;
   security::SecureBuffer m_password;
   std::string m_status;

@@ -129,7 +129,7 @@ private:
   std::vector<std::vector<Pending>*> m_dispatchLists;
   Id m_nextId = 1;
   std::chrono::steady_clock::time_point m_lastTick;
-  // Depth of tickAt walks over m_animations: while above 0 a cancel marks entries and the walk's end erases them.
+  // Depth of the walks (tickAt, reduceMotion) over m_animations: while above 0 a cancel marks entries and the walk's end erases them.
   int m_walking = 0;
 
   template <typename Pred> void drop(Pred pred);

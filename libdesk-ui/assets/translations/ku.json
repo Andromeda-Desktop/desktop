@@ -121,6 +121,7 @@
     "name": "Wêneya dîmenderê",
     "options": "Vebijêrk",
     "other-folder": "Yeka din di Sazkariyê de…",
+    "page": "Rûpel",
     "photo": "Wêne",
     "pointer": "Nîşander",
     "preview": {
@@ -152,6 +153,18 @@
     "shown": "Xuya",
     "stop-timer": "Demjimêrê rawestîne, {seconds} ç ma",
     "timer": "Demjimêr",
+    "whole-page": {
+      "close": "Bigire",
+      "done": "Qediya",
+      "full": "Rûpel gihîşt dirêjahiya herî zêde",
+      "lost": "Hinekî ber bi paş ve bişemitîne",
+      "page-end": "Dawiya rûpelê",
+      "scroll": "Rûpelê bişemitîne",
+      "scroll-itself": "Xweber bişemitîne",
+      "scrolling": "Tê şemitandin…",
+      "stop": "Rawestîne",
+      "title": "Tevahiya rûpelê"
+    },
     "window": "Çarçove"
   },
   "clipboard": {

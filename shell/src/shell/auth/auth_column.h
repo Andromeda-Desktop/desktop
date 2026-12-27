@@ -79,6 +79,7 @@ public:
     bool hintError = false;
     std::string ownerMessage;
     // Empty = no reason card.
+    std::string reasonGlyph = "device-mobile";
     std::string reasonTitle;
     std::string reasonBody;
     // Centered layout clock (rulebook 9.15): hero time, title-3 date 8 above it.

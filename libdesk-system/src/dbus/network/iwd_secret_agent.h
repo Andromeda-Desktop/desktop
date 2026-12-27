@@ -13,6 +13,8 @@ class SystemBus;
 // The agent is single-slot: one in-flight request at a time. Additional RequestPassphrase
 // calls while a request is pending are rejected, letting iwd fall back to its own handling.
 //
+// It is registered again when iwd restarts.
+//
 // Lifecycle:
 //   1. iwd calls RequestPassphrase -> onRequest(SecretRequest) fires on the main thread
 //   2. UI prompts user, calls submitSecret() or cancelSecret()
@@ -20,7 +22,7 @@ class SystemBus;
 class IwdSecretAgent {
 public:
   struct SecretRequest {
-    std::string ssid;
+    std::string networkPath;
   };
 
   using RequestCallback = std::function<void(const SecretRequest&)>;

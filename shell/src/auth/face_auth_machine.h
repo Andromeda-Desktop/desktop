@@ -49,14 +49,8 @@ namespace face_auth {
       return m_phase != Phase::Off && m_phase != Phase::Exhausted && m_phase != Phase::Unavailable;
     }
 
-    // A new lock: clears the misses and the Exhausted or Unavailable verdict.
-    Commands start() {
-      if (active()) {
-        return None;
-      }
-      m_misses = 0;
-      return begin();
-    }
+    // Runs also when the settings change or its user is back at the screen: the misses of this lock stay.
+    Commands start() { return active() || m_phase == Phase::Exhausted ? None : begin(); }
 
     // After a wrong password: keeps the misses and the verdict.
     Commands resume() { return m_phase == Phase::Off ? begin() : None; }
@@ -188,6 +182,7 @@ namespace face_auth {
       }
     }
 
+    // A new lock: clears the misses and the Exhausted or Unavailable verdict.
     void resetAttempts() noexcept {
       m_misses = 0;
       if (m_phase == Phase::Exhausted || m_phase == Phase::Unavailable) {

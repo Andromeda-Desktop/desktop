@@ -43,7 +43,7 @@ LibrarySidebar::LibrarySidebar(
   for (const Entry& entry : m_entries) {
     list->addChild(makeRow(entry, rail));
   }
-  if (!rail) {
+  if (!rail && playlists.shown) {
     auto header = ui::row({.align = FlexAlign::Center, .minHeight = Tokens::sizeControlS * scale});
     header->setPadding(Tokens::spaceP16 * scale, Tokens::spaceP4 * scale, Tokens::spaceP4 * scale,
                        Tokens::componentSidebarRowInset * scale);

@@ -1,5 +1,6 @@
 #include "config/config_migrations.h"
 #include "config/config_service.h"
+#include "config/island_lanes.h"
 #include "protocols/toml.h"
 #include "wayland/wayland_connection.h"
 
@@ -740,6 +741,15 @@ namespace {
                           "island_battery", "notifications", "island_divider", "control_center_button"};
     expect(resolveBar(divided).endWidgets == kDefaultIslandEnd, "a saved end lane with the old hairline was not upgraded");
 
+    // The untouched bar in one piece has lanes of its own, which end with the clock.
+    BarConfig whole;
+    whole.islands = false;
+    whole.endWidgets = kPreviousDefaultEnd;
+    expect(
+        resolveBar(whole).endWidgets == island_lanes::kWholeEnd,
+        "a saved end lane of a bar in one piece was not upgraded"
+    );
+
     BarConfig customStart;
     customStart.startWidgets = {"clock"};
     customStart.endWidgets = kPreviousDefaultEnd;
@@ -762,8 +772,11 @@ namespace {
 
     BarConfig flat;
     flat.islands = false;
-    flat.endWidgets = kPreviousDefaultEnd;
-    expect(resolveBar(flat).endWidgets == kPreviousDefaultEnd, "a non-islands bar end lane was upgraded");
+    flat.endWidgets = {"clock", "tray"};
+    expect(
+        resolveBar(flat).endWidgets == std::vector<std::string>({"clock", "tray"}),
+        "a custom end lane of a bar in one piece was rewritten"
+    );
   }
 
   void checkRetiredLookKeysMigration() {

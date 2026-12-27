@@ -357,7 +357,8 @@ std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds s
     request();
   }
   if (quitting()) return m_exitCode;
-  if (!serviceStart && m_windows.empty() && quitWithLastWindow()) {
+  // A lease: a window comes once its file was looked at.
+  if (!serviceStart && m_windows.empty() && m_leases == 0 && quitWithLastWindow()) {
     kLog.error("{} opened no window", m_info.id);
     return 1;
   }

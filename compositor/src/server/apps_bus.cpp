@@ -192,6 +192,8 @@ namespace andromeda {
     m_bus.onChange([this](sd_bus* bus) {
       if (bus != nullptr) {
         publish();
+      } else {
+        ownerGone(nullptr);
       }
     });
     if (m_bus.get() != nullptr) {
@@ -221,6 +223,7 @@ namespace andromeda {
         SD_BUS_METHOD("SetFreezeHidden", "b", "", onSetFreezeHidden, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("Release", "s", "", onRelease, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("List", "", "a(sbbsbdt)", onList, SD_BUS_VTABLE_UNPRIVILEGED),
+        SD_BUS_METHOD("App", "s", "sbuu", onApp, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("Windows", "", "iai", onWindows, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_SIGNAL("AppStats", "a(sbbsbdt)", 0),
         SD_BUS_SIGNAL("WindowRulesChanged", "", 0),
@@ -670,6 +673,28 @@ namespace andromeda {
     return r;
   }
 
+  int AppsBus::onApp(sd_bus_message* message, void* /*data*/, sd_bus_error* /*error*/) {
+    const char* unit = nullptr;
+    if (const int r = sd_bus_message_read(message, "s", &unit); r < 0) {
+      return r;
+    }
+    const qos::Registry& registry = qos::registry();
+    const auto app = registry.apps.find(unit);
+    if (app == registry.apps.end()) {
+      return sd_bus_reply_method_return(message, "sbuu", registry.ended.find(unit).value_or("").c_str(), 0, 0U, 0U);
+    }
+    const qos::AppState& state = app->second;
+    // The controller notices the end of a unit at its next evaluation; its directory goes at once.
+    std::error_code error;
+    const bool runs = std::filesystem::exists(state.dir, error);
+    const std::uint64_t nowMs = monotonicUs() / 1000;
+    const std::uint64_t windowless = state.windows > 0 || nowMs < state.windowlessSinceMs ? 0 : nowMs - state.windowlessSinceMs;
+    return sd_bus_reply_method_return(
+        message, "sbuu", state.appId.c_str(), static_cast<int>(runs), static_cast<std::uint32_t>(state.windows),
+        static_cast<std::uint32_t>(std::min<std::uint64_t>(windowless, UINT32_MAX))
+    );
+  }
+
   int AppsBus::onNames(sd_bus_message* reply, void* data, sd_bus_error* /*error*/) {
     if (sd_bus_message_is_method_error(reply, nullptr) != 0 || sd_bus_message_enter_container(reply, 'a', "s") < 0) {
       return 0;
@@ -682,6 +707,33 @@ namespace andromeda {
     }
     static_cast<AppsBus*>(data)->changed();
     return 0;
+  }
+
+  void AppsBus::ownerGone(const char* name) {
+    qos::Registry& registry = qos::registry();
+    const auto gone = [name](const std::string& owner) {
+      return !owner.empty() && (name == nullptr || owner == name);
+    };
+    bool evaluate = name != nullptr ? registry.holds.releaseOwner(name) : registry.holds.releaseAll();
+    if (gone(registry.freezeHiddenOwner)) {
+      registry.freezeHidden = false;
+      registry.freezeHiddenOwner.clear();
+      evaluate = true;
+    }
+    if (gone(registry.fpsCapOwner)) {
+      registry.hiddenFpsCap = 0;
+      registry.fpsCapOwner.clear();
+    }
+    if (evaluate) {
+      changed();
+    }
+    if (gone(registry.refreshCapOwner)) {
+      registry.refreshCap = 0;
+      registry.refreshCapOwner.clear();
+      if (m_refreshCapChanged) {
+        m_refreshCapChanged();
+      }
+    }
   }
 
   int AppsBus::onOwnerChanged(sd_bus_message* message, void* data, sd_bus_error* /*error*/) {
@@ -700,24 +752,8 @@ namespace andromeda {
       }
       self->changed();
     }
-    if (name[0] == ':' && newOwner[0] == '\0' && qos::registry().holds.releaseOwner(name)) {
-      self->changed();
-    }
-    if (name[0] == ':' && newOwner[0] == '\0' && qos::registry().refreshCapOwner == name) {
-      qos::registry().refreshCap = 0;
-      qos::registry().refreshCapOwner.clear();
-      if (self->m_refreshCapChanged) {
-        self->m_refreshCapChanged();
-      }
-    }
-    if (name[0] == ':' && newOwner[0] == '\0' && qos::registry().freezeHiddenOwner == name) {
-      qos::registry().freezeHidden = false;
-      qos::registry().freezeHiddenOwner.clear();
-      self->changed();
-    }
-    if (name[0] == ':' && newOwner[0] == '\0' && qos::registry().fpsCapOwner == name) {
-      qos::registry().hiddenFpsCap = 0;
-      qos::registry().fpsCapOwner.clear();
+    if (name[0] == ':' && newOwner[0] == '\0') {
+      self->ownerGone(name);
     }
     return 0;
   }

@@ -383,5 +383,33 @@ int main() {
   }
 
   resetMotion();
+  resetMotion();
+  {
+    // Motion goes off in the middle of a popover's change of face: the setter of its width starts the new face and
+    // drops the old one.
+    AnimationManager manager;
+    const desk::motion::SpringConfig spring{.damping = 0.8, .stiffness = 342.0};
+    int started = 0;
+    int dropped = 0;
+    float last = 0.0F;
+    AnimationManager::Id leaving = 0;
+    bool faced = false;
+    (void)manager.animateSpring(0.0F, 100.0F, spring, [&](float) {
+      manager.cancel(leaving);
+      for (int i = 0; i < 100 && !faced; ++i) {
+        (void)manager.animateSpring(0.0F, 1.0F, spring, {}, [&started] { ++started; });
+      }
+      faced = true;
+    });
+    leaving = manager.animateSpring(1.0F, 0.0F, spring, [&](float) { ++dropped; }, [&] { ++dropped; });
+    (void)manager.animateSpring(0.0F, 10.0F, spring, [&](float v) { last = v; });
+    MotionService::instance().setEnabled(false);
+    ok &= check(dropped == 0, "motion off: an animation cancelled by an earlier setter still ran");
+    ok &= check(nearlyEqual(last, 10.0F), "motion off: the animation after a cancelled one did not reach its end");
+    manager.tick(0.0F);
+    ok &= check(started == 100 && !manager.hasActive(), "motion off: what a setter started did not complete");
+  }
+
+  resetMotion();
   return ok ? 0 : 1;
 }

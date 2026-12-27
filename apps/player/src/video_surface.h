@@ -31,6 +31,8 @@ public:
   bool initializeStaged();
   // Rectangle in parent surface coordinates (logical px) and the parent's buffer scale, fractional included.
   void setGeometry(std::int32_t x, std::int32_t y, std::int32_t width, std::int32_t height, float scale);
+  // It stands over another video: nothing is drawn, also no black, before its first frame.
+  void setOverAnother() { m_overAnother = true; }
   // Moves the video below another window surface (picture in picture) without restarting playback.
   bool reparent(wl_surface* parent);
 
@@ -58,6 +60,8 @@ private:
   wl_callback* m_frame = nullptr;
   bool m_dirty = false;
   bool m_renderQueued = false;
+  bool m_overAnother = false;
+  bool m_told = false; // mpv has something since the last look
   std::uint64_t m_frames = 0;
   std::int32_t m_width = 0;
   std::int32_t m_height = 0;

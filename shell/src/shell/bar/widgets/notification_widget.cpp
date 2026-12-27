@@ -15,6 +15,17 @@
 
 namespace {
   constexpr float kDotBaseSize = 6.0F;
+  // The count on the upper right corner of the bell, in the bell's box of 16: beside its left half and above it. The
+  // symbol "andromeda-bell-badge" has the same corner cut away, so a thin gap keeps the two apart.
+  constexpr const char* kNotchedBell = "andromeda-bell-badge";
+  constexpr float kBadgeLeft = 10.6F;
+  constexpr float kBadgeTop = -3.8F;
+  constexpr float kBadgeHeight = 13.0F;
+  constexpr float kBadgeText = 9.5F;
+  constexpr float kBadgePadding = 0.5F; // of the badge's own padding
+  // Room for a count of two digits, so the bar stands still until there are a hundred.
+  constexpr float kCountReach = 28.0F;
+  constexpr float kCountLead = 2.0F;
 } // namespace
 
 NotificationWidget::NotificationWidget(NotificationManager* manager, wl_output* /*output*/, Options options)
@@ -39,12 +50,14 @@ void NotificationWidget::create() {
         .fill = colorSpecFromRole(ColorRole::Accent),
         .visible = false,
     });
-    badge->addChild(ui::label({
-        .out = &m_countLabel,
-        .fontSize = Style::fontSizeCaption * m_contentScale,
-        .fontWeight = FontWeight::Bold,
-        .color = colorSpecFromRole(ColorRole::OnAccent),
-    }));
+    badge->addChild(
+        ui::label({
+            .out = &m_countLabel,
+            .fontSize = kBadgeText * m_contentScale,
+            .fontWeight = FontWeight::Bold,
+            .color = colorSpecFromRole(ColorRole::OnAccent),
+        })
+    );
     area->addChild(std::move(badge));
   } else {
     const float dotSize = kDotBaseSize * m_contentScale;
@@ -71,7 +84,7 @@ void NotificationWidget::onGestureDispatch(noctalia::bar::Gesture gesture, const
   m_openedPanelByClick = true;
 }
 
-void NotificationWidget::doLayout(Renderer& renderer, float /*containerWidth*/, float /*containerHeight*/) {
+void NotificationWidget::doLayout(Renderer& renderer, float containerWidth, float containerHeight) {
   auto* rootNode = root();
   if (m_glyph == nullptr || rootNode == nullptr) {
     return;
@@ -83,39 +96,71 @@ void NotificationWidget::doLayout(Renderer& renderer, float /*containerWidth*/, 
     return;
   }
 
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
-  m_glyph->setGlyph(m_glyphName);
+  const float s = m_contentScale;
+  m_glyph->setGlyphSize(Style::baseGlyphSize * s);
+  m_glyph->setGlyph(shownGlyph());
   m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
   m_glyph->measure(renderer);
-  const float cell = static_cast<float>(m_cellSize) * m_contentScale;
-  const float width = std::max(cell, m_glyph->width());
-  const float height = std::max(cell, m_glyph->height());
-  m_glyph->setPosition(std::round((width - m_glyph->width()) * 0.5F), std::round((height - m_glyph->height()) * 0.5F));
+  const bool vertical = containerHeight > containerWidth;
+  const float cross = vertical ? containerWidth : containerHeight;
+  // A cell taller than the bar was made for another bar (a taskbar of 48 turned into small islands).
+  const float asked = static_cast<float>(m_cellSize) * s;
+  const float cell = asked <= cross ? asked : 0.0F;
+  const float reach = layoutCountBadge(renderer);
+  // What the capsule leaves of the bar's cross size: it clips the rest.
+  const float across = m_capsuleCross > 0.0F ? std::min(cross, m_capsuleCross) : cross;
+  float width = std::max(cell, m_glyph->width());
+  float height = std::max(cell, m_glyph->height());
+  float x = std::round((width - m_glyph->width()) * 0.5F);
+  if (m_countBadge != nullptr && vertical) {
+    width = std::max(m_glyph->width(), across);
+    height = std::max(height, m_glyph->height() - 2.0F * std::round(kBadgeTop * s));
+    x = std::max(0.0F, std::min(std::round((width - m_glyph->width()) * 0.5F), width - reach));
+  } else if (m_countBadge != nullptr) {
+    x = cell > 0.0F ? x : std::round(kCountLead * s);
+    width = std::max(width, x + std::max(reach, cell > 0.0F ? 0.0F : std::round(kCountReach * s)));
+  }
+  m_glyph->setPosition(x, std::round((height - m_glyph->height()) * 0.5F));
   rootNode->setSize(width, height);
 
   if (m_dot != nullptr) {
-    const float dotSize = kDotBaseSize * m_contentScale;
+    const float dotSize = kDotBaseSize * s;
     // Inside the symbol box, not the §9.4 overhang: bar slots clip to the widget bounds (deviations.md).
     m_dot->setPosition(m_glyph->x() + m_glyph->width() - dotSize, m_glyph->y());
   }
-  layoutCountBadge(renderer);
+  if (m_countBadge != nullptr) {
+    // Three digits on a narrow bar cover more of the bell instead of losing their end.
+    const float left = std::min(m_glyph->x() + kBadgeLeft * s, std::max(0.0F, width - m_countBadge->width()));
+    const float top = vertical ? 0.0F : std::min(0.0F, (height - across) * 0.5F);
+    m_countBadge->setPosition(left, std::max(top, m_glyph->y() + kBadgeTop * s));
+  }
 }
 
-// Inside the symbol box, top right, like the dot: bar slots clip to the widget bounds.
-void NotificationWidget::layoutCountBadge(Renderer& renderer) {
-  if (m_countBadge == nullptr || m_countLabel == nullptr || m_glyph == nullptr) {
-    return;
+// Sizes the count and says how far it reaches from the left of the bell's box.
+float NotificationWidget::layoutCountBadge(Renderer& renderer) {
+  if (m_countBadge == nullptr || m_countLabel == nullptr || !m_countBadge->visible()) {
+    return 0.0F;
   }
-  const float height = Tokens::componentBadgeHeight * m_contentScale;
-  const float width = count_badge::layout(renderer, *m_countBadge, *m_countLabel, m_unreadCount, height, m_contentScale);
-  m_countBadge->setPosition(m_glyph->x() + std::max(0.0F, m_glyph->width() - width), m_glyph->y());
+  const float height = kBadgeHeight * m_contentScale;
+  return kBadgeLeft * m_contentScale
+      + count_badge::layout(
+             renderer, *m_countBadge, *m_countLabel, m_unreadCount, height, kBadgePadding * m_contentScale
+      );
+}
+
+const std::string& NotificationWidget::shownGlyph() const {
+  static const std::string kNotched = kNotchedBell;
+  return m_countBadge != nullptr && m_countBadge->visible() && m_glyphName == "bell" ? kNotched : m_glyphName;
 }
 
 void NotificationWidget::doUpdate(Renderer& renderer) {
   const std::size_t unread = m_unreadCount;
   refreshIndicatorState();
-  if (m_unreadCount != unread) {
+  if (m_unreadCount != unread && m_countBadge != nullptr) {
     layoutCountBadge(renderer);
+    if (Node* rootNode = root(); rootNode != nullptr) {
+      rootNode->markLayoutDirty(); // a third digit needs more room, and gives it back
+    }
   }
 }
 
@@ -152,7 +197,6 @@ void NotificationWidget::refreshIndicatorState() {
   m_dndEnabled = dndEnabled;
   m_glyphName = glyph;
   if (m_glyph != nullptr) {
-    m_glyph->setGlyph(m_glyphName);
     m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
   }
   if (m_dot != nullptr) {
@@ -160,5 +204,8 @@ void NotificationWidget::refreshIndicatorState() {
   }
   if (m_countBadge != nullptr) {
     m_countBadge->setVisible(m_unreadCount > 0 && !m_dndEnabled);
+  }
+  if (m_glyph != nullptr) {
+    m_glyph->setGlyph(shownGlyph());
   }
 }

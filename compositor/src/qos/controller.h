@@ -99,6 +99,7 @@ namespace andromeda::qos {
       std::string dir;
       Rule rule = Rule::Normal; // from its windows; kept while it has none
       std::string appId;        // from its windows; kept while it has none
+      std::uint64_t windowlessSinceMs = 0; // set while it has none
       Tier tier = Tier::Visible;
       bool frozen = false;
     };

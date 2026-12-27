@@ -41,6 +41,21 @@ namespace page_stitcher {
     constexpr std::size_t kPickRows = 192;
     // A bar holds something: at least this many of its rows differ from the row above.
     constexpr int kBarRows = 2;
+    // Rows of a change with fewer unchanged rows than this between them are one place.
+    constexpr int kPlaceGap = 3;
+    // A scrollbar and its thumb lie this close to a side of the view at most.
+    constexpr int kScrollbarColumns = 32;
+
+    // Counts the separate places of a change among its rows, given in the order they lie in.
+    struct Places {
+      int count = 0;
+      int last = 0;
+
+      void add(int y) noexcept {
+        count += count == 0 || y - last > kPlaceGap ? 1 : 0;
+        last = y;
+      }
+    };
 
     using Rows = std::span<const std::uint8_t* const>;
     using Signatures = std::span<const RowSignature* const>;
@@ -295,6 +310,8 @@ namespace page_stitcher {
       int to = 0;
       int missed = 0;              // pixels that the shift does not explain
       std::vector<int> forgiven{}; // view rows that hold them
+      std::vector<int> dropped{};  // columns whose misses do not count
+      int places = 0;              // separate places down the view that miss in those, away from the sides
       bool proven = false;
       std::array<std::uint64_t, 3> rowSums{}; // resampled: pixel differences at a row less, this shift, a row more
     };
@@ -311,6 +328,7 @@ namespace page_stitcher {
       Rows body;
       Signatures bodySignatures;
       int lastTop = 0;
+      int viewRows = 0; // of the whole scrolling view, the rows under bars included
     };
 
     // Looks for the one shift that places a picture's scrolling view on the page body.
@@ -318,20 +336,14 @@ namespace page_stitcher {
     public:
       Matcher(Rows view, Signatures signatures, const Reference& reference, int width)
           : m_view(view), m_signatures(signatures), m_body(reference.body), m_bodySignatures(reference.bodySignatures),
-            m_lastTop(reference.lastTop), m_width(width), m_rows(static_cast<int>(view.size())), m_narrow(width / 20),
+            m_lastTop(reference.lastTop), m_width(width), m_rows(static_cast<int>(view.size())),
+            m_viewRows(reference.viewRows), m_narrow(width / 20),
             m_minOverlap(std::min(m_rows - 1, std::clamp(m_rows / 8, kMinOverlapFloor, kMinOverlapCap))),
             m_margin(std::clamp(width / 2, 16, kCursorPixels)), m_blockWidth(blockWidthFor(width)),
             m_blocks((width + m_blockWidth - 1) / m_blockWidth), m_rowBytes(static_cast<std::size_t>(width) * 4U),
             m_all(static_cast<std::size_t>(width), ~0U), m_mask(static_cast<std::size_t>(width), 0U),
-            m_marks(static_cast<std::size_t>(width)) {
-        // Bounded to half the view each, so that some rows are always left to search with.
-        while (m_staticTop < m_rows / 2 && unchanged(m_staticTop)) {
-          ++m_staticTop;
-        }
-        m_staticBottom = m_rows;
-        while (m_staticBottom > m_rows - m_rows / 2 && unchanged(m_staticBottom - 1)) {
-          --m_staticBottom;
-        }
+            m_marks(static_cast<std::size_t>(width)), m_side(std::min(m_narrow, kScrollbarColumns)) {
+        findStaticRows();
         // A column that is the same in place says nothing about movement, and a side column must not speak against it.
         using Pair = std::pair<const std::uint8_t*, const std::uint8_t*>;
         markAnyColumns(
@@ -349,8 +361,29 @@ namespace page_stitcher {
       // Only a column as narrow as a cursor or a scrollbar thumb differs from the last picture.
       [[nodiscard]] bool nothingMoved() const noexcept { return m_changed <= m_narrow; }
 
-      // More than a quarter of the width holds content that stays while the rest changes.
-      [[nodiscard]] bool fixedColumnsTooWide() {
+      // That narrow change comes again further down the view, away from the sides where a scrollbar may be: it is no
+      // cursor, but may be content, like a number on each line of a table.
+      [[nodiscard]] bool changeRecurs() const {
+        if (m_changed == 0) {
+          return false;
+        }
+        std::vector<std::uint32_t> inner = m_mask;
+        std::fill_n(inner.begin(), m_side, 0U);
+        std::fill_n(inner.end() - m_side, m_side, 0U);
+        Places places;
+        for (int y = 0; y < m_rows && places.count < 2; ++y) {
+          const int at = m_lastTop + y;
+          if (onPage(at)
+              && m_bodySignatures[at]->hash != m_signatures[y]->hash
+              && countOutside(m_view[y], m_body[at], m_body[at], inner.data(), m_width, 0, nullptr) > 0) {
+            places.add(y);
+          }
+        }
+        return places.count >= 2;
+      }
+
+      // Which of the unchanged columns hold content.
+      void markVaryingColumns() {
         m_varies.assign(static_cast<std::size_t>(m_width), 0U);
         using Pair = std::pair<const std::uint8_t*, const std::uint8_t*>;
         markAnyColumns(
@@ -362,13 +395,42 @@ namespace page_stitcher {
             },
             m_varies
         );
-        // Each run of unchanged columns counts from its first to its last column with content.
+      }
+
+      // More than a quarter of the width holds content that stays while the page moves as `fit` says. Unchanged
+      // content that the move explains as well, like the same words on every line, scrolls with the page.
+      [[nodiscard]] bool fixedColumnsTooWide(Mode mode, const Fit& fit) {
+        std::vector<std::uint32_t> still(static_cast<std::size_t>(m_width), 0U);
+        for (std::size_t x = 0; x < still.size(); ++x) {
+          still[x] = m_mask[x] == 0 && m_varies[x] != 0 ? ~0U : 0U;
+        }
+        if (std::ranges::all_of(still, [](std::uint32_t s) { return s == 0; })) {
+          return false;
+        }
+        std::vector<std::uint8_t> stays(static_cast<std::size_t>(m_width), 0);
+        std::vector<std::uint8_t> forgiven(static_cast<std::size_t>(m_rows), 0);
+        for (const int y : fit.forgiven) {
+          forgiven[static_cast<std::size_t>(y)] = 1;
+        }
+        const int extra = mode == Mode::Resampled ? 1 : 0;
+        const std::vector<std::uint32_t> mask = std::exchange(m_mask, still);
+        for (int y = fit.from; y < fit.to; ++y) {
+          const int r = m_lastTop + fit.shift + y;
+          if (forgiven[static_cast<std::size_t>(y)] == 0
+              && compare(mode, m_view[y], m_body[r], m_body[r + extra], m_view[std::min(y + 1, m_rows - 1)]) != 0) {
+            for (std::size_t x = 0; x < stays.size(); ++x) {
+              stays[x] |= m_marks[x];
+            }
+          }
+        }
+        m_mask = mask;
+        // Each run of unchanged columns counts from its first to its last column that stays.
         int fixed = 0;
         int first = -1;
         int last = -1;
         for (int x = 0; x <= m_width; ++x) {
           if (x < m_width && m_mask[static_cast<std::size_t>(x)] == 0) {
-            if (m_varies[static_cast<std::size_t>(x)] != 0) {
+            if (stays[static_cast<std::size_t>(x)] != 0) {
               first = first < 0 ? x : first;
               last = x;
             }
@@ -387,6 +449,9 @@ namespace page_stitcher {
           chooseBlocks();
         }
         auto candidates = findCandidates(mode);
+        if ((!candidates || candidates->empty()) && useChangedBlocks()) {
+          candidates = findCandidates(mode);
+        }
         if (!candidates) {
           return Verdict::Ambiguous;
         }
@@ -401,7 +466,6 @@ namespace page_stitcher {
         // A winner misses no more than `proof`. Once one is proven, a shift that misses more than kWorseFactor times as
         // much can neither win nor speak against it, so its rows are not read to the end.
         const std::int64_t proof = static_cast<std::int64_t>(m_rows) * m_width / kPatchPart;
-        const auto rivalBound = [&](std::int64_t missed) { return kWorseFactor * missed + m_margin; };
         std::int64_t least = -1;
         std::vector<int> unread; // given up while there was no winner yet
         for (const Candidate& candidate : *candidates) {
@@ -429,6 +493,11 @@ namespace page_stitcher {
         if (least < 0) {
           return Verdict::None;
         }
+        // Something that stays in the view shows in two places at most, where it is and where the page had it. A match
+        // that leaves more unexplained in narrow columns is not the page.
+        if (best.places > 2) {
+          return Verdict::Ambiguous;
+        }
         if (rivalBound(least) > proof) {
           for (const int shift : unread) {
             if (const auto fit = evaluate(mode, shift, rivalBound(least))) {
@@ -444,18 +513,32 @@ namespace page_stitcher {
         if (best.shift != 0 && repeats(mode, best)) {
           return Verdict::Ambiguous;
         }
-        if (mode == Mode::Resampled && !pickRow(best)) {
-          return Verdict::Ambiguous;
+        if (mode == Mode::Resampled) {
+          const int shift = best.shift;
+          if (!pickRow(best)) {
+            return Verdict::Ambiguous;
+          }
+          // Fixed rows and overlap belong to a shift: the row beside has its own.
+          if (best.shift != shift) {
+            frameRows(mode, best);
+          }
         }
         return Verdict::Found;
       }
 
     private:
+      // Another position that misses less than this is not clearly worse than one that misses `missed`.
+      [[nodiscard]] std::int64_t rivalBound(std::int64_t missed) const noexcept {
+        return kWorseFactor * missed + m_margin;
+      }
+
       // What a shift fails to explain, without the worst columns.
       struct Misses {
         std::vector<int> columns;
         int pixels = 0;
         std::vector<int> badRows; // view rows that hold them
+        std::vector<int> dropped; // the worst columns that held misses
+        int places = 0;
         int contentRows = 0;
         int span = 0; // from the first such row to the last
         std::array<std::uint64_t, 3> rowSums{};
@@ -490,11 +573,40 @@ namespace page_stitcher {
         return countOutside(a, b0, b1, m_mask.data(), m_width, kResampleTolerance, m_marks.data());
       }
 
-      [[nodiscard]] bool unchanged(int y) const noexcept {
-        const int at = m_lastTop + y;
-        return onPage(at)
-            && (m_bodySignatures[at]->hash == m_signatures[y]->hash
-                || countOutside(m_view[y], m_body[at], m_body[at], m_all.data(), m_width, 0, nullptr) <= m_narrow);
+      // The runs of rows at the view's ends that stay: together they differ from the last picture in no more columns
+      // than a cursor is wide. A number that differs from line to line soon takes more.
+      void findStaticRows() {
+        std::vector<std::uint8_t> differing; // columns in which a row of the run differs
+        int columns = 0;
+        const auto stays = [&](int y) {
+          const int at = m_lastTop + y;
+          if (!onPage(at)) {
+            return false;
+          }
+          if (m_bodySignatures[at]->hash == m_signatures[y]->hash
+              || countOutside(m_view[y], m_body[at], m_body[at], m_all.data(), m_width, 0, m_marks.data()) == 0) {
+            return true;
+          }
+          for (std::size_t x = 0; x < differing.size(); ++x) {
+            columns += m_marks[x] != 0 && differing[x] == 0 ? 1 : 0;
+            differing[x] |= m_marks[x];
+          }
+          return columns <= m_narrow;
+        };
+        const auto newRun = [&] {
+          differing.assign(static_cast<std::size_t>(m_width), 0);
+          columns = 0;
+        };
+        // Bounded to half the view each, so that some rows are always left to search with.
+        newRun();
+        while (m_staticTop < m_rows / 2 && stays(m_staticTop)) {
+          ++m_staticTop;
+        }
+        newRun();
+        m_staticBottom = m_rows;
+        while (m_staticBottom > m_rows - m_rows / 2 && stays(m_staticBottom - 1)) {
+          --m_staticBottom;
+        }
       }
 
       // A content row differs from the row above it in the compared columns.
@@ -535,6 +647,25 @@ namespace page_stitcher {
             m_whole.push_back(b);
           }
         }
+      }
+
+      // Content that stays can reach into every block that shows the movement, like a rule under every line of a
+      // table. This takes every block in which something changed instead; false when those are the ones in use.
+      [[nodiscard]] bool useChangedBlocks() {
+        const int skipped = (m_narrow + m_blockWidth - 1) / m_blockWidth;
+        std::vector<int> changed;
+        for (int b = skipped; b < m_blocks - skipped; ++b) {
+          const int from = b * m_blockWidth;
+          const int to = std::min(m_width, from + m_blockWidth);
+          if (std::ranges::any_of(m_mask.begin() + from, m_mask.begin() + to, [](std::uint32_t m) { return m != 0; })) {
+            changed.push_back(b);
+          }
+        }
+        if (changed == m_used) {
+          return false;
+        }
+        m_used = std::move(changed);
+        return true;
       }
 
       // Edge pixels of a view row, per column group. An edge is a pixel that differs strongly from the one above it.
@@ -919,12 +1050,22 @@ namespace page_stitcher {
           return std::nullopt;
         }
         for (const int x : ignored) {
+          if (misses.columns[static_cast<std::size_t>(x)] != 0) {
+            misses.dropped.push_back(x);
+          }
           misses.columns[static_cast<std::size_t>(x)] = 0;
         }
+        Places hidden;
         for (const int y : missedRows) {
           int count = missedIn(y);
+          bool inside = false;
           for (const int x : ignored) {
             count -= m_marks[static_cast<std::size_t>(x)];
+            inside = inside || (x >= m_side && x < m_width - m_side && m_marks[static_cast<std::size_t>(x)] != 0);
+          }
+          if (inside) {
+            hidden.add(y);
+            misses.places = hidden.count;
           }
           if (count == 0) {
             continue;
@@ -937,15 +1078,22 @@ namespace page_stitcher {
         return misses;
       }
 
-      // Empty when the shift has no evidence for or against it.
-      [[nodiscard]] std::optional<Fit> evaluate(Mode mode, int shift, std::int64_t bound) {
-        Fit fit{.shift = shift};
+      // Sets the rows that stay at the view's ends at the fit's shift, and the rows between that the body has too.
+      void frameRows(Mode mode, Fit& fit) {
+        fit.fixedTop = 0;
+        fit.fixedBottom = 0;
         findFixedRows(mode, fit);
-        const int offset = m_lastTop + shift;
+        const int offset = m_lastTop + fit.shift;
         const int extra = mode == Mode::Resampled ? 1 : 0;
         // Fixed rows are no content, neither in the picture nor at the ends of the body.
         fit.from = std::max(fit.fixedTop, fit.fixedTop - offset);
         fit.to = std::min(m_rows - fit.fixedBottom, static_cast<int>(m_body.size()) - fit.fixedBottom - extra - offset);
+      }
+
+      // Empty when the shift has no evidence for or against it.
+      [[nodiscard]] std::optional<Fit> evaluate(Mode mode, int shift, std::int64_t bound) {
+        Fit fit{.shift = shift};
+        frameRows(mode, fit);
         const int rows = fit.to - fit.from;
         if (rows < m_minOverlap) {
           return std::nullopt;
@@ -955,9 +1103,12 @@ namespace page_stitcher {
           return std::nullopt;
         }
         fit.missed = misses->pixels;
-        // A shift that has something to forgive needs half of the view; it can still speak against others.
-        const bool forgiving = mode == Mode::Resampled || fit.missed > 0;
-        const bool bounded = (!forgiving || rows * 2 >= m_rows)
+        fit.dropped = std::move(misses->dropped);
+        fit.places = misses->places;
+        // A shift that has something to forgive needs half of the view; it can still speak against others. A narrow
+        // column left out with misses away from the sides is forgiven too, as it may be what tells lines apart.
+        const bool forgiving = mode == Mode::Resampled || fit.missed > 0 || fit.places > 0;
+        const bool bounded = (!forgiving || rows * 2 >= m_viewRows)
             && static_cast<std::int64_t>(fit.missed) * kPatchPart <= static_cast<std::int64_t>(rows) * m_width;
 
         const auto from = static_cast<std::size_t>(fit.from);
@@ -1026,10 +1177,11 @@ namespace page_stitcher {
       }
 
       // True when rows [from, to) of `pixels` show up again up to `maxPeriod` rows away, reading no further than
-      // `reach` rows beyond them. Rows marked in `skip` say neither yes nor no.
+      // `reach` rows beyond them. Rows marked in `skip` say neither yes nor no. They show up where fewer than `bound`
+      // pixels differ; a window of fewer than `whole` rows may differ in as much less.
       [[nodiscard]] bool repeatsIn(
-          Mode mode, Rows pixels, Signatures signatures, int from, int to, int maxPeriod, int reach,
-          std::span<const std::uint8_t> skip = {}
+          Mode mode, Rows pixels, Signatures signatures, int from, int to, int maxPeriod, int reach, std::int64_t bound,
+          int whole, std::span<const std::uint8_t> skip = {}
       ) {
         const int lo = std::max(0, from - reach);
         const int hi = std::min(static_cast<int>(pixels.size()), to + reach);
@@ -1054,6 +1206,7 @@ namespace page_stitcher {
         // row outside it, so steps count from 1.
         const auto edge = [](int y, int step) { return step > 0 ? y : y + 1; };
         const auto window = [&](int start, int step, int count, int offset) {
+          const auto limit = static_cast<int>(std::max<std::int64_t>(1, bound * std::min(count, whole) / whole));
           // Rows that the window covers anyway, looked at first: one that differs for certain ends it at once.
           for (const int k : {count / 2, count / 4, count * 3 / 4, count - 1}) {
             const int y = start + k * step;
@@ -1062,7 +1215,7 @@ namespace page_stitcher {
                 && y + offset >= lo
                 && y + offset < hi
                 && !skipped(y, offset)
-                && differInAtLeast(mode, *signatures[y], *signatures[y + offset], m_margin)) {
+                && differInAtLeast(mode, *signatures[y], *signatures[y + offset], limit)) {
               return false;
             }
           }
@@ -1077,11 +1230,11 @@ namespace page_stitcher {
               continue;
             }
             if (signatures[y]->hash != signatures[y + offset]->hash) {
-              if (differInAtLeast(mode, *signatures[y], *signatures[y + offset], m_margin - missed)) {
+              if (differInAtLeast(mode, *signatures[y], *signatures[y + offset], limit - missed)) {
                 return false;
               }
               missed += compare(mode, pixels[y], pixels[y + offset], pixels[y + offset]);
-              if (missed >= m_margin) {
+              if (missed >= limit) {
                 return false;
               }
             }
@@ -1118,18 +1271,35 @@ namespace page_stitcher {
       // forgave are no evidence, so they cannot tell the periods apart either.
       [[nodiscard]] bool repeats(Mode mode, const Fit& fit) {
         const int rows = fit.to - fit.from;
+        const std::int64_t bound = rivalBound(fit.missed);
         if (rows * 2 >= m_rows) {
           std::vector<std::uint8_t> forgiven(static_cast<std::size_t>(m_rows), 0);
           for (const int y : fit.forgiven) {
             forgiven[static_cast<std::size_t>(y)] = 1;
           }
-          return repeatsIn(mode, m_view, m_signatures, fit.from, fit.to, rows - kProofRows, 0, forgiven);
+          // In a long overlap both positions are judged on what the fit is charged with: its dropped columns stay out.
+          const std::vector<std::uint32_t> mask = m_mask;
+          const std::vector<int> wholeBlocks = m_whole;
+          const bool hashesTell = m_hashesTell;
+          for (const int x : fit.dropped) {
+            m_mask[static_cast<std::size_t>(x)] = 0;
+            std::erase(m_whole, x / m_blockWidth);
+            m_hashesTell = false;
+          }
+          const bool found =
+              repeatsIn(mode, m_view, m_signatures, fit.from, fit.to, rows - kProofRows, 0, bound, rows, forgiven);
+          m_mask = mask;
+          m_whole = wholeBlocks;
+          m_hashesTell = hashesTell;
+          return found;
         }
         const int maxPeriod = rows + kMinOverlapCap;
         const int reach = maxPeriod + kMinOverlapCap;
         const int offset = m_lastTop + fit.shift;
-        return repeatsIn(mode, m_view, m_signatures, fit.from, fit.to, maxPeriod, reach)
-            || repeatsIn(mode, m_body, m_bodySignatures, offset + fit.from, offset + fit.to, maxPeriod, reach);
+        return repeatsIn(mode, m_view, m_signatures, fit.from, fit.to, maxPeriod, reach, bound, 1)
+            || repeatsIn(
+                   mode, m_body, m_bodySignatures, offset + fit.from, offset + fit.to, maxPeriod, reach, bound, 1
+            );
       }
 
       // A tolerant shift is only good to a row: the pixel differences pick among it and its neighbours. False when two
@@ -1150,6 +1320,7 @@ namespace page_stitcher {
       int m_lastTop; // body row that held view row 0 of the last placed picture; may lie outside the body
       int m_width;
       int m_rows;
+      int m_viewRows; // m_rows and the rows under bars
       int m_narrow;
       int m_minOverlap;
       int m_margin; // pixels that an in-place change may account for
@@ -1164,6 +1335,7 @@ namespace page_stitcher {
       std::vector<std::uint32_t> m_mask;
       std::vector<std::uint32_t> m_varies; // columns that differ from row to row, where some are unchanged
       std::vector<std::uint8_t> m_marks;
+      int m_side; // columns at each side where a scrollbar may be
       std::vector<std::uint8_t> m_content;
       bool m_hashesTell = false; // a changed row hash means a change in the compared columns
       std::vector<int> m_used;   // signature blocks that shifts are sought on
@@ -1304,9 +1476,9 @@ namespace page_stitcher {
   Outcome PageStitcher::place(const Picture& picture, const Placement& placement) {
     const int viewTop = m_headRows + placement.skipTop;
     // Rows that stay in place become the head or the foot when the last picture reached that end of the body, which
-    // therefore holds them. Otherwise they are only left out.
-    const bool atStart = m_barTop == 0 && m_lastTop == 0;
-    const bool atEnd = m_barBottom == 0 && m_lastTop + (m_height - m_headRows - m_footRows) == m_bodyRows;
+    // therefore holds them. Otherwise they are only left out, as after a loss, when nothing says that they stayed.
+    const bool atStart = !m_lost && m_barTop == 0 && m_lastTop == 0;
+    const bool atEnd = !m_lost && m_barBottom == 0 && m_lastTop + (m_height - m_headRows - m_footRows) == m_bodyRows;
     const int headMoved = atStart ? placement.fixedTop : 0;
     const int footMoved = atEnd ? placement.fixedBottom : 0;
     const int rows = placement.rows - placement.fixedTop - placement.fixedBottom;
@@ -1388,11 +1560,12 @@ namespace page_stitcher {
     m_lastTop = top + before - (firstRow - m_headRows);
     m_addedStart = before;
     m_addedEnd = after;
-    if (before > 0) {
-      return Grew{.rows = before, .at = Edge::Start};
+    // Grown rows are counted net of those dropped from under a bar.
+    if (before > placement.dropStart) {
+      return Grew{.rows = before - placement.dropStart, .at = Edge::Start};
     }
-    if (after > 0) {
-      return Grew{.rows = after, .at = Edge::End};
+    if (after > placement.dropEnd) {
+      return Grew{.rows = after - placement.dropEnd, .at = Edge::End};
     }
     return Seen{.offset = m_lastTop};
   }
@@ -1402,7 +1575,38 @@ namespace page_stitcher {
     if (viewRows < 2) {
       return Lost{};
     }
+    const int barTop = m_barTop;
+    const int barBottom = m_barBottom;
     findBars(picture);
+    const Outcome outcome = match(picture);
+    m_lost = std::holds_alternative<Lost>(outcome);
+    // A view that found no place teaches no bar.
+    if (m_lost) {
+      m_barTop = barTop;
+      m_barBottom = barBottom;
+    }
+    return outcome;
+  }
+
+  bool PageStitcher::movedWithPage(const Picture& picture, int from, int count, int shift) noexcept {
+    const auto hash = [&](int y) { return picture.signatures[static_cast<std::size_t>(m_headRows + y)].hash; };
+    int telling = 0;
+    for (int y = from; y < from + count; ++y) {
+      // Rows that the last picture added from there may be the bar's own.
+      const int at = m_lastTop + shift + y;
+      if (at < std::min(m_addedStart, m_barTop) || at >= m_bodyRows - std::min(m_addedEnd, m_barBottom)) {
+        continue;
+      }
+      if (hash(y) != bodySignature(at).hash) {
+        return false;
+      }
+      telling += y > from && hash(y) != hash(y - 1) ? 1 : 0;
+    }
+    return telling >= kBarRows;
+  }
+
+  Outcome PageStitcher::match(const Picture& picture) {
+    const int viewRows = m_height - m_headRows - m_footRows;
     // Rows that the last picture added from under a bar are not the page's.
     Placement placement;
     placement.dropStart = std::min(m_addedStart, m_barTop);
@@ -1428,14 +1632,22 @@ namespace page_stitcher {
         .body = body,
         .bodySignatures = bodySignatures,
         .lastTop = m_lastTop - placement.dropStart + m_barTop,
+        .viewRows = viewRows,
     };
     Matcher matcher(Rows(picture.rows).subspan(viewTop, signatures.size()), signatures, reference, m_width);
+    // Changed only when the view differs from the picture before, not merely from the page.
+    const auto changed = [&] {
+      const auto from = static_cast<std::ptrdiff_t>(m_headRows + m_barTop);
+      const auto to = static_cast<std::ptrdiff_t>(m_headRows + viewRows - m_barBottom);
+      return !std::ranges::equal(
+          picture.signatures.begin() + from, picture.signatures.begin() + to, m_previous.begin() + from,
+          m_previous.begin() + to, {}, &RowSignature::hash, &RowSignature::hash
+      );
+    };
     if (matcher.nothingMoved()) {
-      return Same{};
+      return Same{.changed = matcher.changeRecurs() && changed()};
     }
-    if (matcher.fixedColumnsTooWide()) {
-      return Lost{};
-    }
+    matcher.markVaryingColumns();
     for (const Mode mode : {Mode::Exact, Mode::Resampled}) {
       Fit fit;
       const Verdict verdict = matcher.search(mode, fit);
@@ -1444,7 +1656,19 @@ namespace page_stitcher {
       }
       if (verdict == Verdict::Found) {
         if (fit.shift == 0) {
-          return Same{};
+          return Same{.changed = changed()};
+        }
+        // A bar stays while the page moves under it. Rows taken for one that show what the page holds where the move
+        // brought them scrolled along, so there is no bar: the picture is matched again without it.
+        const bool noTop = m_barTop > 0 && movedWithPage(picture, 0, m_barTop, fit.shift);
+        const bool noBottom = m_barBottom > 0 && movedWithPage(picture, viewRows - m_barBottom, m_barBottom, fit.shift);
+        if (noTop || noBottom) {
+          m_barTop = noTop ? 0 : m_barTop;
+          m_barBottom = noBottom ? 0 : m_barBottom;
+          return match(picture);
+        }
+        if (matcher.fixedColumnsTooWide(mode, fit)) {
+          break;
         }
         placement.offset = reference.lastTop + fit.shift;
         placement.fixedTop = fit.fixedTop;

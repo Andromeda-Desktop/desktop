@@ -77,6 +77,8 @@ private:
   void teardownScriptWatch();
   void reloadScript();
   void handleResult(const scripting::ScriptResult& result);
+  // Queues handler(id, action); false, with a message when the plugin was disabled, when the runtime refuses it.
+  [[nodiscard]] bool callScript(std::string handler, const std::string& id, const std::string& action);
   // Prepend this provider's resolved prefix to a plugin-supplied sub-query, so a
   // rewritten launcher input keeps the provider active regardless of the configured
   // prefix. An empty prefix (global provider) yields the sub-query verbatim.

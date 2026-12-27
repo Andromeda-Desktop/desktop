@@ -95,6 +95,7 @@ public:
   void syncStickyModifiers();
   // Hides the center section of the islands bar on `output` while the center island takes its place.
   void setCenterCovered(wl_output* output, bool covered);
+  void setClockWidth(wl_output* output, float width);
   // The outputs a fullscreen window fills: the stats there read nothing.
   void setFullscreenOutputs(const std::vector<wl_output*>& outputs);
   // Nobody looks at the desktop: it is locked, or every display is off. The stats read nothing.

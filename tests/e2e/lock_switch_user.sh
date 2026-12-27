@@ -4,6 +4,8 @@
 # P2: a lock in its passwordless moment (grace_period_seconds) gives it up: a key no longer unlocks.
 # P3: the finger and face readers rest while somebody else is at the screen, and a match that comes in then opens
 # nothing; they listen again for the person who is back.
+# P4: a user who left with Ctrl+Alt+F-key has no output any more (the compositor drops them on a VT switch): Leaving
+# locks the session before an output is back, and then the lock screen draws there.
 # Writes lock-*.log, andromeda.log, mock.log and calls.txt to $OUT (default ./artifacts/lock-switch-user).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/lock-switch-user}
@@ -88,5 +90,22 @@ with_noctalia '
   gaze Finish sssb verify-match usable usable true
   wait_for "P3: a face match did not unlock" reached "session unlocked" 3
   echo "P3 pass: the readers follow who is at the screen"
+
+  "$ANDROMEDA" output-destroy HEADLESS-1 > /dev/null
+  sleep 0.5
+  leave "$(id -u)"
+  wait_for "P4: the session without an output did not lock" reached "session is locked" 4
+  frames=$(count "lock frame output=HEADLESS-1")
+  "$ANDROMEDA" output-create HEADLESS-1 > /dev/null
+  wait_for "P4: the lock screen did not draw on the output that came back" \
+    reached "lock frame output=HEADLESS-1" "$((frames + 1))"
+  come "$(id -u)"
+  : > "$OUT/calls.txt"
+  come 4242
+  come "$(id -u)"
+  wait_for "P4: the face reader does not listen for somebody who is back" verifying 1
+  gaze Finish sssb verify-match usable usable true
+  wait_for "P4: a face match did not unlock" reached "session unlocked" 4
+  echo "P4 pass: a session without an output locks"
   echo PASS
 '

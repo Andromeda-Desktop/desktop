@@ -1,9 +1,6 @@
 #include "output/output.h"
-#include "view/popup.h"
 
 #include "config/config.h"
-#include "protocols/async_file_writer.h"
-#include "server/desktop_shell.h"
 #include "config/resolve.h"
 #include "core/animation.h"
 #include "core/log.h"
@@ -23,27 +20,31 @@
 #include "output/identity.h"
 #include "output/magnifier.h"
 #include "output/mirror.h"
-#include "output/zoom.h"
 #include "output/mode_selection.h"
-#include "qos/holds.h"
 #include "output/rendered_state_commit.h"
 #include "output/screen_freeze.h"
 #include "output/sdr_format.h"
+#include "output/zoom.h"
 #include "overview/overview.h"
+#include "protocols/async_file_writer.h"
+#include "qos/holds.h"
 #include "scene/config_banner.h"
 #include "scene/fps_overlay.h"
 #include "scene/glass_panel.h"
 #include "scene/node.h"
 #include "scene/quit_confirm.h"
 #include "scene/screen_corners.h"
+#include "scene/shell_notice.h"
 #include "server/color_manager.h"
 #include "server/desktop_output_manager.h"
+#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/fifo.h"
 #include "server/greeter_mode.h"
 #include "server/ipc.h"
 #include "server/server.h"
 #include "server/still_capture.h"
+#include "view/popup.h"
 #include "view/snap_flyout.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -844,6 +845,12 @@ namespace andromeda {
       }
       m_desktopEnabled = finished.restore->desktopEnabled;
       m_dpmsOff = finished.restore->dpmsOff;
+      // A display that refused to come up, at resume or as the lid opens, must not count as lit: no input would try it
+      // again. It counts as switched off, which the next input ends.
+      if (!m_output->enabled && configuredPowered() && !m_configuredCommit.pending()) {
+        kLog.warn("output '{}': did not light up; the next input tries again", m_output->name);
+        m_dpmsOff = true;
+      }
     }
     // The lock focuses only active outputs: tell it once the commit settled the connector's enabled state.
     if (run.stageGeometry && finished.result != CommitResult::Pending) {
@@ -1394,7 +1401,7 @@ namespace andromeda {
     if (submitted) {
       SceneCommit observation(*this, submit.state);
       errno = 0;
-      committed = wlr_output_commit_state(m_output, &submit.state);
+      committed = !m_server->takeConfiguredCommitFailure() && wlr_output_commit_state(m_output, &submit.state);
       busy = !committed && errno == EBUSY;
     }
     if (submit.secureMask != nullptr) {
@@ -1806,17 +1813,21 @@ namespace andromeda {
 
     const PowerState previous = powerState();
     m_dpmsOff = dpmsOff;
-    return applyPowerChange(previous, m_lidDark);
+    return applyPowerChange(previous);
   }
 
   bool Output::setLidDark(bool dark) {
     if (m_lidDark == dark) {
       return true;
     }
-    const bool before = m_lidDark;
     m_lidDark = dark;
     kLog.info("output '{}': lid {}, panel power {}", m_output->name, dark ? "closed" : "opened", dpmsOff() ? "off" : "on");
-    return applyPowerChange(powerState(), before);
+    if (applyPowerChange(powerState())) {
+      return true;
+    }
+    // The panel did not go dark. One that did not light up is off by DPMS now (finishConfiguredRun).
+    m_lidDark = false;
+    return false;
   }
 
   bool Output::setSleepDark(bool dark) {
@@ -1825,16 +1836,15 @@ namespace andromeda {
     }
     const PowerState previous = powerState();
     m_sleepDark = dark;
-    if (applyPowerChange(previous, m_lidDark)) {
+    if (applyPowerChange(previous)) {
       return true;
     }
-    m_sleepDark = !dark;
+    m_sleepDark = false; // as in setLidDark
     return false;
   }
 
-  bool Output::applyPowerChange(PowerState previous, bool lidDarkBefore) {
+  bool Output::applyPowerChange(PowerState previous) {
     if (applyConfiguredState(previous) == CommitResult::Failed) {
-      m_lidDark = lidDarkBefore;
       return false;
     }
     for (const auto& output : m_server->outputs()) {
@@ -2423,7 +2433,8 @@ namespace andromeda {
       const char* value = std::getenv("ANDROMEDA_LATE_LATCH");
       return value != nullptr && std::string_view(value) == "0";
     }();
-    // Only a frame that is the game's buffer alone, unrendered: a composited frame needs its own time before the vblank.
+    // Only a frame that is a fullscreen client's buffer alone, unrendered: a composited frame needs its own time before
+    // the vblank.
     // m_refreshNs is 0 under variable refresh, where a frame shows as soon as it is ready.
     wlr_surface* surface = !kOff && m_refreshNs != 0 && m_builtScanout->active ? scannedOutSurface() : nullptr;
     const View* view = surface != nullptr ? tearingCandidate() : nullptr;
@@ -2440,7 +2451,11 @@ namespace andromeda {
         || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
         || m_server->animationsActiveFor(this) || externalRenderLocks() > 0 || tearingRequested()
         || !outputFrameAllowed(m_server->stopping(), m_server->session());
-    armLateLatch(m_lateLatch.holdUntil(nowNs, busy ? 0 : m_lastPresentNs));
+    // A scene that changed its layout since the scanned-out frame, or a buffer of another kind, may need drawing: that
+    // frame cannot wait.
+    const wlr_scene_buffer* scanned = wlr_scene_output_direct_scanout_buffer(m_sceneOutput);
+    const bool samePlainScanout = m_plainScanout.has_value() && m_plainScanout == plainScanoutOf(scanned);
+    armLateLatch(m_lateLatch.holdUntil(nowNs, busy || !samePlainScanout ? 0 : m_lastPresentNs));
     return m_lateLatchTimer.at() != 0;
   }
 
@@ -2770,7 +2785,26 @@ namespace andromeda {
     // the scene, and avoid attributing a later cursor or metadata commit to an earlier failed scene build.
     m_buffer = state.buffer;
     m_state = output.builtDirectScanout();
+    if (wlr_scene_output_direct_scanout_status(output.m_sceneOutput) == WLR_SCENE_DIRECT_SCANOUT_ACTIVE) {
+      m_plain = output.plainScanoutOf(wlr_scene_output_direct_scanout_buffer(output.m_sceneOutput));
+    }
+    // Unknown until the backend takes this frame.
+    output.m_plainScanout.reset();
     m_commit.connect(&output.m_output->events.commit, this, onCommit);
+  }
+
+  std::optional<Output::PlainScanout> Output::plainScanoutOf(const wlr_scene_buffer* buffer) const {
+    wlr_dmabuf_attributes dmabuf{};
+    if (buffer == nullptr || !wlr_scene_buffer_get_plane_dmabuf(buffer, &dmabuf)) {
+      return std::nullopt;
+    }
+    return PlainScanout{
+        .sceneSerial = wlr_scene_hit_serial(m_server->scene()),
+        .format = dmabuf.format,
+        .modifier = dmabuf.modifier,
+        .width = dmabuf.width,
+        .height = dmabuf.height,
+    };
   }
 
   Output::SceneCommit::~SceneCommit() = default;
@@ -2785,6 +2819,7 @@ namespace andromeda {
       return;
     }
     self->m_output.recordDirectScanout(*self->m_state, event->output->commit_seq);
+    self->m_output.m_plainScanout = self->m_plain;
     self->m_counted = true;
     if (self->m_grouped) {
       return;
@@ -3414,6 +3449,9 @@ namespace andromeda {
     } else if (m_server->configBanner() != nullptr && m_server->configBanner()->visible()) {
       tearingFrameEligible = false;
       m_tearingFallbackReason = "configuration banner visible";
+    } else if (m_server->shellNotice() != nullptr && m_server->shellNotice()->visible()) {
+      tearingFrameEligible = false;
+      m_tearingFallbackReason = "missing shell notice visible";
     } else if (m_server->quitConfirm() != nullptr && m_server->quitConfirm()->visible()) {
       tearingFrameEligible = false;
       m_tearingFallbackReason = "quit confirmation visible";
@@ -3699,6 +3737,7 @@ namespace andromeda {
     bool& busyRetry = frame.busyRetry;
     if (frame.rendered) {
       wlr_output_state& state = frame.state;
+      const bool drawn = submitted;
       // A capture that began while the frame was drawn would copy effects it must not show: draw the frame again.
       if ((!m_effectCaptureBuilt && effectCapturePending(captureRenderLocks(externalRenderLocks())))
           || (!m_exclusion && captureExclusionWanted())) {
@@ -3759,7 +3798,8 @@ namespace andromeda {
           SceneCommit observation(*this, state, false, zoom);
           errno = 0;
           commitOk = wlr_output_commit_state(m_output, &state);
-          if (commitOk) {
+          // A held frame that had to be drawn after all says nothing about the margin.
+          if (commitOk && observation.plainScanout()) {
             m_lateLatch.committed();
           }
           m_stallProbe.mark(StallProbe::Mark::CommitEnd);
@@ -3841,7 +3881,8 @@ namespace andromeda {
 
       wlr_output_state_finish(&state);
       if (discard) {
-        wlr_scene_output_discard_frame(m_sceneOutput);
+        // A frame that was drawn and only needs another picture for a capture says nothing against its planes.
+        wlr_scene_output_discard_frame(m_sceneOutput, submitted || !drawn);
       }
       commitFailed = !commitOk;
     }

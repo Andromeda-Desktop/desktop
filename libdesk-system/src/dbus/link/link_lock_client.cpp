@@ -32,7 +32,6 @@ LinkLockClient::LinkLockClient(SessionBus& bus) {
       bus.connection(), kLinkBusName,
       [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
         clearPhoneState();
-        m_call.reset();
         notify();
         if (!newOwner.empty()) {
           refresh();

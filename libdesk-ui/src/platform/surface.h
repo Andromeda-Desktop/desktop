@@ -294,6 +294,8 @@ public:
   [[nodiscard]] static bool hasPendingFrameWork();
   // A first buffer was committed.
   [[nodiscard]] bool presentedOnce() const noexcept { return m_presentedOnce; }
+  // A change waits to be drawn, or for the retry of a refused frame.
+  [[nodiscard]] bool redrawPending() const noexcept;
   static void drainPendingFrameWork();
   [[nodiscard]] static bool hasPendingRenders();
   static void drainPendingRenders();
@@ -372,6 +374,7 @@ private:
   void queueRender();
   void cancelQueuedRender();
   void renderQueuedFrame();
+  void retryRender();
   void cancelQueuedStateCommit();
   void commitQueuedState();
   bool ensureRenderTargetReady();

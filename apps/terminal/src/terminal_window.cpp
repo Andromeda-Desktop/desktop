@@ -136,7 +136,7 @@ namespace term {
 
   TerminalWindow::TerminalWindow(AppLoop& loop, AppWindow& window, AppNotifier& notifier, AgentHosts agents,
                                  ThumbnailService& thumbnails, SettingsStore& settings,
-                                 const std::vector<WindowOrigin>& origins, std::function<void()> close,
+                                 const std::vector<WindowOrigin>& origins, std::function<void(LayoutSave)> close,
                                  std::function<void(LayoutSave)> sessionsChanged,
                                  std::function<void(const std::string& token, std::vector<WindowOrigin> origins)> newWindow,
                                  std::function<void(const std::string& token)> preferences, ChooseSaveFile chooseSaveFile,
@@ -1066,7 +1066,7 @@ namespace term {
       m_sessionsChanged(save);
     }
     if (result == ApplyResult::LastClosed) {
-      m_close();
+      m_close(save);
       return;
     }
     if (regroup) {
@@ -1794,6 +1794,11 @@ fi)", {path, prompt})});
       return true;
     }
     const auto it = std::ranges::find(m_views, session.id, &Session::id);
+    // An agent's turn, also while it waits for a permission: nothing brings it back once it is closed.
+    if (const AgentView* agent = it != m_views.end() ? it->view->agent() : nullptr; agent != nullptr) {
+      const agent::Session* model = agent->session();
+      return model != nullptr && model->phase() == agent::Phase::Working;
+    }
     TerminalView* terminal = it != m_views.end() ? it->view->terminal() : nullptr;
     return terminal != nullptr && terminal->runsUnmarkedJob();
   }
@@ -1914,6 +1919,9 @@ fi)", {path, prompt})});
         if (!name.empty() && name.size() < command.size()) {
           name += "…";
         }
+      }
+      if (const auto it = std::ranges::find(m_views, target, &Session::id); it != m_views.end() && it->view->agent() != nullptr) {
+        name = it->view->agent()->agentName();
       }
       if (!commands.empty()) {
         commands += ", ";

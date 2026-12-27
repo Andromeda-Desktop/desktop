@@ -43,6 +43,7 @@ namespace {
     std::string commands;
     bool running = true;
     std::string inputModel = "passive";
+    bool logModifiers = std::getenv("LOG_MODIFIERS") != nullptr;
   };
 
   xcb_atom_t internAtom(xcb_connection_t* connection, std::string_view name) {
@@ -227,6 +228,9 @@ namespace {
           "key window={} code={} state={}", windowName(state, key.event), key.detail,
           type == XCB_KEY_PRESS ? "pressed" : "released"
       );
+      if (state.logModifiers) {
+        std::println("key-modifiers code={} before={}", key.detail, key.state);
+      }
       return;
     }
     if (type == XCB_BUTTON_PRESS || type == XCB_BUTTON_RELEASE) {

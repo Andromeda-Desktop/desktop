@@ -126,8 +126,8 @@ namespace desk {
         return;
       auto picked = std::move(entry->second.picked);
       m_requests.erase(entry);
-      // A newer request may have arrived after this result was already queued.
-      if (id == m_latestRequest && picked)
+      // Empty when a newer request arrived after this result was already queued: that one cancelled it.
+      if (picked)
         picked(std::move(paths));
     });
   }
@@ -177,8 +177,10 @@ namespace desk {
     const auto id = ++nextRequestId;
     const auto previousId = std::exchange(m_latestRequest, id);
     if (const auto it = m_requests.find(previousId); it != m_requests.end()) {
-      // Do not hold captures from a superseded continuation while waiting for its method reply.
-      it->second.picked = {};
+      // The superseded request is over for its caller now, whenever its method reply comes.
+      if (it->second.picked) {
+        DeferredCall::callLaterIfAlive(m_alive, [stale = std::exchange(it->second.picked, {})] { stale({}); });
+      }
       it->second.earlyResponse.reset();
       closeRequest(previousId, it->second);
     }

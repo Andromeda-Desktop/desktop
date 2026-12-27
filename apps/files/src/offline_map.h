@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,8 @@ namespace offline_map {
   };
 
   [[nodiscard]] Picture render(double latitude, double longitude, int width, int height, float scale);
+  // The same without the coordinates: none when no place is near.
+  [[nodiscard]] std::optional<std::string> nearestPlace(double latitude, double longitude);
   // "Kathmandu, Nepal" for the nearest place of 15 000+ people within 50 km, else the coordinates.
   [[nodiscard]] std::string placeName(double latitude, double longitude);
 

@@ -94,5 +94,5 @@ void Starred::save() const {
   for (const fs::path& p : m_paths) {
     list.push_back(p.string());
   }
-  writeStateFile(storePath(), list.dump(1));
+  writeStateJson(storePath(), list, 1);
 }

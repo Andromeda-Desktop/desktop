@@ -150,6 +150,7 @@
     "name": "Cattura schermo",
     "options": "Opzioni",
     "other-folder": "Altra in Impostazioni…",
+    "page": "Pagina",
     "photo": "Foto",
     "pointer": "Puntatore",
     "preview": {
@@ -181,6 +182,18 @@
     "shown": "Visibile",
     "stop-timer": "Ferma il timer, {seconds} s rimasti",
     "timer": "Timer",
+    "whole-page": {
+      "close": "Chiudi",
+      "done": "Fatto",
+      "full": "La pagina ha raggiunto la lunghezza massima",
+      "lost": "Scorri un po' indietro",
+      "page-end": "Fine della pagina",
+      "scroll": "Scorri la pagina",
+      "scroll-itself": "Scorrimento auto",
+      "scrolling": "Scorrimento in corso…",
+      "stop": "Ferma",
+      "title": "Pagina intera"
+    },
     "window": "Finestra"
   },
   "clipboard": {

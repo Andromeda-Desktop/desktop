@@ -58,8 +58,8 @@ public:
   [[nodiscard]] bool focused() const;
   void setEnabled(bool enabled);
   void show(float value);
-  // The photo in the strip, and the rest of its light as it is now.
-  void setPicture(TextureHandle picture);
+  // The photo in the strip, with its `photo_edit::Beyond` if it has one, and the rest of its light as it is now.
+  void setPicture(TextureHandle picture, TextureId beyond = {}, float top = 1.0F);
   void setGrade(const photo_edit::Grade& grade);
   // A wedge between lines and letters: another name and another range.
   void setWedge(const std::string& name, float least, float reach, float rest, bool letters);

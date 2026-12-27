@@ -1597,6 +1597,7 @@ void RenderContext::drawNodeSelf(
           .fragment = shader->fragment(),
           .texture = shader->texture(),
           .uniforms = shader->uniforms(),
+          .textures = shader->textures(),
           .surfaceWidth = sw,
           .surfaceHeight = sh,
           .quadWidth = node->width(),

@@ -5,6 +5,7 @@
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_area.h"
 #include "shell/bar/widget.h"
+#include "shell/dock/clock_icon.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
 #include "system/window_state.h"
@@ -236,7 +237,6 @@ private:
     Box* activeIndicator = nullptr;
     // Running-bar mode: the fill_1 cell behind the focused app's button.
     Box* activeCell = nullptr;
-    Box* minimizeIndicator = nullptr;
     // Running-bar mode: how far the app's work is, in place of the running bar.
     ProgressBar* progress = nullptr;
     Box* hoverBox = nullptr;
@@ -434,6 +434,7 @@ private:
   std::uint64_t m_taskVersion = 0;
   // Non-owning; cleared before task-strip children are destroyed.
   std::vector<TaskTile> m_taskTiles;
+  std::vector<shell::dock::ClockHands> m_clocks; // non-owning, cleared with m_taskTiles
   std::unique_ptr<WindowMenuWidget> m_appMenu;
   Node* m_menuTile = nullptr;
   float m_menuTileWidth = 0.0F;

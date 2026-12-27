@@ -2,7 +2,8 @@
 # Settings › Software Update against mock Update1 + UpdateHelper1 (tests/e2e/mock_update.py) and the stand-in for the
 # store's service (store_stub.py): the news-gated page, a click on "I have read this" (helper then session MarkNewsRead),
 # a click on Update Now (Upgrade false, progress, Finished, re-check; the app that wants more access waits for a click on
-# Allow and update), and an upgrade another client starts (running, restart needed). Light/dark screenshots in $OUT.
+# Allow and update), and an upgrade another client starts (running, restart needed: the package log names a kernel).
+# settings_update_restart.sh has an update from a terminal and restarts. Light/dark screenshots in $OUT.
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/settings-update}
 source "$(dirname "$0")/lib.sh"
@@ -55,7 +56,7 @@ BEFORE_NOCTALIA='
   sleep 1.6  # real time: the mock answers a check after 1 s
   grim "$OUT/update-asks-dark.png"
   if called "Update org.inkscape.Inkscape.*"; then echo "FAIL: an app that wants more access was updated unasked"; exit 1; fi
-  "$POINTER" 1280 720 move 1103 349 click 272 > /dev/null    # Allow and update
+  "$POINTER" 1280 720 move 1103 430 click 272 > /dev/null    # Allow and update
   wait_for "Allow and update did not update the app" called "Update org.inkscape.Inkscape files:host"
   sleep 2
   grim "$OUT/update-allowed-dark.png"
@@ -65,6 +66,7 @@ BEFORE_NOCTALIA='
   helper org.andromeda.UpdateHelper1 /org/andromeda/UpdateHelper1 org.andromeda.UpdateHelper1.Upgrade boolean:false
   wait_calls "^Check" 4
   sleep 1.6  # real time: the mock answers a check after 1 s
+  WAIT_S=5 wait_for "a kernel update did not ask for a restart" grep -q "installed updates need a restart: system" "$OUT/noctalia.log"
   grim "$OUT/update-restart-dark.png"
   "$NOCTALIA" msg theme-mode-set light > /dev/null
   sleep 0.5

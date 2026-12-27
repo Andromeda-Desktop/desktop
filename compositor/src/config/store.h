@@ -40,8 +40,8 @@ namespace andromeda {
     applyOverrides(toml::table overrides, bool rejectNewDiagnostics, std::string& errors);
 
     [[nodiscard]] const Config& config() const { return m_config; }
-    // What the file, overrides and settings layers set, before the accessibility layer (applyLiveAppearance) and
-    // animation.speed resolve config(). Settings read back these values.
+    // What the file, overrides and settings layers set, before a plain start, the accessibility layer
+    // (applyLiveAppearance) and animation.speed resolve config(). Settings read back these values.
     [[nodiscard]] const Config& resolved() const { return m_resolved; }
     // Values set by `andromeda config set`. Every load lays them over the file and its includes; `load` starts without.
     [[nodiscard]] const toml::table& overrides() const { return m_overrides; }
@@ -83,6 +83,9 @@ namespace andromeda {
     commit(Config&& config, toml::table&& effective, std::filesystem::path rootPath, bool fileMissing);
     void setMissingIncludes(bool missing) { m_missingIncludes = missing; }
     void setRootPath(std::filesystem::path path, bool explicitPath);
+    // A plain start (config/plain_start.h): every load from now on leaves the user's extras out of config().
+    void setPlain(bool plain) { m_plain = plain; }
+    [[nodiscard]] bool plain() const { return m_plain; }
     // True while the packaged config's shortcuts sit under the user's file, which then drops retired shipped lines.
     [[nodiscard]] bool layeredKeybinds() const { return m_layeredKeybinds; }
     void setLayeredKeybinds(bool layered) { m_layeredKeybinds = layered; }
@@ -117,6 +120,7 @@ namespace andromeda {
     std::vector<RootOutputTable> m_rootOutputTables;
     bool m_explicitPath = false;
     bool m_layeredKeybinds = false;
+    bool m_plain = false;
     bool m_fileMissing = false;
     bool m_missingIncludes = false;
     uint64_t m_generation = 0;

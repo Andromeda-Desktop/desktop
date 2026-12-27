@@ -42,7 +42,9 @@ namespace {
 int main(int argc, char** argv) {
   TEST_CHECK(argc == 2);
   const std::string mode{argv[1]};
-  TEST_CHECK(mode == "discovery" || mode == "registration" || mode == "vanished" || mode == "connections");
+  TEST_CHECK(
+      mode == "discovery" || mode == "registration" || mode == "vanished" || mode == "connections" || mode == "takeover"
+  );
   if (mode == "connections") {
     SessionBus bus;
     TrayService tray(bus);
@@ -82,6 +84,46 @@ int main(int argc, char** argv) {
     for (auto& connection : connections) {
       connection->leaveEventLoop();
     }
+    return 0;
+  }
+  if (mode == "takeover") {
+    // Another program is the watcher when the shell starts, and knows one item.
+    const std::vector<std::string> known{"org.example.Sync/StatusNotifierItem"};
+    auto app = sdbus::createSessionBusConnection();
+    app->requestName(sdbus::ServiceName{"org.example.Sync"});
+    auto appItem = sdbus::createObject(*app, sdbus::ObjectPath{"/StatusNotifierItem"});
+    appItem->addVTable(sdbus::registerProperty("IconName").withGetter([]() { return std::string{"test-tray-icon"}; })
+    ).forInterface(kItemInterface);
+    app->enterEventLoopAsync();
+    auto outside = sdbus::createSessionBusConnection();
+    auto outsideWatcher = sdbus::createObject(*outside, sdbus::ObjectPath{"/StatusNotifierWatcher"});
+    outsideWatcher
+        ->addVTable(
+            sdbus::registerMethod("RegisterStatusNotifierHost").implementedAs([](const std::string&) {}),
+            sdbus::registerProperty("RegisteredStatusNotifierItems").withGetter([&known]() { return known; })
+        )
+        .forInterface(kWatcherInterface);
+    outside->requestName(sdbus::ServiceName{kWatcherInterface});
+    outside->enterEventLoopAsync();
+
+    SessionBus bus;
+    TrayService tray(bus);
+    tray.start();
+    TEST_CHECK(drainUntil(bus, [&]() { return tray.itemCount() == 1; }));
+
+    // It leaves for good: the known item is back without registering again, and a new one finds a watcher.
+    outside->releaseName(sdbus::ServiceName{kWatcherInterface});
+    TEST_CHECK(drainUntil(bus, [&]() { return tray.itemCount() == 0; }));
+    TEST_CHECK(drainUntil(bus, [&]() { return tray.itemCount() == 1; }));
+    auto late = sdbus::createSessionBusConnection();
+    sdbus::createProxy(*late, sdbus::ServiceName{kWatcherInterface}, sdbus::ObjectPath{"/StatusNotifierWatcher"})
+        ->callMethod("RegisterStatusNotifierItem")
+        .onInterface(kWatcherInterface)
+        .withArguments(std::string{"/StatusNotifierItem"})
+        .dontExpectReply();
+    TEST_CHECK(drainUntil(bus, [&]() { return tray.itemCount() == 2; }));
+    outside->leaveEventLoop();
+    app->leaveEventLoop();
     return 0;
   }
   if (mode == "vanished") {

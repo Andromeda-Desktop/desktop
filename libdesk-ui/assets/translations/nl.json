@@ -140,6 +140,7 @@
     "name": "Schermafbeelding",
     "options": "Opties",
     "other-folder": "Andere in Instellingen…",
+    "page": "Pagina",
     "photo": "Foto",
     "pointer": "Aanwijzer",
     "preview": {
@@ -171,6 +172,18 @@
     "shown": "Zichtbaar",
     "stop-timer": "Stop de timer, nog {seconds} s",
     "timer": "Timer",
+    "whole-page": {
+      "close": "Sluiten",
+      "done": "Gereed",
+      "full": "De pagina heeft de maximale lengte bereikt",
+      "lost": "Scroll een stukje terug",
+      "page-end": "Einde van de pagina",
+      "scroll": "Scroll door de pagina",
+      "scroll-itself": "Vanzelf scrollen",
+      "scrolling": "Scrollen…",
+      "stop": "Stoppen",
+      "title": "Hele pagina"
+    },
     "window": "Venster"
   },
   "clipboard": {

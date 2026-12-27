@@ -18,6 +18,7 @@ namespace {
   }
   // Under the subtitle list: a separator, Add Subtitle File and Appearance.
   float actionsHeight() { return Tokens::componentMenuSeparator + 2.0F * Tokens::componentMenuItem; }
+  float timingHeight(const TrackPanel::Lists& lists) { return lists.timing ? SubtitleTiming::blockHeight() : 0.0F; }
   float switchHeight() { return Tokens::componentMenuPadding + Tokens::componentSegmentedHeight; }
   constexpr std::size_t kAppearanceRow = 2; // under the separator and Add Subtitle File
   constexpr std::size_t kMostRows = 10;
@@ -45,13 +46,13 @@ void TrackPanel::fit(Lists& lists, float available) {
   case Layout::Columns:
   case Layout::SubtitlesOnly: {
     const float top = Tokens::componentMenuHeader + 2.0F * pad;
-    lists.subtitleRows = std::min(lists.subtitles.size(), rowsIn(available - top - actionsHeight()));
+    lists.subtitleRows = std::min(lists.subtitles.size(), rowsIn(available - top - timingHeight(lists) - actionsHeight()));
     lists.audioRows = std::min(lists.audio.size(), rowsIn(available - top));
     return;
   }
   case Layout::Switched: {
     const float top = switchHeight() + 2.0F * pad;
-    lists.subtitleRows = std::min(lists.subtitles.size(), rowsIn(available - top - actionsHeight()));
+    lists.subtitleRows = std::min(lists.subtitles.size(), rowsIn(available - top - timingHeight(lists) - actionsHeight()));
     lists.audioRows = std::min(lists.audio.size(), rowsIn(available - top));
     return;
   }
@@ -72,7 +73,7 @@ float TrackPanel::panelHeight(const Lists& lists, Page page) {
     return appearanceHeight();
   }
   const float pad = Tokens::componentMenuPadding;
-  const float subtitles = listHeight(lists.subtitleRows) - 2.0F * pad + actionsHeight() + 2.0F * pad;
+  const float subtitles = listHeight(lists.subtitleRows) + timingHeight(lists) + actionsHeight();
   const float audio = listHeight(lists.audioRows);
   switch (lists.layout) {
   case Layout::SubtitlesOnly: return Tokens::componentMenuHeader + subtitles;
@@ -83,9 +84,9 @@ float TrackPanel::panelHeight(const Lists& lists, Page page) {
 }
 
 TrackPanel::TrackPanel(float scale, Page page, int direction, const Lists& lists, Caption style, bool boxSupported,
-                       Pick pick, Apply apply)
+                       Pick pick, Apply apply, SubtitleTiming::Host timing)
     : m_scale(scale), m_direction(direction), m_pageKind(page), m_layout(lists.layout), m_style(style),
-      m_boxSupported(boxSupported), m_pick(std::move(pick)), m_apply(std::move(apply)) {
+      m_boxSupported(boxSupported), m_pick(std::move(pick)), m_apply(std::move(apply)), m_timingHost(std::move(timing)) {
   setClipChildren(true);
   switch (page) {
   case Page::Tracks: buildTracks(lists); return;
@@ -155,6 +156,13 @@ void TrackPanel::buildTracks(const Lists& lists) {
     float y = 0.0F;
     node->addChild(list(rows, std::move(entries), count));
     y += listHeight(count) * s - 2.0F * pad;
+    if (actions && lists.timing) {
+      auto timing = std::make_unique<SubtitleTiming>(s, column, m_timingHost);
+      m_timing = timing.get();
+      timing->setPosition(0.0F, y + pad); // its line stands where the one of the actions would
+      y += timing->height();
+      node->addChild(std::move(timing));
+    }
     if (actions) {
       auto more = menu({{.separator = true},
                         {.id = kAdd, .label = i18n::tr("player.tracks.add"), .glyph = "folder-plus"},
@@ -350,6 +358,9 @@ bool TrackPanel::handlePopoverKey(const KeyboardEvent& event) {
       return true;
     }
     return false;
+  }
+  if (m_timing != nullptr && m_timing->focused() && !key(KeybindAction::Up) && !key(KeybindAction::Down)) {
+    return false; // Left and Right move its slider, Return presses its buttons
   }
   List* current = focused();
   const bool forward = Style::rtl() ? key(KeybindAction::Left) : key(KeybindAction::Right);

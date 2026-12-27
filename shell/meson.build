@@ -384,6 +384,7 @@ _noctalia_source_paths = [
   'src/app/application_plugins.cpp',
   'src/app/application_poll_sources.cpp',
   'src/app/application_services.cpp',
+  'src/app/bluetooth_pairing_notice.cpp',
   'src/app/modules/bluetooth_module.cpp',
   'src/app/modules/mpris_module.cpp',
   'src/app/modules/ui_modules.cpp',
@@ -393,7 +394,9 @@ _noctalia_source_paths = [
   'src/app/service_host.cpp',
   'src/app/application_ui.cpp',
   'src/app/greeter_sync.cpp',
+  'src/app/application_safe_mode.cpp',
   'src/app/lock_app.cpp',
+  'src/app/frozen_end.cpp',
   'src/app/main_loop.cpp',
   'src/app/single_instance_lock.cpp',
   'src/auth/biometric_enrollment.cpp',
@@ -452,7 +455,6 @@ _noctalia_source_paths = [
   'src/dbus/link/link_service.cpp',
   'src/dbus/link/link_device_state.cpp',
   'src/dbus/link/quickshare_service.cpp',
-  'src/dbus/andromeda/dbus_speech_client.cpp',
   'src/dbus/andromeda/lock_notice_client.cpp',
   'src/dbus/andromeda/lock_service.cpp',
   'src/dbus/andromeda/alarm_bus_service.cpp',
@@ -582,6 +584,7 @@ _noctalia_source_paths = [
   'src/shell/bar/bar_surface.cpp',
   'src/shell/bar/bar_widget_host.cpp',
   'src/shell/clipboard/clipboard_paste.cpp',
+  'src/shell/dock/clock_icon.cpp',
   'src/shell/dock/dock.cpp',
   'src/shell/dock/dock_context_menu.cpp',
   'src/shell/dock/dock_focus.cpp',
@@ -642,6 +645,7 @@ _noctalia_source_paths = [
   'src/shell/calendar_panel/timer_panel.cpp',
   'src/shell/stats/game_part.cpp',
   'src/shell/stats/game_view.cpp',
+  'src/shell/safe_mode/safe_mode_panel.cpp',
   'src/shell/stats/stats_panel.cpp',
   'src/shell/launcher/launcher_panel_actions.cpp',
   'src/shell/launcher/launcher_panel_habits.cpp',
@@ -677,6 +681,7 @@ _noctalia_source_paths = [
   'src/shell/lockscreen/lock_editor_wallpaper.cpp',
   'src/shell/lockscreen/lock_thumbnail.cpp',
   'src/shell/lockscreen/lock_notice_groups.cpp',
+  'src/shell/lockscreen/lock_recovery.cpp',
   'src/shell/lockscreen/lock_screen.cpp',
   'src/shell/lockscreen/lockscreen_session_actions.cpp',
   'src/shell/lockscreen/lock_phone_row.cpp',
@@ -729,6 +734,7 @@ _noctalia_source_paths = [
   'src/shell/session/people_tile.cpp',
   'src/shell/session/session_guard.cpp',
   'src/shell/display_mode/display_mode_panel.cpp',
+  'src/app/safe_mode.cpp',
   'src/shell/desktop_layout/desktop_layout.cpp',
   'src/shell/setup_wizard/setup_wizard_import.cpp',
   'src/shell/setup_wizard/setup_wizard_panel.cpp',
@@ -751,6 +757,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_page_columns.cpp',
   'src/shell/settings/settings_content_plugins.cpp',
   'src/shell/settings/settings_color_profiles.cpp',
+  'src/shell/settings/display_undo.cpp',
   'src/shell/settings/settings_content_displays.cpp',
   'src/shell/settings/gesture_choices.cpp',
   'src/shell/settings/settings_content_appearance.cpp',
@@ -800,6 +807,10 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content_bluetooth.cpp',
   'src/shell/settings/settings_content_printers.cpp',
   'src/shell/settings/printers_model.cpp',
+  'src/shell/settings/android_info.cpp',
+  'src/shell/settings/android_model.cpp',
+  'src/shell/settings/settings_content_android.cpp',
+  'src/shell/settings/settings_window_android.cpp',
   'src/shell/settings/settings_window_printers.cpp',
   'src/shell/settings/settings_content_network.cpp',
   'src/shell/settings/settings_content_sound.cpp',
@@ -916,6 +927,7 @@ _noctalia_source_paths = [
   'src/shell/bar/widgets/clock_widget.cpp',
   'src/shell/bar/widgets/clock_widget_definition.cpp',
   'src/shell/bar/widgets/debug_indicator_widget.cpp',
+  'src/shell/bar/widgets/safe_mode_widget.cpp',
   'src/shell/bar/widgets/sticky_keys_widget.cpp',
   'src/shell/bar/widgets/keyboard_layout_widget.cpp',
   'src/shell/bar/widgets/keyboard_layout_widget_definition.cpp',
@@ -1026,6 +1038,11 @@ _noctalia_source_paths = [
   'src/capture/capture_preview.cpp',
   'src/capture/capture_preview_ui.cpp',
   'src/capture/page_stitcher.cpp',
+  'src/capture/area_scroller.cpp',
+  'src/capture/page_capture.cpp',
+  'src/capture/page_scroller.cpp',
+  'src/capture/page_preview.cpp',
+  'src/capture/page_view.cpp',
   'src/capture/capture_overlay.cpp',
   'src/capture/capture_overlay_countdown.cpp',
   'src/capture/capture_bar.cpp',
@@ -1069,7 +1086,6 @@ _noctalia_source_paths = [
   'src/system/weather_service.cpp',
   'src/system/xdg_autostart.cpp',
   'src/time/time_service.cpp',
-  'src/calendar/bikram_sambat.cpp',
   'src/calendar/calendar_view.cpp',
   'src/scripting/pixel_stream_view.cpp',
   'src/shell/settings/keybind_recorder.cpp',
@@ -1436,6 +1452,7 @@ if build_tests
   _cpp_test_names = [
     'async_file_writer',
     'desktop_theme',
+    'frozen_end',
     'theme_switch_model',
     'theme_package',
     'theme_resolve',
@@ -1486,11 +1503,13 @@ if build_tests
     'battery_tone',
     'brightness_schedule',
     'idle_dim',
+    'dimmed_levels',
     'idle_times',
     'battery_health',
     'battery_hook_state',
     'battery_warning_threshold',
     'bikram_sambat',
+    'bluetooth_pairing_notice',
     'bluetooth_uuid_names',
     'bounded_cache',
     'button_layout',
@@ -1499,6 +1518,7 @@ if build_tests
     'calendar_cache_permissions',
     'calendar_credential_store',
     'calendar_discovery_state',
+    'calendar_late_cache',
     'calendar_local_edit',
     'calendar_stale_refresh',
     'calendar_reminder_monitor',
@@ -1517,6 +1537,8 @@ if build_tests
     'surface_presence',
     'service_readiness',
     'surface_state_commit',
+    'surface_scale_drain',
+    'signal',
     'chrome_hiding',
     'chrome_transition',
     'clipboard_persistence_model',
@@ -1625,11 +1647,13 @@ if build_tests
     'input_bidi',
     'input_dispatcher',
     'input_password_mode',
+    'input_late_paste',
     'large_text',
     'shell_focus',
     'input_readline_shortcuts',
     'multi_click',
     'dmenu_exec',
+    'dmenu_ipc',
     'emoji_provider',
     'ipc_service',
     'askpass_request',
@@ -1679,9 +1703,12 @@ if build_tests
     'lock_lifecycle',
     'lock_before_sleep',
     'screen_off_lock',
+    'refused_sleep',
     'password_requirement',
+    'safe_mode',
     'session_action_runner',
     'lock_client_state',
+    'lock_recovery',
     'lock_notice_groups',
     'lock_prompt_hint',
     'power_inhibitors',
@@ -1700,6 +1727,7 @@ if build_tests
     'picture_read',
     'galaxy_render',
     'glyph_change_render',
+    'joined_letters_render',
     'render_occlusion',
     'lockscreen_session_actions',
     'legacy_home_move',
@@ -1717,7 +1745,9 @@ if build_tests
     'focus',
     'focus_triggers',
     'app_access',
+    'android_info',
     'app_mutes',
+    'one_alert',
     'notification_center_panel',
     'notification_dnd',
     'notification_filter',
@@ -1817,10 +1847,12 @@ if build_tests
     'virtual_list_view',
     'wallpaper_scan_symlink',
     'wallpaper_day',
+    'wallpaper_external_outputs',
     'wallpaper_shuffle_state',
     'wayland_output_scale',
     'wayland_toplevels_identity',
     'webp_decoder',
+    'color_profile',
     'widget_action',
     'widget_definition',
     'widget_settings_schema',
@@ -1965,9 +1997,16 @@ if build_tests
   page_stitcher_test_exe = executable('page_stitcher_test',
     sources: files('tests/page_stitcher_test.cpp', 'src/capture/page_stitcher.cpp'),
     include_directories: include_directories('src'),
-    override_options: ['b_ndebug=false'],
+    override_options: ['b_ndebug=false', 'optimization=2'],
   )
   test('page_stitcher', page_stitcher_test_exe)
+
+  page_scroller_test_exe = executable('page_scroller_test',
+    sources: files('tests/page_scroller_test.cpp', 'src/capture/page_scroller.cpp'),
+    include_directories: include_directories('src'),
+    override_options: ['b_ndebug=false'],
+  )
+  test('page_scroller', page_scroller_test_exe)
 
   recording_state_test_exe = executable('recording_state_test',
     sources: files('tests/recording_state_test.cpp', 'src/capture/recording_state.cpp'),
@@ -2044,7 +2083,7 @@ if build_tests
 
   speaker_auto_mute_exe = executable('speaker_auto_mute_test',
     sources: files('tests/speaker_auto_mute_test.cpp', 'src/pipewire/speaker_auto_mute.cpp'),
-    include_directories: include_directories('src'),
+    include_directories: include_directories('.', 'src'),
     link_args: ['-Wl,--wrap=open,--wrap=open64,--wrap=ioctl,--wrap=close'],
     override_options: ['b_ndebug=false'],
   )
@@ -2086,6 +2125,11 @@ if build_tests
   )
   fingerprint_integration_exe = executable('fingerprint_authenticator_integration_test',
     sources: files('tests/fingerprint_authenticator_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  biometric_enrollment_integration_exe = executable('biometric_enrollment_integration_test',
+    sources: files('tests/biometric_enrollment_integration_test.cpp'),
     dependencies: noctalia_core_dep,
     override_options: ['b_ndebug=false'],
   )
@@ -2172,6 +2216,44 @@ if build_tests
       ],
       depends: polkit_owner_exe,
     )
+    polkit_queue_exe = executable('polkit_queue_integration_test',
+      sources: files('tests/polkit_queue_integration_test.cpp'),
+      include_directories: include_directories('.'),
+      dependencies: desk_system_dep,
+      link_args: ['-Wl,--wrap=access,--wrap=connect'],
+      override_options: ['b_ndebug=false'],
+    )
+    test('polkit_queue_integration', dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', polkit_queue_exe.full_path(),
+      ],
+      depends: polkit_queue_exe,
+    )
+    foreach name : [
+      'bluetooth_adapter',
+      'bluetooth_agent',
+      'hibernate_trial',
+      'inhibit_portal',
+      'screensaver_inhibit',
+      'software_update_check',
+    ]
+      _system_test_exe = executable(name + '_integration_test',
+        sources: files('tests/' + name + '_integration_test.cpp'),
+        include_directories: include_directories('.'),
+        dependencies: desk_system_dep,
+        override_options: ['b_ndebug=false'],
+      )
+      test(name + '_integration', dbus_run_session,
+        args: [
+          '--', 'sh', '-c',
+          'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+          'sh', _system_test_exe.full_path(),
+        ],
+        depends: _system_test_exe,
+      )
+    endforeach
     name_owner_watch_integration_exe = executable('name_owner_watch_integration_test',
       sources: files('tests/name_owner_watch_integration_test.cpp'),
       dependencies: noctalia_core_dep,
@@ -2182,7 +2264,7 @@ if build_tests
       args: ['--', name_owner_watch_integration_exe.full_path()],
       depends: name_owner_watch_integration_exe,
     )
-    foreach mode : ['registration', 'discovery', 'vanished', 'connections']
+    foreach mode : ['registration', 'discovery', 'vanished', 'connections', 'takeover']
       test('tray_' + mode + '_integration',
         dbus_run_session,
         args: ['--', tray_registration_integration_exe.full_path(), mode],
@@ -2217,6 +2299,15 @@ if build_tests
         'sh', fingerprint_integration_exe.full_path(),
       ],
       depends: fingerprint_integration_exe,
+    )
+    test('biometric_enrollment_integration',
+      dbus_run_session,
+      args: [
+        '--', 'sh', '-c',
+        'export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"; exec "$1"',
+        'sh', biometric_enrollment_integration_exe.full_path(),
+      ],
+      depends: biometric_enrollment_integration_exe,
     )
     gtk_menu_reload_integration_exe = executable('gtk_menu_reload_integration_test',
       sources: files('tests/gtk_menu_reload_integration_test.cpp'),
@@ -2484,6 +2575,32 @@ if build_tests
       dbus_run_session,
       args: ['--', notification_reply_integration_exe.full_path()],
       depends: notification_reply_integration_exe,
+    )
+  endif
+
+  link_service_state_integration_exe = executable('link_service_state_integration_test',
+    sources: files('tests/link_service_state_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  if dbus_run_session.found()
+    test('link_service_state_integration',
+      dbus_run_session,
+      args: ['--', link_service_state_integration_exe.full_path()],
+      depends: link_service_state_integration_exe,
+    )
+  endif
+
+  screensaver_uninhibit_integration_exe = executable('screensaver_uninhibit_integration_test',
+    sources: files('tests/screensaver_uninhibit_integration_test.cpp'),
+    dependencies: noctalia_core_dep,
+    override_options: ['b_ndebug=false'],
+  )
+  if dbus_run_session.found()
+    test('screensaver_uninhibit_integration',
+      dbus_run_session,
+      args: ['--', screensaver_uninhibit_integration_exe.full_path()],
+      depends: screensaver_uninhibit_integration_exe,
     )
   endif
 

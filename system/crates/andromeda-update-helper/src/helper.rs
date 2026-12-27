@@ -5,7 +5,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use andromeda_update::news;
 use zbus::message::Header;
@@ -13,6 +14,7 @@ use zbus::object_server::SignalEmitter;
 use zbus::{Connection, interface};
 use zbus_polkit::policykit1::{AuthorityProxy, CheckAuthorizationFlags, Subject};
 
+use crate::apps::reason_of;
 use crate::snapshot;
 use crate::transaction::{self, Event, Scope};
 use crate::{guard, migrations};
@@ -27,9 +29,21 @@ pub struct Helper {
     pub running: Arc<AtomicBool>,
     /// The one that runs is of a single app (apps.rs), not an update.
     pub app: Arc<AtomicBool>,
-    /// Seconds since start of the last method call, for the idle exit.
-    pub last_call: Arc<std::sync::atomic::AtomicU64>,
-    pub started: std::time::Instant,
+    /// Calls without an answer yet: a password prompt can stay open for as long as the user needs.
+    calls: Arc<AtomicUsize>,
+    /// Seconds since start when a call last began or ended, for the idle exit.
+    last_call: Arc<AtomicU64>,
+    started: Instant,
+}
+
+/// One open call, or the result of a run that is still to be told.
+pub struct Call(Helper);
+
+impl Drop for Call {
+    fn drop(&mut self) {
+        self.0.touch();
+        self.0.calls.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 #[zbus::proxy(
@@ -74,6 +88,8 @@ fn now_secs() -> i64 {
 
 const TONIGHT_MAX_AGE: i64 = 24 * 3600;
 
+/// How often a question for the password looks whether it was taken back.
+const LOOK: Duration = Duration::from_millis(100);
 const MAX_QUESTIONS: usize = 256;
 const MAX_QUESTION: usize = 4096;
 
@@ -141,6 +157,25 @@ async fn all_sessions_locked(conn: &Connection) -> bool {
     true
 }
 
+/// The machine runs on its battery, as systemd's `ConditionACPower=` tells it: a battery that is not a mouse's or a
+/// headset's discharges and no supply is online.
+fn on_battery(power_supply: &Path) -> bool {
+    let read = |dir: &Path, name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default().trim().to_owned();
+    let Ok(entries) = std::fs::read_dir(power_supply) else { return false };
+    let mut discharging = false;
+    for dir in entries.flatten().map(|e| e.path()) {
+        if read(&dir, "scope") == "Device" {
+            continue;
+        }
+        if read(&dir, "type") == "Battery" {
+            discharging |= read(&dir, "status") == "Discharging";
+        } else if read(&dir, "online") == "1" {
+            return false;
+        }
+    }
+    discharging
+}
+
 /// A call's failure: a dismissed polkit prompt is `org.freedesktop.PolicyKit1.Error.Cancelled`, which callers tell
 /// apart from a refusal (`AccessDenied`).
 #[derive(Debug)]
@@ -193,22 +228,39 @@ impl zbus::DBusError for CallError {
 }
 
 async fn authorize(conn: &Connection, header: &Header<'_>, action: &str) -> Result<(), CallError> {
-    authorize_for(conn, header, action, &HashMap::new()).await
+    authorize_for(conn, header, action, &HashMap::new(), &AtomicBool::new(false)).await
 }
 
 /// With details for polkit: "polkit.message" takes the place of the action's own message.
+///
+/// `stop` takes the question back, off the screen too, when it is set meanwhile.
 pub async fn authorize_for(
     conn: &Connection,
     header: &Header<'_>,
     action: &str,
     details: &HashMap<&str, &str>,
+    stop: &AtomicBool,
 ) -> Result<(), CallError> {
+    /// polkit takes a question back by a name of its asker's own.
+    static QUESTIONS: AtomicU64 = AtomicU64::new(0);
     let subject = Subject::new_for_message_header(header).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
     let authority = AuthorityProxy::new(conn).await.map_err(zbus::fdo::Error::from)?;
-    let result = authority
-        .check_authorization(&subject, action, details, CheckAuthorizationFlags::ALLOW_USER_INTERACTION, "")
-        .await
-        .map_err(zbus::fdo::Error::from)?;
+    let question = format!("andromeda-{}", QUESTIONS.fetch_add(1, Ordering::Relaxed));
+    let flags = CheckAuthorizationFlags::ALLOW_USER_INTERACTION;
+    let answer = authority.check_authorization(&subject, action, details, flags, &question);
+    tokio::pin!(answer);
+    let mut look = tokio::time::interval(LOOK);
+    let result = loop {
+        tokio::select! {
+            result = &mut answer => break result.map_err(zbus::fdo::Error::from)?,
+            _ = look.tick() => {
+                if stop.load(Ordering::SeqCst) {
+                    authority.cancel_check_authorization(&question).await.logged("take the question back");
+                    return Err(CallError::Cancelled);
+                }
+            }
+        }
+    };
     verdict(result.is_authorized, &result.details, action)
 }
 
@@ -223,12 +275,64 @@ fn verdict(authorized: bool, details: &HashMap<String, String>, action: &str) ->
     }
 }
 
+/// What a run adds to its transaction: the targets of an interrupted update that cannot be repaired as it was. The full
+/// update installs them again from fresh databases, so nothing stays half upgraded; any other run waits for it.
+fn taken_over(repair: anyhow::Result<()>, scope: Scope, state_dir: &Path) -> anyhow::Result<Vec<String>> {
+    let Err(e) = repair else { return Ok(Vec::new()) };
+    if reason_of(&e) != "update-first" {
+        return Err(e);
+    }
+    if scope == Scope::Andromeda {
+        return Err(e.context(transaction::NEEDS_SYSTEM));
+    }
+    log::warn!("{e:#}: the full update installs its packages again");
+    Ok(guard::targets(state_dir)?.into_iter().filter(|line| !line.starts_with('-')).collect())
+}
+
+/// What `Finished` says of a run that ended without an error of its own: (ok, message, targets, questions).
+/// `consent`: it had answers to an earlier run's questions.
+fn told(
+    outcome: transaction::Outcome,
+    migrated: anyhow::Result<()>,
+    dry_run: bool,
+    consent: bool,
+) -> (bool, String, Vec<String>, Vec<String>) {
+    let transaction::Outcome { targets, questions, committed } = outcome;
+    if !committed && !questions.is_empty() {
+        // The next run tries the scripts again and tells then.
+        if let Err(e) = migrated {
+            log::warn!("{e:#}");
+        }
+        let message = if consent { "the plan changed: nothing was changed" } else { "needs a choice" };
+        return (false, message.to_owned(), targets, questions);
+    }
+    let (ok, message) = match migrated {
+        Err(e) => (false, format!("updated, but {e:#}")),
+        Ok(()) if committed => (true, "updated".to_owned()),
+        // A preview, or nothing to update.
+        Ok(()) if dry_run || targets.is_empty() => (true, "nothing committed".to_owned()),
+        Ok(()) => (false, "nothing was committed".to_owned()),
+    };
+    (ok, message, targets, Vec::new())
+}
+
 impl Helper {
+    pub fn new(state_dir: PathBuf) -> Self {
+        Self {
+            state_dir,
+            running: Arc::default(),
+            app: Arc::default(),
+            calls: Arc::default(),
+            last_call: Arc::default(),
+            started: Instant::now(),
+        }
+    }
+
     /// After authorization: the news gate, the inhibitor, then the transaction on its own thread.
     async fn start(
         &self,
         scope: Scope,
-        add: Vec<String>,
+        mut add: Vec<String>,
         dry_run: bool,
         accepted: Vec<String>,
         conn: &Connection,
@@ -259,7 +363,14 @@ impl Helper {
             // The pre snapshot is taken only once the transaction is sure to commit.
             let mut pre = None;
             if !dry_run {
-                guard::recover(&state_dir)?;
+                match guard::recover(&state_dir, &accepted) {
+                    Ok(questions) if questions.is_empty() => {}
+                    Ok(questions) => {
+                        let asks = transaction::Outcome { targets: Vec::new(), questions, committed: false };
+                        return Ok((asks, Ok(Vec::new())));
+                    }
+                    Err(e) => add.extend(taken_over(Err(e), scope, &state_dir)?),
+                }
             }
             let outcome = transaction::upgrade(scope, &add, dry_run, &accepted, &tx, &mut |targets| {
                 guard::boot_mounted()?;
@@ -269,7 +380,9 @@ impl Helper {
                 guard::begin(&state_dir, targets)
             });
             if !dry_run {
-                guard::settle(&state_dir, &outcome);
+                // With nothing to install and nothing asked, the system is up to date.
+                let done = |o: &transaction::Outcome| o.committed || (o.targets.is_empty() && o.questions.is_empty());
+                guard::settle(&state_dir, outcome.as_ref().is_ok_and(done));
             }
             if let Some(pre) = pre {
                 runtime.block_on(snapshot::post(&snapper_conn, pre));
@@ -283,6 +396,7 @@ impl Helper {
             Ok((outcome?, migrated))
         });
         let this = self.clone();
+        let call = self.call();
         let emitter = emitter.to_owned();
         tokio::spawn(async move {
             while let Some(event) = rx.recv().await {
@@ -297,19 +411,7 @@ impl Helper {
                 }
             }
             let (ok, message, targets, questions) = match work.await {
-                Ok(Ok((outcome, Err(e)))) => (false, format!("updated, but {e:#}"), outcome.targets, Vec::new()),
-                Ok(Ok((outcome, Ok(_)))) if outcome.committed => {
-                    (true, "updated".to_owned(), outcome.targets, Vec::new())
-                }
-                Ok(Ok((outcome, Ok(_)))) if !outcome.questions.is_empty() => {
-                    let message = if consent { "the plan changed: nothing was changed" } else { "needs a choice" };
-                    (false, message.to_owned(), outcome.targets, outcome.questions)
-                }
-                // A preview, or nothing to update.
-                Ok(Ok((outcome, Ok(_)))) if dry_run || outcome.targets.is_empty() => {
-                    (true, "nothing committed".to_owned(), outcome.targets, Vec::new())
-                }
-                Ok(Ok((outcome, Ok(_)))) => (false, "nothing was committed".to_owned(), outcome.targets, Vec::new()),
+                Ok(Ok((outcome, migrated))) => told(outcome, migrated.map(drop), dry_run, consent),
                 Ok(Err(e)) => (false, format!("{e:#}"), Vec::new(), Vec::new()),
                 Err(e) => (false, e.to_string(), Vec::new(), Vec::new()),
             };
@@ -320,6 +422,7 @@ impl Helper {
             Self::finished(&emitter, ok, &message, targets, questions, scope == Scope::Andromeda)
                 .await
                 .logged("emit Finished");
+            drop(call);
         });
         Ok(())
     }
@@ -349,8 +452,22 @@ impl Helper {
         }
     }
 
-    pub fn touch(&self) {
+    fn touch(&self) {
         self.last_call.store(self.started.elapsed().as_secs(), Ordering::Relaxed);
+    }
+
+    pub fn call(&self) -> Call {
+        self.touch();
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Call(self.clone())
+    }
+
+    /// Nothing runs, and nobody has waited or asked for `idle`. A stop of the service waits only for what runs.
+    pub fn may_exit(&self, stopping: bool, idle: Duration) -> bool {
+        let since_call =
+            || self.started.elapsed().saturating_sub(Duration::from_secs(self.last_call.load(Ordering::Relaxed)));
+        !self.running.load(Ordering::SeqCst)
+            && (stopping || (self.calls.load(Ordering::SeqCst) == 0 && since_call() > idle))
     }
 
     fn token_file(&self) -> PathBuf {
@@ -410,7 +527,7 @@ impl Helper {
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), CallError> {
-        self.touch();
+        let _call = self.call();
         self.refuse_if_running()?;
         authorize(conn, &header, if dry_run { "org.andromeda.update.preview" } else { "org.andromeda.update.upgrade" })
             .await?;
@@ -427,7 +544,7 @@ impl Helper {
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), CallError> {
-        self.touch();
+        let _call = self.call();
         check_packages(&packages)?;
         if !questions_bounded(&questions) {
             return Err(zbus::fdo::Error::InvalidArgs("questions: at most 256, each at most 4096 bytes".into()).into());
@@ -445,7 +562,7 @@ impl Helper {
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), CallError> {
-        self.touch();
+        let _call = self.call();
         check_packages(&packages)?;
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.preview").await?;
@@ -460,7 +577,7 @@ impl Helper {
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), CallError> {
-        self.touch();
+        let _call = self.call();
         self.refuse_if_running()?;
         authorize(conn, &header, "org.andromeda.update.upgrade").await?;
         Ok(self.start(Scope::Andromeda, Vec::new(), false, Vec::new(), conn, emitter).await?)
@@ -478,7 +595,7 @@ impl Helper {
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), CallError> {
-        self.touch();
+        let _call = self.call();
         if questions.is_empty() || !questions_bounded(&questions) {
             return Err(zbus::fdo::Error::InvalidArgs("questions: 1 to 256, each at most 4096 bytes".into()).into());
         }
@@ -496,7 +613,7 @@ impl Helper {
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> Result<(), CallError> {
-        self.touch();
+        let _call = self.call();
         // Cancelling someone's scheduled update needs the same right as scheduling it.
         authorize(conn, &header, "org.andromeda.update.upgrade").await?;
         if enable {
@@ -523,15 +640,16 @@ impl Helper {
         self.tonight_token().await.is_some_and(|t| now_secs() - t <= TONIGHT_MAX_AGE)
     }
 
-    /// Called by andromeda-update-tonight.service (root, on AC). Consumes the token; runs only while every graphical
-    /// session is locked, so nobody's open work is interrupted.
+    /// Called by andromeda-update-tonight.service (root). Consumes the token, on battery too: while it is there, the
+    /// timer wakes the machine every night. Runs only on AC and while every graphical session is locked, so nobody's
+    /// open work is interrupted.
     async fn run_tonight(
         &self,
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &Connection,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> zbus::fdo::Result<()> {
-        self.touch();
+        let _call = self.call();
         if andromeda_rt::bus::caller(conn, &header).await?.uid != 0 {
             return Err(zbus::fdo::Error::AccessDenied("RunTonight is for the timer".into()));
         }
@@ -539,12 +657,14 @@ impl Helper {
         self.remove_tonight().await;
         set_tonight_timer(conn, false).await;
         self.tonight_changed(&emitter).await.logged("emit tonight_changed");
-        // A token older than a day was for a night that passed (machine off or on battery then).
+        // A token older than a day was for a night that passed (machine off then).
         if now_secs() - scheduled > TONIGHT_MAX_AGE {
             return Ok(());
         }
         // The token is gone now: every refusal is reported, or the page would only see "Tonight" switch off.
-        let refused = if all_sessions_locked(conn).await {
+        let refused = if on_battery(Path::new("/sys/class/power_supply")) {
+            Some("the computer ran on battery at 02:00".to_owned())
+        } else if all_sessions_locked(conn).await {
             let started = self.start(Scope::All, Vec::new(), false, Vec::new(), conn, emitter.clone()).await;
             started.err().map(|e| e.to_string())
         } else {
@@ -565,7 +685,7 @@ impl Helper {
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] conn: &Connection,
     ) -> Result<(), CallError> {
-        self.touch();
+        let _call = self.call();
         authorize(conn, &header, "org.andromeda.update.news").await?;
         let items = tokio::task::spawn_blocking(news::fetch)
             .await
@@ -611,7 +731,30 @@ mod tests {
 
     use zbus::{DBusError, Message};
 
-    use super::{accepts, consented, package_name, verdict};
+    use super::{Duration, Helper, Ordering, accepts, consented, on_battery, package_name, taken_over, told, verdict};
+    use crate::apps::Stop;
+    use crate::guard;
+    use crate::transaction::{NEEDS_SYSTEM, Outcome, Scope};
+
+    #[test]
+    fn on_battery_only_while_a_battery_of_the_machine_discharges() {
+        let root = tempfile::tempdir().unwrap();
+        let supply = |name: &str, files: &[(&str, &str)]| {
+            let dir = root.path().join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            for (file, text) in files {
+                std::fs::write(dir.join(file), format!("{text}\n")).unwrap();
+            }
+        };
+        assert!(!on_battery(&root.path().join("missing")));
+        supply("hidpp_battery_0", &[("type", "Battery"), ("scope", "Device"), ("status", "Discharging")]);
+        assert!(!on_battery(root.path()), "a desktop with a wireless mouse");
+        supply("BAT0", &[("type", "Battery"), ("status", "Discharging")]);
+        supply("AC", &[("type", "Mains"), ("online", "0")]);
+        assert!(on_battery(root.path()));
+        supply("ucsi-source-psy-1", &[("type", "USB"), ("online", "1")]);
+        assert!(!on_battery(root.path()), "a charger too weak for the load still counts as AC");
+    }
 
     #[test]
     fn only_plain_package_names_are_taken() {
@@ -635,6 +778,21 @@ mod tests {
         ] {
             assert!(!package_name(name), "{name}");
         }
+    }
+
+    #[test]
+    fn an_open_call_keeps_the_helper_until_it_is_answered() {
+        let helper = Helper::new("/nowhere".into());
+        assert!(helper.may_exit(false, Duration::ZERO) && !helper.may_exit(false, Duration::from_secs(60)));
+        let prompt = helper.call();
+        let other = helper.call();
+        drop(other);
+        assert!(!helper.may_exit(false, Duration::ZERO), "the password is being typed");
+        assert!(helper.may_exit(true, Duration::ZERO), "a stop does not wait for it");
+        drop(prompt);
+        assert!(helper.may_exit(false, Duration::ZERO));
+        helper.running.store(true, Ordering::SeqCst);
+        assert!(!helper.may_exit(false, Duration::ZERO) && !helper.may_exit(true, Duration::ZERO));
     }
 
     #[test]
@@ -666,6 +824,39 @@ mod tests {
         assert!(consented(&strings(&["remove a"]), &seen));
         assert!(consented(&[], &seen));
         assert!(!consented(&seen, &[]));
+    }
+
+    #[test]
+    fn a_failed_migration_does_not_hide_the_questions() {
+        let run = |targets: &[&str], questions: &[&str], committed| Outcome {
+            targets: strings(targets),
+            questions: strings(questions),
+            committed,
+        };
+        let failed = || Err(anyhow::anyhow!("migration 001 failed"));
+        let (ok, message, targets, questions) = told(run(&["a 2"], &["remove b"], false), failed(), false, false);
+        assert_eq!((ok, message.as_str()), (false, "needs a choice"));
+        assert_eq!((targets, questions), (strings(&["a 2"]), strings(&["remove b"])));
+        let (ok, message, _, questions) = told(run(&["a 2"], &["remove b"], true), failed(), false, true);
+        assert_eq!((ok, message.as_str()), (false, "updated, but migration 001 failed"));
+        assert!(questions.is_empty(), "they were accepted");
+        assert!(told(run(&["a 2"], &[], true), Ok(()), false, false).0);
+        assert!(told(run(&[], &[], false), Ok(()), false, false).0, "nothing to update");
+        assert!(!told(run(&["a 2"], &[], false), Ok(()), false, false).0);
+    }
+
+    #[test]
+    fn only_a_full_update_takes_over_what_cannot_be_repaired() {
+        let dir = tempfile::tempdir().unwrap();
+        let lines = strings(&["linux 2-1", "-old", "lib 1-1 dependency"]);
+        guard::begin(dir.path(), &lines).unwrap().start().unwrap();
+        let gone = || Err(Stop::error("update-first", "commit: failed to retrieve some files").context("repair"));
+        assert_eq!(taken_over(gone(), Scope::All, dir.path()).unwrap(), ["linux 2-1", "lib 1-1 dependency"]);
+        let other = taken_over(gone(), Scope::Andromeda, dir.path()).unwrap_err();
+        assert!(format!("{other:#}").starts_with(NEEDS_SYSTEM));
+        assert!(taken_over(Err(anyhow::anyhow!("dpkg --configure -a")), Scope::All, dir.path()).is_err());
+        assert!(taken_over(Ok(()), Scope::All, dir.path()).unwrap().is_empty());
+        assert!(dir.path().join(guard::JOURNAL).exists());
     }
 
     #[test]

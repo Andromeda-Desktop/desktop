@@ -63,6 +63,7 @@ struct TextSpan {
   // >= 0: the range draws as one blank this wide (0 hides it) and no caret stops inside it.
   float conceal = -1.0F;
   bool caretAfter = false; // a concealed range's one caret stop is `last`, not `first`
+  bool italic = false;
 
   bool operator==(const TextSpan&) const = default;
 };

@@ -162,9 +162,7 @@ void NotificationManager::cleanupOldHistoryEntries() {
   notifyUnreadStateChangedIfNeeded(hadUnreadBefore);
 }
 
-void NotificationManager::upsertHistory(
-    const Notification& notification, bool active, std::optional<CloseReason> closeReason
-) {
+void NotificationManager::upsertHistory(const Notification& notification) {
   bool seen = false;
   if (const auto it = m_historyIndex.find(notification.id); it != m_historyIndex.end()) {
     seen = m_history[it->second].seen;
@@ -174,9 +172,8 @@ void NotificationManager::upsertHistory(
   m_history.push_back(
       NotificationHistoryEntry{
           .notification = notification,
-          .active = active,
-          .seen = seen || closeReason == CloseReason::ClosedByCall,
-          .closeReason = closeReason,
+          .seen = seen,
+          .closeReason = std::nullopt,
           .eventSerial = ++m_changeVersion,
       }
   );
@@ -374,9 +371,15 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
     );
   };
 
-  const ExternalNotificationDispatch dispatch = evaluateExternalDispatch(
+  ExternalNotificationDispatch dispatch = evaluateExternalDispatch(
       origin, urgency, appName, category, desktopEntry, summary, body, transient, persistInHistory
   );
+  if (dispatch.showToast && replacesId == 0
+      && m_oneAlert.told(OneAlert::side(desktopEntry.value_or("")), appName, summary, std::time(nullptr))) {
+    dispatch.showToast = false;
+    dispatch.playSound = false;
+    dispatch.fullySuppress = !dispatch.saveHistory;
+  }
   if (dispatch.bypassDnd) {
     dndPolicy = NotificationDndPolicy::Bypass;
   }
@@ -449,6 +452,11 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
            || n.resident != request.resident
            || n.progress != request.progress);
 
+      // The next step of a task whose entry was cleared does not bring it back; new words do.
+      const bool clearedTask = request.progress.has_value()
+          && !m_historyIndex.contains(n.id)
+          && shouldSaveNotificationToHistory(m_filters, n);
+
       n.origin = origin;
       n.transient = transient;
       n.persistInHistory = persistInHistory;
@@ -484,15 +492,18 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       }
 
       logNotification(n, "updated");
-      if (dispatch.saveHistory) {
+      if (dispatch.saveHistory && !clearedTask) {
         const bool hadUnreadBefore = computeHasUnreadNotificationHistory();
-        upsertHistory(n, true, std::nullopt);
+        upsertHistory(n);
         notifyUnreadStateChangedIfNeeded(hadUnreadBefore);
       } else {
         removeHistoryEntry(n.id);
       }
 
-      if (changed && dispatch.showToast) {
+      // Held or muted until now (a battery warning that turns critical): to the banner it is a new notification.
+      if (!n.announced && dispatch.showToast && !held) {
+        announce(n, dispatch.playSound && !request.suppressSound);
+      } else if (changed && dispatch.showToast) {
         for (auto& [token, cb] : m_eventCallbacks) {
           cb(n, NotificationEvent::Updated);
         }
@@ -557,27 +568,32 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
   );
   m_idToIndex.emplace(id, m_notifications.size() - 1);
 
-  const auto& n = m_notifications.back();
+  auto& n = m_notifications.back();
   logNotification(n, held ? "held" : "added");
   if (held) {
     ++m_held[n.appName];
   }
   if (dispatch.saveHistory) {
     const bool hadUnreadBefore = computeHasUnreadNotificationHistory();
-    upsertHistory(n, true, std::nullopt);
+    upsertHistory(n);
     notifyUnreadStateChangedIfNeeded(hadUnreadBefore);
   }
 
   if (dispatch.showToast && !held) {
-    for (auto& [token, cb] : m_eventCallbacks) {
-      cb(n, NotificationEvent::Added);
-    }
-  }
-  if (!held && m_soundPlayer != nullptr && dispatch.playSound && !request.suppressSound) {
-    m_soundPlayer->play(SoundPlayer::kEventNotification);
+    announce(n, dispatch.playSound && !request.suppressSound);
   }
 
   return n.id;
+}
+
+void NotificationManager::announce(Notification& notification, bool sound) {
+  notification.announced = true;
+  for (auto& [token, cb] : m_eventCallbacks) {
+    cb(notification, NotificationEvent::Added);
+  }
+  if (sound && m_soundPlayer != nullptr) {
+    m_soundPlayer->play(SoundPlayer::kEventNotification);
+  }
 }
 
 uint32_t NotificationManager::adoptExternal(uint32_t id, NotificationRequest request) {
@@ -813,12 +829,11 @@ bool NotificationManager::close(uint32_t id, CloseReason reason) {
                                                            : "closed";
   kLog.debug("notification {} #{}", reasonStr, id);
   if (saveHistory) {
+    // One whose entry was cleared while it was live stays out of the history.
     if (removeDismissedHistory) {
       removeHistoryEntry(id, reason);
-    } else if (m_historyIndex.contains(id)) {
-      markHistoryClosed(id, reason);
     } else {
-      upsertHistory(closed, false, reason);
+      markHistoryClosed(id, reason);
     }
   }
 
@@ -833,7 +848,9 @@ bool NotificationManager::close(uint32_t id, CloseReason reason) {
     cb(closed, NotificationEvent::Closed);
   }
 
-  const bool deferDBusClose = reason == CloseReason::Expired && notificationHasInvokableActions(closed);
+  // Only the history entry can still invoke an action; with none, nothing would send a deferred signal.
+  const bool deferDBusClose =
+      reason == CloseReason::Expired && notificationHasInvokableActions(closed) && m_historyIndex.contains(id);
   if (deferDBusClose) {
     m_pendingDBusClose.emplace(id, PendingClose{.owner = closed.owner, .sender = closed.sender});
   } else {

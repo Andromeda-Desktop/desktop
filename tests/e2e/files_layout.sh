@@ -86,7 +86,9 @@ shoot() { # view, width
 }
 
 prefs=$HOME_DIR/.config/andromeda/files.toml
-# The pane stays beside the files while they keep 320 px (design-tokens.toml, details_min_browse_width).
+# The pane of a selection stays beside the files while they keep 440 px (design-tokens.toml, details_auto_browse_width).
+action select "[<['Documents']>]"
+wait_log 0 "details pane on mode docked" || fail "a selection did not bring the pane"
 for pair in 1440:docked 1024:docked 800:hidden 1440:docked; do
   m=$(mark)
   width "${pair%:*}"

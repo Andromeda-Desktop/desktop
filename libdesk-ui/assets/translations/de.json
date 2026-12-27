@@ -145,6 +145,7 @@
     "name": "Screenshot",
     "options": "Optionen",
     "other-folder": "Anderer in Einstellungen…",
+    "page": "Seite",
     "photo": "Foto",
     "pointer": "Zeiger",
     "preview": {
@@ -176,6 +177,18 @@
     "shown": "Eingeblendet",
     "stop-timer": "Timer stoppen, noch {seconds} s",
     "timer": "Timer",
+    "whole-page": {
+      "close": "Schließen",
+      "done": "Fertig",
+      "full": "Die Seite hat ihre maximale Länge erreicht",
+      "lost": "Ein Stück zurückscrollen",
+      "page-end": "Seitenende",
+      "scroll": "Seite scrollen",
+      "scroll-itself": "Automatisch scrollen",
+      "scrolling": "Wird gescrollt…",
+      "stop": "Stoppen",
+      "title": "Ganze Seite"
+    },
     "window": "Fenster"
   },
   "clipboard": {

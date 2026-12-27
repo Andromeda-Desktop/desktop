@@ -23,6 +23,9 @@ public:
   // limit.
   virtual void requestClipboardText(std::function<void(std::optional<std::string>)> done) { done(clipboardText()); }
 
+  // clipboardText() once known: a paste can come right after a copy in another app, before its text has arrived.
+  virtual void whenClipboardText(std::function<void(std::optional<std::string>)> done) { done(clipboardText()); }
+
   // The primary selection (select to copy, middle click to paste); hosts without one keep these defaults.
   [[nodiscard]] virtual std::optional<std::string> primaryText() { return std::nullopt; }
   virtual void setPrimaryText(std::string /*text*/) {}

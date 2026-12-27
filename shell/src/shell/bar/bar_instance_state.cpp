@@ -329,7 +329,7 @@ void Bar::createInstance(const WaylandOutput& output, std::size_t barIndex, cons
   instance->barIndex = barIndex;
 
   const auto anchor = positionToAnchor(barConfig.position);
-  const auto surfaceSpec = computeBarSurfaceSpec(barConfig, m_config->config().shell.shadow);
+  const auto surfaceSpec = barSurfaceSpecOn(barConfig, m_config->config(), output);
 
   kLog.info(
       "creating #{} \"{}\" on {} ({}), thickness={} position={} reserve_space={} exclusive_zone={}", barIndex,
@@ -655,6 +655,10 @@ namespace {
 bool Bar::syncIslandShapes(BarInstance& instance, bool material) const {
   if (instance.dsk == nullptr || !instance.dsk->hasShapes() || !instance.barConfig.compositorBlur
       || !instance.barConfig.islands) {
+    // A bar that changes its style keeps its surface, and a shape draws its glass for as long as it exists.
+    instance.islandShapes.clear();
+    instance.islandShapeClips.clear();
+    instance.islandShapeRadii.clear();
     syncContentRegion(instance);
     return false;
   }

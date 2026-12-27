@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace andromeda::index {
@@ -26,5 +27,8 @@ namespace andromeda::index {
   // What "This PC" covers. A folder inside another one on the same drive is left out: its files are found there.
   [[nodiscard]] SearchRoots searchRoots(const std::filesystem::path& home, const std::filesystem::path& top = "/",
                                         const std::filesystem::path& mounts = kMountTable);
+
+  // Desktop, Downloads, Documents and the like, by the names they have here: those user-dirs.dirs in `config` lists.
+  [[nodiscard]] std::vector<std::string> ownFolders(const std::filesystem::path& home, const std::filesystem::path& config);
 
 } // namespace andromeda::index

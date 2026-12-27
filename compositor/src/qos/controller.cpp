@@ -114,6 +114,10 @@ namespace andromeda::qos {
       return s != std::string_view::npos && digits(tail.substr(0, s)) && digits(tail.substr(s + 1));
     }
 
+    // snapd moves each app it starts into a scope of its own, out of the one the shell made:
+    // snap.<snap>.<app>-<uuid>.scope.
+    bool isSnapScope(std::string_view unit) { return unit.starts_with("snap.") && unit.ends_with(".scope"); }
+
     // The direct children of `pid`, from every thread (a child belongs to the thread that forked it).
     std::vector<pid_t> childrenOf(const std::string& root, pid_t pid) {
       std::vector<pid_t> children;
@@ -163,10 +167,18 @@ namespace andromeda::qos {
       units.setProperties("background.slice", {.cpuWeight = std::nullopt, .ioWeight = std::nullopt, .allowedCpus = m_efficiencyCpus, .memoryLow = std::nullopt, .memoryMin = std::nullopt});
     }
     registry().changed = [this] { schedule(); };
+    units.onReopen([this] {
+      m_actuator.resendProperties();
+      // A scope asked for when the bus went may or may not exist: read where each process is, and ask again.
+      m_adopting.clear();
+      m_pids.clear();
+      schedule();
+    });
   }
 
   Controller::~Controller() {
     registry().changed = nullptr;
+    m_units.onReopen({});
     if (m_pinsBackground) {
       m_units.setProperties("background.slice", {.cpuWeight = std::nullopt, .ioWeight = std::nullopt, .allowedCpus = std::vector<int>{}, .memoryLow = std::nullopt, .memoryMin = std::nullopt});
     }
@@ -249,7 +261,7 @@ namespace andromeda::qos {
     } else if (isTerminalShellScope(unit)) {
       // An app started from a terminal shell: the shell scope holds the user's other jobs, so the app gets its own.
       cgroup.adoptable = true;
-    } else if ((unit.starts_with("app-") || unit.starts_with("dev-")) && unit != m_ownUnit) {
+    } else if ((unit.starts_with("app-") || unit.starts_with("dev-") || isSnapScope(unit)) && unit != m_ownUnit) {
       // An app's unit, or a dev tool's own scope (tools/scope.sh: a nested session from `just dev-nested`). The
       // compositor's own unit (a nested run from a terminal) is never throttled or frozen.
       if (const std::size_t at = path.find("/" + unit); at != std::string::npos) {
@@ -471,6 +483,7 @@ namespace andromeda::qos {
           m_reclaimer.forget(unit);
           registry().holds.forget(unit);
           registry().apps.erase(unit);
+          registry().ended.add(unit, scope.appId);
           if (m_focused == unit) {
             m_focused.clear();
           }
@@ -481,6 +494,11 @@ namespace andromeda::qos {
         scope.rule = app.neverThrottle ? Rule::NeverThrottle
             : app.freezeWhenHidden     ? Rule::FreezeWhenHidden
                                        : Rule::Normal;
+      }
+      if (app.windows > 0) {
+        scope.windowlessSinceMs = 0;
+      } else if (scope.windowlessSinceMs == 0) {
+        scope.windowlessSinceMs = now;
       }
       AppInputs inputs = app.inputs;
       inputs.focused = (unit == m_focused || std::ranges::contains(app.follows, m_focused)) && inputs.visible;
@@ -501,7 +519,8 @@ namespace andromeda::qos {
       // A frozen app cannot draw what the user sees, and never answers the launch or link that opens it.
       decision.frozen = decision.frozen && !inputs.visible && !inputs.thawIntent;
       registry().apps[unit] = AppState{
-          .dir = scope.dir, .appId = scope.appId, .visible = inputs.visible, .focused = inputs.focused, .exempt = exempt,
+          .dir = scope.dir, .appId = scope.appId, .windows = app.windows, .windowlessSinceMs = scope.windowlessSinceMs,
+          .visible = inputs.visible, .focused = inputs.focused, .exempt = exempt,
           .tier = decision.tier, .frozen = decision.frozen,
       };
       if (decision.tier != scope.tier || decision.frozen != scope.frozen) {

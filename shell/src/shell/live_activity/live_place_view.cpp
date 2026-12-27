@@ -450,6 +450,42 @@ void LivePlaceView::layoutDot(Renderer& renderer, Side& side, float width) {
   layoutLead(renderer, side, width * 0.5F, side.track->width());
 }
 
+void LivePlaceView::setPillWords(Side& side) {
+  if (&side == &m_sides[m_front] && m_face.has_value()) {
+    const bool swap = m_hovered && !m_face->hoverTitle.empty();
+    side.title->setText(swap ? m_face->hoverTitle : m_face->title);
+    side.subtitle->setText(swap ? std::string() : m_face->subtitle);
+  }
+}
+
+float LivePlaceView::pillWidth(Renderer& renderer) {
+  constexpr float kWhole = 10000.0F;
+  Side& side = m_sides[m_front];
+  setPillWords(side);
+  const bool action = side.action->visible();
+  const float round = kPillInset + kPillRound + kPillGap;
+  float width = 0.0F;
+  if (action || side.ring->visible() || side.alert) {
+    width = (round + (action ? round : kPillEnd)) * m_scale;
+  } else {
+    side.glyph->measure(renderer);
+    width = (2.0F * kPillEnd + kPillGap) * m_scale + side.glyph->width();
+  }
+  side.title->setMaxWidth(kWhole);
+  side.title->measure(renderer);
+  width += side.title->width();
+  if (!side.subtitle->text().empty()) {
+    side.subtitle->setMaxWidth(kWhole);
+    side.subtitle->measure(renderer);
+    width += side.subtitle->width() + kPillValueGap * m_scale;
+  }
+  if (side.more->visible()) {
+    side.more->measure(renderer);
+    width += side.more->width() + kTextGap * m_scale;
+  }
+  return std::ceil(width);
+}
+
 void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
   const float height = side.root->height();
   const bool capsule = m_form == Form::Capsule;
@@ -457,11 +493,7 @@ void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
   const float inset = capsule ? kCapsuleInset : kPillInset;
   const float end = capsule ? kCapsuleEnd : kPillEnd;
   const float round = roundSize * m_scale;
-  if (&side == &m_sides[m_front] && m_face.has_value()) {
-    const bool swap = m_hovered && !m_face->hoverTitle.empty();
-    side.title->setText(swap ? m_face->hoverTitle : m_face->title);
-    side.subtitle->setText(swap ? std::string() : m_face->subtitle);
-  }
+  setPillWords(side);
   const bool action = side.action->visible();
   const bool ring = side.ring->visible();
   const bool roundLead = action || ring || side.alert;
@@ -478,7 +510,9 @@ void LivePlaceView::layoutPill(Renderer& renderer, Side& side, float width) {
   if (roundLead) {
     layoutLead(renderer, side, inset * m_scale + round * 0.5F, round);
     from = (inset + roundSize + kPillGap) * m_scale;
-    to = width - from; // the words are centred between the lead and its mirror image, button or not
+    if (capsule || action) {
+      to = width - from; // the words are centred between the lead and its mirror image; a capsule keeps its size
+    }
   }
   const float symbol = roundLead ? 0.0F : side.glyph->width() + kPillGap * m_scale;
   // The value stays whole; the words in front of it give way.

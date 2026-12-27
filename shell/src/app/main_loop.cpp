@@ -1,6 +1,7 @@
 #include "app/main_loop.h"
 
 #include "app/application.h"
+#include "app/frozen_end.h"
 #include "core/poll_source.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -316,9 +317,18 @@ void MainLoop::setDeveloperDiagnostics(bool on) {
   }
 }
 
+void MainLoop::watchStart() {
+  gStallWatch = std::make_unique<andromeda::stall::Watch>(
+      andromeda::crash::component(), andromeda::stall::Timing::Lazy, frozen_end::kStartFreezeNs
+  );
+  frozen_end::install(*gStallWatch, frozen_end::kStartHungNs);
+  gStallWatch->arm(andromeda::stall::monotonicNs());
+}
+
 void MainLoop::run() {
   const andromeda::LoopThreadScope loopThread;
   gStallWatch = std::make_unique<andromeda::stall::Watch>(andromeda::crash::component(), andromeda::stall::Timing::Lazy);
+  frozen_end::install(*gStallWatch, frozen_end::kHungNs);
   setDeveloperDiagnostics(gDeveloperDiagnostics);
   if (idleProfileEnabled()) {
     kLog.info(

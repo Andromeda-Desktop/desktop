@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "protocols/shell_socket.h"
 #include "protocols/xdg_dirs.h"
+#include "util/json_text.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -300,7 +301,7 @@ void IpcService::setReplyData(nlohmann::json data) const {
 bool IpcService::subscribe(int connFd, const std::string& args, bool json) {
   const auto refuse = [connFd, json](const std::string& error) {
     if (json) {
-      sendAll(connFd, nlohmann::json{{"ok", false}, {"text", error}, {"data", nullptr}}.dump() + "\n");
+      sendAll(connFd, jsonText(nlohmann::json{{"ok", false}, {"text", error}, {"data", nullptr}}) + "\n");
     } else {
       sendAll(connFd, error + "\n");
     }

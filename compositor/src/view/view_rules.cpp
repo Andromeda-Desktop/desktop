@@ -340,7 +340,7 @@ namespace andromeda {
 
   bool View::confinePointer() { return resolvedRules().confinePointer.value_or(false); }
 
-  double View::touchpadScrollFactor() { return resolvedRules().touchpadScrollFactor.value_or(1.0); }
+  std::optional<double> View::touchpadScrollFactor() { return resolvedRules().touchpadScrollFactor; }
 
   bool View::allowsShortcutsInhibit() { return resolvedRules().allowShortcutsInhibit.value_or(true); }
 

@@ -88,3 +88,10 @@ echo >&"$hold_fd"
 wait "$pointer_pid"
 exec {hold_fd}>&-
 await_lines "$LOG" 'trk-inertia 400' 1
+stop_tracker
+
+# The newest curve (spring_adapt) moves a tracker as it moves a surface.
+start_tracker adapt 0
+printf '%s\n' "dsk-move adapt 400 16" >&"$control_fd"
+await_lines "$LOG" 'done adapt ' 1
+await_lines "$LOG" 'trk-idle 400' 1

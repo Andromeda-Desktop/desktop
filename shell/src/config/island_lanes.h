@@ -28,6 +28,12 @@ namespace island_lanes {
   // the user left (`live_left`) in it stays: it is what someone picked in Settings.
   inline const Lane kCenter{"stats", "clock_room", "live_ahead"};
 
+  // The same bar in one piece. The clock closes it, since no center island stands in the middle of it.
+  inline const Lane kWholeStart{"launcher_button", "island_workspaces", "island_app"};
+  inline const Lane kWholeEnd{"tray", "shelf", "clipboard", "screenshot", "island_divider", "typing_language",
+                              "island_network", "island_bluetooth", "island_volume", "island_battery", "notifications",
+                              "on_screen_keyboard", "control_center_button", "island_clock"};
+
   // Until 2026-12-23: the app before the workspaces, and a hairline before the control center.
   inline const Lane kStartBefore{"launcher_button", "island_app", "island_divider", "island_workspaces"};
   inline const Lane kEndBefore{"tray", "island_break", "island_network", "island_bluetooth", "island_volume",
@@ -76,11 +82,16 @@ namespace island_lanes {
 
   // What the lanes and the gap of `bar` come to on the screen. The bar is drawn from this and Settings lists it.
   inline void resolve(BarConfig& bar) {
-    if (!bar.islands) {
-      return;
-    }
     const bool own = !shipped(bar);
-    apply(bar);
+    if (bar.islands) {
+      apply(bar);
+    } else if (own) {
+      return;
+    } else {
+      bar.startWidgets = kWholeStart;
+      bar.centerWidgets.clear();
+      bar.endWidgets = kWholeEnd;
+    }
     if (!own && bar.widgetSpacing == BarConfig{}.widgetSpacing) {
       bar.widgetSpacing = static_cast<std::int32_t>(Tokens::componentIslandSymbolGap);
     }

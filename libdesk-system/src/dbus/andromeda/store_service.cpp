@@ -68,10 +68,26 @@ namespace {
     return {.state = row.get<0>(), .apps = row.get<1>(), .reason = row.get<3>()};
   }
 
-  // Flatpak's name for a source of its own can be anything; the other two places have theirs.
+  // Flatpak's name for a source of its own can be anything; the other places have theirs.
   std::string sourceOf(const VariantMap& row) {
     const auto source = field<std::string>(row, "source");
-    return source == "system" || source == "snap" ? source : "flathub";
+    return source == "system" || source == "snap" || source == "file" ? source : "flathub";
+  }
+
+  StoreFile fileFrom(const VariantMap& row) {
+    using Names = std::vector<std::string>;
+    const auto text = [&row](const char* key) { return field<std::string>(row, key); };
+    return {.kind = text("kind"), .name = text("name"), .summary = text("summary"), .maker = text("maker"),
+            .version = text("version"), .package = text("package"), .homepage = text("homepage"), .icon = text("icon"),
+            .size = field<std::uint64_t>(row, "size"), .cut = field<bool>(row, "cut"),
+            .whole = field<std::uint64_t>(row, "whole"), .noApp = field<bool>(row, "no-app"),
+            .updates = field<bool>(row, "updates"), .host = text("host"), .page = text("page"), .system = text("system"),
+            .stamp = text("stamp"), .fits = text("fits"), .store = text("store"), .storeVersion = text("store-version"),
+            .storeRelation = text("store-relation"), .storeHere = field<bool>(row, "store-here"), .here = text("here"),
+            .hereId = text("here-id"), .hereLaunch = text("here-launch"), .relation = text("relation"),
+            .accept = field<Names>(row, "accept"), .adds = field<Names>(row, "adds"), .renews = field<Names>(row, "renews"),
+            .removes = field<Names>(row, "removes"), .missing = field<Names>(row, "missing"),
+            .download = field<std::uint64_t>(row, "download")};
   }
 
   StoreSource sourceFrom(const VariantMap& row) {
@@ -666,6 +682,35 @@ void StoreBusService::settleBatches() {
 
 void StoreBusService::keep(const std::string& id, bool keep, std::function<void()> done) {
   ask<>("Keep", kUpdatesTimeout, [done](const auto& /*error*/) { done(); }, id, keep);
+}
+
+void StoreBusService::lookAt(const std::string& path, File done) {
+  ask<VariantMap>("LookAt", kSearchTimeout, [done](const auto& error, const VariantMap& row) {
+    error.has_value() ? done(std::nullopt, reasonOf(error->getName(), error->getMessage())) : done(fileFrom(row), {});
+  }, path);
+}
+
+void StoreBusService::lookInside(const std::string& path, File done) {
+  ask<VariantMap>("LookInside", kUpdatesTimeout, [done](const auto& error, const VariantMap& row) {
+    error.has_value() ? done(std::nullopt, reasonOf(error->getName(), error->getMessage())) : done(fileFrom(row), {});
+  }, path);
+}
+
+void StoreBusService::installFile(
+    const std::string& path, const StoreFile& file, const std::vector<std::string>& accepted,
+    std::function<void(std::uint32_t, std::string)> done
+) {
+  ask<std::uint32_t>("InstallFile", kUpdatesTimeout, [done](const auto& error, std::uint32_t job) {
+    done(job, error.has_value() ? reasonOf(error->getName(), error->getMessage()) : std::string());
+  }, path, file.stamp, accepted);
+}
+
+void StoreBusService::openOnce(
+    const std::string& path, const StoreFile& file, const std::string& activationToken, Failed done
+) {
+  ask<>("OpenOnce", kUpdatesTimeout, [done](const auto& error) {
+    done(error.has_value() ? reasonOf(error->getName(), error->getMessage()) : std::string());
+  }, path, file.stamp, activationToken);
 }
 
 void StoreBusService::refresh() {

@@ -277,7 +277,11 @@ namespace andromeda {
   }
 
   void Gestures::updateScroll(double delta, uint32_t timeMsec) {
-    if (m_state != State::Scroll || m_scrollWorkspace == nullptr) {
+    if (m_state != State::Scroll) {
+      return;
+    }
+    if (m_scrollWorkspace == nullptr) {
+      finishScroll(true, timeMsec);
       return;
     }
     WorkspaceGroup* group = m_output != nullptr ? m_output->workspaceGroup() : nullptr;
@@ -927,7 +931,7 @@ namespace andromeda {
   // ===== Scroll finish (Step 5) =====
 
   void Gestures::finishScroll(bool cancelled, uint32_t timeMsec) {
-    Workspace* workspace = m_scrollWorkspace;
+    Workspace* workspace = m_scrollWorkspace.get();
     Output* output = m_output;
     m_state = State::Idle;
     m_scrollSource = ScrollSource::None;
