@@ -165,7 +165,7 @@ namespace {
     return unknown.empty();
   }
 
-  void validateBars(const toml::table& root, Diagnostics& diag) {
+  void validateBars(const toml::table& root, Diagnostics& diag, andromeda::config::ValidationScope&) {
     const auto* barRoot = root["bar"].as_table();
     if (barRoot == nullptr) {
       return;

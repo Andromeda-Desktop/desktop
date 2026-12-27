@@ -146,7 +146,7 @@ namespace {
   }
 
   // Two providers sharing a prefix are kept, and only told about here.
-  void validateProviders(const toml::table& root, Diagnostics& diag) {
+  void validateProviders(const toml::table& root, Diagnostics& diag, andromeda::config::ValidationScope&) {
     const auto* providers = root["shell"]["launcher"]["providers"].as_table();
     if (providers == nullptr) {
       return;

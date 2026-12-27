@@ -10,6 +10,7 @@
 #include <format>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -17,6 +18,8 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeindex>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -52,6 +55,50 @@ namespace andromeda::config {
     bool (*presenceIsSemantic)(const std::vector<std::string>& path) = nullptr;
     // After an edit that removed a value: repairs what the removal left broken.
     void (*tidyOverrides)(OverrideDraft& draft) = nullptr;
+    // Whether the override at `path` changes anything, from the config with it and without it; nullopt when the path is
+    // not the feature's, and the store then compares the two configs.
+    std::optional<bool> (*overrideInEffect)(
+        const std::vector<std::string>& path, const Config& with, const Config& without
+    ) = nullptr;
+  };
+
+  // Values made once per validation and shared by the validators.
+  class ValidationScope {
+  public:
+    // The `T` of this validation: what `make()` returns the first time one is asked for.
+    template <typename T, typename Make> T& once(Make make) {
+      std::shared_ptr<void>& made = m_values[std::type_index(typeid(T))];
+      if (made == nullptr) {
+        made = std::shared_ptr<T>(new T(make()));
+      }
+      return *static_cast<T*>(made.get());
+    }
+
+  private:
+    std::unordered_map<std::type_index, std::shared_ptr<void>> m_values;
+  };
+
+  // The feature's name in the owner path of an error that fails one component: what follows `prefix`.
+  [[nodiscard]] inline std::optional<std::string>
+  componentOwnerId(std::string_view ownerPath, std::string_view prefix) {
+    if (!ownerPath.starts_with(prefix) || ownerPath.size() <= prefix.size()) {
+      return std::nullopt;
+    }
+    return std::string(ownerPath.substr(prefix.size()));
+  }
+
+  // What the store asks of a feature whose values it still holds in Config itself.
+  struct HeldFeature {
+    // Reads the feature's tables of a load into `config`. Empty: the store reads them.
+    void (*read)(const toml::table& root, Config& config) = nullptr;
+    // As FeatureSettings::validate; these speak after the features at the root.
+    void (*validate)(const toml::table& root, schema::Diagnostics& diag, ValidationScope& scope) = nullptr;
+    // As FeatureSettings::restore.
+    bool (*restore)(Config& candidate, const Config& active, std::string_view ownerPath) = nullptr;
+    // As OverrideHooks::overrideInEffect.
+    std::optional<bool> (*overrideInEffect)(
+        const std::vector<std::string>& path, const Config& with, const Config& without
+    ) = nullptr;
   };
 
   struct FeatureSettings {
@@ -67,7 +114,10 @@ namespace andromeda::config {
     std::function<void(std::any& settings, const toml::table& root, schema::Diagnostics& diag)> resolve;
     // What `config validate` and the config-error notice say beyond the schema. A feature inside a section speaks right
     // after the sections, one at the root after the store's own cross-section checks. Empty: nothing.
-    std::function<void(const toml::table& root, schema::Diagnostics& diag)> validate;
+    std::function<void(const toml::table& root, schema::Diagnostics& diag, ValidationScope& scope)> validate;
+    // Puts the component that an error names by `ownerPath` back to what `active` has; false when the path is not the
+    // feature's. Empty: none of its errors fails a component alone.
+    bool (*restore)(Config& candidate, const Config& active, std::string_view ownerPath) = nullptr;
     // Merges `overlay` onto `base` for this table before the plain table merge handles the rest. Empty: plain merge.
     void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr;
     NamedRows namedRows; // empty: none
@@ -97,7 +147,7 @@ namespace andromeda::config {
       std::string_view section, std::string_view key, std::string_view after,
       const schema::Schema<Settings>& settingsSchema,
       void (*resolve)(std::type_identity_t<Settings>&, const toml::table& root, schema::Diagnostics& diag) = nullptr,
-      void (*validate)(const toml::table& root, schema::Diagnostics& diag) = nullptr,
+      void (*validate)(const toml::table& root, schema::Diagnostics& diag, ValidationScope& scope) = nullptr,
       void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr,
       NamedRows namedRows = {}
   ) {
@@ -113,6 +163,7 @@ namespace andromeda::config {
                     const std::any& b) { return *std::any_cast<Settings>(&a) == *std::any_cast<Settings>(&b); },
         .resolve = nullptr,
         .validate = validate,
+        .restore = nullptr,
         .merge = merge,
         .namedRows = namedRows,
         .overrides = {},
@@ -151,6 +202,7 @@ namespace andromeda::config {
                          const std::any& b) { return equal(*std::any_cast<Settings>(&a), *std::any_cast<Settings>(&b)); },
         .resolve = nullptr,
         .validate = nullptr,
+        .restore = nullptr,
         .merge = nullptr,
         .namedRows = {},
         .overrides = {},
@@ -161,6 +213,8 @@ namespace andromeda::config {
   // Every feature that owns its settings, in the order their tables are read. Defined in app/feature_list.cpp: without
   // the list a program does not link, so no store can take a feature's keys for unknown ones.
   [[nodiscard]] std::span<const FeatureSettings* const> featureSettings();
+  // The features whose values the store still holds, in the order they read and validate. Defined beside it.
+  [[nodiscard]] std::span<const HeldFeature* const> heldFeatures();
 
   // Each feature's amendConfig.
   inline void amendForFeatures(Config& config) {

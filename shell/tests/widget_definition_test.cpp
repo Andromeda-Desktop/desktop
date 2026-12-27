@@ -27,8 +27,8 @@
 #include "shell/bar/widgets/tray_widget_definition.h"
 #include "shell/bar/widgets/volume_widget_definition.h"
 #include "shell/bar/widgets/weather_widget_definition.h"
+#include "shell/bar/bar_widget_registry.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "system/format_units.h"
 
 #include <algorithm>

@@ -229,7 +229,7 @@ private:
   void finishAutoLayerTransition(BarInstance& instance);
   void applyPendingWorkspaceReveal();
   void startPeekEnd();
-  // Decides what of the bar shows (shell/chrome_hiding.h) and slides each piece that changed.
+  // Decides what of the bar shows (util/chrome_hiding.h) and slides each piece that changed.
   void updateHiding(BarInstance& instance);
   void placeHidingPieces(BarInstance& instance);
   void readCoveredPieces(BarInstance& instance);

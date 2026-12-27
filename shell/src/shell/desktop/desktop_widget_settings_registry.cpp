@@ -3,10 +3,10 @@
 #include "i18n/i18n.h"
 #include "scripting/plugin_i18n.h"
 #include "scripting/plugin_registry.h"
-#include "shell/settings/font_family_catalog.h"
-#include "shell/settings/widget_settings_registry.h"
 #include "system/format_units.h"
 #include "util/string_utils.h"
+#include "widgets/font_family_catalog.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include <algorithm>
 #include <cstdint>

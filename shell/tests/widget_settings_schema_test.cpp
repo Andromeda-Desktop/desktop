@@ -3,7 +3,7 @@
 // widgets at runtime and written by the GUI, so the validator schema has to list them too,
 // or `noctalia config validate` warns "unknown setting" about its own output.
 #include "scripting/plugin_registry.h"
-#include "shell/settings/widget_settings_registry.h"
+#include "shell/bar/bar_widget_registry.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -75,7 +75,7 @@ int main() {
   registry.setSources({root});
   registry.ensureScanned();
 
-  const auto schema = settings::widgetSettingSchema("me/monitor:summary", nullptr, &registry);
+  const auto schema = settings::widgetSettingSchema("me/monitor:summary", registry);
   ok = expect(hasKey(schema, "metric"), "manifest setting should stay in the schema") && ok;
   ok = expect(hasKey(schema, "enable_scroll"), "host scroll gate should stay in the schema") && ok;
   for (const std::string_view key :

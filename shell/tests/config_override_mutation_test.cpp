@@ -11,11 +11,13 @@
 #include "idle/idle_settings.h"
 #include "notification/notification_settings.h"
 #include "protocols/async_file_writer.h"
+#include "scripting/plugin_registry.h"
 #include "tests/async_file_wait.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <future>
 #include <print>
@@ -314,6 +316,63 @@ int main() {
     expect(config.clearOverride(filterPath), "the filters are reset");
     expect(names() == "ab", "a reset gives the filters their order back");
     expect(!config.hasOverride({"notification", "filter_order"}), "a reset leaves no order behind");
+  }
+
+  // A widget's and a plugin's own default changes nothing as an override: only their owners know the default.
+  const std::filesystem::path defaultRoot = root / "default-value-case";
+  writeFile(defaultRoot / "config" / "andromeda" / "shell" / "config.toml", "[widget.clock]\ntype = \"clock\"\n");
+  writeFile(
+      defaultRoot / "plugins" / "monitor" / "plugin.toml",
+      "id = \"me/monitor\"\nname = \"Monitor\"\nversion = \"1.0.0\"\nplugin_api = 3\n"
+      "[[setting]]\nkey = \"metric\"\ntype = \"string\"\nlabel_key = \"settings.metric.label\"\ndefault = \"cpu\"\n"
+  );
+  ::setenv("ANDROMEDA_CONFIG_HOME", (defaultRoot / "config").c_str(), 1);
+  ::setenv("XDG_STATE_HOME", (defaultRoot / "state").c_str(), 1);
+  scripting::PluginRegistry::instance().setSources({defaultRoot / "plugins"});
+  scripting::PluginRegistry::instance().ensureScanned();
+  {
+    ConfigService config;
+    const std::vector<std::string> enabledPath{"widget", "clock", "enabled"};
+    expect(config.setOverride(enabledPath, true), "a widget's default is written");
+    expect(!config.hasEffectiveOverride(enabledPath), "a widget's default is no effective override");
+    expect(config.setOverride(enabledPath, false), "another value is written");
+    expect(config.hasEffectiveOverride(enabledPath), "another value of a widget setting is effective");
+
+    const std::vector<std::string> metricPath{"plugin_settings", "me/monitor", "metric"};
+    expect(config.setOverride(metricPath, std::string("cpu")), "a plugin's default is written");
+    expect(!config.hasEffectiveOverride(metricPath), "a plugin's default is no effective override");
+    expect(config.setOverride(metricPath, std::string("ram")), "another plugin value is written");
+    expect(config.hasEffectiveOverride(metricPath), "another value of a plugin setting is effective");
+  }
+
+  // A widget that a reload finds wrong stays as it was, and only that widget.
+  const std::filesystem::path restoreRoot = root / "restore-case";
+  const auto restoreConfig = restoreRoot / "config" / "andromeda" / "shell" / "config.toml";
+  const auto restoreText = [](std::string_view timezone, std::string_view gesture) {
+    return std::format(
+        "[widget.clock]\ntype = \"clock\"\ntimezone = \"{0}\"\n"
+        "[widget.menu]\ntype = \"launcher\"\nactions = {{ {1} = \"none\" }}\n"
+        "[widget.other]\ntype = \"spacer\"\nlength = {2}\n"
+        "[desktop_widgets.widget.face]\ntype = \"clock\"\n[desktop_widgets.widget.face.settings]\ntimezone = \"{0}\"\n",
+        timezone, gesture, gesture == "left" ? 10 : 20
+    );
+  };
+  writeFile(restoreConfig, restoreText("Europe/Berlin", "left"));
+  ::setenv("ANDROMEDA_CONFIG_HOME", (restoreRoot / "config").c_str(), 1);
+  ::setenv("XDG_STATE_HOME", (restoreRoot / "state").c_str(), 1);
+  {
+    ConfigService config;
+    writeFile(restoreConfig, restoreText("Europe/Nowhere", "sideways"));
+    config.forceReload();
+    const auto& widgets = config.config().widgets;
+    expect(widgets.at("clock").getString("timezone", "") == "Europe/Berlin", "a bar clock keeps its last good zone");
+    const auto& actions = widgets.at("menu").tables.at("actions");
+    expect(actions.contains("left") && !actions.contains("sideways"), "an unknown gesture keeps the last good widget");
+    expect(widgets.at("other").getDouble("length", 0.0) == 20.0, "a good widget beside them takes its new value");
+    const auto& faces = config.config().desktopWidgets.widgets;
+    const auto* zone =
+        faces.size() == 1 ? std::get_if<std::string>(&faces.front().settings.at("timezone")) : nullptr;
+    expect(zone != nullptr && *zone == "Europe/Berlin", "a placed clock keeps its last good zone");
   }
 
   // The writer runs its work in order: past this operation nothing writes under `root` any more.

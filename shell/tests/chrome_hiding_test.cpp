@@ -1,4 +1,4 @@
-#include "shell/chrome_hiding.h"
+#include "util/chrome_hiding.h"
 
 #include <array>
 #include <print>

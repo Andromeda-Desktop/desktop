@@ -35,7 +35,7 @@ services = [
   "alarm", "alerts", "auth", "bar", "calculator", "calendar", "cli", "clipboard", "compositors", "config", "core",
   "countdown", "dbus", "dock", "hooks", "idle", "ipc", "lock_notice", "models", "net", "notes", "notification",
   "picture_text", "pipewire", "scripting", "security", "session", "speech", "system", "theme", "theme_files", "time",
-  "util",
+  "util", "widgets",
 ]
 # UI and small models that several features share.
 chrome = ["shell", "shell/auth", "shell/focus", "shell/osk", "shell/panel", "shell/profile", "shell/surface", "shell/tooltip"]

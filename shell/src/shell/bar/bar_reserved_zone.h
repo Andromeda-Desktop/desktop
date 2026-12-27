@@ -2,7 +2,7 @@
 
 #include "bar/bar_settings.h"
 #include "design_tokens.h"
-#include "shell/chrome_hiding.h"
+#include "util/chrome_hiding.h"
 #include "ui/surface_shadow.h"
 
 #include <algorithm>

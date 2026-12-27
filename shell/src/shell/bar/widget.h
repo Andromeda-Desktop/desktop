@@ -8,8 +8,8 @@
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "shell/bar/bar_symbol_margin.h"
-#include "shell/bar/widget_action.h"
-#include "shell/bar/widget_gesture.h"
+#include "bar/widget_action.h"
+#include "bar/widget_gesture.h"
 #include "ui/palette.h"
 
 #include <array>

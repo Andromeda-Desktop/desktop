@@ -1,22 +1,6 @@
 # include-loops allowlist: each loop is '<module> <count>' followed by its members. Loops only shrink; tools/include-loops.py --update.
-shell 42
-  alarm
-  bar
-  calendar
-  capture
-  clipboard
-  compositors
-  config
-  countdown
-  dbus
-  dock
-  hooks
-  idle
+shell 21
   launcher
-  notification
-  scripting
-  security
-  session
   shell
   shell/auth
   shell/bar
@@ -29,19 +13,17 @@ shell 42
   shell/network
   shell/notification_center
   shell/osd
-  shell/osk
   shell/panel
   shell/phone
-  shell/profile
   shell/session
   shell/settings
   shell/setup
   shell/shelf
-  shell/switcher
   shell/tray
   shell/wallpaper
+shell 2
+  compositors
   system
-  theme
 compositor 13
   config
   input
