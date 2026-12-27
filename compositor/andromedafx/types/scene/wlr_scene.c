@@ -812,6 +812,11 @@ struct wlr_scene_tree* wlr_scene_tree_create(struct wlr_scene_tree* parent) {
   return tree;
 }
 
+_Static_assert(
+    offsetof(struct wlr_scene_node, x) == offsetof(struct wlr_scene_node, enabled) + sizeof(int),
+    "the clip flags outgrew the padding after enabled"
+);
+
 // Per-tree clip, kept out of line: struct wlr_scene embeds wlr_scene_tree by
 // value, so growing that struct would move every wlr_scene member that follows
 // it out from under the scene helpers a compositor links from wlroots proper.
@@ -834,6 +839,9 @@ static const struct wlr_addon_interface scene_tree_clip_addon_impl = {
 // NULL when the tree is unclipped. The impl doubles as the addon owner: there is
 // exactly one clip per tree.
 static struct scene_tree_clip* scene_tree_clip_try_get(struct wlr_scene_tree* tree) {
+  if (!tree->node.tree_clipped) {
+    return NULL;
+  }
   struct wlr_addon* addon =
       wlr_addon_find(&tree->node.addons, &scene_tree_clip_addon_impl, &scene_tree_clip_addon_impl);
   if (addon == NULL) {
@@ -864,6 +872,9 @@ static const struct wlr_addon_interface scene_node_clip_addon_impl = {
 };
 
 static struct scene_node_clip* scene_node_clip_try_get(const struct wlr_scene_node* node) {
+  if (!node->region_clipped) {
+    return NULL;
+  }
   struct wlr_addon* addon =
       wlr_addon_find((struct wlr_addon_set*)&node->addons, &scene_node_clip_addon_impl, &scene_node_clip_addon_impl);
   if (addon == NULL) {
@@ -2815,6 +2826,7 @@ void wlr_scene_tree_set_clip(struct wlr_scene_tree* tree, const struct wlr_box* 
       return;
     }
     scene_tree_clip_addon_destroy(&clip->addon);
+    tree->node.tree_clipped = false;
   } else if (clip != NULL) {
     if (wlr_box_equal(&clip->box, &new_clip)) {
       return;
@@ -2828,6 +2840,7 @@ void wlr_scene_tree_set_clip(struct wlr_scene_tree* tree, const struct wlr_box* 
     }
     clip->box = new_clip;
     wlr_addon_init(&clip->addon, &tree->node.addons, &scene_tree_clip_addon_impl, &scene_tree_clip_addon_impl);
+    tree->node.tree_clipped = true;
   }
 
   scene_node_update(&tree->node, NULL);
@@ -2840,6 +2853,7 @@ bool wlr_scene_node_set_clip_region(struct wlr_scene_node* node, const pixman_re
       return true;
     }
     scene_node_clip_addon_destroy(&clip->addon);
+    node->region_clipped = false;
   } else {
     if (clip != NULL && pixman_region32_equal(&clip->region, region)) {
       return true;
@@ -2858,6 +2872,7 @@ bool wlr_scene_node_set_clip_region(struct wlr_scene_node* node, const pixman_re
       }
       pixman_region32_init(&clip->region);
       wlr_addon_init(&clip->addon, &node->addons, &scene_node_clip_addon_impl, &scene_node_clip_addon_impl);
+      node->region_clipped = true;
     }
     pixman_region32_fini(&clip->region);
     clip->region = copy;

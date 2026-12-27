@@ -1465,8 +1465,12 @@ namespace andromeda {
         nullptr, nullptr
     );
     bindAnimationEffect(border, AnimationEvent::Border, m_borderColorAnim, m_borderFocusedState ? 1.0F : -1.0F);
-    // Persistent effects. With none configured this costs one string check per slot and never reads the clock.
-    if (m_effects.configured() || effectRegistry().active()) {
+    // With none configured this costs one string check per slot and never reads the clock.
+    const bool persistent = persistentEffects();
+    if (ownTrees) {
+      m_effectsAtRest = !persistent && !m_layoutMotion && !hasActiveAnimations();
+    }
+    if (persistent) {
       wlr_scene_node* captureSurface = nullptr;
       if (ownTrees && m_effects.needsSurface()) {
         surface = toplevelSurfaceTreeNode(m_contentTree, rootSurface());
@@ -1495,6 +1499,8 @@ namespace andromeda {
       });
     }
   }
+
+  bool View::persistentEffects() const { return m_effects.configured() || effectRegistry().active(); }
 
   bool View::tickAnimations(double nowMsec) {
     bool active = false;
@@ -1641,13 +1647,15 @@ namespace andromeda {
       active = hasActiveAnimations() || active;
     }
     // dsk_shape_v1 animations the client hands over move the shape glass between commits.
-    if (const DskSurfaceManager* dsk = m_server->dskSurfaces();
-        dsk != nullptr && shapeGlassState() != nullptr && dsk->tick(rootSurface(), nowMsec)) {
+    const bool shapeGlass = shapeGlassState() != nullptr;
+    if (shapeGlass && m_server->dskSurfaces()->tick(rootSurface(), nowMsec)) {
       updateShapeGlass();
     }
     m_decoration.tickShapeGlass(nowMsec);
-    active = shapeGlassAnimating() || active;
-    syncAnimationEffects();
+    active = (shapeGlass ? shapeGlassAnimating() : m_decoration.shapeGlassAnimating()) || active;
+    if (active || !m_effectsAtRest || persistentEffects()) {
+      syncAnimationEffects();
+    }
     if (!active && mapped() && m_xsurface != nullptr) {
       syncXwaylandConfigure();
     }

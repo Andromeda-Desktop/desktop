@@ -172,6 +172,8 @@ namespace andromeda {
         const BorderEffectGate* gate = nullptr, Output* cardOutput = nullptr, float scale = 1.0F
     );
     [[nodiscard]] ViewEffects& effects() { return m_effects; }
+    // True when a border or window effect that follows the clock can be on this window.
+    [[nodiscard]] bool persistentEffects() const;
     [[nodiscard]] EffectSlot& effectSlot(EffectKind kind) { return m_effects.slot(kind); }
     [[nodiscard]] const EffectSlot& effectSlot(EffectKind kind) const { return m_effects.slot(kind); }
     [[nodiscard]] bool effectSelectionPending() const { return m_effectSelectionIdle != nullptr; }
@@ -1289,6 +1291,8 @@ namespace andromeda {
     double m_dragGrabY = 0;
     wlr_box m_dragBounds{};
     bool m_dragSlotBound = false; // the content tree carries the drag slot
+    // The last sync of the view's own trees found nothing in motion, so their animation slots are empty.
+    bool m_effectsAtRest = false;
     wlr_box m_presentedBox{};
     // Last committed content size considered for the windows event stream.
     ClientSize m_ipcContentSize;
