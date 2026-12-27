@@ -761,6 +761,7 @@ private:
   Timer m_panelPrewarmTimer;
   Timer m_handoffTimer;
   Timer m_serviceReadyFallbackTimer;
+  Timer m_serviceStableTimer;
   Timer m_polkitIdleCloseTimer;
   GreeterSync m_greeterSync{
       m_configService, m_themeService, m_compositorPlatform,

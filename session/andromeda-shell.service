@@ -2,6 +2,8 @@
 Description=Andromeda desktop shell
 PartOf=andromeda-session.target
 After=andromeda.socket
+# Above the six starts RestartSteps= allows in 10 s: the default limit of 5 would end the retries for good.
+StartLimitBurst=10
 
 [Service]
 # READY=1 at the first frame (3 s fallback): andromeda-session.target and its services wait for it.
@@ -16,9 +18,12 @@ Restart=on-failure
 # after a compositor restart; a log out stops this unit through andromeda-session.target first.
 SuccessExitStatus=75
 RestartForceExitStatus=75
-RestartSec=1
+# Four restarts at once, one after 1 s, then one every 30 s. 1us: systemd may add up to 250 ms to a longer delay, and 0
+# turns the steps off. The shell resets the steps after a minute (systemd 258 or later).
+RestartSec=1us
 RestartSteps=5
 RestartMaxDelaySec=30
-ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || touch "$XDG_RUNTIME_DIR/andromeda-shell-crashed"'
+# The result of a 75 before READY=1 is "protocol", so both commands look at the exit status too.
+ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || [ "$EXIT_STATUS" = 75 ] || touch "$XDG_RUNTIME_DIR/andromeda-shell-crashed"'
 # The second failure soon after a setup import brings the settings before it back.
-ExecStopPost=-/usr/lib/andromeda/andromeda-setup session-end shell
+ExecStopPost=-/bin/sh -c '[ "$EXIT_STATUS" = 75 ] || exec /usr/lib/andromeda/andromeda-setup session-end shell'

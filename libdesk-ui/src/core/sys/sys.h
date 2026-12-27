@@ -40,6 +40,9 @@ namespace sys {
   // A process not supervised by a notification socket returns NotPending.
   enum class ServiceReadyResult { NotPending, Sent, Failed };
   [[nodiscard]] ServiceReadyResult notifyServiceReady();
+  // Tells the service manager to treat the next failure as the first one (RestartSec=, RestartSteps=). systemd before
+  // 258 ignores it.
+  [[nodiscard]] ServiceReadyResult notifyServiceStable();
 
   // The crash reporter: Linux writes its own report (protocols/crash_capture.h); macOS leaves it to ReportCrash.
   // `component` names the program in its reports; call it again after a fork that turns into another program.

@@ -483,6 +483,12 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
       break;
     }
   });
+  // Longer than the start limit's 10 s, so a shell that crashes soon after each start stays backed off.
+  m_serviceStableTimer.start(std::chrono::minutes(1), [] {
+    if (!s_shutdownRequested && sys::notifyServiceStable() == sys::ServiceReadyResult::Failed) {
+      kLog.warn("cannot reset the service's restart delay: {}", std::strerror(errno));
+    }
+  });
   m_mainLoop->run();
   if (s_displayLost) {
     writeShellHandoff();

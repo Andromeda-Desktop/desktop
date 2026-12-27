@@ -56,6 +56,7 @@ namespace andromeda::crash {
     inline char gDir[512];
     alignas(16) inline char gAltStack[64 * 1024];
     constexpr std::size_t kThreadStackBytes = 64 * 1024;
+    inline std::size_t gPageSize = 4096;
     // The thread id of the one thread writing the report, 0 before a fatal signal.
     inline std::atomic<pid_t> gClaimedBy{0};
     // Handler scratch: static, not on the alternate stack.
@@ -233,23 +234,30 @@ namespace andromeda::crash {
       return p != start;
     }
 
-    // One /proc/self/maps line: "start-end perms offset dev inode   path".
-    inline void mapLine(const char* line, std::size_t length, void* const* frames, int count, std::uintptr_t& base,
-                        const char*& basePath, char* basePathBuf) noexcept {
-      const char* p = line;
-      const char* end = line + length;
+    struct Mapping {
       std::uintptr_t start = 0;
       std::uintptr_t stop = 0;
       std::uintptr_t offset = 0;
-      if (!parseHex(p, end, start) || p >= end || *p++ != '-' || !parseHex(p, end, stop)) {
-        return;
+      bool isPrivate = false;
+      // Empty for memory without a file or a name.
+      std::string_view path;
+    };
+
+    // One /proc/self/maps line: "start-end perms offset dev inode   path".
+    inline bool parseMapping(const char* line, std::size_t length, Mapping& mapping) noexcept {
+      const char* p = line;
+      const char* end = line + length;
+      if (!parseHex(p, end, mapping.start) || p >= end || *p++ != '-' || !parseHex(p, end, mapping.stop)) {
+        return false;
       }
       for (int field = 0; field < 4 && p < end; ++field) {
         while (p < end && *p == ' ') {
           ++p;
         }
-        if (field == 1) {
-          parseHex(p, end, offset);
+        if (field == 0) {
+          mapping.isPrivate = end - p >= 4 && p[3] == 'p';
+        } else if (field == 1) {
+          parseHex(p, end, mapping.offset);
         }
         while (p < end && *p != ' ') {
           ++p;
@@ -258,43 +266,18 @@ namespace andromeda::crash {
       while (p < end && *p == ' ') {
         ++p;
       }
-      const std::size_t pathLength = static_cast<std::size_t>(end - p);
-      if (pathLength == 0) {
-        return;
-      }
-      if (offset == 0) {
-        copyString(basePathBuf, kModulePathBytes, std::string_view(p, pathLength));
-        basePath = basePathBuf;
-        base = start;
-      }
-      const bool sameModule = basePath != nullptr && std::strlen(basePath) == pathLength
-          && std::memcmp(basePath, p, pathLength) == 0;
-      for (int i = 0; i < count; ++i) {
-        const auto addr = reinterpret_cast<std::uintptr_t>(frames[i]);
-        if (addr >= start && addr < stop && gModules[i][0] == '\0') {
-          copyString(gModules[i], kModulePathBytes, std::string_view(p, pathLength));
-          gOffsets[i] = sameModule ? addr - base : addr - start + offset;
-          gBases[i] = sameModule ? base : 0;
-        }
-      }
+      mapping.path = std::string_view(p, static_cast<std::size_t>(end - p));
+      return true;
     }
 
-    inline void resolveModules(void* const* frames, int count) noexcept {
-      for (int i = 0; i < count; ++i) {
-        gModules[i][0] = '\0';
-        gOffsets[i] = 0;
-        gBases[i] = 0;
-      }
+    inline void forEachMapping(auto&& visit) noexcept {
       const int fd = ::open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
       if (fd < 0) {
         return;
       }
       static char chunk[4096];
       static char line[1024];
-      static char basePathBuf[kModulePathBytes];
       std::size_t lineLength = 0;
-      std::uintptr_t base = 0;
-      const char* basePath = nullptr;
       for (;;) {
         const ssize_t n = ::read(fd, chunk, sizeof(chunk));
         if (n < 0 && errno == EINTR) {
@@ -305,7 +288,9 @@ namespace andromeda::crash {
         }
         for (ssize_t i = 0; i < n; ++i) {
           if (chunk[i] == '\n') {
-            mapLine(line, lineLength, frames, count, base, basePath, basePathBuf);
+            if (Mapping mapping; parseMapping(line, lineLength, mapping)) {
+              visit(mapping);
+            }
             lineLength = 0;
           } else if (lineLength < sizeof(line)) {
             line[lineLength++] = chunk[i];
@@ -313,6 +298,78 @@ namespace andromeda::crash {
         }
       }
       ::close(fd);
+    }
+
+    inline void resolveModules(void* const* frames, int count) noexcept {
+      for (int i = 0; i < count; ++i) {
+        gModules[i][0] = '\0';
+        gOffsets[i] = 0;
+        gBases[i] = 0;
+      }
+      static char basePath[kModulePathBytes];
+      basePath[0] = '\0';
+      std::uintptr_t base = 0;
+      forEachMapping([&](const Mapping& mapping) {
+        if (mapping.path.empty()) {
+          return;
+        }
+        if (mapping.offset == 0) {
+          copyString(basePath, sizeof(basePath), mapping.path);
+          base = mapping.start;
+        }
+        const bool sameModule = mapping.path == basePath;
+        for (int i = 0; i < count; ++i) {
+          const auto addr = reinterpret_cast<std::uintptr_t>(frames[i]);
+          if (addr >= mapping.start && addr < mapping.stop && gModules[i][0] == '\0') {
+            copyString(gModules[i], kModulePathBytes, mapping.path);
+            gOffsets[i] = sameModule ? addr - base : addr - mapping.start + mapping.offset;
+            gBases[i] = sameModule ? base : 0;
+          }
+        }
+      });
+    }
+
+    // Keeps memory without content (allocator reserves, the unused part of thread stacks) out of the core. The kernel
+    // writes such pages as zeros, often many times the memory in use, and the process stays until the core is stored.
+    inline void leaveUnusedMemoryOut() noexcept {
+      constexpr std::uint64_t kPresentOrSwapped = std::uint64_t{3} << 62;
+      constexpr std::size_t kLeastRun = 1024 * 1024;
+      // Other threads still run: a stack may grow by this much before the kernel stops them.
+      constexpr std::size_t kMargin = 64 * 1024;
+      const int pagemap = ::open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+      if (pagemap < 0) {
+        return;
+      }
+      forEachMapping([pagemap](const Mapping& mapping) {
+        if (!mapping.isPrivate || mapping.stop - mapping.start < kLeastRun
+            || !(mapping.path.empty() || mapping.path == "[heap]" || mapping.path.starts_with("[anon:"))) {
+          return;
+        }
+        static std::uint64_t pages[4096];
+        std::uintptr_t unusedFrom = mapping.start;
+        const auto endRun = [&unusedFrom](std::uintptr_t end) {
+          const std::size_t length = end - unusedFrom;
+          if (length >= kLeastRun) {
+            (void)::madvise(reinterpret_cast<void*>(unusedFrom + kMargin), length - 2 * kMargin, MADV_DONTDUMP);
+          }
+        };
+        for (std::uintptr_t at = mapping.start; at < mapping.stop;) {
+          const std::size_t wanted = std::min((mapping.stop - at) / gPageSize, std::size(pages));
+          const ssize_t n =
+              ::pread(pagemap, pages, wanted * sizeof(pages[0]), static_cast<off_t>(at / gPageSize * sizeof(pages[0])));
+          if (n < static_cast<ssize_t>(sizeof(pages[0]))) {
+            return;
+          }
+          for (std::size_t i = 0; i < static_cast<std::size_t>(n) / sizeof(pages[0]); ++i, at += gPageSize) {
+            if ((pages[i] & kPresentOrSwapped) != 0) {
+              endRun(at);
+              unusedFrom = at + gPageSize;
+            }
+          }
+        }
+        endRun(mapping.stop);
+      });
+      ::close(pagemap);
     }
 
     // Writes "<module> <build ID>" for each module of the last resolveModules(). Through /proc/self/mem: a page that
@@ -555,6 +612,7 @@ namespace andromeda::crash {
         err.str("\n");
         err.flush();
       }
+      leaveUnusedMemoryOut();
       errno = savedErrno;
       resetAndRaise(sig);
     }
@@ -673,6 +731,7 @@ namespace andromeda::crash {
     copyString(gComponent, sizeof(gComponent), component);
     copyString(gVersion, sizeof(gVersion), version);
     copyString(gDir, sizeof(gDir), crashDirectory());
+    gPageSize = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
 
     // backtrace() loads libgcc_s on its first call, which allocates: never let that first call be the handler's.
     void* warm[2];

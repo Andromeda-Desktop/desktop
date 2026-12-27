@@ -38,6 +38,10 @@ namespace {
     const auto size = ::recv(receiver, payload.data(), payload.size(), MSG_DONTWAIT);
     assert(size == 7 && std::string_view(payload.data(), static_cast<std::size_t>(size)) == "READY=1");
     assert(::recv(receiver, payload.data(), payload.size(), MSG_DONTWAIT) < 0 && errno == EAGAIN);
+    // The socket outlives READY=1: the shell reports later that it runs well.
+    assert(sys::notifyServiceStable() == Ready::Sent);
+    const auto stable = ::recv(receiver, payload.data(), payload.size(), MSG_DONTWAIT);
+    assert(stable > 0 && std::string_view(payload.data(), static_cast<std::size_t>(stable)) == "RESTART_RESET=1");
     ::close(receiver);
     if (!abstract) assert(::unlink(path.c_str()) == 0);
   }
@@ -45,6 +49,7 @@ namespace {
 
 int main() {
   assert(sys::notifyServiceReady() == Ready::NotPending);
+  assert(sys::notifyServiceStable() == Ready::NotPending);
   char tmp[] = "/tmp/andromeda-ready.XXXXXX";
   const char* directory = ::mkdtemp(tmp);
   assert(directory != nullptr);

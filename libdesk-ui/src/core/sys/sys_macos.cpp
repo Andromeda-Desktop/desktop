@@ -58,6 +58,7 @@ namespace sys {
 
   void takeServiceNotifySocket() {}
   ServiceReadyResult notifyServiceReady() { return ServiceReadyResult::NotPending; }
+  ServiceReadyResult notifyServiceStable() { return ServiceReadyResult::NotPending; }
 
   double processStartBootMs() {
     kinfo_proc info{};
