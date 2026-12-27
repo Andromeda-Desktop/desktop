@@ -630,6 +630,20 @@ namespace andromeda::index {
   }
 
   void appendFolded(std::string& out, std::string_view text) {
+    // Most names are plain ASCII: these two loops take 16 bytes a step.
+    unsigned char all = 0;
+    for (const char c : text) {
+      all |= static_cast<unsigned char>(c);
+    }
+    if (all < 0x80) {
+      const std::size_t start = out.size();
+      out += text;
+      char* at = out.data() + start;
+      for (std::size_t i = 0; i < text.size(); ++i) {
+        at[i] = static_cast<char>(at[i] + (at[i] >= 'A' && at[i] <= 'Z' ? 'a' - 'A' : 0));
+      }
+      return;
+    }
     for (std::size_t i = 0; i < text.size();) {
       const auto b = static_cast<unsigned char>(text[i]);
       if (b < 0x80) {

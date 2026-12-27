@@ -5,7 +5,9 @@
 #include "skip_rules.h"
 
 #include <emmintrin.h>
+#include <fcntl.h>
 #include <sqlite3.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -636,6 +638,68 @@ namespace andromeda::index {
     }
   }
 
+  std::size_t IndexDb::fetchNames() const {
+    // SQLite's own descriptor: closing another one of the file would drop the locks of every connection in this process.
+    const char* file = sqlite3_db_filename(m_db, "main");
+    int fd = -1;
+    std::error_code ec;
+    for (const auto& open : std::filesystem::directory_iterator("/proc/self/fd", ec)) {
+      if (std::filesystem::read_symlink(open.path(), ec) == file) {
+        fd = std::atoi(open.path().filename().c_str());
+        break;
+      }
+    }
+    const auto pageSize = static_cast<std::size_t>(number("PRAGMA page_size"));
+    const auto pageCount = static_cast<std::size_t>(number("PRAGMA page_count"));
+    if (fd < 0 || pageSize == 0) {
+      return 0;
+    }
+    std::vector<unsigned char> page(pageSize);
+    // The table is a B-tree: a page of kind 5 lists the pages below it, one of kind 13 holds rows (SQLite file format,
+    // section 1.6). A page that changed since only costs a wrong guess.
+    constexpr unsigned char kInner = 5;
+    const auto read = [&](std::uint32_t number) {
+      return number > 0 && pread(fd, page.data(), pageSize, static_cast<off_t>((number - 1) * pageSize)) == static_cast<ssize_t>(pageSize)
+          && page[0] == kInner;
+    };
+    const auto at = [&](std::size_t offset, int bytes) {
+      std::uint32_t value = 0;
+      for (int i = 0; i < bytes; ++i) {
+        value = value << 8 | page[(offset + static_cast<std::size_t>(i)) % pageSize];
+      }
+      return value;
+    };
+    std::vector<std::uint32_t> pages{static_cast<std::uint32_t>(number("SELECT rootpage FROM sqlite_schema WHERE name = 'files'"))};
+    constexpr int kDeepest = 20; // SQLite's own limit; a damaged page may name itself
+    for (int depth = 0; depth < kDeepest && read(pages.front()); ++depth) {
+      std::vector<std::uint32_t> below;
+      for (const std::uint32_t inner : pages) {
+        if (below.size() > pageCount) {
+          return 0;
+        }
+        if (!read(inner)) {
+          continue;
+        }
+        const std::uint32_t cells = at(3, 2);
+        for (std::uint32_t cell = 0; cell < cells; ++cell) {
+          below.push_back(at(at(12 + 2 * cell, 2), 4));
+        }
+        below.push_back(at(8, 4)); // the last one stands in the header
+      }
+      pages = std::move(below);
+    }
+    // Runs with a page of something else between them are one read.
+    std::ranges::sort(pages);
+    for (std::size_t first = 0, i = 1; i <= pages.size(); ++i) {
+      if (i == pages.size() || pages[i] > pages[i - 1] + 2) {
+        posix_fadvise(fd, static_cast<off_t>((pages[first] - 1) * pageSize),
+                      static_cast<off_t>((pages[i - 1] - pages[first] + 1) * pageSize), POSIX_FADV_WILLNEED);
+        first = i;
+      }
+    }
+    return pages.size();
+  }
+
   void IndexDb::loadNames() const {
     if (m_loaded || m_db == nullptr) {
       return;
@@ -645,11 +709,14 @@ namespace andromeda::index {
     m_offsets.clear();
     m_masks.clear();
     m_removed = 0;
+    const std::size_t pages = fetchNames();
     sqlite3_stmt* stmt = nullptr;
-    // Sizes up front: growth by doubling would leave up to twice the memory in the heap. Adding up the length of every
-    // name takes a sixth of the load, so room is made for long ones: the part no name fills takes no memory.
+    // Sizes up front: growth by doubling would leave up to twice the memory in the heap. Counting the names reads as
+    // much of the file as the names themselves, so room is made for many long ones: the part no name fills takes no
+    // memory.
     constexpr std::size_t kRoomPerName = 48;
-    const auto names = static_cast<std::size_t>(count()) + 64;
+    constexpr std::size_t kMostPerPage = 170; // rows of 24 bytes; with more of them the lists grow
+    const auto names = std::min(static_cast<std::size_t>(number(kNewestId)), pages * kMostPerPage) + 64;
     m_entries.reserve(names);
     m_offsets.reserve(names);
     m_masks.reserve(names);

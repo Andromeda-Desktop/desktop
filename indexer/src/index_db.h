@@ -158,6 +158,9 @@ namespace andromeda::index {
     sqlite3_stmt* m_parentOf = nullptr;
     sqlite3_stmt* m_child = nullptr;
     // The largest id seen or given out: LiveIndex and the content lanes may still hold the id of a removed entry.
+    // Starts reading the pages of all names in large pieces and returns their number. A scan reads them one by one, and
+    // they lie scattered.
+    std::size_t fetchNames() const;
     std::int64_t m_lastId = 0;
     // Folded names (foldName), each followed by a NUL (names never hold one), so a match never spans two names.
     mutable std::string m_folded;
