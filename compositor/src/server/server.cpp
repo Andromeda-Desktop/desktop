@@ -2874,8 +2874,8 @@ namespace andromeda {
     // Settings that do not load leave the plain ones in place.
     configStore().setPlain(plain && !result.success);
     handleConfigReload(result);
-    if (m_outputConfigurator->configWaiting()) {
-      // An earlier reload read the change and still waits to apply it.
+    if (configuredWorkPending()) {
+      // Also for what an earlier reload read: this one found nothing changed, and it is not on screen yet.
       noteConfiguredRequest();
     }
     if (!plain || !result.success) {
