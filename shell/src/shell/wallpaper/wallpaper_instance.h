@@ -62,7 +62,7 @@ struct WallpaperInstance {
   Timer firstFrameTimeout;
   WallpaperSource source = WallpaperSource::Shown;
   // A change asked for while the texture was away: it starts from the shown picture once that is back, or replaces the
-  // last frame when the wait runs out.
+  // last frame when the wait runs out. Without a change, the last frame stays and the next redraw asks again.
   std::string resumePath;
   Timer returnDeadline;
 

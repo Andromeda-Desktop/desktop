@@ -137,6 +137,7 @@ private:
   void returnSource(WallpaperInstance& instance);
   void finishReturn(WallpaperInstance& instance);
   void failReturn(WallpaperInstance& instance);
+  void startReturnDeadline(WallpaperInstance& instance);
   // Gives the shown picture up for the change that waits for it.
   void loseSource(WallpaperInstance& instance);
   static void cancelLoading(WallpaperInstance& instance);

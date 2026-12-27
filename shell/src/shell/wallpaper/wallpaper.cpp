@@ -1395,6 +1395,7 @@ void Wallpaper::releaseInstanceTextures(WallpaperInstance& inst) {
   inst.nextImage.reset();
   cancelLoading(inst);
   releaseFrozenFrame(inst);
+  inst.returnDeadline.stop();
   if (std::exchange(inst.source, WallpaperSource::Shown) != WallpaperSource::Shown && inst.surface != nullptr) {
     inst.surface->holdRender(false);
   }
@@ -1422,10 +1423,21 @@ void Wallpaper::returnSource(WallpaperInstance& instance) {
     return;
   }
   instance.source = WallpaperSource::Returning;
+  if (!instance.returnDeadline.active()) {
+    startReturnDeadline(instance);
+  }
   instance.currentImage.unpark();
   if (instance.currentImage.texture().valid()) {
     finishReturn(instance);
   }
+}
+
+void Wallpaper::startReturnDeadline(WallpaperInstance& instance) {
+  instance.returnDeadline.start(std::chrono::milliseconds(2500), [this, inst = &instance] {
+    if (inst->source == WallpaperSource::Returning) {
+      failReturn(*inst);
+    }
+  });
 }
 
 void Wallpaper::finishReturn(WallpaperInstance& instance) {
@@ -1440,7 +1452,8 @@ void Wallpaper::finishReturn(WallpaperInstance& instance) {
 }
 
 void Wallpaper::failReturn(WallpaperInstance& instance) {
-  kLog.warn("failed to load {} again", instance.currentPath);
+  kLog.warn("{} does not come back", instance.currentPath);
+  instance.returnDeadline.stop();
   if (!instance.resumePath.empty()) {
     loseSource(instance);
     return;
@@ -1469,7 +1482,6 @@ void Wallpaper::cancelLoading(WallpaperInstance& instance) {
   instance.loadingImage.reset();
   instance.loadingPath.clear();
   instance.resumePath.clear();
-  instance.returnDeadline.stop();
 }
 
 TextureCoverage Wallpaper::textureCoverage(const WallpaperInstance& instance) const {
@@ -1498,12 +1510,8 @@ void Wallpaper::loadWallpaper(WallpaperInstance& instance, const std::string& pa
   }
 
   if (instance.source == WallpaperSource::Parked || instance.source == WallpaperSource::Returning) {
-    instance.resumePath = path;
-    if (!instance.returnDeadline.active()) {
-      instance.returnDeadline.start(std::chrono::milliseconds(2500), [this, inst = &instance] {
-        kLog.warn("{} takes too long to come back", inst->currentPath);
-        loseSource(*inst);
-      });
+    if (std::exchange(instance.resumePath, path).empty()) {
+      startReturnDeadline(instance);
     }
     returnSource(instance);
     return;

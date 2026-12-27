@@ -1,9 +1,12 @@
 // Model test for parked textures: random leases, parks, returns and coverage changes while the picture's file is
 // rewritten or deleted at any point. Invariants: a texture that comes back shows the picture that was parked, whatever
 // became of the file; once things settle every active lease that had a texture has one, and a texture whose leases are
-// all parked is gone; onChange never runs from inside a call.
+// all parked is gone; onChange never runs from inside a call. Then saved pixels that cannot be read, or not in time: the
+// file stands in for them only while it is still the one that was shown.
+#include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/sys/sys.h"
+#include "core/timer_manager.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/gl_shared_context.h"
 #include "tests/test_check.h"
@@ -14,9 +17,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <optional>
 #include <poll.h>
@@ -251,6 +256,67 @@ namespace {
       call([&] { consumers = {}; });
     }
   };
+
+  // Cuts every saved copy of this process to nothing, so that reading one fails.
+  void spoilSavedPixels() {
+    int spoiled = 0;
+    for (const auto& link : fs::directory_iterator("/proc/self/fd")) {
+      std::error_code ec;
+      if (fs::read_symlink(link.path(), ec).string().contains("/parked.")) {
+        TEST_CHECK(::ftruncate(std::stoi(link.path().filename().string()), 0) == 0);
+        ++spoiled;
+      }
+    }
+    TEST_CHECK(spoiled > 0);
+  }
+
+  enum class Trouble { Unreadable, Stalled };
+
+  void checkTrouble(SharedTextureCache& cache, const fs::path& file, Trouble trouble, bool replaced) {
+    Run run{.cache = cache, .file = file, .rng = {}, .seed = 0};
+    run.write(false);
+    SharedTextureCache::Lease& lease = run.consumers[0].lease;
+    lease = cache.acquire({.path = file.string()}, nullptr, [] {}, SharedTextureCache::Parking::Allowed);
+    run.settle("before the trouble");
+    const std::uint32_t first = colourOf(lease.texture().id);
+    lease.park();
+    run.consumers[0].parked = true;
+    run.settle("parked before the trouble");
+    if (replaced) {
+      run.write(true);
+    }
+
+    std::promise<void> hold;
+    const std::shared_future<void> held = hold.get_future().share();
+    if (trouble == Trouble::Unreadable) {
+      spoilSavedPixels();
+    } else {
+      for (std::size_t i = 0; i < BlockingPool::kMaxThreads; ++i) {
+        BlockingPool::instance().run([held] { held.wait(); });
+      }
+    }
+    run.consumers[0].parked = false;
+    lease.unpark();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!lease.texture().valid() && !lease.failed() && std::chrono::steady_clock::now() < deadline) {
+      TimerManager::instance().tick();
+      run.pump(20);
+    }
+    TEST_CHECK(lease.texture().valid() == !replaced);
+    TEST_CHECK(lease.failed() == replaced);
+    if (!replaced) {
+      TEST_CHECK(colourOf(lease.texture().id) == first);
+    }
+    hold.set_value();
+    if (replaced && trouble == Trouble::Stalled) {
+      // The disk is back: so is the picture that was shown, not the one in the file now.
+      lease.park();
+      lease.unpark();
+      run.settle("after the stall");
+      TEST_CHECK(colourOf(lease.texture().id) == first);
+    }
+    lease.reset();
+  }
 } // namespace
 
 int main(int argc, char** argv) {
@@ -272,6 +338,10 @@ int main(int argc, char** argv) {
     for (unsigned seed = 0; seed < seeds; ++seed) {
       auto run = std::make_unique<Run>(cache, dir / "picture.svg", std::mt19937(seed), seed);
       run->run();
+    }
+    for (const Trouble trouble : {Trouble::Unreadable, Trouble::Stalled}) {
+      checkTrouble(cache, dir / "trouble.svg", trouble, false);
+      checkTrouble(cache, dir / "trouble.svg", trouble, true);
     }
   }
   std::size_t left = 0;

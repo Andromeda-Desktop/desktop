@@ -2,6 +2,7 @@
 
 #include "core/sys/sys.h"
 #include "core/poll_source.h"
+#include "core/timer_manager.h"
 #include "core/idle_worker_slots.h"
 #include "render/core/image_file_loader.h"
 #include "render/core/texture_handle.h"
@@ -175,6 +176,17 @@ private:
 
   struct SavedPixels;
 
+  // Which file a path named: every write or replacement changes it.
+  struct FileIdentity {
+    std::int64_t device = 0;
+    std::int64_t inode = 0;
+    std::int64_t size = 0;
+    std::int64_t changed = 0;
+
+    bool operator==(const FileIdentity&) const = default;
+    static std::optional<FileIdentity> of(const std::string& path);
+  };
+
   struct EntryKey {
     SharedTextureRequest request;
     // Upload target without a shared context; null when the shared context owns the texture.
@@ -199,8 +211,12 @@ private:
     EntryState state = EntryState::Loading;
     // Which decode the texture came from, so pixels saved from another one are not taken for it.
     std::uint64_t decode = 0;
-    // The pixels the texture was uploaded from. Once set, the texture comes back from them and never from the file.
+    // The pixels the texture was uploaded from. Once set, the texture comes back from them, or from the file while it is
+    // still the one they were decoded from.
     std::shared_ptr<const SavedPixels> saved;
+    bool reading = false;  // a read of `saved` is under way
+    bool fromFile = false; // that read failed or is late: the next decode of the same file will do
+    Timer readDeadline;
   };
 
   struct LeaseRecord {
@@ -220,6 +236,7 @@ private:
     int sourceHeight = 0;
     bool opaque = false;
     LumaGrid luma;
+    std::optional<FileIdentity> file; // none when the file changed during the decode
     bool failed = false;
   };
 
@@ -236,7 +253,8 @@ private:
   void parkUnused(const EntryKey& key, Entry& entry);
   void savePixels(DecodedImage image, std::uint64_t decode);
   // Loads the texture of a Loading entry: from its saved pixels, or from the file when it has none.
-  void load(const EntryKey& key, const Entry& entry);
+  void load(const EntryKey& key, Entry& entry);
+  void loadFromFile(const EntryKey& key, Entry& entry);
   void notifyLeases(const std::vector<EntryKey>& changed);
   // Promotes a lease's pending entry once it is uploaded, or drops it if it failed. True if texture() changed.
   bool resolvePending(LeaseRecord& record);

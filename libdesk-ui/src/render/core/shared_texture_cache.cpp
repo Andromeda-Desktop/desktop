@@ -32,6 +32,9 @@
 namespace {
   constexpr Logger kLog("texcache");
 
+  // A disk that is asleep or gone holds a read for much longer than the largest picture needs.
+  constexpr std::chrono::milliseconds kSavedReadLimit{1000};
+
   // Keeps the first channel of each RGBA pixel, packed tightly.
   void packFirstChannel(std::vector<std::uint8_t>& rgba, int width, int height) {
     const std::size_t pixelCount = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
@@ -296,6 +299,19 @@ namespace {
   }
 } // namespace
 
+std::optional<SharedTextureCache::FileIdentity> SharedTextureCache::FileIdentity::of(const std::string& path) {
+  struct stat info {};
+  if (::stat(path.c_str(), &info) != 0) {
+    return std::nullopt;
+  }
+  return FileIdentity{
+      .device = static_cast<std::int64_t>(info.st_dev),
+      .inode = static_cast<std::int64_t>(info.st_ino),
+      .size = static_cast<std::int64_t>(info.st_size),
+      .changed = sys::ctimeNs(info),
+  };
+}
+
 // Pixels in a file that has no name: nothing else can change or remove it, and the system frees it with this object or
 // with the process.
 struct SharedTextureCache::SavedPixels {
@@ -544,7 +560,7 @@ void SharedTextureCache::abandonGpuResources() noexcept {
 }
 
 void SharedTextureCache::reloadResidentTextures() {
-  for (const auto& [key, entry] : m_entries) {
+  for (auto& [key, entry] : m_entries) {
     if (entry.state == EntryState::Loading) {
       load(key, entry);
     }
@@ -578,13 +594,20 @@ void SharedTextureCache::dispatch(const std::vector<pollfd>& fds, std::size_t st
     const std::uint64_t decode = ++m_lastDecode;
     bool save = false;
     for (auto& [key, entry] : m_entries) {
-      if (key.request != image.request || entry.state != EntryState::Loading || entry.saved != nullptr) {
+      if (key.request != image.request || entry.state != EntryState::Loading
+          || (entry.saved != nullptr && !entry.fromFile)) {
         continue;
       }
-      if (image.failed) {
+      const bool samePicture = entry.saved == nullptr || (image.file.has_value() && image.file == entry.saved->image.file);
+      entry.fromFile = false;
+      if (image.failed || !samePicture) {
         entry.state = EntryState::Failed;
       } else {
         upload(key, entry, image);
+        if (entry.state == EntryState::Ready) {
+          entry.reading = false;
+          entry.saved.reset();
+        }
         entry.decode = decode;
         save = save || (entry.state == EntryState::Ready && mayPark(key));
       }
@@ -743,34 +766,55 @@ void SharedTextureCache::savePixels(DecodedImage image, std::uint64_t decode) {
   );
 }
 
-void SharedTextureCache::load(const EntryKey& key, const Entry& entry) {
+void SharedTextureCache::load(const EntryKey& key, Entry& entry) {
   if (entry.saved == nullptr) {
     requestDecode(key.request);
     return;
+  }
+  entry.readDeadline.start(kSavedReadLimit, [this, key] {
+    const auto it = m_entries.find(key);
+    if (it != m_entries.end() && it->second.state == EntryState::Loading && it->second.reading) {
+      kLog.warn("the saved pixels of {} take too long", key.request.path);
+      loadFromFile(it->first, it->second);
+    }
+  });
+  if (std::exchange(entry.reading, true)) {
+    return; // the read under way answers for this one too
   }
   using Read = std::optional<DecodedImage>;
   BlockingPool::instance().run<Read>(
       m_lifetimeToken, [saved = entry.saved] { return saved->read(); },
       [this, key, saved = entry.saved](const Read& image) {
         const auto it = m_entries.find(key);
-        if (it == m_entries.end() || it->second.state != EntryState::Loading || it->second.saved != saved) {
+        if (it == m_entries.end() || it->second.saved != saved) {
           return;
         }
         Entry& target = it->second;
+        target.reading = false;
+        target.readDeadline.stop();
+        if (target.state != EntryState::Loading) {
+          return;
+        }
         if (!image) {
-          kLog.warn("cannot read the saved pixels of {}; decoding the file", key.request.path);
-          target.saved.reset();
-          requestDecode(key.request);
+          kLog.warn("cannot read the saved pixels of {}", key.request.path);
+          loadFromFile(it->first, target);
           return;
         }
         upload(it->first, target, *image);
         if (target.state == EntryState::Loading) {
           return; // no context now: reloadResidentTextures() asks again
         }
+        target.fromFile = false;
         parkUnused(it->first, target);
         notifyLeases({key});
       }
   );
+}
+
+void SharedTextureCache::loadFromFile(const EntryKey& key, Entry& entry) {
+  if (!std::exchange(entry.fromFile, true)) {
+    requestDecode(key.request);
+  }
 }
 
 const SharedTextureCache::Entry* SharedTextureCache::findLeaseEntry(std::uint64_t id) const {
@@ -891,7 +935,8 @@ void SharedTextureCache::cancelDecodeIfUnused(const SharedTextureRequest& reques
 
 bool SharedTextureCache::hasLoadingEntry(const SharedTextureRequest& request) const {
   return std::ranges::any_of(m_entries, [&request](const auto& item) {
-    return item.first.request == request && item.second.state == EntryState::Loading && item.second.saved == nullptr;
+    return item.first.request == request && item.second.state == EntryState::Loading
+        && (item.second.saved == nullptr || item.second.fromFile);
   });
 }
 
@@ -984,6 +1029,8 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
     // A copy: reduce() moves each request out of the batch before store() needs the path.
     const std::string path = batch.front().path;
     const bool alphaMask = batch.front().kind == SharedTextureKind::AlphaMask;
+    const std::optional<FileIdentity> file = FileIdentity::of(path);
+    const auto decodedFile = [&]() { return FileIdentity::of(path) == file ? file : std::nullopt; };
     const auto blur = [alphaMask](DecodedImage& image) {
       if (!alphaMask && !image.request.screen.empty()) {
         composeBlurredScreen(image.pixels, image.width, image.height, image.request.screen);
@@ -1027,7 +1074,9 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
         cached.push_back(std::move(image));
       }
       if (cached.size() == batch.size()) {
+        const auto from = decodedFile();
         for (DecodedImage& image : cached) {
+          image.file = from;
           blur(image);
           pushResult(std::move(image));
         }
@@ -1044,6 +1093,7 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
       continue;
     }
 
+    const auto from = decodedFile();
     const int sourceWidth = loaded->width;
     const int sourceHeight = loaded->height;
     if (alphaMask) {
@@ -1072,6 +1122,7 @@ void SharedTextureCache::workerLoop(std::size_t slot) {
           .sourceWidth = sourceWidth,
           .sourceHeight = sourceHeight,
           .opaque = opaque,
+          .file = from,
       };
     };
     // Copies the centered region of the full-size buffer. The kept size has the source's parity, so the crop starts
