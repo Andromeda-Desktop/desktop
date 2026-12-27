@@ -6,6 +6,7 @@
 #include "scene/node.h"
 #include "util/tracked.h"
 #include "view/chrome_attachment.h"
+#include "view/commit_look.h"
 #include "view/configure_state.h"
 #include "view/first_map_launch_receipt.h"
 #include "view/placement_state.h"
@@ -202,6 +203,10 @@ namespace andromeda {
     [[nodiscard]] Output* currentOutput() const;
     // Buffers the client committed on `surface` of this window since it was mapped: the client's own frame rate.
     [[nodiscard]] uint64_t clientFrames(const wlr_surface* surface) const;
+#ifdef ANDROMEDA_TEST_IPC
+    // Commits that laid the frame around the content out again.
+    [[nodiscard]] uint64_t commitPresentations() const { return m_commitPresentations; }
+#endif
     // The last frames of a game, of its surface that draws the most. None for other windows.
     [[nodiscard]] const FrameTimes* frameTimes() const;
     // Frames a second this window may draw at most; 0: no limit. One set for this window goes before the rule's.
@@ -786,6 +791,9 @@ namespace andromeda {
     void handleMap();
     void handleUnmap(bool animateClose = true);
     void handleCommit(bool reconfigureOpeningState = false);
+    // True while the frame waits for the client, or follows its buffer: each commit can move it then.
+    [[nodiscard]] bool presentationOwed() const;
+    [[nodiscard]] CommitLook::Role committedRole() const;
     void setXdgTag(std::string_view tag);
     void setIconName(std::string_view name);
     void syncContentType(wlr_surface* committedSurface = nullptr);
@@ -1420,6 +1428,10 @@ namespace andromeda {
     std::optional<wlr_box> m_fullscreenRestoreBox;
     // The toplevel's fullscreen state as of its last commit, so the commit that leaves fullscreen can be detected.
     bool m_committedFullscreen = false;
+    CommitLook m_commitLook;
+#ifdef ANDROMEDA_TEST_IPC
+    uint64_t m_commitPresentations = 0;
+#endif
     // Inactive client unfullscreen requests wait briefly for xdg or foreign activation. Any later client request or
     // compositor-driven fullscreen change clears the parked request.
     DeferredUnfullscreen m_deferredUnfullscreen;

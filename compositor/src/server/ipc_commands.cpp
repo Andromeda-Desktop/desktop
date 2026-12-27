@@ -2059,6 +2059,17 @@ namespace andromeda {
     return nlohmann::json{{"ok", std::move(commits)}};
   }
 
+  nlohmann::json IpcCommands::windowCommits(Server& server, std::string_view /*arg*/) {
+    nlohmann::json windows = nlohmann::json::object();
+    for (const auto& view : server.views()) {
+      windows[view->title() != nullptr ? view->title() : ""] = {
+          {"frames", view->rootSurface() != nullptr ? view->clientFrames(view->rootSurface()) : 0},
+          {"presentations", view->commitPresentations()},
+      };
+    }
+    return nlohmann::json{{"ok", std::move(windows)}};
+  }
+
   // Headless outputs advertise no modes and commit only custom ones. This gives one a mode list at its current size and
   // marks the mode the refresh cap picks as live without a commit, so the cap's reporting can be tested. A later commit
   // of a listed mode aborts the headless backend.
@@ -2337,6 +2348,8 @@ namespace andromeda {
        IpcCommandGroup::Harness, true, &IpcCommands::displayPixel, nullptr},
       {"output-commits", "", "committed frame count per output", IpcCommandGroup::Harness, false,
        &IpcCommands::outputCommits, nullptr},
+      {"window-commits", "", "per window: frames drawn, and commits that laid its frame out again (harness only)",
+       IpcCommandGroup::Harness, false, &IpcCommands::windowCommits, nullptr},
       {"output-test-modes", "<output> <mode>...",
        "give a headless output advertised modes, the first preferred (harness only)", IpcCommandGroup::Harness, true,
        &IpcCommands::outputTestModes, nullptr, kConfiguredReplyTimeoutSec},
