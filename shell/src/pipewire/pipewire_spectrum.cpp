@@ -124,8 +124,8 @@ void PipeWireSpectrum::removeChangeListener(ListenerId id) {
 
 class PipeWireSpectrum::Stream {
 public:
-  Stream(PipeWireSpectrum& spectrum, std::uint32_t nodeId, std::string targetObject)
-      : m_spectrum(spectrum), m_nodeId(nodeId), m_targetObject(std::move(targetObject)) {}
+  Stream(PipeWireSpectrum& spectrum, std::uint32_t nodeId, std::string targetObject, bool sink)
+      : m_spectrum(spectrum), m_nodeId(nodeId), m_targetObject(std::move(targetObject)), m_sink(sink) {}
   ~Stream() { destroy(); }
 
   Stream(const Stream&) = delete;
@@ -148,6 +148,7 @@ private:
   PipeWireSpectrum& m_spectrum;
   std::uint32_t m_nodeId = 0;
   std::string m_targetObject;
+  bool m_sink = true;
   pw_stream* m_stream = nullptr;
   spa_hook m_listener{};
   spa_audio_info_raw m_format{.format = SPA_AUDIO_FORMAT_UNKNOWN};
@@ -174,13 +175,21 @@ bool PipeWireSpectrum::Stream::start() {
 
   auto* props = pw_properties_new(
       PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_NAME, "Andromeda Spectrum",
-      PW_KEY_APP_NAME, "Andromeda Spectrum", PW_KEY_STREAM_MONITOR, "true", PW_KEY_STREAM_CAPTURE_SINK, "true",
+      PW_KEY_APP_NAME, "Andromeda Spectrum",
       // No media.role: WirePlumber restore-stream keys on media.role first, sharing volume across Music-role captures.
-      PW_KEY_TARGET_OBJECT, m_targetObject.c_str(), PW_KEY_NODE_PASSIVE, passiveMode, nullptr
+      PW_KEY_TARGET_OBJECT, m_targetObject.c_str(), nullptr
   );
   if (props == nullptr) {
     kLog.warn("failed to create spectrum stream properties");
     return false;
+  }
+  // A sink's monitor follows the sink and is no recording. A microphone runs for this stream and shows as in use.
+  if (m_sink) {
+    pw_properties_set(props, PW_KEY_STREAM_MONITOR, "true");
+    pw_properties_set(props, PW_KEY_STREAM_CAPTURE_SINK, "true");
+    pw_properties_set(props, PW_KEY_NODE_PASSIVE, passiveMode);
+  } else {
+    pw_properties_set(props, PW_KEY_APP_NAME, "Settings");
   }
 
   m_stream = pw_stream_new(core, "andromeda-spectrum", props);
@@ -328,6 +337,9 @@ void PipeWireSpectrum::Stream::handleProcess() {
   }
 
   m_spectrum.feedSamples(mono.data(), frameCount);
+  for (const float sample : mono) {
+    m_spectrum.m_peak = std::max(m_spectrum.m_peak, std::min(std::abs(sample), 1.0F));
+  }
 
   // Skip flagging sample receipt for fully-silent batches so a paused/silent sink
   // lets processFrame() short-circuit at the m_idle gate instead of running scheduled FFT work.
@@ -468,7 +480,8 @@ void PipeWireSpectrum::rebuildStream() {
     return;
   }
 
-  m_stream = std::make_unique<Stream>(*this, target, targetNode->name);
+  m_peak = 0.0F;
+  m_stream = std::make_unique<Stream>(*this, target, targetNode->name, targetNode->mediaClass == "Audio/Sink");
   if (!m_stream->start()) {
     m_stream.reset();
     return;

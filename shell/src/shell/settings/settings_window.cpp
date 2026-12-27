@@ -846,6 +846,7 @@ void SettingsWindow::destroyWindow() {
   m_soundOutputSlider = nullptr;
   m_soundInputSlider = nullptr;
   m_soundProgramSliders.clear();
+  m_soundPage.meter.clear();
   m_sessionActionSummaryLabels.clear();
   if (m_actionsMenuPopup != nullptr) {
     m_actionsMenuPopup->close();
