@@ -3,6 +3,7 @@
 # Fails when:
 #   - a floating window does not take the shape of its video, wide or tall, inside the size the user gave it,
 #   - Back over the video does not lead to the library, or the window does not get its size back, also after full screen,
+#   - a click on Back pauses the video, where the pointer came to it while the controls were going away,
 #   - the size of the video is remembered in place of the user's,
 #   - a drag on the video does not move the window, or pauses it,
 #   - a click on the video does not pause, or a double click does not go full screen,
@@ -111,6 +112,18 @@ click 60 30 # the name, with Back
 wait_for "Back over the video does not lead to the library" status Stopped
 wait_for "the window did not get its size back" size 900 600
 echo "PASS Back over the video"
+
+open_file "$VIDEOS/Wide.mp4"
+wait_for "the video does not play for Back" status Playing
+wait_for "the window has not the shape for Back" size 900 506
+sleep 1
+at=$(win)
+x=$(jq '.x | floor' <<< "$at") y=$(jq '.y | floor' <<< "$at")
+# The controls go 2.2 s after the last motion, in some tenths of a second; the pointer comes from outside right onto Back.
+pointer move $((x + 450)) $((y + 250)) pause 100 move $((x + 1000)) $((y + 600)) pause 2000 move $((x + 60)) $((y + 30)) pause 600 press 272 pause 60 release 272 pause 100
+wait_for "a click on Back while the controls were going does not lead to the library" status Stopped
+wait_for "the window did not get its size back a second time" size 900 600
+echo "PASS Back while the controls go"
 
 open_file "$VIDEOS/Wide.mp4"
 wait_for "the video does not play again" status Playing

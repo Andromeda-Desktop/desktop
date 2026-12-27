@@ -1230,7 +1230,7 @@ std::unique_ptr<Node> PlayerWindow::buildPipContent(float width, float height) {
   area->setOnEnter([this](const auto&) { showControls(); });
 
   auto controls = ui::node({.out = &m_pipControls, .width = width, .height = height,
-                            .opacity = m_controlsMix, .visible = m_controlsVisible || m_controlsMix > 0.0F});
+                            .opacity = m_controlsMix, .visible = m_controlsVisible || m_controlsMix > 0.0F, .hitTestVisible = m_controlsVisible});
   const float side = Tokens::sizeControlL * s;
   const float small = Tokens::sizeControlM * s;
   const float gap = Tokens::spaceP8 * s;
@@ -2237,6 +2237,7 @@ std::unique_ptr<Node> PlayerWindow::buildVideoTop(float scale) {
   };
   auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .paddingH = Tokens::spaceP16 * scale,
                       .opacity = m_controlsMix, .visible = m_controlsVisible || m_controlsMix > 0.0F});
+  top->setHitTestVisible(m_controlsVisible);
   m_videoTop = top.get();
   m_videoTopShows = videoTop();
   top->setPosition(0.0F, kTop * scale);
@@ -2363,6 +2364,12 @@ void PlayerWindow::fadeControls(AppWindow& host, bool in) {
     updatePipProgress();
   }
   auto* target = &host;
+  // Controls on their way out do not take the pointer: where it comes to them it is over the video, and they come back.
+  for (Node* controls : {target == m_window ? m_videoTop : nullptr, target == m_pip ? m_pipControls : m_controlsBar}) {
+    if (controls != nullptr) {
+      controls->setHitTestVisible(in);
+    }
+  }
   m_controlsAnim = host.animations().drive(
       m_controlsAnim, m_controlsMix, in ? 1.0F : 0.0F, Style::spring(in ? Tokens::springFade : Tokens::springFadeOut),
       [this, target](float v) {
@@ -3559,7 +3566,7 @@ std::unique_ptr<Node> PlayerWindow::buildCapsule(float scale, float width, float
   const float text = Tokens::typeFootnote.size * scale;
   auto capsule = ui::inputArea({.x = (width - w) / 2.0F, .y = height - Tokens::spaceP24 * scale - h,
                                  .width = w, .height = h, .opacity = m_controlsMix,
-                                 .visible = m_controlsVisible || m_controlsMix > 0.0F,
+                                 .visible = m_controlsVisible || m_controlsMix > 0.0F, .hitTestVisible = m_controlsVisible,
                                  .onMotion = [this](const auto&) { showControls(); }});
   m_controlsBar = capsule.get();
   capsule->addChild(ui::box({.out = &m_capsuleFill, .radius = Style::scaledRadius(Tokens::radiusR16, scale), .width = w, .height = h,
@@ -3774,6 +3781,7 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
     if (m_pip == nullptr) {
       bar->setOpacity(m_controlsMix);
       bar->setVisible(m_controlsVisible || m_controlsMix > 0.0F);
+      bar->setHitTestVisible(m_controlsVisible);
     }
     place(bar.get(), false);
     content->addChild(std::move(bar));
@@ -3789,6 +3797,7 @@ std::unique_ptr<Node> PlayerWindow::buildContent(Renderer& renderer, float width
   if (m_pip == nullptr) {
     bar->setOpacity(m_controlsMix);
     bar->setVisible(m_controlsVisible || m_controlsMix > 0.0F);
+    bar->setHitTestVisible(m_controlsVisible);
   }
   bar->setFill(colorSpecFromRole(ColorRole::SolidRegular));
   const bool queue = st.queueCount > 1;
