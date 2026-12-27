@@ -8167,6 +8167,13 @@ static struct wlr_buffer* scene_buffer_scanout_buffer(const struct wlr_scene_buf
   return shown != NULL || wlr_buffer_get_dmabuf(buffer, &dmabuf) ? shown : buffer;
 }
 
+bool wlr_scene_buffer_get_plane_dmabuf(
+    const struct wlr_scene_buffer* scene_buffer, struct wlr_dmabuf_attributes* attribs
+) {
+  struct wlr_buffer* buffer = scene_buffer->buffer != NULL ? scene_buffer_scanout_buffer(scene_buffer) : NULL;
+  return buffer != NULL && wlr_buffer_get_dmabuf(buffer, attribs);
+}
+
 // The same, locked, and without an alpha channel when what the plane shows of it is opaque.
 static struct wlr_buffer* scene_buffer_lock_for_plane(struct wlr_scene_buffer* scene_buffer, bool opaque) {
   struct wlr_buffer* buffer = scene_buffer_scanout_buffer(scene_buffer);

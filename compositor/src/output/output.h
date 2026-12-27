@@ -730,7 +730,7 @@ namespace andromeda {
     TearingCommitRecovery m_tearingRecovery;
     std::shared_ptr<const DirectScanoutState> m_builtScanout = std::make_shared<const DirectScanoutState>();
     // `buffer` as a plain scanout in the scene as it is now; unset for a buffer no plane can take.
-    [[nodiscard]] std::optional<PlainScanout> plainScanoutOf(wlr_buffer* buffer) const;
+    [[nodiscard]] std::optional<PlainScanout> plainScanoutOf(const wlr_scene_buffer* buffer) const;
     // Of the last frame the backend accepted; unset when that frame was drawn or sits on an overlay plane.
     std::optional<PlainScanout> m_plainScanout;
     // Buffer layout of the last passed async page-flip test, reused while the layout stays the same.
