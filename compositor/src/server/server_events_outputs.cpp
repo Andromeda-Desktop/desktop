@@ -2085,8 +2085,7 @@ namespace andromeda {
     static_cast<Server*>(data)->startQueuedOutputConfig();
   }
 
-  // Runs the queue head directly: applyOutputManagerConfig would queue it again behind the others.
-  void Server::startQueuedOutputConfig() {
+  void Server::dropStaleOutputConfigs() {
     // A layout queued for a set that has changed since: that change queued the layout of the new set.
     // A lid hold or turn queued while the GL context was away, when the state has moved since: the reconcile decides
     // again.
@@ -2121,15 +2120,29 @@ namespace andromeda {
     if (staleLidHold) {
       scheduleLidHoldReconcile();
     }
-    if (!m_queuedOutputConfigs.empty() && m_outputApplyInFlight == nullptr) {
+  }
+
+  // Runs the queue head directly: applyOutputManagerConfig would queue it again behind the others.
+  void Server::startQueuedOutputConfig() {
+    // An apply that ends while it starts comes back through finishOutputApply: the loop below goes on with the rest.
+    if (m_startingQueuedOutputConfig) {
+      return;
+    }
+    m_startingQueuedOutputConfig = true;
+    while (m_outputApplyInFlight == nullptr) {
+      dropStaleOutputConfigs();
+      if (m_queuedOutputConfigs.empty()) {
+        break;
+      }
       if (!fx_renderer_context_home(m_renderer)) {
         fx_renderer_kick(m_renderer, onOutputManagerContextHome, this);
-        return;
+        break;
       }
-      const QueuedOutputConfig next = m_queuedOutputConfigs.front();
+      const QueuedOutputConfig next = std::move(m_queuedOutputConfigs.front());
       m_queuedOutputConfigs.pop_front();
       (void)runOutputManagerConfig(outputConfigFrom(next), false, originOf(next), heldEnablesOf(next), turnOf(next));
     }
+    m_startingQueuedOutputConfig = false;
     if (Ipc* ipc = this->ipc()) {
       ipc->notifyConfiguredWork();
     }

@@ -1028,9 +1028,10 @@ namespace andromeda {
     // Sends the result, makes the configuration live when it applied, and frees the apply.
     void completeOutputManagerApply(OutputManagerApply& apply);
     static void onOutputManagerContextHome(void* data, bool ok);
-    // Starts the oldest queued apply once the GL context is home. Queued applies wait for the one in flight, or for
-    // the context (then an onOutputManagerContextHome kick is armed).
+    // Starts queued applies, oldest first, until one is in flight or the GL context is away (then an
+    // onOutputManagerContextHome kick is armed).
     void startQueuedOutputConfig();
+    void dropStaleOutputConfigs();
     // Fails the apply in flight and the queued ones: an output they name goes away.
     void abortOutputManagerApply();
     bool buildOutputManagerSceneStates(
@@ -1188,6 +1189,7 @@ namespace andromeda {
     uint64_t m_configuredCount = 0;
     std::unique_ptr<OutputManagerApply> m_outputApplyInFlight;
     std::deque<QueuedOutputConfig> m_queuedOutputConfigs;
+    bool m_startingQueuedOutputConfig = false;
     std::unique_ptr<DisplayLayoutStore> m_displayLayouts;
     wl_event_source* m_displayLayoutRestoreIdle = nullptr;
     // Test IPC: the next output-management commit fails, and the next GPU submit after it stalls this long (ms).
