@@ -3911,6 +3911,9 @@
       "screen-on": "Screen on",
       "average-draw": "Average draw",
       "last-full-charge": "Last full charge",
+      "on-battery-since": "On battery since {time}",
+      "locks-after": "Locks after {time}",
+      "locks-never": "Does not lock by itself",
       "today": "Today {time}",
       "now": "now",
       "bar-on": "{range} · {time} on",
@@ -4064,6 +4067,7 @@
       "wallpaper": "Wallpaper and icons",
       "desktop-dock": "Dock",
       "bar": "System Bar",
+      "desktop-layout": "Desktop layout",
       "lock-screen": "Lock screen",
       "displays": "Displays",
       "sound": "Sound",
@@ -8174,6 +8178,7 @@
       "native-title": "Settings",
       "no-results": "No settings found",
       "no-results-hint": "Try a different setting name or config key.",
+      "profile-caption": "Account and password",
       "offline-mode-notice": {
         "calendar": "Calendar account sync will not work.",
         "calendar-account": "Calendar discovery and sync will not work.",
@@ -9035,6 +9040,11 @@
     "desktop-layout": {
       "label": "Desktop Layout",
       "custom": "Custom",
+      "shows": "What it shows",
+      "items": "{count} item",
+      "items-plural": "{count} items",
+      "apps": "{count} app",
+      "apps-plural": "{count} apps",
       "options": {
         "andromeda": "Andromeda",
         "macos": "macOS",

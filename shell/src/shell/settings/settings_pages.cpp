@@ -42,11 +42,12 @@ namespace settings {
     constexpr PageGroup kSys = PageGroup::Computer;
 
     // In the order of the first screen and the sidebar. A page of one part shares its id.
-    constexpr std::array<SettingsPage, 24> kPages{{
+    constexpr std::array<SettingsPage, 25> kPages{{
         {"appearance", kDesk, "palette"},
         {"wallpaper", kDesk, "photo"},
-        {"desktop-dock", kDesk, "layout-bottombar"},
-        {"bar", kDesk, "crop-3-2"},
+        {"desktop-layout", kDesk, "layout-grid"},
+        {"desktop-dock", kDesk, "layout-bottombar", false, "desktop-layout"},
+        {"bar", kDesk, "crop-3-2", false, "desktop-layout"},
         {"lock-screen", kDesk, "lock"},
         {"displays", kDev, "device-desktop"},
         {"sound", kDev, "volume"},
@@ -56,7 +57,7 @@ namespace settings {
         {"bluetooth", kConn, "bluetooth"},
         {"network", kConn, "shield"},
         {"phone-printers", kConn, "device-mobile"},
-        {"windows", kApps, "app-window"},
+        {"windows", kApps, "app-window", false, "desktop-layout"},
         {"launcher", kApps, "rocket"},
         {"apps-tools", kApps, "apps"},
         {"games", kApps, "device-gamepad-2"},
@@ -69,9 +70,10 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 36> kParts{{
+    constexpr std::array<SettingsPart, 37> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
+        {"desktop-layout", "desktop-layout"},
         {"desktop-dock", "desktop-dock", kDock},
         {"bar", "bar", kBar},
         {"lock-screen", "lock-screen"},
@@ -152,7 +154,7 @@ namespace settings {
         {"shell.avatar_path", "users"},
         {"shell.password_style", "sign-in"},
         {"shell.lang", "language"},
-        {"shell.desktop_layout", "appearance"},
+        {"shell.desktop_layout", "desktop-layout"},
         {"shell.automount_drives", "services"},
         {"shell.offline_mode", "network"},
         {"shell.screen_time_enabled", "privacy"},
@@ -160,6 +162,9 @@ namespace settings {
         {"battery.", "power"},
         {"lockscreen.", "lock-screen"},
         {"lockscreen_widgets.", "lock-screen"},
+        // When the screen locks by itself stands with the lock screen.
+        {"idle.behavior.lock", "lock-screen"},
+        {"idle.behavior.dim", "lock-screen"},
         {"nightlight.", "displays"},
         {"brightness.", "displays"},
         {"audio.", "sound"},
@@ -657,7 +662,8 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 28> kOwn{
+    constexpr std::array<std::string_view, 29> kOwn{
+        "desktop-layout",
         "accessibility", "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance",
         "wallpaper",     "about",      "wifi",          "bluetooth", "network",         "printers", "sound",
         "mouse",         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",

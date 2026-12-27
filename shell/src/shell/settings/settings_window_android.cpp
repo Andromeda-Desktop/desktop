@@ -6,7 +6,6 @@
 #include "shell/settings/android_model.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_android.h"
-#include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_window.h"
 #include "system/desktop_entry.h"

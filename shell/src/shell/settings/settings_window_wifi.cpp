@@ -22,6 +22,7 @@
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/vpn_page.h"
+#include "system/desktop_entry.h"
 #include "system/display_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/slider.h"
@@ -519,6 +520,18 @@ void SettingsWindow::addPowerContent(
     return;
   }
   settings::SettingsControlFactory factory(contentContext());
+  std::optional<std::chrono::seconds> locksAfter;
+  if (m_config != nullptr) {
+    const auto& behaviors = m_config->config().idle.behaviors;
+    const auto lock = std::ranges::find_if(behaviors, [](const IdleBehaviorConfig& behavior) {
+      return behavior.enabled
+          && behavior.timeoutSeconds > 0.0
+          && (behavior.action == "lock" || behavior.action == "lock_and_suspend");
+    });
+    if (lock != behaviors.end()) {
+      locksAfter = std::chrono::seconds{static_cast<std::int64_t>(lock->timeoutSeconds)};
+    }
+  }
   settings::addSettingsPower(
       *m_contentContainer,
       settings::SettingsPowerContext{
@@ -532,6 +545,14 @@ void SettingsWindow::addPowerContent(
           .activity = m_activityProvider ? m_activityProvider() : nullptr,
           .activityDetails = m_activityDetails,
           .screenTime = m_screenTime,
+          .locksAfter = locksAfter,
+          .openLockScreen = [this] { navigateTo("lock-screen", {}, "idle.behavior.lock"); },
+          .appIcon =
+              [this](const std::string& icon, float size) {
+                DesktopEntry entry;
+                entry.icon = icon;
+                return appIcon(entry, size);
+              },
           .openActivity = m_openActivityApp,
           .rebuild = [this] { onPowerChanged(); },
           .detail = m_detail,

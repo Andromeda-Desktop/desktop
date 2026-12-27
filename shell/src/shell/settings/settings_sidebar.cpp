@@ -1,11 +1,14 @@
 #include "shell/settings/settings_sidebar.h"
 
 #include "i18n/i18n.h"
+#include "render/core/renderer.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
+#include "ui/controls/image.h"
+#include "util/string_utils.h"
 #include "ui/controls/roving_list_nav.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/palette.h"
@@ -31,22 +34,22 @@ namespace settings {
           .fontSize = Style::fontSizeBody * scale,
           .contentAlign = ButtonContentAlign::Start,
           .variant = ButtonVariant::Tab,
-          .customPalette = selected ? std::optional{selectedRowPalette(style.rowFill, style.rowLabel)} : std::nullopt,
-          .minHeight = metrics::kNavRowHeight * scale,
+          .customPalette = selected ? std::optional{selectedRowPalette(style.navFill, style.rowLabel)} : std::nullopt,
+          .minHeight = metrics::kSidebarRowHeight * scale,
           .paddingV = 0.0F,
-          .paddingH = metrics::kNavRowPaddingH * scale,
-          .gap = metrics::kNavRowGap * scale,
-          .radius = Style::scaledRadiusMd(scale),
+          .paddingH = metrics::kSidebarRowPaddingH * scale,
+          .gap = metrics::kSidebarRowGap * scale,
+          .radius = Style::scaledRadius(metrics::kSidebarRowRadius, scale),
           .onClick = std::move(open),
           .configure = [&](Button& row) {
             row.setTabStop(false);
-            row.label()->setFontWeight(FontWeight::Medium);
+            row.label()->setFontWeight(selected ? FontWeight::SemiBold : FontWeight::Medium);
             row.insertChildAt(
                 0,
                 ui::glyph({
                     .glyph = std::string(page.glyph),
                     .glyphSize = Tokens::sizeSymbol * scale,
-                    .color = selected ? style.tileGlyph : frameColors().tileGlyph,
+                    .color = colorSpecFromRole(ColorRole::Label1),
                 })
             );
             if (!badge.empty()) {
@@ -63,10 +66,80 @@ namespace settings {
       });
     }
 
+    std::unique_ptr<Node> avatarCircle(const SettingsSidebarContext& ctx) {
+      const float size = metrics::kSidebarAvatar * ctx.scale;
+      if (ctx.renderer != nullptr && !ctx.avatar.empty()) {
+        Image* image = nullptr;
+        auto node = ui::image(
+            {.out = &image, .fit = ImageFit::Cover, .radius = size * 0.5F, .width = size, .height = size}
+        );
+        constexpr int kDecodeSize = 128;
+        if (image->load(*ctx.renderer, ctx.avatar, {.targetSize = kDecodeSize, .mipmap = true}) != ImageLoad::Failed) {
+          return node;
+        }
+      }
+      return ui::row(
+          {.align = FlexAlign::Center,
+           .justify = FlexJustify::Center,
+           .fill = frameColors().avatarFill,
+           .radius = size * 0.5F,
+           .width = size,
+           .height = size},
+          ui::label({
+              .text = StringUtils::truncateUtf8CodePoints(ctx.userName, 1),
+              .fontSize = Tokens::typeTitle2.size * ctx.scale,
+              .fontWeight = FontWeight::SemiBold,
+              .color = frameColors().avatarInitial,
+          })
+      );
+    }
+
+    std::unique_ptr<Button> makeProfileRow(
+        const SettingsSidebarContext& ctx, bool selected, std::function<void()> open
+    ) {
+      const float scale = ctx.scale;
+      const SelectionStyle style = selectionStyle();
+      return ui::button({
+          .contentAlign = ButtonContentAlign::Start,
+          .variant = ButtonVariant::Tab,
+          .customPalette = selected ? std::optional{selectedRowPalette(style.navFill, style.rowLabel)} : std::nullopt,
+          .minHeight = metrics::kSidebarProfileHeight * scale,
+          .paddingV = 0.0F,
+          .paddingH = metrics::kSidebarProfilePaddingH * scale,
+          .gap = Tokens::spaceP12 * scale,
+          .radius = Style::scaledRadius(metrics::kGroupRadius, scale),
+          .onClick = std::move(open),
+          .configure = [&](Button& row) {
+            row.addChild(avatarCircle(ctx));
+            auto words = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
+            words->addChild(
+                ui::label({
+                    .text = ctx.userName,
+                    .fontSize = Tokens::typeTitle3.size * scale,
+                    .fontWeight = FontWeight::SemiBold,
+                    .color = colorSpecFromRole(ColorRole::Label1),
+                    .maxLines = 1,
+                    .ellipsize = TextEllipsize::End,
+                })
+            );
+            words->addChild(
+                ui::label({
+                    .text = ctx.userCaption,
+                    .fontSize = Style::fontSizeCaption * scale,
+                    .color = colorSpecFromRole(ColorRole::Label2),
+                    .maxLines = 1,
+                    .ellipsize = TextEllipsize::End,
+                })
+            );
+            row.addChild(std::move(words));
+          },
+      });
+    }
+
   } // namespace
 
   SidebarRows sidebarRows(std::size_t names, std::size_t groups, float height) {
-    const SidebarRows full{.row = metrics::kNavRowHeight, .gap = metrics::kSidebarGroupGap};
+    const SidebarRows full{.row = metrics::kSidebarRowHeight, .gap = metrics::kSidebarGroupGap};
     const auto rows = static_cast<float>(names);
     const auto gaps = static_cast<float>(groups > 0 ? groups - 1 : 0);
     const float need = rows * full.row + gaps * full.gap;
@@ -77,8 +150,8 @@ namespace settings {
     return {.row = std::max(std::floor((height - gaps * gap) / rows), metrics::kNavRowTight), .gap = gap};
   }
 
-  void fitSettingsSidebar(ScrollView& sidebar, float height, float scale) {
-    const auto& lists = sidebar.content()->children();
+  void fitSettingsSidebar(ScrollView& view, float height, float scale) {
+    const auto& lists = view.content()->children();
     if (lists.empty()) {
       return;
     }
@@ -112,7 +185,12 @@ namespace settings {
     list->setAlign(FlexAlign::Stretch);
 
     const SettingsPage* previous = nullptr;
+    const SettingsPage* profile = nullptr;
     for (const SettingsPage* page : ctx.pages) {
+      if (page->id == kSidebarProfilePage) {
+        profile = page;
+        continue;
+      }
       if (previous != nullptr && previous->group != page->group) {
         auto gap = std::make_unique<GroupGap>();
         gap->setMinHeight(metrics::kSidebarGroupGap * scale);
@@ -134,9 +212,9 @@ namespace settings {
         .state = &ctx.scrollState,
         .contentScale = scale,
         .scrollbarVisible = true,
-        .viewportPaddingH = Tokens::componentWindowCardGap * scale,
+        .viewportPaddingH = metrics::kSidebarPadding * scale,
         .viewportPaddingV = 0.0F,
-        .width = metrics::kSidebarWidth * scale,
+        .flexGrow = 1.0F,
         .configure = [](ScrollView& view) {
           view.clearFill();
           view.clearBorder();
@@ -145,7 +223,25 @@ namespace settings {
     scroll->content()->setDirection(FlexDirection::Vertical);
     scroll->content()->setAlign(FlexAlign::Stretch);
     scroll->content()->addChild(std::move(list));
-    return scroll;
+
+    const float padding = metrics::kSidebarPadding * scale;
+    auto top = ui::column({.align = FlexAlign::Stretch});
+    top->setPadding(0.0F, padding, metrics::kSidebarProfileGapBelow * scale, padding);
+    top->addChild(ui::row({.align = FlexAlign::Stretch}, std::move(ctx.search)));
+    if (profile != nullptr) {
+      auto above = ui::column({.align = FlexAlign::Stretch});
+      above->setPadding(metrics::kSidebarProfileGapAbove * scale, 0.0F, 0.0F, 0.0F);
+      above->addChild(makeProfileRow(ctx, profile->id == ctx.selected, [open = ctx.open] {
+        open(std::string(kSidebarProfilePage));
+      }));
+      top->addChild(std::move(above));
+    }
+
+    auto side = ui::column({.align = FlexAlign::Stretch, .width = metrics::kSidebarWidth * scale});
+    side->setPadding(padding, 0.0F, padding, 0.0F);
+    side->addChild(std::move(top));
+    side->addChild(std::move(scroll));
+    return side;
   }
 
 } // namespace settings

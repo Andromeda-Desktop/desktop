@@ -29,7 +29,6 @@
 #include "shell/settings/settings_content_users.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
-#include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sheet_modal.h"
@@ -341,7 +340,7 @@ private:
   [[nodiscard]] std::vector<settings::SelectOption> availableOutputs() const;
   void refreshSettingsRegistry(const Config& cfg);
   void syncSelectedBarState(const Config& cfg, const std::vector<std::string>& availableBars);
-  [[nodiscard]] std::unique_ptr<Flex> buildSearchField(float scale);
+  [[nodiscard]] std::unique_ptr<Flex> buildSearchField(float scale, float height);
   [[nodiscard]] std::unique_ptr<Flex> buildHeaderRow(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildStatusRow(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildBody(float scale);
@@ -384,6 +383,8 @@ private:
   void addPartHeading(const settings::SettingsPart& part, float scale);
   // The open page's name, or its detail's.
   [[nodiscard]] std::string pageTitle() const;
+  // The page the sidebar shows as open: a subpage's parent, else the page itself.
+  [[nodiscard]] std::string sidebarPageId() const;
   [[nodiscard]] std::string resetPageScope() const;
   // The page's last row: puts its settings back, after a second press.
   void addResetPageRow(float scale);
@@ -453,6 +454,7 @@ private:
   void addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addAccessibilityContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  void addDesktopLayoutContent(const std::function<settings::SettingsContentContext()>& contentContext);
   // Asks the compositor which outputs there are and what each can do, once.
   void bindDisplays();
   void addGamesContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
@@ -675,9 +677,8 @@ private:
   std::int64_t m_openedAt = 0; // seconds since the epoch
   Node* m_headerRow = nullptr;
   Button* m_actionsMenuButton = nullptr;
-  settings::PageColumnsState m_pageColumns;
-  settings::PageColumns* m_contentContainer = nullptr;
-  // Puts metrics::livePageLayout() on the scene.
+  Flex* m_contentContainer = nullptr;
+  // Puts metrics::livePageColumn() on the scene.
   void applyPageLayout(float scale);
   // Pinned under the content scroll view; a page that adds nothing leaves it hidden.
   Flex* m_pageFooter = nullptr;

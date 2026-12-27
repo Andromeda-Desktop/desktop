@@ -70,7 +70,6 @@ void SettingsWindow::addWindowRulesContent(float scale) {
             ));
           },
   }));
-  m_contentContainer->spanLast();
 }
 
 void SettingsWindow::openWindowRuleSheet(std::string appId) {

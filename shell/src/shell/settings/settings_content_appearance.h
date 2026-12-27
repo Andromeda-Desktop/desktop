@@ -20,8 +20,7 @@ namespace settings {
     std::string wallpaper;
   };
 
-  // The Appearance page: light or dark, the main color, the desktop layout and sizes, then glass and shape, then the
-  // rare ones.
+  // The Appearance page: light or dark, the main color and sizes, then glass and shape, then the rare ones.
   void addSettingsAppearance(Flex& content, const SettingsAppearanceContext& ctx);
 
 } // namespace settings

@@ -60,7 +60,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <linux/input-event-codes.h>
-#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -72,14 +71,12 @@ namespace {
 
   constexpr Logger kLog("settings");
 
-  // Golden rectangle oriented like the output: the constrained dimension takes the fraction,
-  // the other follows phi. The fixed size is only used when output geometry is unknown.
+  // The least size the window insists on is at most this much of the room.
   constexpr float kWindowOutputFraction = 0.66F;
-  constexpr float kGoldenRatio = std::numbers::phi_v<float>;
   // The first screen shows whole at this size (metrics::HomeLayout has the narrower layouts), and the sidebar every
   // name.
-  constexpr float kWindowWidth = 1152.0F;
-  constexpr float kWindowHeight = 800.0F;
+  constexpr float kWindowWidth = 1160.0F;
+  constexpr float kWindowHeight = 864.0F;
   constexpr float kWindowRoom = 0.92F; // of the output
   constexpr float kWindowMinWidth = 360.0F;
   constexpr float kWindowMinHeight = 500.0F;
@@ -647,16 +644,9 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
     std::tie(minWidthF, minHeightF) = settingsWindowMinSize(roomW, roomH, scale);
     // It opens no lower than the usual minimum where the room is there, whatever the hint lets the user shrink it to.
     const float openHeight = std::min(kWindowMinHeight * scale, roomH);
-    const auto outputW = static_cast<float>(info->effectiveLogicalWidth());
-    const auto outputH = static_cast<float>(info->effectiveLogicalHeight());
-    if (outputW >= outputH) {
-      // The first screen shows whole at kWindowWidth by kWindowHeight; less room leaves a margin around it.
-      desiredHeight = util::clampOrdered(kWindowHeight * scale, openHeight, roomH * kWindowRoom);
-      desiredWidth = util::clampOrdered(kWindowWidth * scale, std::min(minWidthF, roomW), roomW * kWindowRoom);
-    } else {
-      desiredWidth = util::clampOrdered(outputW * kWindowOutputFraction, std::min(minWidthF, roomW), roomW);
-      desiredHeight = util::clampOrdered(desiredWidth * kGoldenRatio, openHeight, roomH);
-    }
+    // Less room than kWindowWidth by kWindowHeight leaves a margin around the window.
+    desiredHeight = util::clampOrdered(kWindowHeight * scale, openHeight, roomH * kWindowRoom);
+    desiredWidth = util::clampOrdered(kWindowWidth * scale, std::min(minWidthF, roomW), roomW * kWindowRoom);
   }
   const auto width = static_cast<std::uint32_t>(std::round(desiredWidth));
   const auto height = static_cast<std::uint32_t>(std::round(desiredHeight));
@@ -983,12 +973,11 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
   }
   // The page follows the window at once (layout only); pages with art sized to the column (charts) rebuild once the
   // size rests, so a window animation causes no rebuild storm.
-  if (const auto layout =
-          settings::metrics::pageLayoutFor(settings::metrics::pageRoomFor(logicalWidth, sidebarShown()));
-      layout != settings::metrics::livePageLayout()) {
-    const auto previous = std::exchange(settings::metrics::livePageLayout(), layout);
+  if (const float column = settings::metrics::pageColumnFor(logicalWidth, sidebarShown());
+      column != settings::metrics::livePageColumn()) {
+    settings::metrics::livePageColumn() = column;
     applyPageLayout(scale);
-    if (sizeChanged && previous.column != layout.column && m_selectedSection != settings::kSettingsHome) {
+    if (sizeChanged && m_selectedSection != settings::kSettingsHome) {
       m_columnRebuildTimer.start(std::chrono::milliseconds(200), [this] { requestContentRebuild(); });
     }
   }

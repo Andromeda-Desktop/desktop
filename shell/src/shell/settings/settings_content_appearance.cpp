@@ -30,7 +30,6 @@
 namespace settings {
   namespace {
 
-    using picture::Place;
     using picture::rect;
 
     constexpr float kModeWidth = 108.0F;
@@ -59,54 +58,6 @@ namespace settings {
             + R"svg(<clipPath id="night"><rect x="40" y="0" width="40" height="50"/></clipPath><g clip-path="url(#night)">)svg"
             + modeArt(true)
             + "</g>";
-      });
-    }
-
-    // What the custom layout shows: the desktop as it is.
-    struct Mix {
-      bool bar = true;
-      bool islands = true;
-      bool bottom = false;
-      bool dock = true;
-    };
-
-    std::unique_ptr<Node> layoutPicture(const Miniature& mini, const std::string& preset, const Mix& mix, float width) {
-      return mini.draw(width, [preset, mix] {
-        const std::string glass = picture::fill(picture::brightColor());
-        const std::string paper = picture::fill(picture::sheetColor());
-        const auto islands = [&](float y) {
-          return rect({4, y, 16, 4}, 2.0F, glass)
-              + rect({30, y, 20, 4}, 2.0F, glass)
-              + rect({60, y, 16, 4}, 2.0F, glass);
-        };
-        if (preset == "andromeda") {
-          return islands(4) + rect({20, 12, 40, 24}, 3.0F, paper) + rect({25, 40, 30, 6}, 3.0F, glass);
-        }
-        if (preset == "macos") {
-          return rect({0, 0, 80, 4}, 0.0F, glass)
-              + rect({20, 10, 40, 25}, 3.0F, paper)
-              + rect({16, 39, 48, 7}, 3.0F, glass);
-        }
-        if (preset == "windows") {
-          return rect({16, 8, 48, 29}, 3.0F, paper) + rect({0, 43, 80, 7}, 0.0F, glass);
-        }
-        if (preset == "tiling") {
-          return rect({4, 4, 16, 4}, 2.0F, glass)
-              + rect({60, 4, 16, 4}, 2.0F, glass)
-              + rect({4, 12, 35, 34}, 2.0F, paper)
-              + rect({41, 12, 35, 16}, 2.0F, paper)
-              + rect({41, 30, 35, 16}, 2.0F, paper);
-        }
-        std::string out = rect({20, 11, 40, 24}, 3.0F, paper);
-        if (mix.bar && mix.islands) {
-          out += islands(mix.bottom ? 42.0F : 4.0F);
-        } else if (mix.bar) {
-          out += rect(mix.bottom ? Place{0, 43, 80, 7} : Place{0, 0, 80, 4}, 0.0F, glass);
-        }
-        if (mix.dock) {
-          out += rect({25, mix.bar && mix.bottom ? 33.0F : 40.0F, 30, 6}, 3.0F, glass);
-        }
-        return out;
       });
     }
 
@@ -309,7 +260,6 @@ namespace settings {
     const RowPieces page(*ctx.factory, ctx.rows);
     const Miniature mini{.renderer = ctx.renderer, .wallpaper = ctx.wallpaper};
     const float scale = page.scale();
-    const Config& cfg = ctx.factory->context().config;
 
     auto look = pieces::pairs(scale);
     if (const auto* row = page.row("theme.mode"); row != nullptr) {
@@ -330,25 +280,6 @@ namespace settings {
     }
     if (const auto* row = page.row("theme.accent_source"); row != nullptr) {
       page.add(*look, pieces::titled(text("color"), swatches(ctx, page, *row), scale), {row});
-    }
-    if (const auto* row = page.row("shell.desktop_layout"); row != nullptr) {
-      Mix mix{.bar = !cfg.bars.empty() && cfg.bars.front().enabled, .dock = cfg.dock.enabled};
-      if (mix.bar) {
-        mix.islands = cfg.bars.front().islands;
-        mix.bottom = cfg.bars.front().position == "bottom";
-      }
-      page.add(
-          *look,
-          pieces::titled(
-              text("layout"),
-              page.pictures(
-                  *row, {"andromeda", "macos", "windows", "tiling"},
-                  [mini, mix](const std::string& value, float width) { return layoutPicture(mini, value, mix, width); }
-              ),
-              scale
-          ),
-          {row}
-      );
     }
     auto sizes = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale});
     page.amount(
