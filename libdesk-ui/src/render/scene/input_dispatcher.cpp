@@ -398,6 +398,10 @@ void InputDispatcher::syncPointerHover() {
   if (!m_hasPointerPosition || m_capturedArea != nullptr) {
     return;
   }
+  struct ScrollHoverScope {
+    bool prev = std::exchange(s_scrollHover, true);
+    ~ScrollHoverScope() { s_scrollHover = prev; }
+  } scope;
   updateHover(m_lastPointerX, m_lastPointerY, m_lastSerial);
 }
 
