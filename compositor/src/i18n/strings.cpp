@@ -47,14 +47,14 @@ namespace strings {
 
   std::string lookup(std::string_view key, std::span<const i18n::detail::Pair> args) {
     const Loaded& s = loaded();
-    auto it = s.active.find(key);
-    if (it == s.active.end()) {
-      it = s.fallback.find(key);
-      if (it == s.fallback.end()) {
+    auto text = s.active.find(key);
+    if (!text.has_value()) {
+      text = s.fallback.find(key);
+      if (!text.has_value()) {
         return std::format("!!{}!!", key);
       }
     }
-    return args.empty() ? it->second : i18n::detail::interpolate(it->second, args);
+    return args.empty() ? std::string(*text) : i18n::detail::interpolate(*text, args);
   }
 
 } // namespace strings

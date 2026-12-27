@@ -129,13 +129,10 @@ namespace i18n {
   }
 
   std::string_view Service::lookup(std::string_view dottedKey) const {
-    if (auto it = m_active.find(dottedKey); it != m_active.end()) {
-      return it->second;
+    if (const auto text = m_active.find(dottedKey)) {
+      return *text;
     }
-    if (auto it = m_fallback.find(dottedKey); it != m_fallback.end()) {
-      return it->second;
-    }
-    return {};
+    return m_fallback.find(dottedKey).value_or(std::string_view{});
   }
 
   std::string_view Service::englishOf(std::string_view text) const {
@@ -143,13 +140,11 @@ namespace i18n {
     if (std::ranges::count_if(text, [](char c) { return (c & 0xC0) != 0x80; }) < 2) {
       return {};
     }
-    const auto holds = [text](const auto& entry) { return entry.second == text; };
-    if (const auto it = std::ranges::find_if(m_active, holds); it != m_active.end()) {
-      const auto english = m_fallback.find(it->first);
-      return english != m_fallback.end() ? std::string_view(english->second) : std::string_view(it->first);
+    if (const auto key = m_active.keyOf(text)) {
+      return m_fallback.find(*key).value_or(*key);
     }
-    const auto it = std::ranges::find_if(m_fallback, holds);
-    return it != m_fallback.end() ? std::string_view(it->second) : std::string_view{};
+    const auto key = m_fallback.keyOf(text);
+    return key.has_value() ? m_fallback.find(*key).value_or(std::string_view{}) : std::string_view{};
   }
 
 } // namespace i18n
