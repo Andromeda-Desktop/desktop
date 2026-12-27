@@ -386,7 +386,9 @@ canvas.plot { width: 100%; height: 120px; display: block; }
 <a class="sub" href="#ch-9-9-16-control-center" data-ch="9">9.16 Control center</a>
 <a class="sub" href="#ch-9-9-18-on-screen-keyboard" data-ch="9">9.18 On-screen keyboard</a>
 <a class="sub" href="#ch-9-9-19-photo-edits" data-ch="9">9.19 Photo edits</a>
+<a class="sub" href="#ch-9-9-20-photo-library" data-ch="9">9.20 Photo library</a>
 <a class="sub" href="#ch-9-9-17-app-windows-the-calm-page" data-ch="9">9.17 App windows: the calm page</a>
+<a class="sub" href="#ch-9-9-18-recording" data-ch="9">9.18 Recording</a>
 <a class="sub" href="#demo-10" data-ch="9">Live: Controls</a>
 <a class="sub" href="#demo-11" data-ch="9">Live: Lists, windows, dialogs, states</a>
 <a href="#ch-10" data-ch="10"><i>10</i>Icons and cursors</a>
@@ -869,7 +871,13 @@ Inter docs, WCAG), checked 2026-11-02.</p>
 <td>warning</td>
 <td>#b45309</td>
 <td>#f5a524</td>
-<td>low battery, risky settings</td>
+<td>low battery, risky settings: fills and marks</td>
+</tr>
+<tr>
+<td>warning_text</td>
+<td>#92400e</td>
+<td>#f6ab33</td>
+<td>warning words and small glyphs on planes (5:1 or more on every light solid, also on a 14 % warning tint; 4.6:1 or more on dark glass over a bright wallpaper)</td>
 </tr>
 <tr>
 <td>success</td>
@@ -1055,11 +1063,11 @@ than 50 ms is dropped. Secondary text on glass is white at 88 % or ink at
 84 %. Measured worst case for label_1 over nine backdrops in both schemes: tip 12.8:1, notice 5.3:1, panel 4.1:1, menu 4.0:1,
 bar 3.6:1, module 3.2:1, dock 2.9:1 (dots and badges only).</p>
 <p>Settings: Tint moves every range toward a frosted end, so it never makes text harder to read; Blur, Lens and Edge light follow
-their sliders. Reduce transparency makes every role one flat tone.</p>
-<p>Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper over a top scrim, 56 px from the
-screen edge: black 32 % -&gt; 12 % at half -&gt; 0 behind white ink, white 45 % -&gt; 15 % -&gt; 0 behind label_1 ink. The
-compositor samples the backdrop under the bar; the ink flips at glass::kAdaptLuminance with glass::kAdaptDeadband
-hysteresis, and the scrim follows the ink. No per-item shadow. Ink meets 4.5:1 over the scrimmed backdrop.</p>
+their sliders; Edge light rests at half of its brightest. Reduce transparency makes every role one flat tone.</p>
+<p>Bare text: a bar with no surface (macOS preset) puts its ink on the wallpaper. White ink has a scrim, 56 px from the
+screen edge: black 32 % -&gt; 12 % at half -&gt; 0; label_1 ink, on a bright wallpaper, has none. The compositor samples the
+backdrop under the bar; the ink flips at <code>bar_scrim.ink_flip</code> with glass::kAdaptDeadband hysteresis. No per-item shadow.
+Ink meets 4.5:1 over an even backdrop.</p>
 <h3 id="ch-5-5-4-elevation">5.4 Elevation</h3>
 <p>Two shadows per level: a key shadow (y offset = 3/8 of blur) and a contact shadow. Shadow colour: light
 rgb(20,20,40), dark black. On layer shapes (islands, dock, sheets) opacity follows the backdrop, not the glass scheme: the dark value over
@@ -1887,8 +1895,10 @@ row says so.</p>
   microphone below. Everywhere else the desktop is blurred under <code>card</code> at 60%. The game keeps its size, is told nothing
   and draws on; Escape, Super+G or a press on it goes back, and a crashed shell gives it the display back too. With a
   game in a window, or none, Super+G opens the stats card (user, 2026-12-25).</li>
-<li><strong>Beside the clock (islands bar):</strong> the stats before it, a live pill as wide as the clock (160) after it, 8 from it; the
-  clock stays in the middle of the screen. The live pill says the most urgent of everything (user, 2026-12-25): what the
+<li><strong>Beside the clock (islands bar):</strong> the stats before it, a live pill as wide as its words (up to 160) after it, 8 from it. The clock
+  is at least 160 wide and grows for its date, and the pills make room (user, 2026-12-27); the
+  clock stays in the middle of the screen. With one of the two turned off, the clock and the other stand in the middle as
+  a pair (user, 2026-12-27). The live pill says the most urgent of everything (user, 2026-12-25): what the
   user started (a timer, a copy, a transfer, an install, a paused job), a login code (2 min), an event from 60 min before
   to 10 min in or a Focus with an end, a finished download (5 min), the song, rain within two hours, a meeting that goes
   on, the last file. Only without a file it says how long it stays free or dry, or offers a Focus. While something runs, a
@@ -1924,15 +1934,21 @@ row says so.</p>
 <li><strong>File jobs in a bar:</strong> a copy or move shows from whichever app started it. When it waits for an answer, its place names
   the file and says "Asks you": the shell never answers for that app. While the screen is shared or recorded no file is
   named (user, 2026-12-24).</li>
-<li><strong>Window content:</strong> page padding 24; content column max 640 for forms (a Settings page of pieces is not one); beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
-<li><strong>Settings</strong> (user, 2026-12-24: "the same design our all app uses", "not everything needs to be list"): the first
-  screen shows every page at once in five columns under a picture each; a taller window gives its rows and gaps more
-  air, never an empty foot. A page stands in one card r 16 inset 8 on the glass, beside a sidebar (w 240) that names
-  every page and never moves; the first screen leads to it with a plain fade. The page is at most 960 wide and starts one page
-  padding right of its card's edge. Its settings are pieces, not one list: a choice is a row of pictures (80 x 50), an
-  amount a slider, an on or off thing one small piece, two to four side by side, 16 apart; lists are for devices and
-  other things people add. The common settings come first, the rare ones further down the same page under More. Pages
-  still made of rows keep their cards: one column up to 720, two once the window gives each at least 480.</li>
+<li><strong>Window content:</strong> page padding 24; content column max 640 for forms (a Settings page is not one); beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.</li>
+<li><strong>Settings</strong> (user, 2026-12-27): one sheet of window glass, sidebar and page alike, with no card behind the page; a
+  0.5 stroke line stands between them. It opens as its own floating window, 1160 x 864 or what the screen has room for, in
+  every window layout; a window rule of the user wins. The first screen shows every page at once in five columns under a
+  picture each, every name with its symbol; a taller window gives its rows and gaps more air, never an empty foot.</li>
+<li>Sidebar w 320, p 16: the search field (h 40, capsule), the user's picture and name (h 56, opens Users and password),
+    then every page (rows h 34, r 10, symbol 16, 14 apart; groups 8 apart). A short window makes the rows lower before
+    it scrolls. The sidebar never moves.</li>
+<li>A page is one column, at most 840 wide, centred in the room beside the sidebar; never two columns of settings, however
+    wide the window is. Its title is title-1. Rows (h 52, name first, control at the end, hairlines between) stand in
+    groups on fill_1, r 14, 24 apart, with a quiet name over each group and its rare settings behind "More" at the end
+    of that line. A choice of looks is a row of pictures, at most four side by side.</li>
+<li>What belongs together is one page: Desktop layout holds the four layouts, then the bar, the dock and the windows with
+    their common settings; each one's More opens the rest. Battery starts with the level, the time left, the power modes
+    and five figures, then the level over time, then the apps that used it.</li>
 <li><strong>App windows</strong> follow §9.17: flush columns for places, items and page.</li>
 <li><strong>Document apps</strong> (Viewer, Terminal, Files), until their redesign to §9.17, share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the
@@ -2018,6 +2034,10 @@ row says so.</p>
 <tr>
 <td>banner</td>
 <td>w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, notice glass (§5.2), E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for <code>component.notification.sent_ms</code>, or an alert and "Couldn't send" that returns to the field</td>
+</tr>
+<tr>
+<td>safe mode</td>
+<td>the mark stays while it lasts: shield-check + "Safe mode" semibold, an island of its own before the last ones; in a full-width bar a cell on <code>fill_2</code> before the symbols (menu bar h 24, taskbar h 32 r 12); below 1400 wide the symbol alone. Its card, w 336: why, "Save a report" and "Try normal again", then "What is off" opens the plugins with a switch each. It opens by itself once after the start, with no button focused</td>
 </tr>
 <tr>
 <td>live card</td>
@@ -2599,6 +2619,10 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 <td>24 circles at inset 8 (R7: 20 - 8 = 12 = circle 24), g 8, symbol 12 label_2; hover fill_1, close hover danger + white</td>
 </tr>
 <tr>
+<td>app window buttons</td>
+<td>follow the title bar style and side. Andromeda: the window buttons above. macOS: lights 12, g 8, pointer target 20 x 24, close #ff5f57, minimize #febc2e, zoom #28c840, all fill_3 while the window is inactive; black 60 % glyphs only under the pointer on the group; 0.8 brightness pressed; close outermost on either side. Windows: cells 46 x 24, no gap, label_1 glyphs always; hover fill_1, close hover danger + white; r 8</td>
+</tr>
+<tr>
 <td>app header (our apps)</td>
 <td>h 36, including card captions: back / forward icon buttons 32 at inset 8, title-3 g 12 (headline in a card), ellipsized at the end; Files shows the folder path in the title's place: r 8 fill_1 field h 32, each folder a button with a chevron menu of its subfolders after it, the leading folders folded behind … when narrow; a click on its end (empty, or the current folder) or Ctrl+L turns it into a text field in place. A sidebar toggle (F9) comes before back / forward; window buttons as above at inset 12 or native controls in the same row; plain window radius 12. With an inset content card, the default client-decorated frame follows R7: radius 16 + gap 8 = 24 before borders. The card follows the actual inside edge, including border and rule overrides.</td>
 </tr>
@@ -2661,7 +2685,7 @@ only; typing Grows it down into the list.</p>
 <tbody>
 <tr>
 <td>sheet</td>
-<td>w 780 (Settings: 560 to 1100), sheet radius (r 28), centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it</td>
+<td>w 780 (Settings: 560 to 1100), a pill (r 32) while it is the search line alone, sheet radius (r 28) once the first row is open under it, centred, top at 1/5 of the output height; panel glass (§5.2), E3; one glass piece, nothing floats beside it</td>
 </tr>
 <tr>
 <td>search line</td>
@@ -3313,7 +3337,7 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 </tr>
 <tr>
 <td>straighten</td>
-<td>in the same groups: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0</td>
+<td>in the same groups, while the whole photo is chosen: a capsule 320 x 32, 12 above the bar, with its name, a ruler and the angle. The ruler slides under a fixed 3 px accent mark: a tick a degree, 9 px apart, taller at 5; stops at 0</td>
 </tr>
 <tr>
 <td>top left</td>
@@ -3321,7 +3345,7 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 </tr>
 <tr>
 <td>top middle</td>
-<td>capsule 40, the groups: Crop, Light, Color, Looks, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first</td>
+<td>capsule 40, the groups: Crop, Light, Color, Looks, Remove, Draw, Hide, each a symbol and its name; the open one has the lens, a 6 px accent dot marks one that changed the photo. Light is open first</td>
 </tr>
 <tr>
 <td>top right</td>
@@ -3346,6 +3370,18 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 <tr>
 <td>size</td>
 <td>a strip whose track is the line itself, thin to thick; for a text the track runs from a small A to a large one</td>
+</tr>
+<tr>
+<td>parts</td>
+<td>in Light, Color and Looks, a capsule 40, 12 above the bar, at the start: Whole photo, a 28 round picture of each part, and "+ Part". The one the sliders change has the lens</td>
+</tr>
+<tr>
+<td>part in hand</td>
+<td>in the ruler's place, a capsule 40: what a press does now, then Add, Take away, Everything else, Remove and Done, each a symbol with its name in the tip</td>
+</tr>
+<tr>
+<td>remove</td>
+<td>in the bar, 24 apart with lines between: what to do and where the filling comes from (240 to 336 wide), the brush as a strip thin to thick (at least 152), then two tiles, Try again and Bring back. What goes has the wash and the white line of a part until its place is filled</td>
 </tr>
 <tr>
 <td>chosen mark</td>
@@ -3378,6 +3414,10 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 <td>None, Clear, Gold, Dusk, Film, Soft, Mono, Ink, then a line and Strength</td>
 </tr>
 <tr>
+<td>Remove</td>
+<td>Brush (4 to 80, 24), Try again, Bring back</td>
+</tr>
+<tr>
 <td>Draw</td>
 <td>Pen, Marker, Arrow, Text, Box, a line, seven inks (white, black, red, orange, green, blue, purple), a line, Thickness (1 to 20; for a text Size, 15 to 150) in thousandths of the photo's longer side</td>
 </tr>
@@ -3394,6 +3434,27 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
 <li>Auto and No color pressed again bring the photo back as it was taken.</li>
 <li>A look lies under the values of Light and Color, so they keep working on top of it. It starts at full strength. A saved
   edit holds the look's name: a look that has shipped keeps its mix, and a better one gets a new name.</li>
+<li>A part is a thing in the photo or what was brushed, with a light of its own on top of the whole photo's. "+ Part" (P),
+  then a press on the thing: the pointer shows beforehand what a press would take, as a wash with a white line around it.
+  After that the same sliders, looks and Auto change only the part; the photo's other groups stay as they were. A second
+  press adds, "Take away" takes out, a drag is a brush that stops at edges. Up to 8 parts, the later one on top.</li>
+<li>A part's edge follows the photo's own edges: hair, branches and wires stay on their side (<code>photo_parts::Edges</code>). Its mask
+  belongs to the untouched photo, so it turns, tilts and crops with it, and the next edit can still change it.</li>
+<li>What finds things is a model that runs on this computer, in a process without files or network. It comes as a download,
+  offered with its size where it is needed, and never by itself. Its makers must have had the right to all that it learned
+  from. Without it, the brush does all of the above. Where a press finds nothing, or too little memory is free to look at the
+  photo, the hint says so and leads to the brush.</li>
+<li>Remove takes out what is pressed or brushed as soon as the finger lifts, and fills the place from the rest of the photo
+  (<code>photo_fill</code>): pieces of it are matched from coarse to fine, then the seams are evened out. No model draws anything, so
+  nothing appears that the photo doesn't hold, and it works without a download. Thin things
+  that hang from what goes before a plain sky, wall or water, like a wire, go with it, and so does the soft rim of something out
+  of focus; a line that goes on and what stands beside it stay. Strokes line up while a place is being
+  filled, and Save waits for them. Try again shows the next best filling, Bring back returns that place alone; a press on
+  a place chooses it, otherwise both mean the last one. Light, looks, parts, marks and the crop all see the photo without
+  the thing. Up to 100 places. Where hardly anything is left to fill from, the hint says so.</li>
+<li>The photo zooms while it is edited: the wheel and a pinch at the pointer, Ctrl + and Ctrl -, Ctrl 0 back to all of it, a
+  double click between all of it and its own pixels. A drag or two fingers move it; while a part is being picked the drag is
+  the brush, and two fingers or the middle button move it.</li>
 <li>Drawing starts with the first drag, with no button before it. Pen and Marker keep drawing; an arrow, a box and a cover
   are chosen as soon as they are drawn, a text once it is typed (a press on the photo starts one). A press on a mark
   chooses it, a drag moves it, a handle changes its size, and the inks and the strip then change that mark. Each drag is
@@ -3405,19 +3466,71 @@ the bar is as high for each of them, so nothing jumps. No panel over the photo, 
   is hidden give the same file. Previews, the camera's own note and unknown text inside the file go too
   (<code>photo_marks::blurred</code>, <code>photo_meta.cpp</code>), and a photo is not saved when one of its marks cannot be. A blur lies under every other mark, and Draw and Hide each choose only their own. Blur and Solid are for the next part: one that is
   covered stays covered the way it is.</li>
+<li>A camera's raw file opens like any photo, at once, on the picture the camera keeps inside it (<code>raw_preview</code>). While that is
+  already being edited, a process without files or network makes the photo from the raw data (LibRaw, <code>andromeda-raw</code>) and
+  matches it to the camera's picture, so nothing jumps when it takes its place, with every change made so far. From then on
+  Highlights, Shadows, Brightness and Auto reach light and detail that the camera's picture has lost; at rest the photo looks
+  as the camera showed it. A raw file is never written to: "Raw, stays as it is" stands under its name, and Save as Photo, which
+  works without a change too, puts a JPEG beside it with its date, place and camera. A save made early waits for the raw data.
+  The next edit goes on from the last one. Where the raw data can't be used, the camera's picture is what is edited.</li>
 <li>A save never loses anything. The untouched file is kept apart before the photo changes, the next edit starts from it,
   and the Info card shows it with the way back. A save, a way back and leaving with changes each offer Undo; nothing asks
   "are you sure".</li>
 <li>Date, place, camera and captions stay in the file, and the photo keeps its place among the others.</li>
 <li>Keys: Escape leaves, Enter or Ctrl+S saves, Ctrl+Shift+S saves a copy, Ctrl+Z / Ctrl+Shift+Z step,
-  Ctrl+Backspace goes back to the original, 1 to 6 open the groups, R and Shift+R turn, M mirrors, A is Auto. Tab
+  Ctrl+Backspace goes back to the original, 1 to 7 open the groups, P starts a part, R and Shift+R turn, M mirrors, A is Auto. Tab
   reaches each control: arrows move it one step, Page Up / Down ten, Delete brings it back to rest. On the crop, arrows
-  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it.</li>
+  move it and Shift + arrows change its size. On a chosen mark, arrows move it, Delete removes it and Escape lets go of it. In Remove, [ and ] change the brush and
+  Delete brings back.</li>
 <li>A message stands 12 above the filmstrip or the ruler, never on them. The menu hangs from its button and slides when
   there is no room.</li>
-<li>Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, then
+<li>Under 760 the groups take a row of their own below the title. A bar without the room first leaves out Turn left, or Remove's words, then
   makes its tiles 44 wide, then stands in two rows, broken where another kind of control begins. A group with fewer rows
   stands in the middle of the bar. The title keeps only its X when its words don't fit.</li>
+</ul>
+<h3 id="ch-9-9-20-photo-library">9.20 Photo library</h3>
+<ul>
+<li>Photos opens on the library: every photo and video on this computer and the drives in it, by the day it was taken, the
+  newest first. There is no folder to add and nothing to set up. The day is the file's own date, then the date in its
+  name, then the file's time. A file that comes, goes or changes shows by itself, and the photo at the top of the view
+  stays where it is.</li>
+<li>Everything in Pictures shows. From everywhere else come the photos and videos that a camera or a phone took, and a picture
+  saved from a chat (<code>photo_rule.cpp</code>): the file names its camera or place, lies in a camera's folder (DCIM) or has a name
+  that cameras give. Not there: screenshots, wallpapers, small pictures, picture shops' photos, all that a chat app
+  received, films, and what belongs to a program, a game or a project. A copy of a photo shows once.</li>
+<li>Where they are comes from the file index that search uses, so nothing reads the disks twice. Hidden and private folders and
+  network drives are not in it. A drive's photos go when it is pulled out and are back when it is. Without the index,
+  Pictures shows.</li>
+<li>The header is one row: the title, the tabs All, Starred, Videos and Places in the middle of the window, and the search
+  at the end, 212 wide and not under 120. The title gives way first. Under it there are only photos: no sidebar, no
+  toolbar.</li>
+<li>Photos keep their own shapes, from 9:16 to 2.4:1, in rows about 144 high with 4 between them, 24 from the edge. A full
+  row is as wide as the page; the last row of a day keeps the usual height and ends early.</li>
+<li>A day's heading is 32 high: the day in semibold, up to two places after it in label_2. Today and Yesterday have their
+  word; a year shows only when it is not this one.</li>
+<li>The years stand in the last 72 of the page: the year, and a mark for each month with photos, the current one in accent.
+  A press or a drag there goes to that month, and a chip beside the pointer names it.</li>
+<li>A click opens a photo; Escape or its back button comes back to it. A video plays where it is.</li>
+<li>The round mark in a photo's corner picks it, and a drag from there picks a run. Once one is picked every mark shows, a
+  click picks more, and a bar 48 high stands 20 above the bottom: the count, Send, Star, Paste Edit, Delete, and X to let
+  go. Its menu opens above it, and a message stands over it, never on it.</li>
+<li>Paste Edit is there once a photo was edited, with a small picture of that photo in the symbol's place, so it is plain
+  what comes. It puts the light, the color and the look of the photo saved last, or of the one whose edit was copied
+  (Ctrl+Shift+C, Ctrl+Shift+V), on every photo that is picked. Each keeps its own crop, parts, marks and what was removed;
+  a raw file gets a photo beside it. One Undo takes all of it back, until files are changed in another way.</li>
+<li>Send works with the photos as they are. Two marks in its menu change that and stay as they were left: Smaller (at most
+  2048 pixels on the longer side) and Without the Place. The menu stays open while they are set. They hold for mail, phones
+  and Save Copies…, which puts copies in a folder. The photos themselves never change. Without the Place takes the
+  position out of photos and films, with every text that could name it; where that can't be done for sure, nothing is sent
+  and the message names the file.</li>
+<li>Work on many photos runs beside everything else. After 400 ms a message counts and offers Stop, which keeps what is done.</li>
+<li>Places shows the five newest photos of each place with their count; its heading opens the place. A place is the photo's
+  own position looked up in the bundled list: nothing leaves the computer.</li>
+<li>The search looks for every word in the month, the year, the place, the camera, the folder and the name. Typing starts
+  it, Escape clears it.</li>
+<li>Keys: arrows move, Shift extends, Space picks, Enter opens, Ctrl+A picks all, Delete moves to Trash.</li>
+<li>The menu of a photo holds what people do with photos. The rest of what Files has for a file is under More.</li>
+<li>An empty page names what is missing and how it gets there (9.13).</li>
 </ul>
 <h3 id="ch-9-9-17-app-windows-the-calm-page">9.17 App windows: the calm page</h3>
 <p>The design language for every Andromeda app (user, 2026-12-23). Reference: the Notes app in
@@ -3571,6 +3684,124 @@ top start, close at the end, title-1, then reading text.</p>
 <p><strong>Existing apps</strong> move to this look one at a time, each with its own mockup and approval. What each keeps: Files its
 views and split panes, Photos and Viewer the picture edge to edge, Player the artwork, Terminal its grid and Editor
 its code page (mono, no reading type), Settings its cards.</p>
+<h3 id="ch-9-9-18-recording">9.18 Recording</h3>
+<p>The approved picture is <code>docs/briefs/capture/capture.webp</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Spec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>controls</td>
+<td>h 56 capsule, notice glass (§5.2), E3, <code>component.recording.gap</code> (12) under what is recorded; above it, then beside it, where there is no room. Dot 10 danger at inset 20 from the round end, g 8, time headline tabular with room for "00:00" (the pill keeps its size for an hour); divider 1 x 24; pause, microphone, computer's sound, pencil: round 40 (R5: (56 - 40) / 2 = 8), an active switch tonal, an off switch ghost with the crossed symbol; Stop h 40 capsule, danger, trailing</td>
+</tr>
+<tr>
+<td>time</td>
+<td>counts what is in the video, so it stands still while paused; the dot is then at the disabled opacity and the pause symbol becomes play</td>
+</tr>
+<tr>
+<td>line</td>
+<td>2 px danger around an area or a window, 1 px outside it; round 4 at an area, the window's radius plus 3 at a window; a whole screen has none</td>
+</tr>
+<tr>
+<td>out of the video</td>
+<td>nothing of this is ever in the video. Controls stand off the recorded area until the compositor can leave a surface out of captures; without room off it they do not show, and the live activity (§9.2) has the Stop button. While the controls show, the live activity stays away</td>
+</tr>
+<tr>
+<td>pencil</td>
+<td>draws on the recorded part of the screen in danger, w 6, round ends, and that is in the video; pressed again, it takes the drawing away. No pencil while one window is recorded: a video of a window does not show what lies over it</td>
+</tr>
+<tr>
+<td>trim</td>
+<td>after Stop, w 656, r 20 (R7: 8 + 12), p 12, regular glass, E3, 24 from the bottom right corner: "Trim" headline, Video / GIF segmented (§9.6), Save primary h 32; under it the film strip h 60, r 8, of eight pictures. A frame 3 in warning surrounds the part that is kept, dragged at its ends (12 wide to grab) or as a whole; what is cut off dims. The recording is saved before the panel comes, so the panel leaves by itself after 15 s without the pointer. Save writes the kept part as a file of its own</td>
+</tr>
+<tr>
+<td>### 9.19 The mark-up window</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>The approved picture is <code>docs/briefs/capture/capture.webp</code>. An app window (§9.17) that opens one picture and hands one
+back.</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Spec</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>window</td>
+<td>default 1280 x 804, least 820 x 520; left the canvas on the page plane, right the sidebar w 296 with the window buttons</td>
+</tr>
+<tr>
+<td>header</td>
+<td>h 64 at inset 24: the picture's name body 600, its size in pixels as it will be saved in label_2; trailing Undo ghost, Copy tonal, Done primary, h 32 capsules. No Redo button; the key works</td>
+</tr>
+<tr>
+<td>canvas</td>
+<td>the finished picture, background and shadow included, as large as fits between header and tools, never above its own size; r 12 around a background</td>
+</tr>
+<tr>
+<td>tools</td>
+<td>h 56 capsule 16 from the bottom, popover plane with a 1 px separator: arrow, shape, text, number, highlighter, pen, blur, crop, each round 40, the active one tonal; divider; the color, a 24 dot with a white ring. Pressing the active shape opens rectangle, circle and line above it, pressing the color eight colors and the size</td>
+</tr>
+<tr>
+<td>marks</td>
+<td>red first, <code>#ff5a50</code>. An arrow bends; text stands in its color's capsule; numbers count up in a circle with a white ring; the highlighter is ink on a light picture and light on a dark one, so letters stay readable on both</td>
+</tr>
+<tr>
+<td>moving a mark</td>
+<td>every mark moves by dragging it and has round 12 handles in accent when it is selected; Delete removes it, the arrow keys move it by 1 and with Shift by 10, a double click edits a text</td>
+</tr>
+<tr>
+<td>blur</td>
+<td>what lies below is not blurred but replaced, and never read: the colors come from the pixels around the mark, the soft shapes from chance. The file is the same whatever was there</td>
+</tr>
+<tr>
+<td>crop</td>
+<td>the whole picture with what is cut off dimmed, eight handles</td>
+</tr>
+<tr>
+<td>behind the picture</td>
+<td>none, three gradients, plain light: swatches 40, r 12, the chosen one with the accent ring. Space, corners and shadow are sliders; the first background sets all three. Shape: as is, 1:1, 4:3, 16:9</td>
+</tr>
+<tr>
+<td>earlier</td>
+<td>the twelve newest pictures of the Screenshots folder, two in a row, h 80, r 8, with "Just now", the time, "Yesterday", the weekday or the date. Pressing one opens it here; each keeps its marks while the window is open</td>
+</tr>
+<tr>
+<td>closing</td>
+<td>with marks that were not handed over it asks once. Copy and Done hand back the picture that shows; they ask first when a new screenshot or marks on another picture would be lost</td>
+</tr>
+<tr>
+<td>after a crash</td>
+<td>nothing is copied or saved, because something may have been hidden; a notification offers Open Again with the picture as it was taken. Only when no window could open is a screenshot delivered without marks</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Perf:</strong></p>
+<ul>
+<li><strong>Worst-case data:</strong> an 8K picture (7680 × 4320, 126.6 MiB straight RGBA), 200 marks (199 mixed arrows, shapes, lines, highlighters, brush strokes and text plus one full-picture blur), and twelve earlier pictures in the Screenshots folder.</li>
+<li><strong>Per-frame cost model:</strong> the main thread only composites cached textures, updates handles/caret, and runs <code>hitTest</code> (~0.015 ms per check with 200 marks). No full-resolution raster, blur, downscale, file read, or thumbnail paint runs on the main thread. The "Just now" thumbnail redraws at most once after an interaction ends.</li>
+<li><strong>Work on workers:</strong> <code>Painter</code> owns live preview downscaling (cached halved mip levels), mark rasterizing, frame/shadow rendering, folder scanning for earlier pictures, image file loading (one in-flight load per path), and the "Just now" thumbnail. <code>MarkupApp</code> owns a separate export thread for <code>composeExport</code> and <code>applyFrame</code> so exports survive window close and quit.</li>
+<li><strong>Budgets (§16):</strong> cold start to first frame &lt;= 150 ms; main-thread frame work p99 &lt;= 4 ms; drag/resize 0 missed frames at display rate; input to visible result next frame; idle 0 frames and 0 timer wakeups; worst-case PSS &lt;= 600 MiB (8K source 126.6 MiB, cached mip levels, export working surfaces, and 12 earlier thumbnails at 0.45 MiB raw RGBA for 124 × 80; text metrics cache capped at 512 entries per thread).</li>
+<li><strong>Measured</strong> (not on the HD 520 reference laptop; measured on Intel Core Ultra 7 255H, 30 GiB RAM, <code>g++ -std=c++23 -O2</code>, standalone timing binary linked against <code>libdesk-markup/src/markup/*.cpp</code> and <code>apps/markup/src/look.cpp</code>):</li>
+<li><code>redact</code> full 8K (275 × 155 grid, step 28): <strong>6.2 ms</strong></li>
+<li>preview downscale 8K → 936 × 527 (<code>CAIRO_FILTER_BEST</code>, single pass): <strong>1559.6 ms</strong></li>
+<li>preview render (200 marks + full blur @ 936 × 527): <strong>197.5 ms</strong></li>
+<li>"Just now" thumbnail (142 × 80, downscale + 200 marks + full blur): <strong>22.4 ms</strong></li>
+<li><code>composeExport</code> 8K (200 marks + full blur, no frame): <strong>488.0 ms</strong></li>
+<li><code>applyFrame</code> 8K (<code>kFirstLook</code> → 8648 × 5288): <strong>943.5 ms</strong></li>
+<li><code>hitTest</code> × 1000 (200 marks): <strong>14.70 ms</strong> (<strong>0.015 ms</strong> each)</li>
+<li>12 earlier thumbnails raw RGBA (124 × 80): <strong>0.45 MiB</strong></li>
+<li>RSS after 8K alloc: <strong>135.7 MiB</strong>; peak RSS across all operations: <strong>529.3 MiB</strong></li>
+<li><strong>Measure command:</strong> compile a standalone driver against <code>libdesk-markup/src/markup/*.cpp</code> and <code>apps/markup/src/look.cpp</code> with <code>-std=c++23 -O2 $(pkg-config --cflags --libs cairo pango pangocairo)</code> and run it via <code>tools/build.sh</code>.</li>
+</ul>
 </section>
 <section class="demo" id="demo-10">
   <div class="eyebrow">9 · Components</div>
@@ -3704,6 +3935,17 @@ its code page (mono, no reading type), Settings its cards.</p>
     no drawing: the glyph picker, plugins and brand marks.</li>
 <li><strong>App icons:</strong> from the icon theme, never masked or re-shaped; sizes per §2.1; a contact shadow E1 under icons of
   48 or more on glass.</li>
+<li><strong>Our app icons</strong> (user, 2026-12-27): each app has its own icon, <code>dev.andromeda.&lt;App&gt;.svg</code> on a 256 canvas; never a
+  borrowed theme name.</li>
+<li>One idea per icon, drawn as an object with its own outline, not a symbol on a shared tile. At most two objects. It
+    must not be mistaken for another of our icons, and must still read at 24 px.</li>
+<li>Front view, light from the top left: a thin lit top edge, a darker foot, and a soft shadow that lands only on the
+    part behind. Nothing leaves the canvas or pops out of its own shape.</li>
+<li>Full but calm colour: gradients stay within neighbouring hues, glows are faint. Device bodies are graphite. A dark
+    front part has a thin light rim so it stands out on a dark dock.</li>
+<li>Corners are 16 to 28 on large parts, 7 to 12 on small ones; Activity's tile is 36.</li>
+<li>The Time icon in the dock and the panel dock shows the local time, moved once a minute, with no second hand. An icon
+    theme's own clock stays as drawn.</li>
 <li><strong>Cursors:</strong> one theme at a time, size 24 x ui_scale. The system theme is the default; six of our own (Nib, Ink, Pearl,
   Outline, Glass, Orbit; <code>shell/cursors</code>) are choices in Settings, never on by themselves. Orbit wears the accent at
   rest, against §4.1, because the user picks it (user, 2026-12-22). Arrow on every control; the hand only on text
@@ -3802,6 +4044,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <code>design_lint_baseline.txt</code> (the M5 lint). The 11-02 migration audit: .agent/archive/deviations-audit-2026-11-02.md.</p>
 <ul>
 <li>Shelf count uses the accent rather than dock danger red: it counts parked files, not unread alerts.</li>
+<li>Quick capture (§9.17): the key hints stand inside the panel, in the row the found time takes, not under the panel as the mockup draws them: there they would stand on any window.</li>
 <li>Compact Shelf files (9.7 thumbnail grid): the ring marks the card the arrow keys stand on, without a check badge; a click opens the file, so nothing stays selected. The newest file is one large card (component.shelf.lead_*).</li>
 </ul>
 <h3 id="ch-D-files-v2-2026-11-07">Files v2 (2026-11-07)</h3>
@@ -3920,6 +4163,7 @@ that asks for more input ("Rename..."). Numbers as digits; percent without a spa
 <li>Link desktop Pair v2 (2026-11-28): no "Pair over Bluetooth" button (see Pair 2026-11-21), no "Get Link for Android" button on Pair or the unpaired Home (no download page yet), no steps footnote (Link1 pairing has no digit-check step: the typed or scanned code finishes it). The card holds a Cancel pill when the window can go back (a paired phone, or Home). Type snaps: the title and code digits use title_1 (mockup 24 for digits), the text paragraph 13/20 (mockup 14/21), card padding and gap p24 (mockup 28).</li>
 <li>Link desktop window v2 Home (2026-11-28): no "Link" send tile; the Clipboard tile sends a copied link as a link, which opens on the phone. No Speaker or Touchpad live rows: Link1 reports no running speaker stream or touchpad session to the window (link-session owns both). The via line has no latency: Link1 reports none.</li>
 <li>2026-12-09 floating app sidebar (Terminal opt-in, PR #19): the rulebook has no floating sidebar. It overlays the content as an opaque solid_regular card (component.window.card_radius, stroke hairline) below the caption, shows after the pointer rests floating_sidebar_show_ms inside the left floating_sidebar_edge, hides floating_sidebar_hide_ms after it leaves, and fades in with a floating_sidebar_slide slide (tokens in component.window). The sidebar toggle flips what is shown; showing by toggle pins it, and the pin is saved (user 2026-12-09).</li>
+<li>Notes time panel (2026-12-24): the quick-day segments keep 4, not 12 (§9.6 text inset), beside their names. The approved mockup is 248 wide, where "Tomorrow" has about 5 at each side; the panel grows only when a name would have less than 4.</li>
 <li>2026-12-25 read aloud island card (accessibility-2.html screen 6, 400 wide): the card keeps the island's one activity width (360), so it does not change width against every other activity.</li>
 <li>2026-12-25 live captions source (screen 9): the header button switches between Computer and Microphone instead of opening a menu. A menu grabs the keyboard, which the panel never does.</li>
 <li>2026-12-25 Settings speech rows (screens 5 and 11): the Read Aloud row shows the voice's name only after a speech page asked for the list, so opening Accessibility starts no speech service. The Languages footnote says nothing about which computers a language needs: the service's list carries no such fact.</li>
