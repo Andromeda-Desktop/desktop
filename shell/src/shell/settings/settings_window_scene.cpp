@@ -1317,6 +1317,9 @@ void SettingsWindow::addWindowsContent(const std::function<settings::SettingsCon
           .factory = &factory,
           .renderer = &m_surface->renderTarget().renderer(),
           .wallpaper = pictureWallpaper(),
+          .open = &m_windowsPart,
+          .highlight = m_highlightKey,
+          .rebuild = [this] { requestContentRebuild(); },
       }
   );
 }

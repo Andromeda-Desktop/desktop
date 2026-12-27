@@ -64,6 +64,10 @@ namespace settings {
         float width = pieces::kChoiceWidth
     ) const;
 
+    // A card's row with a slider at its end.
+    [[nodiscard]] std::unique_ptr<Flex> sliderRow(std::string title, pieces::Amount amount) const;
+    // A card's row: the name, and at the end the control the registry row asks for.
+    void control(Flex& card, const SettingEntry* row, std::string title) const;
     // A select row of a card as words side by side, those of `order` first; nothing for a row the page has not.
     void words(
         Flex& card, const SettingEntry* row, std::string title, std::initializer_list<std::string_view> order = {},

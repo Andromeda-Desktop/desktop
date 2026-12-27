@@ -55,6 +55,9 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   if (entry.page != "bar") {
     m_barMore = false;
   }
+  if (entry.page != "windows") {
+    m_windowsPart.clear();
+  }
   if (entry.page != "sound") {
     m_soundPage.reset();
   } else if (m_effectsProvider != nullptr && m_effectsProvider() != nullptr) {

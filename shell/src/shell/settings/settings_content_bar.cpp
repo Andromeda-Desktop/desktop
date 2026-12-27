@@ -19,8 +19,6 @@
 namespace settings {
   namespace {
 
-    constexpr float kSizeSliderWidth = 400.0F;
-
     std::string text(std::string_view key) { return i18n::tr("settings.bar-page." + std::string(key)); }
 
     void addLanes(Flex& content, const SettingsBarContext& ctx, const RowPieces& page) {
@@ -72,17 +70,9 @@ namespace settings {
         pieces::Amount amount = page.slider(*size, text("size"));
         amount.low = pieces::amountWord(text("small"), scale);
         amount.high = pieces::amountWord(text("large"), scale);
-        auto slot = ui::row({.align = FlexAlign::Center, .width = kSizeSliderWidth * scale});
-        auto slider = pieces::amount(std::move(amount), scale);
-        slider->setFlexGrow(1.0F);
-        slot->addChild(std::move(slider));
-        page.add(card, group::row(text("size"), std::move(slot), scale), {size});
+        page.add(card, page.sliderRow(text("size"), std::move(amount)), {size});
       }
-      if (const auto* tooltips = page.row("bar.show_tooltip"); tooltips != nullptr) {
-        page.add(
-            card, group::row(text("tooltips"), ctx.factory->makeEntryControl(*tooltips), scale), {tooltips}
-        );
-      }
+      page.control(card, page.row("bar.show_tooltip"), text("tooltips"));
       group::rule(card, scale);
       if (!open) {
         return;

@@ -38,7 +38,6 @@ namespace settings {
     constexpr std::string_view kSettingsApp = "dev.andromeda.Settings";
     // A dock drawn this much smaller than it is leaves the strip some wallpaper at the usual sizes.
     constexpr float kStripShrink = 5.0F / 6.0F;
-    constexpr float kSliderRowWidth = 400.0F;
     // A kept app and its name; they narrow when there are many.
     constexpr float kTileWidth = 72.0F;
     constexpr float kTileNarrowest = 40.0F;
@@ -277,20 +276,6 @@ namespace settings {
       });
     }
 
-    void controlRow(Flex& card, const RowPieces& page, const SettingEntry* row, std::string name) {
-      if (row != nullptr) {
-        page.add(card, group::row(std::move(name), page.factory().makeEntryControl(*row), page.scale()), {row});
-      }
-    }
-
-    std::unique_ptr<Flex> sliderSlot(pieces::Amount amount, float scale) {
-      auto slot = ui::row({.align = FlexAlign::Center, .width = kSliderRowWidth * scale});
-      auto slider = pieces::amount(std::move(amount), scale);
-      slider->setFlexGrow(1.0F);
-      slot->addChild(std::move(slider));
-      return slot;
-    }
-
     std::unique_ptr<Button> plainButton(
         std::string glyph, std::string name, float size, float scale, std::function<void()> press
     ) {
@@ -484,14 +469,14 @@ namespace settings {
             scale
         ));
       }
-      controlRow(card, page, page.row("dock.show_running"), text("open-apps"));
+      page.control(card, page.row("dock.show_running"), text("open-apps"));
       page.words(
           card, page.row("dock.show_dots"), text("mark"), {"bar", "dots", "none"},
           [](const SelectOption& option) { return text("mark-" + option.value); }
       );
       if (state->more) {
-        controlRow(card, page, page.row("dock.show_trash"), text("trash"));
-        controlRow(card, page, page.row("dock.show_stacks"), text("shelf"));
+        page.control(card, page.row("dock.show_trash"), text("trash"));
+        page.control(card, page.row("dock.show_stacks"), text("shelf"));
         const auto* launcherAt = page.row("dock.launcher_position");
         const bool launcher = ctx.dock.launcherPosition != DockLauncherPosition::None;
         if (launcherAt != nullptr) {
@@ -512,7 +497,7 @@ namespace settings {
         if (const auto* row = page.row("dock.launcher_icon"); row != nullptr && launcher) {
           page.add(card, group::row(text("launcher-picture"), glyphButton(ctx, *row), scale), {row});
         }
-        controlRow(card, page, page.row("dock.active_monitor_only"), text("this-screen"));
+        page.control(card, page.row("dock.active_monitor_only"), text("this-screen"));
         if (!ctx.screens.empty()) {
           std::vector<std::string> names;
           std::size_t selected = 0;
@@ -570,7 +555,7 @@ namespace settings {
       pieces::Amount amount = page.slider(*size, text("size"));
       amount.low = pieces::amountWord(text("size-small"), scale);
       amount.high = pieces::amountWord(text("size-large"), scale);
-      page.add(*card, group::row(text("size"), sliderSlot(std::move(amount), scale), scale), {size});
+      page.add(*card, page.sliderRow(text("size"), std::move(amount)), {size});
     }
     const auto* grows = page.row("dock.magnification");
     const auto* growth = page.row("dock.magnification_scale");
@@ -578,30 +563,26 @@ namespace settings {
       const auto& slider = std::get<SliderSetting>(growth->control);
       page.add(
           *card,
-          group::row(
+          page.sliderRow(
               text("grow"),
-              sliderSlot(
-                  // The lower end is off, so one slider says both whether and how much.
-                  {.value = ctx.dock.magnification ? slider.value : slider.minValue,
-                   .min = slider.minValue,
-                   .max = slider.maxValue,
-                   .step = slider.step,
-                   .name = text("grow"),
-                   .low = pieces::amountWord(text("grow-off"), scale),
-                   .high = pieces::amountWord(text("grow-big"), scale),
-                   .moved = {},
-                   .commit =
-                       [setAll = calls.setOverrides, on = grows->path, by = growth->path,
-                        off = slider.minValue + slider.step * 0.5](double value) {
-                         if (value < off) {
-                           setAll({{on, false}});
-                         } else {
-                           setAll({{on, true}, {by, value}});
-                         }
-                       }},
-                  scale
-              ),
-              scale
+              // The lower end is off, so one slider says both whether and how much.
+              {.value = ctx.dock.magnification ? slider.value : slider.minValue,
+               .min = slider.minValue,
+               .max = slider.maxValue,
+               .step = slider.step,
+               .name = text("grow"),
+               .low = pieces::amountWord(text("grow-off"), scale),
+               .high = pieces::amountWord(text("grow-big"), scale),
+               .moved = {},
+               .commit =
+                   [setAll = calls.setOverrides, on = grows->path, by = growth->path,
+                    off = slider.minValue + slider.step * 0.5](double value) {
+                     if (value < off) {
+                       setAll({{on, false}});
+                     } else {
+                       setAll({{on, true}, {by, value}});
+                     }
+                   }}
           ),
           {grows, growth}
       );

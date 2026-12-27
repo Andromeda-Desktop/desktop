@@ -6893,9 +6893,9 @@
           "description": "How windows are arranged on every workspace; the overview chip changes one workspace",
           "options": {
             "floating": "Free",
-            "scrolling": "Scrolling",
-            "dwindle": "Split",
-            "master": "Main + Stack"
+            "scrolling": "In a row",
+            "dwindle": "Tiled",
+            "master": "One big"
           }
         },
         "overview-style": {
@@ -8773,9 +8773,19 @@
       "packages-plural": "{count} packages"
     },
     "windows-page": {
-      "arrangement": "Arrangement",
-      "overview": "Overview",
-      "gaps": "Gaps",
+      "arrangement": "Arrange",
+      "overview": "Look",
+      "stand": "How windows stand",
+      "gaps": "Room between windows",
+      "not-ready": "Window settings are not ready. The desktop has not answered yet.",
+      "snapping-part": "Snapping, focus and dimming",
+      "snaps": "Snaps to edges",
+      "snaps-off": "No snapping",
+      "overview-part": "Overview and workspaces",
+      "title-bars-auto": "When an app needs them",
+      "title-bars-on": "Always",
+      "title-bars-off": "Never",
+      "corners-used": "{count} in use",
       "gaps-none": "None",
       "gaps-wide": "Wide",
       "overview-closes": "Close the overview after opening an app",
@@ -8789,7 +8799,6 @@
       "buttons-side": "Side",
       "title-bars-show": "Show them",
       "title-bars-note": "For windows that draw none. Automatic shows them on Free desktops.",
-      "focus": "Focus",
       "focus-follows": "Follows the pointer",
       "focus-floating": "Also on Free desktops",
       "dim": "Dim the other windows",

@@ -129,6 +129,21 @@ namespace settings {
     }
   }
 
+  std::unique_ptr<Flex> RowPieces::sliderRow(std::string title, pieces::Amount amount) const {
+    constexpr float kSliderWidth = 400.0F;
+    auto slot = ui::row({.align = FlexAlign::Center, .width = kSliderWidth * m_scale});
+    auto slider = pieces::amount(std::move(amount), m_scale);
+    slider->setFlexGrow(1.0F);
+    slot->addChild(std::move(slider));
+    return group::row(std::move(title), std::move(slot), m_scale);
+  }
+
+  void RowPieces::control(Flex& card, const SettingEntry* row, std::string title) const {
+    if (row != nullptr) {
+      add(card, group::row(std::move(title), m_factory.makeEntryControl(*row), m_scale), {row});
+    }
+  }
+
   void RowPieces::words(
       Flex& card, const SettingEntry* row, std::string title, std::initializer_list<std::string_view> order,
       const Name& word
