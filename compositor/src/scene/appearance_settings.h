@@ -260,6 +260,15 @@ namespace andromeda {
     return appearance.tabBar.gap < 0 ? layoutGap : scaledChrome(appearance, appearance.tabBar.gap);
   }
 
+  // The spaces that keep `gap` clear outside the borders, which draw outside the surface: between two tiles, and from a
+  // tile to the edge of the usable area.
+  [[nodiscard]] inline int layoutTotalGap(const AppearanceSettings& appearance, int gap) {
+    return gap + 2 * appearance.totalBorderWidth();
+  }
+  [[nodiscard]] inline int layoutEdgePad(const AppearanceSettings& appearance, int gap) {
+    return gap + appearance.totalBorderWidth();
+  }
+
   // The height of a title bar that shows.
   [[nodiscard]] inline int windowTitleBarHeight() { return scaledChrome(appearanceSettings().titleBar.height); }
 

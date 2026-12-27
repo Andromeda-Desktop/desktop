@@ -211,10 +211,10 @@ namespace andromeda {
       return fields;
     }
 
-    const registry::Fields<Config::Overview>& overviewFields() {
+    const registry::Fields<OverviewSettings>& overviewFields() {
       using registry::boolean;
       using registry::real;
-      using O = Config::Overview;
+      using O = OverviewSettings;
       static const registry::Fields<O> fields{
           registry::choice(
               "style", &O::style,
@@ -356,8 +356,8 @@ namespace andromeda {
       return fields;
     }
 
-    const registry::Fields<Config::Workspaces>& workspaceSettingFields() {
-      using W = Config::Workspaces;
+    const registry::Fields<WorkspacesSettings>& workspaceSettingFields() {
+      using W = WorkspacesSettings;
       static const registry::Fields<W> fields{
           registry::boolean("back_and_forth", &W::backAndForth),
           registry::boolean("empty_above", &W::emptyAbove),
@@ -365,17 +365,17 @@ namespace andromeda {
       return fields;
     }
 
-    const registry::Fields<Config::ScreenCast>& screenCastFields() {
-      using S = Config::ScreenCast;
+    const registry::Fields<ScreenCastSettings>& screenCastFields() {
+      using S = ScreenCastSettings;
       static const registry::Fields<S> fields{
           registry::boolean("disable_dynamic_confirmation", &S::disableDynamicConfirmation),
       };
       return fields;
     }
 
-    const registry::Fields<Config::General>& generalFields() {
+    const registry::Fields<GeneralSettings>& generalFields() {
       using registry::boolean;
-      using G = Config::General;
+      using G = GeneralSettings;
       static const registry::Fields<G> fields{
           registry::choice(
               "mod_key", &G::modKey,
@@ -426,7 +426,7 @@ namespace andromeda {
       return fields;
     }
 
-    void readEnvironmentVariables(Section& s, Config::Environment& environment) {
+    void readEnvironmentVariables(Section& s, EnvironmentSettings& environment) {
       std::vector<std::pair<std::string, std::string>> parsed;
       parsed.reserve(s.table().size());
       for (const auto& [key, value] : s.table()) {
@@ -452,8 +452,8 @@ namespace andromeda {
       environment.variables = std::move(parsed);
     }
 
-    const registry::Fields<Config::Events>& eventFields() {
-      using E = Config::Events;
+    const registry::Fields<EventSettings>& eventFields() {
+      using E = EventSettings;
       static const registry::Fields<E> fields{
           registry::text("lid_close", &E::lidClose),
           registry::text("lid_open", &E::lidOpen),

@@ -1,3 +1,4 @@
+#include "config/config.h"
 #include "config/resolve.h"
 #include "core/dirty.h"
 #include "core/log.h"

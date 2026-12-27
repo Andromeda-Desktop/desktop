@@ -386,6 +386,9 @@ namespace andromeda {
     bool operator==(const Keybind&) const = default;
   };
 
+  // The keybinds of the running config. Call it at use: a reload replaces the object.
+  [[nodiscard]] const std::vector<Keybind>& keybindSettings();
+
   // Null unless the bind carries that payload alternative.
   template <typename Arg> [[nodiscard]] const Arg* payloadIf(const Keybind& bind) {
     return std::get_if<Arg>(&bind.payload);

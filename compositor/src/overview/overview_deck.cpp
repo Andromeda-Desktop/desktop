@@ -1,4 +1,6 @@
 #include "overview/overview_internal.h"
+#include "scene/animation_settings.h"
+#include "scene/appearance_settings.h"
 #include "scene/surface_shadow.h"
 #include "server/dsk_surface.h"
 #include "view/close_snapshots.h"
@@ -306,7 +308,7 @@ namespace andromeda {
     const ov::Input& in = state.placedInput;
     const double p = m_progress;
     // Reduced motion (rulebook 7.8) moves nothing: the deck changes place halfway, while the cards are faded out.
-    const bool reduceMotion = config().appearance.reduceMotion;
+    const bool reduceMotion = appearanceSettings().reduceMotion;
     const double unfold = std::clamp(reduceMotion ? (p < 0.5 ? 0.0 : 1.0) : p, 0.0, 1.0);
     const float motionFade = reduceMotion ? static_cast<float>(std::clamp(std::abs(1.0 - 2.0 * p), 0.0, 1.0)) : 1.0F;
     const ov::DeckPlacement deck = ov::placeDeck(in, state.rowScroll.current(), unfold);
@@ -316,7 +318,7 @@ namespace andromeda {
     // A structural change (a desktop added or removed) moves each card from where it was drawn on the reflow springs;
     // a card with no earlier place fades in where it belongs.
     const WorkspaceGroup* group = state.output->workspaceGroup();
-    const auto& animation = config().animation;
+    const auto& animation = animationSettings();
     const bool animated = m_active && animation.enabled && (reduceMotion || animation.overview.enabled);
     const bool settled = unfold >= kUnfolded;
     // A removed desktop and the + card fade out where they were drawn, once the deck has unfolded.
@@ -509,12 +511,12 @@ namespace andromeda {
       liveOf[dc->workspace] = slotOf[dc->workspace] != nullptr && !settled && std::abs(dc->distance) < kChosenDistance;
     }
 
-    const auto& workspaceFill = config().colors.overview.workspaceBackground;
+    const auto& workspaceFill = colorSettings().overview.workspaceBackground;
     // The card's wallpaper is opaque from the first frame; the unfold moves and fades the card, never its content.
     const std::array<float, 4> fill = tint(workspaceFill, 1.0);
     const double outputScale = std::max(1.0, static_cast<double>(state.output->wlr()->scale));
     const wlr_box origin{};
-    const double cornerRadius = static_cast<double>(Tokens::radiusR12) * config().appearance.cornerScale * unfold;
+    const double cornerRadius = static_cast<double>(Tokens::radiusR12) * appearanceSettings().cornerScale * unfold;
     for (size_t index = 0; index < count; ++index) {
       const WorkspaceBackground& background = state.workspaceBackgrounds[index];
       DeckSlot* slot = slotOf[index];
@@ -695,7 +697,7 @@ namespace andromeda {
 
     // The shadow of the elevation token E3 under every card, one key and one contact.
     const ShadowStyle shadows = shadowStyle(Tokens::elevationE3);
-    const bool light = config().appearance.scheme == ColorScheme::Light;
+    const bool light = appearanceSettings().scheme == ColorScheme::Light;
     const Tokens::Scheme& scheme = light ? Tokens::schemeLight : Tokens::schemeDark;
     const std::array<float, 4> edge = unpacked(scheme.edge);
     const std::array<float, 4> ink = unpacked(scheme.label1);

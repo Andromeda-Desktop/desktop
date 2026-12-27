@@ -1,9 +1,15 @@
 #pragma once
 
-#include "config/config.h"
+#include "layer/layer_rule.h"
+#include "layout/layout_settings.h"
 #include "output/identity.h"
+#include "qos/policy.h"
+#include "view/window_rule.h"
+#include "workspace/workspace_axis.h"
+#include "workspace/workspace_settings.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -12,6 +18,10 @@
 #include <vector>
 
 namespace andromeda {
+
+  struct Config;
+  struct OutputRule;
+  struct RootOutputTable;
 
   // Validation uses the same inventory rules as runtime resolution.
   [[nodiscard]] bool workspaceRuleTargetExists(const Config& config, const WorkspaceConfig& rule);

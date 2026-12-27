@@ -324,6 +324,12 @@ def main(binary, mode):
                         tries = len(file.read_text().splitlines()) if file.exists() else 0
                         return tries + (root / "compositor.log").read_text().count("cannot launch application")
 
+                    def await_started(count, message):
+                        deadline = time.monotonic() + 5
+                        while started() < count and time.monotonic() < deadline:
+                            time.sleep(0.05)
+                        assert started() == count, message
+
                     def window():
                         client([os.environ["ANDROMEDA_SEAT_LOG_CLIENT"], "key-window"], f"window-{len(clients)}.log")
                         deadline = time.monotonic() + 5
@@ -345,12 +351,10 @@ def main(binary, mode):
                         await_notify(notify, b"READY=1", 10)
 
                     before = config.read_bytes()
-                    time.sleep(0.3)
-                    assert started() == 1, "the start command did not run at the first start"
+                    await_started(1, "the start command did not run at the first start")
                     assert window() == (True, "tint"), f"the user's rule and effect do not work: {window()}"
                     crash_and_restart()
-                    time.sleep(0.3)
-                    assert started() == 2, "one crash already left the start command out"
+                    await_started(2, "one crash already left the start command out")
                     shell_log = client([os.environ["ANDROMEDA_DESKTOP_CLIENT"], "shell-events"], "shell-1.log")
                     await_line(shell_log, "restarted", 5)
                     assert "plain-start" not in shell_log.read_text(), "one crash already gave a plain start"
@@ -372,7 +376,7 @@ def main(binary, mode):
                     await_line(shell_log, "action plain-start off", 5)
                     time.sleep(0.3)
                     assert window() == (True, "tint"), "the user's settings did not come back"
-                    assert started() == 3, "the start command did not run when the settings came back"
+                    await_started(3, "the start command did not run when the settings came back")
 
                     after_stop(environment, "oom-kill")
                     assert len(crashes.read_text().splitlines()) == 2, "a kill for memory counted as a crash"

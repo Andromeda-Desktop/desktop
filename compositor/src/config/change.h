@@ -1,11 +1,12 @@
 #pragma once
 
-#include "config/config.h"
-
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace andromeda {
+
+  struct Config;
 
   // Sorted, unique names reached by retained keybinds, enabled hot corners, and gestures that run actions.
   [[nodiscard]] std::vector<std::string> configuredEffectActionRoots(const Config& config);

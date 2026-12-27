@@ -1,9 +1,14 @@
 #pragma once
-#include "config/config.h"
+#include "config/window_position.h"
 #include "core/animation.h"
 #include "layout/layout.h"
 #include "layout/layout_motion.h"
+#include "layout/layout_settings.h"
+#include "layout/tab_state.h"
+#include "qos/policy.h"
+#include "scene/appearance_settings.h"
 #include "scene/node.h"
+#include "scene/ssd_frame_geometry.h"
 #include "util/tracked.h"
 #include "view/chrome_attachment.h"
 #include "view/commit_look.h"
@@ -21,6 +26,7 @@
 #include "view/presentation.h"
 #include "view/snap.h"
 #include "view/view_visibility.h"
+#include "view/window_rule.h"
 
 #include <algorithm>
 #include <array>
@@ -30,6 +36,7 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <sys/types.h>
@@ -65,7 +72,6 @@ namespace andromeda {
   class ColorManager;
   class Workspace;
   enum class LayoutAttachOrigin;
-  struct ResolvedWindowRule;
   struct WorkspaceLaunchAnchor;
   struct DisplacedWorkspace;
   struct SizeHints;

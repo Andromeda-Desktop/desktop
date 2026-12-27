@@ -1,4 +1,5 @@
 #include "overview/overview_internal.h"
+#include "scene/appearance_settings.h"
 #include "server/dsk_surface.h"
 
 namespace andromeda {
@@ -9,7 +10,7 @@ namespace andromeda {
 
   void Overview::collectDesktopSurfaces(const Output& output, std::vector<DesktopEntry>& out) const {
     out.clear();
-    if (!config().overview.workspaceWallpaper) {
+    if (!overviewSettings().workspaceWallpaper) {
       return;
     }
     // Scene child order is bottom to top, so walking the two layer trees in place reproduces what renders below the
@@ -232,7 +233,7 @@ namespace andromeda {
     }
     // Rows stay below every card even when created after the overview scene was populated.
     wlr_scene_node_place_above(&background.tree->node, &state.backgroundTint->node);
-    const std::array<float, 4> color = tint(config().colors.overview.workspaceBackground, m_progress);
+    const std::array<float, 4> color = tint(colorSettings().overview.workspaceBackground, m_progress);
     background.fill = wlr_scene_rect_create(background.tree, 1, 1, color.data());
     createRowMirrors(state, background);
     return background;

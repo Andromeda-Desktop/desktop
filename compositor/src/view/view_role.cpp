@@ -1,4 +1,3 @@
-#include "config/config.h"
 #include "core/log.h"
 #include "output/output.h"
 #include "protocols/ipc_channel.h"
@@ -7,6 +6,7 @@
 #include "server/dsk_surface.h"
 #include "server/ipc.h"
 #include "server/server.h"
+#include "server/session_settings.h"
 #include "view/floating.h"
 #include "view/size_hints.h"
 #include "view/view.h"
@@ -695,7 +695,7 @@ namespace andromeda {
       deferActivation(false, m_server->activationContext());
       return;
     }
-    if (resolvedRules().focusOnActivate.value_or(config().general.focusOnActivate)) {
+    if (resolvedRules().focusOnActivate.value_or(generalSettings().focusOnActivate)) {
       m_server->focusView(this, FocusReason::XdgActivation);
     } else {
       setUrgent(true);

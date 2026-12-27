@@ -13,6 +13,7 @@ extern "C" {
 
 #include <algorithm>
 
+#include "config/config.h"
 #include "config/resolve.h"
 #include "design_tokens.h"
 #include "core/animation_loop.h"
