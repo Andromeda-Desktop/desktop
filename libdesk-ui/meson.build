@@ -402,6 +402,7 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/controls/toggle.cpp',
   'src/ui/controls/virtual_grid_view.cpp',
   'src/ui/controls/virtual_list_view.cpp',
+  'src/ui/controls/window_buttons.cpp',
   'src/ui/controls/zoom_area.cpp',
   'src/ui/controls/zoom_pan.cpp',
   'src/ui/dialogs/color_picker_dialog.cpp',

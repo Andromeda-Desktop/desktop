@@ -12,6 +12,7 @@
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
 #include "platform/toplevel.h"
+#include "ui/signal.h"
 
 #include <array>
 #include <chrono>
@@ -587,6 +588,7 @@ private:
   std::chrono::steady_clock::time_point m_sceneStepped{}; // when the scene clock last advanced
   std::chrono::steady_clock::time_point m_sceneAwakeUntil{};
   bool m_activated = false;
+  Signal<bool> m_activeChanged; // for window buttons that dim with the window
   bool m_sceneHeld = false;
   bool m_sceneBusy = false;
   bool m_sceneSecret = false;

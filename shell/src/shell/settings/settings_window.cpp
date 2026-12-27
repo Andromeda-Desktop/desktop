@@ -676,7 +676,11 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   m_wayland->registerSettings(m_surface->wlSurface());
   attachDropTarget();
   // The maximize button shows restore while maximized.
-  m_surface->setStateCallback([this, maximized = false](const ToplevelState& state) mutable {
+  m_surface->setStateCallback([this, maximized = false, activated = false](const ToplevelState& state) mutable {
+    if (state.activated != activated) {
+      activated = state.activated;
+      m_activeChanged.emit(activated);
+    }
     if (state.maximized != maximized) {
       maximized = state.maximized;
       requestSceneRebuild();

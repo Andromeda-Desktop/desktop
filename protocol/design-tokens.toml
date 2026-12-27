@@ -1146,6 +1146,13 @@ scene_failure_pulse_ms = 2400  # a failure is one slow pulse (D-SPEC comfort)
 scene_busy_ms = 400  # scene_busy, scene_secret and scene_remote ease between 0 and 1 in this time
 scene_secret_dim = 0.75  # at a password prompt the scene fades this far toward the theme surface
 
+[component.window_buttons]  # 9.12, the macOS and Windows button styles: title bars and our own headers
+light = 12.0          # a macOS light
+cell = 46.0           # a Windows button cell, the width
+close = "#ff5f57ff"
+minimize = "#febc2eff"
+zoom = "#28c840ff"
+
 [component.launcher]  # 9.14
 width = 780.0  # one glass sheet: the search line, the list and, beside it, a preview or the actions
 padding = 16.0
