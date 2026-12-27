@@ -13,7 +13,9 @@ ROOT=${SELF%/tests/*}
 LIMIT_FEATURE_BYTES=4096
 WINDOW_S=20
 REST_S=11 # past the shell's one-shot start-up work (the speaker offer runs 10 s after start)
-REST_CLOSED_S=3
+REST_CLOSED_S=8 # past the allocator's 1 s + 5 s decay (kJemallocConf in shell/src/main.cpp)
+# Two reads of the same shell differ by a few hundred KB of allocator slack; the test panel's own cache is 4 MB.
+NOISE_BYTES=524288
 REOPENS=10
 
 # Runs inside the session, beside the shell that with_noctalia started last.
@@ -24,14 +26,21 @@ session_body() {
   result() { echo "$1=$2" >> "$OUT/result"; }
   [[ $(readlink "/proc/$shell/exe") == "$(readlink -f "$NOCTALIA")" ]] || fail "process $shell is not the shell"
 
-  memory() { # NAME: private and proportional bytes of the shell
+  # Clean pages do not count: the shell's own code is private while no second shell maps it, 50 MB that come and go.
+  memory() { # NAME: written private bytes and proportional bytes of the shell
     local private pss
-    read -r private pss <<< "$(awk '/^Private_Clean:|^Private_Dirty:/ {p += $2} /^Pss:/ {s = $2}
+    read -r private pss <<< "$(awk '/^Private_Dirty:/ {p += $2} /^Pss:/ {s = $2}
       END {printf "%.0f %.0f", p * 1024, s * 1024}' "/proc/$shell/smaps_rollup")"
     result "${1}_private" "$private"
     result "${1}_pss" "$pss"
   }
-  switches() { cat /proc/"$shell"/task/*/status | awk '/^voluntary_ctxt_switches/ {s += $2} END {print s}'; }
+  switches() { # FILE: thread id, name and switches so far
+    local task name
+    for task in /proc/"$shell"/task/*; do
+      { read -r name < "$task/comm" &&
+        echo "${task##*/} ${name// /_} $(awk '/^voluntary_ctxt_switches/ {print $2}' "$task/status")"; } 2> /dev/null || true
+    done | sort > "$1"
+  }
   lines() { wc -l < "$1"; }
   profiles() { grep -cE 'idle profile [0-9.]+s: loops=' "$OUT/noctalia.log" || true; }
   # The shell reports its idle profile on the first wake at least 10 s after the last report: ask until it does.
@@ -64,13 +73,15 @@ session_body() {
     ((second >= 1 && second <= 37)) && break
   done
   sleep 0.5 # the request's own work
-  local reports switches0 frames0
+  local reports frames0
   reports=$(profiles)
-  switches0=$(switches)
+  switches "$OUT/switches-before"
   frames0=$(lines "$OUT/frames.log")
   ((frames0 > 0)) || fail "the frame log is empty after start-up"
   sleep "$WINDOW_S"
-  result switches "$(($(switches) - switches0))"
+  switches "$OUT/switches-after"
+  # Only threads that live through the whole window; a pool thread that ends would take its count with it.
+  result switches "$(join "$OUT/switches-before" "$OUT/switches-after" | awk '{s += $5 - $3} END {print s + 0}')"
   result frames "$(($(lines "$OUT/frames.log") - frames0))"
   memory rest
   msg status > "$OUT/status.json"
@@ -203,6 +214,7 @@ zero() {
   sorted=$(for run in 1 2 3; do value "zero-$run" "$1"; done | sort -n)
   median=$(sed -n 2p <<< "$sorted")
   spread=$(($(sed -n 3p <<< "$sorted") - $(sed -n 1p <<< "$sorted")))
+  [[ $1 != *_private ]] || ((spread >= NOISE_BYTES)) || spread=$NOISE_BYTES
 }
 failed=0
 check() { # COUNT KIND WHAT VALUE LIMIT
