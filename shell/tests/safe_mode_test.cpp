@@ -2,8 +2,10 @@
 #include "config/config_service.h"
 #include "config/safe_layer.h"
 #include "tests/test_check.h"
+#include "protocols/async_file_writer.h"
 #include "util/file_utils.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -11,6 +13,7 @@
 #include <iterator>
 #include <string>
 #include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 
 using safe_mode::Level;
@@ -224,6 +227,10 @@ enabled = true
     write(safe_mode::crashFile(), at + at + at);
     // A settings file that never ends stops whoever reads it.
     const fs::path endless = fs::path(FileUtils::userStateDir()) / "overrides.toml";
+    // A pending save would answer for the file, and replace it.
+    while (andromeda::pendingFileText(endless).has_value()) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     fs::remove(endless);
     TEST_CHECK(::mkfifo(endless.c_str(), 0600) == 0);
     safe_mode::begin();
