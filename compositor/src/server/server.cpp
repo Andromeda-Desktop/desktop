@@ -4026,6 +4026,15 @@ namespace andromeda {
     }
   }
 
+  void Server::holdCloseSnapshot(CloseSnapshotId id) {
+    for (const auto& snapshot : m_closeSnapshots) {
+      if (snapshot->id() == id) {
+        snapshot->hold();
+        return;
+      }
+    }
+  }
+
   void Server::releaseCloseSnapshot(CloseSnapshotId id) {
     for (const auto& snapshot : m_closeSnapshots) {
       if (snapshot->id() == id) {

@@ -454,9 +454,10 @@ namespace andromeda {
     showDecorations(!maximized && !scheduledFullscreen());
     if (m_workspace != nullptr) {
       m_workspace->snapVisible(this);
-      if (leavingFullscreen) {
+      if (leavingFullscreen || (tiled() && !maximized)) {
         // setFullscreen deferred its layout so this final maximize state and edge size replace the pending fullscreen
-        // configure together.
+        // configure together. An unmaximized tile starts its slide from the box it still shows: until the arrange, any
+        // presentation would put it in its slot's size.
         m_workspace->arrange(animate);
       } else {
         m_workspace->markArrange(animate);
