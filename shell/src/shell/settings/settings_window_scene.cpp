@@ -1565,13 +1565,18 @@ void SettingsWindow::rebuildSettingsContent() {
   }
   const auto parts = m_searchQuery.empty() ? settings::settingsPartsOf(m_selectedSection)
                                            : std::vector<const settings::SettingsPart*>{};
+  Flex* partRows = nullptr;
   for (const settings::SettingsPart* part : parts) {
     if (!partVisible(*part) && parts.size() > 1) {
       continue;
     }
     m_buildPart = part->id;
+    const bool fromRow = pageRows && !part->rowGlyph.empty();
+    if (fromRow && !addPartRow(*part, partRows, scale)) {
+      continue;
+    }
     // Users and password names its own groups, and its two parts interleave.
-    if (pageRows && parts.size() > 1 && m_selectedSection != "users-password") {
+    if (pageRows && !fromRow && parts.size() > 1 && m_selectedSection != "users-password") {
       addPartHeading(*part, scale);
     }
     if (pageRows) {

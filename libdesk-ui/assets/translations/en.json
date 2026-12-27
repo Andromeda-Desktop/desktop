@@ -8331,6 +8331,12 @@
       "windows-scrolling": "Side by side in a row"
     },
     "window": {
+      "shot-copy-save": "Copy and save",
+      "shot-copy": "Copy",
+      "shot-save": "Save",
+      "shot-neither": "Neither",
+      "plugin-updates": "{count} update",
+      "plugin-updates-plural": "{count} updates",
       "all-settings": "All settings",
       "back": "Back",
       "hide-sidebar": "Hide sidebar",

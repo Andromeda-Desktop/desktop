@@ -1,18 +1,26 @@
 #include "config/config_service.h"
+#include "scripting/plugin_manager.h"
+#include "config/config_types.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/logind/power_config_service.h"
+#include "i18n/i18n.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_android.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_places.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/settings_search.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_window.h"
 #include "system/easyeffects_service.h"
+#include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <variant>
@@ -30,6 +38,9 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   m_searchQuery.clear();
   m_searchOpen = false;
   m_searchDebounceTimer.stop();
+  if (entry.page != m_selectedSection) {
+    m_openPagePart.clear();
+  }
   m_selectedSection = entry.page;
   if (!entry.bar.empty()) {
     m_selectedBarName = entry.bar;
@@ -92,9 +103,63 @@ void SettingsWindow::navigateTo(
   NavEntry next{.page = std::move(page), .bar = std::move(bar), .monitor = std::move(monitor)};
   keepNavScroll();
   applyNavEntry(next);
+  // The part a search hit or a link lands in stands open.
+  std::string_view target = section;
+  if (const auto* place = settings::settingsPlaceFromId(highlight); place != nullptr) {
+    target = place->part;
+  } else if (const auto row = std::ranges::find(m_settingsRegistry, highlight, settings::settingEntryKey);
+             !highlight.empty() && row != m_settingsRegistry.end()) {
+    target = settings::settingsPartForEntry(*row).id;
+  }
+  if (const auto* part = settings::settingsPartFromId(target); part != nullptr) {
+    m_openPagePart = part->id;
+  }
   m_scrollSection = highlight.empty() ? std::move(section) : std::string{};
   m_highlightKey = std::move(highlight);
   pushNavEntry(std::move(next));
+}
+
+bool SettingsWindow::addPartRow(const settings::SettingsPart& part, Flex*& card, float scale) {
+  const bool open = m_openPagePart == part.id;
+  // Rows that follow each other stand in one card; an open part's content ends it.
+  if (card == nullptr || m_contentContainer->children().back().get() != card) {
+    card = static_cast<Flex*>(m_contentContainer->addChild(settings::group::card(scale)));
+  } else {
+    card->addChild(
+        ui::separator(
+            {.thickness = settings::metrics::kRowSeparatorThickness * scale, .spacing = 0.0F, .gradientEdges = false}
+        )
+    );
+  }
+  std::string value;
+  if (part.id == "screenshot" && m_config != nullptr) {
+    const auto& shot = m_config->config().shell.screenshot;
+    value = i18n::tr(
+        shot.copyToClipboard && shot.saveToFile ? "settings.window.shot-copy-save"
+            : shot.copyToClipboard              ? "settings.window.shot-copy"
+            : shot.saveToFile                   ? "settings.window.shot-save"
+                                                : "settings.window.shot-neither"
+    );
+  } else if (part.id == "plugins") {
+    const auto updates = std::ranges::count_if(m_pluginList, [](const auto& plugin) { return plugin.updateAvailable; });
+    if (updates > 0) {
+      value = i18n::trp("settings.window.plugin-updates", static_cast<long>(updates));
+    }
+  }
+  auto row = settings::group::link(
+      i18n::tr(settings::settingsPartLabelKey(part)), std::move(value), scale,
+      [this, id = std::string(part.id)] {
+        m_openPagePart = m_openPagePart == id ? std::string{} : id;
+        requestContentRebuild();
+      }
+  );
+  settings::lead(*row, part.rowGlyph, scale);
+  Node* added = card->addChild(std::move(row));
+  if (m_scrollSection == part.id) {
+    m_pendingContentScrollTarget = added;
+    m_scrollToPendingContentTarget = true;
+  }
+  return open;
 }
 
 void SettingsWindow::openDetail(std::string detail) {

@@ -786,6 +786,10 @@ private:
   settings::DisplaysPageState m_displaysPage;
   settings::DockPageState m_dockPage;
   bool m_barMore = false; // the System bar page shows its rare rows
+  // The part opened from its row; kept while the page stays.
+  std::string m_openPagePart;
+  // The row of a part that opens from a row, in `card` with its neighbours; true while the part stands open.
+  [[nodiscard]] bool addPartRow(const settings::SettingsPart& part, Flex*& card, float scale);
   std::string m_openPart; // the part of the page standing open
   Timer m_displayUndoTimer;
   int m_displayUndoTries = 0;
