@@ -478,7 +478,7 @@ void WidgetEditOverlay::apply(const desktop_edit::Effect& effect, std::vector<de
             case desktop_edit::NoticeKind::ReadOnly:
               notify::info(
                   kShellNotificationAppName, i18n::tr("desktop-widgets.edit.read-only-title"),
-                  i18n::tr("desktop-widgets.edit.read-only-body"), NoticeTarget::Nothing{}
+                  i18n::tr("desktop-widgets.edit.read-only-body"), NoticeTarget::SettingsPage{"updates-about"}
               );
               break;
             case desktop_edit::NoticeKind::SaveFailed:
