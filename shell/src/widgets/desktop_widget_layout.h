@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "shell/desktop/widget_transform.h"
+#include "widgets/widget_transform.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>

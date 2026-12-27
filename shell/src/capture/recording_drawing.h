@@ -1,6 +1,6 @@
 #pragma once
 
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "wayland/layer_surface.h"
 
 #include <cstdint>

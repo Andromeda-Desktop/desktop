@@ -7,7 +7,7 @@
 #include "capture/page_scroller.h"
 #include "capture/page_stitcher.h"
 #include "capture/page_view.h"
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "core/timer_manager.h"
 
 #include <functional>

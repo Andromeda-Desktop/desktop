@@ -3,7 +3,7 @@
 #include "auth/biometric_activity.h"
 #include "auth/pam_authenticator.h"
 #include "auth/pam_prompt_channel.h"
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
 #include "lock_notice/lock_timers.h"

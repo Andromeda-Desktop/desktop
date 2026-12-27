@@ -4,6 +4,7 @@
 #include "clipboard/clipboard_service.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/compositor_platform.h"
+#include "compositors/settings_writes.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
 #include "config/schema/config_schema.h"

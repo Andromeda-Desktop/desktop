@@ -1,5 +1,6 @@
 #include "bar/bar_overrides.h"
 #include "compositors/settings_control.h"
+#include "compositors/settings_writes.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"

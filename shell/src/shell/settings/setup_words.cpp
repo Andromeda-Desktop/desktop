@@ -1,19 +1,19 @@
-#include "shell/setup/setup_words.h"
+#include "shell/settings/setup_words.h"
 
 #include "config/color_spec.h"
 #include "config/config_types.h"
 #include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_content_language.h"
 #include "shell/settings/settings_content_shortcuts.h"
 #include "shell/settings/settings_pages.h"
-#include "shell/settings/update_problem.h"
+#include "system/update_problem.h"
 #include "time/time_format.h"
 #include "ui/files/file_format.h"
 #include "util/string_utils.h"
+#include "widgets/lockscreen_login_box.h"
 
 #include <algorithm>
 #include <array>

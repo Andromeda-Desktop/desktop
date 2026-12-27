@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "widgets/desktop_widget_settings_scope.h"
 #include "widgets/setting_spec.h"
 
 #include <string_view>
@@ -12,11 +13,6 @@ namespace scripting {
 }
 
 namespace desktop_settings {
-
-  enum class DesktopWidgetSettingsScope {
-    Widget,
-    Background,
-  };
 
   struct DesktopWidgetTypeSpec {
     std::string_view type;

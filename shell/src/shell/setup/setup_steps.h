@@ -32,6 +32,7 @@ namespace setup {
       std::function<bool()> shown;   // the steps are on screen now
       std::function<void()> changed; // what progress() or model() say has changed
       std::function<void(const std::string&)> copy; // to the clipboard
+      std::function<StepsText(const StepsModel&, bool pacman)> words; // of the notification
     };
 
     Steps(Host host, NotificationManager& notifications);

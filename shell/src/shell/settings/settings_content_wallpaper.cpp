@@ -8,7 +8,7 @@
 #include "render/core/thumbnail_service.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
-#include "shell/settings/path_browse.h"
+#include "shell/path_browse.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_columns.h"

@@ -1,6 +1,6 @@
 #include "capture/screenshot_capture.h"
 
-#include "capture/screencopy_util.h"
+#include "compositors/screencopy_util.h"
 #include "compositors/shell_wayland_connection.h"
 
 #include <chrono>

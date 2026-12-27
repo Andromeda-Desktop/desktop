@@ -16,9 +16,9 @@
 #include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/settings/bar_shown_lanes.h"
-#include "shell/settings/color_spec_picker.h"
+#include "shell/color_spec_picker.h"
 #include "shell/bar/bar_widget_registry.h"
-#include "shell/settings/path_browse.h"
+#include "shell/path_browse.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
@@ -32,6 +32,7 @@
 #include "ui/hover_fade.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/number_text.h"
 
 #include <algorithm>
 #include <cctype>

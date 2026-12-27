@@ -1,7 +1,7 @@
 #pragma once
 
 #include "capture/capture_selection.h"
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "dbus/picture_text/picture_text_client.h"
 #include "picture_text/picture_text_models.h"
 

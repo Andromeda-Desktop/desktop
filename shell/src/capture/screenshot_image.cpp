@@ -1,7 +1,7 @@
 #include "capture/screenshot_image.h"
 
 #include "capture/pointer_cursor_capture.h"
-#include "capture/screencopy_util.h"
+#include "compositors/screencopy_util.h"
 
 #include <algorithm>
 #include <utility>

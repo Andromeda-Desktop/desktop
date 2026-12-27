@@ -111,10 +111,6 @@ namespace setup {
   // “a”, “b” and “c”; past ten the rest is counted.
   [[nodiscard]] std::string namesText(const std::vector<std::string>& names);
 
-  struct StepsText {
-    std::string title;
-    std::string body; // may be empty
-  };
   // What the steps card and its notification say. `pacman`: names to install by hand on such a system are of the AUR.
   [[nodiscard]] StepsText stepsText(const StepsModel& model, bool pacman);
 

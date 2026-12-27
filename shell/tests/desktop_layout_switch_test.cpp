@@ -5,6 +5,7 @@
 
 #include "async_file_wait.h"
 #include "bar/bar_settings.h"
+#include "compositors/settings_writes.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "launcher/launcher_settings.h"

@@ -2,6 +2,7 @@
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/compositor_platform.h"
+#include "compositors/settings_writes.h"
 #include "compositors/shell_wayland_connection.h"
 #include "i18n/i18n.h"
 #include "render/core/async_texture_cache.h"

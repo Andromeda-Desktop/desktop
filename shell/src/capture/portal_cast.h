@@ -1,7 +1,7 @@
 #pragma once
 
 #include "capture/recording_state.h"
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 
 #include <cstdint>
 #include <expected>

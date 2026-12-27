@@ -9,7 +9,7 @@
 #include "shell/auth/lock_ink.h"
 #include "shell/desktop/desktop_widget.h"
 #include "shell/desktop/desktop_widget_factory.h"
-#include "shell/desktop/desktop_widget_layout.h"
+#include "widgets/desktop_widget_layout.h"
 #include "ui/controls/label.h"
 #include "ui/style.h"
 

@@ -1,5 +1,6 @@
 #include "shell/settings/settings_content_input.h"
 
+#include "compositors/settings_writes.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
 #include "shell/settings/settings_content.h"

@@ -1,5 +1,5 @@
-#include "capture/screencopy_capture.h"
-#include "capture/screencopy_util.h"
+#include "compositors/screencopy_capture.h"
+#include "compositors/screencopy_util.h"
 #include "render/core/image_decoder.h"
 #include "render/core/image_encoder.h"
 #include "render/core/image_orientation.h"

@@ -3,7 +3,7 @@
 #include "core/log.h"
 #include "ipc/ipc_service.h"
 #include "shell/bar/bar.h"
-#include "shell/desktop/desktop_widget_layout.h"
+#include "widgets/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widgets_controller.h"
 #include "shell/desktop/editor/desktop_widgets_editor.h"
 #include "shell/desktop/editor/desktop_widgets_editor_types.h"
@@ -11,7 +11,7 @@
 #include "shell/lockscreen/lock_editor.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_surface.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
+#include "widgets/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_widgets_host.h"
 
 #include <algorithm>

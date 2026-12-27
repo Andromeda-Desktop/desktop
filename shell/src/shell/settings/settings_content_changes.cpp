@@ -1,5 +1,6 @@
 #include "shell/settings/settings_content_changes.h"
 
+#include "compositors/settings_writes.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
@@ -11,6 +12,7 @@
 #include "ui/controls/flex.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/number_text.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

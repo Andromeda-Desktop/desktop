@@ -2,6 +2,7 @@
 
 #include "shell/settings/settings_page_rows.h"
 
+#include "compositors/settings_writes.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "dock/dock_panel.h"
@@ -15,6 +16,7 @@
 #include "ui/controls/scroll_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "util/number_text.h"
 #include "util/string_utils.h"
 #include "compositors/settings_control.h"
 
@@ -216,18 +218,6 @@ namespace settings {
     );
     parent.addChild(std::move(group));
     return bodyRaw;
-  }
-
-  std::array<Color, 3> wallpaperIllustrationColors(bool light) {
-    return {rgbHex(light ? 0xF6C9A8 : 0x24161C), rgbHex(light ? 0x9FB6FF : 0x121A33),
-            rgbHex(light ? 0x8FE6D2 : 0x0C2A28)};
-  }
-
-  void applyWallpaperIllustration(Flex& flex) {
-    const auto [a, b, c] = wallpaperIllustrationColors(isResolvedLightTheme());
-    flex.setFillGradient(
-        GradientDirection::Horizontal, {GradientStop{0.0F, a}, GradientStop{0.6F, b}, GradientStop{0.6F, b}, GradientStop{1.0F, c}}
-    );
   }
 
   void addSettingsRowSeparators(Flex& body, float scale) {
@@ -513,13 +503,6 @@ namespace settings {
 
   bool isBlankInput(std::string_view text) { return StringUtils::trim(text).empty(); }
 
-  std::string formatSliderValue(double value, bool integerValue) {
-    if (integerValue) {
-      return std::format("{}", static_cast<int>(std::llround(value)));
-    }
-    return StringUtils::formatFixedDotDecimal(value, 2);
-  }
-
   std::string formatSliderText(double value, bool integerValue, const std::string& suffix) {
     if (suffix == kTimesSuffix) {
       return i18n::tr("settings.accessibility.times", "value", std::format("{}", std::round(value * 100.0) / 100.0));
@@ -530,8 +513,6 @@ namespace settings {
     }
     return formatSliderValue(value, integerValue) + (suffix.empty() ? std::string{} : " " + suffix);
   }
-
-  std::optional<double> parseDoubleInput(std::string_view text) { return StringUtils::parseDotDecimal<double>(text); }
 
   std::string shortcutFor(const SettingsControl& compositor, std::string_view action) {
     const auto bind = std::ranges::find(compositor.keybinds(), action, &CompositorKeybind::action);

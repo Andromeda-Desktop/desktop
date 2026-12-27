@@ -8,7 +8,7 @@
 #include "i18n/i18n_service.h"
 #include "launcher/command_provider.h"
 #include "launcher/quicklink_provider.h"
-#include "launcher/settings_provider.h"
+#include "shell/settings/settings_provider.h"
 #include "render/core/renderer.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"

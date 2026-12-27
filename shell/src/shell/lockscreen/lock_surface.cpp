@@ -2,7 +2,7 @@
 #include "core/input/cursor_shape.h"
 
 #include "core/shared_worker.h"
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "core/files/resource_paths.h"
 #include "core/log.h"
 #include "core/ui_phase.h"
@@ -29,7 +29,7 @@
 #include "render/text/font_registry.h"
 #include "shell/lockscreen/lock_reason_hint.h"
 #include "shell/lockscreen/lock_screen.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
+#include "widgets/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_session_actions.h"
 #include "shell/lockscreen/lockscreen_widgets_host.h"
 #include "shell/session/session_action_meta.h"

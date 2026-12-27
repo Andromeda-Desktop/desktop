@@ -1,6 +1,6 @@
-#include "capture/screencopy_util.h"
+#include "compositors/screencopy_util.h"
 
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>

@@ -2,7 +2,7 @@
 
 #include "shell/lockscreen/lock_prompt_hint.h"
 
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "config/config_service.h"
 #include "core/timer_manager.h"
 #include "lock_notice/lock_timers.h"
@@ -25,7 +25,7 @@
 #include "shell/lockscreen/lock_intro.h"
 #include "shell/lockscreen/lock_phone_row.h"
 #include "shell/lockscreen/lock_timer_card.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
+#include "widgets/lockscreen_login_box.h"
 #include "shell/lockscreen/lockscreen_transition.h"
 #include "shell/lockscreen/password_requirement.h"
 #include "shell/osk/osk_overlay.h"

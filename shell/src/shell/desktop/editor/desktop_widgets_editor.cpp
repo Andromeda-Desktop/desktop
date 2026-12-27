@@ -1,5 +1,5 @@
 #include "shell/desktop/editor/desktop_widgets_editor.h"
-#include "shell/settings/settings_control_factory.h"
+#include "shell/row_clicks.h"
 #include "util/parse_number.h"
 
 #include "config/config_service.h"
@@ -20,10 +20,10 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "render/scene/wallpaper_node.h"
-#include "shell/desktop/desktop_widget_layout.h"
+#include "widgets/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/desktop/widgets/desktop_login_box_widget.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
+#include "widgets/lockscreen_login_box.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/wallpaper/wallpaper_geometry.h"
 #include "time/time_format.h"
@@ -1320,7 +1320,7 @@ void DesktopWidgetsEditor::rebuildScene(OverlaySurface& surface) {
   if (hasSelectedWidget && m_inspectorOpen) {
     buildInspector(surface, *root, *selectedWidgetIt);
     if (surface.inspector != nullptr) {
-      settings::SettingsControlFactory::bindRowClicks(*surface.inspector);
+      row_clicks::bindRowClicks(*surface.inspector);
     }
   } else {
     surface.inspector = nullptr;

@@ -4,7 +4,7 @@
 #include "shell/switcher/window_switcher.h"
 #include "config/app_icon_settings.h"
 
-#include "capture/toplevel_thumbnail_capture.h"
+#include "compositors/toplevel_thumbnail_capture.h"
 #include "compositors/compositor_detect.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/window_switcher_membership.h"

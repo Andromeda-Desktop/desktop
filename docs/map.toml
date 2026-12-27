@@ -566,7 +566,7 @@ notes = "Each provider lists and runs its results' actions; an app's come from i
 name = "launcher: settings in the row"
 keywords = ["launcher settings", "change setting", "settings search", "quick setting"]
 module = "shell"
-entry = ["shell/src/launcher/settings_provider.cpp", "shell/src/shell/settings/quick_setting.h", "shell/src/shell/launcher/launcher_panel_control.cpp"]
+entry = ["shell/src/shell/settings/settings_provider.cpp", "shell/src/shell/settings/quick_setting.h", "shell/src/shell/launcher/launcher_panel_control.cpp"]
 test = "tests/e2e/launcher_settings.sh"
 build = "shell"
 notes = "quick_setting decides which rows change outside the window and what they write; Privacy and Security and Lock Screen never do. launcher_setting_rows_test drives the real sheet and config offscreen."
@@ -705,7 +705,7 @@ build = "shell"
 name = "lock screen"
 keywords = ["lock screen", "lockscreen", "lock", "login box", "password", "unlock"]
 module = "shell"
-entry = ["shell/src/shell/lockscreen/lock_screen.cpp", "shell/src/shell/lockscreen/lock_client.cpp", "shell/src/shell/lockscreen/lockscreen_login_box.cpp"]
+entry = ["shell/src/shell/lockscreen/lock_screen.cpp", "shell/src/shell/lockscreen/lock_client.cpp", "shell/src/widgets/lockscreen_login_box.cpp"]
 test = "tests/e2e/face_lock.sh"
 build = "shell"
 

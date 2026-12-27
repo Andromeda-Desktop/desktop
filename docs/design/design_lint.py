@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SCAN = ["shell/src/shell", "libdesk-ui/src/ui"]
+SCAN = ["shell/src/shell", "libdesk-ui/src/ui", "shell/src/widgets"]
 EXTS = {".cpp", ".h"}
 CALL = r"set(?:Radius|Gap|Padding|FontSize|Size|Width|Height|MinWidth|MinHeight|Spacing|Inset|Thickness)\s*\("
 FIELD = r"\.(?:radius|gap|padding|fontSize|width|height|thickness)\s*="

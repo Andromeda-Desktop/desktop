@@ -25,6 +25,7 @@
 #include "shell/settings/settings_content_setup.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_selection_style.h"
 #include "shell/setup_wizard/setup_wizard_import.h"
 #include "system/default_app_candidates.h"
 #include "app_catalog/desktop_entry.h"
@@ -891,7 +892,9 @@ std::unique_ptr<Flex> SetupWizardPanel::buildLayout(float scale) {
         &m_layoutRings[i], &m_layoutLabels[i]
     );
     // The 64 x 40 card at 2x, centred in the wider thumb (the same card as Settings › Appearance).
-    auto card = desktop_layout::preview(preset, 128.0F * scale, kThumbHeight * scale, scale);
+    auto card = desktop_layout::preview(
+        preset, 128.0F * scale, kThumbHeight * scale, scale, settings::metrics::kPickerRadius
+    );
     card->setParticipatesInLayout(false);
     card->setPosition((kThumbWidth - 128.0F) * 0.5F * scale, 0.0F);
     frame->addChild(std::move(card));

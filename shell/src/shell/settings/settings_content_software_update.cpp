@@ -6,7 +6,7 @@
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
-#include "shell/settings/update_problem.h"
+#include "system/update_problem.h"
 #include "system/distro_info.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"

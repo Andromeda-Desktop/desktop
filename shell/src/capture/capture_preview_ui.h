@@ -1,7 +1,7 @@
 #pragma once
 
 #include "capture/capture_preview.h"
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "core/latest_request.h"
 #include "core/signal.h"
 #include "core/timer_manager.h"

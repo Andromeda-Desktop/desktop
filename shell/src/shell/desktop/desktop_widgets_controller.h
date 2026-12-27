@@ -1,7 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
-#include "shell/desktop/desktop_widget_layout.h"
+#include "widgets/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "ui/dialogs/layer_popup_host.h"
@@ -12,7 +12,6 @@
 
 class DesktopWidgetsEditor;
 class DesktopWidgetsHost;
-class LockscreenWidgetsController;
 class IpcService;
 class RenderContext;
 class WaylandConnection;
@@ -23,7 +22,8 @@ using DesktopWidgetsSnapshot = DesktopWidgetsConfig;
 
 struct DesktopWidgetsControllerServices {
   DesktopWidgetServices widgets;
-  LockscreenWidgetsController* lockscreenWidgets = nullptr;
+  // Ends the lock screen's layout editor if it is open: one editor at a time.
+  std::function<void()> closeLockEditor;
 };
 
 class DesktopWidgetsController {
@@ -87,7 +87,7 @@ private:
 
   WaylandConnection* m_wayland = nullptr;
   ConfigService* m_config = nullptr;
-  LockscreenWidgetsController* m_lockscreenWidgets = nullptr;
+  std::function<void()> m_closeLockEditor;
   RenderContext* m_renderContext = nullptr;
 
   DesktopWidgetsSnapshot m_snapshot;
