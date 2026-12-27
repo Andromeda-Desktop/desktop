@@ -225,6 +225,8 @@ namespace settings {
                     [&](Button& tile) {
                       tile.setDirection(FlexDirection::Vertical);
                       tile.setAlign(FlexAlign::Center);
+                      // From the top, so the symbols and names line up whatever a door's words take.
+                      tile.setContentAlign(ButtonContentAlign::Start);
                       tile.setGap(Tokens::spaceP4 * scale);
                       tile.setMinWidth(wide * scale);
                       tile.addChild(page_rows::symbol(door.glyph, Tokens::spaceP24 * scale, ColorRole::Label1));
