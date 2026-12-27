@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/process/process.h"
-#include "ui/signal.h"
+#include "core/signal.h"
 
 #include <atomic>
 #include <cstddef>

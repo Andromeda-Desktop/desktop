@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "design_tokens.h"
 #include "motion/desk_motion.h"
@@ -11,7 +12,6 @@
 #include "shell/dock/dock_items.h"
 #include "shell/dock/dock_model.h"
 #include "shell/dock/dock_state.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 #include "wayland/glass_surface.h"
 #include "wayland/surface.h"

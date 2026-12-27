@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <ctime>
 #include <format>
@@ -462,6 +463,8 @@ std::string formatClockTime(std::int64_t seconds) {
   }
   return std::format("{}:{:02}", minutes, secs);
 }
+
+std::string formatDuration(double seconds) { return formatClockTime(std::llround(std::max(0.0, seconds))); }
 
 std::string formatFileTime(const std::filesystem::file_time_type& time) {
   if (time == std::filesystem::file_time_type{}) {

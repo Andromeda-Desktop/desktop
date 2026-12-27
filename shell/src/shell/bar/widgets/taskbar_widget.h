@@ -1,6 +1,7 @@
 #pragma once
 
 #include "compositors/compositor_platform.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_area.h"
@@ -12,7 +13,6 @@
 #include "ui/controls/context_menu.h"
 #include "ui/palette.h"
 #include "ui/popup_parent.h"
-#include "ui/signal.h"
 
 #include <chrono>
 #include <cstdint>

@@ -1,8 +1,8 @@
 // The one trim entry (RenderContext::unusedCacheRelease) frees an AsyncTextureCache's unused entries and keeps the
 // entries in use. Failed decodes stand in for textures: they are resident and unused the same way, without GL.
 
+#include "core/signal.h"
 #include "render/core/async_texture_cache.h"
-#include "ui/signal.h"
 
 #include <chrono>
 #include <poll.h>

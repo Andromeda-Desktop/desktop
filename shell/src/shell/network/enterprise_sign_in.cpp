@@ -1,6 +1,7 @@
 #include "shell/network/enterprise_sign_in.h"
 
 #include "core/deferred_call.h"
+#include "core/sys/secure_wipe.h"
 #include "dbus/network/inetwork_service.h"
 #include "i18n/i18n.h"
 #include "time/time_format.h"
@@ -15,7 +16,6 @@
 #include "ui/dialogs/file_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <array>

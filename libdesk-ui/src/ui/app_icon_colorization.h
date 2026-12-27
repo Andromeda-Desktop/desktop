@@ -1,8 +1,8 @@
 #pragma once
 
+#include "core/signal.h"
 #include "render/core/color.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 
 #include <cstdint>
 #include <optional>

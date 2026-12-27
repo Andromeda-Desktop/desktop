@@ -1,8 +1,8 @@
 #include "dbus/network/vpn_read.h"
 
 #include "core/blocking_pool.h"
+#include "core/sys/secure_wipe.h"
 #include "dbus/network/vpn_notes.h"
-#include "util/secure_wipe.h"
 
 #include <algorithm>
 #include <fstream>

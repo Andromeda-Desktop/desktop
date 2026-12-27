@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "launcher/launcher_actions.h"
 #include "launcher/launcher_provider.h"
@@ -11,7 +12,6 @@
 #include "shell/launcher/launcher_view.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
-#include "ui/signal.h"
 
 #include <array>
 #include <chrono>

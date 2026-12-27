@@ -1,8 +1,8 @@
 #pragma once
 
+#include "core/signal.h"
 #include "platform/display.h"
 #include "platform/output_id.h"
-#include "ui/signal.h"
 #include "wayland/activation_requests.h"
 #include "wayland/output_scale.h"
 #include "wayland/wayland_seat.h"

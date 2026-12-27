@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/signal.h"
 #include "wayland/glass_surface.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/shared_texture_cache.h"
@@ -9,7 +10,6 @@
 #include "shell/desktop/desktop_widgets_controller.h"
 #include "shell/desktop/wallpaper_mask.h"
 #include "wayland/layer_surface.h"
-#include "ui/signal.h"
 
 #include <memory>
 #include <string>

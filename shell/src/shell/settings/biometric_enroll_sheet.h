@@ -1,8 +1,8 @@
 #pragma once
 
+#include "core/signal.h"
 #include "platform/popup.h"
 #include "ui/dialogs/dialog_popup_host.h"
-#include "ui/signal.h"
 
 #include <cstdint>
 #include <functional>

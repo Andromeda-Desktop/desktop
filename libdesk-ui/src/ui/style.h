@@ -1,10 +1,10 @@
 #pragma once
 
+#include "core/signal.h"
 #include "design_tokens.h"
 #include "motion/desk_motion.h"
 #include "protocols/glass_material.h"
 #include "protocols/glass_role.h"
-#include "ui/signal.h"
 
 #include <cstdint>
 #include <optional>

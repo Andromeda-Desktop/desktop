@@ -1,7 +1,5 @@
 #include "core/files/media_info.h"
 
-#include "time/time_format.h"
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -473,5 +471,3 @@ MediaInfo readMediaInfo(const fs::path& file) {
   }
   return info;
 }
-
-std::string formatDuration(double seconds) { return formatClockTime(std::llround(std::max(0.0, seconds))); }

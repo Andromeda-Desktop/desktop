@@ -1,6 +1,6 @@
 #pragma once
 
-#include "util/secure_wipe.h"
+#include "core/sys/secure_wipe.h"
 
 #include <string>
 #include <utility>

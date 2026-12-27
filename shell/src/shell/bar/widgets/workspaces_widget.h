@@ -1,12 +1,12 @@
 #pragma once
 
 #include "compositors/compositor_platform.h"
+#include "core/signal.h"
 #include "render/animation/animation_manager.h"
 #include "ui/controls/lens_track.h"
 #include "shell/bar/widget.h"
 #include "system/icon_resolver.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 
 #include <cstdint>
 #include <optional>

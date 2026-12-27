@@ -1,12 +1,12 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "protocols/glass_material.h"
 #include "protocols/glass_role.h"
 #include "render/core/render_styles.h"
 #include "render/core/wallpaper_types.h"
 #include "render/render_target.h"
-#include "ui/signal.h"
 #if defined(__APPLE__)
 #include "render/backend/native_egl_window.h"
 #endif

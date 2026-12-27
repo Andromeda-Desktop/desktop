@@ -9,7 +9,6 @@
 #include "ipc/ipc_service.h"
 #include "net/uri.h"
 #include "util/parse_number.h"
-#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 #include "time/time_format.h"
 #include "system/app_identity.h"
@@ -26,6 +25,7 @@
 #include "ui/controls/countdown_ring.h"
 
 #include "clipboard/clipboard_service.h"
+#include "core/sys/secure_wipe.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/bluetooth/bluetooth_uuid_names.h"

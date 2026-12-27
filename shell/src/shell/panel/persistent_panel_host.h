@@ -1,10 +1,10 @@
 #pragma once
 
+#include "core/signal.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "wayland/layer_surface.h"
-#include "ui/signal.h"
 
 #include <cstdint>
 #include <functional>

@@ -4,8 +4,8 @@
 #include "core/lazy_library.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "core/sys/secure_wipe.h"
 #include "i18n/i18n.h"
-#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

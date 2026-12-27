@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "design_tokens.h"
 #include "render/backend/render_backend.h"
@@ -7,7 +8,6 @@
 #include "render/core/renderer.h"
 #include "render/text/cairo_glyph_renderer.h"
 #include "render/text/cairo_text_renderer.h"
-#include "ui/signal.h"
 
 #include <array>
 #include <chrono>

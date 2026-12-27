@@ -259,6 +259,7 @@ endif
 # ── Library ───────────────────────────────────────────────────────────────────
 _desk_ui_sources = _loop_sources + files(
   'src/core/blocking_pool.cpp',
+  'src/core/clamp.cpp',
   'src/core/freedesktop_key_file.cpp',
   'src/core/files/directory_scanner.cpp',
   'src/core/files/file_info.cpp',
@@ -460,7 +461,6 @@ _desk_ui_sources = _loop_sources + files(
   'src/ui/surface_shadow.cpp',
   'src/ui/visuals/audio_visualizer.cpp',
   'src/ui/visuals/fancy_audio_visualizer.cpp',
-  'src/util/clamp.cpp',
   'src/util/fuzzy_match.cpp',
   'src/util/safe_regex.cpp',
   'src/util/string_utils.cpp',

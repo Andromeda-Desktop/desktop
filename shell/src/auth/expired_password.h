@@ -2,8 +2,8 @@
 
 #include "auth/pam_authenticator.h"
 #include "auth/password_changer.h"
+#include "core/sys/secure_wipe.h"
 #include "security/secure_buffer.h"
-#include "util/secure_wipe.h"
 
 #include <functional>
 #include <string>

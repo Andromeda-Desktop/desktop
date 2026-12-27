@@ -1,11 +1,11 @@
 #include "dbus/network/network_secret_agent.h"
 
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "core/timer_manager.h"
 #include "dbus/caller.h"
 #include "dbus/network/agent_registration.h"
 #include "dbus/system_bus.h"
-#include "util/secure_wipe.h"
 
 #include <cstdint>
 #include <map>

@@ -1,8 +1,8 @@
 #pragma once
 
+#include "core/signal.h"
 #include "shell/bar/widget.h"
 #include "system/icon_resolver.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 
 #include <cstdint>

@@ -4,6 +4,7 @@
 #include "shell/bar/center_island_space.h"
 
 #include "config/config_service.h"
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/render_styles.h"
@@ -14,7 +15,6 @@
 #include "shell/bar/widget.h"
 #include "shell/chrome_transition.h"
 #include "shell/panel/attached_panel_context.h"
-#include "ui/signal.h"
 #include "shell/bar/bar_ink.h"
 #include "shell/bar/bar_scrim.h"
 #include "wayland/dsk_surface_client.h"

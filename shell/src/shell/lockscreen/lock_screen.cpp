@@ -1,7 +1,7 @@
 #include "shell/lockscreen/lock_screen.h"
 #include "core/blocking_pool.h"
+#include "core/sys/secure_wipe.h"
 #include "shell/lockscreen/lock_client.h"
-#include "util/secure_wipe.h"
 #include "util/thread_name.h"
 
 #include "auth/expired_password.h"

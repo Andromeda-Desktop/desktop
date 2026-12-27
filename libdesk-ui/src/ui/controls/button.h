@@ -1,10 +1,10 @@
 #pragma once
 
 #include "core/input/cursor_shape.h"
+#include "core/signal.h"
 #include "render/core/color.h"
 #include "ui/controls/flex.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 
 #include <functional>
 #include <memory>

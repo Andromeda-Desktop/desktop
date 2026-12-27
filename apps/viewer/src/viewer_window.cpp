@@ -6,8 +6,8 @@
 #include "photo_button.h"
 #include "save_copy.h"
 #include "save_file.h"
-#include "util/secure_wipe.h"
 #include "core/input/pointer_axis.h"
+#include "core/sys/secure_wipe.h"
 
 #include "app/app_loop.h"
 #include "app/app_window.h"

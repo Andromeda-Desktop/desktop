@@ -4,11 +4,11 @@
 #include "core/log.h"
 #include "core/process/app_zygote.h"
 #include "core/process/async_process_manager.h"
+#include "core/sys/secure_wipe.h"
 #include "core/sys/sys.h"
 #include "dbus/bus_thread.h"
 #include "protocols/heap.h"
 #include "protocols/xdg_dirs.h"
-#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 
 #include <sdbus-c++/sdbus-c++.h>

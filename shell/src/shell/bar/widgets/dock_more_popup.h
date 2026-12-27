@@ -1,12 +1,12 @@
 #pragma once
 
+#include "core/signal.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "system/icon_resolver.h"
 #include "ui/controls/lens_track.h"
 #include "ui/popup_chrome.h"
 #include "ui/popup_parent.h"
-#include "ui/signal.h"
 
 #include <cstddef>
 #include <functional>

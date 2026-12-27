@@ -1,11 +1,11 @@
 #pragma once
 
+#include "core/signal.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/focus_ring.h"
 #include "ui/controls/lens_motion.h"
 #include "ui/controls/roving_list_nav.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 
 #include <cstddef>
 #include <cstdint>

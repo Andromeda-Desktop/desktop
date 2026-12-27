@@ -1,12 +1,12 @@
 #pragma once
 
+#include "core/signal.h"
 #include "core/timer_manager.h"
 #include "render/core/renderer.h"
 #include "render/scene/node.h"
 #include "ui/controls/multi_click.h"
 #include "ui/controls/scroll_motion.h"
 #include "ui/palette.h"
-#include "ui/signal.h"
 #include "ui/style.h"
 #include "ui/text_input_client.h"
 

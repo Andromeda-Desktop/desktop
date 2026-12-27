@@ -1,11 +1,11 @@
 #include "launcher/snippet_provider.h"
 
 #include "core/log.h"
+#include "core/sys/secure_wipe.h"
 #include "i18n/i18n.h"
 #include "launcher/command_provider.h"
 #include "protocols/async_file_writer.h"
 #include "util/file_utils.h"
-#include "util/secure_wipe.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
