@@ -6293,9 +6293,9 @@
           "label": "Calendar"
         },
         "calendar-add": {
-          "button": "Add Account",
+          "button": "Add account",
           "description": "Add iCloud or CalDAV accounts, or an ICS URL",
-          "label": "Calendar Accounts"
+          "label": "Calendar accounts"
         },
         "calendar-credentials": {
           "button": "Retry",

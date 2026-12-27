@@ -29,15 +29,23 @@
 
 namespace settings {
 
-  std::string zoneCity() {
-    try {
-      std::string name(std::chrono::current_zone()->name());
-      name = name.substr(name.rfind('/') + 1);
-      std::ranges::replace(name, '_', ' ');
-      return name;
-    } catch (const std::exception&) {
-      return {};
+  namespace {
+
+    std::string zoneName() {
+      try {
+        return std::string(std::chrono::current_zone()->name());
+      } catch (const std::exception&) {
+        return {};
+      }
     }
+
+  } // namespace
+
+  std::string zoneCity() {
+    std::string name = zoneName();
+    name = name.substr(name.rfind('/') + 1);
+    std::ranges::replace(name, '_', ' ');
+    return name;
   }
 
   namespace {
@@ -261,11 +269,12 @@ namespace settings {
             scale
         ));
       }
-      // The current zone always shows, also before ListTimezones answers or when it lacks the zone.
+      // The current zone always shows, also before the time service answers or when its list lacks the zone.
       std::vector<std::string> zones = td.timezones();
-      auto zoneIt = std::ranges::find(zones, td.timezone());
-      if (zoneIt == zones.end() && !td.timezone().empty()) {
-        zones.insert(zones.begin(), td.timezone());
+      const std::string zone = td.timezone().empty() ? zoneName() : td.timezone();
+      auto zoneIt = std::ranges::find(zones, zone);
+      if (zoneIt == zones.end() && !zone.empty()) {
+        zones.insert(zones.begin(), zone);
         zoneIt = zones.begin();
       }
       how->addChild(group::row(
