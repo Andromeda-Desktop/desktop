@@ -295,8 +295,6 @@ void ActivityWindow::addOverview(Flex& details, const ActivityRow& row, float sc
   }
 
   if (row.hasWindow) {
-    using Efficiency = ActivityMonitor::Efficiency;
-    const Efficiency efficiency = rowEfficiency(row);
     const std::string efficiencyName = i18n::tr("activity.efficiency");
     Toggle* efficiencyToggle = nullptr;
     auto efficiencyCard = card(m_glass, scale);
@@ -311,8 +309,7 @@ void ActivityWindow::addOverview(Flex& details, const ActivityRow& row, float sc
         }),
         ui::toggle({
             .out = &efficiencyToggle,
-            .checked = efficiency == Efficiency::On || efficiency == Efficiency::Requesting,
-            .enabled = efficiency == Efficiency::On || efficiency == Efficiency::Off,
+            .checked = rowEfficient(row),
             .scale = scale,
             .onChange = [this](bool on) { setSelectedEfficiency(on); },
         })
