@@ -331,12 +331,21 @@ pub(crate) fn plain(shapes: &Shapes) -> String {
     "-./()%+*#=".chars().filter(is).collect()
 }
 
+/// Whether a font draws Latin letters: b, g, o and p have an opening there, and in these fonts none of them has.
+/// Nepali typed for a font that is not there has such shapes, and none of its signs says what it stands for.
+fn latin(shapes: &Shapes) -> bool {
+    let rounds = "bgop".chars().filter_map(|c| shapes.get(&c)).map(|s| s.rounds.len()).filter(|n| *n > 0);
+    let (open, all) = rounds.fold((0, 0), |(open, all), n| (open + usize::from(n > 1), all + 1));
+    open * 2 > all
+}
+
 /// [`plain`] for the font `id` of a document.
 pub(crate) fn plain_of(doc: &Doc, id: Id) -> String {
     let object = doc.get(id);
     let Some(dict) = object.dict() else { return String::new() };
     let font = Font::read(doc, dict);
-    plain(&shapes(doc, dict, &font, "-./()%+*#=".chars()))
+    let shapes = shapes(doc, dict, &font, "-./()%+*#=bgop".chars());
+    if latin(&shapes) { String::new() } else { plain(&shapes) }
 }
 
 /// What the arm makes of a letter, and how the row under a stem is written: groups of two codes and more.
