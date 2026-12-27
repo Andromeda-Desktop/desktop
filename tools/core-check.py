@@ -232,6 +232,22 @@ RULES = {
                       "part of an exported setup carries it, or that it is never exported (docs/setup-file.md)",
                       CPP_DIRS + ("protocol/",), CPP + (".rs",),
                       r"\"(?:[^\"\n]*/)?([\w.-]+\.(?:toml|jsonl?|enc|conf))\"", ()),
+    "notice-raw": ("a message of the shell names what a tap opens: notify::*, service_notice or "
+                   "NotificationManager::addInternal with a ShellNotice; NotificationRequest is for the two D-Bus "
+                   "protocols (docs/app-contracts.md)", ("shell/src/",), CPP,
+                   r"\baddInternalActionCallback\b|\bNotificationRequest\b|\baddOrReplace\s*\(",
+                   ("shell/src/notification/", "shell/src/dbus/notification/")),
+    "app-object": ("an object on an app's own bus name is exported in DeskApp::exportObjects, before the first message "
+                   "is read (docs/app-contracts.md); the exempt files export for a second name before they request it, "
+                   "or hold the object exportObjects makes", ("apps/",), CPP, r"\bsdbus::createObject\b",
+                   ("apps/files/src/app_chooser_portal.cpp", "apps/files/src/email_portal.cpp",
+                    "apps/files/src/file_manager1.cpp", "apps/files/src/open_folders.cpp",
+                    "apps/files/src/picker_portal.cpp", "apps/files/src/print_portal.cpp",
+                    "apps/files/src/system_portals.cpp", "apps/player/src/mpris_server.cpp",
+                    "apps/terminal/src/control_dbus.cpp")),
+    "view-pending": ("the service that owns a value holds Requested<T> (core/requested.h) and views read it; a view keeps "
+                     "no pending flag of its own (docs/app-contracts.md)", ("shell/src/shell/", "apps/"), CPP,
+                     r"\bm_pending\w*(?:Enabled|On)\b", ()),
 }
 SCOPES = "protocol/settings-scopes.toml"
 UNCLAIMED = set()
@@ -296,7 +312,7 @@ def outside_workers(text, rx):
 def outside_function(text, rx, name):
     """Matches outside the body of function `name` (the one place a rule allows its pattern)."""
     bodies = [(m.end() - 1, _span_end(text, m.end() - 1, "{", "}"))
-              for m in re.finditer(rf"\b{re.escape(name)}\(\)\s*\{{", text)]
+              for m in re.finditer(rf"\b{re.escape(name)}\([^()]*\)\s*\{{", text)]
     return [m.group(0) for m in rx.finditer(text) if not any(a <= m.start() <= b for a, b in bodies)]
 
 
@@ -359,6 +375,8 @@ def scan():
                 hits = log_names(text, rx)
             elif rule == "clipboard-wait":
                 hits = outside_function(text, rx, "ClipboardService::drainPendingWrites")
+            elif rule == "app-object":
+                hits = outside_function(text, rx, "exportObjects")
             elif rule == "shell-timer":
                 hits = [m for m in rx.finditer(text) if not whole_seconds(text, m.group(1))]
             elif rule == "settings-file":
