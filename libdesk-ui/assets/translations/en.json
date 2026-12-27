@@ -3696,6 +3696,7 @@
       "event-memory-guard-paused": "{app} paused to keep memory free",
       "event-memory-guard-resumed": "{app} resumed",
       "event-memory-guard-stopped": "{app} stopped: memory ran out",
+      "event-memory-closed": "{app} was closed: memory ran out",
       "process-pid": "process {pid}",
       "event-on": "{rule} on",
       "event-off": "{rule} off",

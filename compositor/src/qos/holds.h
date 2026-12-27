@@ -2,12 +2,16 @@
 
 #include "qos/policy.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 // Tier and freeze holds that other processes (the andromeda-system session part) place on app units through
@@ -54,6 +58,8 @@ namespace andromeda::qos {
   struct AppState {
     std::string dir; // cgroup directory
     std::string appId; // of its first window; empty when it set none
+    int windows = 0;   // mapped ones
+    std::uint64_t windowlessSinceMs = 0; // CLOCK_MONOTONIC, while `windows` is 0
     bool visible = false;
     bool focused = false;
     bool exempt = false;
@@ -61,11 +67,25 @@ namespace andromeda::qos {
     bool frozen = false;
   };
 
+  // App units that ended a short while ago, for a notice about an app that was closed: it is asked for once the unit is
+  // gone. Bounded, the oldest leaves first.
+  class EndedApps {
+  public:
+    void add(std::string unit, std::string appId);
+    // The app id of an ended unit; nullopt for one it does not know.
+    [[nodiscard]] std::optional<std::string> find(std::string_view unit) const;
+
+  private:
+    static constexpr std::size_t kMax = 64;
+    std::deque<std::pair<std::string, std::string>> m_apps;
+  };
+
   // Process-wide link between the controller and org.andromeda.Compositor1.Apps: the controller writes `apps` on each
   // evaluation and applies `holds`; the bus object places holds and calls `changed` so the controller evaluates.
   struct Registry {
     Holds holds;
     std::map<std::string, AppState> apps; // by unit
+    EndedApps ended;
     // The process of the last focused window (layer-shell surfaces do not count); 0 before the first focus.
     int focusedPid = 0;
     // The process of each mapped toplevel, as of the last evaluation (every map and unmap schedules one).

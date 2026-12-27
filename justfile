@@ -28,6 +28,7 @@ system:
     dbus-run-session -- system/tests/store_bus.py || [ $? = 77 ]
     system/tests/gpu_power_rules.py
     system/tests/mock_bus.sh
+    system/tests/closed_bus.sh
     system/tests/sleep_report_bus.sh
     system/tests/boot_report_bus.sh
     system/tests/people_bus.sh
