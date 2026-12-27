@@ -837,13 +837,12 @@ void LinkService::onFinished(
       notice.body += (notice.body.empty() ? "" : "\n") + std::filesystem::path(path).filename().string();
     }
     if (!paths.empty()) {
-      // A single file opens itself; several open their folder, where they sit together.
+      // A single file opens itself; several open their folder with all of them selected.
       notice.target = paths.size() == 1 ? NoticeTarget(NoticeTarget::File{paths.front()})
-                                        : NoticeTarget(NoticeTarget::InFolder{paths.front()});
+                                        : NoticeTarget(NoticeTarget::InFolder{paths});
       notice.buttons = {
           {"open", i18n::tr("notifications.internal.link-open"), notice.target},
-          {"folder", i18n::tr("notifications.internal.link-show-folder"),
-           NoticeTarget(NoticeTarget::InFolder{paths.front()})},
+          {"folder", i18n::tr("notifications.internal.link-show-folder"), NoticeTarget(NoticeTarget::InFolder{paths})},
       };
       notice.persistInHistory = transfer.incoming;
     }

@@ -34,7 +34,7 @@ private:
   // Follows the setting: reads the notes only while reminders are on.
   void apply();
   void onNotesChanged(const std::vector<desk::notes::TimedLine>& appeared);
-  void onAction(std::uint32_t id, const std::string& key, const std::string& activationToken);
+  void onAction(std::uint32_t id, const std::string& key);
   [[nodiscard]] note_reminders::Reminders::Hooks hooks();
   [[nodiscard]] std::uint32_t notify(const note_reminders::Reminder& line);
   void summary(std::size_t more);

@@ -315,9 +315,9 @@ void QuickShareService::onFinished(
   for (const auto& path : files) {
     body += std::filesystem::path(path).filename().string() + "\n";
   }
-  // A single file opens itself; several open their folder, where they sit together.
+  // A single file opens itself; several open their folder with all of them selected.
   const NoticeTarget target = files.size() == 1 ? NoticeTarget(NoticeTarget::File{files.front()})
-                                                : NoticeTarget(NoticeTarget::InFolder{files.front()});
+                                                : NoticeTarget(NoticeTarget::InFolder{files});
   (void)m_notifications.addInternal(
       {.appName = i18n::tr("quick-share.app"),
        .summary = i18n::tr("quick-share.received-files", "device", sender),
@@ -325,8 +325,7 @@ void QuickShareService::onFinished(
        .target = target,
        .buttons = {
            {"open", i18n::tr("quick-share.open"), target},
-           {"folder", i18n::tr("quick-share.show-in-folder"),
-            NoticeTarget(NoticeTarget::InFolder{files.front()})},
+           {"folder", i18n::tr("quick-share.show-in-folder"), NoticeTarget(NoticeTarget::InFolder{files})},
        },
        .persistInHistory = true,
        .icon = "andromeda-glyph:share"}

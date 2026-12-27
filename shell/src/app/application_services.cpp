@@ -310,7 +310,7 @@ void Application::syncScheduledShutdown() {
                      i18n::tr(reboot ? "control-center.power-menu.scheduled-reboot-soon"
                                      : "control-center.power-menu.scheduled-shutdown-soon",
                               "minutes", std::to_string(mark.count())),
-                     i18n::tr("control-center.power-menu.scheduled-body"), NoticeTarget::Nothing{});
+                     i18n::tr("control-center.power-menu.scheduled-body"), NoticeTarget::SettingsPage{"power"});
         syncScheduledShutdown();
       });
       return;
@@ -666,7 +666,7 @@ void Application::syncNotificationDaemon() {
         {.appName = kShellNotificationAppName,
          .summary = i18n::tr("notifications.internal.dbus-disabled"),
          .body = ownerError.what(),
-         .target = NoticeTarget::Nothing{},
+         .target = NoticeTarget::SettingsPage{"problems"},
          .urgency = Urgency::Low}
     );
   }
@@ -818,7 +818,7 @@ void Application::syncPolkitAgent() {
         if (polkit_session::isNoSessionForPidError(error)) {
           notify::error(
               kShellNotificationAppName, i18n::tr("notifications.internal.polkit-agent"),
-              i18n::tr("notifications.internal.polkit-no-session"), NoticeTarget::Nothing{}
+              i18n::tr("notifications.internal.polkit-no-session"), NoticeTarget::SettingsPage{"problems"}
           );
         }
         dropPolkitAgent();
@@ -963,7 +963,7 @@ void Application::initServices() {
         {.appName = kShellNotificationAppName,
          .summary = i18n::tr("notifications.internal.session-bus-unavailable"),
          .body = *m_earlySessionBusError,
-         .target = NoticeTarget::Nothing{},
+         .target = NoticeTarget::SettingsPage{"problems"},
          .urgency = Urgency::Low}
     );
     m_earlySessionBusError.reset();
@@ -2720,7 +2720,7 @@ void Application::onOthersRing(std::uint32_t uid, const std::string& name, bool 
            alarm ? "notifications.internal.others-alarm" : "notifications.internal.others-timer", "name", name
        ),
        .body = i18n::tr("notifications.internal.others-body", "name", name),
-       .target = NoticeTarget::Nothing{},
+       .target = NoticeTarget::App{"dev.andromeda.Time"},
        .buttons = {
            {"switch", i18n::tr("launcher.providers.people.switch-to", "name", name),
             [this, uid](std::uint32_t, const std::string&) {
@@ -2786,7 +2786,7 @@ void Application::notifyFailedUnlocks(const std::vector<std::int64_t>& rejectedA
       {.appName = kShellNotificationAppName,
        .summary = i18n::tr("lockscreen.failed-unlocks.summary", "count", rejectedAtMs.size()),
        .body = i18n::tr("lockscreen.failed-unlocks.body", "times", times),
-       .target = NoticeTarget::Nothing{}}
+       .target = NoticeTarget::SettingsPage{"lock-screen"}}
   );
 }
 
@@ -3205,7 +3205,7 @@ void Application::initSessionBusServices() {
           {.appName = kShellNotificationAppName,
            .summary = i18n::tr("notifications.internal.mpris-disabled"),
            .body = error,
-           .target = NoticeTarget::Nothing{},
+           .target = NoticeTarget::SettingsPage{"problems"},
            .urgency = Urgency::Low}
       );
     }

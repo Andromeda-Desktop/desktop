@@ -162,7 +162,7 @@ namespace {
         {.appName = i18n::tr("notifications.internal.battery"),
          .summary = title,
          .body = body,
-         .target = NoticeTarget::Nothing{},
+         .target = NoticeTarget::SettingsPage{"power"},
          .urgency = urgency,
          .timeout = timeout,
          .dndPolicy = isSystem ? NotificationDndPolicy::ShowToast : NotificationDndPolicy::Respect,

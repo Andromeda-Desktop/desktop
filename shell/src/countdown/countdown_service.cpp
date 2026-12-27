@@ -221,7 +221,7 @@ void CountdownService::show(const countdown::Item& timer) {
        .body = late > 0min
            ? i18n::tr("timer.ended-late", "length", length, "time", endText(timer), "late", formatDuration(late))
            : i18n::tr("timer.ended", "length", length, "time", endText(timer)),
-       .target = NoticeTarget::Nothing{},
+       .target = NoticeTarget::App{"dev.andromeda.Time"},
        .buttons = {
            {std::string(kStop), i18n::tr("timer.stop"),
             [this, timerId = timer.id](std::uint32_t, const std::string&) { (void)stop(timerId); }},

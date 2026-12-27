@@ -20,14 +20,28 @@ FileManager1::FileManager1(SessionBus* bus) : m_bus(bus) {}
 FileManager1::~FileManager1() = default;
 
 void FileManager1::showItem(const std::filesystem::path& file, const std::string& activationToken) {
-  show("ShowItems", uri::fileUri(file.native()), uri::fileUri(file.parent_path().native()), activationToken);
+  const std::string path = file.native();
+  showItems({&path, 1}, activationToken);
+}
+
+void FileManager1::showItems(std::span<const std::string> files, const std::string& activationToken) {
+  if (files.empty()) {
+    return;
+  }
+  std::vector<std::string> urls;
+  urls.reserve(files.size());
+  for (const std::string& file : files) {
+    urls.push_back(uri::fileUri(file));
+  }
+  const auto folder = std::filesystem::path(files.front()).parent_path();
+  show("ShowItems", std::move(urls), uri::fileUri(folder.native()), activationToken);
 }
 
 void FileManager1::showFolder(const std::string& url, const std::string& activationToken) {
-  show("ShowFolders", url, url, activationToken);
+  show("ShowFolders", {url}, url, activationToken);
 }
 
-void FileManager1::show(const char* method, const std::string& url, const std::string& fallback,
+void FileManager1::show(const char* method, std::vector<std::string> urls, const std::string& fallback,
                         const std::string& activationToken) {
   if (m_bus == nullptr) {
     (void)net::openInBrowser(fallback, activationToken);
@@ -41,7 +55,7 @@ void FileManager1::show(const char* method, const std::string& url, const std::s
   }
   m_proxy->callMethodAsync(method)
       .onInterface("org.freedesktop.FileManager1")
-      .withArguments(std::vector<std::string>{url}, activationToken)
+      .withArguments(urls, activationToken)
       .uponReplyInvoke([fallback, activationToken](std::optional<sdbus::Error> error) {
         // No file manager owns FileManager1: open the folder itself.
         if (error.has_value() && !net::openInBrowser(fallback, activationToken)) {
