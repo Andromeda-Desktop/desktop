@@ -3464,7 +3464,7 @@ namespace andromeda {
 #endif
 
   bool Server::configuredWorkPending() const {
-    return m_outputConfigurator->pending()
+    return m_outputConfigurator->pending() || m_outputConfigurator->configWaiting()
         || std::ranges::any_of(m_outputs, [](const auto& output) { return output->configuredWorkPending(); });
   }
 

@@ -300,6 +300,7 @@ namespace andromeda {
     refreshSurfaceScales();
     scheduleDisplayLayoutRestore();
     scheduleLidHoldReconcile();
+    m_outputConfigurator->applyWaitingConfig();
   }
 
   void Server::reassignOutputViews(Output* source, Output* destination, bool joinActive) {
@@ -1657,7 +1658,7 @@ namespace andromeda {
                 configRootPath().filename().string()
             );
           } else if (const auto file = includedDisplaysFile()) {
-            saveMirror(*file, name, std::nullopt);
+            saveMirror(*file, name, std::nullopt, reloadAfterSave(*file));
           }
         }
         entry.output->adoptOutputManagerEnabled(entry.head->state.enabled);
@@ -1749,14 +1750,7 @@ namespace andromeda {
         saved.push_back(std::move(changed));
       }
       if (const auto file = includedDisplaysFile()) {
-        saveOutputs(*file, saved, [server = &m_server, path = *file](bool ok) {
-          if (!ok) {
-            kLog.warn("failed to save output state to '{}'", path.string());
-            return;
-          }
-          server->handleConfigReload(reloadConfig());
-          server->scheduleDisplayLayoutRestore();
-        });
+        saveOutputs(*file, saved, reloadAfterSave(*file));
       } else {
         kLog.warn(
             "{} does not include displays.toml; output state is not saved", configRootPath().filename().string()
@@ -1781,6 +1775,29 @@ namespace andromeda {
       if (ok || (origin != OutputApplyOrigin::Lid && origin != OutputApplyOrigin::Turn)) {
         m_server.scheduleLidHoldReconcile();
       }
+    }
+
+    void applyConfig() override { m_server.applyOutputConfig(); }
+
+    void waitingConfigApplied() override {
+      if (m_server.m_desktopOutputManager != nullptr) {
+        m_server.m_desktopOutputManager->propertiesChanged();
+      }
+    }
+
+    // Reads a saved change back into the config. A config that waited for the save is applied either way.
+    [[nodiscard]] WriteDone reloadAfterSave(const std::filesystem::path& file) {
+      m_server.m_outputConfigurator->saveStarted();
+      return [server = &m_server, file](bool ok) {
+        server->m_outputConfigurator->saveEnded();
+        if (ok) {
+          server->handleConfigReload(reloadConfig());
+          server->scheduleDisplayLayoutRestore();
+        } else {
+          kLog.warn("failed to save output state to '{}'", file.string());
+        }
+        server->m_outputConfigurator->applyWaitingConfig();
+      };
     }
 
     void queueSettled() override {
