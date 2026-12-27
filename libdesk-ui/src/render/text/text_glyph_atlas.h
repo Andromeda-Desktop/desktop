@@ -24,7 +24,9 @@ public:
     std::int16_t top = 0;
   };
 
-  explicit TextGlyphAtlas(TextureDataFormat format, int size) : m_format(format), m_size(size) {}
+  // The page is `size` texels square. When it is full it starts over at twice that, up to `maxSize`.
+  TextGlyphAtlas(TextureDataFormat format, int size, int maxSize)
+      : m_format(format), m_size(size), m_maxSize(maxSize) {}
   ~TextGlyphAtlas();
   TextGlyphAtlas(const TextGlyphAtlas&) = delete;
   TextGlyphAtlas& operator=(const TextGlyphAtlas&) = delete;
@@ -65,6 +67,7 @@ private:
 
   TextureDataFormat m_format;
   int m_size;
+  int m_maxSize;
   TextureHandle m_texture;
   std::unordered_map<Key, Slot, KeyHash> m_glyphs; // each key holds a reference on its scaled font
   std::vector<Shelf> m_shelves;

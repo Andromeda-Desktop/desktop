@@ -98,6 +98,7 @@ TextGlyphAtlas::glyph(TextureManager& textures, cairo_scaled_font_t* font, std::
     if (!place(width + kPad, height + kPad, x, y)) {
       // Full: start over. Entries that hold quads of the old page see the new generation and rebuild.
       clear(&textures);
+      m_size = std::min(m_size * 2, m_maxSize);
       return glyph(textures, font, glyphIndex, phase);
     }
     const bool rgba = m_format == TextureDataFormat::Rgba;
