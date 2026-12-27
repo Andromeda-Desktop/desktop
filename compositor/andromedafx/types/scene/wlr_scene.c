@@ -7475,6 +7475,7 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
 
   if (force_update || state->committed & (WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_ENABLED)) {
     scene_output_update_geometry(scene_output, force_update);
+    fx_offscreen_buffers_drop_outlines(scene_output->output);
   }
   // The cache's blur size follows the scale of the output it is on (blur_data_at_scale).
   if (state->committed & WLR_OUTPUT_STATE_SCALE) {

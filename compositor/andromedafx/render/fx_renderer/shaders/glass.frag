@@ -1,4 +1,5 @@
-// 0 draws only the flat face, past the bezel and the corners (glass_interior); 1 also the outline.
+// 0 draws only the flat face, past the bezel and the corners (glass_interior); 1 also the outline; 2 takes the outline
+// from its map; 3 draws that map (glass_outline_fill).
 #define EDGE % d
 // The outline comes from a texture (glass in the shape of digits), not from rounded boxes; may also have a front.
 #define SHAPE % d
@@ -91,7 +92,29 @@ vec2 lens_mirror(vec2 uv);
 float pointer_near(vec2 p, vec4 light);
 #endif
 
-#if EDGE
+#if EDGE >= 2
+// The most the outline bends, render px. The map holds a shift as a part of it, in 16 bits with an exact 0.
+uniform float outline_reach;
+const float kStill = 32768.0 / 65535.0;
+const float kShift = 32767.0 / 65535.0;
+#endif
+
+#if EDGE == 2
+// The outline's `bend` in the left half and its `line` in the right.
+uniform sampler2D outline_map;
+uniform vec2 outline_texel;
+// Where the map's first px lies, and where that would lie for the map to end where the shape does.
+uniform vec4 outline_place;
+// The map's middle px, which stands for every px between the edges, and the width of a half.
+uniform vec3 outline_size;
+
+void glass_outline(vec2 p, out vec4 bend, out vec4 line) {
+  vec2 at = max(min(p - outline_place.xy, outline_size.xy), p - outline_place.zw);
+  bend = texture2D(outline_map, at * outline_texel);
+  bend.xy = (bend.xy - kStill) / kShift * outline_reach;
+  line = texture2D(outline_map, vec2(at.x + outline_size.z, at.y) * outline_texel);
+}
+#elif EDGE
 // Render px per logical px.
 uniform float glass_scale;
 // Logical hairline half width, logical short side.
@@ -305,6 +328,20 @@ vec4 backdrop(vec2 texcoord) {
   return finished(texcoord);
 }
 
+#if EDGE == 3
+// The width of a half.
+uniform float outline_width;
+
+void main() {
+  vec2 p = gl_FragCoord.xy;
+  bool right = p.x > outline_width;
+  vec4 bend;
+  vec4 line;
+  glass_outline(right ? vec2(p.x - outline_width, p.y) : p, bend, line);
+  bend.xy = bend.xy / outline_reach * kShift + kStill;
+  gl_FragColor = right ? line : bend;
+}
+#else
 void main() {
 #if EDGE
   vec2 p = gl_FragCoord.xy;
@@ -319,6 +356,11 @@ void main() {
   }
   face = glass_lit(face, bend, line, pointer_near(p, light));
   float dark = glass_edge.w * glass_state.y * line.z;
+#if EDGE == 2
+  float clip = 1.0;
+  float cover = line.w;
+  float over = cover + (1.0 - cover) * dark;
+#else
   float quad = surface_alpha(size, position, radius_top_left, radius_top_right, radius_bottom_left, radius_bottom_right);
   float clip = corner_alpha(
       clip_size - 1.0, clip_position + 0.5, true, clip_radius_top_left, clip_radius_top_right, clip_radius_bottom_left,
@@ -333,6 +375,7 @@ void main() {
     cover = line.w;
     over = cover + (1.0 - cover) * dark;
   }
+#endif
   gl_FragColor = vec4(glass_decoded(face * (1.0 - dark)) * cover, over) * alpha * color.a * clip;
 #if SHAPE
   if (front_strength > 0.0) {
@@ -349,3 +392,4 @@ void main() {
   gl_FragColor = vec4(glass_decoded(face), 1.0) * alpha * color.a;
 #endif
 }
+#endif

@@ -411,12 +411,15 @@ struct probe_shader {
 
 bool ensure_probe_program(struct probe_shader* shader);
 
-// The flat face past the bezel and corners (glass_interior), the face with its outline (plain or flared), and the
-// face in the shape of a texture (with or without something standing in front of it).
+// The flat face past the bezel and corners (glass_interior), the face with its outline (plain or flared), the face in
+// the shape of a texture (with or without something standing in front of it), the face with an outline read from its
+// map, and that map.
 enum glass_part {
   GLASS_INTERIOR,
   GLASS_EDGE,
   GLASS_SHAPED,
+  GLASS_MAPPED,
+  GLASS_OUTLINE,
   GLASS_PARTS,
 };
 // Runtime value of glass_reads in glass.frag: finished blur, half-resolution level, or that level already toned.
@@ -472,6 +475,12 @@ struct glass_shader {
   GLint clip_size;
   GLint clip_position;
   struct shader_corner_radii clip_corners;
+  GLint outline_map;
+  GLint outline_texel;
+  GLint outline_place;
+  GLint outline_size;
+  GLint outline_width;
+  GLint outline_reach;
 };
 
 // Links the recorded variant if it has no program yet; a failed link is logged once and never retried.
