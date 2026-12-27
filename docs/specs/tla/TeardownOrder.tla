@@ -1,7 +1,7 @@
 --------------------------- MODULE TeardownOrder ---------------------------
 (* L5: shutdown destroys owner members one by one while a C library still holds callbacks that read them.
-   Models: compositor/src/core/server.h member order (m_stepClients runs wl_display_destroy_clients; m_seat is destroyed
-           before it), compositor/src/core/server.cpp dataControlFilter (reads server->seat()->wlr()),
+   Models: compositor/src/server/server.h member order (m_stepClients runs wl_display_destroy_clients; m_seat is destroyed
+           before it), compositor/src/server/server.cpp dataControlFilter (reads server->seat()->wlr()),
            wlr_{ext_,}data_control_manager_v1_set_filter (the filter stays registered until wl_display_destroy),
            wlr_data_source_destroy -> set_selection -> control_send_selection -> device_allowed -> filter.
    Order = "Shipped": seat dies, then clients are destroyed (must fail).

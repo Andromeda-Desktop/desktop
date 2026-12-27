@@ -32,6 +32,8 @@ namespace andromeda::qos {
     void apply(const std::string& unit, const std::string& cgroupDir, const TierSettings& settings, bool frozen);
     // The next apply sends the CPU weight again: another writer (the launch boost) changed it.
     void invalidateCpuWeight(const std::string& unit);
+    // The next apply of each unit sends every property again: what was sent while the bus was away never arrived.
+    void resendProperties();
     void forget(const std::string& unit) { m_applied.erase(unit); }
     // A restarted compositor has no record of what its predecessor set: every app unit for which `skip` is false
     // goes back to the defaults and is thawed.
@@ -48,6 +50,7 @@ namespace andromeda::qos {
       std::uint64_t timerSlackNs = 0;
       std::uint64_t memoryLow = 0;
       std::uint64_t memoryMin = 0;
+      bool resend = false; // the properties above may not have arrived
       bool frozenWanted = false;
       std::optional<bool> frozenDone = false; // the state systemd last confirmed; empty after a failed call
       bool freezerBusy = false;

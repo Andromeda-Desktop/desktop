@@ -52,6 +52,8 @@ public:
   void setHoverCells(bool on) noexcept { m_hoverCells = on; }
   void setCapsuleCross(float cross) noexcept { m_capsuleCross = cross; }
   void create() override;
+  // The hover cells lie outside the widget, at the items' places on the bar.
+  void placed() override { layoutHoverOverlays(); }
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return false; }
   // The arrow that opens the drawer; null while nothing is folded away.
   [[nodiscard]] const Node* drawerButton() const noexcept { return m_drawerTrigger; }

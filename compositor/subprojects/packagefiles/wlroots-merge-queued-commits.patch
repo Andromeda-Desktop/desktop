@@ -120,7 +120,7 @@ index 75faed1..96fc2a8 100644
  static void surface_apply_damage(struct wlr_surface *surface) {
  	if (surface->current.buffer == NULL) {
  		// NULL commit
-@@ -473,6 +569,19 @@ static bool surface_state_init(struct wlr_surface_state *state,
+@@ -473,6 +569,22 @@ static bool surface_state_init(struct wlr_surface_state *state,
  static void surface_state_finish(struct wlr_surface_state *state);
  
  static void surface_cache_pending(struct wlr_surface *surface) {
@@ -130,7 +130,10 @@ index 75faed1..96fc2a8 100644
 +	if (!wl_list_empty(&surface->cached) && surface->cached.prev != surface->cached.next) {
 +		struct wlr_surface_state *last =
 +			wl_container_of(surface->cached.prev, last, cached_state_link);
-+		if (last->cached_state_locks == 0 && surface_synced_can_merge(surface)) {
++		// Nothing joins a commit that hides the surface: the role takes the first commit after that one as a new initial
++		// commit and answers it with a configure.
++		bool hides = (last->committed & WLR_SURFACE_STATE_BUFFER) && last->buffer == NULL;
++		if (last->cached_state_locks == 0 && !hides && surface_synced_can_merge(surface)) {
 +			surface_state_merge(last, &surface->pending, surface);
 +			surface->pending.seq++;
 +			return;

@@ -10,6 +10,7 @@ MOCK_RUNNING=1 starts in the middle of an upgrade; dsk.test.Update.EndRun() ends
 """
 import os
 import sys
+import time
 
 import dbus
 import dbus.mainloop.glib
@@ -20,6 +21,10 @@ PROPS = "org.freedesktop.DBus.Properties"
 UPDATE = "org.andromeda.Update1"
 HELPER = "org.andromeda.UpdateHelper1"
 NEWS_TIME = 1762300000
+
+
+# What an Upgrade brought, as the package manager's log has it.
+installed = []
 
 
 def log(text):
@@ -99,7 +104,7 @@ class Update(dbus.service.Object):
 
     @dbus.service.method(UPDATE, out_signature="a(xa(sss))")
     def History(self):
-        return [(NEWS_TIME - 86400 * n, [("mesa", "1:26.1.0-1", "1:26.1.1-1")] * (n + 1)) for n in range(3)]
+        return installed + [(NEWS_TIME - 86400 * n, [("mesa", "1:26.1.0-1", "1:26.1.1-1")] * (n + 1)) for n in range(3)]
 
     @dbus.service.method(UPDATE, in_signature="x")
     def MarkNewsRead(self, until):
@@ -137,6 +142,8 @@ class Helper(dbus.service.Object):
         for i, step in enumerate(steps):
             GLib.timeout_add(200 * (i + 1), lambda s=step: self.Progress(*s) and False)
         ok = os.environ.get("MOCK_UPGRADE", "ok") != "fail"
+        if ok:
+            installed.insert(0, (int(time.time()), [("linux", "6.18.2.arch1-1", "6.18.3.arch1-1")]))
         GLib.timeout_add(200 * (len(steps) + 1), lambda: self.Finished(
             ok, "updated" if ok else "commit: could not satisfy dependencies",
             ["linux 6.18.3.arch1-1", "mesa 1:26.1.2-1"] if ok else [], [], False) and False)

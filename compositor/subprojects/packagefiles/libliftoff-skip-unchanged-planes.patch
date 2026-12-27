@@ -1,8 +1,8 @@
 diff --git a/alloc.c b/alloc.c
-index 4fe49ff..241f8d7 100644
+index 4fe49ff..9af7fdc 100644
 --- a/alloc.c
 +++ b/alloc.c
-@@ -565,8 +565,60 @@ skip:
+@@ -565,8 +565,75 @@ skip:
  	return 0;
  }
  
@@ -57,6 +57,21 @@ index 4fe49ff..241f8d7 100644
 +	}
 +}
 +
++void
++liftoff_output_forget_committed(struct liftoff_output *output)
++{
++	struct liftoff_layer *layer;
++	struct liftoff_plane *plane;
++
++	liftoff_list_for_each(plane, &output->device->planes, link) {
++		plane->committed_disabled = false;
++	}
++	liftoff_list_for_each(layer, &output->layers, link) {
++		layer->committed_plane = NULL;
++	}
++	output->layers_changed = true;
++}
++
  static int
 -apply_current(struct liftoff_device *device, drmModeAtomicReq *req)
 +apply_current(struct liftoff_device *device, drmModeAtomicReq *req,
@@ -64,7 +79,7 @@ index 4fe49ff..241f8d7 100644
  {
  	struct liftoff_plane *plane;
  	int cursor, ret;
-@@ -574,6 +626,9 @@ apply_current(struct liftoff_device *device, drmModeAtomicReq *req)
+@@ -574,6 +641,9 @@ apply_current(struct liftoff_device *device, drmModeAtomicReq *req)
  	cursor = drmModeAtomicGetCursor(req);
  
  	liftoff_list_for_each(plane, &device->planes, link) {
@@ -74,7 +89,7 @@ index 4fe49ff..241f8d7 100644
  		ret = plane_apply(plane, plane->layer, req);
  		if (ret != 0) {
  			drmModeAtomicSetCursor(req, cursor);
-@@ -843,7 +898,7 @@ reuse_previous_alloc(struct liftoff_output *output, drmModeAtomicReq *req,
+@@ -843,7 +913,7 @@ reuse_previous_alloc(struct liftoff_output *output, drmModeAtomicReq *req,
  
  	cursor = drmModeAtomicGetCursor(req);
  
@@ -83,7 +98,7 @@ index 4fe49ff..241f8d7 100644
  	if (ret != 0) {
  		return ret;
  	}
-@@ -979,9 +1034,11 @@ liftoff_output_apply(struct liftoff_output *output, drmModeAtomicReq *req,
+@@ -979,9 +1049,11 @@ liftoff_output_apply(struct liftoff_output *output, drmModeAtomicReq *req,
  	}
  	log_no_reuse(output);
  
@@ -96,7 +111,7 @@ index 4fe49ff..241f8d7 100644
  	}
  
  	device->test_commit_counter = 0;
-@@ -1085,7 +1142,7 @@ liftoff_output_apply(struct liftoff_output *output, drmModeAtomicReq *req,
+@@ -1085,7 +1157,7 @@ liftoff_output_apply(struct liftoff_output *output, drmModeAtomicReq *req,
  		liftoff_log(LIFTOFF_DEBUG, "  (No layer has a plane)");
  	}
  
@@ -106,10 +121,10 @@ index 4fe49ff..241f8d7 100644
  		return ret;
  	}
 diff --git a/include/libliftoff.h b/include/libliftoff.h
-index bb13713..909ea9b 100644
+index bb13713..b5fe07b 100644
 --- a/include/libliftoff.h
 +++ b/include/libliftoff.h
-@@ -86,6 +86,14 @@ liftoff_output_apply(struct liftoff_output *output, drmModeAtomicReq *req,
+@@ -86,6 +86,22 @@ liftoff_output_apply(struct liftoff_output *output, drmModeAtomicReq *req,
  		     uint32_t flags,
  		     const struct liftoff_output_apply_options *options);
  
@@ -120,6 +135,14 @@ index bb13713..909ea9b 100644
 + */
 +void
 +liftoff_output_mark_committed(struct liftoff_output *output);
++
++/**
++ * Forget what liftoff_output_mark_committed() recorded: another DRM master may
++ * have used the planes since. The next liftoff_output_apply() allocates again
++ * and names every plane, the unused ones too.
++ */
++void
++liftoff_output_forget_committed(struct liftoff_output *output);
 +
  /**
   * Make the device manage a CRTC's planes.

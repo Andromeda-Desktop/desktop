@@ -108,6 +108,7 @@ struct BarInstance {
   std::vector<std::unique_ptr<DskShapeClient>> islandShapes;
   std::vector<DskSurfaceClient::Value> islandShapeClips; // last clip sent per shape
   std::vector<float> islandShapeRadii;                   // last radius sent per shape
+  std::vector<float> islandShapeOpacities;               // last opacity sent per shape
   // dsk v17: last content region sent (the island rects; nullopt = none, the whole bar draws).
   std::optional<std::vector<DskSurfaceClient::Value>> contentRects;
   // bar-hide/toggle IPC on non-autohide bars: release compositor exclusive zone until bar-show (v4 isVisible=false).
@@ -191,6 +192,7 @@ struct BarInstance {
   std::vector<BarCapsuleRun> startCapsuleRuns;
   std::vector<BarCapsuleRun> centerCapsuleRuns;
   std::vector<BarCapsuleRun> endCapsuleRuns;
+  bool widgetsNew = false; // not updated yet: they show no content, and the keyboard's rows do not know them
 
   // Maps each widget's root node to its Widget so hover-change events resolve to the owning widget.
   std::unordered_map<const Node*, Widget*> widgetByRoot;

@@ -150,6 +150,7 @@ private:
   };
   [[nodiscard]] std::unique_ptr<Flex> updateRow(UpdateRow row);
   [[nodiscard]] std::unique_ptr<Flex> appUpdate(const StoreUpdate& update, bool done);
+  [[nodiscard]] std::unique_ptr<Flex> systemRestart();
   [[nodiscard]] std::unique_ptr<Flex> systemUpdate();
   [[nodiscard]] std::unique_ptr<Flex> lately(const StoreUpdated& app);
   [[nodiscard]] std::unique_ptr<Node> smallButton(const std::string& text, std::function<void()> onClick, const char* glyph = nullptr);

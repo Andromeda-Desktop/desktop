@@ -331,7 +331,7 @@ namespace andromeda {
     WorkspaceGroup* insertionGroup = drop ? m_dropWorkspaceGroup : nullptr;
     Workspace* thumb = drop ? m_dropThumb.get() : nullptr;
     View* swapWith = drop && insertionGroup == nullptr && thumb == nullptr ? swapTargetAt(m_dragX, m_dragY) : nullptr;
-    Workspace* target = drop ? m_drop.workspace : nullptr;
+    Workspace* target = drop ? m_drop.workspace.get() : nullptr;
     DropTarget targetDrop = m_drop;
     OutputState* dropState = target != nullptr ? stateForWorkspace(target) : nullptr;
     const ov::Rect released{

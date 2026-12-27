@@ -596,8 +596,7 @@ void fx_backdrop_probes_attach_fence(struct fx_renderer* renderer, EGLSyncKHR sy
 }
 
 void fx_backdrop_probes_fence(struct fx_renderer* renderer) {
-  struct wlr_egl* egl = renderer->egl;
-  fx_backdrop_probes_attach_fence(renderer, egl->procs.eglCreateSyncKHR(egl->display, EGL_SYNC_FENCE_KHR, NULL));
+  fx_backdrop_probes_attach_fence(renderer, wlr_egl_create_fence(renderer->egl));
 }
 
 void fx_backdrop_probes_release(struct fx_renderer* renderer) {

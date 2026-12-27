@@ -33,8 +33,8 @@ public:
   [[nodiscard]] const Node* panelSource(std::string_view panelId) const override;
 
   // The bar sets the number of places from its width, before the layout. `dot`: they have no room for words, so each is
-  // a symbol that opens the card of everything live.
-  void setPlaces(int places, bool dot = false);
+  // a symbol that opens the card of everything live. True when it changed: lay the widget out.
+  bool setPlaces(int places, bool dot = false);
   // The stats stand in the same lane.
   void setBesideStats(bool beside) noexcept { m_besideStats = beside; }
   [[nodiscard]] int places() const noexcept { return static_cast<int>(m_views.size()); }

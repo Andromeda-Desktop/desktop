@@ -15,6 +15,10 @@
   four from 1616.
   Search is a pill from 1800 up, a cell below that. Live content appears only inside those places.
   A bar whose user put something else left of Start keeps its icons centred, as before (user, 2026-12-24).
+- **Show Desktop:** the eye of the logo, 28 x 14 beside symbols of 16, in the logo's own colours in light and dark (user,
+  2026-12-27; replaces an 8 px strip behind a hairline). At rest it is closed in the logo's smile, under the pointer it
+  opens on `fade`, and a press makes it blink; under reduced motion it changes at once. It is its own hover state, so no
+  fill lights behind it. Its target reaches the end of the bar.
 - **Live places:** at rest they say, in this order, what the user left (as beside the clock), the weather with its next
   change, the next event, and a Focus one press away; with fewer places the Focus stays out first, then a distant event,
   then the weather, while an event at hand or a running Focus goes before all (`live_rest_plan.h`). Each is a soft plate

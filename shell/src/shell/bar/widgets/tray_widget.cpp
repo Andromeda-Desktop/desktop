@@ -292,7 +292,6 @@ void TrayWidget::doLayout(Renderer& renderer, float containerWidth, float contai
   const float end = m_matchAdjacentSpacing ? 0.0F : (gap - m_inlineEntryGap) * 0.5F;
   m_container->setPadding(m_isVertical ? end : 0.0F, m_isVertical ? 0.0F : end);
   m_container->layout(renderer);
-  layoutHoverOverlays();
 }
 
 void TrayWidget::doUpdate(Renderer& renderer) {

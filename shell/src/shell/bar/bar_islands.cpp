@@ -9,6 +9,7 @@
 #include "idle/idle_inhibitor.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
+#include "render/animation/motion_service.h"
 #include "render/render_context.h"
 #include "render/scene/input_area.h"
 #include "shell/bar/bar.h"
@@ -390,6 +391,19 @@ namespace bar_detail {
     }
   }
 
+  // An island fades with its content: a widget alone on it takes its island along when it comes or goes.
+  float contentOpacity(const std::vector<std::unique_ptr<Widget>>& widgets, const BarLaneSegment& segment) {
+    std::optional<float> opacity;
+    for (std::size_t i = segment.first; i < std::min(segment.last, widgets.size()); ++i) {
+      const Widget& widget = *widgets[i];
+      const Node* root = widget.root();
+      if (dynamic_cast<const SpacerWidget*>(&widget) == nullptr && root != nullptr && root->visible()) {
+        opacity = std::max(opacity.value_or(0.0F), widget.layoutBoundsNode()->opacity());
+      }
+    }
+    return opacity.value_or(1.0F);
+  }
+
   // Each island spans the bar's thickness and its widgets' extent plus an inset of 0.3 x thickness at both ends. A lane
   // with a shown island_break has one island per segment; the last one is islands[lane].
   // The live activity rests in the center of a bar with no center widgets; about its resting length.
@@ -408,11 +422,16 @@ namespace bar_detail {
     instance.contentClip->setClipChildren(!byIsland);
     float slideX = 0.0F;
     float slideY = 0.0F;
-    const auto place = [&](Box* island, Box* shadow, bool shown, float mainStart, float mainEnd, const IslandInsets& inset) {
+    const auto place = [&](Box* island, Box* shadow, bool shown, float opacity, float mainStart, float mainEnd,
+                           const IslandInsets& inset) {
       if (island == nullptr) {
         return;
       }
       island->setVisible(shown);
+      island->setOpacity(opacity);
+      if (shadow != nullptr) {
+        shadow->setOpacity(opacity);
+      }
       if (shadow != nullptr) {
         // With dsk shapes the compositor draws each island's shadow from its elevation.
         shadow->setVisible(shown && instance.islandShapes.empty());
@@ -457,10 +476,15 @@ namespace bar_detail {
       const float sectionStart = isVertical ? y : x;
       const float sectionEnd = sectionStart + main;
       const IslandInsets inset = barIslandInsets(instance.barConfig, lane);
+      const MotionService::Reveal pose =
+          byIsland ? MotionService::instance().reveal(instance.pieces[lane].shown) : MotionService::Reveal{};
+      if (slots[lane] != nullptr) {
+        slots[lane]->setOpacity(pose.opacity);
+      }
       if (byIsland) {
         auto& piece = instance.pieces[lane];
-        slideX = instance.slideHiddenDx * (1.0F - piece.shown);
-        slideY = instance.slideHiddenDy * (1.0F - piece.shown);
+        slideX = instance.slideHiddenDx * pose.away;
+        slideY = instance.slideHiddenDy * pose.away;
         slots[lane]->setPosition(isVertical ? slideX : slots[lane]->x(), isVertical ? slots[lane]->y() : slideY);
         float restStart = sectionStart - inset.start;
         float restMain = shown ? main + inset.start + inset.end : 0.0F;
@@ -503,13 +527,14 @@ namespace bar_detail {
             : nullptr;
         place(
             island, shadow, shown && segmentEnd - segmentStart > 0.5F && (whole == nullptr || !whole->vacant()),
-            segmentStart, segmentEnd, whole != nullptr ? IslandInsets{} : inset
+            pose.opacity * contentOpacity(widgets, segments[j]), segmentStart, segmentEnd,
+            whole != nullptr ? IslandInsets{} : inset
         );
         segmentStart = nextStart;
       }
     }
     for (std::size_t k = nextExtra; k < instance.extraIslands.size(); ++k) {
-      place(instance.extraIslands[k].island, instance.extraIslands[k].shadow, false, 0.0F, 0.0F, IslandInsets{});
+      place(instance.extraIslands[k].island, instance.extraIslands[k].shadow, false, 1.0F, 0.0F, 0.0F, IslandInsets{});
     }
   }
 

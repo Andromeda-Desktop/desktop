@@ -100,6 +100,7 @@ struct SurfaceIdleProfileEntry {
   std::uint64_t requestUpdateOnly = 0;
   std::uint64_t requestLayout = 0;
   std::uint64_t requestRedraw = 0;
+  std::uint64_t requestPlacement = 0;
   std::uint64_t queuedFrameWork = 0;
   std::uint64_t processedFrameWork = 0;
   std::uint64_t queuedRenders = 0;
@@ -132,6 +133,7 @@ enum class SurfacePresence : std::uint8_t { Shown, Occluded, Hidden, Off };
 class Surface {
 public:
   using ConfigureCallback = std::function<void(std::uint32_t width, std::uint32_t height)>;
+  // Both false: only requestPlacement() asked.
   using PrepareFrameCallback = std::function<void(bool needsUpdate, bool needsLayout)>;
   using UpdateCallback = std::function<void()>;
   using FrameTickCallback = std::function<void(float deltaMs)>;
@@ -254,6 +256,9 @@ public:
   void requestUpdate();
   void requestUpdateOnly();
   void requestLayout();
+  // Parts of the scene that are laid out already moved or changed size: the next prepare places them and lays out
+  // nothing. An update or a layout due in the same frame places them too.
+  void requestPlacement();
   void requestRedraw();
   void requestFrameTick();
   void renderNow();
@@ -419,6 +424,7 @@ private:
   std::optional<std::chrono::steady_clock::time_point> m_lastPresentAt;
   bool m_updateRequested = false;
   bool m_layoutRequested = false;
+  bool m_placementRequested = false;
   bool m_redrawRequested = false;
   std::uint64_t m_accessibleGeneration = 0; // Node::accessibleGeneration() at the last AT-SPI mark
   bool m_renderHeld = false;

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 
 class Box;
 class CompositorPlatform;
@@ -33,7 +34,8 @@ public:
   LauncherWidget(const CompositorPlatform& platform, Target target, Options options);
 
   void create() override;
-  void compactSearch(bool compact) { m_compactSearch = compact; }
+  // True when it changed: lay the widget out.
+  [[nodiscard]] bool compactSearch(bool compact) { return std::exchange(m_compactSearch, compact) != compact; }
   [[nodiscard]] float searchWidth() const { return m_pillWidth * m_contentScale; }
 
 private:

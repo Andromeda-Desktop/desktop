@@ -3,6 +3,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 
+#include <algorithm>
 #include <cstdint>
 
 // The bar's islands and the centre island beside them are two surfaces with one ink (dsk_surface_v1 group).
@@ -24,11 +25,19 @@ inline constexpr float kIslandStrokeWidth = 0.5F;
 // Row: the island sits in a top or bottom bar row; Left and Right: in a vertical bar's lane, centred on the output.
 enum class IslandLane : std::uint8_t { Row, Left, Right };
 
+// The widest pill at rest, at scale 1.
+inline constexpr float kCenterIslandRestMaxWidth = 280.0F;
+
+// The island's layout scale on a bar with this content scale.
+[[nodiscard]] inline float centerIslandScale(float barScale) noexcept { return std::clamp(barScale, 0.25F, 4.0F); }
+
 // Where the always-on center island may sit on one output: the bar row between the side islands.
 struct CenterIslandSpace {
   std::int32_t edgeMargin = 0; // screen edge to the island row
   float height = 0.0F;         // height of the side islands
-  float width = 0.0F;          // free center width, already minus the gap to each side island
+  // Free center width, already minus the gap to each side island. Between side islands it stops at the widest pill at
+  // rest: the island follows a side island's length only while that length limits it.
+  float width = 0.0F;
   bool bottom = false;
   bool end = false; // a full-width bar: banners sit at the trailing screen edge, as on macOS and Windows
   // No island bar, or center-lane widgets in its place: no rest pill, the island shows only for a banner or live

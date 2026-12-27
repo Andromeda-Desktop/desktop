@@ -58,7 +58,7 @@ namespace andromeda {
     AppEnergyLog m_energy;
     PackageEnergy m_packageEnergy; // after m_energy: a reply in flight dies with it
     wl_event_source* m_timer = nullptr;
-    std::int64_t m_lastInput = 0;
+    std::int64_t m_lastInput = 0; // in seconds since boot, as m_writtenAt
     std::int64_t m_writtenAt = 0;
     bool m_persist = false;
     std::int64_t m_sleptSeconds = 0; // BOOTTIME - MONOTONIC at the last check

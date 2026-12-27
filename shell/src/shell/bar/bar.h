@@ -199,7 +199,9 @@ private:
   void pauseStats(BarInstance& instance) const;
   void applyBarCompositorBlur(BarInstance& instance) const;
   void syncBarSlideLayerTransform(BarInstance& instance) const;
-  // Slides the bar to shown or hidden on a compositor spring; false when the compositor cannot (the shell slides).
+  // Moves the whole bar to shown or hidden; with reduced motion it fades at its place.
+  void revealBar(BarInstance& instance, bool visible, std::function<void()> onSettled);
+  // Slides the bar to shown or hidden on a compositor spring; false when the shell moves it.
   bool slideOnCompositor(BarInstance& instance, bool visible, std::function<void()> onSettled);
   void syncBarAutoHideInputRegion(BarInstance& instance) const;
   void syncSheetTracker(BarInstance& instance);

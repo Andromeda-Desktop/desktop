@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <unordered_set>
 
@@ -23,6 +24,17 @@ public:
   // Reduced motion (rulebook 7.8): spatial springs jump; the caller crossfades. enabled() == false is instant.
   [[nodiscard]] bool reduced() const noexcept { return m_reduced; }
   [[nodiscard]] float speed() const noexcept { return m_speed; }
+
+  // How something that comes and goes looks while `shown` of it is there (0 gone, 1 at rest): `away` is the part of
+  // its travel still ahead. With reduced motion it stays at its place and fades. AnimationManager::driveReveal moves
+  // `shown`.
+  struct Reveal {
+    float away = 0.0F;
+    float opacity = 1.0F;
+  };
+  [[nodiscard]] Reveal reveal(float shown) const noexcept {
+    return m_reduced ? Reveal{.away = 0.0F, .opacity = std::clamp(shown, 0.0F, 1.0F)} : Reveal{.away = 1.0F - shown};
+  }
 
 private:
   MotionService() = default;

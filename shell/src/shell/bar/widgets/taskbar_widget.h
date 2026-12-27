@@ -159,7 +159,8 @@ public:
   // Steps through whatever this taskbar shows: workspace groups when grouping, else tasks.
   void cycleAdjacent(int direction);
   // Width the flat strip may take on a horizontal bar before the rest of the bar overlaps; infinity is unbounded.
-  void setStripRoom(float room);
+  // True when it changed: lay the widget out.
+  [[nodiscard]] bool setStripRoom(float room);
   void setAppMenu(std::unique_ptr<WindowMenuWidget> menu);
   [[nodiscard]] bool toggleAppMenu();
   [[nodiscard]] float minMenuRoom() const;
@@ -236,7 +237,6 @@ private:
     Box* activeIndicator = nullptr;
     // Running-bar mode: the fill_1 cell behind the focused app's button.
     Box* activeCell = nullptr;
-    Box* minimizeIndicator = nullptr;
     // Running-bar mode: how far the app's work is, in place of the running bar.
     ProgressBar* progress = nullptr;
     Box* hoverBox = nullptr;

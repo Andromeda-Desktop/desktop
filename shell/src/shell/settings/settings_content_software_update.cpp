@@ -196,6 +196,24 @@ namespace settings {
       content.addChild(pieces::note(i18n::tr("settings.update.apps-ask.note"), scale));
     }
 
+    // Above the updates that wait, so each keeps its own button. A run comes first: a restart would wait for it.
+    void
+    addRestart(Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions) {
+      if (!service.restartNeeded() || service.runState() == RunState::Running) {
+        return;
+      }
+      rows::addHero(
+          content,
+          {.glyph = "refresh",
+           .on = true,
+           .title = i18n::tr("settings.update.restart-needed"),
+           .status = service.restartReason(),
+           .action =
+               rows::plainButton(i18n::tr("settings.update.restart"), ButtonVariant::Primary, scale, actions.restart)},
+          scale
+      );
+    }
+
     void addHero(Flex& content, float scale, const SoftwareUpdateService& service, std::string_view shown,
                  const SoftwareUpdateActions& actions) {
       // Update Now installs the System, Andromeda and Apps updates.
@@ -275,18 +293,6 @@ namespace settings {
           technical = technicalText(error);
           hero.action =
               rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale, actions.check);
-        } else if (service.restartNeeded()) {
-          hero.on = true;
-          hero.title = i18n::tr("settings.update.restart-needed");
-          hero.status = lastCheckText(service.lastCheck());
-          auto buttons = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
-          buttons->addChild(
-              rows::plainButton(i18n::tr("settings.update.check"), ButtonVariant::Default, scale, actions.check)
-          );
-          buttons->addChild(
-              rows::plainButton(i18n::tr("settings.update.restart"), ButtonVariant::Primary, scale, actions.restart)
-          );
-          hero.action = std::move(buttons);
         } else if (service.lastCheck() <= 0) {
           hero.title = i18n::tr("settings.update.never-checked");
           hero.action = rows::plainButton(i18n::tr("settings.update.check"), ButtonVariant::Primary, scale, actions.check);
@@ -564,6 +570,7 @@ namespace settings {
       addDetail(content, scale, *service, detail, shownDetails, actions);
       return;
     }
+    addRestart(content, scale, *service, actions);
     addHero(content, scale, *service, shownDetails, actions);
     addUpdateNews(content, scale, *service, actions);
     addSources(content, scale, *service, actions);

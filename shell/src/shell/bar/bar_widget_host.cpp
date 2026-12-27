@@ -115,14 +115,18 @@ namespace {
 
 namespace bar_detail {
 
+  void applyBarNodeHitTarget(Node* node, const Node* slot, bool isVertical) {
+    if (dynamic_cast<InputArea*>(node) != nullptr || (node != nullptr && node->clipChildren())) {
+      node->setHitTestOutset(crossAxisOutsetToSlot(node, slot, isVertical));
+    }
+  }
+
   void applyBarWidgetHitTargets(Node* node, const Node* slot, bool isVertical) {
     if (node == nullptr || slot == nullptr) {
       return;
     }
 
-    if (dynamic_cast<InputArea*>(node) != nullptr || node->clipChildren()) {
-      node->setHitTestOutset(crossAxisOutsetToSlot(node, slot, isVertical));
-    }
+    applyBarNodeHitTarget(node, slot, isVertical);
 
     for (const auto& child : node->children()) {
       applyBarWidgetHitTargets(child.get(), slot, isVertical);
@@ -540,6 +544,11 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
           surface->requestUpdate();
         }
       });
+      widget->setPlacementCallback([surface = instance.surface.get()] {
+        if (surface != nullptr) {
+          surface->requestPlacement();
+        }
+      });
       widget->setRedrawCallback([surface = instance.surface.get()] {
         if (surface != nullptr) {
           surface->requestRedraw();
@@ -842,6 +851,11 @@ void Bar::attachWidgetsToSections(BarInstance& instance) {
   attach(instance.startWidgets, instance.startCapsuleRuns, instance.startSection);
   attach(instance.centerWidgets, instance.centerCapsuleRuns, instance.centerSection);
   attach(instance.endWidgets, instance.endCapsuleRuns, instance.endSection);
+
+  instance.widgetsNew = true;
+  if (instance.surface != nullptr) {
+    instance.surface->requestUpdate();
+  }
 }
 
 namespace {

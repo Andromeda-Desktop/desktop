@@ -69,7 +69,7 @@ namespace andromeda {
       DragTarget unpinned = DragTarget::Tiled;
       // Layout bookkeeping for a drop back into the strip. It survives a
       // retarget, so toggling out and back restores the source column width.
-      Workspace* sourceWorkspace = nullptr;
+      Ref<Workspace> sourceWorkspace; // null once it is gone
       int sourceColumn = -1;
       std::optional<DropColumnWidth> sourceWidth;
       // Where a drag that ends without a drop puts the tile back.
@@ -105,7 +105,7 @@ namespace andromeda {
     };
     struct TiledResizeGrab {
       View* view = nullptr;
-      Workspace* workspace = nullptr;
+      Ref<Workspace> workspace; // null once it is gone
       double startX = 0;
       double startY = 0;
       // Where the pointer was at the last applied step: a restarted session goes on from there.
@@ -137,7 +137,7 @@ namespace andromeda {
       uint32_t edges = 0;
       // Where the edges were resolved; a layout or axis change invalidates them
       // (a floating press keeps nullptr: its edges are plain flags).
-      Workspace* workspace = nullptr;
+      Ref<Workspace> workspace;
       Layout* layout = nullptr;
     };
     using GrabState =
