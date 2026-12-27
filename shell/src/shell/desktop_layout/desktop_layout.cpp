@@ -490,8 +490,8 @@ namespace desktop_layout {
     return card;
   }
 
-  Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed) {
-    Snapshot now{.bars = cfg.bars, .glassStashed = glassStashed};
+  Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed, bool rowStashed) {
+    Snapshot now{.bars = cfg.bars, .glassStashed = glassStashed, .rowStashed = rowStashed};
     if (compositor != nullptr && compositor->ready()) {
       for (const auto& [key, setting] : compositor->settings()) {
         if (key.starts_with("workspace.") && key.ends_with(".layout.mode") && !compositor->value(key).empty()) {
@@ -597,7 +597,8 @@ namespace desktop_layout {
     }
     // Leaving a preset row (to another preset or to none) takes its lanes, group and geometry away.
     const BarRow* row = now.bars.empty() ? nullptr : currentRow(now.bars.front());
-    if (row != nullptr && row != rowFor(preset)) {
+    // One the user changed since matches no row, and only what it saved on the way in tells that it stands.
+    if (row != nullptr ? row != rowFor(preset) : now.rowStashed && !now.bars.empty()) {
       std::ranges::move(rowPaths(now.bars.front().name), std::back_inserter(out));
     }
     if (now.glassStashed && preset != "windows") {
@@ -616,12 +617,12 @@ namespace desktop_layout {
       return {};
     }
     std::vector<OverrideStash> out;
-    const bool inRow = currentRow(now.bars.front()) != nullptr;
+    const bool inRow = now.rowStashed || currentRow(now.bars.front()) != nullptr;
     const bool toRow = rowFor(preset) != nullptr;
     if (inRow != toRow) {
       out.push_back(OverrideStash{
           .op = toRow ? OverrideStash::Op::Save : OverrideStash::Op::Restore,
-          .owner = "desktop_layout",
+          .owner = std::string(kBarStash),
           .paths = rowPaths(now.bars.front().name),
       });
     }
@@ -693,7 +694,7 @@ namespace desktop_layout {
   }
 
   bool apply(std::string_view preset, ConfigService& config, SettingsControl* compositor) {
-    const Snapshot now = snapshot(config.config(), compositor, config.hasStash(kGlassStash));
+    const Snapshot now = snapshot(config.config(), compositor, config.hasStash(kGlassStash), config.hasStash(kBarStash));
     std::vector<Write> shellWrites = writes(preset, now);
     if (shellWrites.empty()) {
       return false;
@@ -733,7 +734,7 @@ namespace desktop_layout {
     if (compositor == nullptr || !compositor->ready()) {
       return {};
     }
-    const Snapshot now = snapshot(cfg, compositor, false);
+    const Snapshot now = snapshot(cfg, compositor, false, false);
     if (!now.workspaceModes.empty()) {
       return std::string(kCustom);
     }

@@ -52,10 +52,13 @@ namespace desktop_layout {
     std::vector<std::string> workspaceModes; // compositor "workspace.<N>.layout.mode" keys that hold a value
     std::vector<std::pair<std::string, std::string>> glass; // customized compositor glass keys
     bool glassStashed = false; // the Windows layout set the glass now in use; kGlassStash holds the user's own
+    bool rowStashed = false; // a macOS or Windows bar stands, whatever was changed in it since; kBarStash holds the user's own
   };
+  inline constexpr std::string_view kBarStash = "desktop_layout";
   inline constexpr std::string_view kGlassStash = "desktop_layout_glass";
-  // `glassStashed`: ConfigService::hasStash(kGlassStash).
-  [[nodiscard]] Snapshot snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed);
+  // `glassStashed` and `rowStashed`: ConfigService::hasStash of kGlassStash and kBarStash.
+  [[nodiscard]] Snapshot
+  snapshot(const Config& cfg, const SettingsControl* compositor, bool glassStashed, bool rowStashed);
 
   // The values that apply `preset`; empty for an unknown name. The first bar moves edge and, for Windows, becomes
   // the taskbar row.
