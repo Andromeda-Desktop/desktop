@@ -1,9 +1,12 @@
 #include "core/sys/sys.h"
 #include "app/application.h"
+#include "app/main_loop.h"
 #include "app/single_instance_lock.h"
 #include "auth/pam_authenticator.h"
 #include "app/lock_app.h"
+#include "app/safe_mode.h"
 #include "shell/lockscreen/lock_helper.h"
+#include "shell/lockscreen/lock_recovery.h"
 #include "cli/completions.h"
 #include "cli/help.h"
 #include "cli/schema_root.h"
@@ -16,6 +19,7 @@
 #include "core/process/process_fds.h"
 #include "ipc/cli.h"
 #include "launcher/dmenu_cli.h"
+#include "protocols/crash_capture.h"
 #include "scripting/plugin_lint.h"
 
 #include <librsvg/rsvg.h>
@@ -252,8 +256,13 @@ namespace {
       completeDaemonStartup(1);
       _exit(1);
     }
+    // Before the first thread: it tries the settings in a child process.
+    safe_mode::begin();
     capRsvgThreadPool();
     raiseMainThreadPriority();
+    // Before the constructor: it reads the settings.
+    andromeda::crash::install("andromeda-shell", noctalia::build_info::displayVersion());
+    MainLoop::watchStart();
     try {
       Application app;
       app.run([] { completeDaemonStartup(0); });
@@ -310,8 +319,9 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
     }
   }
 
-  // The shell, the lock process and the config CLI read the config roots; `msg` and the helpers do not.
-  if (argc < 2 || std::strcmp(argv[1], "lock") == 0 || std::strcmp(argv[1], "config") == 0) {
+  // The shell and the config CLI read the config roots; `msg` and the helpers do not. The lock process moves them
+  // itself, unless it has to leave the user's files alone.
+  if (argc < 2 || std::strcmp(argv[1], "config") == 0) {
     noctalia::config::moveLegacyHomes();
   }
 
@@ -321,8 +331,10 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
     if (std::strcmp(argv[1], "msg") == 0)
       return noctalia::ipc::runCli(argc, argv);
     // Internal mode for PAM authentication after re-exec.
-    if (std::strcmp(argv[1], "pam-helper") == 0)
+    if (std::strcmp(argv[1], "pam-helper") == 0) {
+      lock_recovery::restoreUserEnvironment();
       return PamAuthenticator::runHelperMode(argc, argv);
+    }
     if (std::strcmp(argv[1], "lock-helper") == 0)
       return runLockHelper(argc, argv);
     if (std::strcmp(argv[1], "lock") == 0) {

@@ -74,12 +74,14 @@ in_session() { # command|exec CMD...
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-0 ANDROMEDA_SOCKET="$RUNTIME/andromeda-wayland-0.sock" "${@:2}"
 }
 
-# stable_grim [-g GEOMETRY] FILE: shoot once two grabs 0.2 s apart are identical (fades settle). Exported into with_noctalia.
+# stable_grim [-g GEOMETRY] FILE: shoot once two grabs 0.2 to 0.7 s apart are identical (fades settle). The pause grows
+# from try to try: with one length, a slow computer's grabs can fall in step with a blinking caret and always differ.
+# Exported into with_noctalia.
 stable_grim() {
-  local g=()
+  local g=() try
   [[ $1 == -g ]] && { g=(-g "$2"); shift 2; }
-  for _ in $(seq 25); do
-    grim "${g[@]}" "$1.prev"; sleep 0.2; grim "${g[@]}" "$1"
+  for try in {0..24}; do
+    grim "${g[@]}" "$1.prev"; sleep "0.$((2 + try % 6))"; grim "${g[@]}" "$1"
     cmp -s "$1.prev" "$1" && { rm -f "$1.prev"; return 0; }
   done
   echo "FAIL: the screen did not settle for $1"

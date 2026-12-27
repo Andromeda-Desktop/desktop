@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocols/loop_state.h"
+
 #include <array>
 #include <optional>
 #include <span>
@@ -9,12 +11,6 @@
 #include <utility>
 
 namespace andromeda {
-
-  // True only for the process systemd started directly. Descendants inherit
-  // SYSTEMD_EXEC_PID, so comparing it with the current pid prevents nested or
-  // manually launched compositors from attaching applications to a host
-  // Andromeda session.
-  [[nodiscard]] bool isDirectSystemdService(pid_t currentPid, const char* systemdExecPid);
 
   // Return the deepest service or scope unit from cgroup file contents.
   // Empty means the process is not owned by a recognizable systemd unit.

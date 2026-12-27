@@ -4,7 +4,7 @@ Documentation=https://github.com/noctalia-dev/andromeda
 Wants=graphical-session-pre.target andromeda-session.target
 Requires=andromeda.socket
 After=graphical-session-pre.target andromeda.socket
-# Three crashes in a minute end the session cleanly instead of looping.
+# Three crashes in a minute end the session cleanly instead of looping; the last of these starts is plain.
 StartLimitBurst=3
 StartLimitIntervalSec=60
 OnFailure=andromeda-shutdown.target
@@ -15,11 +15,16 @@ Before=andromeda-session.target graphical-session.target
 [Service]
 Type=notify
 Slice=session.slice
+# Apps run at 200: when memory runs out, the kernel ends one of them before the desktop (protocol/oom_score.h).
+OOMScoreAdjust=100
 # Finishes a setup import or undo that a power cut stopped, before anything reads the settings.
 ExecStartPre=-/usr/lib/andromeda/andromeda-setup recover
 ExecStart=@ANDROMEDA_EXECUTABLE@
 # The second failure soon after an import brings the settings before it back.
 ExecStopPost=-/usr/lib/andromeda/andromeda-setup session-end compositor
+# One line per crash, with the time after boot: after two of them in a minute the third start is plain, without effects,
+# window rules and the user's start commands (compositor/src/config/plain_start.h). A clean end forgets them.
+ExecStopPost=/bin/sh -c 'f=$XDG_RUNTIME_DIR/andromeda-compositor-crashes; case $SERVICE_RESULT in success) rm -f "$f" ;; signal | core-dump | exit-code | watchdog) read -r up idle < /proc/uptime && echo "$up" >> "$f" ;; esac'
 # A crash or a hung event loop restarts the compositor; andromeda.socket keeps the listening socket, so clients
 # reconnect to the same WAYLAND_DISPLAY.
 Restart=on-failure

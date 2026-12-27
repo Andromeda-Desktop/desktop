@@ -798,9 +798,15 @@ namespace andromeda {
     if (scheduledSize().width != geo.width || scheduledSize().height != geo.height) {
       // Once the latest compositor size request is committed, a floating
       // client owns its size. Direct assignment avoids an echo configure.
+      const auto before = scheduledSize();
       adoptScheduledSize(geo.width, geo.height);
       const wlr_box usable = floatingUsableArea();
-      if (placeNew) {
+      if (!placeNew && !requested && !openingSize && pinned() && !attached() && before.width > 0 && before.height > 0) {
+        const wlr_box was{.x = layoutTargetX(), .y = layoutTargetY(), .width = before.width, .height = before.height};
+        const FloatingPoint origin = nearEdgeOrigin(was, geo.width, geo.height, usable);
+        setPosition(origin.x, origin.y);
+        rememberFloatingPosition();
+      } else if (placeNew) {
         placeInUsableArea(m_initialRules.defaultPosition);
       } else if (!requested
           && !openingSize

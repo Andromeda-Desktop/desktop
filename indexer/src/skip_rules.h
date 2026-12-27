@@ -13,6 +13,12 @@ namespace andromeda::index {
   // A folder holding one of these markers is skipped with everything below it (build output, opt-out markers).
   [[nodiscard]] bool skipMarkerName(std::string_view name);
 
+  // The files below a folder with one of these in it are the parts of a program, a game or a project: its sounds and
+  // pictures are no music and no photos of the user. `folded`: the name as foldName gives it.
+  [[nodiscard]] bool programFile(std::string_view folded);
+  // Folders of sounds for a phone or of a chat app's own stickers and voice messages, and where Steam keeps its games.
+  [[nodiscard]] bool programFolder(std::string_view folded);
+
   // The marker that makes a folder a repository (EntryType::Repo).
   inline constexpr std::string_view kRepoMarker = ".git";
 

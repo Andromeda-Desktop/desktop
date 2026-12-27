@@ -227,9 +227,10 @@ void PhotoInk::setPhoto(const photo_edit::Picture* photo, int version) {
 }
 
 void PhotoInk::setRecipe(const photo_edit::Recipe& recipe) {
-  m_grade = recipe.grade;
+  const photo_edit::Recipe worn = photo_edit::worn(recipe);
+  m_light = {.turns = worn.turns, .mirror = worn.mirror, .grade = worn.grade, .parts = worn.parts, .marks = {}};
   // For the turned photo, which is what this node is given.
-  photo_edit::Recipe shows{.degrees = recipe.degrees, .cx = recipe.cx, .cy = recipe.cy, .cw = recipe.cw, .ch = recipe.ch, .grade = {}, .marks = {}};
+  photo_edit::Recipe shows{.degrees = recipe.degrees, .cx = recipe.cx, .cy = recipe.cy, .cw = recipe.cw, .ch = recipe.ch, .grade = {}, .parts = {}, .marks = {}};
   std::ranges::copy_if(recipe.marks, std::back_inserter(shows.marks), &Mark::hides);
   if (shows != m_shows) {
     m_shows = std::move(shows);
@@ -594,12 +595,19 @@ void PhotoInk::layoutMarks(Renderer& renderer) {
     const bool alive = shown.texture.id != 0 && shown.texture.generation == textures.generation() && shown.mark.points.size() > 0;
     shown.node->setVisible(!m_typing || m_typing->index != static_cast<int>(index));
     if (blur) {
-      if (!alive || shown.mark != mark || shown.photo != m_photoVersion || shown.from != m_shows) {
+      // The light of a part lies in the pixels, any other in the shader.
+      const bool parted = !m_light.parts.empty();
+      const photo_edit::Recipe baked = parted ? m_light : photo_edit::Recipe{};
+      if (!alive || shown.mark != mark || shown.photo != m_photoVersion || shown.from != m_shows || shown.light != baked) {
         if (m_photo == nullptr || m_photo->rgba.empty()) {
           continue;
         }
-        const auto small = photo_marks::blurred(m_photo->rgba.data(), {.width = m_photo->width, .height = m_photo->height}, m_shows, mark);
+        auto small = photo_marks::blurred(m_photo->rgba.data(), {.width = m_photo->width, .height = m_photo->height}, m_shows, mark);
+        if (parted) {
+          photo_marks::lightBlurred(small, m_light, mark);
+        }
         shown.from = m_shows;
+        shown.light = baked;
         if (!alive) {
           shown.texture = {};
         }
@@ -613,7 +621,7 @@ void PhotoInk::layoutMarks(Renderer& renderer) {
       shown.node->setPosition(at.x - m_place.crop.x - (w / 2.0F), at.y - m_place.crop.y - (h / 2.0F));
       shown.node->setRotation((mark.degrees + m_place.degrees) * std::numbers::pi_v<float> / 180.0F);
       photo_shader::setShape(*shown.node, photo_marks::kCorner * m_place.longer);
-      photo_shader::setGrade(*shown.node, m_grade);
+      photo_shader::setGrade(*shown.node, parted ? photo_edit::Grade{} : m_light.grade);
     } else {
       const auto area = photo_marks::areaOf(mark, view);
       const bool same = alive && shown.view == view && onlyMoved(shown.mark, mark) && area.width <= shown.area.width + 1 && area.height <= shown.area.height + 1;
