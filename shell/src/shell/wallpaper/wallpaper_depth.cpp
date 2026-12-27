@@ -379,6 +379,11 @@ void WallpaperDepth::pump() {
           return decoded;
         }
         const auto image = loadImageFile(path, kLongSide);
+        // Replaced while it was read: what came in, a picture or an error, is not of the version `key` names.
+        if (fileKey(path) != key) {
+          decoded.outcome = Decoded::Outcome::Changed;
+          return decoded;
+        }
         if (!image) {
           decoded.error = image.error();
           return decoded;

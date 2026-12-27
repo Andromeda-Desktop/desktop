@@ -170,9 +170,12 @@ namespace {
         rgba[at] = 255;
       }
       const auto png = encodePng(rgba.data(), wallpaper.width, wallpaper.height);
-      std::ofstream(wallpaper.path, std::ios::binary | std::ios::trunc)
+      // Complete and with its own time from the first moment, as a program that saves a picture does it.
+      const std::string saving = wallpaper.path + ".new";
+      std::ofstream(saving, std::ios::binary | std::ios::trunc)
           .write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
-      fs::last_write_time(wallpaper.path, fs::file_time_type{} + std::chrono::seconds(wallpaper.version));
+      fs::last_write_time(saving, fs::file_time_type{} + std::chrono::seconds(wallpaper.version));
+      fs::rename(saving, wallpaper.path);
     }
 
     void want(bool wanted) {
@@ -400,6 +403,27 @@ namespace {
     TEST_CHECK(!awaitWorker(200) && f.cachedMasks() == 0);
   }
 
+  // A picture that takes the place of the old one while a worker reads it: a failure on it counts for the new version,
+  // so the helper never sees it twice. The delay sweeps over the time a worker needs.
+  void checkReplacedWhileRead() {
+    Fixture f;
+    f.want(true);
+    for (int round = 0; round < 200; ++round) {
+      f.helper.failed.clear(); // the shades come round again
+      f.write(0);
+      f.show({0});
+      TEST_CHECK(awaitWorker()); // the lookup; its answer starts the read
+      const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(2 * round);
+      while (std::chrono::steady_clock::now() < until) {
+      }
+      f.write(0);
+      f.awaitHelper();
+      f.helper.finish(Reply::BadExit);
+      f.show({0});
+      f.settle({0});
+    }
+  }
+
   void checkRandomSequences() {
     for (unsigned seed = 1; seed <= 60; ++seed) {
       std::mt19937 random(seed);
@@ -480,6 +504,7 @@ int main() {
   checkLateAndStaleResults();
   checkCacheKeepsTheRecentlyUsed();
   checkDestroyedWhileRunning();
+  checkReplacedWhileRead();
   checkRandomSequences();
   std::println("wallpaper_depth: ok");
   return 0;
