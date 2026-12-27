@@ -53,6 +53,7 @@
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_content_screenshot.h"
 #include "shell/settings/settings_content_windows.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sidebar.h"
@@ -1150,6 +1151,12 @@ void SettingsWindow::addPageTitle(float scale) {
     );
     row->addChild(ui::toggle({.checked = shown->on, .scale = scale, .onChange = shown->set}));
   }
+  // The rest of how the desktop looks is one page over.
+  if (m_selectedSection == "appearance" && m_detail.empty()) {
+    const std::string name = i18n::tr("settings.appearance-page.desktop-layout");
+    row->addChild(ui::spacer());
+    row->addChild(settings::group::more(name, name, scale, [this] { navigateTo("desktop-layout"); }));
+  }
   if (android) {
     if (auto actions = settings::androidTitleActions(androidContext(scale)); actions != nullptr) {
       row->addChild(ui::spacer());
@@ -1480,7 +1487,6 @@ void SettingsWindow::addAppearanceContent(const std::function<settings::Settings
       .renderer = &m_surface->renderTarget().renderer(),
       .wallpaper = pictureWallpaper(),
       .parts = openParts(),
-      .openDesktop = [this] { navigateTo("desktop-layout"); },
   };
   settings::addSettingsAppearance(*m_contentContainer, ctx);
 }

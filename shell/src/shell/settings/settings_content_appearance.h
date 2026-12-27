@@ -20,7 +20,6 @@ namespace settings {
     Renderer* renderer = nullptr;
     std::string wallpaper;
     OpenPart parts;
-    std::function<void()> openDesktop;
   };
 
   // The Appearance page: the look as pictures and the main color, the text, then glass, corners and motion; "More" by a
