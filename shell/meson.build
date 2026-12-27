@@ -1944,7 +1944,7 @@ if build_tests
       endif
       test_exe = executable(test_name + '_test',
         sources: files('tests' / (test_name + '_test.cpp')),
-        dependencies: _test_dep,
+        dependencies: test_name == 'color_profile' ? [_test_dep, dependency('zlib')] : [_test_dep],
         override_options: ['b_ndebug=false'],
       )
       test_args = []

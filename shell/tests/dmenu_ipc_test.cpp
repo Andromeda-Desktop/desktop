@@ -47,7 +47,7 @@ int main() {
     service.setPanelManager(&manager);
     TEST_CHECK(service.start());
 
-    const auto path = noctalia::launcher::resolveDmenuSocketPath().path;
+    const auto path = andromeda::launcher::resolveDmenuSocketPath().path;
     const auto end = Clock::now() + std::chrono::seconds(10);
     const ipc::Fd client = ipc::connectTo(path, end);
     TEST_CHECK(static_cast<bool>(client));
