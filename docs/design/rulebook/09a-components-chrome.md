@@ -7,9 +7,9 @@ Notation: h height, r radius, p padding (vertical / horizontal), g gap. "R5" etc
 | Part | Spec |
 |---|---|
 | island | h 32, capsule, bar glass (§5.2), E2; both ends 16 (`island.end_inset`), items 12 apart (`island.symbol_gap`), a symbol and its own word 8. All three count from what is drawn, not from a symbol's square: a Bluetooth rune fills half of it, the wireless fan nearly all. A symbol's place follows its usual state, so a change of state moves nothing; its hit area keeps the whole square and half of each gap (user, 2026-12-23) |
-| left islands | launcher 16 and the workspace track in the first; app icon 16, g 8 (R4), app name headline in the second, at most 200 wide with its ends |
+| left islands | launcher 18 (`component.bar.icon`, user, 2026-12-27) and the workspace track in the first; app icon 18, g 8 (R4), app name headline in the second, at most 200 wide with its ends |
 | workspace track | dots: 7 round, gap 5; the current workspace is a 20 x 7 capsule in label_1, others label_3 (user, 2026-11-02; replaces the lens cells); at most seven show, the current one in the middle, and an end dot is 4 while more follow; beside the dock (§9.4) the track has one length |
-| right island | status symbols 16, in one even row with no hairline; clock headline, tabular |
+| right island | status symbols 18, in one even row with no hairline; clock headline, tabular |
 | ends | the left island starts with a launcher button; the right island ends with a Control Center button; a status symbol (Wi-Fi, Bluetooth) opens its own detail page (user, 2026-11-18) |
 | bell with a count | h 13 capsule, accent, 700 9.5 on_accent, "99+" cap, on the bell's upper right corner: it starts 10.6 into the bell's box of 16 and 3.8 above it, and the bell gives way with a gap of 1. The bell keeps its place while the count has one or two digits (user, 2026-12-27) |
 | typing language | short name (US, NP) as body text before the status symbols, only with two or more typing languages; a click opens a menu (§9.9) of their full names, the current one checked, and Keyboard Settings |

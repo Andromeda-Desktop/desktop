@@ -29,8 +29,8 @@ const char* StatsSymbol::glyphName(stats_pick::Metric metric) {
   return "cpu";
 }
 
-StatsSymbol::StatsSymbol(stats_pick::Metric metric, float scale)
-    : m_size(std::round(Tokens::sizeSymbol * scale)), m_owned(std::make_unique<Node>()) {
+StatsSymbol::StatsSymbol(stats_pick::Metric metric, float size, float scale)
+    : m_size(std::round(size * scale)), m_owned(std::make_unique<Node>()) {
   m_owned->setHitTestVisible(false);
   m_owned->setSize(m_size, m_size);
   m_owned->addChild(ui::glyph({.out = &m_glyph, .glyph = glyphName(metric), .glyphSize = m_size, .color = inkOf(false)}));

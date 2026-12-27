@@ -55,7 +55,7 @@ void BluetoothWidget::create() {
       ui::glyph({
           .out = &m_glyph,
           .glyph = "bluetooth",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
       })
   );
@@ -147,7 +147,7 @@ void BluetoothWidget::syncState(Renderer& renderer) {
   }
 
   m_glyph->setGlyph(glyphForState(s, numConnected));
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
   m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
   m_glyph->measure(renderer);
 

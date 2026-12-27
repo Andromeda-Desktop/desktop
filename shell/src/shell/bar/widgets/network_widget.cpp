@@ -90,7 +90,7 @@ void NetworkWidget::create() {
       ui::glyph({
           .out = &m_vpnGlyph,
           .glyph = "shield-check",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
           .visible = false,
       })
@@ -100,7 +100,7 @@ void NetworkWidget::create() {
       ui::glyph({
           .out = &m_underGlyph,
           .glyph = "wifi",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label3)),
           .visible = false,
       })
@@ -110,7 +110,7 @@ void NetworkWidget::create() {
       ui::glyph({
           .out = &m_glyph,
           .glyph = "wifi-off",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
       })
   );
@@ -120,7 +120,7 @@ void NetworkWidget::create() {
       ui::spinner({
           .out = &m_spinner,
           .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
-          .spinnerSize = Style::baseGlyphSize * 0.8F * m_contentScale,
+          .spinnerSize = Tokens::componentBarIcon * 0.8F * m_contentScale,
           .visible = false,
       })
   );
@@ -160,7 +160,7 @@ void NetworkWidget::doLayout(Renderer& renderer, float containerWidth, float con
   syncState(renderer);
 
   if (m_vpnGlyph != nullptr && m_vpnGlyph->visible()) {
-    m_vpnGlyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+    m_vpnGlyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
     m_vpnGlyph->measure(renderer);
   }
   m_glyph->measure(renderer);
@@ -351,7 +351,7 @@ void NetworkWidget::syncState(Renderer& renderer) {
     m_vpnGlyph->setVisible(showVpn);
     if (showVpn) {
       m_vpnGlyph->setGlyph(vpnGlyph);
-      m_vpnGlyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+      m_vpnGlyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
       m_vpnGlyph->setColor(vpnInk);
       m_vpnGlyph->measure(renderer);
     }
@@ -375,21 +375,21 @@ void NetworkWidget::syncState(Renderer& renderer) {
   if (!look.cycling) {
     m_glyph->setGlyph(look.glyph);
   }
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
   const bool showsDropped = look.dim && vpnDropped && m_vpnStatusMode == VpnStatusMode::Replace;
   m_glyph->setColor(showsDropped ? vpnInk : look.dim ? dimInk : ink);
   m_glyph->measure(renderer);
   m_underGlyph->setVisible(look.under != nullptr && !showSpinner);
   if (look.under != nullptr) {
     m_underGlyph->setGlyph(look.under);
-    m_underGlyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+    m_underGlyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
     m_underGlyph->setColor(dimInk);
     m_underGlyph->measure(renderer);
   }
 
   if (m_spinner != nullptr) {
     m_spinner->setVisible(showSpinner);
-    m_spinner->setSpinnerSize(Style::baseGlyphSize * 0.8F * m_contentScale);
+    m_spinner->setSpinnerSize(Tokens::componentBarIcon * 0.8F * m_contentScale);
     if (showSpinner && !m_spinner->spinning()) {
       m_spinner->start();
     } else if (!showSpinner && m_spinner->spinning()) {

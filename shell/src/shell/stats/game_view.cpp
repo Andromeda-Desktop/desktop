@@ -270,7 +270,7 @@ void GameView::build(float width, float height) {
   for (std::size_t i = 0; i < kReadings.size(); ++i) {
     Reading& reading = m_readings[i];
     auto row = ui::row({.out = &reading.row, .align = FlexAlign::Center, .gap = Tokens::spaceP8 * s});
-    reading.symbol = std::make_unique<StatsSymbol>(kReadings[i].first, s);
+    reading.symbol = std::make_unique<StatsSymbol>(kReadings[i].first, Tokens::sizeSymbol, s);
     row->addChild(reading.symbol->takeRoot());
     row->addChild(ui::label({
         .text = i18n::tr(kReadings[i].second), .fontSize = Style::fontSizeBody * s, .fontWeight = FontWeight::Medium,
