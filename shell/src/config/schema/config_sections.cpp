@@ -1,38 +1,17 @@
 #include "config/schema/config_sections.h"
 
+#include "config/feature_settings.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/engine.h"
 
 #include <algorithm>
 #include <array>
+#include <format>
+#include <stdexcept>
 #include <utility>
 
 namespace andromeda::config::schema {
   namespace {
-
-    template <typename T> SectionSpec makeSection(std::string_view name, T Config::* member, const Schema<T>& schema) {
-      return SectionSpec{
-          .name = name,
-          .read =
-              [name, member, &schema](const toml::table& tbl, Config& out, Diagnostics& diag) {
-                T candidate = out.*member;
-                readInto(tbl, candidate, schema, name, diag);
-                out.*member = std::move(candidate);
-              },
-          .write = [member, &schema](const Config& in) { return writeTable(in.*member, schema); },
-          .collectUnknown = [name, &schema](
-                                const toml::table& tbl, std::vector<std::string>& unknown
-                            ) { collectUnknownKeys(tbl, schema, name, unknown); },
-          .listPaths = [name, &schema](std::vector<std::string>& paths) { listSettingPaths(schema, name, paths); },
-          .checkAgainstDefaults =
-              [name, &schema](const toml::table& tbl, Diagnostics& diag) {
-                T defaults{};
-                readInto(tbl, defaults, schema, name, diag);
-              },
-          .sectionEqual = [member](const Config& a, const Config& b) { return a.*member == b.*member; },
-          .allowUnknownPaths = {},
-      };
-    }
 
     const std::vector<SectionSpec>& sectionTable() {
       static const std::vector<SectionSpec> table = [] {
@@ -64,7 +43,6 @@ namespace andromeda::config::schema {
         t.push_back(makeSection("bluetooth", &Config::bluetooth, bluetoothSchema()));
         t.push_back(makeSection("nightlight", &Config::nightlight, nightlightSchema()));
         t.push_back(makeSection("location", &Config::location, locationSchema()));
-        t.push_back(makeSection("idle", &Config::idle, idleSchema()));
         t.push_back(makeSection("dock", &Config::dock, dockSchema()));
         t.push_back(makeSection("desktop_icons", &Config::desktopIcons, desktopIconsSchema()));
         t.push_back(makeSection("hot_corners", &Config::hotCorners, hotCornersSchema()));
@@ -72,6 +50,20 @@ namespace andromeda::config::schema {
         t.push_back(makeSection("control_center", &Config::controlCenter, controlCenterSchema()));
         t.push_back(makeSection("plugins", &Config::plugins, pluginsSchema()));
         t.push_back(makeSection("hooks", &Config::hooks, hooksSchema()));
+
+        // A root feature's row stands after the section it names: rows are loaded, warned about and exported in order.
+        for (const FeatureSettings* feature : featureSettings()) {
+          if (!feature->rootRow) {
+            continue;
+          }
+          const auto previous = std::ranges::find(t, feature->after, &SectionSpec::name);
+          if (previous == t.end()) {
+            throw std::logic_error(
+                std::format("no section {} for [{}] to follow", feature->after, feature->rootRow->name)
+            );
+          }
+          t.insert(std::next(previous), *feature->rootRow);
+        }
 
         return t;
       }();

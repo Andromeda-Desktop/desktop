@@ -11,8 +11,8 @@ namespace andromeda::config {
 
   struct FeatureSettings;
 
-  // The settings of every feature that keeps a table inside one section, each in the type its feature declares
-  // (feature_settings.h). The store copies and compares them without knowing the types. 500 files include this header
+  // The settings of every feature that keeps a table inside one section, or at the root (""), each in the type its
+  // feature declares (feature_settings.h). The store copies and compares them without knowing the types. 500 files include this header
   // through config_types.h: it stays free of toml++ and of the schema.
   class FeatureValues {
   public:

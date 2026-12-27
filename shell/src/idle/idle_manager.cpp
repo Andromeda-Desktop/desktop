@@ -1,6 +1,5 @@
 #include "idle/idle_manager.h"
 
-#include "config/config_types.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
 #include "ext-idle-notify-v1-client-protocol.h"
@@ -207,14 +206,14 @@ void IdleManager::setOnBattery(bool onBattery) {
   }
 }
 
-double IdleManager::effectiveTimeoutSeconds(const IdleBehaviorConfig& config) const {
+double IdleManager::effectiveTimeoutSeconds(const IdleBehavior& config) const {
   if (m_sessionLocked && std::isfinite(config.lockedTimeoutSeconds) && config.lockedTimeoutSeconds > 0.0) {
     return config.lockedTimeoutSeconds;
   }
   return config.timeoutSeconds;
 }
 
-std::uint32_t IdleManager::effectiveTimeoutMilliseconds(const IdleBehaviorConfig& config) const {
+std::uint32_t IdleManager::effectiveTimeoutMilliseconds(const IdleBehavior& config) const {
   const double timeout = effectiveTimeoutSeconds(config);
   const bool sourceMatches = config.power == "any" || (config.power == "battery") == m_onBattery;
   if (m_away || !config.enabled || !sourceMatches || !std::isfinite(timeout) || timeout <= 0.0) {
@@ -223,7 +222,7 @@ std::uint32_t IdleManager::effectiveTimeoutMilliseconds(const IdleBehaviorConfig
   return timeoutSecondsToMilliseconds(timeout);
 }
 
-void IdleManager::reload(const IdleConfig& config) {
+void IdleManager::reload(const IdleSettings& config) {
   // The new behaviors never see the input that would undo a dimmed or dark screen, so it is undone here.
   cancelActiveGrace(true);
   for (auto& behavior : m_behaviors) {
@@ -350,7 +349,7 @@ void IdleManager::recreateBehaviorNotifications() {
   kLog.debug("idle behavior notifications re-armed");
 }
 
-void IdleManager::createBehavior(const IdleBehaviorConfig& config) {
+void IdleManager::createBehavior(const IdleBehavior& config) {
   if (!config.enabled) {
     return;
   }
@@ -405,7 +404,7 @@ void IdleManager::runResumeBehavior(BehaviorState& behavior) {
   }
 }
 
-bool IdleManager::runAction(const IdleBehaviorConfig& behavior, const IdleActionRequest& action) const {
+bool IdleManager::runAction(const IdleBehavior& behavior, const IdleActionRequest& action) const {
   if (action.kind == IdleActionKind::None) {
     return true;
   }

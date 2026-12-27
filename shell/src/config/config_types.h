@@ -153,26 +153,6 @@ struct ShellGreeterSyncConfig {
   bool operator==(const ShellGreeterSyncConfig&) const = default;
 };
 
-struct IdleBehaviorConfig {
-  std::string name;
-  bool enabled = true;
-  double timeoutSeconds = 0.0;
-  /// lock | dim | screen_off | suspend | lock_and_suspend | hibernate | command (custom shell strings)
-  std::string action;
-  std::string command;
-  std::string resumeCommand;
-  /// When `action` is `suspend`, lock the session before running suspend so lock surfaces are ready (recommended).
-  bool lockBeforeSuspend = true;
-  /// Shorter timeout (seconds) applied only while the session is locked; 0 = always use timeoutSeconds.
-  double lockedTimeoutSeconds = 0.0;
-  /// any | battery | ac: the behavior runs only while the machine is on that power source.
-  std::string power = "any";
-
-  bool operator==(const IdleBehaviorConfig&) const = default;
-};
-
-[[nodiscard]] OverrideRows overrideRows(const std::vector<IdleBehaviorConfig>& behaviors);
-
 struct NotificationFilterConfig {
   std::string name;
   bool enabled = true;
@@ -223,53 +203,6 @@ struct FocusFilterConfig {
 
   bool operator==(const FocusFilterConfig&) const = default;
 };
-
-struct IdleConfig {
-  std::vector<IdleBehaviorConfig> behaviors;
-  // The presence sensor (System1 Sensors.ClaimPresence): "off", "dim", or "lock" (dim, then lock leaveDelaySeconds
-  // later) when you leave; wake a blanked screen when you come back within a minute.
-  std::string onLeave = "off";
-  bool wakeOnApproach = false;
-  int leaveDelaySeconds = 30;
-  /// Block logind handle-lid-switch so apps stay awake when the laptop lid is closed.
-  bool keepAwakeOnLid = false;
-
-  bool operator==(const IdleConfig&) const = default;
-};
-
-[[nodiscard]] std::vector<IdleBehaviorConfig> defaultIdleBehaviors();
-
-enum class IdleActionKind : std::uint8_t {
-  None = 0,
-  Command,
-  Lock,
-  ScreenOff,
-  ScreenOn,
-  Dim,
-  Undim,
-  Suspend,
-  LockAndSuspend,
-  Hibernate,
-};
-
-struct IdleActionRequest {
-  IdleActionKind kind = IdleActionKind::None;
-  std::string command;
-  bool lockBeforeSuspend = true;
-
-  bool operator==(const IdleActionRequest&) const = default;
-};
-
-struct ResolvedIdleBehavior {
-  IdleActionRequest idleAction;
-  IdleActionRequest resumeAction;
-  std::string resumeCommand;
-
-  bool operator==(const ResolvedIdleBehavior&) const = default;
-};
-
-void normalizeIdleBehaviorAction(IdleBehaviorConfig& behavior);
-[[nodiscard]] ResolvedIdleBehavior resolveIdleBehaviorActions(const IdleBehaviorConfig& behavior);
 
 [[nodiscard]] std::vector<KeyChord> defaultKeybindSet(KeybindAction action);
 
@@ -1400,7 +1333,7 @@ struct Config {
   BluetoothConfig bluetooth;
   NightLightConfig nightlight;
   LocationConfig location;
-  IdleConfig idle;
+  andromeda::config::FeatureValues features{""}; // the features whose section is at the root
   HooksConfig hooks;
   ThemeConfig theme;
   ControlCenterConfig controlCenter;
@@ -1431,7 +1364,7 @@ struct ConfigChangeSet {
   bool bluetooth = true;
   bool nightlight = true;
   bool location = true;
-  bool idle = true;
+  bool features = true; // Config::features
   bool hooks = true;
   bool theme = true;
   bool controlCenter = true;
@@ -1461,7 +1394,7 @@ struct ConfigChangeSet {
         || bluetooth
         || nightlight
         || location
-        || idle
+        || features
         || hooks
         || theme
         || controlCenter

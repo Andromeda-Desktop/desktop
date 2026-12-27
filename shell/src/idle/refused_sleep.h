@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "idle/idle_action.h"
 
 #include <optional>
 #include <utility>

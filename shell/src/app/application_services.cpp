@@ -1616,7 +1616,7 @@ void Application::initWaylandCallbacks() {
     }
   });
   m_idleInhibitor.setLidChangeCallback([this, shouldRefreshControlCenter] {
-    if (m_configService.config().idle.keepAwakeOnLid != m_idleInhibitor.lidKeepAwake()) {
+    if (idleSettings(m_configService.config()).keepAwakeOnLid != m_idleInhibitor.lidKeepAwake()) {
       m_configService.setOverride({"idle", "keep_awake_on_lid"}, m_idleInhibitor.lidKeepAwake());
     }
     m_settingsWindow.onPowerChanged();
@@ -2903,7 +2903,7 @@ void Application::applyBrightnessSchedule() {
 }
 
 void Application::syncPresenceSettings() {
-  const auto& idle = m_configService.config().idle;
+  const auto& idle = idleSettings(m_configService.config());
   const bool bus = m_systemBus != nullptr;
   using Leave = PresenceWatch::Leave;
   Leave onLeave = idle.onLeave == "dim" ? Leave::Dim : idle.onLeave == "lock" ? Leave::Lock : Leave::Off;

@@ -2,6 +2,7 @@
 #include "config/config_merge.h"
 #include "config/config_service.h"
 #include "config/config_validate.h"
+#include "config/feature_settings.h"
 #include "config/safe_layer.h"
 #include "config/schema/ranges.h"
 #include "config/widget_config.h"
@@ -52,6 +53,26 @@ namespace {
       key += part;
     }
     return key;
+  }
+
+  // Where the order stands of the feature's named rows at `path`; nullopt when no feature has named rows there.
+  std::optional<std::vector<std::string>> rowOrderPath(std::vector<std::string> path) {
+    for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
+      if (feature->namedRows.key.empty()) {
+        continue;
+      }
+      std::vector<std::string> rows;
+      if (!feature->section.empty()) {
+        rows.emplace_back(feature->section);
+      }
+      rows.emplace_back(feature->table.key);
+      rows.emplace_back(feature->namedRows.key);
+      if (path == rows) {
+        path.back() = feature->namedRows.orderKey;
+        return path;
+      }
+    }
+    return std::nullopt;
   }
 
   template <typename T, typename Equal>
@@ -241,7 +262,7 @@ namespace {
         && a.bluetooth == b.bluetooth
         && a.nightlight == b.nightlight
         && a.location == b.location
-        && a.idle == b.idle
+        && a.features == b.features
         && a.hooks == b.hooks
         && a.theme == b.theme
         && a.accessibility == b.accessibility
@@ -632,7 +653,7 @@ ConfigChangeSet computeConfigChangeSet(const Config& prev, const Config& next) {
       .bluetooth = !(prev.bluetooth == next.bluetooth),
       .nightlight = !(prev.nightlight == next.nightlight),
       .location = !(prev.location == next.location),
-      .idle = !(prev.idle == next.idle),
+      .features = !(prev.features == next.features),
       .hooks = !(prev.hooks == next.hooks),
       .theme = !(prev.theme == next.theme),
       .controlCenter = !(prev.controlCenter == next.controlCenter),
@@ -1051,8 +1072,8 @@ bool ConfigService::hasEffectiveOverride(const std::vector<std::string>& path) c
 std::optional<Config> ConfigService::configWithoutOverride(const std::vector<std::string>& path) const {
   toml::table without = m_overridesTable;
   eraseOverridePath(without, path, overridePreserveDepthForPath(path));
-  if (path.size() == 2 && path[0] == "idle" && path[1] == "behavior") {
-    eraseOverridePath(without, {"idle", "behavior_order"}, overridePreserveDepthForPath(path));
+  if (const auto order = rowOrderPath(path)) {
+    eraseOverridePath(without, *order, overridePreserveDepthForPath(path));
   }
   return configForOverrides(without);
 }
@@ -1210,7 +1231,8 @@ std::optional<Config> ConfigService::configForOverrides(const toml::table& overr
   andromeda::config::LegacyConfigIssues issues;
   andromeda::config::normalizeLegacyConfig(merged, issues);
   if (mergeResult.loadedFiles.empty() && overrides.empty()) {
-    parsed.idle.behaviors = defaultIdleBehaviors();
+    andromeda::config::schema::Diagnostics diag;
+    andromeda::config::resolveFeatures(parsed, toml::table{}, diag);
     parsed.bars.push_back(BarConfig{});
     return parsed;
   }
@@ -1860,8 +1882,8 @@ bool ConfigService::mutateOverrides(
 
   const auto erasePath = [this](toml::table& table, const std::vector<std::string>& path) {
     const bool erased = eraseOverridePath(table, path, overridePreserveDepthForPath(path));
-    if (erased && path.size() == 2 && path[0] == "idle" && path[1] == "behavior") {
-      eraseOverridePath(table, {"idle", "behavior_order"}, overridePreserveDepthForPath(path));
+    if (const auto order = rowOrderPath(path); erased && order) {
+      eraseOverridePath(table, *order, overridePreserveDepthForPath(path));
     }
     return erased;
   };
@@ -2149,8 +2171,8 @@ void ConfigService::loadThemeOverridesTable() {
 }
 
 std::vector<SettingChange> ConfigService::overrideChanges() const {
-  // A bar, a monitor override or an idle behavior that only the overrides file holds comes and goes as one value: its
-  // last key back at the default would leave an empty one behind.
+  // A bar, a monitor override or a feature's named row that only the overrides file holds comes and goes as one value:
+  // its last key back at the default would leave an empty one behind.
   return changedValues(m_persistedOverridesTable, m_overridesTable, {}, [this](const std::vector<std::string>& path) {
     const auto named = [&path](std::initializer_list<std::string_view> table) {
       return path.size() == table.size() + 1
@@ -2170,7 +2192,7 @@ std::vector<SettingChange> ConfigService::overrideChanges() const {
     if (named({"dock", "monitor"})) {
       return !m_configFileDockMonitorOverrideNames.contains(path[2]);
     }
-    return named({"idle", "behavior"});
+    return path.size() > 1 && rowOrderPath({path.begin(), std::prev(path.end())}).has_value();
   });
 }
 

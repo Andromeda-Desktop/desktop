@@ -793,7 +793,7 @@ void ConfigService::fireReloadCallbacks() {
     add(m_lastChange.bluetooth, "bluetooth");
     add(m_lastChange.nightlight, "nightlight");
     add(m_lastChange.location, "location");
-    add(m_lastChange.idle, "idle");
+    add(m_lastChange.features, "features");
     add(m_lastChange.hooks, "hooks");
     add(m_lastChange.theme, "theme");
     add(m_lastChange.controlCenter, "controlCenter");
@@ -1001,7 +1001,8 @@ std::string ConfigService::buildEffectiveConfigFromSources(
 Config ConfigService::makeDefaultConfig() {
   Config config;
   andromeda::config::seedBuiltinWidgets(config);
-  config.idle.behaviors = defaultIdleBehaviors();
+  schema::Diagnostics diag;
+  andromeda::config::resolveFeatures(config, toml::table{}, diag);
   config.bars.push_back(BarConfig{});
   config.plugins.sources = defaultPluginSources();
   andromeda::config::seedTaskbarPins(config);
@@ -1444,22 +1445,28 @@ void ConfigService::notifyLegacyConfigIssues() {
 
 namespace {
 
+  void deepMergeInSection(toml::table& base, const toml::table& overlay, std::string_view section, int depth);
+
+  // For tables inside a feature's table: no key there names a feature.
+  void deepMergeInFeature(toml::table& base, const toml::table& overlay) { deepMergeInSection(base, overlay, {}, 2); }
+
   void deepMergeInSection(toml::table& base, const toml::table& overlay, std::string_view section, int depth) {
     for (const auto& [k, v] : overlay) {
       if (const auto* overlayTbl = v.as_table()) {
         if (auto* baseNode = base.get(k)) {
           if (auto* baseTbl = baseNode->as_table()) {
-            if (depth == 1) {
-              const auto it = std::ranges::find_if(
-                  andromeda::config::featureSettings(),
-                  [section, key = k.str()](const andromeda::config::FeatureSettings* feature) {
-                    return feature->section == section && feature->table.key == key && feature->merge != nullptr;
-                  }
-              );
-              if (it != andromeda::config::featureSettings().end()) {
-                (*it)->merge(*baseTbl, *overlayTbl, &ConfigService::deepMerge);
-                continue;
-              }
+            const auto it = std::ranges::find_if(
+                andromeda::config::featureSettings(),
+                [section, depth, key = k.str()](const andromeda::config::FeatureSettings* feature) {
+                  return depth == (feature->section.empty() ? 0 : 1)
+                      && feature->section == section
+                      && feature->table.key == key
+                      && feature->merge != nullptr;
+                }
+            );
+            if (it != andromeda::config::featureSettings().end()) {
+              (*it)->merge(*baseTbl, *overlayTbl, &deepMergeInFeature);
+              continue;
             }
             deepMergeInSection(*baseTbl, *overlayTbl, depth == 0 ? k.str() : std::string_view{}, depth + 1);
             continue;
@@ -1850,17 +1857,10 @@ void ConfigService::parseConfigTable(
   if (!hasExplicitArray("plugins", "source") && config.plugins.sources.empty()) {
     config.plugins.sources = defaultPluginSources();
   }
-  if (config.idle.behaviors.empty()) {
-    config.idle.behaviors = defaultIdleBehaviors();
-  }
   andromeda::config::seedTaskbarPins(config);
 
-  // Features drop what only the rest of the file shows to be wrong, once config.shell is populated.
-  for (auto& [feature, settings] : config.shell.features.values()) {
-    if (feature->resolve) {
-      feature->resolve(settings, tbl, schemaDiag);
-    }
-  }
+  // Features drop what only the rest of the file shows to be wrong, once the sections are read.
+  andromeda::config::resolveFeatures(config, tbl, schemaDiag);
 
   // Parse [desktop_widgets]
   if (const auto* desktopWidgetsTbl = tbl["desktop_widgets"].as_table()) {
@@ -1923,7 +1923,6 @@ void ConfigService::parseConfigTable(
     }
     kLog.info("{} bar(s) defined", config.bars.size());
     kLog.info("bar order: {}", barOrder);
-    kLog.info("idle behaviors={}", config.idle.behaviors.size());
     std::size_t hookKindsUsed = 0;
     for (const auto& cmds : config.hooks.commands) {
       if (!cmds.empty()) {

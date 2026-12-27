@@ -36,7 +36,6 @@ namespace andromeda::config::schema {
   const Schema<CalendarConfig>& calendarSchema();
   const Schema<NotesConfig>& notesSchema();
   const Schema<HooksConfig>& hooksSchema();
-  const Schema<IdleConfig>& idleSchema();
   const Schema<WallpaperConfig>& wallpaperSchema();
   const Schema<ThemeConfig>& themeSchema();
   const Schema<ShellConfig>& shellSchema();

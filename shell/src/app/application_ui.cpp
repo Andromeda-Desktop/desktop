@@ -1892,7 +1892,7 @@ void Application::initNotificationAndOsd() {
   m_screenFlash.initialize(m_wayland, &m_renderContext);
   m_pluginIdleWatches.initialize(m_wayland);
   m_wayland.setIdleCapabilitiesReadyCallback([this] {
-    m_idleManager.reload(m_configService.config().idle);
+    m_idleManager.reload(idleSettings(m_configService.config()));
     m_pluginIdleWatches.onCapabilitiesReady();
   });
   m_idleManager.initialize(
@@ -1928,7 +1928,7 @@ void Application::initNotificationAndOsd() {
       }
   );
   m_idleManager.setActionRunner(
-      [this](const IdleBehaviorConfig& /*behavior*/, const IdleActionRequest& action) -> bool {
+      [this](const IdleBehavior& /*behavior*/, const IdleActionRequest& action) -> bool {
         return runIdleAction(action);
       }
   );
@@ -1940,8 +1940,8 @@ void Application::initNotificationAndOsd() {
       applyPresence(m_presenceWatch.activity());
     }
   });
-  m_idleManager.reload(m_configService.config().idle);
-  m_idleInhibitor.setLidKeepAwake(m_configService.config().idle.keepAwakeOnLid);
+  m_idleManager.reload(idleSettings(m_configService.config()));
+  m_idleInhibitor.setLidKeepAwake(idleSettings(m_configService.config()).keepAwakeOnLid);
   syncPresenceSettings();
   m_screenSaverModule = m_services.add<ScreenSaverModule>(m_systemBus.get());
   if (!m_services.start(m_configService.config())) {
@@ -1955,9 +1955,9 @@ void Application::initNotificationAndOsd() {
   }
   m_configService.addReloadCallback(
       [this] {
-        if (m_configService.lastChange().idle) {
-          m_idleManager.reload(m_configService.config().idle);
-          m_idleInhibitor.setLidKeepAwake(m_configService.config().idle.keepAwakeOnLid);
+        if (m_configService.lastChange().features) {
+          m_idleManager.reload(idleSettings(m_configService.config()));
+          m_idleInhibitor.setLidKeepAwake(idleSettings(m_configService.config()).keepAwakeOnLid);
           syncPresenceSettings();
         }
       },

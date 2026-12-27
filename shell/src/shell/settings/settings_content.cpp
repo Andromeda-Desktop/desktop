@@ -447,7 +447,7 @@ namespace settings {
           ctx.setScrollTarget(content.children().back().get());
         }
         if (entry.section == SettingsSection::Power && entry.group == "~idle-lock") {
-          if (const auto custom = idle_times::customRuleCount(ctx.config.idle.behaviors); custom > 0) {
+          if (const auto custom = idle_times::customRuleCount(idleSettings(ctx.config).behaviors); custom > 0) {
             page_rows::addFootnote(
                 *activeGroupBody, i18n::trp("settings.idle.custom-rules", static_cast<long>(custom)), scale
             );

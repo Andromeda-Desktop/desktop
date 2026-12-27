@@ -9,7 +9,7 @@
 namespace settings::idle_times {
   namespace {
 
-    bool isKind(const IdleBehaviorConfig& rule, Kind kind) {
+    bool isKind(const IdleBehavior& rule, Kind kind) {
       switch (kind) {
       case Kind::ScreenOff:
         return rule.action == "screen_off";
@@ -42,28 +42,28 @@ namespace settings::idle_times {
     }
 
     // Which sources a rule runs on, as the idle manager decides it.
-    bool covers(const IdleBehaviorConfig& rule, Source source) {
+    bool covers(const IdleBehavior& rule, Source source) {
       return rule.power == "any" || (rule.power == "battery") == (source == Source::Battery);
     }
 
-    bool runs(const IdleBehaviorConfig& rule) {
+    bool runs(const IdleBehavior& rule) {
       return rule.enabled && std::isfinite(rule.timeoutSeconds) && rule.timeoutSeconds > 0.0;
     }
 
-    std::string uniqueName(std::span<const IdleBehaviorConfig> rules, const std::string& base) {
+    std::string uniqueName(std::span<const IdleBehavior> rules, const std::string& base) {
       std::string name = base;
-      for (int suffix = 2; std::ranges::contains(rules, name, &IdleBehaviorConfig::name); ++suffix) {
+      for (int suffix = 2; std::ranges::contains(rules, name, &IdleBehavior::name); ++suffix) {
         name = std::format("{}-{}", base, suffix);
       }
       return name;
     }
 
     // Makes rule `index` safe to change for `source` alone: an any-power rule becomes a battery and an ac rule.
-    std::size_t isolate(std::vector<IdleBehaviorConfig>& rules, std::size_t index, Source source, Source target) {
+    std::size_t isolate(std::vector<IdleBehavior>& rules, std::size_t index, Source source, Source target) {
       if (target == Source::Both || rules[index].power != "any") {
         return index;
       }
-      IdleBehaviorConfig ac = rules[index];
+      IdleBehavior ac = rules[index];
       rules[index].power = "battery";
       ac.power = "ac";
       ac.name = uniqueName(rules, ac.name + "-ac");
@@ -72,7 +72,7 @@ namespace settings::idle_times {
     }
 
     // The rule a new time goes to: the one in effect, else a stored one, the source's own first.
-    std::size_t ruleToChange(std::span<const IdleBehaviorConfig> rules, Kind kind, Source source) {
+    std::size_t ruleToChange(std::span<const IdleBehavior> rules, Kind kind, Source source) {
       std::size_t chosen = rules.size();
       for (std::size_t i = 0; i < rules.size(); ++i) {
         if (isKind(rules[i], kind) && covers(rules[i], source) && runs(rules[i])
@@ -95,7 +95,7 @@ namespace settings::idle_times {
     }
 
     void writeSource(
-        std::vector<IdleBehaviorConfig>& rules, Kind kind, Source source, Source target, double seconds
+        std::vector<IdleBehavior>& rules, Kind kind, Source source, Source target, double seconds
     ) {
       if (seconds <= 0.0) {
         for (std::size_t i = 0; i < rules.size(); ++i) {
@@ -117,7 +117,7 @@ namespace settings::idle_times {
           base += "-" + std::string(powerFor(power));
         }
         rules.push_back(
-            IdleBehaviorConfig{
+            IdleBehavior{
                 .name = uniqueName(rules, base),
                 .enabled = true,
                 .timeoutSeconds = seconds,
@@ -146,7 +146,7 @@ namespace settings::idle_times {
 
   } // namespace
 
-  double read(std::span<const IdleBehaviorConfig> rules, Kind kind, Source source) {
+  double read(std::span<const IdleBehavior> rules, Kind kind, Source source) {
     double first = 0.0;
     for (const auto& rule : rules) {
       if (isKind(rule, kind) && covers(rule, source) && runs(rule) && (first == 0.0 || rule.timeoutSeconds < first)) {
@@ -156,8 +156,8 @@ namespace settings::idle_times {
     return first;
   }
 
-  std::vector<IdleBehaviorConfig>
-  write(std::vector<IdleBehaviorConfig> rules, Kind kind, Source source, double seconds) {
+  std::vector<IdleBehavior>
+  write(std::vector<IdleBehavior> rules, Kind kind, Source source, double seconds) {
     if (source != Source::Both) {
       writeSource(rules, kind, source, source, seconds);
       return rules;
@@ -167,17 +167,17 @@ namespace settings::idle_times {
     return rules;
   }
 
-  bool dims(std::span<const IdleBehaviorConfig> rules, bool hasBattery) {
+  bool dims(std::span<const IdleBehavior> rules, bool hasBattery) {
     return read(rules, Kind::Dim, Source::Ac) > 0.0 || (hasBattery && read(rules, Kind::Dim, Source::Battery) > 0.0);
   }
 
-  std::vector<IdleBehaviorConfig> setDim(std::vector<IdleBehaviorConfig> rules, bool on, bool hasBattery) {
+  std::vector<IdleBehavior> setDim(std::vector<IdleBehavior> rules, bool on, bool hasBattery) {
     if (!on) {
       return write(std::move(rules), Kind::Dim, Source::Both, 0.0);
     }
     const auto defaults = defaultIdleBehaviors();
     const double seconds =
-        std::ranges::find(defaults, std::string(actionFor(Kind::Dim)), &IdleBehaviorConfig::action)->timeoutSeconds;
+        std::ranges::find(defaults, std::string(actionFor(Kind::Dim)), &IdleBehavior::action)->timeoutSeconds;
     for (const Source source : {Source::Battery, Source::Ac}) {
       if ((source == Source::Battery && !hasBattery) || read(rules, Kind::Dim, source) > 0.0) {
         continue;
@@ -197,8 +197,8 @@ namespace settings::idle_times {
     return rules;
   }
 
-  std::size_t customRuleCount(std::span<const IdleBehaviorConfig> rules) {
-    return static_cast<std::size_t>(std::ranges::count_if(rules, [](const IdleBehaviorConfig& rule) {
+  std::size_t customRuleCount(std::span<const IdleBehavior> rules) {
+    return static_cast<std::size_t>(std::ranges::count_if(rules, [](const IdleBehavior& rule) {
       return rule.action == "command" && rule.enabled && (rule.timeoutSeconds > 0.0 || rule.lockedTimeoutSeconds > 0.0);
     }));
   }

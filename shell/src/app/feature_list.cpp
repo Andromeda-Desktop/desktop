@@ -1,5 +1,6 @@
 #include "capture/screenshot_settings_schema.h"
 #include "config/feature_settings.h"
+#include "idle/idle_settings_schema.h"
 #include "launcher/launcher_settings_schema.h"
 #include "session/session_settings_schema.h"
 #include "shell/switcher/window_switcher_settings_schema.h"
@@ -14,6 +15,7 @@ namespace andromeda::config {
         &windowSwitcherFeatureSettings(),
         &screenshotFeatureSettings(),
         &sessionFeatureSettings(),
+        &idleFeatureSettings(),
     };
     return features;
   }

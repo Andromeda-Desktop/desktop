@@ -18,6 +18,8 @@
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
 #include "core/input/key_chord.h"
+#include "idle/idle_action.h"
+#include "idle/idle_settings.h"
 #include "launcher/launcher_settings_schema.h"
 #include "protocols/toml.h"
 #include "scripting/plugin_id.h"
@@ -108,7 +110,7 @@ location = "https://example.invalid/bad"
   }
 
   void checkIdleActionResolution() {
-    const IdleBehaviorConfig screenOff{
+    const IdleBehavior screenOff{
         .name = "screen-off",
         .enabled = true,
         .timeoutSeconds = 60,
@@ -127,12 +129,12 @@ location = "https://example.invalid/bad"
       fail("idle: screen_off did not retain its additional resume command");
     }
 
-    const IdleBehaviorConfig hibernate{.name = "hibernate", .enabled = true, .timeoutSeconds = 600, .action = "hibernate"};
+    const IdleBehavior hibernate{.name = "hibernate", .enabled = true, .timeoutSeconds = 600, .action = "hibernate"};
     if (resolveIdleBehaviorActions(hibernate).idleAction.kind != IdleActionKind::Hibernate) {
       fail("idle: hibernate did not resolve to native hibernate");
     }
 
-    const IdleBehaviorConfig custom{
+    const IdleBehavior custom{
         .name = "custom",
         .enabled = true,
         .timeoutSeconds = 60,
@@ -150,6 +152,33 @@ location = "https://example.invalid/bad"
     }
     if (resolvedCustom.resumeCommand != custom.resumeCommand) {
       fail("idle: custom command did not retain its configured resume command");
+    }
+  }
+
+  // [idle] is a feature's table at the root of the file: it is read, written and checked like a member section.
+  void checkRootFeatureSection() {
+    const SectionSpec* spec = findSection("idle");
+    if (spec == nullptr) {
+      fail("idle: the root feature has no row in sections()");
+      return;
+    }
+    const auto table = toml::parse(R"(
+leave_delay_seconds = 45
+not_a_setting = true
+)");
+    Config config;
+    Diagnostics diag;
+    spec->read(table, config, diag);
+    if (idleSettings(config).leaveDelaySeconds != 45) {
+      fail("idle: a root feature's table was not read");
+    }
+    if (spec->write(config)["leave_delay_seconds"].value<std::int64_t>() != 45) {
+      fail("idle: a root feature's table was not written");
+    }
+    std::vector<std::string> unknown;
+    spec->collectUnknown(table, unknown);
+    if (unknown != std::vector<std::string>{"idle.not_a_setting"}) {
+      fail("idle: a root feature's unknown key was not reported");
     }
   }
 
@@ -381,7 +410,7 @@ location = "https://example.invalid/bad"
     c.hooks.commands[0] = {"notify-send hi"};
     c.hooks.commands[2] = {"cmd-a", "cmd-b"};
     // Explicit normalized actions so normalizeIdleBehaviorAction is a no-op on read.
-    c.idle.behaviors = {
+    c.features.get<IdleSettings>().behaviors = {
         {"dim", true, 60, "lock", "", "", true},
         {"off", false, 300, "screen_off", "", "", true, 30},
     };
@@ -1061,6 +1090,7 @@ widget_spacing = 8
     }
   }
 
+  checkRootFeatureSection();
   checkPluginIdValidation();
   checkPluginSourceNameValidation();
   checkCalendarCredentialSourceValidation();

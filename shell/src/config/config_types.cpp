@@ -17,15 +17,6 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace {
-  IdleActionRequest commandIdleAction(std::string command) {
-    if (command.empty()) {
-      return {};
-    }
-    return IdleActionRequest{.kind = IdleActionKind::Command, .command = std::move(command)};
-  }
-
-  IdleActionRequest idleAction(IdleActionKind kind) { return IdleActionRequest{.kind = kind, .command = {}}; }
-
   std::string colorSpecError(const std::string& raw, std::string_view context) {
     std::string message;
     if (!context.empty()) {
@@ -87,92 +78,6 @@ bool isValidPluginSourceName(std::string_view name) {
     return false;
   }
   return name != "." && name != "..";
-}
-
-std::vector<IdleBehaviorConfig> defaultIdleBehaviors() {
-  // docs/qos.md §7: on battery the screen dims at 2 min, goes off at 3 min and the machine suspends at 15 min; on AC
-  // the screen goes off at 10 min and the machine stays awake. On a locked session nobody reads the screen: it goes off
-  // after 30 s on both.
-  constexpr double kLockedScreenOffSeconds = 30;
-  return {
-      IdleBehaviorConfig{
-          .name = "lock",
-          .enabled = false,
-          .timeoutSeconds = 600,
-          .action = "lock",
-          .command = "",
-          .resumeCommand = "",
-      },
-      IdleBehaviorConfig{
-          .name = "dim",
-          .enabled = true,
-          .timeoutSeconds = 120,
-          .action = "dim",
-          .command = "",
-          .resumeCommand = "",
-          .power = "battery",
-      },
-      IdleBehaviorConfig{
-          .name = "screen-off",
-          .enabled = true,
-          .timeoutSeconds = 180,
-          .action = "screen_off",
-          .command = "",
-          .resumeCommand = "",
-          .lockedTimeoutSeconds = kLockedScreenOffSeconds,
-          .power = "battery",
-      },
-      IdleBehaviorConfig{
-          .name = "screen-off-ac",
-          .enabled = true,
-          .timeoutSeconds = 600,
-          .action = "screen_off",
-          .command = "",
-          .resumeCommand = "",
-          .lockedTimeoutSeconds = kLockedScreenOffSeconds,
-          .power = "ac",
-      },
-      IdleBehaviorConfig{
-          .name = "lock-and-suspend",
-          .enabled = true,
-          .timeoutSeconds = 900,
-          .action = "lock_and_suspend",
-          .command = "",
-          .resumeCommand = "",
-          .power = "battery",
-      },
-  };
-}
-
-OverrideRows overrideRows(const std::vector<IdleBehaviorConfig>& behaviors) {
-  // The list order is kept beside the tables: their own order does not survive a round trip.
-  OverrideRows out{.rows = {}, .orderKey = "behavior_order"};
-  for (const auto& item : behaviors) {
-    if (item.name.empty()) {
-      continue;
-    }
-    OverrideRow row{.name = item.name, .values = {{"enabled", item.enabled}, {"timeout", item.timeoutSeconds}}};
-    if (item.lockedTimeoutSeconds > 0.0) {
-      row.values.emplace_back("locked_timeout", item.lockedTimeoutSeconds);
-    }
-    if (item.power != "any") {
-      row.values.emplace_back("power", item.power);
-    }
-    if (!item.action.empty()) {
-      row.values.emplace_back("action", item.action);
-    }
-    if (!item.command.empty()) {
-      row.values.emplace_back("command", item.command);
-    }
-    if (!item.resumeCommand.empty()) {
-      row.values.emplace_back("resume_command", item.resumeCommand);
-    }
-    if (item.action == "suspend" && !item.lockBeforeSuspend) {
-      row.values.emplace_back("lock_before_suspend", false);
-    }
-    out.rows.push_back(std::move(row));
-  }
-  return out;
 }
 
 OverrideRows overrideRows(const std::vector<NotificationFilterConfig>& filters) {
@@ -282,66 +187,6 @@ std::vector<KeyChord> defaultKeybindSet(KeybindAction action) {
     return {{.sym = XKB_KEY_ISO_Left_Tab, .modifiers = KeyMod::Ctrl | KeyMod::Shift}};
   }
   return {};
-}
-
-void normalizeIdleBehaviorAction(IdleBehaviorConfig& behavior) {
-  if (behavior.action == "suspend" && behavior.lockBeforeSuspend) {
-    behavior.action = "lock_and_suspend";
-  }
-}
-
-ResolvedIdleBehavior resolveIdleBehaviorActions(const IdleBehaviorConfig& behavior) {
-  IdleBehaviorConfig tmp = behavior;
-  normalizeIdleBehaviorAction(tmp);
-  const std::string& act = tmp.action;
-
-  if (act == "lock") {
-    return {
-        .idleAction = idleAction(IdleActionKind::Lock),
-        .resumeAction = {},
-        .resumeCommand = tmp.resumeCommand,
-    };
-  }
-  if (act == "dim") {
-    return {
-        .idleAction = idleAction(IdleActionKind::Dim),
-        .resumeAction = idleAction(IdleActionKind::Undim),
-        .resumeCommand = tmp.resumeCommand,
-    };
-  }
-  if (act == "screen_off") {
-    return {
-        .idleAction = idleAction(IdleActionKind::ScreenOff),
-        .resumeAction = idleAction(IdleActionKind::ScreenOn),
-        .resumeCommand = tmp.resumeCommand,
-    };
-  }
-  if (act == "suspend") {
-    return {
-        .idleAction = idleAction(IdleActionKind::Suspend),
-        .resumeAction = {},
-        .resumeCommand = tmp.resumeCommand,
-    };
-  }
-  if (act == "hibernate") {
-    return {
-        .idleAction = idleAction(IdleActionKind::Hibernate),
-        .resumeAction = {},
-        .resumeCommand = tmp.resumeCommand,
-    };
-  }
-  if (act == "lock_and_suspend") {
-    return {
-        .idleAction = idleAction(IdleActionKind::LockAndSuspend),
-        .resumeAction = {},
-        .resumeCommand = tmp.resumeCommand,
-    };
-  }
-  return {
-      .idleAction = commandIdleAction(behavior.command),
-      .resumeAction = {},
-      .resumeCommand = behavior.resumeCommand,
-  };
 }
 
 const WidgetSettingValue* WidgetConfig::findSetting(const std::string& key) const {
