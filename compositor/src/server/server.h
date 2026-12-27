@@ -376,8 +376,8 @@ namespace andromeda {
     bool tickAnimations(double nowMsec);
     [[nodiscard]] bool animationsActive() const;
     [[nodiscard]] bool animationsActiveFor(const Output* output) const;
-    // No animation is running, no workspace has an arrange waiting for the next frame, and every mapped window has
-    // committed its latest configure.
+    // No animation is running, no workspace has an arrange waiting for the next frame, no output waits for a program
+    // to draw a part again, and every mapped window has committed its latest configure.
     [[nodiscard]] bool settled() const;
     // Counts configured-state requests: an IPC reply waits for the configured work its request started.
     void noteConfiguredRequest() { ++m_configuredCount; }

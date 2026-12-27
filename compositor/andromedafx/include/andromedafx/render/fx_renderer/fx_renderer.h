@@ -36,6 +36,8 @@ void fx_renderer_defer_submits(struct wlr_renderer* renderer, bool defer);
 void fx_renderer_cancel_kick(struct wlr_renderer* renderer, void (*done)(void* data, bool ok), void* data);
 // True while the render thread runs a job, holds queued work or has a `done` not yet run (a capture copy in flight).
 bool fx_renderer_work_pending(struct wlr_renderer* renderer);
+// True while a frame of `output` was drawn without a program that still links: the output is damaged once it is there.
+bool fx_renderer_redraw_pending(struct wlr_renderer* renderer, const struct wlr_output* output);
 // Call on input: buffers freed while the screen was still are made again before an animation needs them.
 void fx_renderer_expect_frames(struct wlr_renderer* renderer);
 // CLOCK_MONOTONIC ns at which the render thread's running job started; 0 when it is idle or there is none.

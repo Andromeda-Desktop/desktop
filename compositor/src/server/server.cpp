@@ -3956,6 +3956,9 @@ namespace andromeda {
       }
     }
     for (const auto& output : m_outputs) {
+      if (output->wlr()->enabled && fx_renderer_redraw_pending(m_renderer, output->wlr())) {
+        return false;
+      }
       const WorkspaceGroup* group = output->workspaceGroup();
       if (group == nullptr) {
         continue;

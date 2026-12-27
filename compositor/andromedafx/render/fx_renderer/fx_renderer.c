@@ -559,6 +559,17 @@ bool fx_renderer_work_pending(struct wlr_renderer* wlr_renderer) {
   return renderer->render_thread != NULL && fx_render_thread_work_pending(renderer->render_thread);
 }
 
+bool fx_renderer_redraw_pending(struct wlr_renderer* wlr_renderer, const struct wlr_output* output) {
+  const struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+  for (size_t i = 0; i < renderer->program_waits_len; ++i) {
+    const struct fx_offscreen_buffers* fbos = renderer->program_waits[i].fbos;
+    if (fbos != NULL && fbos->screen == output && fbos->program_ready_cb != NULL) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void fx_renderer_expect_frames(struct wlr_renderer* wlr_renderer) {
   struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
   if (renderer->render_thread != NULL) {
@@ -1002,13 +1013,11 @@ static void handle_warmup_wake(void* data) {
         struct fx_offscreen_buffers* fbos = wait->fbos;
         pixman_region32_t damage;
         pixman_region32_init(&damage);
-        if (state == PROGRAM_READY) {
-          pixman_region32_copy(&damage, &wait->damage);
-        }
+        pixman_region32_copy(&damage, &wait->damage);
         pixman_region32_fini(&wait->damage);
         *wait = renderer->program_waits[--renderer->program_waits_len];
-        if (state == PROGRAM_READY
-            && fbos != NULL
+        // Also after a failed link: whoever waits for the picture to be final gets one more frame.
+        if (fbos != NULL
             && fbos->program_ready_cb != NULL
             && pixman_region32_not_empty(&damage)) {
           fbos->program_ready_cb(fbos->screen, &damage, fbos->program_ready_data);
