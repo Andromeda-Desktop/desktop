@@ -876,8 +876,9 @@ namespace andromeda::config {
 
     void migrateRetiredLookKeys(toml::table& root, const toml::table& base, schema::Diagnostics& diag) {
       keepBareBars(root, base, diag);
-      // [widget.*] as it is with no file: the built-in widgets.
-      const toml::table builtIn = schema::findSection("widget")->write(Config{});
+      // [widget.*] as it is with no file: the built-in widgets, none in a program without the widgets feature.
+      const schema::SectionSpec* widgets = schema::findSection("widget");
+      const toml::table builtIn = widgets != nullptr ? widgets->write(Config{}) : toml::table{};
       const auto* rootShell = root["shell"].as_table();
       if (rootShell == nullptr || !rootShell->contains("borders")) {
         bool anyBorderFalse = false;
