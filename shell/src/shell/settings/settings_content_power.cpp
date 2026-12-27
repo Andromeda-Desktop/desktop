@@ -693,9 +693,9 @@ namespace settings {
               .maxLines = 2,
           })
       );
-      if (const std::int64_t since = ctx.upower->unpluggedAt(); discharging && since > 0) {
+      if (const auto since = power_use::unpluggedSince(ctx, battery); since.has_value()) {
         words->addChild(valueText(
-            i18n::tr("settings.power.on-battery-since", "time", power_use::momentText(since)), scale
+            i18n::tr("settings.power.on-battery-since", "time", power_use::momentText(*since)), scale
         ));
       }
       lead->addChild(std::move(words));
@@ -746,7 +746,7 @@ namespace settings {
         figures.emplace_back(std::move(draw), i18n::tr("settings.power.average-draw"));
       }
       if (const auto health = battery.healthPercent(); health.has_value()) {
-        figures.emplace_back(std::format("{:.0f}%", std::round(*health)), i18n::tr("control-center.power.health"));
+        figures.emplace_back(std::format("{:.0f}%", std::round(*health)), i18n::tr("settings.power.health-figure"));
       }
       if (std::string full = power_use::lastFullCharge(); !full.empty()) {
         figures.emplace_back(std::move(full), i18n::tr("settings.power.last-full-charge"));
