@@ -147,6 +147,7 @@ namespace andromeda {
   void SnapAssist::start(View& anchor, SnapZone zone) {
     m_members = {{Ref<View>(&anchor), zone}};
     m_zone = zone;
+    m_server.appIcons().refreshTheme();
     if (!showNextZone()) {
       end();
       m_members.clear();

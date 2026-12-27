@@ -549,6 +549,7 @@ namespace andromeda {
       return;
     }
     kLog.debug("launch feedback for token '{}'", token);
+    appIcons().refreshTheme();
     m_launchFeedback.emplace_back(
         token, std::make_unique<LaunchFeedback>(
                    *m_animationLoop, m_launchFrom->output.get(), shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY),

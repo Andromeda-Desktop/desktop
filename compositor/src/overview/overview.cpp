@@ -1448,6 +1448,7 @@ namespace andromeda {
   void Overview::open() {
     ANDROMEDA_ZONE("Overview::open");
     m_server->dismissSnapChrome();
+    m_server->appIcons().refreshTheme();
     if (m_active) {
       if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
         scratchpad->hideAll();

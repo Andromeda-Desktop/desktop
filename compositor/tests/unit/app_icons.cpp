@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 using andromeda::ov::AppIcons;
@@ -77,6 +78,35 @@ ANDROMEDA_TEST(theOldestMissIsForgottenPastTheCountLimit) {
   CHECK(icons.get(name(AppIcons::kMaxMisses), 16) == nullptr);        // a remembered miss
   test::pumpUntil([&] { return icons.get(name(0), 16) != nullptr; }); // forgotten, so looked up again
   CHECK(icons.get(name(AppIcons::kMaxMisses), 16) == nullptr);
+}
+
+ANDROMEDA_TEST(aNewIconThemeReplacesTheIconsOfTheOldOne) {
+  const std::filesystem::path settings = g_dataHome.parent_path() / "config/gtk-3.0/settings.ini";
+  std::filesystem::create_directories(settings.parent_path());
+  const auto setTheme = [&](const std::string& theme) {
+    std::filesystem::create_directories(g_dataHome / "icons" / theme / "48x48/apps");
+    std::ofstream(settings) << "[Settings]\ngtk-icon-theme-name=" << theme << "\n";
+  };
+  setTheme("First");
+  writeIcon("themed");
+  AppIcons icons(test::eventLoop());
+  static_cast<void>(icons.get("themed", 16));
+  test::pumpUntil([&] { return icons.get("themed", 16) != nullptr; });
+
+  int changes = 0;
+  static_cast<void>(icons.subscribe([&changes] { ++changes; }));
+  writeIcon("next");
+  icons.refreshTheme();
+  static_cast<void>(icons.get("next", 16));
+  test::pumpUntil([&] { return changes == 1; });
+  CHECK(icons.get("themed", 16) != nullptr); // the same theme drops nothing
+
+  setTheme("Second");
+  icons.refreshTheme();
+  test::pumpUntil([&] { return changes == 2; });
+  CHECK(icons.get("themed", 16) == nullptr); // asked for again
+  test::pumpUntil([&] { return icons.get("themed", 16) != nullptr; });
+  std::filesystem::remove(settings);
 }
 
 int main() {
