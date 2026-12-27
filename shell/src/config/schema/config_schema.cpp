@@ -1873,6 +1873,23 @@ namespace noctalia::config::schema {
       return s;
     }
 
+    const Schema<ShellConfig::ShelfConfig>& shellShelfSchema() {
+      static const Schema<ShellConfig::ShelfConfig> s = {
+          enumField(
+              &ShellConfig::ShelfConfig::design, "design", ShellConfig::kShelfDesigns,
+              RowSpec{
+                  .kind = RowSpec::Kind::Select,
+                  .section = "dock",
+                  .group = "shelf",
+                  .label = "shell.shelf-design",
+                  .tags = "shelf files look style design glass boards books covers classic old list tabs",
+                  .segmented = true,
+              }
+          ),
+      };
+      return s;
+    }
+
     const Schema<ShellConfig::WindowSwitcherConfig>& shellWindowSwitcherSchema() {
       static const Schema<ShellConfig::WindowSwitcherConfig> s = {
           enumField(
@@ -2205,6 +2222,7 @@ namespace noctalia::config::schema {
   const Schema<ShellConfig::LauncherConfig>& launcherSchema() { return shellLauncherSchema(); }
   const Schema<ShellConfig::PanelConfig>& panelSchema() { return shellPanelSchema(); }
   const Schema<ShellConfig::WindowSwitcherConfig>& windowSwitcherSchema() { return shellWindowSwitcherSchema(); }
+  const Schema<ShellConfig::ShelfConfig>& shelfSchema() { return shellShelfSchema(); }
   const Schema<ShellSessionConfig>& sessionSchema() { return shellSessionSchema(); }
   const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema() { return calendarTabSchema(); }
 
@@ -2379,6 +2397,7 @@ namespace noctalia::config::schema {
         subTable(&ShellConfig::panel, "panel", shellPanelSchema()),
         subTable(&ShellConfig::launcher, "launcher", shellLauncherSchema()),
         subTable(&ShellConfig::windowSwitcher, "window_switcher", shellWindowSwitcherSchema()),
+        subTable(&ShellConfig::shelf, "shelf", shellShelfSchema()),
         subTable(&ShellConfig::mpris, "mpris", shellMprisSchema()),
         subTable(&ShellConfig::screenshot, "screenshot", shellScreenshotSchema()),
         subTable(&ShellConfig::pictureText, "picture_text", shellPictureTextSchema()),

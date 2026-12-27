@@ -5,6 +5,7 @@
 #include "dbus/file_manager1.h"
 #include "render/core/thumbnail_service.h"
 #include "shell/panel/panel.h"
+#include "shell/shelf/first_page.h"
 #include "shell/shelf/listing.h"
 #include "shell/shelf/shelf_edge.h"
 #include "shell/shelf/shelf_store.h"
@@ -24,6 +25,8 @@ class Segmented;
 class ToastOverlay;
 
 namespace shelf {
+  class Ledge;
+
   class ShelfPanel final : public Panel {
   public:
     ShelfPanel(ShellWaylandConnection&, ConfigService&, RenderContext&, Dock&, ToastOverlay&, ThumbnailService&, SessionBus*);
@@ -46,6 +49,11 @@ namespace shelf {
     [[nodiscard]] bool fillsHeight() const noexcept override;
     [[nodiscard]] std::optional<CardSlotSize> modeCardSlotSize() const override;
     bool panelOpenNearClick() const override { return true; }
+    // The glass boards run from edge to edge.
+    [[nodiscard]] float contentPadding() const noexcept override {
+      const bool boards = m_open ? m_glass : pendingOpenContext() != "browse" && glassDesign();
+      return boards ? 0.0F : Panel::contentPadding();
+    }
     InputArea* initialFocusArea() const override;
     bool isContextActive(std::string_view) const override;
     bool handleGlobalKey(std::uint32_t key, std::uint32_t mods, bool pressed, bool preedit) override;
@@ -56,12 +64,55 @@ namespace shelf {
     class Files;
     class Browse;
     class Cards;
+    class Covers;
+    class Kept;
     class Held;
+    static float ring() { return 2.0F + Tokens::spaceP2; } // a focus ring and its gap, outside a cover
+    static constexpr int kHeldBoard = -1; // the board above those of the places
+    // One place of the glass design: its files on a glass board.
+    struct Board {
+      std::unique_ptr<Covers> files;
+      Listing listing;
+      bool loaded = false;
+      VirtualGridView* grid = nullptr;
+      Ledge* ledge = nullptr;
+      Label* empty = nullptr;
+    };
+    // The thing a board names on its front edge.
+    struct Named {
+      std::optional<int> board;
+      std::size_t index = 0;
+      bool operator==(const Named&) const = default;
+    };
     void changed();
     void syncHeld(bool animate = false);
     void armDrop(bool armed);
-    // Compact: the held row with its "Release to keep" slot, and how it stands to the list under it.
+    // The classic design: the held row with its "Release to keep" slot, and how it stands to the list under it.
     void syncHeldRow();
+    // The compact Shelf stands on glass boards, one for the held things and one per place; else it is the classic list with tabs.
+    [[nodiscard]] bool glassDesign() const noexcept;
+    // The glass design: where a drop goes, the whole held board while it is empty.
+    void syncDropSlot();
+    void armBoards(bool armed);
+    void createBoards(Flex& body);
+    void layoutBoards(Renderer&, float width, float height);
+    void traceBoards(float dx, float dy);
+    void displayBoard(Tab, Listing, bool refresh);
+    // The keyboard goes on to a board that holds something once its own turns out empty.
+    void leaveEmptyBoard();
+    void openPlace(Tab);
+    void pointAt(Named, bool over);
+    void nameOnBoards();
+    void changeBoard(bool down);
+    void followFocus(const InputArea* focused);
+    [[nodiscard]] bool onGrid(const InputArea*) const;
+    // Moves a tile that a change of the held things put elsewhere there from its old place; a new one comes in from `enter`.
+    void travel(Node& tile, const std::filesystem::path&, float enter);
+    // Scroll and hover rebind pooled tiles outside the panel's layout pass.
+    void requestPreviews();
+    // The files the keyboard is on: of the place in view, or of the board it stands on.
+    [[nodiscard]] const Listing& listing() const { return !m_glass ? m_listing : m_boards[static_cast<std::size_t>(m_tab)].listing; }
+    [[nodiscard]] VirtualGridView& grid() const { return !m_glass ? *m_grid : *m_boards[static_cast<std::size_t>(m_tab)].grid; }
     // Compact: the field takes the title's place; closing it ends the search.
     void setSearchOpen(bool open);
     void pasteClipboard();
@@ -147,10 +198,10 @@ namespace shelf {
     struct CompactView {
       Tab tab;
       std::string query;
-      Listing listing;
+      std::array<Listing, 3> listings;
       bool inTray;
       std::size_t index;
-      float offset;
+      std::array<float, 3> offsets;
     };
     std::optional<CompactView> m_compactView;
     std::array<Listing, 3> m_last;
@@ -160,20 +211,29 @@ namespace shelf {
     bool m_reflow = false;
     std::vector<Id> m_ids;
     std::unique_ptr<Held> m_parked;
+    std::unique_ptr<Kept> m_kept;
     std::unique_ptr<Browse> m_browse;
     std::unique_ptr<Cards> m_cards;
+    std::array<Board, 3> m_boards;
+    FirstPages m_pages;
+    Named m_named; // what the pointer is on
+    Timer m_leave;
     bool m_onShelf = false, m_dropArmed = false, m_searchOpen = false;
     bool m_keyRing = false; // the arrow keys chose the card, so it shows its ring
+    bool m_glass = false; // the open panel is compact and in the glass design
     std::optional<float> m_listFrom; // where the tabs stood before the held row came or went
-    std::uint32_t m_listMotion = 0, m_recede = 0;
+    std::uint32_t m_listMotion = 0, m_shift = 0, m_recede = 0;
     Flex* m_layout = nullptr;
     Label* m_title = nullptr;
     Label* m_count = nullptr;
     Button* m_clear = nullptr;
     Flex* m_heldRow = nullptr;
+    Node* m_rest = nullptr; // the boards under the held one
+    Ledge* m_heldLedge = nullptr;
     Flex* m_dropSlot = nullptr;
     Flex* m_dropButton = nullptr;
     Flex* m_tabsRow = nullptr;
+    Label* m_dropText = nullptr;
     Button* m_searchButton = nullptr;
     Button* m_onShelfButton = nullptr;
     Label* m_browseTitle = nullptr;

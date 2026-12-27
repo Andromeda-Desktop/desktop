@@ -3063,9 +3063,18 @@
     "open-in-files": "Open in Files",
     "open-link-failed": "Couldn't open the link",
     "paste-hint": "or Ctrl V",
+    "place": "Drop or Ctrl\u00a0V",
     "paste-nothing": "Nothing to paste",
     "quick-look-unavailable": "Quick Look unavailable",
     "show-in-files": "Show in Files",
+    "board": {
+      "downloads-empty": "New downloads stand here",
+      "held": "On the Shelf",
+      "held-count": "On the Shelf · {count}",
+      "held-empty": "Drop files, links or text here, or press Ctrl V",
+      "recent-empty": "Files you open or save stand here",
+      "screenshots-empty": "Your screenshots lean here"
+    },
     "browser": {
       "back": "Back (Alt+Left)",
       "indexed-only": "Indexed locations only",
@@ -3089,6 +3098,7 @@
       "copy": "Copy",
       "copy-tooltip": "Click to copy",
       "folder": "Folder",
+      "keep": "Keep on the Shelf",
       "open": "Open",
       "open-link": "Open link",
       "remove": "Remove from Shelf",
@@ -4819,7 +4829,10 @@
       "place": "Where",
       "same": "The same dock",
       "shelf": "Folders as stacks",
+      "shelf-look": "Look",
+      "shelf-look-note": "Glass shelf shows every place at once. Classic is one list with tabs.",
       "size": "Size",
+      "the-shelf": "Shelf",
       "this-screen": "Only apps on this screen",
       "trash": "Trash",
       "add": "Add",
@@ -4863,6 +4876,7 @@
     },
     "navigation": {
       "groups": {
+        "shelf": "Shelf",
         "accessibility": "Accessibility",
         "audio": "Audio",
         "authentication": "Authentication",
@@ -5217,6 +5231,10 @@
         "password-style": {
           "filled-circles": "Circles",
           "random-icons": "Random icons"
+        },
+        "shelf-design": {
+          "classic": "Classic",
+          "glass": "Glass shelf"
         },
         "window-switcher-style": {
           "carousel": "Carousel",
@@ -6872,6 +6890,10 @@
         "window-switcher-show-all-outputs": {
           "description": "Off: only windows on the display where the switcher shows",
           "label": "Windows From All Displays"
+        },
+        "shelf-design": {
+          "description": "Files on glass boards, or in one list with tabs",
+          "label": "Shelf Look"
         },
         "window-switcher-style": {
           "description": "Choose the freestanding depth carousel or the boxed compact strip",

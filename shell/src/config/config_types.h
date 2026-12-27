@@ -1160,6 +1160,23 @@ struct ShellConfig {
     bool operator==(const WindowSwitcherConfig&) const = default;
   };
 
+  // How the compact Shelf looks: files on glass boards, or one list with tabs.
+  enum class ShelfDesign : std::uint8_t {
+    Glass = 0,
+    Classic = 1,
+  };
+
+  static constexpr EnumOption<ShelfDesign> kShelfDesigns[] = {
+      {ShelfDesign::Glass, "glass", "settings.options.shell.shelf-design.glass"},
+      {ShelfDesign::Classic, "classic", "settings.options.shell.shelf-design.classic"},
+  };
+
+  struct ShelfConfig {
+    ShelfDesign design = ShelfDesign::Glass;
+
+    bool operator==(const ShelfConfig&) const = default;
+  };
+
   // Text copied from pictures (docs/copy-text.md); the apps read both through the Settings portal.
   struct PictureTextConfig {
     bool keepLineBreaks = true;
@@ -1202,6 +1219,7 @@ struct ShellConfig {
   PanelConfig panel;
   LauncherConfig launcher;
   WindowSwitcherConfig windowSwitcher;
+  ShelfConfig shelf;
   MprisConfig mpris;
   ScreenshotConfig screenshot;
   PictureTextConfig pictureText;

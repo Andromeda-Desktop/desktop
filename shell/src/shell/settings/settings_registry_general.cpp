@@ -574,6 +574,8 @@ namespace settings {
     };
 
     addDockSettings(cfg.dock, {"dock"}, std::nullopt);
+    auto shelfRows = generateSchemaEntries(noctalia::config::schema::shelfSchema(), cfg.shell.shelf, {"shell", "shelf"});
+    appendGroup(entries, shelfRows, "shelf");
     for (const auto& override : cfg.dock.monitorOverrides) {
       addDockSettings(
           resolveDockMonitorOverride(cfg.dock, override), {"dock", "monitor", override.tableName}, override.tableName

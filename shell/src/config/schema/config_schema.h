@@ -28,6 +28,7 @@ namespace noctalia::config::schema {
   const Schema<ShellConfig::LauncherConfig>& launcherSchema();     // [shell.launcher]
   const Schema<ShellConfig::PanelConfig>& panelSchema();           // [shell.panel]
   const Schema<ShellConfig::WindowSwitcherConfig>& windowSwitcherSchema(); // [shell.window_switcher]
+  const Schema<ShellConfig::ShelfConfig>& shelfSchema();                   // [shell.shelf]
   const Schema<ShellSessionConfig>& sessionSchema();                       // [shell.session]
   const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema(); // [control_center.calendar]
   const Schema<WallpaperAutomationConfig>& wallpaperAutomationRowsSchema(); // [wallpaper.automation]
