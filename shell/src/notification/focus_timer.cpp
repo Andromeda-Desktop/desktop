@@ -178,10 +178,12 @@ void FocusTimer::perform(const focus_timer::Effect& effect) {
     // The quiet ends first, so that the notice is seen.
     releaseQuiet();
     const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(finish->length).count();
-    (void)m_notifications.addInternal(
-        kShellNotificationAppName, i18n::tr("notifications.internal.focus-timer-over"),
-        i18n::trp("notifications.internal.focus-timer-length", minutes)
-    );
+    (void)m_notifications.addInternal({
+        .appName = kShellNotificationAppName,
+        .summary = i18n::tr("notifications.internal.focus-timer-over"),
+        .body = i18n::trp("notifications.internal.focus-timer-length", minutes),
+        .target = NoticeTarget::Nothing{},
+    });
   }
 }
 
