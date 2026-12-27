@@ -249,6 +249,10 @@ namespace andromeda::index {
   }
 
   std::string QueryServer::answer(std::string_view line) {
+    if (line == "load") {
+      m_db.loadNames();
+      return "\n";
+    }
     const bool listing = line.starts_with("newest ");
     const bool scoped = line.starts_with("within ");
     const std::string_view kQuery = listing ? "newest " : scoped ? "within " : "query ";

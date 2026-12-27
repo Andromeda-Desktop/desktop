@@ -29,6 +29,8 @@ namespace andromeda::index {
   //   passage <words>\t<absolute path>\n
   // answers with the line of the file that has the words (see passage.h), then the empty line; only the empty line when
   // there is none or the text of the file is not in the index. It may take as long as a PDF takes to read, and the requests after it on the same connection wait.
+  //   load\n
+  // loads the names a search needs, for a query that comes soon, and keeps them as long as one does; the empty line only.
   // An unknown request gets the empty line only. Limit is clamped to 1..kMaxLimit.
   class QueryServer {
   public:

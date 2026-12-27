@@ -201,6 +201,9 @@ public:
   // result set so a later session doesn't briefly show the previous query's results.
   virtual void reset() {}
 
+  // The text is still too short for the global search to ask this provider; a query may come with the next letter.
+  virtual void prepare() const {}
+
   [[nodiscard]] virtual std::vector<LauncherResult> query(std::string_view text) const = 0;
   // Query after this provider's prefix was explicitly matched.
   [[nodiscard]] virtual std::vector<LauncherResult> queryPrefixed(std::string_view text) const { return query(text); }

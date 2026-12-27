@@ -7,6 +7,7 @@
 #include "launcher/launcher_provider.h"
 #include "system/index_client.h"
 
+#include <chrono>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -54,6 +55,9 @@ public:
   void setResultsChangedCallback(std::function<void()> callback) override { m_onResultsChanged = std::move(callback); }
 
   void reset() override;
+  // The daemon drops what a search needs a while after the last one: loading it again starts before the text is long
+  // enough to search for. Once in a launcher session.
+  void prepare() const override;
   [[nodiscard]] std::vector<LauncherResult> query(std::string_view text) const override;
   // The Files scope: the launcher routes every query here while its scope token shows.
   [[nodiscard]] std::vector<LauncherResult> queryPrefixed(std::string_view text) const override;
@@ -116,7 +120,9 @@ private:
   std::function<void()> m_onResultsChanged;
   std::function<void(std::string)> m_onQueryRequested;
   mutable IndexClient m_client;
-  mutable std::deque<Request> m_pending; // queries sent, oldest first
+  mutable std::deque<std::optional<Request>> m_pending; // queries sent, oldest first; nullopt = prepare()
+  mutable bool m_indexLoaded = false; // prepare() ran in this session
+  mutable std::optional<std::chrono::steady_clock::time_point> m_queriedAt;
   mutable std::optional<Request> m_requested;
   mutable std::optional<std::string> m_answered;
   mutable std::optional<std::string> m_answeredScope;

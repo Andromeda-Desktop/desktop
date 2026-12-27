@@ -40,7 +40,9 @@ namespace {
       return id == "kept" ? std::optional(LauncherResult{.id = id}) : std::nullopt;
     }
     bool activate(const LauncherResult& /*result*/) override { return true; }
+    void prepare() const override { ++prepared; }
 
+    mutable int prepared = 0;
     std::optional<std::string> answered;
     std::string place;
     std::chrono::steady_clock::duration cost = 0ms;
@@ -108,6 +110,16 @@ int main() {
   plugin->cost = 0ms;
   outcome = broker.search({.text = "x"});
   TEST_CHECK(providerOrder(outcome).front() == "Plugin");
+
+  // A provider that joins the global search from two letters on gets ready at the first one, unless it is turned off.
+  (void)broker.search({.text = "z"});
+  emoji->setCustomIncludeInGlobalSearch(true);
+  (void)broker.search({.text = " "});
+  TEST_CHECK(emoji->prepared == 0);
+  TEST_CHECK((providerOrder(broker.search({.text = "z"})) == std::vector<std::string>{"Plugin", "Apps"}));
+  TEST_CHECK(emoji->prepared == 1);
+  TEST_CHECK(broker.search({.text = "zo"}).results.size() == 3 && emoji->prepared == 1);
+  emoji->setCustomIncludeInGlobalSearch(std::nullopt);
 
   // A nickname in full leads and brings its result in; its start lifts it; a target that is gone or empty is nothing.
   const std::unordered_map<std::string, std::string> nicknames{

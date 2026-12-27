@@ -170,14 +170,21 @@ SearchBroker::Outcome SearchBroker::search(const Request& request) {
     return outcome;
   }
 
-  const bool allowGlobalOptIn = StringUtils::trimRightView(StringUtils::trimLeftView(text)).size() >= kGlobalOptInMinChars;
+  const std::size_t typedChars = StringUtils::trimRightView(StringUtils::trimLeftView(text)).size();
   for (const auto& provider : m_providers) {
     if (request.applicationsOnly && provider->id() != kApplicationsProviderId) {
       continue;
     }
-    const bool isDefault = provider->prefix().empty();
-    if (!isDefault && (!provider->includeInGlobalSearch() || !allowGlobalOptIn)) {
-      continue;
+    if (!provider->prefix().empty()) {
+      if (!provider->includeInGlobalSearch()) {
+        continue;
+      }
+      if (typedChars < kGlobalOptInMinChars) {
+        if (typedChars > 0) {
+          provider->prepare();
+        }
+        continue;
+      }
     }
     auto results = ask(*provider, text, false);
     outcome.loading = outcome.loading || provider->isLoading() || isStale(*provider);

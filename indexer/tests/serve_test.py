@@ -131,6 +131,11 @@ try:
     check([r[0] for r in rows] == [os.path.join(home, "Documents", "quarterly-budget.ods")], "crawled file is found")
     check(len(rows) == 1 and rows[0][2:] == ["0", "f", "n"], "row has size, kind and match")
     check(ask(conn, "nonsense") == [], "unknown request gets an empty answer")
+    conn.sendall(b"load\nquery 20 budget\n")
+    data = b""
+    while not data.endswith(b"\n\n"):
+        data += conn.recv(65536)
+    check(data.startswith(b"\n/") and data.count(b"\n") == 3, "loading the names has an empty answer before the query's")
 
     open(os.path.join(home, "Documents", "fresh-invoice.pdf"), "w").close()
     written = time.monotonic()

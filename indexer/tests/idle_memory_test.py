@@ -79,6 +79,8 @@ try:
     written = os.stat(index).st_mtime_ns
     check(wait(lambda: os.stat(index).st_mtime_ns != written, 5), "the changes are written to the index")
     check(own_kb(daemon.pid) <= searched - NAMES_KB, "changes do not load the names")
+    conn.sendall(b"load\n")
+    check(conn.recv(16) == b"\n" and own_kb(daemon.pid) > searched - NAMES_KB, "a client can have them loaded before it searches")
     right = ["budget-fresh.ods", "budget-new.ods", "journey/budget-inside.ods"]
     check(wait(lambda: found(conn, "budget") == right, 2), "a search after the rest knows what changed in it")
     conn.close()
