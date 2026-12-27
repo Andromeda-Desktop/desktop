@@ -33,6 +33,7 @@
 #include "scene/screen_corners.h"
 #include "server/allocator.h"
 #include "server/apps_bus.h"
+#include "server/area_scroller.h"
 #include "server/backend_manager.h"
 #include "server/desktop_output_manager.h"
 #include "server/desktop_settings_manager.h"
@@ -298,6 +299,7 @@ namespace andromeda {
       }
       if (m_desktopShell != nullptr) {
         m_desktopShell->releaseKeys();
+        m_desktopShell->areaScroller().end();
       }
       m_activity = next;
       dismissSnapChrome();

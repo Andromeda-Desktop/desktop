@@ -541,6 +541,18 @@ text_frame = 2.0             # outside the frame over text, `outline` of line_sh
 text_mark = 0.28             # the accent over a line of text in the frame
 hint_height = 40.0           # what the frame holds and how to leave
 hint_bottom = 24.0           # to the lower end of the screen, where no dock shows
+page_gap = 64.0              # the panel of a growing page to its area (mockup capture.html, scene c6)
+page_panel_width = 232.0
+page_panel_height = 544.0
+page_panel_radius = "= radius.r24"
+page_panel_padding = "= space.p12"
+page_image_radius = "= radius.r12"
+page_row_height = 48.0       # size, close and Done under the picture
+page_row_inset = "= space.p4"  # the size past the padding
+page_button = 32.0
+page_button_padding = "= space.p16"
+page_hint_width = 432.0
+page_hint_inset = 28.0       # the hint's lower edge to the area's
 
 [component.tile]
 height = 56.0

@@ -36,7 +36,10 @@
 //                                            serial=N title=T at=X,Y output=O at=X,Y" and "large-text-end".
 //                                            "dictate-start", "dictate-preedit TEXT", "dictate-commit TEXT",
 //                                            "dictate-end" and "large-text-answer SERIAL SHOWN" send those requests,
-//                                            as does "text-input-taps KINDS". "keyboard-open HEIGHT [X WIDTH] [early]"
+//                                            as does "text-input-taps KINDS". Version 19: "scroller X Y" (on the
+//                                            first output), "scroll NOTCHES" and "scroller-destroy" drive an area
+//                                            scroller, which prints "scroller-gone".
+//                                            "keyboard-open HEIGHT [X WIDTH] [early]"
 //                                            maps an overlay that high at the bottom edge, reserves it and names it as
 //                                            the on-screen keyboard, with X and WIDTH as its case (else all of it),
 //                                            before its first commit with "early" and after it without (prints
@@ -83,6 +86,7 @@ namespace {
     wl_shm* shm = nullptr;
     zwlr_layer_shell_v1* layerShell = nullptr;
     wl_seat* seat = nullptr;
+    wl_output* output = nullptr; // the first one advertised
     bool inputDone = false;
     bool printDone = false;
     std::optional<uint32_t> applied;
@@ -491,6 +495,9 @@ namespace {
     } else if (std::strcmp(interface, wl_compositor_interface.name) == 0) {
       static_cast<State*>(data)->compositor =
           static_cast<wl_compositor*>(wl_registry_bind(registry, name, &wl_compositor_interface, 4));
+    } else if (std::strcmp(interface, wl_output_interface.name) == 0 && static_cast<State*>(data)->output == nullptr) {
+      static_cast<State*>(data)->output =
+          static_cast<wl_output*>(wl_registry_bind(registry, name, &wl_output_interface, 1));
     } else if (std::strcmp(interface, wl_seat_interface.name) == 0) {
       static_cast<State*>(data)->seat = static_cast<wl_seat*>(wl_registry_bind(registry, name, &wl_seat_interface, 1));
     } else if (std::strcmp(interface, wl_shm_interface.name) == 0) {
@@ -568,6 +575,10 @@ int main(int argc, char** argv) {
     bool stdinOpen = true;
     std::string pending;
     dsk_global_shortcuts_session_v1* shortcuts = nullptr;
+    dsk_area_scroller_v1* scroller = nullptr;
+    static constexpr dsk_area_scroller_v1_listener kScroller = {
+        .gone = [](void*, dsk_area_scroller_v1*) { printLine("scroller-gone"); },
+    };
     HoverPanel panel;
     KeyboardSurface keyboard;
     while (wl_display_flush(display) >= 0) {
@@ -625,6 +636,16 @@ int main(int argc, char** argv) {
           dsk_global_shortcuts_session_v1_add_shortcut(
               shortcuts, id, description, std::string_view(trigger) == "-" ? "" : trigger
           );
+        } else if (text.starts_with("scroller ") && state.output != nullptr) {
+          int x = 0;
+          int y = 0;
+          std::sscanf(line.c_str() + 9, "%d %d", &x, &y);
+          scroller = dsk_shell_v1_get_area_scroller(state.shell, state.output, x, y);
+          dsk_area_scroller_v1_add_listener(scroller, &kScroller, nullptr);
+        } else if (text.starts_with("scroll ") && scroller != nullptr) {
+          dsk_area_scroller_v1_step(scroller, std::stoi(std::string(text.substr(7))));
+        } else if (text == "scroller-destroy" && scroller != nullptr) {
+          dsk_area_scroller_v1_destroy(std::exchange(scroller, nullptr));
         } else if (text.starts_with("freeze ")) {
           dsk_shell_v1_freeze_frame(state.shell, static_cast<uint32_t>(std::stoul(std::string(text.substr(7)))));
         } else if (text.starts_with("thaw ")) {

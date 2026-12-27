@@ -29,6 +29,9 @@ struct ScreencopyCapturePending;
 class ScreencopyCapture {
 public:
   using CompletionCallback = std::function<void(std::optional<ScreencopyImage>, std::string error)>;
+  // Now: what the screen shows. AfterChange: what it shows once something on it has changed since the last picture;
+  // until then the request is in flight and costs nothing.
+  enum class When : std::uint8_t { Now, AfterChange };
 
   explicit ScreencopyCapture(ShellWaylandConnection& wayland);
   ~ScreencopyCapture();
@@ -37,7 +40,10 @@ public:
   [[nodiscard]] bool busy() const noexcept { return m_busy; }
   [[nodiscard]] ShellWaylandConnection& wayland() noexcept { return m_wayland; }
 
-  void capture(wl_output* output, std::optional<LogicalRect> region, bool overlayCursor, CompletionCallback onComplete);
+  void capture(
+      wl_output* output, std::optional<LogicalRect> region, bool overlayCursor, CompletionCallback onComplete,
+      When when = When::Now
+  );
   void cancelInFlight();
 
   void fail(std::string message);

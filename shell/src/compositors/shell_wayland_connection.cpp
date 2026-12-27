@@ -31,7 +31,7 @@ namespace {
   constexpr std::uint32_t kExtSessionLockManagerVersion = 1;
   constexpr std::uint32_t kVirtualKeyboardManagerVersion = 1;
   constexpr std::uint32_t kGammaControlManagerVersion = 1;
-  constexpr std::uint32_t kDesktopShellVersion = 18;
+  constexpr std::uint32_t kDesktopShellVersion = 19;
   constexpr std::uint32_t kScreencopyManagerVersion = 3;
   constexpr std::uint32_t kImageCopyCaptureManagerVersion = 1;
   constexpr std::uint32_t kOutputImageCaptureSourceManagerVersion = 1;
@@ -481,6 +481,21 @@ std::unique_ptr<StillRequest> ShellWaylandConnection::captureStill(
       | (sharedMemory ? DSK_SHELL_V1_STILL_OPTION_SHARED_MEMORY : 0U);
   return std::make_unique<StillRequest>(
       dsk_shell_v1_capture_still(m_desktopShell, options), session, std::move(onResult)
+  );
+}
+
+bool ShellWaylandConnection::canScrollAreas() const {
+  return m_desktopShell != nullptr
+      && dsk_shell_v1_get_version(m_desktopShell) >= DSK_SHELL_V1_GET_AREA_SCROLLER_SINCE_VERSION;
+}
+
+std::unique_ptr<capture::AreaScroller>
+ShellWaylandConnection::areaScroller(wl_output* output, int x, int y, std::function<void()> gone) {
+  if (!canScrollAreas()) {
+    return nullptr;
+  }
+  return std::make_unique<capture::AreaScroller>(
+      dsk_shell_v1_get_area_scroller(m_desktopShell, output, x, y), std::move(gone)
   );
 }
 

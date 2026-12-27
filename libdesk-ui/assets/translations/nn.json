@@ -147,6 +147,7 @@
     "name": "Skjermbilete",
     "options": "Val",
     "other-folder": "Anna i Innstillingar…",
+    "page": "Side",
     "photo": "Foto",
     "pointer": "Peikar",
     "preview": {
@@ -178,6 +179,18 @@
     "shown": "Synleg",
     "stop-timer": "Stopp nedteljaren, {seconds} s att",
     "timer": "Nedteljar",
+    "whole-page": {
+      "close": "Lat att",
+      "done": "Ferdig",
+      "full": "Sida har nådd maksimal lengd",
+      "lost": "Blad litt attende",
+      "page-end": "Slutten av sida",
+      "scroll": "Blad gjennom sida",
+      "scroll-itself": "Blad automatisk",
+      "scrolling": "Blader…",
+      "stop": "Stopp",
+      "title": "Heile sida"
+    },
     "window": "Rute"
   },
   "clipboard": {
