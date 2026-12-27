@@ -5,8 +5,8 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "render/scene/node.h"
-#include "shell/bar/widgets/live_running_face.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity/live_running_face.h"
+#include "shell/live_activity.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/style.h"
 

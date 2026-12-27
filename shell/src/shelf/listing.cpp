@@ -1,9 +1,9 @@
-#include "shell/shelf/listing.h"
+#include "shelf/listing.h"
 #include "core/files/file_info.h"
 #include "core/files/media_info.h"
 #include "i18n/i18n.h"
-#include "launcher/files_provider.h"
 #include "system/index_client.h"
+#include "system/recent_files.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 
@@ -17,7 +17,7 @@
 namespace shelf {
   namespace fs = std::filesystem;
   namespace {
-    using Entries = std::vector<FilesProvider::RecentEntry>;
+    using Entries = std::vector<recent_files::Entry>;
     constexpr int kResults = 100;
     constexpr int kScan = 20000;
     // Match Files' upper bound for the shared recent-files history.
@@ -87,7 +87,7 @@ namespace shelf {
     };
     std::error_code ec;
     if (tab == Tab::Recent) {
-      const auto recent = FilesProvider::recentEntries();
+      const auto recent = recent_files::entries();
       for (const auto& entry : *recent) {
         if (validPath(entry.second) && matches(entry.second) && fs::is_regular_file(entry.second, ec)) rows.push_back(entry);
         if (rows.size() == cap) break;

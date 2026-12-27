@@ -11,6 +11,9 @@
 
 namespace tray {
 
+  // The widget entry whose settings the drawer and the item menu take.
+  inline constexpr std::string_view kCanonicalTrayWidgetName = "tray";
+
   inline bool isUniqueBusName(std::string_view value) { return !value.empty() && value.front() == ':'; }
 
   inline bool isPassiveStatus(const TrayItemInfo& item) { return StringUtils::toLower(item.status) == "passive"; }

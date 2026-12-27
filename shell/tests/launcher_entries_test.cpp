@@ -1,6 +1,6 @@
 // Which progress an app's icon shows, from what apps report and from the jobs the shell knows.
 #include "models/launcher_entries.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 #include "tests/test_check.h"
 
 #include <limits>

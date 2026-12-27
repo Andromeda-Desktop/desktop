@@ -4,7 +4,7 @@
 #include "dbus/file_manager1.h"
 #include "render/core/thumbnail_service.h"
 #include "shell/panel/panel.h"
-#include "shell/shelf/listing.h"
+#include "shelf/listing.h"
 #include "shell/shelf/shelf_edge.h"
 #include "shell/shelf/shelf_store.h"
 #include "system/index_search.h"
@@ -27,7 +27,7 @@ namespace shelf {
   public:
     // `screenshotFolder` answers the folder set for screenshots (empty: the default one), asked at each use.
     ShelfPanel(
-        ShellWaylandConnection&, ConfigService&, RenderContext&, Dock&, ToastOverlay&, ThumbnailService&, SessionBus*,
+        ShellWaylandConnection&, ConfigService&, RenderContext&, DockHooks, ToastOverlay&, ThumbnailService&, SessionBus*,
         std::function<std::string()> screenshotFolder
     );
     ~ShelfPanel() override;
@@ -102,7 +102,7 @@ namespace shelf {
     void beginDrag();
     ShellWaylandConnection& m_wayland;
     ConfigService& m_config;
-    Dock& m_dock;
+    DockHooks m_dock;
     ThumbnailService& m_thumbnails;
     std::function<std::string()> m_screenshotFolder;
     ThumbnailService::Subscription m_pending;

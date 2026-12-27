@@ -1,4 +1,4 @@
-#include "shell/shelf/held_files.h"
+#include "shelf/held_files.h"
 
 #include "core/blocking_pool.h"
 #include "core/files/file_info.h"

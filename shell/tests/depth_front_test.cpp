@@ -4,8 +4,8 @@
 #include "render/core/image_encoder.h"
 #include "render/programs/wallpaper_sampling_glsl.h"
 #include "shell/auth/clock_depth.h"
-#include "shell/wallpaper/depth_front.h"
-#include "shell/wallpaper/wallpaper_depth.h"
+#include "wallpaper/depth_front.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "test_check.h"
 
 #include <algorithm>

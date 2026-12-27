@@ -34,8 +34,6 @@ public:
   static constexpr int kLimit = 8;
   // The Files scope ("Show all files"): more rows, newest first.
   static constexpr int kScopedLimit = 50;
-  using RecentEntry = std::pair<std::int64_t, std::string>;
-  static std::shared_ptr<const std::vector<RecentEntry>> recentEntries();
 
   FilesProvider(ClipboardService* clipboard, SessionBus* bus);
   ~FilesProvider() override;

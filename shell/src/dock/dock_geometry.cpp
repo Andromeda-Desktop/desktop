@@ -1,4 +1,4 @@
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 
 #include "ui/style.h"
 #include "ui/surface_shadow.h"

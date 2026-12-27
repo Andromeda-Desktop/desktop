@@ -15,17 +15,18 @@
 #include "render/animation/motion_service.h"
 #include "render/scene/node.h"
 #include "shell/chrome_motion.h"
-#include "shell/desktop/desktop_file_ops.h"
+#include "dbus/desktop_file_ops.h"
 #include "shell/dock/dock_context_menu.h"
 #include "shell/dock/dock_drop.h"
 #include "render/scene/input_area.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
 #include "shell/dock/dock_items.h"
 #include "shell/chrome_edges.h"
 #include "shell/dock/dock_model.h"
 #include "shell/dock/dock_preview.h"
 #include "system/pinned_apps.h"
+#include "net/uri.h"
 #include "shell/focus/pressables.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"
@@ -188,7 +189,7 @@ namespace {
             ) {
               settle();
               if (shell::dock::onTrash(*inst, x, y)) {
-                if (const auto paths = shell::dock::localPaths(data); !paths.empty()) {
+                if (const auto paths = uri::localPaths(data); !paths.empty()) {
                   if (done.take()) trashPaths(paths, std::move(done));
                 } else {
                   done(false);

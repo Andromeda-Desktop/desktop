@@ -5,7 +5,7 @@
 #include "config/config_types.h"
 #include "shell/chrome_leaving.h"
 #include "shell/chrome_transition.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "tests/test_check.h"
 
 #include <algorithm>

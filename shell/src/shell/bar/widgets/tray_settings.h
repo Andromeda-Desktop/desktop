@@ -2,9 +2,9 @@
 
 #include "bar/bar_settings.h"
 #include "shell/bar/widgets/tray_widget_definition.h"
+#include "system/tray_identifier.h"
 
 #include <optional>
-#include <string_view>
 
 class ConfigService;
 
@@ -12,8 +12,6 @@ namespace tray {
 
   // Canonical settings for the singleton drawer and menu surfaces. Bar-embedded
   // tray widgets resolve their own, possibly differently named, entries.
-  inline constexpr std::string_view kCanonicalTrayWidgetName = "tray";
-
   struct ResolvedTrayOptions {
     TrayWidget::Options options;
     std::optional<float> drawerItemSize;

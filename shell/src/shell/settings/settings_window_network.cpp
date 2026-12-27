@@ -2,7 +2,6 @@
 #include "compositors/shell_wayland_connection.h"
 #include "dbus/network/inetwork_service.h"
 #include "net/uri.h"
-#include "shell/dock/dock_drop.h"
 #include "shell/settings/settings_content_network.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_pages.h"
@@ -121,7 +120,7 @@ void SettingsWindow::attachDropTarget() {
       .leave = [this] { setVpnDropping(false); },
       .drop = [this](float, float, std::uint32_t, const std::string&, const std::string& data, DropTarget::Done done) {
         setVpnDropping(false);
-        const auto paths = takesVpnDrop() ? shell::dock::localPaths(data) : std::vector<std::filesystem::path>{};
+        const auto paths = takesVpnDrop() ? uri::localPaths(data) : std::vector<std::filesystem::path>{};
         if (paths.empty() || !done.take()) {
           done(false);
           return;

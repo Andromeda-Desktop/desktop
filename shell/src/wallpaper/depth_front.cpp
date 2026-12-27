@@ -1,4 +1,4 @@
-#include "shell/wallpaper/depth_front.h"
+#include "wallpaper/depth_front.h"
 
 #include "render/programs/wallpaper_sampling_glsl.h"
 

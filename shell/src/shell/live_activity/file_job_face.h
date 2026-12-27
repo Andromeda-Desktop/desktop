@@ -1,8 +1,8 @@
 #pragma once
 
 #include "i18n/i18n.h"
-#include "shell/desktop/desktop_file_ops.h"
-#include "shell/live_activity/live_activity.h"
+#include "dbus/desktop_file_ops.h"
+#include "shell/live_activity.h"
 
 #include <array>
 #include <cmath>

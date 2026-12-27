@@ -11,7 +11,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
 #include "shell/chrome_windows.h"
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "shell/dock/dock_items.h"
 #include "ui/surface_shadow.h"
 #include "shell/tooltip/tooltip_manager.h"

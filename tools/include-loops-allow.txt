@@ -1,26 +1,14 @@
 # include-loops allowlist: each loop is '<module> <count>' followed by its members. Loops only shrink; tools/include-loops.py --update.
-shell 21
+shell 6
   launcher
-  shell
-  shell/auth
-  shell/bar
-  shell/control_center
   shell/desktop
   shell/desktop_layout
-  shell/dock
-  shell/live_activity
   shell/lockscreen
-  shell/network
-  shell/notification_center
-  shell/osd
-  shell/panel
-  shell/phone
-  shell/session
   shell/settings
   shell/setup
-  shell/shelf
-  shell/tray
-  shell/wallpaper
+shell 2
+  shell/bar
+  shell/dock
 compositor 13
   config
   input

@@ -51,7 +51,7 @@
 #include "ui/controls/progress_bar.h"
 #include "ui/controls/slider.h"
 #include "shell/phone/phone_state.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"

@@ -64,7 +64,7 @@
 #include "dbus/upower/upower_service.h"
 #include "debug/debug_service.h"
 #include "i18n/i18n.h"
-#include "shell/desktop/desktop_file_ops.h"
+#include "dbus/desktop_file_ops.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
 #include "launcher/app_provider.h"
@@ -136,7 +136,8 @@
 #include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
-#include "shell/tray/tray_drawer_panel.h"
+#include "shell/bar/widgets/tray_drawer_panel.h"
+#include "shell/bar/widgets/tray_settings.h"
 #include "shell/wallpaper/panel/wallpaper_panel.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "app_catalog/app_identity.h"
@@ -1038,7 +1039,15 @@ void Application::initPanelManagerAndPanels() {
   });
   m_panelManager.registerPanel("clipboard", std::move(clipboardPanel));
   auto shelfPanel = std::make_unique<shelf::ShelfPanel>(
-      m_wayland, m_configService, m_renderContext, m_dock, m_toastOverlay, m_thumbnailService, m_bus.get(),
+      m_wayland, m_configService, m_renderContext,
+      shelf::DockHooks{
+          .setShelf = [this](shelf::Store* store, std::function<void()> changed) {
+            m_dock.setShelf(store, std::move(changed));
+          },
+          .shelfChanged = [this] { m_dock.shelfChanged(); },
+          .visibleOn = [this](wl_output* output) { return m_dock.visibleOn(output); },
+      },
+      m_toastOverlay, m_thumbnailService, m_bus.get(),
       [this] { return screenshotSettings(m_configService.config()).directory; }
   );
   m_shelf = shelfPanel.get();
@@ -2023,7 +2032,10 @@ void Application::initNotificationAndOsd() {
 }
 
 void Application::initBarDockAndLayout() {
-  m_trayMenu.initialize(m_wayland, &m_configService, m_trayService.get(), &m_renderContext);
+  m_trayMenu.initialize(m_wayland, &m_configService, m_trayService.get(), &m_renderContext, [this] {
+    auto options = tray::resolvedTrayOptions(m_configService).options;
+    return TrayMenuSettings{.drawer = options.drawerMode, .pinned = std::move(options.pinnedItems)};
+  });
   m_trayMenu.setClosedCallback([this] { m_bar.reevaluateAutoHideAfterPopup(); });
   m_windowMenu.initialize(m_compositorPlatform, &m_configService, &m_renderContext);
   if (m_bus != nullptr && compositors::isAndromeda()) {

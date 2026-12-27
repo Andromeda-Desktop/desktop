@@ -7,8 +7,7 @@
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
 #include "shell/panel/panel_manager.h"
-#include "shell/tray/tray_identifier.h"
-#include "shell/tray/tray_settings.h"
+#include "system/tray_identifier.h"
 #include "ui/style.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/surface.h"
@@ -32,10 +31,6 @@ namespace {
     if (panelManager.isOpenPanel("tray-drawer")) {
       panelManager.close();
     }
-  }
-
-  bool trayDrawerEnabled(ConfigService* config) {
-    return config != nullptr && tray::resolvedTrayOptions(*config).options.drawerMode;
   }
 
   // Convert an icon name like "audio-input-microphone-symbolic" to a readable label like "Audio Input Microphone".
@@ -116,12 +111,14 @@ TrayMenu::~TrayMenu() {
 }
 
 void TrayMenu::initialize(
-    WaylandConnection& wayland, ConfigService* config, TrayService* tray, RenderContext* renderContext
+    WaylandConnection& wayland, ConfigService* config, TrayService* tray, RenderContext* renderContext,
+    std::function<TrayMenuSettings()> settings
 ) {
   m_wayland = &wayland;
   m_config = config;
   m_tray = tray;
   m_renderContext = renderContext;
+  m_settings = std::move(settings);
 }
 
 void TrayMenu::setClosedCallback(std::function<void()> callback) { m_closedCallback = std::move(callback); }
@@ -249,7 +246,7 @@ void TrayMenu::activate(std::int32_t entryId) {
 
 std::vector<TrayMenuEntry> TrayMenu::loadRows() {
   auto rows = m_tray->menuEntries(m_activeItemId);
-  if (!rows.empty() && trayDrawerEnabled(m_config)) {
+  if (!rows.empty() && m_config != nullptr && m_settings().drawer) {
     rows.insert(
         rows.begin(),
         TrayMenuEntry{.id = kPinToggleEntryId, .label = i18n::tr(activeItemPinned() ? "tray.menu.unpin" : "tray.menu.pin")}
@@ -381,8 +378,7 @@ bool TrayMenu::activeItemPinned() const {
   if (!item.has_value()) {
     return false;
   }
-  const auto resolved = tray::resolvedTrayOptions(*m_config);
-  return std::ranges::any_of(resolved.options.pinnedItems, [&](const auto& token) {
+  return std::ranges::any_of(m_settings().pinned, [&](const auto& token) {
     return tray::tokenMatchesItem(token, *item);
   });
 }
@@ -396,7 +392,7 @@ bool TrayMenu::toggleActiveItemPinned() {
     return false;
   }
 
-  std::vector<std::string> pinned = tray::resolvedTrayOptions(*m_config).options.pinnedItems;
+  std::vector<std::string> pinned = m_settings().pinned;
   std::erase_if(pinned, [](const std::string& token) {
     return tray::looksGenericStatusItemName(token) || tray::isTransientUniqueIdentifier(token);
   });

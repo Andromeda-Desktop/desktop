@@ -4,8 +4,8 @@
 #include "config/config_service.h"
 #include "dock/dock_in_panel.h"
 #include "dock/dock_settings.h"
-#include "shell/bar/bar_reserved_zone.h"
-#include "shell/dock/dock_geometry.h"
+#include "bar/bar_reserved_zone.h"
+#include "dock/dock_geometry.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>

@@ -14,7 +14,6 @@
 #include "render/render_context.h"
 #include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
-#include "shell/dock/dock.h"
 #include "shell/osd/toast_overlay.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/shelf/file_card.h"
@@ -541,10 +540,10 @@ namespace shelf {
     fs::path pressed;
   };
 
-  ShelfPanel::ShelfPanel(ShellWaylandConnection& connection, ConfigService& config, RenderContext& context, Dock& dock,
+  ShelfPanel::ShelfPanel(ShellWaylandConnection& connection, ConfigService& config, RenderContext& context, DockHooks dock,
                          ToastOverlay& toast, ThumbnailService& thumbnails, SessionBus* bus,
                          std::function<std::string()> screenshotFolder)
-      : m_wayland(connection), m_config(config), m_dock(dock), m_thumbnails(thumbnails),
+      : m_wayland(connection), m_config(config), m_dock(std::move(dock)), m_thumbnails(thumbnails),
         m_screenshotFolder(std::move(screenshotFolder)), m_manager(bus),
         m_preview(bus ? std::make_unique<QuickLookClient>(*bus) : nullptr), m_toast(toast),
         m_store([this](Reason reason, const std::string& name, auto undo) {
@@ -552,7 +551,7 @@ namespace shelf {
                   m_undoReceipt = done ? m_toast.show(noticeText(reason, name), std::move(undo))
                                        : m_toast.showProblem(noticeText(reason, name));
                 },
-                [this] { changed(); }), m_edge(m_store, connection, config, context, dock),
+                [this] { changed(); }), m_edge(m_store, connection, config, context, m_dock.visibleOn),
         m_parked(std::make_unique<Held>(*this)), m_browse(std::make_unique<Browse>(*this)),
         m_cards(std::make_unique<Cards>(*this)) {}
 

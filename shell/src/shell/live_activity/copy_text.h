@@ -1,7 +1,7 @@
 #pragma once
 
 #include "picture_text/picture_text_models.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 
 #include <chrono>
 #include <cstdint>

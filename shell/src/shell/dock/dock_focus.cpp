@@ -1,6 +1,6 @@
 #include "shell/dock/dock.h"
 
-#include "shell/dock/dock_geometry.h"
+#include "dock/dock_geometry.h"
 #include "shell/dock/dock_instance.h"
 #include "shell/focus/pressables.h"
 #include "wayland/layer_surface.h"

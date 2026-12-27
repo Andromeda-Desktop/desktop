@@ -6,7 +6,7 @@
 #include "ipc/ipc_invocation_context.h"
 #include "shell/bar/bar_instance.h"
 #include "shell/bar/bar_services.h"
-#include "shell/bar/center_island_space.h"
+#include "bar/center_island_space.h"
 #include "shell/bar/widget_action_dispatcher.h"
 #include "shell/bar/widget_factory.h"
 #include "shell/chrome_leaving.h"

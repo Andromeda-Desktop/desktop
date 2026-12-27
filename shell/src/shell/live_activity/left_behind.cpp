@@ -6,7 +6,7 @@
 #include "notification/notification_manager.h"
 #include "notification/verification_code.h"
 #include "shell/live_activity/center_pick.h"
-#include "shell/shelf/listing.h"
+#include "shelf/listing.h"
 
 #include <glib.h>
 #include <system_error>

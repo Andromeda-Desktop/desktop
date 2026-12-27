@@ -2,7 +2,7 @@
 
 #include "i18n/i18n.h"
 #include "launcher/store_provider.h"
-#include "shell/live_activity/live_activity.h"
+#include "shell/live_activity.h"
 
 #include <cmath>
 #include <string>

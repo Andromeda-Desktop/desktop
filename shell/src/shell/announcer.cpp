@@ -2,7 +2,7 @@
 
 #include "a11y/atspi_bridge.h"
 #include "i18n/i18n.h"
-#include "shell/osd/osd_overlay.h"
+#include "shell/osd_content.h"
 
 #include <algorithm>
 #include <chrono>

@@ -36,7 +36,7 @@ shell/src/shell/bar/bar.cpp|S1|.width = std::clamp(2.0F * (halfFree - kGap), 0.0
 shell/src/shell/bar/bar.cpp|S1|.width = std::max(0.0F, static_cast<float>(it->logicalWidth) - 4.0F * (instance->bg->width() + 2.0F * kGap)),
 shell/src/shell/bar/bar.cpp|S1|constexpr float kGap = 12.0F;
 shell/src/shell/bar/bar_internal.h|S1|constexpr float kGroupHoverCrossInset = 2.0F;
-shell/src/shell/bar/center_island_space.h|S1|inline constexpr float kCenterIslandRestMaxWidth = 280.0F;
+shell/src/bar/center_island_space.h|S1|inline constexpr float kCenterIslandRestMaxWidth = 280.0F;
 shell/src/shell/bar/widgets/notification_widget.cpp|S1|constexpr float kDotBaseSize = 6.0F;
 shell/src/shell/bar/widgets/screenshot_widget.cpp|S1|constexpr float kMenuWidth = 246.0F;
 shell/src/shell/bar/widgets/taskbar_widget.cpp|S1|constexpr float kTaskMenuWidth = 240.0F;
@@ -98,7 +98,7 @@ shell/src/shell/desktop/widgets/desktop_weather_widget.cpp|S1|constexpr float kL
 shell/src/shell/display_mode/display_mode_panel.cpp|S1|constexpr float kButtonHeight = 112.0F;
 shell/src/shell/display_mode/display_mode_panel.cpp|S1|constexpr float kButtonWidth = 176.0F;
 shell/src/shell/dock/dock_context_menu.cpp|S1|constexpr float kMenuWidth = 240.0F;
-shell/src/shell/dock/dock_geometry.cpp|S1|constexpr float kBadgeMinSize = 16.0F;
+shell/src/dock/dock_geometry.cpp|S1|constexpr float kBadgeMinSize = 16.0F;
 shell/src/shell/dock/dock_items.cpp|S1|constexpr float kBadgeMinSize = 16.0F;
 shell/src/shell/dock/dock_items.cpp|S1|constexpr float kDotMinSize = 4.0F;
 shell/src/shell/dock/dock_items.cpp|S1|constexpr float kDotSizeRatio = 0.09F;
