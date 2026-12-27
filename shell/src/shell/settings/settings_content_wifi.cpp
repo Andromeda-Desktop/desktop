@@ -109,7 +109,13 @@ namespace settings {
         body->addChild(std::move(figures));
       }
       return pieces::titled(
-          i18n::tr(current ? "settings.wifi.connected" : "settings.wifi.not-connected"), std::move(body), scale
+          i18n::tr(
+              !current                                       ? "settings.wifi.not-connected"
+                  : state.internet == InternetReach::Portal ? "settings.wifi.needs-sign-in"
+                  : network_display::noInternet(state)      ? "settings.wifi.no-internet"
+                                                            : "settings.wifi.connected"
+          ),
+          std::move(body), scale
       );
     }
 

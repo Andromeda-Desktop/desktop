@@ -594,6 +594,23 @@ void NetworkManagerService::requestScan() {
   });
 }
 
+void NetworkManagerService::checkInternet() {
+  if (!available() || !m_state.connected) {
+    return;
+  }
+  try {
+    m_nm->callMethodAsync("CheckConnectivity")
+        .onInterface(kNmInterface)
+        .uponReplyInvoke([](std::optional<sdbus::Error> err, std::uint32_t /*connectivity*/) {
+          if (err.has_value()) {
+            kLog.debug("CheckConnectivity failed: {}", PrivateQuotes{err->what()});
+          }
+        });
+  } catch (const sdbus::Error& e) {
+    kLog.debug("CheckConnectivity dispatch failed: {}", PrivateQuotes{e.what()});
+  }
+}
+
 bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
   if (ap.devicePath.empty() || ap.path.empty()) {
     return false;

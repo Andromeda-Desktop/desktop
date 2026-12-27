@@ -1,6 +1,7 @@
 #include "shell/settings/speaker_sound.h"
 
 #include <charconv>
+#include <format>
 
 namespace settings {
 
@@ -58,6 +59,15 @@ namespace settings {
     return any ? std::optional(s) : std::nullopt;
   }
 
+  std::vector<std::string> speakerArgs(const SpeakerStatus& wanted) {
+    if (!wanted.enabled) {
+      return {"off"};
+    }
+    return {"apply", "--profile", wanted.basic() ? "generic" : wanted.profile,
+            "--loudness", std::format("{}", wanted.loudnessDb),
+            "--bass", std::format("{}", wanted.bass), "--ieq", wanted.ieq, "--width", std::format("{}", wanted.width)};
+  }
+
   std::optional<SpeakerPhase> speakerTransition(SpeakerPhase from, SpeakerEvent event) {
     using P = SpeakerPhase;
     using E = SpeakerEvent;
@@ -87,6 +97,22 @@ namespace settings {
       return from == P::Applying ? std::optional(P::ApplyFailed) : std::nullopt;
     }
     return std::nullopt;
+  }
+
+  SpeakerPhase speakerNotice(SpeakerPhase phase) {
+    switch (phase) {
+    case SpeakerPhase::Unloaded:
+    case SpeakerPhase::Loading:
+    case SpeakerPhase::Ready:
+    case SpeakerPhase::Applying:
+      return SpeakerPhase::Ready;
+    case SpeakerPhase::Unavailable:
+    case SpeakerPhase::Importing:
+    case SpeakerPhase::ImportFailed:
+    case SpeakerPhase::ApplyFailed:
+      return phase;
+    }
+    return phase;
   }
 
   bool speakerBusy(SpeakerPhase phase) {

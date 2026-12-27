@@ -6,6 +6,8 @@
 #include "dbus/network/network_qr.h"
 #include "dbus/network/network_types.h"
 #include "dbus/network/nm_hotspot.h"
+#include "dbus/bluetooth/bluetooth_search.h"
+#include "dbus/network/wifi_search.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/control_center/detail/detail_page.h"
 #include "shell/network/enterprise_sign_in.h"
@@ -62,6 +64,7 @@ namespace control_center {
           m_openScan(std::move(openScan)) {}
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
+    void onClose() override;
 
   private:
     [[nodiscard]] std::string structureKey() const override;
@@ -85,7 +88,7 @@ namespace control_center {
     std::function<void()> m_openScan;
     Toggle* m_toggle = nullptr;
     Input* m_password = nullptr;
-    bool m_active = false;
+    WifiSearch m_search;
     bool m_showAll = false;
     std::string m_passwordSsid;
     std::string m_error;
@@ -298,16 +301,13 @@ namespace control_center {
     }
     [[nodiscard]] bool deferRebuild() const override;
     void addPairingPrompt();
-    void stopScan();
-    void startScan();
 
     BluetoothService* m_bluetooth = nullptr;
     BluetoothAgent* m_agent = nullptr;
     Toggle* m_toggle = nullptr;
     Input* m_code = nullptr; // PIN or passkey the device asks for
     bool m_active = false;
-    bool m_startedScan = false; // this page started the running scan
-    std::chrono::steady_clock::time_point m_scanAttempt;
+    BluetoothSearch m_search;
     bool m_showNearby = false;
     bool m_showAllPaired = false;
     std::string m_error;

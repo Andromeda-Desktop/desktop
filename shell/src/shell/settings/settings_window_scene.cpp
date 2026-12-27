@@ -1011,6 +1011,12 @@ bool SettingsWindow::partVisible(const settings::SettingsPart& part) const {
 }
 
 void SettingsWindow::releaseHiddenParts() {
+  if (!pageHasPart("wifi")) {
+    m_wifiSearch.stop();
+  }
+  if (!pageHasPart("bluetooth")) {
+    m_bluetoothSearch.stop();
+  }
   if (!pageHasPart("services")) {
     m_servicesRequested = false;
   }

@@ -65,6 +65,7 @@ void SettingsWindow::addWifiContent(float scale) {
   bool joinRowShown = false;
   bool signInShown = false;
   INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
+  m_wifiSearch.start(network);
   settings::addSettingsWifi(
       *m_contentContainer,
       settings::SettingsWifiContext{
@@ -160,6 +161,12 @@ void SettingsWindow::addBluetoothContent(
   if (m_buildPart != "bluetooth") {
     return;
   }
+  BluetoothService* bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr;
+  if (bluetooth != nullptr && bluetooth->state().powered) {
+    m_bluetoothSearch.keep(bluetooth);
+  } else {
+    m_bluetoothSearch.forget();
+  }
   settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsBluetooth(
       *m_contentContainer,
@@ -167,7 +174,7 @@ void SettingsWindow::addBluetoothContent(
           .rows = shownRows(),
           .factory = &factory,
           .scale = scale,
-          .bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr,
+          .bluetooth = bluetooth,
           .detail = m_detail,
           .openDetail = [this](std::string detail) { openDetail(std::move(detail)); },
           .back = [this] { leaveDetail(); },
@@ -197,14 +204,10 @@ void SettingsWindow::addSoundContent(
           .inputSlider = &m_soundInputSlider,
           .programSliders = &m_soundProgramSliders,
           .speakerPhase = m_speakerPhase,
-          .speakerStatus = m_speakerStatus ? &*m_speakerStatus : nullptr,
+          .speakerStatus = shownSpeakers() ? &*shownSpeakers() : nullptr,
           .speakerError = m_speakerError,
-          .runSpeaker =
-              [this](std::vector<std::string> args) {
-                const auto event =
-                    args.front() == "import-windows" ? settings::SpeakerEvent::Import : settings::SpeakerEvent::Apply;
-                runSpeaker(std::move(args), event);
-              },
+          .changeSpeakers = [this](const auto& edit) { changeSpeakers(edit); },
+          .importSpeakers = [this] { runSpeaker({"import-windows"}, settings::SpeakerEvent::Import); },
           .rows = shownRows(),
           .factory = &factory,
           .appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); },
@@ -222,19 +225,44 @@ void SettingsWindow::reloadSpeakerStatus() {
   }
 }
 
+const std::optional<settings::SpeakerStatus>& SettingsWindow::shownSpeakers() const {
+  return m_speakersWanted ? m_speakersWanted : m_speakerStatus;
+}
+
+// The card shows the wanted sound at once. The command takes a second or so; what changes meanwhile goes to one more
+// command after it.
+void SettingsWindow::changeSpeakers(const std::function<void(settings::SpeakerStatus&)>& edit) {
+  if (!shownSpeakers()) {
+    return;
+  }
+  settings::SpeakerStatus wanted = *shownSpeakers();
+  edit(wanted);
+  if (wanted == *shownSpeakers()) {
+    return;
+  }
+  const bool switched = wanted.enabled != shownSpeakers()->enabled;
+  m_speakersWanted = std::move(wanted);
+  if (settings::speakerBusy(m_speakerPhase)) {
+    m_speakersChanged = true;
+  } else {
+    runSpeaker(settings::speakerArgs(*m_speakersWanted), settings::SpeakerEvent::Apply);
+  }
+  if (switched) {
+    requestContentRebuild();
+  }
+}
+
 // One andromeda-sound command at a time: speakerTransition rejects a second one.
 void SettingsWindow::runSpeaker(std::vector<std::string> args, settings::SpeakerEvent start) {
   const auto next = settings::speakerTransition(m_speakerPhase, start);
   if (!next) {
-    // Wheel ticks and keys apply faster than the chain restarts: the last one runs after the current command.
-    if (start == settings::SpeakerEvent::Apply && settings::speakerBusy(m_speakerPhase)) {
-      m_speakerQueuedApply = std::move(args);
-    }
     return;
   }
-  m_speakerPhase = *next;
+  const auto notice = settings::speakerNotice(std::exchange(m_speakerPhase, *next));
   startSpeakerCommand(std::move(args));
-  requestContentRebuild();
+  if (settings::speakerNotice(m_speakerPhase) != notice) {
+    requestContentRebuild();
+  }
 }
 
 void SettingsWindow::startSpeakerCommand(std::vector<std::string> args) {
@@ -263,6 +291,8 @@ void SettingsWindow::startSpeakerCommand(std::vector<std::string> args) {
 void SettingsWindow::onSpeakerCommandDone(bool status, bool import, bool ok,
                                           std::optional<settings::SpeakerStatus> parsed, const std::string& err) {
   using E = settings::SpeakerEvent;
+  const auto shown = shownSpeakers();
+  const auto notice = settings::speakerNotice(m_speakerPhase);
   E event = E::CommandDone;
   if (status) {
     event = parsed ? E::StatusOk : E::StatusFailed;
@@ -282,12 +312,11 @@ void SettingsWindow::onSpeakerCommandDone(bool status, bool import, bool ok,
   // Apply and import end in Loading: read the new state.
   if (m_speakerPhase == settings::SpeakerPhase::Loading) {
     startSpeakerCommand({"status"});
-  } else if (m_speakerPhase == settings::SpeakerPhase::Ready && m_speakerQueuedApply) {
-    auto args = std::move(*m_speakerQueuedApply);
-    m_speakerQueuedApply.reset();
-    runSpeaker(std::move(args), E::Apply);
+  } else if (m_speakerPhase == settings::SpeakerPhase::Ready && std::exchange(m_speakersChanged, false)) {
+    runSpeaker(settings::speakerArgs(*m_speakersWanted), E::Apply);
   } else {
-    m_speakerQueuedApply.reset();
+    m_speakersChanged = false;
+    m_speakersWanted.reset();
     // Closed during a command: the next open reads the status again.
     if (!isOpen()) {
       if (const auto closed = settings::speakerTransition(m_speakerPhase, E::Close)) {
@@ -295,7 +324,7 @@ void SettingsWindow::onSpeakerCommandDone(bool status, bool import, bool ok,
       }
     }
   }
-  if (isOpen()) {
+  if (isOpen() && (shownSpeakers() != shown || settings::speakerNotice(m_speakerPhase) != notice)) {
     requestContentRebuild();
   }
 }

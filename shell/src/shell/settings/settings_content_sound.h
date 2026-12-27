@@ -32,8 +32,9 @@ namespace settings {
     SpeakerPhase speakerPhase = SpeakerPhase::Unloaded;
     const SpeakerStatus* speakerStatus = nullptr;
     std::string speakerError;
-    // Runs andromeda-sound with these arguments (apply …, off, import-windows).
-    std::function<void(std::vector<std::string>)> runSpeaker;
+    // Applies `edit` to the sound shown now.
+    std::function<void(const std::function<void(SpeakerStatus&)>& edit)> changeSpeakers;
+    std::function<void()> importSpeakers;
     // The page's own rows, those that show now.
     std::vector<const SettingEntry*> rows;
     SettingsControlFactory* factory = nullptr;

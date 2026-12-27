@@ -135,6 +135,12 @@ namespace control_center {
       if (state.resolving) {
         return tr("control-center.quick.connecting");
       }
+      if (state.internet == InternetReach::Portal) {
+        return tr("control-center.detail.wifi.status-sign-in");
+      }
+      if (network_display::noInternet(state)) {
+        return tr("control-center.detail.wifi.status-no-internet");
+      }
       std::string status = tr("control-center.detail.wifi.status-connected");
       if (state.frequencyMhz >= 5925) {
         status += " · 6 GHz";
@@ -244,14 +250,18 @@ namespace control_center {
   }
 
   void WifiDetailPage::setActive(bool active) {
-    if (active && !m_active && available()) {
-      m_network->requestScan();
+    if (active) {
+      m_search.start(m_network);
+      return;
     }
-    m_active = active;
-    if (!active) {
-      m_passwordSsid.clear();
-      m_error.clear();
-    }
+    m_search.stop();
+    m_passwordSsid.clear();
+    m_error.clear();
+  }
+
+  void WifiDetailPage::onClose() {
+    m_search.stop();
+    DetailPage::onClose();
   }
 
   void WifiDetailPage::sync() {
@@ -277,7 +287,7 @@ namespace control_center {
     const NetworkState& state = m_network->state();
     std::string key = std::format("{}|{}|{}|{}|{}|{}|{}|{}", state.wirelessEnabled, state.resolving, state.ssid,
                                   m_showAll, m_passwordSsid, m_error, state.ipv4, state.frequencyMhz);
-    key += std::format("|{}:{}:{}:{}:{}", static_cast<int>(state.kind), state.connected,
+    key += std::format("|{}:{}:{}:{}:{}:{}", static_cast<int>(state.kind), state.connected, static_cast<int>(state.internet),
                        m_network->canActivateWiredConnection(), canShare(m_network),
                        m_hotspot != nullptr ? std::format("{}:{}:{}", static_cast<int>(m_hotspot->state()),
                                                           m_hotspot->lastError(), m_hotspot->turnsOffWifi())
@@ -377,7 +387,7 @@ namespace control_center {
       return bandA != bandB ? bandA > bandB : a.ssid < b.ssid;
     });
 
-    if (!aps.empty() && aps.front().active) {
+    if (!aps.empty() && aps.front().active && (state.connected || state.resolving)) {
       const AccessPointInfo& active = aps.front();
       Flex* card = addDeviceGroup(tr("control-center.detail.wifi.connected"));
       DetailRow row;
@@ -1441,30 +1451,10 @@ namespace control_center {
     });
   }
 
-  void BluetoothDetailPage::stopScan() {
-    // Not gated on state().discovering: that turns true only when BlueZ's property change arrives, so a page
-    // left right after StartDiscovery would otherwise leave its scan running with nothing to stop it.
-    if (m_startedScan && m_bluetooth != nullptr) {
-      m_bluetooth->stopDiscovery();
-    }
-    m_startedScan = false;
-  }
-
-  void BluetoothDetailPage::startScan() {
-    constexpr auto kRetry = std::chrono::seconds(5);
-    const auto now = std::chrono::steady_clock::now();
-    if (m_bluetooth == nullptr || m_bluetooth->state().discovering || now - m_scanAttempt < kRetry) {
-      return;
-    }
-    m_scanAttempt = now;
-    m_bluetooth->startDiscovery();
-    m_startedScan = true;
-  }
-
   void BluetoothDetailPage::setActive(bool active) {
     m_active = active;
     if (!active) {
-      stopScan();
+      m_search.stop();
       m_showNearby = false;
       m_error.clear();
     }
@@ -1472,7 +1462,7 @@ namespace control_center {
 
   void BluetoothDetailPage::onClose() {
     m_active = false;
-    stopScan();
+    m_search.stop();
     m_showNearby = false;
     DetailPage::onClose();
   }
@@ -1490,9 +1480,9 @@ namespace control_center {
     setFooterVisible(state.adapterPresent);
     // The page scans while it is open; BlueZ may end a scan on its own, so the state decides.
     if (m_active && state.adapterPresent && state.powered) {
-      startScan();
+      m_search.keep(m_bluetooth);
     } else if (!state.powered) {
-      m_startedScan = false;
+      m_search.forget();
     }
   }
 
@@ -1719,7 +1709,7 @@ namespace control_center {
         {tr("control-center.detail.bluetooth.pair-new"),
          [this] {
            m_showNearby = true;
-           startScan();
+           m_search.keep(m_bluetooth);
            requestRebuild();
          }},
         {tr("control-center.detail.bluetooth.settings"), [] { openSettings("bluetooth"); }},

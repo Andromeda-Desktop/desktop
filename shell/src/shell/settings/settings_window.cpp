@@ -791,6 +791,8 @@ void SettingsWindow::destroyWindow() {
   if (!m_newUser.busy) {
     clearNewUser();
   }
+  m_wifiSearch.stop();
+  m_bluetoothSearch.stop();
   m_wifiJoin.close();
   closeSignIn();
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {

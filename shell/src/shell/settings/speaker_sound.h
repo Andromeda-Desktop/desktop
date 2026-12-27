@@ -25,9 +25,13 @@ namespace settings {
     bool speakers = false;
 
     [[nodiscard]] bool basic() const { return source == "basic"; }
+    bool operator==(const SpeakerStatus&) const = default;
   };
 
   [[nodiscard]] std::optional<SpeakerStatus> parseSpeakerStatus(std::string_view out);
+
+  // The andromeda-sound arguments that make the speakers sound like `wanted`.
+  [[nodiscard]] std::vector<std::string> speakerArgs(const SpeakerStatus& wanted);
 
   // The Speaker Sound card's one mode. At most one andromeda-sound command runs: Apply and Import start one only
   // from Ready, ImportFailed or ApplyFailed.
@@ -36,6 +40,9 @@ namespace settings {
 
   // The next phase, or nullopt when the event is not valid in `from`.
   [[nodiscard]] std::optional<SpeakerPhase> speakerTransition(SpeakerPhase from, SpeakerEvent event);
+
+  // What the card says besides the speakers' values: the phase when it shows a message or a spinner, else Ready.
+  [[nodiscard]] SpeakerPhase speakerNotice(SpeakerPhase phase);
 
   // A command runs in this phase.
   [[nodiscard]] bool speakerBusy(SpeakerPhase phase);

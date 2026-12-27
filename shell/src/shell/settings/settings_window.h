@@ -6,7 +6,9 @@
 #include "core/files/file_watcher.h"
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
+#include "dbus/bluetooth/bluetooth_search.h"
 #include "dbus/locale/locale_service.h"
+#include "dbus/network/wifi_search.h"
 #include "dbus/sensor/ambient_light_service.h"
 #include "dbus/timedate/timedate_service.h"
 #include "render/animation/animation_manager.h"
@@ -490,6 +492,8 @@ private:
   // How the windows of the app with this id open.
   void openWindowRuleSheet(std::string appId);
   void addSoundContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
+  [[nodiscard]] const std::optional<settings::SpeakerStatus>& shownSpeakers() const;
+  void changeSpeakers(const std::function<void(settings::SpeakerStatus&)>& edit);
   void runSpeaker(std::vector<std::string> args, settings::SpeakerEvent start);
   void startSpeakerCommand(std::vector<std::string> args);
   void onSpeakerCommandDone(bool status, bool import, bool ok, std::optional<settings::SpeakerStatus> parsed,
@@ -830,16 +834,19 @@ private:
   ScreenTimeService* m_screenTime = nullptr;
   std::function<void(const std::string&)> m_openActivityApp;
   std::string m_soundSignature;
-  // Speaker Sound card (andromeda-sound); the last status stays shown while a command runs.
+  // Speaker Sound card (andromeda-sound).
   settings::SpeakerPhase m_speakerPhase = settings::SpeakerPhase::Unloaded;
   std::optional<settings::SpeakerStatus> m_speakerStatus;
   std::string m_speakerError;
-  // The last apply asked for while a command ran; it runs once the status is read.
-  std::optional<std::vector<std::string>> m_speakerQueuedApply;
+  // What the user chose, shown until a command has applied it.
+  std::optional<settings::SpeakerStatus> m_speakersWanted;
+  bool m_speakersChanged = false; // m_speakersWanted changed while a command ran
   Slider* m_soundOutputSlider = nullptr;
   Slider* m_soundInputSlider = nullptr;
   // The Wi-Fi network whose password row is open, and the text typed so far.
   settings::WifiJoinForm m_wifiJoin;
+  WifiSearch m_wifiSearch;
+  BluetoothSearch m_bluetoothSearch;
   // The 802.1X sign-in sheet of one network; made when the first enterprise network is opened.
   std::unique_ptr<network_sign_in::EnterpriseSignIn> m_signIn;
   INetworkService* m_signInNetwork = nullptr;

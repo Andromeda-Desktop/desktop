@@ -6,14 +6,11 @@
 
 namespace network_display {
 
-  namespace {
-    // Connected, but NetworkManager found no way out (none, captive portal, limited). Unknown means "not checked".
-    bool noInternet(const NetworkState& state) noexcept {
-      return state.connected
-          && (state.internet == InternetReach::None || state.internet == InternetReach::Portal
-              || state.internet == InternetReach::Limited);
-    }
-  } // namespace
+  bool noInternet(const NetworkState& state) noexcept {
+    return state.connected
+        && (state.internet == InternetReach::None || state.internet == InternetReach::Portal
+            || state.internet == InternetReach::Limited);
+  }
 
   GlyphLook glyphLookForState(const NetworkState& state) noexcept {
     if (state.kind == NetworkConnectivity::Wired) {

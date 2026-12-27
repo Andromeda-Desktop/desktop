@@ -192,12 +192,7 @@ namespace settings {
       }
     }
 
-    std::vector<std::string> applyArgs(const SpeakerStatus& s) {
-      return {"apply", "--profile", s.basic() ? "generic" : s.profile, "--loudness", std::format("{}", s.loudnessDb),
-              "--bass", std::format("{}", s.bass), "--ieq", s.ieq, "--width", std::format("{}", s.width)};
-    }
-
-    // The values side by side; picking one applies `s` with `field` set to it.
+    // The values side by side; picking one sets `field` to it.
     std::unique_ptr<Node> pick(
         const std::vector<std::string>& values, std::string SpeakerStatus::* field, std::string_view prefix,
         bool enabled, const SettingsSoundContext& ctx, const SpeakerStatus& s
@@ -214,11 +209,9 @@ namespace settings {
           .scale = ctx.scale,
           .enabled = enabled,
           .equalSegmentWidths = true,
-          .onChange = [run = ctx.runSpeaker, s, values, field](std::size_t i) {
-            if (i < values.size() && values[i] != s.*field) {
-              SpeakerStatus next = s;
-              next.*field = values[i];
-              run(applyArgs(next));
+          .onChange = [change = ctx.changeSpeakers, values, field](std::size_t i) {
+            if (i < values.size()) {
+              change([&](SpeakerStatus& wanted) { wanted.*field = values[i]; });
             }
           },
       });
@@ -231,19 +224,20 @@ namespace settings {
         return;
       }
       const float scale = ctx.scale;
-      const auto run = ctx.runSpeaker;
+      const auto change = ctx.changeSpeakers;
       const SpeakerStatus s = *status;
-      const bool idle = !speakerBusy(ctx.speakerPhase);
-      const bool on = idle && s.enabled;
+      const bool ready = ctx.speakerPhase != SpeakerPhase::Importing;
+      const bool on = ready && s.enabled;
 
       auto fuller = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
       fuller->addChild(pieces::amountWord(text("enhance-speakers"), scale));
       fuller->addChild(
           ui::toggle({
               .checked = s.enabled,
-              .enabled = idle,
+              .enabled = ready,
               .scale = scale,
-              .onChange = [run, s](bool checked) { run(checked ? applyArgs(s) : std::vector<std::string>{"off"}); },
+              .onChange =
+                  [change](bool checked) { change([&](SpeakerStatus& wanted) { wanted.enabled = checked; }); },
           })
       );
       content.addChild(pieces::heading(text("speakers"), scale, std::move(fuller)));
@@ -277,12 +271,8 @@ namespace settings {
                      .high = nullptr,
                      .moved = {},
                      .commit =
-                         [run, s, field](double value) {
-                           if (value != s.*field) {
-                             SpeakerStatus next = s;
-                             next.*field = value;
-                             run(applyArgs(next));
-                           }
+                         [change, field](double value) {
+                           change([&](SpeakerStatus& wanted) { wanted.*field = value; });
                          },
                      .enabled = on},
                     scale
@@ -312,7 +302,7 @@ namespace settings {
                             )
                           : page_rows::plainButton(
                                 text(failed ? "try-again" : "use-tuning"), ButtonVariant::Default, scale,
-                                [run] { run({"import-windows"}); }
+                                ctx.importSpeakers
                             ),
                 scale
             )

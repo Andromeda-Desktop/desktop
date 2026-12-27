@@ -171,8 +171,10 @@ namespace settings {
     addGames(content, ctx);
     if (ctx.values) {
       auto rows = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
-      addStatsValueRows(*rows, *ctx.values);
+      Flex& card = *rows;
+      // In place first: a full list puts its footnote beside the card.
       content.addChild(pieces::titled(text("in-bar"), std::move(rows), scale));
+      addStatsValueRows(card, *ctx.values);
     }
   }
 

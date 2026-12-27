@@ -38,6 +38,9 @@ public:
   [[nodiscard]] virtual const std::vector<VpnConnectionInfo>& vpnConnections() const noexcept = 0;
 
   virtual void requestScan() = 0;
+  // Asks now whether the connection reaches the internet; the answer arrives in NetworkState::internet. The daemon
+  // itself looks only every few minutes.
+  virtual void checkInternet() {}
   virtual bool activateAccessPoint(const AccessPointInfo& ap) = 0;
   virtual bool activateAccessPoint(const AccessPointInfo& ap, const std::string& psk) = 0;
 

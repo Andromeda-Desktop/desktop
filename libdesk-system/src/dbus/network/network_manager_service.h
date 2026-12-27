@@ -55,6 +55,7 @@ public:
 
   // Trigger a Wi-Fi scan on every wifi device. Results arrive via PropertiesChanged.
   void requestScan() override;
+  void checkInternet() override;
 
   // Activate a saved connection for the given access point, or create an
   // in-memory profile for a new network and persist it after activation succeeds.
