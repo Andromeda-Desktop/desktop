@@ -304,6 +304,7 @@ Application::Application()
     }
   }
   m_notificationManager.restoreMutes(m_configService.stateString("notifications", "muted").value_or(""));
+  m_notificationManager.setOneAlert(m_configService.stateBool("android", "one_alert").value_or(true));
   m_notificationManager.setMutesChangedCallback([this] {
     (void)m_configService.setStateString("notifications", "muted", m_notificationManager.storeMutes());
     if (m_panelManager.isOpenPanel("notification-center") || m_panelManager.isOpenPanel("control-center")) {

@@ -1599,6 +1599,7 @@ message = [
 ]
 "other" = [
   ".claude.json",
+  ".index.json",
   ".rgba.enc",
   ".webp.enc",
   "50_mesa.json",
