@@ -102,7 +102,7 @@ namespace {
 
     const ConfigService& m_config;
     BoundedCache<int, std::vector<std::uint8_t>> m_images{
-        {.bytes = kImages * kImageBytes}, [](const std::vector<std::uint8_t>& image) { return image.size(); }
+        "growth.images", {.bytes = kImages * kImageBytes}, [](const std::vector<std::uint8_t>& image) { return image.size(); }
     };
     Timer m_timer;
     Label* m_value = nullptr;
