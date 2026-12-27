@@ -1288,6 +1288,7 @@ void SettingsWindow::addLauncherContent(const std::function<settings::SettingsCo
           .factory = &factory,
           .renderer = &m_surface->renderTarget().renderer(),
           .wallpaper = pictureWallpaper(),
+          .parts = openParts(),
       }
   );
 }

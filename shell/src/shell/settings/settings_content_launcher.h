@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shell/settings/settings_row_pieces.h"
+
 #include <string>
 #include <vector>
 
@@ -16,9 +18,10 @@ namespace settings {
     SettingsControlFactory* factory = nullptr;
     Renderer* renderer = nullptr;
     std::string wallpaper; // empty for none
+    OpenPart parts;
   };
 
-  // The Launcher page over its lists: how it looks as pictures, what search finds as small buttons.
+  // The Launcher page over its lists: a picture of it at its width, its shape, what search finds, then the clipboard.
   void addSettingsLauncher(Flex& content, SettingsLauncherContext ctx);
 
 } // namespace settings
