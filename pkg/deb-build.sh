@@ -55,7 +55,7 @@ case ${1:-} in
       --force-fallback-for=wlroots-0.20,libliftoff \
       -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=shared -Dlibliftoff:werror=false
     { want shell || want greeter; } && arch-meson desktop/shell build-shell -Dcpp_std=c++23 -Dtests=disabled -Db_lto=true -Dlibdesk-ui:dev_tokens=false
-    want portal && arch-meson desktop/portal build-portal -Dcpp_std=c++23
+    want portal && arch-meson desktop/portal build-portal -Dcpp_std=c++23 -Db_lto=true
     [[ -n ${ANDROMEDA_ONLY:-} ]] || arch-meson desktop/indexer build-indexer -Db_lto=true
     want preview && arch-meson desktop/andromeda-preview build-preview -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false
     for app in "${apps[@]}"; do
