@@ -8606,6 +8606,9 @@
       "touchscreen-stays-on": "It stays on because there is no mouse or touchpad to use. Connect one, or switch it on, to turn touch off."
     },
     "datetime": {
+      "hour-12": "12-hour",
+      "hour-24": "24-hour",
+      "weather-where": "Where",
       "unavailable": "Time settings are not available on this system.",
       "title": "Date and Time",
       "automatic": "Set automatically",
@@ -8644,6 +8647,7 @@
       "keyboard": "Keyboard",
       "own": "Andromeda itself",
       "input-sources": "Input sources",
+      "card": "Language and region",
       "keyboard-footnote": "The login screen layout also sets the console. Input sources for your session are in Keyboard.",
       "system-footnote": "For apps outside Andromeda, dates and the login screen's region. Log out and in to use a new system language."
     },

@@ -1597,7 +1597,8 @@ void SettingsWindow::rebuildSettingsContent() {
       continue;
     }
     // Users and password names its own groups, and its two parts interleave.
-    if (pageRows && !fromRow && parts.size() > 1 && m_selectedSection != "users-password") {
+    if (pageRows && !fromRow && parts.size() > 1 && m_selectedSection != "users-password"
+        && m_selectedSection != "date-language") {
       addPartHeading(*part, scale);
     }
     if (pageRows) {

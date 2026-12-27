@@ -96,6 +96,7 @@ void SettingsWindow::addDateTimeContent(
               },
           .addAccount = [this] { openCalendarAccountEditor(std::nullopt); },
           .openRegion = [this] { navigateTo("language"); },
+          .parts = openParts(),
       }
   );
 }

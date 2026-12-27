@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/settings/settings_row_pieces.h"
 #include "dbus/locale/locale_service.h"
 #include "system/xkb_layout_catalog.h"
 
@@ -31,6 +32,7 @@ namespace settings {
     std::function<void(std::string, std::string)> setX11Layout;
     // Settings › Keyboard, where the session's input sources live.
     std::function<void()> openKeyboard;
+    OpenPart parts;
   };
 
   // The system's language and region with a preview of its formats, Andromeda's own language, and the keyboard.
