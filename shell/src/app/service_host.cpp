@@ -61,3 +61,12 @@ void ServiceHost::reload(const Config& config, const ConfigChangeSet& change) {
     }
   }
 }
+
+bool ServiceHost::reads(const ConfigChangeSet& change) const {
+  for (std::size_t i = 0; i < m_started; ++i) {
+    if (m_order[i]->reads(change)) {
+      return true;
+    }
+  }
+  return false;
+}

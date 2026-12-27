@@ -30,6 +30,9 @@
 
 class IpcService;
 
+// The `reads` of a reload callback that needs every reload, also one that changed no value.
+inline constexpr auto kEverySetting = [](const ConfigChangeSet&) noexcept { return true; };
+
 // Diagnostics a caller already computed for an override mutation, so validation does not merge
 // and validate the same tables again. Null members are computed on demand.
 struct OverrideDiagnostics {
@@ -43,6 +46,7 @@ struct OverrideDiagnostics {
 class ConfigService : public UiSettings {
 public:
   using ReloadCallback = std::function<void()>;
+  using ReloadReads = std::function<bool(const ConfigChangeSet&)>;
   using ChangeCallback = std::function<void()>;
 
   // RAII scope that coalesces wallpaper changes: any setWallpaperPath() calls
@@ -107,9 +111,9 @@ public:
     return m_legacyConfigIssues;
   }
 
-  // The optional label is used only for opt-in reload profiling (ANDROMEDA_PROFILE);
-  // unlabeled subscribers are reported by registration index.
-  void addReloadCallback(ReloadCallback callback, std::string_view label = {});
+  // `callback` runs after each reload for which `reads` is true: `reads` says everything the callback takes from the
+  // config. The label names the subscriber in opt-in reload profiling (ANDROMEDA_PROFILE).
+  void addReloadCallback(ReloadReads reads, ReloadCallback callback, std::string_view label);
   void setNotices(ConfigNotices notices);
   // A user-facing save that failed on disk: one critical notification names the file, and each live subscriber (an
   // open Settings window) shows the error. The change stays applied in memory until the next start.
@@ -465,6 +469,7 @@ private:
 
   ChangeCallback m_wallpaperChangeCallback;
   struct ReloadSubscriber {
+    ReloadReads reads;
     ReloadCallback callback;
     std::string label;
   };

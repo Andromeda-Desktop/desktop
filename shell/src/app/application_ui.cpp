@@ -167,6 +167,7 @@
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 #include "widgets/placed_widgets.h"
+#include "widgets/plugin_setting_specs.h"
 
 #include "desktop-unstable-v1-client-protocol.h"
 
@@ -185,6 +186,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -426,7 +428,13 @@ void Application::initSpeech() {
   });
   m_speech->setLocked(m_lockScreen.isActive());
   m_speech->onConfigReload();
-  m_configService.addReloadCallback([this] { m_speech->onConfigReload(); }, "speech");
+  m_configService.addReloadCallback(
+      // Live captions that could not start are tried again at the next reload.
+      [this](const ConfigChangeSet& change) {
+        return change.accessibility || change.shell || m_configService.config().accessibility.liveCaptions;
+      },
+      [this] { m_speech->onConfigReload(); }, "speech"
+  );
 }
 
 void Application::initPictureText() {
@@ -488,15 +496,28 @@ void Application::initLockScreenAndSession() {
     return true;
   });
   m_greeterSync.start();
-  m_configService.addReloadCallback([this] {
-    if (m_logindService != nullptr) {
-      m_logindService->setSessionLockIntegrationEnabled(m_configService.isLockScreenEnabled());
-    }
-    m_lockScreen.onConfigChanged();
-    m_lockscreenWidgetsController.onLockStateChanged();
-    m_greeterSync.onConfigReload();
-    syncLockScreenDoNotDisturb();
-  });
+  m_configService.addReloadCallback(
+      // A shown lock draws any setting; the greeter takes the clock format and the language too.
+      [this](const ConfigChangeSet& change) {
+        return m_lockScreen.isActive()
+            || change.lockscreen
+            || change.onScreenKeyboard
+            || change.changed<LockscreenWidgetsConfig>()
+            || change.changed([](const Config& config) {
+                 return std::tie(config.shell.timeFormat, config.shell.lang);
+               });
+      },
+      [this] {
+        if (m_logindService != nullptr) {
+          m_logindService->setSessionLockIntegrationEnabled(m_configService.isLockScreenEnabled());
+        }
+        m_lockScreen.onConfigChanged();
+        m_lockscreenWidgetsController.onLockStateChanged();
+        m_greeterSync.onConfigReload();
+        syncLockScreenDoNotDisturb();
+      },
+      "lock-screen"
+  );
   m_lockScreen.setSessionHooks(
       [this] {
         m_idleGraceOverlay.hide();
@@ -655,6 +676,7 @@ void Application::initLockScreenAndSession() {
   m_powerOverlay.setSessionActionRunner(&m_sessionActionRunner);
   m_sessionActionRunner.setPowerConfig(sessionSettings(m_configService.config()).power);
   m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.changed<SessionSettings>(); },
       [this] { m_sessionActionRunner.setPowerConfig(sessionSettings(m_configService.config()).power); }, "session-power"
   );
 }
@@ -850,13 +872,10 @@ void Application::initInputDispatch() {
     });
     // A changed lock screen may be the way out of the crash: the next lock shows it.
     m_configService.addReloadCallback(
-        [this] {
-          const ConfigChangeSet& change = m_configService.lastChange();
-          if (change.lockscreen || change.features.changed<LockscreenWidgetsConfig>()) {
-            m_lockClient->leavePlain();
-          }
+        [](const ConfigChangeSet& change) {
+          return change.lockscreen || change.changed<LockscreenWidgetsConfig>();
         },
-        "lock-plain"
+        [this] { m_lockClient->leavePlain(); }, "lock-plain"
     );
   }
   m_wayland.setLockKeysChangeCallback([this] {
@@ -1565,12 +1584,9 @@ void Application::initPanelManagerAndPanels() {
     return statsPanel;
   });
   m_configService.addReloadCallback(
-      [this] {
-        if (m_launcherPanel != nullptr) {
-          m_launcherPanel->syncUsageOrderingState();
-        }
-      },
-      "launcher-usage"
+      // The launcher's providers answer the open query from any setting.
+      [this](const ConfigChangeSet&) { return m_launcherPanel != nullptr && m_panelManager.isOpenPanel("launcher"); },
+      [this] { m_launcherPanel->syncUsageOrderingState(); }, "launcher-usage"
   );
   m_settingsWindow.setResetLauncherUsage([this] {
     if (m_launcherPanel != nullptr) {
@@ -1592,7 +1608,11 @@ void Application::initPanelManagerAndPanels() {
   reloadDmenuProviders();
   reloadPluginPanels();
   reloadPluginLayers();
-  m_configService.addReloadCallback([this] { m_pluginLayerHost.onConfigReload(); });
+  m_configService.addReloadCallback(
+      // A plugin draws from any setting.
+      [this](const ConfigChangeSet&) { return m_pluginLayerHost.hasInstances(); },
+      [this] { m_pluginLayerHost.onConfigReload(); }, "plugin-layers"
+  );
   m_compositorPlatform.setOverviewChangeCallback([this] {
     m_bar.refresh();
     m_bar.scheduleHidingUpdate();
@@ -1795,8 +1815,9 @@ void Application::initNotificationAndOsd() {
         notificationSettings(m_configService.config()).keepDismissedInHistory
     );
   };
+  const auto readsNotification = [](const ConfigChangeSet& change) { return change.changed<NotificationSettings>(); };
   applyDismissedHistory();
-  m_configService.addReloadCallback(applyDismissedHistory);
+  m_configService.addReloadCallback(readsNotification, applyDismissedHistory, "notification-dismissed");
   auto applyFocusTriggerConfig = [this] {
     m_notificationManager.configureFocuses(
         focus::focusesFromConfig(notificationSettings(m_configService.config()).focusFilters)
@@ -1805,11 +1826,11 @@ void Application::initNotificationAndOsd() {
     scheduleFocusUpdate();
   };
   applyFocusTriggerConfig();
-  m_configService.addReloadCallback(applyFocusTriggerConfig);
+  m_configService.addReloadCallback(readsNotification, applyFocusTriggerConfig, "notification-focus");
   applyHistoryRetention();
-  m_configService.addReloadCallback(applyHistoryRetention);
+  m_configService.addReloadCallback(readsNotification, applyHistoryRetention, "notification-retention");
   applyNotificationFilterConfig();
-  m_configService.addReloadCallback(applyNotificationFilterConfig);
+  m_configService.addReloadCallback(readsNotification, applyNotificationFilterConfig, "notification-filters");
   m_configService.setNotices({
       .show =
           [this](ConfigNotice notice) {
@@ -1841,7 +1862,13 @@ void Application::initNotificationAndOsd() {
   m_toastOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
   m_hoverClickPanel =
       std::make_unique<HoverClickPanel>(m_compositorPlatform, m_wayland, m_configService, m_renderContext);
-  m_configService.addReloadCallback([this] { m_hoverClickPanel->sync(); }, "hover-click-panel");
+  m_configService.addReloadCallback(
+      // Its size and text; the compositor turns it on, and it follows its output while on.
+      [this](const ConfigChangeSet& change) {
+        return change.accessibility || change.shell || m_wayland.hoverClick().enabled;
+      },
+      [this] { m_hoverClickPanel->sync(); }, "hover-click-panel"
+  );
   m_wayland.setHoverClickCallback([this] { m_hoverClickPanel->sync(); });
   m_recordingInterface.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
   if (m_screenRecorder != nullptr) {
@@ -1925,10 +1952,27 @@ void Application::initNotificationAndOsd() {
       [this] { return m_liveActivity.osdVisible(); }
   );
   m_bar.setCenterIslandSpaceCallback(m_liveActivity.refresher());
-  m_configService.addReloadCallback(m_liveActivity.refresher());
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.shell
+            || change.accessibility
+            || change.controlCenter
+            || change.weather
+            || change.calendar
+            || change.audio
+            || change.changed<BarSettings>()
+            || change.changed<BarWidgets>()
+            || change.changed<NotificationSettings>();
+      },
+      m_liveActivity.refresher(), "live-activity"
+  );
   m_islandUnreadToken = m_notificationManager.addUnreadCountCallback(m_liveActivity.refresher());
   m_windowSwitcher.initialize(m_wayland, &m_renderContext, m_compositorPlatform, &m_configService);
-  m_configService.addReloadCallback([this] { m_windowSwitcher.onConfigReload(); });
+  m_configService.addReloadCallback(
+      // An open switcher draws any setting.
+      [this](const ConfigChangeSet&) { return m_windowSwitcher.isActive(); },
+      [this] { m_windowSwitcher.onConfigReload(); }, "window-switcher"
+  );
   m_powerOverlay.initialize(m_wayland, &m_renderContext, &m_configService, &m_ipcService, &m_compositorPlatform);
   m_powerOverlay.setWaitingCallback([this] { syncLiveActivity(); });
   // The last session ended with "Reopen windows when you log back in": open its apps again, once.
@@ -1943,7 +1987,9 @@ void Application::initNotificationAndOsd() {
       }
     }
   });
-  m_configService.addReloadCallback([this] { m_osdOverlay.onConfigReload(); });
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.osd; }, [this] { m_osdOverlay.onConfigReload(); }, "osd"
+  );
   m_scriptApi.setShowOsdHook(
       [this](const std::string& icon, const std::string& value, std::optional<double> progress, bool inactive) {
         m_osdOverlay.show(customOsdContent(icon, value, progress, inactive));
@@ -2015,14 +2061,17 @@ void Application::initNotificationAndOsd() {
     kLog.warn("idle inhibit service disabled: {}", m_screenSaverModule->startError());
   }
   m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.changed<IdleSettings>(); },
       [this] {
-        if (m_configService.lastChange().changed<IdleSettings>()) {
-          m_idleManager.reload(idleSettings(m_configService.config()));
-          m_idleInhibitor.setLidKeepAwake(idleSettings(m_configService.config()).keepAwakeOnLid);
-          syncPresenceSettings();
-        }
+        m_idleManager.reload(idleSettings(m_configService.config()));
+        m_idleInhibitor.setLidKeepAwake(idleSettings(m_configService.config()).keepAwakeOnLid);
       },
       "idle"
+  );
+  m_configService.addReloadCallback(
+      // Locking on leave needs the lock screen.
+      [](const ConfigChangeSet& change) { return change.changed<IdleSettings>() || change.lockscreen; },
+      [this] { syncPresenceSettings(); }, "presence"
   );
   m_audioOsd.bindOverlay(m_osdOverlay);
   m_audioOsd.setSoundPlayer(m_soundPlayer.get());
@@ -2057,12 +2106,7 @@ void Application::initNotificationAndOsd() {
   m_mediaOsd.bindOverlay(m_osdOverlay);
   m_privacyOsd.bindOverlay(m_osdOverlay);
   m_configService.addReloadCallback(
-      [this] {
-        if (m_configService.lastChange().shell) {
-          m_bar.refresh();
-        }
-      },
-      "bar-shell-settings"
+      [](const ConfigChangeSet& change) { return change.shell; }, [this] { m_bar.refresh(); }, "bar-shell-settings"
   );
 }
 
@@ -2180,14 +2224,35 @@ void Application::initBarDockAndLayout() {
   });
   // When config reloads, refresh any open panel: bar-driven attached decoration restyle and
   // shell-driven compositor blur.
-  m_configService.addReloadCallback([this] { m_panelManager.onConfigReloaded(); });
-  m_configService.addReloadCallback([this] { m_settingsWindow.onConfigReloaded(); });
-  // An import, undo or restore swaps the setup in use, which reloads the config.
-  m_configService.addReloadCallback([this] { m_setupKeep->sync(); });
+  m_configService.addReloadCallback(
+      // Panels beside the open one take their scale and background from these too.
+      [this](const ConfigChangeSet& change) {
+        return m_panelManager.isOpen()
+            || change.shell
+            || change.accessibility
+            || change.theme
+            || change.changed<BarSettings>()
+            || change.changed<BarWidgets>()
+            || change.changed<DockSettings>()
+            || change.changed<PluginsConfig>()
+            || change.changed<settings::PluginSettings>();
+      },
+      [this] { m_panelManager.onConfigReloaded(); }, "panels"
+  );
   m_setupFolder = std::make_unique<setup::Folder>(m_dirWatcher, m_fileWatcher, m_notificationManager);
   m_setupFolder->start();
   m_settingsWindow.setSetupFolder(*m_setupFolder);
-  m_configService.addReloadCallback([this] { m_setupFolder->settingsChanged(); });
+  // The settings files changed, also when no value did: an override was written, or an import, undo or restore swapped
+  // the setup in use.
+  m_configService.addReloadCallback(
+      kEverySetting,
+      [this] {
+        m_settingsWindow.onConfigReloaded();
+        m_setupKeep->sync();
+        m_setupFolder->settingsChanged();
+      },
+      "settings-files"
+  );
   m_setupSteps = std::make_unique<setup::Steps>(
       setup::Steps::Host{
           .updates = [this] { return softwareUpdateService(); },
@@ -2212,19 +2277,27 @@ void Application::initBarDockAndLayout() {
   m_settingsWindow.setSetupSteps(*m_setupSteps);
   m_setupSteps->start();
   DeferredCall::callLaterIfAlive(m_alive, [this] { m_setupKeep->sync(); });
-  m_configService.addReloadCallback([this] {
-    if (m_configService.lastChange().shell) {
-      reloadDmenuProviders();
-    }
-  });
-  m_configService.addReloadCallback([this] { m_hotCorners.onConfigReload(); });
-  m_configService.addReloadCallback([this] {
-    m_onScreenKeyboard.onConfigReload();
-    // Its button comes and goes with the setting.
-    if (m_configService.lastChange().onScreenKeyboard) {
-      m_bar.refresh();
-    }
-  });
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.shell; }, [this] { reloadDmenuProviders(); }, "dmenu-providers"
+  );
+  m_configService.addReloadCallback(
+      // The corners sit on the layer of the bar in that place.
+      [](const ConfigChangeSet& change) {
+        return change.hotCorners || change.changed<BarSettings>() || change.changed<DockSettings>();
+      },
+      [this] { m_hotCorners.onConfigReload(); }, "hot-corners"
+  );
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.onScreenKeyboard || change.accessibility || change.shell;
+      },
+      [this] { m_onScreenKeyboard.onConfigReload(); }, "on-screen-keyboard"
+  );
+  // Its button comes and goes with the setting.
+  m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.onScreenKeyboard; }, [this] { m_bar.refresh(); },
+      "keyboard-button"
+  );
 
   m_layerPopupHosts.registerHost(
       [this](Surface* surface) {
@@ -2343,7 +2416,17 @@ void Application::initWidgetControllersAndCallbacks() {
   }
   m_dock.setLiveActivities(&m_liveActivities);
   m_dock.setFileOps(m_desktopIcons.fileOps(), &m_desktopIcons.watcher());
-  m_configService.addReloadCallback([this] { m_desktopIcons.sync(); });
+  m_configService.addReloadCallback(
+      // The icons keep clear of the bar and the dock.
+      [](const ConfigChangeSet& change) {
+        return change.desktopIcons
+            || change.accessibility
+            || change.shell
+            || change.changed<BarSettings>()
+            || change.changed<DockSettings>();
+      },
+      [this] { m_desktopIcons.sync(); }, "desktop-icons"
+  );
   m_desktopWidgetsController.setOnEnterEditCallback([this] { m_settingsWindow.closeForWidgetEditor(); });
   m_lockscreenWidgetsController.setOnEnterEditCallback([this] { m_settingsWindow.closeForWidgetEditor(); });
   // The editor is a full-screen preview on the overlay layer: the island must not draw over its top bar.
@@ -2395,7 +2478,11 @@ void Application::initWidgetControllersAndCallbacks() {
         m_greeterSync.scheduleAuto();
       }
   );
-  m_configService.addReloadCallback([syncShellFont] { (*syncShellFont)(); }, "shell-font-family");
+  m_configService.addReloadCallback(
+      // The family comes from the theme's tokens, the text scale from accessibility.
+      [](const ConfigChangeSet& change) { return change.theme || change.accessibility; },
+      [syncShellFont] { (*syncShellFont)(); }, "shell-font-family"
+  );
   for (const auto& file : system_font::watchFiles()) {
     m_fileWatcher.watch(
         file,
@@ -2409,6 +2496,9 @@ void Application::initWidgetControllersAndCallbacks() {
 
   bool lastRtl = i18n::Service::instance().rtl();
   m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) {
+        return change.changed([](const Config& config) { return std::tie(config.shell.lang); });
+      },
       [this, lastRtl] mutable {
         const bool rtl = i18n::Service::instance().rtl();
         if (rtl == lastRtl) {

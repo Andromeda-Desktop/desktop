@@ -114,7 +114,19 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
   applyVisibility();
 
   if (m_config != nullptr) {
-    m_config->addReloadCallback([this] { handleConfigReload(); }, "desktop-widgets");
+    m_config->addReloadCallback(
+        [this](const ConfigChangeSet& change) {
+          // A mask is dropped when its output's wallpaper path changes, which is not part of the config.
+          return !m_wallpaperMasks.empty()
+              || change.wallpaper
+              || change.calendar
+              || change.accessibility
+              || change.changed<DesktopWidgetsConfig>()
+              || change.changed<PluginsConfig>()
+              || change.changed<settings::PluginSettings>();
+        },
+        [this] { handleConfigReload(); }, "desktop-widgets"
+    );
   }
 }
 

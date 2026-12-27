@@ -55,6 +55,7 @@
 #include <functional>
 #include <format>
 #include <optional>
+#include <tuple>
 #include <unordered_map>
 #include <wayland-client-core.h>
 
@@ -445,16 +446,18 @@ bool Dock::initialize(
 
   const auto& cfg = dockSettings(m_config->config());
   m_config->addReloadCallback(
+      [this](const ConfigChangeSet& change) {
+        return change.changed<DockSettings>()
+            || change.changed<BarSettings>()
+            || change.changed([](const Config& config) {
+                 return std::tie(config.shell.shadow, config.shell.cornerRadiusScale, config.accessibility.uiScale);
+               })
+            || outputsInPanel() != m_lastInPanel;
+      },
       [this] {
         const auto& newCfg = dockSettings(m_config->config());
         const auto& newShadow = m_config->config().shell.shadow;
         const auto newBarLayerStack = barLayerStackSignature(m_config->config());
-        const float newUiScale = m_config->config().accessibility.uiScale;
-        const bool moved = outputsInPanel() != m_lastInPanel;
-        if (!moved && newCfg == m_lastDockConfig && newShadow == m_lastShadow && newBarLayerStack == m_lastBarLayerStack &&
-            newUiScale == m_lastUiScale && m_config->config().shell.cornerRadiusScale == m_lastCornerRadiusScale) {
-          return;
-        }
         if (newBarLayerStack != m_lastBarLayerStack && newCfg == m_lastDockConfig && newShadow == m_lastShadow) {
           kLog.info("bar layer stack changed; recreating dock surfaces");
         }
