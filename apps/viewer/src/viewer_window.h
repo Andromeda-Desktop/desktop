@@ -727,7 +727,7 @@ namespace viewer {
     // Saves once the save under way is done, or the document has a helper again.
     void saveLater(const SaveTo& to, std::function<void()> then);
     void saveWaiting();
-    void sayNotSaved();
+    void sayNotSaved(const char* why = "no reason known"); // `why` for the log
     void askScans();
     void cleanPages(std::vector<std::size_t> pages);
     void stopCleaning();
