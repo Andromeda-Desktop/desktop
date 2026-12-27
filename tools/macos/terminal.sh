@@ -28,6 +28,12 @@ cp /var/tmp/andromeda-macos-cargo/aarch64-apple-darwin/release/andromeda-{ptyd,a
 
 tools/macos/bundle-libdesk.sh "$app" "$ghostty_lib" "$macos/andromeda-terminal" "$macos/andromeda-ptyd" "$macos/andromeda-agentd"
 
+tools/macos/notices.py "$app/Contents"
+cp licenses/libghostty-vt.txt "$res/licenses/"
+cp apps/terminal/agentd/LICENSE "$res/licenses/claude-code-acp.txt"
+CARGO_BUILD_TARGET=aarch64-apple-darwin tools/rust-notices.py "$res/licenses/rust-crates.txt" \
+  apps/terminal/{ptyd,agentd,term-hook}/Cargo.toml system/crates/andromeda-app-updater/Cargo.toml
+
 mkdir -p "$res/assets" "$res/terminfo"
 rsync -a --exclude '*-wallpaper.png' libdesk-ui/assets/ "$res/assets/"
 cp -r libdesk-term/data/shell-integration "$res/"

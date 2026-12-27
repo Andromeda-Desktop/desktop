@@ -107,6 +107,8 @@ int main() {
   }));
   const std::uint32_t musicId = streamId(*service, "music");
   const std::uint32_t voiceId = streamId(*service, "voice");
+  // A new stream has no soft volumes until it plays.
+  TEST_CHECK(pumpUntil(service.get(), [&] { return near(gain(voiceId, "softVolumes"), 1.0F); }));
 
   service->setProgramDuck(true);
   TEST_CHECK(pumpUntil(service.get(), [&] { return near(gain(musicId, "softVolumes"), kLowered); }));

@@ -3,6 +3,7 @@
 //! exits after 10 min with no running job, and the undo history goes with it.
 
 mod archive;
+mod drive;
 mod info;
 mod jobs;
 mod ops;

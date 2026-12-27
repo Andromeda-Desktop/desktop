@@ -23,6 +23,7 @@
 #include "render/render_context.h"
 #include "scripting/plugin_registry.h"
 #include "shell/chrome_edges.h"
+#include "shell/settings/android_model.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/font_family_catalog.h"
 #include "shell/settings/keybind_recorder.h"

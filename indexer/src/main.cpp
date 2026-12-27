@@ -35,13 +35,13 @@ namespace {
   }
 
   int usage() {
-    std::fprintf(stderr, "usage: andromeda-index crawl [root] | serve [root] | watch [root] | query <text> [limit]\n");
+    std::fprintf(stderr, "usage: andromeda-index crawl [root...] | serve [root...] | watch [root...] | query <text> [limit]\n");
     return 2;
   }
 
-  // The folder the caller names, else everything This PC covers.
+  // The folders the caller names, the home folder first, else everything This PC covers.
   andromeda::index::SearchRoots rootsFrom(int argc, char** argv) {
-    return argc > 2 ? andromeda::index::SearchRoots{.kept = {argv[2]}, .opened = {}} : andromeda::index::searchRoots(xdg::home());
+    return argc > 2 ? andromeda::index::SearchRoots{.kept = {argv + 2, argv + argc}, .opened = {}} : andromeda::index::searchRoots(xdg::home());
   }
 
   // A crawl builds a fresh file and swaps it in, so readers never see a half-built index.
@@ -122,6 +122,7 @@ int main(int argc, char** argv) {
     std::optional<QueryServer> server;
     std::optional<ContentWorker> content;
     if (serve) {
+      db.setOwnFolders(ownFolders(roots.kept.front(), xdg::configHome()));
       db.loadNames();
       server.emplace(db, listenFd);
       content.emplace(dbPath());
@@ -150,6 +151,7 @@ int main(int argc, char** argv) {
       std::vector<pollfd> fds{{.fd = fd, .events = POLLIN, .revents = 0},
                               {.fd = mounts, .events = POLLPRI, .revents = 0}};
       if (server) {
+        server->tellChanges();
         server->addPollFds(fds);
       }
       if (poll(fds.data(), fds.size(), static_cast<int>(std::max<long long>(0, timeout))) > 0) {

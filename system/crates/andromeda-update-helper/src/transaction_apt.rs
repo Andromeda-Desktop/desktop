@@ -8,6 +8,8 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use andromeda_packages::apt::uri_bytes;
+
 use crate::apps::{Report, Stop};
 
 pub enum Event {
@@ -30,6 +32,10 @@ pub const INSTALLS: bool = false;
 /// The message start the page shows as "update the system first".
 pub const NEEDS_SYSTEM: &str = "needs a system update first";
 
+/// One package from a file, its undoing and its removal.
+#[path = "transaction_apt_file.rs"]
+pub mod file;
+
 const LISTS: &str = "/var/lib/apt/lists";
 
 pub struct Outcome {
@@ -40,7 +46,7 @@ pub struct Outcome {
     pub committed: bool,
 }
 
-fn apt_get() -> Command {
+pub(super) fn apt_get() -> Command {
     let mut cmd = Command::new("apt-get");
     cmd.env("LC_ALL", "C").env("DEBIAN_FRONTEND", "noninteractive");
     // unattended-upgrades stays on (Ubuntu's daily security default); wait for its dpkg lock instead of failing.
@@ -59,7 +65,7 @@ fn plan(text: &str) -> (Vec<String>, Vec<String>) {
                 let new = parts.find_map(|p| p.strip_prefix('(')).unwrap_or_default();
                 targets.push(format!("{name} {new}"));
             }
-            (Some("Remv"), Some(name)) => removed.push(name.to_owned()),
+            (Some("Remv" | "Purg"), Some(name)) => removed.push(name.to_owned()),
             _ => {}
         }
     }
@@ -162,7 +168,7 @@ fn upgrade_andromeda(
     if !sim.status.success() {
         let err = String::from_utf8_lossy(&sim.stderr);
         // Our packages depend on newer system packages than the installed system's lists offer.
-        if String::from_utf8_lossy(&sim.stdout).contains("unmet dependencies") || err.contains("unmet dependencies") {
+        if String::from_utf8_lossy(&sim.stdout).contains("unmet dependencies") || unmet(&err) {
             bail!("{NEEDS_SYSTEM}: {}", err.trim());
         }
         bail!("apt-get -s install: {}", err.trim());
@@ -326,7 +332,7 @@ pub fn remove(package: &str, before_commit: &mut dyn FnMut(&[String]) -> Result<
 }
 
 /// What apt would install or upgrade, and what it would remove.
-fn simulate(action: &[String]) -> Result<(Vec<String>, Vec<String>)> {
+pub(super) fn simulate(action: &[String]) -> Result<(Vec<String>, Vec<String>)> {
     let sim = apt_get().arg("-s").args(action).output().context("apt-get -s")?;
     if !sim.status.success() {
         return Err(why(&anyhow::anyhow!("{}", String::from_utf8_lossy(&sim.stderr).trim().to_owned())));
@@ -335,19 +341,18 @@ fn simulate(action: &[String]) -> Result<(Vec<String>, Vec<String>)> {
 }
 
 /// Bytes that apt would download.
-fn uris(action: &[String]) -> Result<u64> {
+pub(super) fn uris(action: &[String]) -> Result<u64> {
     let out = apt_get().args(["-qq", "-y", "--print-uris"]).args(action).output().context("apt-get --print-uris")?;
     Ok(uri_bytes(&String::from_utf8_lossy(&out.stdout)))
 }
 
-/// `'address' file bytes hash` lines.
-fn uri_bytes(text: &str) -> u64 {
-    let lines = text.lines().filter(|line| line.starts_with('\''));
-    lines.filter_map(|line| line.split_whitespace().nth(2)?.parse::<u64>().ok()).sum()
+/// apt says it in other words since version 3.
+fn unmet(text: &str) -> bool {
+    text.contains("unmet dependencies") || text.contains("Unable to satisfy dependencies")
 }
 
 /// The reason word for what apt said.
-fn why(e: &anyhow::Error) -> anyhow::Error {
+pub(super) fn why(e: &anyhow::Error) -> anyhow::Error {
     let text = format!("{e:#}");
     let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
     let reason = if has(&["enough free space", "No space left"]) {
@@ -358,7 +363,7 @@ fn why(e: &anyhow::Error) -> anyhow::Error {
         "signature"
     } else if has(&["Failed to fetch", "Unable to fetch", "Temporary failure", "Could not connect"]) {
         "network"
-    } else if has(&["unmet dependencies"]) {
+    } else if unmet(&text) {
         "update-first"
     } else {
         "other"
@@ -366,7 +371,7 @@ fn why(e: &anyhow::Error) -> anyhow::Error {
     Stop::error(reason, text)
 }
 
-fn apt_run(action: &[String], remove: bool, report: &mut dyn FnMut(Event)) -> Result<()> {
+pub(super) fn apt_run(action: &[String], remove: bool, report: &mut dyn FnMut(Event)) -> Result<()> {
     // --no-remove: a removal that appears after the plan aborts instead of being taken. `remove`: `action` names the
     // accepted removals and a simulation of it removed nothing else (`explicit`).
     let mut child = apt_get()
@@ -440,10 +445,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_install_knows_its_size_and_its_trouble() {
-        let text =
-            "'http://a/b_1%2b1.deb' b_1+1.deb 191112 MD5Sum:9c\n'http://a/c.deb' c.deb 88 SHA256:1\nReading 7 8 9\n";
-        assert_eq!(uri_bytes(text), 191_200);
+    fn an_install_knows_its_trouble() {
         let reason = |text: &str| crate::apps::reason_of(&why(&anyhow::anyhow!("{text}")));
         assert_eq!(reason("E: Unable to locate package x"), "gone");
         assert_eq!(reason("E: You don't have enough free space in /var/cache/apt/archives/."), "space");

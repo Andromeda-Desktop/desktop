@@ -47,6 +47,7 @@
 #include "shell/bar/widgets/power_profile_widget.h"
 #include "shell/bar/widgets/privacy_widget.h"
 #include "shell/bar/widgets/privacy_widget_definition.h"
+#include "shell/bar/widgets/safe_mode_widget.h"
 #include "shell/bar/widgets/screenshot_widget.h"
 #include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/bar/widgets/screenshot_widget_definition.h"
@@ -183,6 +184,9 @@ std::unique_ptr<Widget> WidgetFactory::create(
     float widgetSpacing;
     bool verticalBar;
   };
+
+  // Narrower screens show the mark of safe mode without its words.
+  static constexpr int kSafeModeWordsWidth = 1400;
 
   static constexpr auto liveServices = [](const WidgetFactory& f) {
     return LiveFaces::Services{
@@ -513,6 +517,19 @@ std::unique_ptr<Widget> WidgetFactory::create(
             return createWidget<PrivacyWidget>(
                 context.contentScale, f.m_audio, &f.m_configService,
                 privacyWidgetDefinition().resolve(context.config, context.settingContext)
+            );
+          }},
+      {"safe_mode", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
+            const auto& bars = f.m_configService.config().bars;
+            const auto bar = std::ranges::find(bars, context.barName, &BarConfig::name);
+            using Form = SafeModeWidget::Form;
+            const WaylandOutput* output = f.m_platform.findOutputByWl(context.output);
+            return createWidget<SafeModeWidget>(
+                context.contentScale,
+                bar == bars.end() || bar->islands                              ? Form::Pill
+                    : static_cast<float>(bar->thickness) >= Tokens::sizeControlL ? Form::Place
+                                                                                 : Form::Capsule,
+                output != nullptr && output->logicalWidth > 0 && output->logicalWidth < kSafeModeWordsWidth
             );
           }},
       {"screenshot", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {

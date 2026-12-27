@@ -3,6 +3,7 @@
 #include "core/log.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/xdg_dirs.h"
+#include "render/core/raw_preview.h"
 #include "state_file.h"
 #include "ui/files/photo_marks.h"
 
@@ -15,8 +16,10 @@
 #include <fcntl.h>
 #include <format>
 #include <fstream>
+#include <gio/gio.h>
 #include <glib.h>
 #include <iterator>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <ranges>
 #include <stdio.h>
@@ -24,6 +27,7 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 #include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -226,17 +230,140 @@ namespace photo_save {
       return {};
     }
 
+    // A part's mask in the note: deflated, in base64. Mostly even areas, so 1024 by 768 comes to some 20 to 60 KB.
+    std::string packed(const std::vector<std::uint8_t>& cover) {
+      GConverter* converter = G_CONVERTER(g_zlib_compressor_new(G_ZLIB_COMPRESSOR_FORMAT_ZLIB, 6));
+      std::vector<std::uint8_t> out(cover.size() + (cover.size() / 100) + 64);
+      std::size_t in = 0;
+      std::size_t have = 0;
+      GConverterResult result = G_CONVERTER_CONVERTED;
+      while (result == G_CONVERTER_CONVERTED && have < out.size()) {
+        gsize read = 0;
+        gsize written = 0;
+        result = g_converter_convert(converter, cover.data() + in, cover.size() - in, out.data() + have, out.size() - have,
+                                     G_CONVERTER_INPUT_AT_END, &read, &written, nullptr);
+        in += read;
+        have += written;
+      }
+      g_object_unref(converter);
+      if (result != G_CONVERTER_FINISHED) {
+        return {};
+      }
+      gchar* text = g_base64_encode(out.data(), have);
+      std::string base64 = text;
+      g_free(text);
+      return base64;
+    }
+    // Exactly `size` bytes, or none: the note says how large the mask is, and nothing larger is unpacked.
+    std::vector<std::uint8_t> unpacked(const std::string& base64, std::size_t size) {
+      gsize length = 0;
+      guchar* bytes = g_base64_decode(base64.c_str(), &length);
+      GConverter* converter = G_CONVERTER(g_zlib_decompressor_new(G_ZLIB_COMPRESSOR_FORMAT_ZLIB));
+      std::vector<std::uint8_t> out(size + 1); // one more: a longer one does not end in it
+      std::size_t in = 0;
+      std::size_t have = 0;
+      GConverterResult result = G_CONVERTER_CONVERTED;
+      while (result == G_CONVERTER_CONVERTED && have < out.size()) {
+        gsize read = 0;
+        gsize written = 0;
+        result = g_converter_convert(converter, bytes + in, length - in, out.data() + have, out.size() - have, G_CONVERTER_INPUT_AT_END,
+                                     &read, &written, nullptr);
+        in += read;
+        have += written;
+      }
+      g_object_unref(converter);
+      g_free(bytes);
+      out.resize(result == G_CONVERTER_FINISHED && have == size ? size : 0);
+      return out;
+    }
+
+    // What stands in place of something that was taken out: where it covers the photo, then its colours, each as its
+    // difference from the pixel before it, which deflates to about half.
+    nlohmann::json toJson(const photo_edit::Patch& patch) {
+      const auto& rgba = patch.picture.rgba;
+      std::vector<std::uint8_t> covers;
+      std::vector<std::uint8_t> colours;
+      std::array<std::uint8_t, 3> last{};
+      for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+        covers.push_back(rgba[i + 3]);
+        if (rgba[i + 3] != 0) {
+          for (std::size_t c = 0; c < 3; ++c) {
+            colours.push_back(static_cast<std::uint8_t>(rgba[i + c] - last[c]));
+            last[c] = rgba[i + c];
+          }
+        }
+      }
+      return {{"x", patch.x}, {"y", patch.y}, {"width", patch.picture.width}, {"height", patch.picture.height}, {"attempt", patch.attempt},
+              {"covers", packed(covers)}, {"colors", packed(colours)}};
+    }
+    photo_edit::PatchPtr patchOf(const nlohmann::json& j) {
+      const auto number = [&j](const char* key) { return j.is_object() && j.contains(key) && j[key].is_number_unsigned() ? j[key].get<std::uint64_t>() : 0; };
+      const auto word = [&j](const char* key) { return j.is_object() && j.contains(key) && j[key].is_string() ? j[key].get<std::string>() : std::string(); };
+      constexpr std::uint64_t kMostSide = 65536;
+      constexpr std::uint64_t kMostPixels = 1ULL << 28;
+      if (number("width") < 1 || number("height") < 1 || number("width") > kMostSide || number("height") > kMostSide || number("x") > kMostSide ||
+          number("y") > kMostSide || number("width") * number("height") > kMostPixels) {
+        return nullptr;
+      }
+      const auto covers = unpacked(word("covers"), number("width") * number("height"));
+      const auto count = static_cast<std::size_t>(std::ranges::count_if(covers, [](std::uint8_t v) { return v != 0; }));
+      const auto colours = count == 0 ? std::vector<std::uint8_t>{} : unpacked(word("colors"), count * 3);
+      if (colours.empty()) {
+        return nullptr;
+      }
+      auto out = std::make_shared<photo_edit::Patch>(photo_edit::Patch{.x = static_cast<int>(number("x")), .y = static_cast<int>(number("y")),
+          .attempt = static_cast<int>(std::min<std::uint64_t>(number("attempt"), 1000)),
+          .picture = {.rgba = std::vector<std::uint8_t>(covers.size() * 4), .width = static_cast<int>(number("width")), .height = static_cast<int>(number("height"))}});
+      std::array<std::uint8_t, 3> last{};
+      std::size_t from = 0;
+      for (std::size_t i = 0; i < covers.size(); ++i) {
+        if (covers[i] != 0) {
+          for (std::size_t c = 0; c < 3; ++c) {
+            last[c] = static_cast<std::uint8_t>(last[c] + colours[from++]);
+            out->picture.rgba[(i * 4) + c] = last[c];
+          }
+          out->picture.rgba[(i * 4) + 3] = 255;
+        }
+      }
+      return out;
+    }
+
+    void addGrade(nlohmann::json& j, const photo_edit::Grade& grade) {
+      for (const auto& v : photo_edit::kGradeValues) {
+        j[v.name] = grade.*v.at;
+      }
+      if (grade.look != 0) {
+        j["look"] = photo_edit::kLooks[static_cast<std::size_t>(grade.look)].name;
+        j["strength"] = grade.strength;
+      }
+    }
+    photo_edit::Grade gradeOf(const nlohmann::json& j) {
+      const auto number = [&j](const char* key) { return j.contains(key) && j[key].is_number() ? j[key].get<float>() : 0.0F; };
+      photo_edit::Grade out;
+      for (const auto& v : photo_edit::kGradeValues) {
+        out.*v.at = number(v.name);
+      }
+      const std::string name = j.contains("look") && j["look"].is_string() ? j["look"].get<std::string>() : std::string();
+      if (const auto look = std::ranges::find(photo_edit::kLooks, name, &photo_edit::Look::name); look != photo_edit::kLooks.end()) {
+        out.look = static_cast<int>(look - photo_edit::kLooks.begin());
+        out.strength = number("strength");
+      }
+      return out;
+    }
+
     std::string toJson(const Kept& k, const std::string& check) {
       const photo_edit::Recipe& r = k.recipe;
       nlohmann::json j{{"version", 1}, {"photo", check}, {"original", k.original}, {"base", k.base}, {"extension", k.extension},
                        {"mtime", k.mtimeNs}, {"turns", r.turns}, {"mirror", r.mirror}, {"degrees", r.degrees},
                        {"crop", {r.cx, r.cy, r.cw, r.ch}}};
-      for (const auto& v : photo_edit::kGradeValues) {
-        j[v.name] = r.grade.*v.at;
+      addGrade(j, r.grade);
+      for (const photo_edit::PatchPtr& patch : r.patches) {
+        j["removed"].push_back(toJson(*patch));
       }
-      if (r.grade.look != 0) {
-        j["look"] = photo_edit::kLooks[static_cast<std::size_t>(r.grade.look)].name;
-        j["strength"] = r.grade.strength;
+      for (const photo_edit::Part& part : r.parts) {
+        nlohmann::json p{{"width", part.mask->width}, {"height", part.mask->height}, {"mask", packed(part.mask->cover)}};
+        addGrade(p, part.grade);
+        j["parts"].push_back(std::move(p));
       }
       for (const photo_edit::Mark& mark : r.marks) {
         nlohmann::json points = nlohmann::json::array();
@@ -249,14 +376,17 @@ namespace photo_save {
       }
       return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     }
-    // What fits in the photo's own attribute. Drawings can be long: then it names the original alone, for no photo in
+    // What fits in the photo's own attribute. Drawings can be long, and parts and what was taken out always are: then it names the original alone, for no photo in
     // particular, and the recipe comes from the note.
     std::string attributeOf(Kept k, const std::string& check) {
-      std::string all = toJson(k, check);
-      if (all.size() <= kAttributeMost) {
-        return all;
+      if (k.recipe.parts.empty() && k.recipe.patches.empty()) {
+        if (std::string all = toJson(k, check); all.size() <= kAttributeMost) {
+          return all;
+        }
       }
       k.recipe.marks.clear();
+      k.recipe.parts.clear();
+      k.recipe.patches.clear();
       return toJson(k, {});
     }
 
@@ -290,12 +420,27 @@ namespace photo_save {
       r.turns = static_cast<int>(std::clamp(number("turns"), 0.0F, 3.0F));
       r.mirror = j.contains("mirror") && j["mirror"].is_boolean() && j["mirror"].get<bool>();
       r.degrees = number("degrees");
-      for (const auto& v : photo_edit::kGradeValues) {
-        r.grade.*v.at = number(v.name);
+      r.grade = gradeOf(j);
+      if (j.contains("removed") && j["removed"].is_array()) {
+        for (const auto& p : j["removed"]) {
+          if (auto patch = patchOf(p); patch != nullptr && r.patches.size() < photo_edit::kMostPatches) {
+            r.patches.push_back(std::move(patch));
+          }
+        }
       }
-      if (const auto look = std::ranges::find(photo_edit::kLooks, word("look"), &photo_edit::Look::name); look != photo_edit::kLooks.end()) {
-        r.grade.look = static_cast<int>(look - photo_edit::kLooks.begin());
-        r.grade.strength = number("strength");
+      if (j.contains("parts") && j["parts"].is_array()) {
+        for (const auto& p : j["parts"]) {
+          const auto side = [&p](const char* key) { return p.contains(key) && p[key].is_number_unsigned() ? p[key].template get<std::uint64_t>() : 0; };
+          if (!p.is_object() || r.parts.size() == photo_edit::kMostParts || !p.contains("mask") || !p["mask"].is_string() ||
+              side("width") < 1 || side("width") > photo_edit::kMaskPx || side("height") < 1 || side("height") > photo_edit::kMaskPx) {
+            continue;
+          }
+          photo_edit::Mask mask{.width = static_cast<int>(side("width")), .height = static_cast<int>(side("height")),
+                                .cover = unpacked(p["mask"].template get<std::string>(), side("width") * side("height"))};
+          if (!mask.cover.empty()) {
+            r.parts.push_back({.mask = std::make_shared<const photo_edit::Mask>(std::move(mask)), .grade = gradeOf(p)});
+          }
+        }
       }
       if (j.contains("marks") && j["marks"].is_array()) {
         for (const auto& m : j["marks"]) {
@@ -350,6 +495,19 @@ namespace photo_save {
       return own->kept;
     }
 
+    // The last edit of a raw file, which has nothing kept beside it: it is its own untouched original.
+    photo_edit::Recipe rawRecipe(const std::string& check) {
+      const auto text = readAll(noteFor(check));
+      const auto note = text ? fromJson(*text) : std::nullopt;
+      return note && note->check == check && note->kept.base == check ? note->kept.recipe : photo_edit::Recipe{};
+    }
+
+    void keepRawRecipe(const std::string& check, const std::string& extension, const photo_edit::Recipe& recipe) {
+      std::error_code ec;
+      fs::create_directories(noteFor(check).parent_path(), ec);
+      (void)writeStateFile(noteFor(check), toJson({.original = check, .base = check, .extension = extension, .recipe = recipe}, check));
+    }
+
     // Copies the untouched file away and makes sure it is on the disk.
     std::expected<std::string, Problem> keep(std::string_view bytes, const std::string& extension) {
       const std::string sum = sha256(bytes);
@@ -399,7 +557,7 @@ namespace photo_save {
 
   bool editable(const fs::path& file) {
     constexpr std::array kStill{".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".webp", ".heic", ".heif", ".avif", ".jxl", ".tif", ".tiff", ".bmp"};
-    return std::ranges::contains(kStill, lowerExtension(file));
+    return std::ranges::contains(kStill, lowerExtension(file)) || raw_preview::isRaw(file.native());
   }
 
   std::expected<Opened, Problem> open(const fs::path& file, const Codec& codec) {
@@ -417,8 +575,13 @@ namespace photo_save {
       return std::unexpected(Problem::Animated);
     }
     out.check = checkOf(*bytes);
-    out.kept = noteOf(out.path, out.check);
     out.bytes = std::move(*bytes);
+    out.raw = raw_preview::isRaw(out.path.native());
+    if (out.raw) {
+      out.recipe = rawRecipe(out.check);
+    } else {
+      out.kept = noteOf(out.path, out.check);
+    }
     if (out.kept && !out.kept->base.empty()) {
       auto base = readAll(storedAs(out.kept->base, out.kept->extension));
       if (base && sha256(*base) == out.kept->base) {
@@ -432,15 +595,27 @@ namespace photo_save {
     // the edited photo's, the edit would be made on top of itself.
     const bool again = out.kept && !out.kept->base.empty();
     auto photo = codec.decode(again ? storedAs(out.kept->base, out.kept->extension) : out.path, out.bytes);
+    if (out.raw && codec.develop) {
+      // Some cameras keep only a small picture: an edit of that would end up on another one.
+      constexpr int kLarge = 2600;
+      out.developing = photo && std::max(photo->width, photo->height) >= kLarge;
+      if (!out.developing) {
+        if (auto made = codec.develop(out.bytes, photo ? *photo : photo_edit::Picture{})) {
+          photo = std::move(made->shown);
+          out.beyond = std::move(made->beyond);
+        }
+      }
+    }
     if (!photo || photo->width <= 0 || photo->height <= 0 ||
         photo->rgba.size() != static_cast<std::size_t>(photo->width) * static_cast<std::size_t>(photo->height) * 4) {
       return std::unexpected(Problem::Unreadable);
     }
     out.photo = std::move(*photo);
+    out.top = out.beyond.rgba.empty() ? 1.0F : photo_edit::topOf(out.beyond.rgba.data(), out.size());
     out.recipe = photo_edit::cleaned(out.recipe, out.size());
     if (!takesFiles(out.path.parent_path())) {
       out.place = Place::Pictures;
-    } else if (photo_meta::formatOf(out.bytes) == photo_meta::Format::Other) {
+    } else if (out.raw || photo_meta::formatOf(out.bytes) == photo_meta::Format::Other) {
       out.place = Place::Beside;
     } else if (::access(out.path.c_str(), W_OK) != 0) {
       out.place = Place::Beside; // a file marked read-only is left as it is
@@ -448,10 +623,25 @@ namespace photo_save {
     return out;
   }
 
+  std::optional<Opened> developed(const Opened& photo, const Codec& codec) {
+    if (!photo.raw || !codec.develop) {
+      return std::nullopt;
+    }
+    auto made = codec.develop(photo.bytes, photo.photo);
+    // An edit made meanwhile counts in the pixels of the first picture.
+    if (!made || made->shown.width != photo.photo.width || made->shown.height != photo.photo.height) {
+      return std::nullopt;
+    }
+    Opened out{.path = photo.path, .check = photo.check, .bytes = photo.bytes, .photo = std::move(made->shown), .beyond = std::move(made->beyond),
+               .raw = true, .recipe = photo.recipe, .kept = photo.kept, .place = photo.place};
+    out.top = photo_edit::topOf(out.beyond.rgba.data(), out.size());
+    return out;
+  }
+
   std::expected<Saved, Problem> save(const Opened& photo, const photo_edit::Recipe& wanted, bool copy, const fs::path& pictures, const Codec& codec) {
     const photo_edit::Recipe recipe = photo_edit::cleaned(wanted, photo.size());
-    if (recipe.marks.size() != wanted.marks.size()) {
-      return std::unexpected(Problem::Failed); // never a file without something that hides a part of it
+    if (recipe.marks.size() != wanted.marks.size() || recipe.parts.size() != wanted.parts.size()) {
+      return std::unexpected(Problem::Failed); // never a file without something that hides a part of it, or without an edit
     }
     Undo undo{.check = {}, .kept = photo.kept, .turn = photo_meta::orientationOf(photo.bytes), .mtimeNs = 0};
     if (undo.kept && undo.kept->base.empty()) {
@@ -476,7 +666,7 @@ namespace photo_save {
     }
 
     photo_meta::Format format = photo_meta::formatOf(photo.bytes);
-    const bool foreign = format == photo_meta::Format::Other;
+    const bool foreign = photo.raw || format == photo_meta::Format::Other;
     std::string file;
     // Turned by its tag, the pixels stay as they are, and turning back gives the same file: nothing has to be kept beside
     // it. With something kept, the turn belongs to the recipe alone: in the tag too, the next edit would count it twice.
@@ -484,14 +674,15 @@ namespace photo_save {
     const bool original = photo.kept.has_value();
     const bool byTag = place != Place::Here || (st.st_nlink == 1 && (!original || photo.kept->base == photo.kept->original));
     bool stored = false; // the pixels are still the ones of the base file
-    if (format == photo_meta::Format::Jpeg && recipe.onlyTurned() && byTag) {
+    if (!foreign && format == photo_meta::Format::Jpeg && recipe.onlyTurned() && byTag) {
       if (auto turned = photo_meta::turnedJpeg(photo.bytes, recipe.turns, recipe.mirror)) {
         file = std::move(*turned);
         stored = true;
       }
     }
     if (file.empty()) {
-      const photo_edit::Picture picture = photo_marks::finished(photo.photo.rgba.data(), photo.size(), recipe);
+      const photo_edit::Picture picture = photo_marks::finished(photo.photo.rgba.data(), photo.size(), recipe,
+                                                                 {.rgba = photo.beyond.rgba.empty() ? nullptr : photo.beyond.rgba.data(), .top = photo.top});
       if (picture.rgba.empty()) {
         return std::unexpected(Problem::Failed);
       }
@@ -527,7 +718,13 @@ namespace photo_save {
         const auto written = writeFile(target, {.bytes = file, .mtimeNs = time, .from = &photo.path});
         if (written) {
           kLog.info("photo copy saved, {} bytes", file.size());
-          return Saved{.path = target, .place = place};
+          if (photo.raw) {
+            // The next edit of the raw file goes on from here.
+            keepRawRecipe(photo.check, lowerExtension(photo.path), recipe);
+            undo.kept = Kept{.original = photo.check, .base = photo.check, .extension = lowerExtension(photo.path), .recipe = photo.recipe};
+          }
+          undo.check = checkOf(file);
+          return Saved{.path = target, .place = place, .undo = std::move(undo)};
         }
         if (!fs::exists(target, ec)) {
           return std::unexpected(written.error());
@@ -574,6 +771,44 @@ namespace photo_save {
     undo.check = check;
     return Saved{.path = photo.path, .original = true, .undo = std::move(undo)};
   }
+
+  std::expected<std::optional<Saved>, Problem> paste(const fs::path& file, const photo_edit::Grade& grade, const fs::path& pictures, const Codec& codec) {
+    auto photo = open(file, codec);
+    if (!photo) {
+      return std::unexpected(photo.error());
+    }
+    if (photo->recipe.grade == grade) {
+      return std::nullopt;
+    }
+    if (photo->developing) {
+      if (auto made = developed(*photo, codec)) {
+        *photo = std::move(*made);
+      }
+    }
+    photo_edit::Recipe recipe = photo->recipe;
+    recipe.grade = grade;
+    return save(*photo, recipe, false, pictures, codec);
+  }
+
+  std::expected<void, Problem> takeBack(const Saved& saved, const Codec& codec) {
+    if (saved.place == Place::Here) {
+      return undo(saved.path, saved.undo, codec);
+    }
+    const auto bytes = readAll(saved.path);
+    if (!bytes || checkOf(*bytes) != saved.undo.check) {
+      return std::unexpected(Problem::Changed);
+    }
+    std::error_code ec;
+    if (!fs::remove(saved.path, ec)) {
+      return std::unexpected(Problem::Failed);
+    }
+    if (const auto& raw = saved.undo.kept) {
+      keepRawRecipe(raw->original, raw->extension, raw->recipe);
+    }
+    return {};
+  }
+
+  bool edited(const fs::path& file) { return ::getxattr(file.c_str(), kAttribute, nullptr, 0) > 0; }
 
   std::optional<Kept> keptOf(const fs::path& file) {
     std::error_code ec;

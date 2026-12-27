@@ -1,0 +1,6 @@
+# The model andromeda-photo-parts finds a thing in a photo with, installed as /usr/share/andromeda/photo-parts/models.toml.
+# The package's signature covers this list, and every download must match its size and sha256. It is made for Meta's SAM 2.1
+# tiny, which tools/photo-parts-model.py turns into the two files. The list is empty until they are up: Photos then offers no
+# download, and a part of a photo is brushed.
+
+model = []

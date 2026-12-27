@@ -56,7 +56,7 @@ async fn serve(shutdown: andromeda_rt::Shutdown, state_dir: std::path::PathBuf) 
     };
     let _conn = zbus::connection::Builder::system()
         .serve_at(helper::PATH, helper.clone())
-        .serve_at(apps::PATH, apps::Apps(helper))
+        .serve_at(apps::PATH, apps::Apps::new(helper))
         .name(NAME)
         .build()
         .await?;

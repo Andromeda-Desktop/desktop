@@ -470,6 +470,8 @@ std::string AppWindow::activationToken(const std::string& appId) {
   return m_surface != nullptr ? m_loop.display().requestActivationToken(*m_surface, appId) : std::string();
 }
 
+std::uint32_t AppWindow::keyboardModifiers() const noexcept { return m_loop.display().keyboardModifiers(); }
+
 void AppWindow::exportHandle(std::function<void(const std::string& handle)> ready) {
   if (m_surface == nullptr) {
     ready({});
@@ -866,7 +868,7 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
   TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);
   const auto x = static_cast<std::int32_t>(sceneX - margin);
   const auto y = static_cast<std::int32_t>(sceneY - margin);
-  const bool pointer = origin != ContextMenuOrigin::Button;
+  const bool pointer = origin == ContextMenuOrigin::Pointer || origin == ContextMenuOrigin::PopupButton;
   m_menu->open(ContextMenuPopupRequest{
       .entries = std::move(entries),
       .minMenuWidth = kContextMenuMinWidth * m_uiScale,
@@ -875,6 +877,7 @@ void AppWindow::openContextMenu(std::vector<ContextMenuControlEntry> entries, fl
       .anchor = pointer ? ContextMenuPopup::pointerAnchor(x, y) : PopupAnchorRect{.x = x, .y = y},
       .parent = PopupParent{.surface = m_surface.get()},
       .placement = origin == ContextMenuOrigin::PopupButton ? std::optional{ContextMenuPopup::popupButtonPlacement()}
+          : origin == ContextMenuOrigin::Above ? std::optional{ContextMenuPopup::edgePlacement("bottom", static_cast<std::int32_t>(Tokens::spaceP8 * m_uiScale))}
           : pointer                                          ? std::optional{ContextMenuPopup::pointerPlacement()}
                                                              : std::nullopt,
   });
@@ -1083,6 +1086,9 @@ bool AppWindow::open() {
       wasFullscreen = st.fullscreen;
       m_rebuild = true;
       m_surface->requestLayout();
+      if (m_sizeDue && !st.maximized && !st.fullscreen) {
+        m_sizeTimer.start(std::chrono::milliseconds(0), [this] { returnSize(); }); // after the size this state brings
+      }
     }
   });
   m_surface->setPrepareFrameCallback([this](bool /*needsUpdate*/, bool needsLayout) { prepareFrame(needsLayout); });
@@ -1265,8 +1271,12 @@ void AppWindow::saveGeometry() {
   // A maximized or fullscreen size is the compositor's, not the user's: keep the last free size. Tiled edges do not
   // tell: Andromeda with prefer_no_csd marks floating windows tiled on all four edges (view_lifecycle.cpp).
   if (!st.maximized && !st.fullscreen && m_surface->windowWidth() > 0 && m_surface->windowHeight() > 0) {
-    m_state.set(key("width"), m_surface->windowWidth());
-    m_state.set(key("height"), m_surface->windowHeight());
+    Size size{m_surface->windowWidth(), m_surface->windowHeight()};
+    if (m_borrowed && size == m_borrowed->shown) {
+      size = m_borrowed->own;
+    }
+    m_state.set(key("width"), size.width);
+    m_state.set(key("height"), size.height);
   }
 }
 
@@ -1850,6 +1860,10 @@ void AppWindow::invalidate() {
   }
 }
 
+float AppWindow::pixelScale() const {
+  return m_surface != nullptr ? m_surface->renderTarget().renderer().renderScale() : 1.0F;
+}
+
 void AppWindow::updateInPlace(const std::function<void(Renderer&)>& change) {
   if (m_surface == nullptr || m_root == nullptr) {
     return;
@@ -2367,7 +2381,9 @@ std::unique_ptr<Node> AppWindow::buildWindowButtons() {
     add("x", "window.close", true, nullptr);
   }
   add("minus", "window.minimize", false, nullptr);
-  add(maximized ? "minimize" : "square", "window.maximize", false, &m_maximizeButton);
+  if (!m_config.fixedSize) {
+    add(maximized ? "minimize" : "square", "window.maximize", false, &m_maximizeButton);
+  }
   if (!Style::windowButtonsLeft()) {
     add("x", "window.close", true, nullptr);
   }
@@ -3186,6 +3202,11 @@ bool AppWindow::requestSize(std::uint32_t width, std::uint32_t height) {
   if (m_surface == nullptr) {
     return false;
   }
+  if (m_config.fixedSize) {
+    // setUiScale() scales the size the window has now, not the one it opened with.
+    m_config.width = width;
+    m_config.height = height;
+  }
   if (m_surface->requestWindowSize(scaled(width), scaled(height))) {
     return true;
   }
@@ -3213,6 +3234,46 @@ void AppWindow::setUiScale(float scale) {
   m_surface->setMinSize(width, height);
   m_surface->setMaxSize(width, height);
   (void)m_surface->requestWindowSize(width, height);
+}
+
+bool AppWindow::borrowShape(float aspect) {
+  if (m_surface == nullptr || !(aspect > 0.0F) || !std::isfinite(aspect)) {
+    return false;
+  }
+  const ToplevelState& st = m_surface->state();
+  const Size now{m_surface->windowWidth(), m_surface->windowHeight()};
+  if (st.maximized || st.fullscreen || now.width == 0 || now.height == 0 || (m_borrowed && now != m_borrowed->shown)) {
+    return false;
+  }
+  const Size own = m_borrowed ? m_borrowed->own : now;
+  const auto across = static_cast<float>(own.width);
+  const auto down = static_cast<float>(own.height);
+  const float width = std::max(std::min(across, down * aspect), std::min(across, static_cast<float>(m_config.minWidth) * m_uiScale));
+  const float height = std::max(std::min(down, width / aspect), std::min(down, static_cast<float>(m_config.minHeight) * m_uiScale));
+  const Size shape{static_cast<std::uint32_t>(std::lround(width)), static_cast<std::uint32_t>(std::lround(height))};
+  const auto before = std::exchange(m_borrowed, BorrowedSize{.own = own, .shown = shape});
+  m_sizeDue = false;
+  if (shape != now && !m_surface->requestWindowSize(shape.width, shape.height)) {
+    m_borrowed = before;
+    return false;
+  }
+  return true;
+}
+
+void AppWindow::returnSize() {
+  if (!m_borrowed || m_surface == nullptr) {
+    return;
+  }
+  const ToplevelState& st = m_surface->state();
+  if (st.maximized || st.fullscreen) {
+    m_sizeDue = true;
+    return;
+  }
+  m_sizeDue = false;
+  const BorrowedSize borrowed = *std::exchange(m_borrowed, std::nullopt);
+  if (borrowed.shown != borrowed.own && borrowed.shown == Size{m_surface->windowWidth(), m_surface->windowHeight()}) {
+    (void)m_surface->requestWindowSize(borrowed.own.width, borrowed.own.height);
+  }
 }
 
 void AppWindow::setStateKey(std::string stateKey) {

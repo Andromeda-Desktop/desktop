@@ -1,6 +1,7 @@
 #include "shell/settings/settings_places.h"
 
 #include "i18n/i18n.h"
+#include "shell/settings/android_model.h"
 #include "shell/settings/settings_pages.h"
 #include "util/string_utils.h"
 
@@ -160,6 +161,16 @@ namespace settings {
         {"services", {}, "background"},
         {"services", "settings.services-page.background", "autostart startup login apps"},
         {"services", "settings.services-page.media", "music video"},
+        {"services", "settings.android.title", "apk phone play store waydroid"},
+        {"services", "settings.android.first-answer", "android apps permission camera microphone location", "android"},
+        {"services", "settings.android.stand-in-place", "android apps fake location gps", "android"},
+        {"services", "settings.android.keep-running-all", "android apps background", "android"},
+        {"services", "settings.android.one-alert", "android apps phone notifications twice", "android"},
+        {"services", "settings.android.folders", "android apps files downloads pictures", "android"},
+        {"services", "settings.android.parts", "android apps google webview arm translation voices", "android"},
+        {"services", "settings.android.password-app", "android apps autofill bitwarden", "android"},
+        {"services", "settings.android.blocked", "android apps ads trackers dns", "android"},
+        {"services", "settings.android.problems", "android apps doctor repair", "android"},
         {"plugins", {}, "extensions add-ons"},
         {"plugins", "settings.plugins.get", "extensions add-ons store install"},
         {"automation", {}, "rules hooks scripts"},
@@ -238,7 +249,8 @@ namespace settings {
           || std::ranges::any_of(std::views::split(std::string_view(query), ' '), [&](const auto& word) {
                          return title.contains(std::string_view(word)) || place.words.contains(std::string_view(word));
                        });
-      if (matches && own) {
+      const bool here = !place.label.starts_with("settings.android.") || AndroidModel::available();
+      if (matches && own && here) {
         hits.push_back({.place = &place, .rank = placeRank(place, title, words.page, query)});
       }
     }

@@ -5,13 +5,16 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use andromeda_packages::Index;
 use anyhow::{Context, Result, bail};
 use futures_util::StreamExt;
+use libflatpak::gio::Cancellable;
+use libflatpak::gio::prelude::CancellableExt;
 use zbus::Connection;
 
+use crate::app_files::Seen;
 use crate::flatpak::Failure;
 use crate::queue::State;
 
@@ -186,6 +189,9 @@ pub fn here(manager: Manager, packages: &[&str]) -> Result<Here> {
 trait Helper {
     fn install(&self, id: &str) -> zbus::Result<()>;
     fn remove(&self, id: &str) -> zbus::Result<()>;
+    fn install_file(&self, file: zbus::Fd<'_>, sha256: &str, accepted: &[String]) -> zbus::Result<()>;
+    fn cancel_file(&self) -> zbus::Result<()>;
+    fn remove_file(&self, package: &str) -> zbus::Result<()>;
     #[zbus(signal)]
     fn progress(&self, id: &str, done: u64, total: u64) -> zbus::Result<()>;
 }
@@ -209,17 +215,81 @@ pub async fn change(id: &str, install: bool, progress: impl Fn(u64, u64)) -> Sta
             }
         }
     };
-    match work.await {
+    finish(id, work.await)
+}
+
+const REASONS: [&str; 15] = [
+    "network",
+    "timeout",
+    "space",
+    "signature",
+    "gone",
+    "busy",
+    "update-first",
+    "needed",
+    "conflict",
+    "changed",
+    "script",
+    "half",
+    "broken",
+    "distribution",
+    "architecture",
+];
+
+/// How often a running install looks whether the person cancelled it.
+const LOOK: Duration = Duration::from_millis(100);
+
+/// Installs the Debian package that the person looked at, through the helper, which asks for the password. Cancelled, or
+/// when it fails, everything is as before.
+pub async fn install_file(
+    seen: &Seen,
+    accepted: &[String],
+    cancel: &Cancellable,
+    progress: impl Fn(u64, u64),
+) -> State {
+    let work = async {
+        let file = seen.open().map_err(|e| zbus::Error::from(zbus::fdo::Error::Failed(format!("changed: {e:#}"))))?;
+        let conn = Connection::system().await?;
+        let helper = HelperProxy::new(&conn).await?;
+        let mut steps = helper.receive_progress().await?;
+        let call = helper.install_file(zbus::Fd::from(&file), &seen.sha256, accepted);
+        tokio::pin!(call);
+        let (mut look, mut told) = (tokio::time::interval(LOOK), false);
+        loop {
+            tokio::select! {
+                answer = &mut call => break answer,
+                Some(step) = steps.next() => {
+                    if let Ok(step) = step.args() && step.id == "file" {
+                        progress(step.done, step.total);
+                    }
+                }
+                _ = look.tick() => {
+                    if cancel.is_cancelled() && !told {
+                        told = true;
+                        helper.cancel_file().await?;
+                    }
+                }
+            }
+        }
+    };
+    finish(&seen.look.package, work.await)
+}
+
+/// Removes a package that came with `install_file`, and what came with it.
+pub async fn remove_file(package: &str) -> State {
+    let work = async { HelperProxy::new(&Connection::system().await?).await?.remove_file(package).await };
+    finish(package, work.await)
+}
+
+fn finish(package: &str, answer: zbus::Result<()>) -> State {
+    match answer {
         Ok(()) => State::Done,
         Err(e) => {
-            log::warn!("{id}: {e}");
+            log::warn!("{package}: {e}");
             ended(&e)
         }
     }
 }
-
-const REASONS: [&str; 9] =
-    ["network", "timeout", "space", "signature", "gone", "busy", "update-first", "needed", "conflict"];
 
 /// What the helper's error means for the job.
 fn ended(e: &zbus::Error) -> State {
@@ -235,6 +305,9 @@ fn ended(e: &zbus::Error) -> State {
         other => other.to_string(),
     };
     let word = message.split_once(": ").map_or("", |(word, _)| word);
+    if word == "cancelled" {
+        return State::Cancelled;
+    }
     let reason = REASONS.iter().find(|r| **r == word).copied().unwrap_or("other");
     State::Failed(reason, message)
 }

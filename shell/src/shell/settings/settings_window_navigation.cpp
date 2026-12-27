@@ -2,6 +2,7 @@
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/logind/power_config_service.h"
 #include "shell/settings/settings_content.h"
+#include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_search.h"
@@ -116,9 +117,14 @@ bool SettingsWindow::navigateUp() {
   if (m_detail.empty()) {
     return false;
   }
-  const NavEntry up{.page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride};
+  const NavEntry up{
+      .page = m_selectedSection, .bar = m_selectedBarName, .monitor = m_selectedMonitorOverride,
+      .detail = settings::android_page::parentOf(m_detail)
+  };
   if (m_navIndex > 0 && m_navIndex < m_navHistory.size() && m_navHistory[m_navIndex - 1].entry == up) {
     navigateHistory(-1);
+  } else if (!up.detail.empty()) {
+    openDetail(up.detail);
   } else {
     navigateTo(up.page, up.bar, {}, up.monitor);
   }
@@ -147,7 +153,14 @@ void SettingsWindow::openSearchResult(const settings::SettingEntry& entry) {
 }
 
 void SettingsWindow::openPlace(const settings::SettingsPlace& place) {
-  navigateTo(std::string(place.part), {}, place.label.empty() ? std::string{} : settings::settingsPlaceId(place));
+  const std::string row = place.label.empty() ? std::string{} : settings::settingsPlaceId(place);
+  if (place.page.empty()) {
+    navigateTo(std::string(place.part), {}, row);
+    return;
+  }
+  navigateTo(std::string(place.part));
+  openDetail(settings::android_page::mainDetail());
+  m_highlightKey = row;
 }
 
 void SettingsWindow::openFirstSearchResult() {

@@ -35,6 +35,7 @@
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_bar_management.h"
 #include "shell/settings/settings_content.h"
+#include "shell/settings/settings_content_android.h"
 #include "shell/settings/settings_content_accessibility.h"
 #include "shell/settings/settings_content_appearance.h"
 #include "shell/settings/settings_content_bar.h"
@@ -1113,6 +1114,12 @@ void SettingsWindow::addPageTitle(float scale) {
       .minHeight = Tokens::sizeRow * scale,
       .fillWidth = true,
   });
+  const bool android = settings::android_page::owns(m_detail) && m_config != nullptr;
+  if (android) {
+    if (auto icon = settings::androidTitleIcon(androidContext(scale)); icon != nullptr) {
+      row->addChild(std::move(icon));
+    }
+  }
   row->addChild(makeLabel(
       pageTitle(), Tokens::typeTitle1.size * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::SemiBold
   ));
@@ -1122,6 +1129,12 @@ void SettingsWindow::addPageTitle(float scale) {
         makeLabel(shown->name, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2), FontWeight::Medium)
     );
     row->addChild(ui::toggle({.checked = shown->on, .scale = scale, .onChange = shown->set}));
+  }
+  if (android) {
+    if (auto actions = settings::androidTitleActions(androidContext(scale)); actions != nullptr) {
+      row->addChild(ui::spacer());
+      row->addChild(std::move(actions));
+    }
   }
   m_contentContainer->addChild(std::move(row));
   m_contentContainer->spanLast();
@@ -1498,6 +1511,7 @@ void SettingsWindow::rebuildSettingsContent() {
       addAboutContent(scale);
       addAutomationContent(scale);
       addServicesContent(scale, content);
+      addAndroidContent(scale);
       if (detailOpen) {
         addWorkspacesContent(scale);
       }
@@ -1585,7 +1599,7 @@ void SettingsWindow::rebuildSettingsContent() {
     addResetPageRow(scale);
   }
   settings::SettingsControlFactory::bindRowClicks(*m_contentContainer);
-  if (pageRows && (m_highlightKey.starts_with("place:") || m_highlightKey.starts_with("andromeda.input."))) {
+  if ((pageRows || settings::android_page::owns(m_detail)) && (m_highlightKey.starts_with("place:") || m_highlightKey.starts_with("andromeda.input."))) {
     highlightPlace(content());
   }
   controlMotion.resume(*m_contentContainer);
@@ -1743,6 +1757,7 @@ std::unique_ptr<Flex> SettingsWindow::buildHeaderRow(float scale) {
     const auto* page = settings::settingsPageFromId(m_selectedSection);
     const std::string target = searching      ? i18n::tr("settings.window.back")
         : m_detail.empty() || page == nullptr ? i18n::tr("settings.window.all-settings")
+        : !settings::android_page::parentOf(m_detail).empty() ? i18n::tr("settings.android.title")
                                               : i18n::tr(settings::settingsPageLabelKey(*page));
     if (narrow && field) {
       row->addChild(iconButton(Style::rtl() ? "chevron-right" : "chevron-left", "settings.window.back", [this] {

@@ -63,6 +63,7 @@ class BiometricEnrollment;
 class SessionBus;
 class Box;
 class BluetoothService;
+class AndroidModel;
 class PrintersModel;
 class MprisService;
 class BrightnessService;
@@ -123,6 +124,7 @@ namespace setup {
 namespace settings {
   class VpnPage;
   class SettingsDialogPresenter;
+  struct SettingsAndroidContext;
   struct SettingsContentContext;
   struct SettingsBarManagementContext;
   struct SettingsPage;
@@ -243,9 +245,11 @@ public:
   // Rebuilds an open page that lists downloadable models.
   void onModelsChanged();
   void setMprisProvider(std::function<MprisService*()> mpris) { m_mprisProvider = std::move(mpris); }
-  void setLinkProvider(std::function<const LinkService*()> link) { m_linkProvider = std::move(link); }
-  // Rebuilds an open Phone and printers page.
+  void setLinkProvider(std::function<LinkService*()> link) { m_linkProvider = std::move(link); }
+  // Rebuilds an open Phone and printers page, and tells the Android apps page.
   void onPhonesChanged();
+  // One alert when the phone and an Android app here both have one.
+  void setOneAlertSwitch(std::function<void(bool)> set) { m_setOneAlert = std::move(set); }
   void setPowerProfilesProvider(std::function<PowerProfilesService*()> profiles) {
     m_powerProfilesProvider = std::move(profiles);
   }
@@ -470,6 +474,14 @@ private:
   [[nodiscard]] bool takesVpnDrop() const;
   void setVpnDropping(bool dropping);
   void addPrintersContent(float scale);
+  // Android apps: the line on Apps and tools, and the pages it opens. The model is made with the first of them.
+  AndroidModel& androidModel();
+  [[nodiscard]] settings::SettingsAndroidContext androidContext(float scale);
+  void addAndroidContent(float scale);
+  // Null without the runner.
+  [[nodiscard]] std::unique_ptr<Flex> androidEntry(float scale);
+  void chooseAndroidFile();
+  [[nodiscard]] bool androidShown() const;
   void openPrinterAddressSheet();
   void addGesturesContent(settings::SettingsControlFactory& factory);
   void addWindowRulesContent(float scale);
@@ -779,13 +791,16 @@ private:
   std::function<BluetoothService*()> m_bluetoothProvider;
   // Created when the Printers page first shows.
   std::unique_ptr<PrintersModel> m_printers;
+  std::unique_ptr<AndroidModel> m_android;
+  std::shared_ptr<std::string> m_androidFilter = std::make_shared<std::string>();
+  std::function<void(bool)> m_setOneAlert;
   // Created when the Network page first shows.
   std::unique_ptr<settings::VpnPage> m_vpnPage;
   bool m_vpnDropping = false; // A file is dragged over a page that takes it.
   std::function<PipeWireService*()> m_audioProvider;
   std::function<BrightnessService*()> m_brightnessProvider;
   std::function<MprisService*()> m_mprisProvider;
-  std::function<const LinkService*()> m_linkProvider;
+  std::function<LinkService*()> m_linkProvider;
   std::function<SpeechModels*()> m_speechModels;
   std::function<ModelList<picture_text::Client>*()> m_pictureTextModels;
   std::function<PowerProfilesService*()> m_powerProfilesProvider;

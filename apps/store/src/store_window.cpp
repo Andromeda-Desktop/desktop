@@ -7,6 +7,7 @@
 #include "dbus/system_bus.h"
 #include "dbus/system_bus_poll_source.h"
 #include "desktop_file.h"
+#include "file_window.h"
 #include "i18n/i18n.h"
 #include "platform/input_events.h"
 #include "protocols/async_file_writer.h"
@@ -67,6 +68,24 @@ void StoreWindow::startup() {
   if (bus() == nullptr) {
     throw std::runtime_error("the app store needs the session bus");
   }
+  const auto open = [this] { return m_window != nullptr; };
+  commands().add({.id = "go.back", .label = tr("command.back"), .group = "Go",
+                  .shortcut = KeyChord{.sym = XKB_KEY_Left, .modifiers = KeyMod::Alt},
+                  .enabled = [this] { return m_window != nullptr && m_at > 0; }, .run = [this] { step(-1); }});
+  commands().add({.id = "go.forward", .label = tr("command.forward"), .group = "Go",
+                  .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = KeyMod::Alt},
+                  .enabled = [this] { return m_window != nullptr && m_at + 1 < m_visits.size(); }, .run = [this] { step(1); }});
+  commands().add({.id = "go.home", .label = tr("home.title"), .group = "Go",
+                  .shortcut = KeyChord{.sym = XKB_KEY_Home, .modifiers = KeyMod::Alt},
+                  .enabled = open, .run = [this] { go({}); }});
+  commands().add({.id = "edit.find", .label = tr("command.find"), .group = "Edit",
+                  .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = KeyMod::Ctrl}, .enabled = open, .run = [this] { focusSearch(); }});
+}
+
+void StoreWindow::prepare() {
+  if (m_data != nullptr) {
+    return;
+  }
   m_data = std::make_unique<StoreData>(*bus(), StoreData::Callbacks{
       .changed = [this] {
         rebuild();
@@ -111,21 +130,19 @@ void StoreWindow::startup() {
       .system = [this] { return systemUpdates(); },
       .openUpdateSettings = [this] { openUpdateSettings(); },
   });
+}
 
-  commands().add({.id = "go.back", .label = tr("command.back"), .group = "Go",
-                  .shortcut = KeyChord{.sym = XKB_KEY_Left, .modifiers = KeyMod::Alt},
-                  .enabled = [this] { return m_at > 0; }, .run = [this] { step(-1); }});
-  commands().add({.id = "go.forward", .label = tr("command.forward"), .group = "Go",
-                  .shortcut = KeyChord{.sym = XKB_KEY_Right, .modifiers = KeyMod::Alt},
-                  .enabled = [this] { return m_at + 1 < m_visits.size(); }, .run = [this] { step(1); }});
-  commands().add({.id = "go.home", .label = tr("home.title"), .group = "Go",
-                  .shortcut = KeyChord{.sym = XKB_KEY_Home, .modifiers = KeyMod::Alt},
-                  .run = [this] { go({}); }});
-  commands().add({.id = "edit.find", .label = tr("command.find"), .group = "Edit",
-                  .shortcut = KeyChord{.sym = XKB_KEY_f, .modifiers = KeyMod::Ctrl}, .run = [this] { focusSearch(); }});
+// The store's own window, whatever windows of files are open.
+void StoreWindow::activate(const std::string& activationToken) {
+  if (m_window == nullptr && !createWindow().open()) {
+    closeWindow(*m_window);
+    return;
+  }
+  m_window->activate(activationToken);
 }
 
 AppWindow& StoreWindow::createWindow() {
+  prepare();
   AppWindow& window = addWindow({
       .appId = kAppId,
       .title = info().name,
@@ -169,23 +186,50 @@ void StoreWindow::windowClosed(AppWindow& window) {
     m_toastTimer.stop();
     m_toast.reset();
     m_parts->drop();
+    return;
   }
+  // Its install goes on in the service; the window has nothing more to say about it.
+  std::erase_if(m_files, [&window](const std::unique_ptr<FileWindow>& file) { return file->window() == &window; });
+}
+
+void StoreWindow::openFile(const std::string& path, const std::string& activationToken) {
+  const auto known = std::ranges::find(m_files, path, [](const auto& file) { return file->path(); });
+  if (known != m_files.end()) {
+    (*known)->again();
+    (*known)->raise(activationToken);
+    return;
+  }
+  m_files.push_back(std::make_unique<FileWindow>(*this, path, senderAppName(*bus(), openSender()), FileWindow::Actions{
+      .yours = [this] { action("your-apps", {}, {}); },
+      .launch = [this](const std::string& launch, AppWindow& from) { return start(launch, from); },
+  }));
+  m_files.back()->raise(activationToken);
 }
 
 void StoreWindow::open(const std::vector<std::string>& uris, const std::string& activationToken) {
+  bool store = false;
   for (const std::string& uri : uris) {
+    if (const auto path = store_words::pathOf(uri)) {
+      openFile(*path, activationToken);
+      continue;
+    }
+    store = true;
     if (const auto id = store_words::appOf(uri)) {
+      prepare();
       m_data->find(*id, [this](const std::string& app) { go({.page = Page::App, .about = app}); });
     } else {
       kLog.warn("not an app's address: {}", uri);
     }
   }
-  activate(activationToken);
+  if (store) {
+    activate(activationToken);
+  }
 }
 
 void StoreWindow::action(
     const std::string& name, const std::vector<std::string>& parameter, const std::string& activationToken
 ) {
+  prepare();
   if (name == "search") {
     m_typed = parameter.empty() ? std::string() : parameter.front();
     showSearch();
@@ -416,15 +460,24 @@ void StoreWindow::launch(const std::string& id) {
     return;
   }
   const StoreInstalled* here = m_data->installed(id);
-  GDesktopAppInfo* app = desktopFile(here != nullptr ? here->launch : id);
+  (void)start(here != nullptr ? here->launch : id, *m_window);
+}
+
+bool StoreWindow::start(const std::string& launch, AppWindow& from) {
+  GDesktopAppInfo* app = desktopFile(launch);
   GError* error = nullptr;
-  const auto mint = [this](const std::string& appId) { return m_window->activationToken(appId); };
-  if (app == nullptr || !app_launch::launchUris(G_APP_INFO(app), nullptr, mint, &error)) {
-    kLog.warn("open {}: {}", id, error != nullptr ? error->message : "it has no desktop file");
-    showNote(tr("open-failed"), tr("open-failed-hint"));
+  const auto mint = [&from](const std::string& appId) { return from.activationToken(appId); };
+  const bool started = app != nullptr && app_launch::launchUris(G_APP_INFO(app), nullptr, mint, &error);
+  if (!started) {
+    kLog.warn("open {}: {}", launch, error != nullptr ? error->message : "it has no desktop file");
+    from.presentAlert({.title = tr("open-failed"), .body = tr("open-failed-hint"),
+                       .buttons = {{.text = tr("ok"), .variant = ButtonVariant::Primary, .onClick = [&from] { from.dismissSheet(); }}},
+                       .scale = from.uiScale()},
+                      [] {});
   }
   g_clear_error(&error);
   g_clear_object(&app);
+  return started;
 }
 
 void StoreWindow::openLink(const std::string& address) {
@@ -443,10 +496,10 @@ void StoreWindow::remove(const std::vector<std::string>& ids, bool ownFiles) {
   if (first == nullptr) {
     return;
   }
-  // Only Flathub's wait for Undo, and only their files go with them; the others ask for the password first.
+  // Only what is this user's own waits for Undo; the others ask for the password first.
   std::vector<const StoreInstalled*> held;
   for (const std::string& id : ids) {
-    if (const StoreInstalled* app = m_data->installed(id); app != nullptr && app->source == "flathub") {
+    if (const StoreInstalled* app = m_data->installed(id); app != nullptr && (app->source == "flathub" || (app->source == "file" && app->mine))) {
       held.push_back(app);
     }
   }

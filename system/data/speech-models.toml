@@ -21,6 +21,16 @@ size = 4972
 sha256 = "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860"
 url = "https://github.com/Andromeda-Desktop/desktop/releases/download/speech-models-v1/voice-en-ljspeech.json"
 
+# eSpeak NG's own speech, for languages without a recorded voice. It has no files: the package needs that library anyway,
+# for the sounds of the other voices. A tag is a voice of eSpeak NG. A recorded voice stands before it in this list.
+[[model]]
+name = "espeak"
+kind = "voice"
+language = "ne hi mr bn pa gu or ta te kn ml si my th el ru uk bg he ar fa ur ko"
+title = "Nepali, Hindi and more"
+licence = "GPL-3.0-or-later"
+author = "eSpeak NG"
+
 [[model]]
 name = "en-fastconformer"
 kind = "listen"

@@ -44,6 +44,7 @@ case ${1:-} in
       for dir in "${app_dirs[@]}"; do
         arch-meson "desktop/apps/$dir" "build-$dir" -Dcpp_std=c++23 -Db_lto=true -Dlibdesk-ui:dev_tokens=false
         meson compile -C "build-$dir"
+        _app_crates "$dir"
       done
       exit 0
     fi
@@ -63,12 +64,15 @@ case ${1:-} in
     for dir in compositor shell portal preview; do want $dir && meson compile -C build-$dir; done
     want shell || ! want greeter || meson compile -C build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
     [[ -n ${ANDROMEDA_ONLY:-} ]] || meson compile -C build-indexer
-    for app in "${apps[@]}"; do meson compile -C build-$app; done
+    for app in "${apps[@]}"; do meson compile -C build-$app; _app_crates $app; done
+    want preview && _crates preview desktop/andromeda-preview/helper/Cargo.toml desktop/andromeda-preview/pdf/Cargo.toml desktop/andromeda-preview/thumbnailer/Cargo.toml
+    [[ -n ${ANDROMEDA_ONLY:-} ]] || _crates index desktop/indexer/extract/Cargo.toml
     if want system; then
       cargo build --locked --release --manifest-path desktop/system/Cargo.toml --workspace \
         --exclude andromeda-update --exclude andromeda-update-helper --exclude andromeda-app-updater
       cargo build --locked --release --manifest-path desktop/system/Cargo.toml -p andromeda-update \
         -p andromeda-update-helper --no-default-features --features apt
+      _crates system desktop/system/Cargo.toml
     fi
     if want greetd; then
       # andromeda-greetd: the PKGBUILD source pin plus our patches (a kept tree is already patched).
@@ -78,6 +82,7 @@ case ${1:-} in
         for patch in desktop/session/greetd/patches/*.patch; do patch -d greetd -Np1 < "$patch"; done
       fi
       cargo build --locked --release --manifest-path greetd/Cargo.toml -p greetd
+      _crates greetd greetd/greetd/Cargo.toml
     fi
     ;;
   install)
@@ -119,9 +124,8 @@ case ${1:-} in
       pkgname=${debs[$fn]}
       pkgdir=$root/debian/$pkgname
       mkdir -p "$pkgdir"
+      # The licence texts stay in /usr/share/licenses, as on Arch; debian/copyright sums them up.
       "package_$fn"
-      # Debian keeps licences in debian/copyright.
-      rm -rf "$pkgdir/usr/share/licenses"
     done
     [[ -z ${ANDROMEDA_APP:-} ]] || exit 0
     "$root/tools/deb-pam.sh" \

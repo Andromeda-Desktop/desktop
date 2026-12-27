@@ -69,6 +69,19 @@ namespace andromeda::qos {
     return out;
   }
 
+  void EndedApps::add(std::string unit, std::string appId) {
+    m_apps.emplace_back(std::move(unit), std::move(appId));
+    if (m_apps.size() > kMax) {
+      m_apps.pop_front();
+    }
+  }
+
+  std::optional<std::string> EndedApps::find(std::string_view unit) const {
+    // Newest first: a unit name can come back (app-<id>.scope of an app that names its own scope).
+    const auto found = std::ranges::find(m_apps.rbegin(), m_apps.rend(), unit, &std::pair<std::string, std::string>::first);
+    return found == m_apps.rend() ? std::nullopt : std::optional(found->second);
+  }
+
   Registry& registry() {
     static Registry shared;
     return shared;

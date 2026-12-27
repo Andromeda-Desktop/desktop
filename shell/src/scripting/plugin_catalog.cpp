@@ -171,7 +171,8 @@ namespace scripting {
       std::vector<CatalogEntry> out;
       std::error_code ec;
       for (const auto& sub : std::filesystem::directory_iterator(dir, ec)) {
-        if (!sub.is_directory()) {
+        std::error_code typeEc;
+        if (!sub.is_directory(typeEc)) {
           continue;
         }
         const auto manifestPath = sub.path() / "plugin.toml";

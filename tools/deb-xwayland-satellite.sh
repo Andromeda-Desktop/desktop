@@ -12,11 +12,12 @@ OUT=${XDG_CACHE_HOME:-$HOME/.cache}/andromeda-ubuntu/xwayland-satellite-$VERSION
 mkdir -p "$OUT"
 docker run --rm -v "$OUT:/o" "$BASE" sh -c 'rm -rf /o/*'
 status=0
-docker run --rm --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" "$BASE" bash -c '
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+docker run --rm --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" -v "$ROOT:/desktop:ro" "$BASE" bash -c '
   set -e
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends ca-certificates git cargo rustc pkgconf clang libclang-dev \
+  apt-get install -y -qq --no-install-recommends ca-certificates git cargo rustc python3 pkgconf clang libclang-dev \
     libxcb1-dev libxcb-cursor-dev > /dev/null
   git clone -q --depth 1 --branch '"$TAG"' https://github.com/Supreeeme/xwayland-satellite /b
   cd /b
@@ -24,7 +25,8 @@ docker run --rm --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT:/o" "$BASE" bash -c '
   d=/pkg
   install -Dm755 target/release/xwayland-satellite $d/usr/bin/xwayland-satellite
   install -Dm644 LICENSE $d/usr/share/doc/xwayland-satellite/copyright
-  mkdir -p $d/DEBIAN
+  mkdir -p $d/usr/share/licenses/xwayland-satellite $d/DEBIAN
+  python3 /desktop/tools/rust-notices.py $d/usr/share/licenses/xwayland-satellite/rust-crates.txt Cargo.toml
   cat > $d/DEBIAN/control <<CONTROL
 Package: xwayland-satellite
 Version: '"${TAG#v}"'-1andromeda1

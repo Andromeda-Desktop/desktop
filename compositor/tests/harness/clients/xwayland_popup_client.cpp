@@ -25,6 +25,7 @@ namespace {
     xcb_atom_t menu = XCB_ATOM_NONE;
     xcb_atom_t popup = XCB_ATOM_NONE;
     xcb_atom_t dropdown = XCB_ATOM_NONE;
+    xcb_atom_t notification = XCB_ATOM_NONE;
     xcb_atom_t clients = XCB_ATOM_NONE;
     xcb_atom_t stacking = XCB_ATOM_NONE;
     xcb_atom_t active = XCB_ATOM_NONE;
@@ -160,6 +161,7 @@ namespace {
           : atom == state.menu                    ? "menu"
           : atom == state.popup                   ? "popup"
           : atom == state.dropdown                ? "dropdown"
+          : atom == state.notification            ? "notification"
                                                   : "none";
       bool maximizedHorz = false, maximizedVert = false, fullscreen = false;
       if (netState->type == XCB_ATOM_ATOM && netState->format == 32) {
@@ -200,6 +202,7 @@ namespace {
           : name == "menu"                     ? state.menu
           : name == "popup"                    ? state.popup
           : name == "dropdown"                 ? state.dropdown
+          : name == "notification"             ? state.notification
                                                : xcb_atom_t{XCB_ATOM_NONE};
       if (type == XCB_ATOM_NONE) {
         valid = false;
@@ -365,6 +368,7 @@ int main(int argc, char** argv) {
   state.menu = internAtom(state, "_NET_WM_WINDOW_TYPE_MENU");
   state.popup = internAtom(state, "_NET_WM_WINDOW_TYPE_POPUP_MENU");
   state.dropdown = internAtom(state, "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU");
+  state.notification = internAtom(state, "_NET_WM_WINDOW_TYPE_NOTIFICATION");
   state.clients = internAtom(state, "_NET_CLIENT_LIST");
   state.stacking = internAtom(state, "_NET_CLIENT_LIST_STACKING");
   state.active = internAtom(state, "_NET_ACTIVE_WINDOW");

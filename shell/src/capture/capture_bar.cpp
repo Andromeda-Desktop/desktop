@@ -24,7 +24,7 @@ namespace capture {
 
     using capture_selection::Mode;
 
-    enum class Choice : std::uint8_t { Area, Window, Screen, Photo, Text };
+    enum class Choice : std::uint8_t { Area, Window, Screen, Page, Photo, Text };
     // What is captured, then what kind of picture it gives, then what else can be taken from the screen. A choice of one
     // kind is no choice, so it has no button.
     enum class Group : std::uint8_t { Target, Kind, Content };
@@ -41,6 +41,7 @@ namespace capture {
         Entry{Choice::Area, Group::Target, "maximize", "capture.area"},
         Entry{Choice::Window, Group::Target, "app-window", "capture.window"},
         Entry{Choice::Screen, Group::Target, "device-desktop", "capture.screen"},
+        Entry{Choice::Page, Group::Target, "andromeda-scroll", "capture.page"},
         Entry{Choice::Photo, Group::Kind, "camera", "capture.photo"},
         Entry{Choice::Text, Group::Content, "text-recognition", "capture.text"},
     };
@@ -55,6 +56,8 @@ namespace capture {
         return Mode::Screen;
       case Choice::Text:
         return Mode::Text;
+      case Choice::Page:
+        return Mode::Page;
       case Choice::Photo:
         return std::nullopt;
       }
@@ -65,6 +68,7 @@ namespace capture {
       switch (entry.choice) {
       case Choice::Area:
       case Choice::Screen:
+      case Choice::Page:
         return true;
       case Choice::Window:
         return view.windows;
@@ -154,8 +158,12 @@ namespace capture {
     const bool rebuild = view.windows != m_view.windows || view.text != m_view.text;
     const bool menuChanged = view.settings != m_view.settings
         || view.allScreensChosen != m_view.allScreensChosen
-        || view.severalScreens != m_view.severalScreens;
+        || view.severalScreens != m_view.severalScreens
+        || (view.mode == Mode::Page) != (m_view.mode == Mode::Page);
     m_view = view;
+    if (m_view.mode == Mode::Page && m_page == Page::Timer) {
+      m_page = Page::Main;
+    }
     m_barStale = m_barStale || rebuild;
     m_menuStale = m_menuStale || menuChanged;
     if (m_view.mode == Mode::Text && m_page != Page::Closed) {
@@ -408,9 +416,13 @@ namespace capture {
     case Page::Closed:
       break;
     case Page::Main:
-      row(i18n::tr("capture.timer"), timerLabel(settings.timer), nullptr, [this] { open(Page::Timer); });
-      row(i18n::tr("capture.pointer"), i18n::tr(settings.pointer ? "capture.shown" : "capture.hidden"), nullptr,
-          [change] { change([](BarSettings& b) { b.pointer = !b.pointer; }); });
+      // A page is scrolled by hand: no timer counts to it, its pictures never hold the pointer, and its area is never
+      // kept for another time.
+      if (m_view.mode != Mode::Page) {
+        row(i18n::tr("capture.timer"), timerLabel(settings.timer), nullptr, [this] { open(Page::Timer); });
+        row(i18n::tr("capture.pointer"), i18n::tr(settings.pointer ? "capture.shown" : "capture.hidden"), nullptr,
+            [change] { change([](BarSettings& b) { b.pointer = !b.pointer; }); });
+      }
       row(i18n::tr("capture.save-in"), folderLabel(settings), nullptr, [this] { open(Page::Folder); });
       if (!settings.copyFixed) {
         row(i18n::tr("capture.copy"), onOff(settings.copy), nullptr,
@@ -422,8 +434,10 @@ namespace capture {
           m_actions.allScreens();
         });
       }
-      row(i18n::tr("capture.same-area"), onOff(settings.sameArea), nullptr,
-          [change] { change([](BarSettings& b) { b.sameArea = !b.sameArea; }); });
+      if (m_view.mode != Mode::Page) {
+        row(i18n::tr("capture.same-area"), onOff(settings.sameArea), nullptr,
+            [change] { change([](BarSettings& b) { b.sameArea = !b.sameArea; }); });
+      }
       break;
     case Page::Timer:
       row(i18n::tr("capture.timer"), {}, "chevron-left", [this] { open(Page::Main); });

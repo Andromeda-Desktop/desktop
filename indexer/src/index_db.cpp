@@ -11,6 +11,7 @@
 #include <array>
 #include <bit>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -308,6 +309,7 @@ namespace andromeda::index {
     // A version that must be built again keeps its number, so indexIsCurrent() still sees it.
     const bool stamped = version == 0 || version == kUpgradedVersion;
     const std::string stamp = stamped ? std::format("PRAGMA user_version = {}", kSchemaVersion) : std::string();
+    m_changes.fill(static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count()));
     if (!opened || sqlite3_exec(m_db, pragmas, nullptr, nullptr, nullptr) != SQLITE_OK
         || sqlite3_exec(m_db, kSchema, nullptr, nullptr, nullptr) != SQLITE_OK
         || sqlite3_exec(m_db, stamp.c_str(), nullptr, nullptr, nullptr) != SQLITE_OK) {
@@ -444,6 +446,7 @@ namespace andromeda::index {
     insert(id, parent, name, mtime, size, type);
     if (m_loaded) {
       appendName(id, parent, name, mtime, type);
+      changed(m_entries.size() - 1);
     }
     return id;
   }
@@ -458,6 +461,7 @@ namespace andromeda::index {
     sqlite3_finalize(stmt);
     if (NameEntry* entry = entryOf(id)) {
       entry->mtime = seconds(mtime);
+      ++m_changes.at(static_cast<std::size_t>(entry->kind));
     }
   }
 
@@ -474,6 +478,7 @@ namespace andromeda::index {
       return;
     }
     entry->kind = kind;
+    std::ranges::for_each(m_changes, [](std::uint64_t& number) { ++number; }); // what is below it is a project's now
     for (std::size_t i = static_cast<std::size_t>(entry - m_entries.data()) + 1; i < m_entries.size(); ++i) {
       m_entries[i].project = belowRepo(i);
     }
@@ -606,6 +611,7 @@ namespace andromeda::index {
       sqlite3_prepare_v2(m_db, "SELECT id FROM doomed", -1, &stmt, nullptr);
       while (sqlite3_step(stmt) == SQLITE_ROW) {
         if (NameEntry* entry = entryOf(sqlite3_column_int64(stmt, 0)); entry != nullptr && !entry->removed) {
+          changed(static_cast<std::size_t>(entry - m_entries.data()));
           entry->removed = true;
           ++m_removed;
         }
@@ -633,6 +639,7 @@ namespace andromeda::index {
     m_offsets.clear();
     m_masks.clear();
     m_removed = 0;
+    m_programsKnown = false;
     sqlite3_stmt* stmt = nullptr;
     // Exact sizes up front: growth by doubling would leave up to twice the memory in the heap.
     sqlite3_prepare_v2(m_db, "SELECT count(*), coalesce(sum(length(CAST(name AS BLOB))), 0) FROM files", -1, &stmt, nullptr);
@@ -683,6 +690,96 @@ namespace andromeda::index {
     m_masks.push_back({.letters = letterMask(folded), .starts = startMask(folded)});
     m_folded += folded;
     m_folded += '\0';
+  }
+
+  void IndexDb::changed(std::size_t position) {
+    const std::string_view name = m_folded.c_str() + m_offsets[position];
+    const FileKind kind = m_entries[position].kind;
+    ++m_changes.at(static_cast<std::size_t>(kind));
+    const bool program = kind == FileKind::Folder || kind == FileKind::Repo ? programFolder(name) : programFile(name);
+    m_programsKnown = m_programsKnown && !program;
+    if (program || m_entries[position].parent == position) { // a drive that came or went
+      std::ranges::for_each(m_changes, [](std::uint64_t& number) { ++number; });
+    }
+  }
+
+  void IndexDb::setOwnFolders(std::vector<std::string> folders) {
+    m_ownFolders = std::move(folders);
+    m_programsKnown = false;
+  }
+
+  void IndexDb::findProgramFolders() const {
+    m_programs.assign(m_entries.size(), false);
+    const char* names = m_folded.c_str();
+    for (std::size_t i = 0; i < m_entries.size(); ++i) {
+      const NameEntry& entry = m_entries[i];
+      if (entry.removed || entry.parent == i) {
+        continue;
+      }
+      if (entry.kind == FileKind::Folder || entry.kind == FileKind::Repo) {
+        m_programs[i] = m_programs[i] || programFolder(names + m_offsets[i]);
+      } else if (!m_programs[entry.parent] && programFile(names + m_offsets[i])) {
+        m_programs[entry.parent] = true;
+      }
+    }
+    for (std::size_t i = 0; i < m_entries.size(); ++i) {
+      if (m_entries[i].parent == i) {
+        m_programs[i] = false; // a drive or the home folder
+      }
+    }
+    for (const std::string& folder : m_ownFolders) {
+      if (const auto id = idOf(folder)) {
+        if (const NameEntry* entry = entryOf(*id)) {
+          m_programs[static_cast<std::size_t>(entry - m_entries.data())] = false;
+        }
+      }
+    }
+    m_programsKnown = true;
+  }
+
+  bool IndexDb::belowProgram(std::size_t position) const {
+    while (m_entries[position].parent != position) {
+      position = m_entries[position].parent;
+      if (position < m_programs.size() && m_programs[position]) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  FilePage IndexDb::filesOf(FileKind kind, std::int64_t after, std::size_t maxBytes) const {
+    FilePage page;
+    if (m_db == nullptr) {
+      return page;
+    }
+    loadNames();
+    if (!m_programsKnown) {
+      findProgramFolders();
+    }
+    std::size_t bytes = 0;
+    const auto from = std::ranges::upper_bound(m_entries, after, {}, [](const NameEntry& entry) { return std::int64_t{entry.id}; });
+    for (auto i = static_cast<std::size_t>(from - m_entries.begin()); i < m_entries.size(); ++i) {
+      const NameEntry& entry = m_entries[i];
+      if (entry.kind != kind || entry.removed || entry.project || belowProgram(i)) {
+        continue;
+      }
+      sqlite3_bind_int64(m_row, 1, entry.id);
+      if (sqlite3_step(m_row) == SQLITE_ROW && sqlite3_column_int64(m_row, 2) > 0) {
+        page.rows.push_back({
+            .path = pathOf(entry.id),
+            .name = reinterpret_cast<const char*>(sqlite3_column_text(m_row, 0)),
+            .mtime = sqlite3_column_int64(m_row, 1),
+            .size = sqlite3_column_int64(m_row, 2),
+        });
+        bytes += page.rows.back().path.size();
+      }
+      sqlite3_reset(m_row);
+      if (bytes >= maxBytes) {
+        page.next = entry.id;
+        break;
+      }
+    }
+    return page;
   }
 
   IndexDb::NameEntry* IndexDb::entryOf(std::int64_t id) const {
