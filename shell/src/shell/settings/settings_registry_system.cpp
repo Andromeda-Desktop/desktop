@@ -58,7 +58,7 @@ namespace settings {
     // System
     if (env.batteryAvailable) {
       if (env.systemBatteryAvailable) {
-        auto batteryRows = generateSchemaEntries(noctalia::config::schema::batterySchema(), cfg.battery, {"battery"});
+        auto batteryRows = generateSchemaEntries(andromeda::config::schema::batterySchema(), cfg.battery, {"battery"});
         appendRow(entries, batteryRows, "warning_threshold");
         if (!env.powerProfiles.empty()) {
           for (const std::string_view key : {"profile_on_ac", "profile_on_battery"}) {
@@ -110,7 +110,7 @@ namespace settings {
     appendRow(entries, shellRows, "screen_time_enabled");
 
     // Location: single source of "where am I"; shared by weather, night light, and theme auto mode.
-    auto locationRows = generateSchemaEntries(noctalia::config::schema::locationSchema(), cfg.location, {"location"});
+    auto locationRows = generateSchemaEntries(andromeda::config::schema::locationSchema(), cfg.location, {"location"});
     appendRow(entries, locationRows, "auto_locate");
     const SettingVisibility autoLocateOff = [](const Config& c) { return !c.location.autoLocate; };
     appendRow(entries, locationRows, "address");
@@ -138,14 +138,14 @@ namespace settings {
     entries.back().visibleWhen = customScheduleOn;
 
     // Weather: consumes the resolved location.
-    auto weatherRows = generateSchemaEntries(noctalia::config::schema::weatherSchema(), cfg.weather, {"weather"});
+    auto weatherRows = generateSchemaEntries(andromeda::config::schema::weatherSchema(), cfg.weather, {"weather"});
     appendRow(entries, weatherRows, "enabled");
     const SettingVisibility weatherOn = [](const Config& c) { return c.weather.enabled; };
     appendRow(entries, weatherRows, "unit");
     entries.back().visibleWhen = weatherOn;
 
     auto nightLightRows =
-        generateSchemaEntries(noctalia::config::schema::nightlightSchema(), cfg.nightlight, {"nightlight"}, &env);
+        generateSchemaEntries(andromeda::config::schema::nightlightSchema(), cfg.nightlight, {"nightlight"}, &env);
     appendRow(entries, nightLightRows, "enabled");
     if (env.gammaControlAvailable) {
       appendRow(entries, nightLightRows, "adaptive");
@@ -208,17 +208,18 @@ namespace settings {
     }
 
     const SettingVisibility calendarOn = [](const Config& c) { return c.calendar.enabled; };
-    auto calendarRows = generateSchemaEntries(noctalia::config::schema::calendarSchema(), cfg.calendar, {"calendar"});
+    auto calendarRows = generateSchemaEntries(andromeda::config::schema::calendarSchema(), cfg.calendar, {"calendar"});
     appendRow(entries, calendarRows, "enabled");
     appendRow(entries, calendarRows, "dedupe_events");
     entries.back().visibleWhen = calendarOn;
     // Week numbers are a grid decoration, so they stay available when event syncing is off.
     auto calendarTabRows = generateSchemaEntries(
-        noctalia::config::schema::calendarTabRowsSchema(), cfg.controlCenter.calendarTab, {"control_center", "calendar"}
+        andromeda::config::schema::calendarTabRowsSchema(), cfg.controlCenter.calendarTab,
+        {"control_center", "calendar"}
     );
     appendGroup(entries, calendarTabRows, "general");
     auto reminderRows = generateSchemaEntries(
-        noctalia::config::schema::calendarRemindersSchema(), cfg.calendar.reminders, {"calendar", "reminders"}
+        andromeda::config::schema::calendarRemindersSchema(), cfg.calendar.reminders, {"calendar", "reminders"}
     );
     appendRow(entries, reminderRows, "enabled");
     entries.back().visibleWhen = calendarOn;
@@ -227,7 +228,7 @@ namespace settings {
     };
     appendRow(entries, reminderRows, "default_lead_minutes");
     entries.back().visibleWhen = remindersOn;
-    auto noteRows = generateSchemaEntries(noctalia::config::schema::notesSchema(), cfg.notes, {"notes"});
+    auto noteRows = generateSchemaEntries(andromeda::config::schema::notesSchema(), cfg.notes, {"notes"});
     appendRow(entries, noteRows, "reminders");
     {
       // timedated keeps the RTC mode in /etc/adjtime (third line LOCAL or UTC).
@@ -267,7 +268,7 @@ namespace settings {
       entries.push_back(std::move(e));
     }
 
-    auto audioRows = generateSchemaEntries(noctalia::config::schema::audioSchema(), cfg.audio, {"audio"});
+    auto audioRows = generateSchemaEntries(andromeda::config::schema::audioSchema(), cfg.audio, {"audio"});
     for (const auto* key : {"enable_overdrive", "auto_switch_hdmi", "enable_sounds"}) {
       appendRow(entries, audioRows, key);
     }
@@ -282,7 +283,7 @@ namespace settings {
           : SettingVisibility{[](const Config& c) { return c.audio.enableSounds; }};
     }
     auto brightnessRows =
-        generateSchemaEntries(noctalia::config::schema::brightnessSchema(), cfg.brightness, {"brightness"}, &env);
+        generateSchemaEntries(andromeda::config::schema::brightnessSchema(), cfg.brightness, {"brightness"}, &env);
     appendRow(entries, brightnessRows, "enable_ddcutil");
     appendRow(entries, brightnessRows, "minimum_brightness");
     appendRow(entries, brightnessRows, "sync_all_monitors");
@@ -297,7 +298,7 @@ namespace settings {
       entries.back().visibleWhen = [](const Config& c) { return c.brightness.scheduled; };
     }
     auto bluetoothRows =
-        generateSchemaEntries(noctalia::config::schema::bluetoothSchema(), cfg.bluetooth, {"bluetooth"});
+        generateSchemaEntries(andromeda::config::schema::bluetoothSchema(), cfg.bluetooth, {"bluetooth"});
     appendGroup(entries, bluetoothRows, "bluetooth");
   }
 
@@ -432,7 +433,7 @@ namespace settings {
     ));
 
     // Idle
-    auto idleRows = generateSchemaEntries(noctalia::config::schema::idleSchema(), cfg.idle, {"idle"}, &ctx.env);
+    auto idleRows = generateSchemaEntries(andromeda::config::schema::idleSchema(), cfg.idle, {"idle"}, &ctx.env);
     for (auto& row : idleRows) {
       if (row.path.back() == "leave_delay_seconds") {
         std::get<StepperSetting>(row.control).valueSuffix = " " + tr("settings.schema.idle.leave-delay.suffix");
@@ -531,7 +532,7 @@ namespace settings {
 
     // Notifications
     auto notificationRows =
-        generateSchemaEntries(noctalia::config::schema::notificationSchema(), cfg.notification, {"notification"});
+        generateSchemaEntries(andromeda::config::schema::notificationSchema(), cfg.notification, {"notification"});
     appendGroup(entries, notificationRows, "general");
     appendGroup(entries, notificationRows, "history");
     appendRow(entries, notificationRows, "history_retention_hours");

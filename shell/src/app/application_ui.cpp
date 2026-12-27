@@ -68,6 +68,7 @@
 #include "launcher/command_provider.h"
 #include "launcher/emoji_provider.h"
 #include "compositors/shortcut_actions.h"
+#include "launcher/launcher_settings.h"
 #include "launcher/math_provider.h"
 #include "launcher/panel_provider.h"
 #include "launcher/settings_provider.h"
@@ -957,7 +958,7 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.registerPanel("shelf", std::move(shelfPanel));
   m_panelManager.registerPanel("quick-capture", std::make_unique<QuickCapturePanel>(m_notes, m_configService));
   // The Spotlight launcher owns clipboard history as a mode (DESIGN.md "Launcher media modes").
-  if (m_configService.config().shell.launcher.layout == ShellConfig::LauncherLayout::Full) {
+  if (launcherSettings(m_configService.config()).layout == LauncherLayout::Full) {
     m_panelManager.setPanelAlias("clipboard", "launcher", "mode:Clipboard");
   }
   syncClipboardService();
@@ -1218,7 +1219,7 @@ void Application::initPanelManagerAndPanels() {
           std::make_unique<StoreBusService>(*m_bus),
           StoreProvider::Hooks{
               .allowed = [this]() -> std::optional<bool> {
-                const auto& providers = m_configService.config().shell.launcher.providers;
+                const auto& providers = launcherSettings(m_configService.config()).providers;
                 const auto it = std::ranges::find(providers, "store", &LauncherProviderConfig::name);
                 return it != providers.end() ? it->global : std::nullopt;
               },

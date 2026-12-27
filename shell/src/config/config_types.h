@@ -2,6 +2,8 @@
 
 #include "config/color_spec.h"
 #include "config/config_limits.h"
+#include "config/enum_option.h"
+#include "config/feature_values.h"
 #include "config/widget_setting_value.h"
 #include "core/input/key_chord.h"
 #include "core/input/keybind_matcher.h"
@@ -168,7 +170,7 @@ struct ShellSessionConfig {
   // Optional overrides for built-in session power commands. Empty = auto-detect at runtime.
   struct ShellSessionPowerConfig {
     // Shell strings run with `/bin/sh -lc` (shell=True).
-    // When unset, Noctalia tries a prioritized backend list (systemd/logind/privileged helpers).
+    // When unset, Andromeda tries a prioritized backend list (systemd/logind/privileged helpers).
     std::optional<std::string> suspend;
     std::optional<std::string> reboot;
     std::optional<std::string> shutdown;
@@ -582,31 +584,6 @@ struct LockscreenConfig {
   return lockscreen.enabled && lockscreen.lockAfterScreenOff;
 }
 
-template <typename T> struct EnumOption {
-  T value;
-  std::string_view key;
-  std::string_view labelKey;
-};
-
-template <typename T, std::size_t N>
-constexpr std::optional<T> enumFromKey(const EnumOption<T> (&options)[N], std::string_view key) {
-  for (const auto& opt : options) {
-    if (opt.key == key) {
-      return opt.value;
-    }
-  }
-  return std::nullopt;
-}
-
-template <typename T, std::size_t N> constexpr std::string_view enumToKey(const EnumOption<T> (&options)[N], T value) {
-  for (const auto& opt : options) {
-    if (opt.value == value) {
-      return opt.key;
-    }
-  }
-  return {};
-}
-
 constexpr EnumOption<BarAccordionDirection> kBarAccordionDirections[] = {
     {BarAccordionDirection::End, "end", "settings.options.accordion-direction.end"},
     {BarAccordionDirection::Start, "start", "settings.options.accordion-direction.start"},
@@ -830,25 +807,6 @@ constexpr EnumOption<ClipboardAutoPasteMode> kClipboardAutoPasteModes[] = {
     {ClipboardAutoPasteMode::ShiftInsert, "shift_insert", "settings.options.clipboard.auto-paste.shift-insert"},
 };
 
-// Default skin tone of emoji that have tones (Fitzpatrick 1-2 .. 6); None keeps the yellow default.
-enum class EmojiSkinTone : std::uint8_t {
-  None = 0,
-  Light = 1,
-  MediumLight = 2,
-  Medium = 3,
-  MediumDark = 4,
-  Dark = 5,
-};
-
-constexpr EnumOption<EmojiSkinTone> kEmojiSkinTones[] = {
-    {EmojiSkinTone::None, "none", "settings.options.emoji-tone.none"},
-    {EmojiSkinTone::Light, "light", "settings.options.emoji-tone.light"},
-    {EmojiSkinTone::MediumLight, "medium_light", "settings.options.emoji-tone.medium-light"},
-    {EmojiSkinTone::Medium, "medium", "settings.options.emoji-tone.medium"},
-    {EmojiSkinTone::MediumDark, "medium_dark", "settings.options.emoji-tone.medium-dark"},
-    {EmojiSkinTone::Dark, "dark", "settings.options.emoji-tone.dark"},
-};
-
 enum class StorageKeySource : std::uint8_t {
   SecretService = 0,
   File = 1,
@@ -925,39 +883,6 @@ constexpr EnumOption<LockscreenTransition> kLockscreenTransitions[] = {
     {LockscreenTransition::Zoom, "zoom", "settings.options.lockscreen.transition.zoom"},
 };
 
-// One config-driven dmenu-style launcher entry. The provider runs `command`, splits
-// its stdout into newline-separated candidates, and on activation either runs `exec`
-// (with {selection}/{query} substituted) or copies the selection to the clipboard.
-struct DmenuEntryConfig {
-  // Canonical flat identifier; the [shell.launcher.dmenu.entry.<id>] table key. Used as
-  // the provider id suffix (dmenu.<id>) and the usage-tracking key.
-  std::string id;
-  // Shell string run via /bin/sh -lc; stdout lines become candidates. A tab in a line
-  // splits it into title \t description (the raw line is still the selection value).
-  std::string command;
-  // When set, the activated line is substituted into {selection} and run detached.
-  // When unset, the selection is copied to the clipboard.
-  std::optional<std::string> exec;
-  // Launcher trigger word (e.g. "ssh"), combined with the "/" prefix like
-  // the built-in providers (-> "/ssh"). Empty leaves the entry reachable only via
-  // global = true, otherwise it is unreachable (surfaced as a config warning).
-  std::optional<std::string> prefix;
-  std::optional<std::string> label; // Provider overview title; defaults to the id.
-  std::optional<std::string> glyph; // Tabler glyph name; defaults to "terminal".
-  bool global = false;              // Include results in non-prefixed search.
-  bool freeform = false;            // Let typed query text become an activatable result.
-
-  bool operator==(const DmenuEntryConfig&) const = default;
-};
-
-struct LauncherProviderConfig {
-  std::string name;
-  std::string prefix;
-  std::optional<bool> global;
-
-  bool operator==(const LauncherProviderConfig&) const = default;
-};
-
 // How long the capture bar waits, with the screens moving, before it takes the picture. The values are seconds.
 enum class ScreenshotTimer : std::uint8_t {
   Off = 0,
@@ -998,85 +923,6 @@ struct ShellConfig {
     bool openNearClickControlCenter = true;
 
     bool operator==(const PanelConfig&) const = default;
-  };
-
-  // Launcher behavior/appearance. Panel placement for the launcher surface stays
-  // under [shell.panel] (launcher_placement/position/open_near_click_launcher),
-  // parallel to every other surface.
-  enum class LauncherLayout : std::uint8_t {
-    Full = 0,
-    Simple = 1,
-    Start = 2,
-  };
-
-  static constexpr EnumOption<LauncherLayout> kLauncherLayouts[] = {
-      {LauncherLayout::Full, "full", "settings.options.shell.launcher-layout.full"},
-      {LauncherLayout::Simple, "simple", "settings.options.shell.launcher-layout.simple"},
-      {LauncherLayout::Start, "start", "settings.options.shell.launcher-layout.start"},
-  };
-
-  // How the Start layout shows all apps.
-  enum class LauncherStartView : std::uint8_t {
-    Category = 0,
-    Grid = 1,
-    List = 2,
-  };
-
-  static constexpr EnumOption<LauncherStartView> kLauncherStartViews[] = {
-      {LauncherStartView::Category, "category", "settings.options.shell.launcher-start-view.category"},
-      {LauncherStartView::Grid, "grid", "settings.options.shell.launcher-start-view.grid"},
-      {LauncherStartView::List, "list", "settings.options.shell.launcher-start-view.list"},
-  };
-
-  enum class LauncherDefaultView : std::uint8_t {
-    Recent = 0,
-    Pinned = 1,
-    All = 2,
-    Categories = 3,
-  };
-
-  static constexpr EnumOption<LauncherDefaultView> kLauncherDefaultViews[] = {
-      {LauncherDefaultView::Recent, "recent", "settings.options.shell.launcher-default-view.recent"},
-      {LauncherDefaultView::Pinned, "pinned", "settings.options.shell.launcher-default-view.pinned"},
-      {LauncherDefaultView::All, "all", "settings.options.shell.launcher-default-view.all"},
-      {LauncherDefaultView::Categories, "categories", "settings.options.shell.launcher-default-view.categories"},
-  };
-
-  struct LauncherConfig {
-    static constexpr std::int32_t kDefaultWidth = 780; // the sheet of the Full look
-
-    LauncherLayout layout = LauncherLayout::Full;
-    std::int32_t width = kDefaultWidth;
-    // Full layout only: what its list of apps shows first.
-    LauncherDefaultView defaultView = LauncherDefaultView::All;
-    LauncherStartView startView = LauncherStartView::Category;
-    // Simple layout only: show the category chip row under the search field.
-    bool categories = true;
-    bool categoryIconsOnly = false;
-    bool showIcons = true;
-    bool appGrid = false;
-    bool trackUsage = true;
-    bool sortByUsage = true;
-    // Desktop entry IDs shown in manual order in the Pinned view.
-    std::vector<std::string> pinned;
-    // The other results shown before the ones used last: "provider:id" in the user's order.
-    std::vector<std::string> favorites;
-    // Short names for web addresses: name -> URL, with {query} where a typed value goes; an empty URL turns off a
-    // built-in one.
-    std::unordered_map<std::string, std::string> quicklinks;
-    // What the user calls a result: nickname -> "provider:id"; an empty target is none.
-    std::unordered_map<std::string, std::string> nicknames;
-    EmojiSkinTone emojiSkinTone = EmojiSkinTone::None;
-
-    struct DmenuConfig {
-      std::vector<DmenuEntryConfig> entries;
-
-      bool operator==(const DmenuConfig&) const = default;
-    } dmenu;
-
-    std::vector<LauncherProviderConfig> providers;
-
-    bool operator==(const LauncherConfig&) const = default;
   };
 
   struct MprisConfig {
@@ -1154,7 +1000,7 @@ struct ShellConfig {
   /// When false, disables Wayland clipboard integration (history panel, data-control binding, Input paste/copy hooks).
   bool clipboardEnabled = true;
   /// Maximum unpinned clipboard history entries retained (pinned entries are exempt).
-  int clipboardHistoryMaxEntries = static_cast<int>(noctalia::config::kClipboardHistoryDefaultEntries);
+  int clipboardHistoryMaxEntries = static_cast<int>(andromeda::config::kClipboardHistoryDefaultEntries);
   /// Disables per-app tracking and Control Center usage UI.
   bool screenTimeEnabled = false;
   bool sharedGlContext = true;
@@ -1163,7 +1009,8 @@ struct ShellConfig {
   std::string clipboardImageActionCommand;
   ShadowConfig shadow;
   PanelConfig panel;
-  LauncherConfig launcher;
+  // The [shell.<name>] tables whose types belong to a feature.
+  andromeda::config::FeatureValues features{"shell"};
   WindowSwitcherConfig windowSwitcher;
   MprisConfig mpris;
   ScreenshotConfig screenshot;
@@ -1440,7 +1287,7 @@ constexpr EnumOption<AccentSource> kAccentSources[] = {
     {AccentSource::Custom, "custom", "settings.options.theme.accent-source.custom"},
 };
 
-// Noctalia's own light/dark mode. `follow` tracks [theme].mode, which always drives apps
+// Andromeda's own light/dark mode. `follow` tracks [theme].mode, which always drives apps
 // (the GTK color scheme); the other values pin the shell independently.
 enum class ShellThemeMode : std::uint8_t {
   Follow = 0,
@@ -1476,7 +1323,7 @@ struct ThemeConfig {
   bool operator==(const ThemeConfig&) const = default;
 };
 
-// The theme mode Noctalia's own surfaces run in, still expressed as a ThemeMode so `auto`
+// The theme mode Andromeda's own surfaces run in, still expressed as a ThemeMode so `auto`
 // keeps resolving against the day/night schedule.
 [[nodiscard]] constexpr ThemeMode shellThemeMode(const ThemeConfig& theme) noexcept {
   switch (theme.shellMode) {

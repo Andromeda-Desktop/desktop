@@ -274,7 +274,7 @@ namespace launcher_detail {
         .scale = scale, .pill = pill || start, .start = start, .sheet = pill && !start, .appIconColorizeTint = std::nullopt
     };
     if (config != nullptr) {
-      const auto& launcher = config->config().shell.launcher;
+      const auto& launcher = launcherSettings(config->config());
       style.showIcons = launcher.showIcons;
       style.appIconColorizeTint = effectiveShellAppIconColorizationTint(config->config().shell);
     }

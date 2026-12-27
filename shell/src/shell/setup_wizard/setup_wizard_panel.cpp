@@ -1206,7 +1206,8 @@ std::unique_ptr<Flex> SetupWizardPanel::buildDone(float scale) {
     tips->addChild(std::move(row));
   }
   const char* chips[][3] = {
-      {noctalia::config::kControlCenterGlyph, "setup-wizard.tip-control-center", "setup-wizard.tip-control-center-how"},
+      {andromeda::config::kControlCenterGlyph, "setup-wizard.tip-control-center",
+       "setup-wizard.tip-control-center-how"},
       {"arrow-bar-to-right", "setup-wizard.tip-workspaces", "setup-wizard.tip-workspaces-how"},
   };
   for (const auto& tip : chips) {

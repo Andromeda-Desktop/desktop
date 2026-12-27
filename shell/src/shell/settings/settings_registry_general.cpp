@@ -11,6 +11,7 @@
 #include "core/log.h"
 #include "core/process/process.h"
 #include "i18n/i18n.h"
+#include "launcher/launcher_settings_schema.h"
 #include "launcher/panel_catalog.h"
 #include "pipewire/sound_player.h"
 #include "shell/bar/widget_gesture.h"
@@ -53,8 +54,8 @@ namespace settings {
     auto& shellRows = ctx.shellRows;
 
     // Appearance
-    auto themeRows = generateSchemaEntries(noctalia::config::schema::themeSchema(), cfg.theme, {"theme"});
-    shellRows = generateSchemaEntries(noctalia::config::schema::shellSchema(), cfg.shell, {"shell"}, &env);
+    auto themeRows = generateSchemaEntries(andromeda::config::schema::themeSchema(), cfg.theme, {"theme"});
+    shellRows = generateSchemaEntries(andromeda::config::schema::shellSchema(), cfg.shell, {"shell"}, &env);
     for (const auto* key : {"mode", "shell_mode", "source"}) {
       appendRow(entries, themeRows, key);
     }
@@ -130,7 +131,7 @@ namespace settings {
       entries.push_back(std::move(e));
     }
     auto accessibilityRows =
-        generateSchemaEntries(noctalia::config::schema::accessibilitySchema(), cfg.accessibility, {"accessibility"});
+        generateSchemaEntries(andromeda::config::schema::accessibilitySchema(), cfg.accessibility, {"accessibility"});
     appendRow(entries, accessibilityRows, "text_scale");
     appendRow(entries, accessibilityRows, "ui_scale");
     // On andromeda the compositor's appearance.increase_contrast row replaces this one.
@@ -169,8 +170,9 @@ namespace settings {
     }
     appendRow(entries, shellRows, "borders");
     entries.back().section = SettingsSection::WindowStyle;
-    auto shadowRows =
-        generateSchemaEntries(noctalia::config::schema::shellShadowRowsSchema(), cfg.shell.shadow, {"shell", "shadow"});
+    auto shadowRows = generateSchemaEntries(
+        andromeda::config::schema::shellShadowRowsSchema(), cfg.shell.shadow, {"shell", "shadow"}
+    );
     appendRow(entries, shadowRows, "alpha");
   }
 
@@ -254,9 +256,11 @@ namespace settings {
           std::move(select), "accent color colour highlight tint wallpaper custom theme"
       ));
     }
-    auto wallpaperRows = generateSchemaEntries(noctalia::config::schema::wallpaperSchema(), cfg.wallpaper, {"wallpaper"});
+    auto wallpaperRows =
+        generateSchemaEntries(andromeda::config::schema::wallpaperSchema(), cfg.wallpaper, {"wallpaper"});
     auto automationRows = generateSchemaEntries(
-        noctalia::config::schema::wallpaperAutomationRowsSchema(), cfg.wallpaper.automation, {"wallpaper", "automation"}
+        andromeda::config::schema::wallpaperAutomationRowsSchema(), cfg.wallpaper.automation,
+        {"wallpaper", "automation"}
     );
     const auto fillLeavesSpace = [](const Config& c) {
       return c.wallpaper.fillMode == WallpaperFillMode::Center || c.wallpaper.fillMode == WallpaperFillMode::Fit;
@@ -481,7 +485,7 @@ namespace settings {
         };
       };
 
-      auto dockRows = generateSchemaEntries(noctalia::config::schema::dockSchema(), dock, root);
+      auto dockRows = generateSchemaEntries(andromeda::config::schema::dockSchema(), dock, root);
       for (auto& row : dockRows) {
         if (row.path.back() == "show_stacks") {
           row.visibleWhen = [currentDock](const Config& current) {
@@ -553,7 +557,7 @@ namespace settings {
         row.linkedPaths = {placePath};
       }
       // The global row writes the theme value; a monitor override keeps its own icon_size.
-      namespace schema = noctalia::config::schema;
+      namespace schema = andromeda::config::schema;
       const auto themeOrMonitor = [&](std::string_view themeKey, std::string monitorKey) {
         return monitorTable ? path(std::move(monitorKey))
                             : std::vector<std::string>{std::string(ConfigService::kThemeOverridesRoot),
@@ -587,15 +591,14 @@ namespace settings {
     auto& entries = ctx.entries;
 
     // Panels
+    const auto& launcher = launcherSettings(cfg);
     const SettingVisibility launcherFull = [](const Config& c) {
-      return c.shell.launcher.layout == ShellConfig::LauncherLayout::Full;
+      return launcherSettings(c).layout == LauncherLayout::Full;
     };
     const SettingVisibility launcherSimple = [](const Config& c) {
-      return c.shell.launcher.layout == ShellConfig::LauncherLayout::Simple;
+      return launcherSettings(c).layout == LauncherLayout::Simple;
     };
-    auto launcherRows = generateSchemaEntries(
-        noctalia::config::schema::launcherSchema(), cfg.shell.launcher, {"shell", "launcher"}
-    );
+    auto launcherRows = generateSchemaEntries(launcherSettingsSchema(), launcher, {"shell", "launcher"});
     appendRow(entries, launcherRows, "layout");
     for (const auto* key : {"width", "default_view"}) {
       appendRow(entries, launcherRows, key);
@@ -603,13 +606,13 @@ namespace settings {
     }
     appendRow(entries, launcherRows, "start_view");
     entries.back().visibleWhen = [](const Config& c) {
-      return c.shell.launcher.layout == ShellConfig::LauncherLayout::Start;
+      return launcherSettings(c).layout == LauncherLayout::Start;
     };
     appendRow(entries, launcherRows, "categories");
     entries.back().visibleWhen = launcherSimple;
     appendRow(entries, launcherRows, "category_icons_only");
     entries.back().visibleWhen = [launcherSimple](const Config& c) {
-      return launcherSimple(c) && c.shell.launcher.categories;
+      return launcherSimple(c) && launcherSettings(c).categories;
     };
     appendRow(entries, launcherRows, "show_icons");
     // The other looks have a grid of their own: Full for its apps, Start as one of its views.
@@ -617,7 +620,7 @@ namespace settings {
     entries.back().visibleWhen = launcherSimple;
     for (auto& row : launcherRows) {
       if (row.path.back() == "sort_by_usage") {
-        std::get<ToggleSetting>(row.control).enabled = cfg.shell.launcher.trackUsage;
+        std::get<ToggleSetting>(row.control).enabled = launcher.trackUsage;
       }
     }
     appendGroup(entries, launcherRows, "behavior");
@@ -627,7 +630,7 @@ namespace settings {
         SettingsSection::Launcher, "short-names", tr("settings.schema.panels.launcher-nicknames.label"),
         tr("settings.schema.panels.launcher-nicknames.description"), {"shell", "launcher", "nicknames"},
         StringMapSetting{
-            .entries = cfg.shell.launcher.nicknames,
+            .entries = launcher.nicknames,
             .keyPlaceholder = tr("settings.widgets.map-placeholders.nickname"),
             .valuePlaceholder = "Applications:/usr/share/applications/org.gimp.GIMP.desktop",
         },
@@ -637,15 +640,15 @@ namespace settings {
         SettingsSection::Launcher, "short-names", tr("settings.schema.panels.launcher-quicklinks.label"),
         tr("settings.schema.panels.launcher-quicklinks.description"), {"shell", "launcher", "quicklinks"},
         StringMapSetting{
-            .entries = cfg.shell.launcher.quicklinks,
+            .entries = launcher.quicklinks,
             .keyPlaceholder = tr("settings.widgets.map-placeholders.nickname"),
             .valuePlaceholder = "https://github.com/search?q={query}",
         },
         "launcher quicklink web address bookmark search engine site keyword"
     ));
     for (const auto& provider : kLauncherProviderSettings) {
-      const auto it = std::ranges::find(cfg.shell.launcher.providers, provider.name, &LauncherProviderConfig::name);
-      const LauncherProviderConfig* stored = it != cfg.shell.launcher.providers.end() ? &*it : nullptr;
+      const auto it = std::ranges::find(launcher.providers, provider.name, &LauncherProviderConfig::name);
+      const LauncherProviderConfig* stored = it != launcher.providers.end() ? &*it : nullptr;
 
       const bool global =
           stored != nullptr ? stored->global.value_or(provider.globalByDefault) : provider.globalByDefault;
@@ -667,7 +670,7 @@ namespace settings {
 
     // Control Center
     auto controlCenterRows =
-        generateSchemaEntries(noctalia::config::schema::controlCenterSchema(), cfg.controlCenter, {"control_center"});
+        generateSchemaEntries(andromeda::config::schema::controlCenterSchema(), cfg.controlCenter, {"control_center"});
     appendGroup(entries, controlCenterRows, "layout");
     appendGroup(entries, controlCenterRows, "navigation");
     appendGroup(entries, controlCenterRows, "home");
@@ -682,14 +685,14 @@ namespace settings {
 
     // Desktop
     auto desktopWidgetRows = generateSchemaEntries(
-        noctalia::config::schema::desktopWidgetsSchema(), cfg.desktopWidgets, {"desktop_widgets"}
+        andromeda::config::schema::desktopWidgetsSchema(), cfg.desktopWidgets, {"desktop_widgets"}
     );
     appendGroup(entries, desktopWidgetRows, "widgets");
     auto desktopIconRows =
-        generateSchemaEntries(noctalia::config::schema::desktopIconsSchema(), cfg.desktopIcons, {"desktop_icons"});
+        generateSchemaEntries(andromeda::config::schema::desktopIconsSchema(), cfg.desktopIcons, {"desktop_icons"});
     appendGroup(entries, desktopIconRows, "icons");
     auto keyboardRows = generateSchemaEntries(
-        noctalia::config::schema::onScreenKeyboardSchema(), cfg.onScreenKeyboard, {"on_screen_keyboard"}
+        andromeda::config::schema::onScreenKeyboardSchema(), cfg.onScreenKeyboard, {"on_screen_keyboard"}
     );
     const std::size_t firstKeyboardRow = entries.size();
     appendGroup(entries, keyboardRows, "on-screen-keyboard");
@@ -701,7 +704,7 @@ namespace settings {
     // On Andromeda the compositor owns hot corners; the shell's were moved to it (HotCorners::migrateToCompositor).
     if (env.compositorSettings == nullptr) {
       auto hotCornerRows =
-          generateSchemaEntries(noctalia::config::schema::hotCornersSchema(), cfg.hotCorners, {"hot_corners"});
+          generateSchemaEntries(andromeda::config::schema::hotCornersSchema(), cfg.hotCorners, {"hot_corners"});
       appendRow(entries, hotCornerRows, "enabled");
       appendRow(entries, hotCornerRows, "delay_ms");
       entries.back().visibleWhen = [](const Config& conf) { return conf.hotCorners.enabled; };

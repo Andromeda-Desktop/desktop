@@ -4,6 +4,7 @@
 #include "compositors/compositor_platform.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "launcher/launcher_settings.h"
 #include "launcher/web_links.h"
 #include "net/url_open.h"
 #include "shell/panel/panel_manager.h"
@@ -58,7 +59,7 @@ std::string QuicklinkProvider::displayName() const { return i18n::tr("launcher.q
 std::vector<std::pair<std::string, std::string>> QuicklinkProvider::links() const {
   std::vector<std::pair<std::string, std::string>> out;
   if (m_config != nullptr) {
-    for (const auto& [name, address] : m_config->config().shell.launcher.quicklinks) {
+    for (const auto& [name, address] : launcherSettings(m_config->config()).quicklinks) {
       out.emplace_back(StringUtils::foldForSearch(name), address);
     }
   }

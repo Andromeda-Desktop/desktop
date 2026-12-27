@@ -6,7 +6,7 @@
 #include <optional>
 #include <string_view>
 
-namespace noctalia::config {
+namespace andromeda::config {
 
   // The Control Center button in the bar of every layout, and setup, which shows new users what to press.
   inline constexpr const char* kControlCenterGlyph = "adjustments-horizontal";
@@ -25,4 +25,4 @@ namespace noctalia::config {
   [[nodiscard]] WidgetConfig
   readBarWidgetConfig(std::string_view widgetName, const toml::table& entryTable, const Config& baseConfig);
 
-} // namespace noctalia::config
+} // namespace andromeda::config

@@ -1,11 +1,12 @@
 #pragma once
 
+#include "config/config_types.h"
 #include "config/schema/field.h"
 
 // Per-section field schemas: the single source of truth for reading, writing,
 // and validating each config section. Field order is the config_export::serialize
 // emission order.
-namespace noctalia::config::schema {
+namespace andromeda::config::schema {
 
   const Schema<AudioConfig>& audioSchema();
   const Schema<WeatherConfig>& weatherSchema();
@@ -25,7 +26,6 @@ namespace noctalia::config::schema {
   const Schema<BluetoothConfig>& bluetoothSchema();
   const Schema<ControlCenterConfig>& controlCenterSchema();
   const Schema<ShellConfig::ScreenshotConfig>& screenshotSchema(); // [shell.screenshot]
-  const Schema<ShellConfig::LauncherConfig>& launcherSchema();     // [shell.launcher]
   const Schema<ShellConfig::PanelConfig>& panelSchema();           // [shell.panel]
   const Schema<ShellConfig::WindowSwitcherConfig>& windowSwitcherSchema(); // [shell.window_switcher]
   const Schema<ShellSessionConfig>& sessionSchema();                       // [shell.session]
@@ -70,4 +70,4 @@ namespace noctalia::config::schema {
   // entry. Settings of one widget type or plugin are not here: their registries sit above this layer.
   [[nodiscard]] std::vector<std::string> settingPaths();
 
-} // namespace noctalia::config::schema
+} // namespace andromeda::config::schema

@@ -57,7 +57,7 @@ namespace settings {
     const auto& env = ctx.env;
     auto& entries = ctx.entries;
 
-    auto osdRows = generateSchemaEntries(noctalia::config::schema::osdSchema(), cfg.osd, {"osd"}, &env);
+    auto osdRows = generateSchemaEntries(andromeda::config::schema::osdSchema(), cfg.osd, {"osd"}, &env);
     appendRow(entries, osdRows, "enabled");
     const std::size_t osdGatedStart = entries.size();
     appendRow(entries, osdRows, "position");
@@ -85,7 +85,7 @@ namespace settings {
         p.push_back(std::move(key));
         return p;
       };
-      auto barRows = generateSchemaEntries(noctalia::config::schema::barFieldsSchema(), bar, root);
+      auto barRows = generateSchemaEntries(andromeda::config::schema::barFieldsSchema(), bar, root);
       appendRow(entries, barRows, "enabled");
       entries.push_back(makeEntry(
           section, "general", tr("settings.schema.shared.position.label"),
@@ -118,7 +118,7 @@ namespace settings {
         };
 
         const BarConfig resolved = resolveBarMonitorOverride(bar, ovr);
-        auto ovrRows = generateSchemaEntries(noctalia::config::schema::barFieldsSchema(), resolved, root);
+        auto ovrRows = generateSchemaEntries(andromeda::config::schema::barFieldsSchema(), resolved, root);
         appendRow(entries, ovrRows, "enabled");
         entries.push_back(makeEntry(
             section, "general", tr("settings.schema.shared.position.label"),

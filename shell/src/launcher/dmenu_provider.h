@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "launcher/dmenu_entry.h"
 #include "launcher/launcher_provider.h"
 
 #include <atomic>

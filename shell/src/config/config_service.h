@@ -30,8 +30,8 @@ class NotificationManager;
 // Diagnostics a caller already computed for an override mutation, so validation does not merge
 // and validate the same tables again. Null members are computed on demand.
 struct OverrideDiagnostics {
-  const noctalia::config::schema::Diagnostics* baseline = nullptr;  // for the persisted overrides
-  const noctalia::config::schema::Diagnostics* candidate = nullptr; // for the candidate table
+  const andromeda::config::schema::Diagnostics* baseline = nullptr;  // for the persisted overrides
+  const andromeda::config::schema::Diagnostics* candidate = nullptr; // for the candidate table
 };
 
 // Settings overrides file in stateDir. Renames a legacy overrides.toml there to it once.
@@ -95,7 +95,7 @@ public:
   stateStringArray(std::string_view owner, std::string_view key) const;
   bool setStateStringArray(std::string_view owner, std::string_view key, const std::vector<std::string>& value);
   [[nodiscard]] std::optional<std::string> stateString(std::string_view owner, std::string_view key) const;
-  [[nodiscard]] const noctalia::config::LegacyConfigIssues& legacyConfigIssues() const noexcept {
+  [[nodiscard]] const andromeda::config::LegacyConfigIssues& legacyConfigIssues() const noexcept {
     return m_legacyConfigIssues;
   }
 
@@ -265,8 +265,8 @@ public:
   static constexpr std::string_view kCompositorRoot = "andromeda";
   // The user's recent changes of settings: each write of the overrides file and of theme-overrides.toml. Who writes
   // to the compositor adds those changes with noteChanges.
-  [[nodiscard]] const noctalia::config::ChangeJournal& changeJournal() const noexcept { return m_journal; }
-  void noteChanges(std::vector<noctalia::config::SettingChange> changes);
+  [[nodiscard]] const andromeda::config::ChangeJournal& changeJournal() const noexcept { return m_journal; }
+  void noteChanges(std::vector<andromeda::config::SettingChange> changes);
   // Held during writes that are not the user's: a migration, an undo.
   class JournalPause {
   public:
@@ -302,7 +302,7 @@ private:
   static void
   parseConfigTable(const toml::table& tbl, Config& config, bool logSummary, bool logSchemaDiagnostics = true);
   [[nodiscard]] std::optional<Config> configForOverrides(const toml::table& overrides) const;
-  [[nodiscard]] noctalia::config::schema::Diagnostics diagnosticsForOverrides(const toml::table& overrides) const;
+  [[nodiscard]] andromeda::config::schema::Diagnostics diagnosticsForOverrides(const toml::table& overrides) const;
   // Rejects a candidate that adds errors compared to the persisted overrides.
   [[nodiscard]] bool
   validateOverrideMutation(const toml::table& candidateOverrides, const OverrideDiagnostics& known = {});
@@ -317,7 +317,7 @@ private:
   struct ThemeOverridesEdit {
     std::filesystem::path path;
     std::string text;
-    std::vector<noctalia::config::SettingChange> changes;
+    std::vector<andromeda::config::SettingChange> changes;
     bool changed = false;
   };
   // theme-overrides.toml after a mutation of kThemeOverridesRoot paths, read fresh. nullopt (m_lastMutationError
@@ -330,10 +330,10 @@ private:
   void writeThemeOverrides(ThemeOverridesEdit edit);
   void loadThemeOverridesTable();
   // What m_overridesTable changes in the persisted table.
-  [[nodiscard]] std::vector<noctalia::config::SettingChange> overrideChanges() const;
+  [[nodiscard]] std::vector<andromeda::config::SettingChange> overrideChanges() const;
   void saveChangeJournal();
   [[nodiscard]] std::optional<CompositorWrites>
-  applyJournal(const std::vector<noctalia::config::SettingChange>& writes, noctalia::config::ChangeJournal previous);
+  applyJournal(const std::vector<andromeda::config::SettingChange>& writes, andromeda::config::ChangeJournal previous);
   // Validates `next`, persists it, and reloads. `changed` reports whether anything moved.
   bool commitOverrideTable(toml::table next, bool* changed, const OverrideDiagnostics& known = {});
   void setupWatch();
@@ -347,19 +347,19 @@ private:
   // the on-screen notification puts the location in its title and the text in
   // its body. `message` is "<dotted.path>: <problem>" and never carries a location.
   struct ConfigProblem {
-    noctalia::config::schema::SourceOrigin origin;
+    andromeda::config::schema::SourceOrigin origin;
     std::string message;
 
     [[nodiscard]] bool empty() const { return message.empty(); }
     // Single-line form for logs and the settings status banner.
     [[nodiscard]] std::string flatten(std::string_view baseDir) const { return origin.prefixedShort(baseDir, message); }
-    [[nodiscard]] static ConfigProblem from(const noctalia::config::schema::Diagnostics::Entry& entry) {
+    [[nodiscard]] static ConfigProblem from(const andromeda::config::schema::Diagnostics::Entry& entry) {
       return ConfigProblem{entry.origin, entry.path + ": " + entry.message};
     }
   };
 
   void setConfigParseError(ConfigProblem problem);
-  void updateLegacyConfigIssues(noctalia::config::LegacyConfigIssues issues);
+  void updateLegacyConfigIssues(andromeda::config::LegacyConfigIssues issues);
   void notifyLegacyConfigIssues();
   // Validates m_overridesTable against the persisted table and writes it; restores the persisted
   // table on failure.
@@ -384,7 +384,7 @@ private:
   // App-owned UI/runtime state. This is not a config layer and is never
   // deep-merged into Config.
   StateStore m_stateStore;
-  noctalia::config::ChangeJournal m_journal;
+  andromeda::config::ChangeJournal m_journal;
   bool m_journalPaused = false;
   // Marker file (state dir): its existence means onboarding has been completed
   // or dismissed. Single canonical signal for the setup wizard.
@@ -422,8 +422,8 @@ private:
     std::vector<std::pair<std::string, std::string>> sent;
   };
   std::array<LegacyCompositorSection, 2> m_legacyCompositorSections{{
-      {"animation", &noctalia::config::legacyShellAnimationSettings},
-      {"screen_corners", &noctalia::config::legacyShellScreenCornersSettings},
+      {"animation", &andromeda::config::legacyShellAnimationSettings},
+      {"screen_corners", &andromeda::config::legacyShellScreenCornersSettings},
   }};
   enum class CompositorThemeKeyMove : std::uint8_t { Pending, Done };
   CompositorThemeKeyMove m_compositorThemeKeyMove = CompositorThemeKeyMove::Pending;
@@ -434,7 +434,7 @@ private:
   uint32_t m_saveFailedNotificationId = 0;
   std::vector<std::pair<std::weak_ptr<const void>, std::function<void()>>> m_saveFailedCallbacks;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
-  noctalia::config::LegacyConfigIssues m_legacyConfigIssues;
+  andromeda::config::LegacyConfigIssues m_legacyConfigIssues;
   std::string m_loggedLegacyIssueFingerprint;
   bool m_legacyReminderPending = false;
   Timer m_legacyReminderTimer;

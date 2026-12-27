@@ -32,12 +32,12 @@
 #include <utility>
 #include <vector>
 
-using noctalia::config::changedValues;
-using noctalia::config::kChangeJournalOwner;
-using noctalia::config::parseStoredValue;
-using noctalia::config::SettingChange;
-using noctalia::config::storedNode;
-using noctalia::config::wallClockMs;
+using andromeda::config::changedValues;
+using andromeda::config::kChangeJournalOwner;
+using andromeda::config::parseStoredValue;
+using andromeda::config::SettingChange;
+using andromeda::config::storedNode;
+using andromeda::config::wallClockMs;
 
 namespace {
   constexpr Logger kLog("config");
@@ -1290,10 +1290,10 @@ void ConfigService::reconcileCapsuleGroupOverrides(toml::table& candidate) const
 
 std::optional<Config> ConfigService::configForOverrides(const toml::table& overrides) const {
   Config parsed;
-  noctalia::config::seedBuiltinWidgets(parsed);
+  andromeda::config::seedBuiltinWidgets(parsed);
 
   auto mergeResult =
-      noctalia::config::mergeConfigWithIncludes(m_configDir, noctalia::config::systemConfigDirs(m_configDir));
+      andromeda::config::mergeConfigWithIncludes(m_configDir, andromeda::config::systemConfigDirs(m_configDir));
   toml::table merged = std::move(mergeResult.merged);
   if (!mergeResult.firstError.empty()) {
     kLog.warn(
@@ -1303,11 +1303,11 @@ std::optional<Config> ConfigService::configForOverrides(const toml::table& overr
   }
 
   toml::table effectiveOverrides = overrides;
-  noctalia::config::schema::Diagnostics migrationDiag;
+  andromeda::config::schema::Diagnostics migrationDiag;
   if (!effectiveOverrides.empty()) {
-    const auto storedVersion = noctalia::config::storedConfigVersion(effectiveOverrides, migrationDiag);
+    const auto storedVersion = andromeda::config::storedConfigVersion(effectiveOverrides, migrationDiag);
     if (storedVersion.has_value()) {
-      (void)noctalia::config::applyPendingConfigMigrations(effectiveOverrides, merged, *storedVersion, migrationDiag);
+      (void)andromeda::config::applyPendingConfigMigrations(effectiveOverrides, merged, *storedVersion, migrationDiag);
     }
   }
   if (migrationDiag.hasErrors()) {
@@ -1315,9 +1315,9 @@ std::optional<Config> ConfigService::configForOverrides(const toml::table& overr
     return std::nullopt;
   }
   deepMerge(merged, effectiveOverrides);
-  merged.erase(noctalia::config::kConfigVersionKey);
-  noctalia::config::LegacyConfigIssues issues;
-  noctalia::config::normalizeLegacyConfig(merged, issues);
+  merged.erase(andromeda::config::kConfigVersionKey);
+  andromeda::config::LegacyConfigIssues issues;
+  andromeda::config::normalizeLegacyConfig(merged, issues);
   if (mergeResult.loadedFiles.empty() && overrides.empty()) {
     parsed.idle.behaviors = defaultIdleBehaviors();
     parsed.bars.push_back(BarConfig{});
@@ -1334,12 +1334,12 @@ std::optional<Config> ConfigService::configForOverrides(const toml::table& overr
   return parsed;
 }
 
-noctalia::config::schema::Diagnostics ConfigService::diagnosticsForOverrides(const toml::table& overrides) const {
+andromeda::config::schema::Diagnostics ConfigService::diagnosticsForOverrides(const toml::table& overrides) const {
   auto mergeResult =
-      noctalia::config::mergeConfigWithIncludes(m_configDir, noctalia::config::systemConfigDirs(m_configDir));
+      andromeda::config::mergeConfigWithIncludes(m_configDir, andromeda::config::systemConfigDirs(m_configDir));
   toml::table merged = std::move(mergeResult.merged);
-  noctalia::config::ConfigOriginIndex origins = std::move(mergeResult.origins);
-  noctalia::config::schema::Diagnostics diagnostics;
+  andromeda::config::ConfigOriginIndex origins = std::move(mergeResult.origins);
+  andromeda::config::schema::Diagnostics diagnostics;
   if (!mergeResult.firstError.empty()) {
     diagnostics.fatalAt(std::move(mergeResult.firstErrorOrigin), "syntax", mergeResult.firstError, "config.syntax");
   }
@@ -1349,21 +1349,21 @@ noctalia::config::schema::Diagnostics ConfigService::diagnosticsForOverrides(con
     origins.record(std::filesystem::path(m_overridesPath), overrides);
   }
   if (!effectiveOverrides.empty()) {
-    const auto storedVersion = noctalia::config::storedConfigVersion(effectiveOverrides, diagnostics);
+    const auto storedVersion = andromeda::config::storedConfigVersion(effectiveOverrides, diagnostics);
     if (storedVersion.has_value()) {
-      (void)noctalia::config::applyPendingConfigMigrations(effectiveOverrides, merged, *storedVersion, diagnostics);
+      (void)andromeda::config::applyPendingConfigMigrations(effectiveOverrides, merged, *storedVersion, diagnostics);
     }
   }
   deepMerge(merged, effectiveOverrides);
-  merged.erase(noctalia::config::kConfigVersionKey);
-  noctalia::config::LegacyConfigIssues issues;
-  noctalia::config::normalizeLegacyConfig(merged, issues);
+  merged.erase(andromeda::config::kConfigVersionKey);
+  andromeda::config::LegacyConfigIssues issues;
+  andromeda::config::normalizeLegacyConfig(merged, issues);
   for (const auto& issue : issues) {
     diagnostics.warn(issue.path, issue.message, "config.legacy");
   }
   origins.annotate(diagnostics);
 
-  auto semantic = noctalia::config::validateMergedConfig(merged, origins);
+  auto semantic = andromeda::config::validateMergedConfig(merged, origins);
   diagnostics.entries.insert(
       diagnostics.entries.end(), std::make_move_iterator(semantic.entries.begin()),
       std::make_move_iterator(semantic.entries.end())
@@ -1372,7 +1372,7 @@ noctalia::config::schema::Diagnostics ConfigService::diagnosticsForOverrides(con
 }
 
 bool ConfigService::validateOverrideMutation(const toml::table& candidateOverrides, const OverrideDiagnostics& known) {
-  using Diagnostics = noctalia::config::schema::Diagnostics;
+  using Diagnostics = andromeda::config::schema::Diagnostics;
   m_lastMutationError.clear();
   if (!m_overridesParseError.empty()) {
     m_lastMutationError = m_overridesParseError.flatten(m_configDir);
@@ -1851,7 +1851,7 @@ bool ConfigService::validateOverride(
   const auto candidateDiagnostics = diagnosticsForOverrides(candidate);
   const std::string settingPath = overrideCacheKey(path);
   const auto fieldError = std::ranges::find_if(candidateDiagnostics.entries, [&](const auto& entry) {
-    return entry.severity == noctalia::config::schema::Diagnostics::Severity::Error && entry.path == settingPath;
+    return entry.severity == andromeda::config::schema::Diagnostics::Severity::Error && entry.path == settingPath;
   });
   if (fieldError != candidateDiagnostics.entries.end()) {
     m_lastMutationError = fieldError->describeShort(m_configDir);
@@ -2200,7 +2200,7 @@ std::optional<ConfigService::ThemeOverridesEdit> ConfigService::editThemeOverrid
   return ThemeOverridesEdit{
       .path = path,
       .text = std::move(nextText),
-      .changes = noctalia::config::changedValues(
+      .changes = andromeda::config::changedValues(
           oldValues != nullptr ? *oldValues : kNone, newValues != nullptr ? *newValues : kNone, kThemeOverridesRoot
       ),
       .changed = true,
@@ -2272,25 +2272,25 @@ void ConfigService::noteChanges(std::vector<SettingChange> changes) {
 void ConfigService::saveChangeJournal() { m_stateStore.setOwnerTable(kChangeJournalOwner, m_journal.toToml()); }
 
 std::optional<ConfigService::CompositorWrites> ConfigService::undoChange(std::size_t index) {
-  noctalia::config::ChangeJournal previous = m_journal;
+  andromeda::config::ChangeJournal previous = m_journal;
   const auto writes = m_journal.undo(index, [this](const std::vector<std::string>& path) -> std::optional<std::string> {
     if (path.front() == kCompositorRoot || path.front() == kThemeOverridesRoot) {
       return std::nullopt; // in files of their own
     }
     const toml::node* node = findOverrideNode(m_overridesTable, path);
-    return node != nullptr ? noctalia::config::storedValue(*node) : std::string{};
+    return node != nullptr ? andromeda::config::storedValue(*node) : std::string{};
   });
   return applyJournal(writes, std::move(previous));
 }
 
 std::optional<ConfigService::CompositorWrites> ConfigService::redoChange() {
-  noctalia::config::ChangeJournal previous = m_journal;
+  andromeda::config::ChangeJournal previous = m_journal;
   const auto writes = m_journal.redo(wallClockMs());
   return applyJournal(writes, std::move(previous));
 }
 
 std::optional<ConfigService::CompositorWrites>
-ConfigService::applyJournal(const std::vector<SettingChange>& writes, noctalia::config::ChangeJournal previous) {
+ConfigService::applyJournal(const std::vector<SettingChange>& writes, andromeda::config::ChangeJournal previous) {
   const JournalPause pause(*this);
   const auto refuse = [&](std::string error = {}) -> std::optional<CompositorWrites> {
     m_journal = std::move(previous);
@@ -2417,7 +2417,7 @@ void ConfigService::moveLegacyThemeKeys() {
   const auto& vocabulary = noctalia::theme::shippedVocabulary();
   std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> sets;
   std::vector<std::vector<std::string>> clears;
-  for (const auto& legacy : noctalia::config::kLegacyThemeKeys) {
+  for (const auto& legacy : andromeda::config::kLegacyThemeKeys) {
     std::vector<std::string> oldPath{std::string(legacy.section), std::string(legacy.key)};
     const toml::node* node = findOverrideNode(m_overridesTable, oldPath);
     const auto key = vocabulary.keys.find(legacy.themeKey);
@@ -2472,7 +2472,7 @@ void ConfigService::moveLegacyCompositorThemeKeys(
   std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> sets;
   std::vector<std::string> cleared;
   std::vector<std::string> configLines;
-  for (const auto& legacy : noctalia::config::kLegacyCompositorThemeKeys) {
+  for (const auto& legacy : andromeda::config::kLegacyCompositorThemeKeys) {
     const bool saved = customized(legacy.compositorKey);
     if (saved) {
       cleared.emplace_back(legacy.compositorKey);
@@ -2509,7 +2509,7 @@ void ConfigService::moveLegacyCompositorThemeKeys(
   // The accent applied in both schemes, so it moves to both, and the source becomes custom unless it is the
   // wallpaper. A value equal to a theme accent or to the shell's published one came from an earlier shell: only
   // cleared.
-  const std::string accentKey(noctalia::config::kLegacyCompositorAccentKey);
+  const std::string accentKey(andromeda::config::kLegacyCompositorAccentKey);
   const bool accentSaved = customized(accentKey);
   if (accentSaved) {
     cleared.push_back(accentKey);
@@ -2558,7 +2558,7 @@ void ConfigService::seedScalesFromCompositor(const std::function<std::string(std
   }
   m_scaleSeed = ScaleSeed::Done;
   std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> seeds;
-  const auto seed = [&](bool set, std::string_view compositorKey, const noctalia::config::schema::Range<float>& range,
+  const auto seed = [&](bool set, std::string_view compositorKey, const andromeda::config::schema::Range<float>& range,
                         float current, std::vector<std::string> path) {
     if (set) {
       return;
@@ -2569,14 +2569,14 @@ void ConfigService::seedScalesFromCompositor(const std::function<std::string(std
     if (ec != std::errc{} || end != text.data() + text.size() || !std::isfinite(parsed)) {
       return;
     }
-    const float clamped = noctalia::config::schema::applyRange(parsed, range);
+    const float clamped = andromeda::config::schema::applyRange(parsed, range);
     if (std::abs(clamped - current) > 1.0e-4F) {
       seeds.emplace_back(std::move(path), static_cast<double>(clamped));
     }
   };
-  seed(m_scaleKeysSet.uiScale, "appearance.ui_scale", noctalia::config::schema::kUiScaleRange, m_config.accessibility.uiScale,
-       {"accessibility", "ui_scale"});
-  seed(m_scaleKeysSet.cornerScale, "appearance.corner_scale", noctalia::config::schema::kCornerRadiusScaleRange,
+  seed(m_scaleKeysSet.uiScale, "appearance.ui_scale", andromeda::config::schema::kUiScaleRange,
+       m_config.accessibility.uiScale, {"accessibility", "ui_scale"});
+  seed(m_scaleKeysSet.cornerScale, "appearance.corner_scale", andromeda::config::schema::kCornerRadiusScaleRange,
        m_config.shell.cornerRadiusScale, {"shell", "corner_radius_scale"});
   if (!seeds.empty() && setOverrides(seeds)) {
     kLog.info("config: took {} scale value(s) from the compositor settings into the shell config", seeds.size());

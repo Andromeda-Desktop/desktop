@@ -312,7 +312,7 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
 
   // The shell, the lock process and the config CLI read the config roots; `msg` and the helpers do not.
   if (argc < 2 || std::strcmp(argv[1], "lock") == 0 || std::strcmp(argv[1], "config") == 0) {
-    noctalia::config::moveLegacyHomes();
+    andromeda::config::moveLegacyHomes();
   }
 
   if (argc >= 2) {
@@ -332,7 +332,7 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
       return runLockMode(argc, argv);
     }
     if (std::strcmp(argv[1], "config") == 0)
-      return noctalia::config::runCli(argc, argv);
+      return andromeda::config::runCli(argc, argv);
     if (std::strcmp(argv[1], "dmenu") == 0)
       return andromeda::launcher::runDmenuCli(argc, argv);
     if (std::strcmp(argv[1], "plugins") == 0)

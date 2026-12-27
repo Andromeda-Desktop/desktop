@@ -136,7 +136,8 @@ Desktop widgets live under `src/shell/desktop/` and do not use the bar `Widget` 
 
 ## Configuration and State
 
-- Schema structs and enums live in `src/config/config_types.*`. `ConfigService` owns lifecycle and hot reload. Override persistence lives in `src/config/config_overrides.cpp`.
+- A feature owns its settings: the type in `<feature>/<feature>_settings.h`, the schema, limits, rows and checks beside it, declared with `declareSettings` (`src/config/feature_settings.h`) and named once in `src/app/feature_list.cpp`. `src/launcher/launcher_settings.*` is the example. Code reads them through the feature's accessor (`launcherSettings(config)`); `src/config` never includes a feature.
+- The structs and enums not yet moved to their feature live in `src/config/config_types.*`; add no new feature's settings there. `ConfigService` owns lifecycle and hot reload. Override persistence lives in `src/config/config_overrides.cpp`.
 - The settings GUI writes config overrides to `settings.toml`. Internal app and UI state lives in `state.toml` under owner tables (for example `[wallpaper_panel]`), accessed through `StateStore` or the `ConfigService` state APIs. Do not add ad hoc state files or hide internal state under config sections.
 - Settings controls: `SearchPickerSetting` for large catalogs, `SelectSetting` for short dropdowns.
 - Settings entries carry a `group`. Rendering routes through `coalesceByGroupKey()` (`settings_registry.h`), so each group renders once in first-appearance order. Still declare related entries together.

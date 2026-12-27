@@ -8,7 +8,9 @@
 
 using namespace launcher_detail;
 
-bool LauncherPanel::tracksUsage() const { return m_config == nullptr || m_config->config().shell.launcher.trackUsage; }
+bool LauncherPanel::tracksUsage() const {
+  return m_config == nullptr || launcherSettings(m_config->config()).trackUsage;
+}
 
 std::vector<LauncherResult> LauncherPanel::suggestions() {
   // The rows seen without scrolling, the last search among them.
@@ -27,7 +29,7 @@ std::vector<LauncherResult> LauncherPanel::suggestions() {
     out.push_back(std::move(*result));
   };
   if (m_config != nullptr) {
-    const auto& launcher = m_config->config().shell.launcher;
+    const auto& launcher = launcherSettings(m_config->config());
     for (const DesktopEntry& entry : shell::dock::pinned_apps::resolveEntries(launcher.pinned)) {
       add(std::string(kApplicationsProviderId), entry.path, false);
     }

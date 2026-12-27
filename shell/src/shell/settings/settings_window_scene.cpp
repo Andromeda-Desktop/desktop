@@ -369,7 +369,7 @@ namespace {
   }
 
   std::optional<toml::table> configSectionTable(const Config& cfg, std::string_view section) {
-    namespace schema = noctalia::config::schema;
+    namespace schema = andromeda::config::schema;
 
     if (section == "audio") {
       return schema::writeTable(cfg.audio, schema::audioSchema());

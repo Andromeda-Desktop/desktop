@@ -102,7 +102,7 @@ namespace {
   };
 
   std::string s2Text(const Oracle& o) {
-    std::string text = std::format("config_version = {}\n", noctalia::config::currentConfigVersion());
+    std::string text = std::format("config_version = {}\n", andromeda::config::currentConfigVersion());
     if (o.mode) {
       text += std::format("[theme]\nmode = \"{}\"\n", kModes[*o.mode].second);
     }

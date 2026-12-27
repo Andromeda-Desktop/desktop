@@ -7,6 +7,7 @@
 #include "config/config_merge.h"
 #include "config/config_migrations.h"
 #include "config/config_validate.h"
+#include "config/feature_settings.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/config_sections.h"
 #include "config/schema/engine.h"
@@ -18,11 +19,9 @@
 #include "core/scoped_timer.h"
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
-#include "launcher/launcher_provider.h"
 #include "notification/notification_manager.h"
 #include "protocols/async_file_writer.h"
 #include "protocols/setup_layer.h"
-#include "scripting/plugin_id.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
 #include "shell/settings/widget_settings_registry.h"
 #include "system/distro_info.h"
@@ -52,7 +51,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace schema = noctalia::config::schema;
+namespace schema = andromeda::config::schema;
 
 namespace {
 
@@ -126,12 +125,12 @@ namespace {
 
   template <typename T>
   void readConfigSection(
-      const toml::table& table, T& target, const noctalia::config::schema::Schema<T>& sectionSchema,
-      std::string_view path, noctalia::config::schema::Diagnostics& diagnostics
+      const toml::table& table, T& target, const andromeda::config::schema::Schema<T>& sectionSchema,
+      std::string_view path, andromeda::config::schema::Diagnostics& diagnostics
   ) {
     T candidate = target;
     try {
-      noctalia::config::schema::readInto(table, candidate, sectionSchema, path, diagnostics);
+      andromeda::config::schema::readInto(table, candidate, sectionSchema, path, diagnostics);
       target = std::move(candidate);
     } catch (const std::exception& e) {
       diagnostics.error(std::string(path), e.what());
@@ -250,7 +249,7 @@ namespace {
   }
 
   void restoreInvalidComponents(
-      Config& candidate, const Config& active, const noctalia::config::schema::Diagnostics& diagnostics
+      Config& candidate, const Config& active, const andromeda::config::schema::Diagnostics& diagnostics
   ) {
     const auto restorePlacementWidget = [](std::vector<DesktopWidgetState>& candidateWidgets,
                                            const std::vector<DesktopWidgetState>& activeWidgets,
@@ -269,8 +268,8 @@ namespace {
     };
 
     for (const auto& entry : diagnostics.entries) {
-      if (entry.severity != noctalia::config::schema::Diagnostics::Severity::Error
-          || entry.recoveryScope != noctalia::config::schema::Diagnostics::RecoveryScope::Component) {
+      if (entry.severity != andromeda::config::schema::Diagnostics::Severity::Error
+          || entry.recoveryScope != andromeda::config::schema::Diagnostics::RecoveryScope::Component) {
         continue;
       }
       if (const auto barId = componentOwnerId(entry.ownerPath, "widget.")) {
@@ -341,7 +340,7 @@ namespace {
     }
     if (const auto* settingsTable = widgetTable["settings"].as_table()) {
       for (const auto& [key, value] : *settingsTable) {
-        if (auto parsed = noctalia::config::readWidgetSettingValue(value); parsed.has_value()) {
+        if (auto parsed = andromeda::config::readWidgetSettingValue(value); parsed.has_value()) {
           widget.settings.emplace(std::string(key.str()), std::move(*parsed));
         }
       }
@@ -536,8 +535,8 @@ namespace {
       std::string_view configDir, std::string_view settingsPath, bool withSystem, std::string* error
   ) {
     const auto systemDirs =
-        withSystem ? noctalia::config::systemConfigDirs(configDir) : std::vector<std::filesystem::path>{};
-    auto mergeResult = noctalia::config::mergeConfigWithIncludes(configDir, systemDirs);
+        withSystem ? andromeda::config::systemConfigDirs(configDir) : std::vector<std::filesystem::path>{};
+    auto mergeResult = andromeda::config::mergeConfigWithIncludes(configDir, systemDirs);
     toml::table merged = std::move(mergeResult.merged);
     if (!mergeResult.firstError.empty()) {
       const std::string located = mergeResult.firstErrorOrigin.prefixed(mergeResult.firstError);
@@ -552,12 +551,12 @@ namespace {
       const std::filesystem::path settingsFile{std::string(settingsPath)};
       try {
         toml::table sidecar = parseConfigFile(settingsFile);
-        noctalia::config::ConfigOriginIndex origins;
+        andromeda::config::ConfigOriginIndex origins;
         origins.record(settingsFile, sidecar);
         schema::Diagnostics migrationDiag;
-        const auto storedVersion = noctalia::config::storedConfigVersion(sidecar, migrationDiag);
+        const auto storedVersion = andromeda::config::storedConfigVersion(sidecar, migrationDiag);
         if (storedVersion.has_value()) {
-          (void)noctalia::config::applyPendingConfigMigrations(sidecar, merged, *storedVersion, migrationDiag);
+          (void)andromeda::config::applyPendingConfigMigrations(sidecar, merged, *storedVersion, migrationDiag);
         }
         origins.annotate(migrationDiag);
         for (const auto& entry : migrationDiag.entries) {
@@ -572,7 +571,7 @@ namespace {
         ConfigService::deepMerge(merged, sidecar);
       } catch (const toml::parse_error& e) {
         if (error != nullptr) {
-          *error = noctalia::config::parseErrorOrigin(e, settingsFile).prefixed(e.description());
+          *error = andromeda::config::parseErrorOrigin(e, settingsFile).prefixed(e.description());
           return std::nullopt;
         }
         kLog.warn("skipping parse error in merged user config export {}: {}", settingsPath, e.description());
@@ -641,7 +640,7 @@ ConfigService::ConfigService(DirectoryWatcher* dirs) : m_dirs(dirs) {
 
   loadOverridesFromFile();
   m_stateStore.load();
-  m_journal.load(m_stateStore.ownerTable(noctalia::config::kChangeJournalOwner), noctalia::config::wallClockMs());
+  m_journal.load(m_stateStore.ownerTable(andromeda::config::kChangeJournalOwner), andromeda::config::wallClockMs());
   loadAll();
   setupWatch();
 }
@@ -943,9 +942,9 @@ std::string ConfigService::buildMergedUserConfigFromSources(
     return {};
   }
   toml::table normalized = *merged;
-  normalized.erase(noctalia::config::kConfigVersionKey);
-  noctalia::config::LegacyConfigIssues issues;
-  noctalia::config::normalizeLegacyConfig(normalized, issues);
+  normalized.erase(andromeda::config::kConfigVersionKey);
+  andromeda::config::LegacyConfigIssues issues;
+  andromeda::config::normalizeLegacyConfig(normalized, issues);
   return formatToml(normalized) + "\n";
 }
 
@@ -958,12 +957,12 @@ std::string ConfigService::buildEffectiveConfigFromSources(
   }
 
   toml::table normalized = *merged;
-  normalized.erase(noctalia::config::kConfigVersionKey);
-  noctalia::config::LegacyConfigIssues issues;
-  noctalia::config::normalizeLegacyConfig(normalized, issues);
+  normalized.erase(andromeda::config::kConfigVersionKey);
+  andromeda::config::LegacyConfigIssues issues;
+  andromeda::config::normalizeLegacyConfig(normalized, issues);
 
   Config config;
-  noctalia::config::seedBuiltinWidgets(config);
+  andromeda::config::seedBuiltinWidgets(config);
   if (normalized.empty()) {
     config = makeDefaultConfig();
   } else {
@@ -985,12 +984,12 @@ std::string ConfigService::buildEffectiveConfigFromSources(
 
 Config ConfigService::makeDefaultConfig() {
   Config config;
-  noctalia::config::seedBuiltinWidgets(config);
+  andromeda::config::seedBuiltinWidgets(config);
   config.idle.behaviors = defaultIdleBehaviors();
   config.bars.push_back(BarConfig{});
   config.shell.session.actions = defaultSessionPanelActions();
   config.plugins.sources = defaultPluginSources();
-  noctalia::config::seedTaskbarPins(config);
+  andromeda::config::seedTaskbarPins(config);
   return config;
 }
 
@@ -1312,7 +1311,7 @@ void ConfigService::loadOverridesFromFile() {
     m_overridesTable = parseConfigFile(m_overridesPath);
     m_persistedOverridesTable = m_overridesTable;
   } catch (const toml::parse_error& e) {
-    auto origin = noctalia::config::parseErrorOrigin(e, std::filesystem::path(m_overridesPath));
+    auto origin = andromeda::config::parseErrorOrigin(e, std::filesystem::path(m_overridesPath));
     kLog.warn("{}", origin.prefixed(e.description()));
     m_overridesParseError = ConfigProblem{std::move(origin), std::string(e.description())};
     m_overridesTable = toml::table{};
@@ -1350,7 +1349,7 @@ void ConfigService::setConfigParseError(ConfigProblem problem) {
   );
 }
 
-void ConfigService::updateLegacyConfigIssues(noctalia::config::LegacyConfigIssues issues) {
+void ConfigService::updateLegacyConfigIssues(andromeda::config::LegacyConfigIssues issues) {
   std::ranges::sort(issues, [](const auto& lhs, const auto& rhs) {
     return std::tie(lhs.migrationVersion, lhs.path) < std::tie(rhs.migrationVersion, rhs.path);
   });
@@ -1361,7 +1360,7 @@ void ConfigService::updateLegacyConfigIssues(noctalia::config::LegacyConfigIssue
       issues.end()
   );
 
-  const std::string fingerprint = noctalia::config::legacyConfigIssueFingerprint(issues);
+  const std::string fingerprint = andromeda::config::legacyConfigIssueFingerprint(issues);
   if (fingerprint != m_loggedLegacyIssueFingerprint) {
     for (const auto& issue : issues) {
       kLog.warn(
@@ -1385,9 +1384,9 @@ void ConfigService::updateLegacyConfigIssues(noctalia::config::LegacyConfigIssue
   const auto encodedState = m_stateStore.stringValue(kMigrationReminderOwner, kMigrationReminderKey);
   const auto reminderState = encodedState.has_value() ? parseMigrationReminderState(*encodedState) : std::nullopt;
   const bool hasNewIssues = !reminderState.has_value()
-      || noctalia::config::legacyConfigFingerprintHasNewIssues(fingerprint, reminderState->issueFingerprint);
+      || andromeda::config::legacyConfigFingerprintHasNewIssues(fingerprint, reminderState->issueFingerprint);
   const bool intervalElapsed = !reminderState.has_value()
-      || noctalia::config::legacyConfigReminderIntervalElapsed(now, reminderState->epochSeconds);
+      || andromeda::config::legacyConfigReminderIntervalElapsed(now, reminderState->epochSeconds);
   m_legacyReminderPending = hasNewIssues || intervalElapsed;
   if (m_legacyReminderPending) {
     notifyLegacyConfigIssues();
@@ -1395,7 +1394,7 @@ void ConfigService::updateLegacyConfigIssues(noctalia::config::LegacyConfigIssue
   }
 
   const auto elapsed = std::chrono::seconds(now - reminderState->epochSeconds);
-  const auto remaining = std::chrono::seconds(noctalia::config::kLegacyConfigReminderIntervalSeconds) - elapsed;
+  const auto remaining = std::chrono::seconds(andromeda::config::kLegacyConfigReminderIntervalSeconds) - elapsed;
   m_legacyReminderTimer.start(std::chrono::duration_cast<std::chrono::milliseconds>(remaining), [this] {
     m_legacyReminderPending = true;
     notifyLegacyConfigIssues();
@@ -1408,7 +1407,7 @@ void ConfigService::notifyLegacyConfigIssues() {
   }
 
   const auto& issue = m_legacyConfigIssues.front();
-  const std::string fingerprint = noctalia::config::legacyConfigIssueFingerprint(m_legacyConfigIssues);
+  const std::string fingerprint = andromeda::config::legacyConfigIssueFingerprint(m_legacyConfigIssues);
   const std::int64_t now = currentEpochSeconds();
   std::string title = issue.origin.valid() ? issue.origin.shortFormat(m_configDir)
                                            : i18n::tr("notifications.internal.config-migration-title");
@@ -1420,7 +1419,7 @@ void ConfigService::notifyLegacyConfigIssues() {
   (void)m_stateStore.setString(kMigrationReminderOwner, kMigrationReminderKey, std::format("{}\n{}", now, fingerprint));
   m_legacyReminderPending = false;
   m_legacyReminderTimer.start(
-      std::chrono::milliseconds(noctalia::config::kLegacyConfigReminderIntervalSeconds * 1000), [this] {
+      std::chrono::milliseconds(andromeda::config::kLegacyConfigReminderIntervalSeconds * 1000), [this] {
         m_legacyReminderPending = true;
         notifyLegacyConfigIssues();
       }
@@ -1508,18 +1507,18 @@ void ConfigService::loadConfigFiles() {
   loadThemeOverridesTable();
 
   Config nextConfig;
-  noctalia::config::seedBuiltinWidgets(nextConfig);
+  andromeda::config::seedBuiltinWidgets(nextConfig);
 
   auto mergeResult =
-      noctalia::config::mergeConfigWithIncludes(m_configDir, noctalia::config::systemConfigDirs(m_configDir));
+      andromeda::config::mergeConfigWithIncludes(m_configDir, andromeda::config::systemConfigDirs(m_configDir));
   toml::table merged = std::move(mergeResult.merged);
   std::string firstError = std::move(mergeResult.firstError);
-  const noctalia::config::schema::SourceOrigin firstErrorOrigin = std::move(mergeResult.firstErrorOrigin);
+  const andromeda::config::schema::SourceOrigin firstErrorOrigin = std::move(mergeResult.firstErrorOrigin);
   m_includeLoadedFiles = std::move(mergeResult.loadedFiles);
   m_includeDirs = std::move(mergeResult.includeDirs);
 
   // Recorded after the config dir so the sidecar wins, matching the deepMerge below.
-  noctalia::config::ConfigOriginIndex origins = std::move(mergeResult.origins);
+  andromeda::config::ConfigOriginIndex origins = std::move(mergeResult.origins);
   if (!m_overridesPath.empty()) {
     origins.record(std::filesystem::path(m_overridesPath), m_overridesTable);
   }
@@ -1574,18 +1573,18 @@ void ConfigService::loadConfigFiles() {
   toml::table effectiveOverrides = m_overridesTable;
   schema::Diagnostics migrationDiag;
   ConfigProblem migrationError;
-  int storedVersion = noctalia::config::currentConfigVersion();
+  int storedVersion = andromeda::config::currentConfigVersion();
   int appliedVersion = storedVersion;
   bool sidecarNeedsPersist = false;
   if (!m_overridesTable.empty()) {
-    const auto parsedVersion = noctalia::config::storedConfigVersion(effectiveOverrides, migrationDiag);
+    const auto parsedVersion = andromeda::config::storedConfigVersion(effectiveOverrides, migrationDiag);
     if (parsedVersion.has_value()) {
       storedVersion = *parsedVersion;
       appliedVersion =
-          noctalia::config::applyPendingConfigMigrations(effectiveOverrides, merged, storedVersion, migrationDiag);
+          andromeda::config::applyPendingConfigMigrations(effectiveOverrides, merged, storedVersion, migrationDiag);
       sidecarNeedsPersist = appliedVersion != storedVersion;
       effectiveOverrides.insert_or_assign(
-          noctalia::config::kConfigVersionKey, static_cast<std::int64_t>(appliedVersion)
+          andromeda::config::kConfigVersionKey, static_cast<std::int64_t>(appliedVersion)
       );
     }
   }
@@ -1606,13 +1605,13 @@ void ConfigService::loadConfigFiles() {
   // moveLegacyCompositorSettings() and moveLegacyThemeKeys(), so they raise no reminder; the persisted sidecar keeps
   // them until then.
   toml::table overlay = effectiveOverrides;
-  noctalia::config::eraseLegacyShellAnimation(overlay);
-  noctalia::config::eraseLegacyShellScreenCorners(overlay);
-  (void)noctalia::config::eraseLegacyThemeKeys(overlay);
+  andromeda::config::eraseLegacyShellAnimation(overlay);
+  andromeda::config::eraseLegacyShellScreenCorners(overlay);
+  (void)andromeda::config::eraseLegacyThemeKeys(overlay);
   deepMerge(merged, overlay);
-  merged.erase(noctalia::config::kConfigVersionKey);
-  noctalia::config::LegacyConfigIssues legacyIssues;
-  noctalia::config::normalizeLegacyConfig(merged, legacyIssues);
+  merged.erase(andromeda::config::kConfigVersionKey);
+  andromeda::config::LegacyConfigIssues legacyIssues;
+  andromeda::config::normalizeLegacyConfig(merged, legacyIssues);
   for (auto& issue : legacyIssues) {
     if (const auto* origin = origins.find(issue.path)) {
       issue.origin = *origin;
@@ -1644,7 +1643,7 @@ void ConfigService::loadConfigFiles() {
   schema::Diagnostics diagnostics;
   if (semanticError.empty()) {
     try {
-      diagnostics = noctalia::config::validateMergedConfig(merged, origins);
+      diagnostics = andromeda::config::validateMergedConfig(merged, origins);
       std::size_t errorCount = 0;
       for (const auto& entry : diagnostics.entries) {
         if (entry.severity == schema::Diagnostics::Severity::Error) {
@@ -1805,7 +1804,7 @@ void ConfigService::parseConfigTable(
       }
 
       const std::string widgetName(name.str());
-      WidgetConfig wc = noctalia::config::readBarWidgetConfig(widgetName, *entryTbl, config);
+      WidgetConfig wc = andromeda::config::readBarWidgetConfig(widgetName, *entryTbl, config);
 
       try {
         validateWidgetSettings(widgetName, wc);
@@ -1853,52 +1852,14 @@ void ConfigService::parseConfigTable(
   if (config.idle.behaviors.empty()) {
     config.idle.behaviors = defaultIdleBehaviors();
   }
-  noctalia::config::seedTaskbarPins(config);
+  andromeda::config::seedTaskbarPins(config);
 
-  // Launcher providers are resolved after the registry pass, once config.shell is
-  // populated. Providers that name nothing real (or a disabled plugin, or the fixed
-  // Applications provider) are dropped loudly rather than silently ignored.
-  std::unordered_set<std::string> enabledPlugins;
-  if (const auto* pluginsTbl = tbl["plugins"].as_table()) {
-    if (const auto* enabledArr = (*pluginsTbl)["enabled"].as_array()) {
-      for (const auto& node : *enabledArr) {
-        if (const auto* strVal = node.as_string()) {
-          enabledPlugins.insert(StringUtils::toLower(strVal->get()));
-        }
-      }
+  // Features drop what only the rest of the file shows to be wrong, once config.shell is populated.
+  for (auto& [feature, settings] : config.shell.features.values()) {
+    if (feature->resolve) {
+      feature->resolve(settings, tbl, schemaDiag);
     }
   }
-  std::erase_if(config.shell.launcher.providers, [&](const LauncherProviderConfig& provider) {
-    if (provider.name == "applications") {
-      schemaDiag.warn(
-          "shell.launcher.providers.applications", "custom settings are not allowed (Applications is always global)"
-      );
-      return true;
-    }
-    const auto isBuiltin = std::ranges::contains(launcher::kBuiltinProviders, provider.name);
-    if (!isBuiltin) {
-      const std::size_t colon = provider.name.find(':');
-      bool isPlugin = false;
-      std::string pluginIdStr;
-      if (colon != std::string::npos) {
-        std::string_view pluginId = std::string_view(provider.name).substr(0, colon);
-        std::string_view entryName = std::string_view(provider.name).substr(colon + 1);
-        if (scripting::isValidPluginId(pluginId) && scripting::isValidPluginIdSegment(entryName)) {
-          isPlugin = true;
-          pluginIdStr = std::string(pluginId);
-        }
-      }
-      if (!isPlugin) {
-        schemaDiag.warn("shell.launcher.providers." + provider.name, "provider is nonexistent");
-        return true;
-      }
-      if (!enabledPlugins.contains(pluginIdStr)) {
-        schemaDiag.warn("shell.launcher.providers." + provider.name, "plugin '" + pluginIdStr + "' is not enabled");
-        return true;
-      }
-    }
-    return false;
-  });
 
   // Parse [desktop_widgets]
   if (const auto* desktopWidgetsTbl = tbl["desktop_widgets"].as_table()) {
@@ -1937,7 +1898,7 @@ void ConfigService::parseConfigTable(
       }
       auto& bucket = config.plugins.pluginSettings[std::string(pluginId.str())];
       for (const auto& [key, value] : *perPlugin) {
-        if (auto parsed = noctalia::config::readWidgetSettingValue(value); parsed.has_value()) {
+        if (auto parsed = andromeda::config::readWidgetSettingValue(value); parsed.has_value()) {
           bucket[std::string(key.str())] = std::move(*parsed);
         }
       }

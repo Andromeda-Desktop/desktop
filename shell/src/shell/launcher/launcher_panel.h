@@ -3,6 +3,7 @@
 #include "core/timer_manager.h"
 #include "launcher/launcher_actions.h"
 #include "launcher/launcher_provider.h"
+#include "launcher/launcher_settings.h"
 #include "launcher/search_broker.h"
 #include "launcher/usage_tracker.h"
 #include "render/core/thumbnail_service.h"
@@ -297,9 +298,9 @@ private:
   // Shows the home (Pinned, All) for an empty query and the results list for a search.
   void syncStartSheet();
   void rebuildStartHome();
-  void setStartView(ShellConfig::LauncherStartView view);
+  void setStartView(LauncherStartView view);
   void openStartViewMenu();
-  [[nodiscard]] ShellConfig::LauncherStartView startView() const;
+  [[nodiscard]] LauncherStartView startView() const;
   [[nodiscard]] float startHomeHeight() const;
 
   std::vector<std::unique_ptr<LauncherProvider>> m_providers;

@@ -17,6 +17,7 @@
 #include "config/schema/engine.h"
 #include "config/schema/ranges.h"
 #include "core/input/key_chord.h"
+#include "launcher/launcher_settings_schema.h"
 #include "protocols/toml.h"
 #include "scripting/plugin_id.h"
 
@@ -27,7 +28,7 @@
 #include <sstream>
 #include <string>
 
-using namespace noctalia::config::schema;
+using namespace andromeda::config::schema;
 
 namespace {
 
@@ -407,13 +408,14 @@ location = "https://example.invalid/bad"
     c.shell.avatarPath = "/home/u/face.png";
     c.shell.settingsWindowTranslucent = true;
     c.shell.panel.controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
-    c.shell.launcher.layout = ShellConfig::LauncherLayout::Simple;
-    c.shell.launcher.width = 680;
-    c.shell.launcher.defaultView = ShellConfig::LauncherDefaultView::Categories;
-    c.shell.launcher.categories = false;
-    c.shell.launcher.categoryIconsOnly = true;
-    c.shell.launcher.trackUsage = false;
-    c.shell.launcher.sortByUsage = false;
+    auto& launcher = c.shell.features.get<LauncherSettings>();
+    launcher.layout = LauncherLayout::Simple;
+    launcher.width = 680;
+    launcher.defaultView = LauncherDefaultView::Categories;
+    launcher.categories = false;
+    launcher.categoryIconsOnly = true;
+    launcher.trackUsage = false;
+    launcher.sortByUsage = false;
     DmenuEntryConfig notifyDmenu;
     notifyDmenu.id = "notify";
     notifyDmenu.exec = std::string("notify-send \"{query}\"");
@@ -421,8 +423,8 @@ location = "https://example.invalid/bad"
     notifyDmenu.label = std::string("Notify");
     notifyDmenu.glyph = std::string("bell");
     notifyDmenu.freeform = true;
-    c.shell.launcher.dmenu.entries = {notifyDmenu};
-    c.shell.launcher.providers = {
+    launcher.dmenu.entries = {notifyDmenu};
+    launcher.providers = {
         LauncherProviderConfig{"session", "s", true}, LauncherProviderConfig{"wallpaper", "w"}
     };
     c.shell.windowSwitcher.style = ShellConfig::WindowSwitcherStyle::Compact;
@@ -588,9 +590,9 @@ search_position = "top"
 show_settings_button = false
 width = 700
 )");
-      ShellConfig::LauncherConfig l;
+      LauncherSettings l;
       Diagnostics d;
-      readInto(t, l, launcherSchema(), "shell.launcher", d);
+      readInto(t, l, launcherSettingsSchema(), "shell.launcher", d);
       if (!d.entries.empty() || l.width != 700) {
         fail("shell.launcher: retired keys produced diagnostics or hid a live key");
       }

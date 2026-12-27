@@ -47,7 +47,7 @@ namespace {
   }
 
   std::set<std::string> declaredPaths() {
-    const std::vector<std::string> schemaPaths = noctalia::config::schema::settingPaths();
+    const std::vector<std::string> schemaPaths = andromeda::config::schema::settingPaths();
     std::set<std::string> paths(schemaPaths.begin(), schemaPaths.end());
     paths.insert("widget.<name>.type");
     for (const settings::WidgetTypeSpec& type : settings::widgetTypeSpecs()) {

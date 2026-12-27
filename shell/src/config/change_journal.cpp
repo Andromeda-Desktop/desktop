@@ -7,7 +7,7 @@
 #include <sstream>
 #include <utility>
 
-namespace noctalia::config {
+namespace andromeda::config {
   namespace {
 
     constexpr std::string_view kValueKey = "v";
@@ -282,4 +282,4 @@ namespace noctalia::config {
     trim(nowMs);
   }
 
-} // namespace noctalia::config
+} // namespace andromeda::config

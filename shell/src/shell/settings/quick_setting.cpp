@@ -202,7 +202,7 @@ namespace settings {
       SettingsControl& compositor, ConfigService& config,
       const std::vector<std::pair<std::string, std::string>>& writes
   ) {
-    using namespace noctalia::config;
+    using namespace andromeda::config;
     std::vector<SettingChange> changes;
     for (const auto& [key, value] : writes) {
       std::vector<std::string> path{std::string(ConfigService::kCompositorRoot), key};

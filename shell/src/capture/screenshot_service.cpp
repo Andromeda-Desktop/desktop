@@ -97,7 +97,7 @@ namespace {
     std::int32_t value = 0;
     const auto* end = text.data() + text.size();
     const auto result = std::from_chars(text.data(), end, value);
-    const auto& range = noctalia::config::schema::kScreenshotQualityRange;
+    const auto& range = andromeda::config::schema::kScreenshotQualityRange;
     if (result.ec != std::errc{} || result.ptr != end || value < *range.min || value > *range.max) {
       return std::nullopt;
     }

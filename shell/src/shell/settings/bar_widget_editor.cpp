@@ -1997,7 +1997,7 @@ namespace settings {
               }
           )
       );
-      const auto& borderWidthRange = noctalia::config::schema::kBarCapsuleBorderWidthRange;
+      const auto& borderWidthRange = andromeda::config::schema::kBarCapsuleBorderWidthRange;
       ctx.makeRow(
           *panelPtr, groupEntry("border-width"),
           makeGroupSliderControl(
@@ -2077,7 +2077,7 @@ namespace settings {
                 },
             })
         );
-        const auto& accordionMsRange = noctalia::config::schema::kBarCapsuleAccordionMsRange;
+        const auto& accordionMsRange = andromeda::config::schema::kBarCapsuleAccordionMsRange;
         const auto accordionMsMin = static_cast<double>(*accordionMsRange.min);
         const auto accordionMsMax = static_cast<double>(*accordionMsRange.max);
         const auto accordionMsStep = static_cast<double>(*accordionMsRange.step);

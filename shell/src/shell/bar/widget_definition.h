@@ -42,7 +42,7 @@ namespace noctalia::bar {
   };
 
   template <typename Options> struct WidgetDefinitionField {
-    config::schema::WidgetSettingField schema;
+    andromeda::config::schema::WidgetSettingField schema;
     std::optional<settings::WidgetSettingPresentation> presentation;
     std::function<void(Options&, const WidgetConfig*, std::string_view)> resolve;
     std::function<bool(const Options&, const Options&)> valuesEqual;
@@ -67,24 +67,24 @@ namespace noctalia::bar {
         || std::is_same_v<T, ColorSpec>;
 
     template <typename T>
-    config::schema::WidgetSettingType defaultSchemaType(const std::vector<WidgetSettingChoice<T>>& choices) {
+    andromeda::config::schema::WidgetSettingType defaultSchemaType(const std::vector<WidgetSettingChoice<T>>& choices) {
       if (!choices.empty() || std::is_enum_v<T>) {
-        return config::schema::WidgetSettingType::Enum;
+        return andromeda::config::schema::WidgetSettingType::Enum;
       }
       if constexpr (std::is_same_v<T, bool>) {
-        return config::schema::WidgetSettingType::Bool;
+        return andromeda::config::schema::WidgetSettingType::Bool;
       } else if constexpr (std::is_integral_v<T>) {
-        return config::schema::WidgetSettingType::Int;
+        return andromeda::config::schema::WidgetSettingType::Int;
       } else if constexpr (std::is_floating_point_v<T>) {
-        return config::schema::WidgetSettingType::Double;
+        return andromeda::config::schema::WidgetSettingType::Double;
       } else if constexpr (std::is_same_v<T, std::vector<std::string>>) {
-        return config::schema::WidgetSettingType::StringList;
+        return andromeda::config::schema::WidgetSettingType::StringList;
       } else if constexpr (std::is_same_v<T, WidgetSettingStringMap>) {
-        return config::schema::WidgetSettingType::StringMap;
+        return andromeda::config::schema::WidgetSettingType::StringMap;
       } else if constexpr (std::is_same_v<T, ColorSpec>) {
-        return config::schema::WidgetSettingType::Color;
+        return andromeda::config::schema::WidgetSettingType::Color;
       } else {
-        return config::schema::WidgetSettingType::String;
+        return andromeda::config::schema::WidgetSettingType::String;
       }
     }
 
@@ -169,7 +169,7 @@ namespace noctalia::bar {
         );
       }
       if constexpr (kDirectWidgetSettingValue<T>) {
-        return config::widgetSettingValueFrom(value);
+        return andromeda::config::widgetSettingValueFrom(value);
       } else {
         throw std::logic_error(std::format("widget field '{}' requires choices", key));
       }
@@ -381,7 +381,7 @@ namespace noctalia::bar {
       if constexpr ((std::is_integral_v<T> && !std::is_same_v<T, bool>) || std::is_floating_point_v<T>) {
         return numericSettingValueAs<T>(value, range);
       } else if constexpr (kDirectWidgetSettingValue<T>) {
-        return config::widgetSettingValueAs<T>(value, context);
+        return andromeda::config::widgetSettingValueAs<T>(value, context);
       } else {
         return std::nullopt;
       }
@@ -417,7 +417,7 @@ namespace noctalia::bar {
     const T defaultValue = spec.choices.empty()
         ? detail::validateDefaultRange(defaults.*Member, effectiveRange, spec.key)
         : defaults.*Member;
-    config::schema::WidgetSettingField schema{
+    andromeda::config::schema::WidgetSettingField schema{
         .key = key,
         .type = detail::defaultSchemaType(spec.choices),
         .defaultValue = detail::settingValueFor(defaultValue, spec.choices, spec.key),
@@ -535,9 +535,9 @@ namespace noctalia::bar {
       });
     }
 
-    [[nodiscard]] config::schema::WidgetSettingSchema schemaFields() const {
+    [[nodiscard]] andromeda::config::schema::WidgetSettingSchema schemaFields() const {
       validate();
-      config::schema::WidgetSettingSchema schema;
+      andromeda::config::schema::WidgetSettingSchema schema;
       schema.reserve(fields.size());
       std::ranges::transform(
           fields, std::back_inserter(schema),

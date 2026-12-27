@@ -1,4 +1,3 @@
-#include "launcher/launcher_actions.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/launcher/launcher_panel_detail.h"
 #include "system/desktop_entry_launch.h"
@@ -49,7 +48,7 @@ std::vector<LauncherAction> LauncherPanel::actionsFor(std::size_t index) const {
     }
     if (m_config != nullptr) {
       const auto& config = m_config->config();
-      const bool pinned = shell::dock::pinned_apps::containsEntry(config.shell.launcher.pinned, *entry);
+      const bool pinned = shell::dock::pinned_apps::containsEntry(launcherSettings(config).pinned, *entry);
       out.push_back({.id = "pin", .title = i18n::tr(pinned ? "launcher.context-menu.unpin" : "launcher.context-menu.pin"),
                      .glyph = pinned ? "pinned-off" : "pin", .key = LauncherActionKey::Pin});
       if (!entry->id.empty()) {
@@ -150,7 +149,7 @@ LauncherActionOutcome LauncherPanel::runAppAction(const LauncherResult& result, 
     return LauncherActionOutcome::Ignored;
   }
   const bool dock = actionId == "pin-dock";
-  std::vector<std::string> pinned = dock ? m_config->config().dock.pinned : m_config->config().shell.launcher.pinned;
+  std::vector<std::string> pinned = dock ? m_config->config().dock.pinned : launcherSettings(m_config->config()).pinned;
   const bool pin = !shell::dock::pinned_apps::containsEntry(pinned, *entry);
   const std::vector<std::string> path = dock ? std::vector<std::string>{"dock", "pinned"}
                                              : std::vector<std::string>{"shell", "launcher", "pinned"};

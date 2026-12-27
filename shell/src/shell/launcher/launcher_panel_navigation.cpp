@@ -111,7 +111,7 @@ void LauncherPanel::rebuildLauncherSections() {
     m_launcherSectionsAdapter->setSelectedResultIndex(m_selectedIndex);
   } else if (shouldUseLauncherSections()) {
     (void)m_launcherSectionsAdapter->setGridView(
-        m_config != nullptr && m_config->config().shell.launcher.appGrid && m_launcherShowIcons
+        m_config != nullptr && launcherSettings(m_config->config()).appGrid && m_launcherShowIcons
     );
     m_launcherSectionsAdapter->rebuild(m_currentCategories, i18n::tr("launcher.browser.sections.other-apps"));
     m_launcherSectionsAdapter->setSelectedResultIndex(m_selectedIndex);
@@ -234,8 +234,8 @@ void LauncherPanel::syncLauncherViewLayout(Renderer* renderer) {
 }
 
 void LauncherPanel::syncLauncherListStyle() {
-  const bool showIcons = m_config == nullptr || m_config->config().shell.launcher.showIcons;
-  const bool appGrid = m_config != nullptr && m_config->config().shell.launcher.appGrid;
+  const bool showIcons = m_config == nullptr || launcherSettings(m_config->config()).showIcons;
+  const bool appGrid = m_config != nullptr && launcherSettings(m_config->config()).appGrid;
   if (showIcons == m_launcherShowIcons && appGrid == m_launcherAppGrid && m_listAdapter != nullptr) {
     return;
   }
@@ -396,11 +396,11 @@ void LauncherPanel::showSessionActions() {
 }
 
 void LauncherPanel::applyPinnedApplicationOrder() {
-  if (m_config == nullptr || m_config->config().shell.launcher.pinned.empty()) {
+  if (m_config == nullptr || launcherSettings(m_config->config()).pinned.empty()) {
     return;
   }
 
-  const auto pinnedEntries = shell::dock::pinned_apps::resolveEntries(m_config->config().shell.launcher.pinned);
+  const auto pinnedEntries = shell::dock::pinned_apps::resolveEntries(launcherSettings(m_config->config()).pinned);
   if (pinnedEntries.empty()) {
     return;
   }
@@ -429,11 +429,11 @@ void LauncherPanel::updatePinnedApplicationState() {
   for (LauncherResult& result : m_allResults) {
     result.pinned = false;
   }
-  if (m_config == nullptr || m_config->config().shell.launcher.pinned.empty()) {
+  if (m_config == nullptr || launcherSettings(m_config->config()).pinned.empty()) {
     return;
   }
 
-  const auto pinnedEntries = shell::dock::pinned_apps::resolveEntries(m_config->config().shell.launcher.pinned);
+  const auto pinnedEntries = shell::dock::pinned_apps::resolveEntries(launcherSettings(m_config->config()).pinned);
   for (LauncherResult& result : m_allResults) {
     if (result.providerId != kApplicationsProviderId) {
       continue;
@@ -449,7 +449,7 @@ void LauncherPanel::reorderPinnedApplication(std::string_view sourcePath, std::s
     return;
   }
 
-  std::vector<std::string> pinned = m_config->config().shell.launcher.pinned;
+  std::vector<std::string> pinned = launcherSettings(m_config->config()).pinned;
   const auto entries = shell::dock::pinned_apps::resolveEntries(pinned);
   const auto indexForPath = [&entries](std::string_view path) -> std::optional<std::size_t> {
     const auto it = std::ranges::find(entries, path, &DesktopEntry::path);
@@ -551,7 +551,7 @@ void LauncherPanel::rebuildCategoryFilter() {
 
   m_ui.categoryFilter->setOnChange({});
   m_ui.categoryFilter->clearOptions();
-  const bool categoryIconsOnly = m_config != nullptr && m_config->config().shell.launcher.categoryIconsOnly;
+  const bool categoryIconsOnly = m_config != nullptr && launcherSettings(m_config->config()).categoryIconsOnly;
   if (m_browserMode) {
     std::size_t selectedCategory = 0;
     for (std::size_t i = 0; i < m_currentCategories.size(); ++i) {
@@ -605,7 +605,7 @@ void LauncherPanel::rebuildLauncherNavigation() {
   m_ui.launcherNavigation->setOnChange({});
   m_ui.launcherNavigation->clearOptions();
   const bool iconOnly = m_config != nullptr
-      && static_cast<float>(m_config->config().shell.launcher.width)
+      && static_cast<float>(launcherSettings(m_config->config()).width)
           < static_cast<float>(kCompactNavigationWidth);
 
   std::size_t navigationIndex = 0;
@@ -658,14 +658,14 @@ void LauncherPanel::rebuildLauncherNavigation() {
 
 LauncherPanel::ActiveCategoryType LauncherPanel::defaultCategoryType() const {
   if (m_config != nullptr) {
-    switch (m_config->config().shell.launcher.defaultView) {
-    case ShellConfig::LauncherDefaultView::Recent:
+    switch (launcherSettings(m_config->config()).defaultView) {
+    case LauncherDefaultView::Recent:
       return RecentlyUsed;
-    case ShellConfig::LauncherDefaultView::Pinned:
+    case LauncherDefaultView::Pinned:
       return Pinned;
-    case ShellConfig::LauncherDefaultView::All:
+    case LauncherDefaultView::All:
       return All;
-    case ShellConfig::LauncherDefaultView::Categories:
+    case LauncherDefaultView::Categories:
       return Category;
     }
   }
@@ -881,7 +881,7 @@ void LauncherPanel::updateLauncherOptionButtons() {
   if (m_config == nullptr) {
     return;
   }
-  const auto& launcher = m_config->config().shell.launcher;
+  const auto& launcher = launcherSettings(m_config->config());
   if (m_ui.launcherUsageButton != nullptr) {
     const bool orderingAvailable = launcher.trackUsage
         && !showingProviderOverview()
@@ -924,7 +924,7 @@ void LauncherPanel::setCategoryFilterVisible(bool visible) {
           && !m_currentCategories.empty()
                                   : visible
           && !m_categoryFilterSlots.empty()
-          && (!m_scopedProviderId.empty() || m_config == nullptr || m_config->config().shell.launcher.categories);
+          && (!m_scopedProviderId.empty() || m_config == nullptr || launcherSettings(m_config->config()).categories);
   m_ui.categoryFilter->setVisible(show);
   m_ui.categoryFilter->setParticipatesInLayout(show);
   if (m_ui.container != nullptr) {

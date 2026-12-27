@@ -11,9 +11,8 @@ compositors capture 1
 compositors clipboard 1
 compositors system 5
 config compositors 1
-config launcher 2
 config notification 2
-config scripting 7
+config scripting 5
 config shell 1
 config shell/bar 2
 config shell/desktop 2

@@ -53,7 +53,7 @@ namespace settings {
     }
     const SettingVisibility lockscreenOn = [](const Config& c) { return c.lockscreen.enabled; };
     auto lockscreenRows =
-        generateSchemaEntries(noctalia::config::schema::lockscreenSchema(), cfg.lockscreen, {"lockscreen"}, &env);
+        generateSchemaEntries(andromeda::config::schema::lockscreenSchema(), cfg.lockscreen, {"lockscreen"}, &env);
     appendRow(entries, lockscreenRows, "enabled");
     const auto lockRow = [&](std::string_view key, const SettingVisibility& visibleWhen) {
       appendRow(entries, lockscreenRows, key);
@@ -138,7 +138,7 @@ namespace settings {
     lockRow("tint_intensity", lockscreenOn);
     {
       auto widgetRows = generateSchemaEntries(
-          noctalia::config::schema::lockscreenWidgetsSchema(), cfg.lockscreenWidgets, {"lockscreen_widgets"}
+          andromeda::config::schema::lockscreenWidgetsSchema(), cfg.lockscreenWidgets, {"lockscreen_widgets"}
       );
       appendRow(entries, widgetRows, "enabled");
       entries.back().visibleWhen = lockscreenOn;
@@ -175,7 +175,7 @@ namespace settings {
       entries.back().visibleWhen = clipboardOn;
     }
     auto screenshotRows = generateSchemaEntries(
-        noctalia::config::schema::screenshotSchema(), cfg.shell.screenshot, {"shell", "screenshot"}
+        andromeda::config::schema::screenshotSchema(), cfg.shell.screenshot, {"shell", "screenshot"}
     );
     for (const auto* key : {"timer", "remember_last_region", "show_cursor"}) {
       appendRow(entries, screenshotRows, key);
@@ -189,7 +189,7 @@ namespace settings {
     appendRow(entries, screenshotRows, "pipe_command");
     entries.back().visibleWhen = [](const Config& c) { return c.shell.screenshot.pipeToCommand; };
     auto windowSwitcherRows = generateSchemaEntries(
-        noctalia::config::schema::windowSwitcherSchema(), cfg.shell.windowSwitcher, {"shell", "window_switcher"}
+        andromeda::config::schema::windowSwitcherSchema(), cfg.shell.windowSwitcher, {"shell", "window_switcher"}
     );
     appendGroup(entries, windowSwitcherRows, "window-switcher");
 

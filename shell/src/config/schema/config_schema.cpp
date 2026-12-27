@@ -1,6 +1,7 @@
 #include "config/schema/config_schema.h"
 
 #include "config/config_types.h"
+#include "config/feature_settings.h"
 #include "config/schema/config_sections.h"
 #include "config/schema/diagnostics.h"
 #include "config/schema/engine.h"
@@ -18,7 +19,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace noctalia::config::schema {
+namespace andromeda::config::schema {
 
   namespace {
     template <typename Struct, typename Enum, std::size_t N>
@@ -1301,25 +1302,6 @@ namespace noctalia::config::schema {
       );
     }
 
-    template <typename Struct>
-    Field<Struct> optionalBoolField(std::optional<bool> Struct::* member, std::string_view key) {
-      return custom<Struct>(
-          key,
-          [member, key](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
-            if (auto v = tbl[key].value<bool>()) {
-              out.*member = v;
-            } else {
-              warnWrongType(tbl, key, parentPath, diag, "a boolean");
-            }
-          },
-          [member, key](toml::table& tbl, const Struct& in) {
-            if ((in.*member).has_value()) {
-              tbl.insert_or_assign(key, *(in.*member));
-            }
-          }
-      );
-    }
-
     // vector<Enum> <-> array of enum keys; pushes fallback if the parsed list is empty.
     template <typename Struct, typename Enum, std::size_t N>
     Field<Struct> enumArrayField(
@@ -1682,49 +1664,6 @@ namespace noctalia::config::schema {
       return s;
     }
 
-    // Optional strings stored trimmed-or-nullopt, always emitted (value_or("")).
-    Field<DmenuEntryConfig>
-    dmenuOptionalString(std::optional<std::string> DmenuEntryConfig::* member, std::string_view key) {
-      return custom<DmenuEntryConfig>(
-          key,
-          [member, key](const toml::table& tbl, DmenuEntryConfig& out, std::string_view parentPath, Diagnostics& diag) {
-            if (auto v = tbl[key].value<std::string>()) {
-              const std::string trimmed = StringUtils::trim(*v);
-              out.*member = trimmed.empty() ? std::optional<std::string>{} : std::optional<std::string>{trimmed};
-            } else {
-              warnWrongType(tbl, key, parentPath, diag, "a string");
-            }
-          },
-          [member, key](toml::table& tbl, const DmenuEntryConfig& in) {
-            tbl.insert_or_assign(key, (in.*member).value_or(""));
-          }
-      );
-    }
-
-    const Schema<DmenuEntryConfig>& dmenuEntrySchema() {
-      static const Schema<DmenuEntryConfig> s = {
-          field(&DmenuEntryConfig::command, "command"),
-          dmenuOptionalString(&DmenuEntryConfig::exec, "exec"),
-          dmenuOptionalString(&DmenuEntryConfig::prefix, "prefix"),
-          dmenuOptionalString(&DmenuEntryConfig::label, "label"),
-          dmenuOptionalString(&DmenuEntryConfig::glyph, "glyph"),
-          field(&DmenuEntryConfig::global, "global"),
-          field(&DmenuEntryConfig::freeform, "freeform"),
-      };
-      return s;
-    }
-
-    const Schema<ShellConfig::LauncherConfig::DmenuConfig>& shellLauncherDmenuSchema() {
-      static const Schema<ShellConfig::LauncherConfig::DmenuConfig> s = {
-          namedMap<ShellConfig::LauncherConfig::DmenuConfig, DmenuEntryConfig>(
-              &ShellConfig::LauncherConfig::DmenuConfig::entries, "entry", dmenuEntrySchema(),
-              [](DmenuEntryConfig& e, std::string_view name) { e.id = std::string(name); },
-              [](const DmenuEntryConfig& e) { return e.id; }
-          ),
-      };
-      return s;
-    }
-
     const Schema<ShellConfig::PanelConfig>& shellPanelSchema() {
       static const Schema<ShellConfig::PanelConfig> s = {
           retiredField<ShellConfig::PanelConfig>("session_placement"),
@@ -1734,140 +1673,6 @@ namespace noctalia::config::schema {
           field(&ShellConfig::PanelConfig::launcherPosition, "launcher_position"),
           field(&ShellConfig::PanelConfig::floatingOffset, "floating_offset", Range<std::int64_t>{0, 100}),
           field(&ShellConfig::PanelConfig::openNearClickControlCenter, "open_near_click_control_center"),
-      };
-      return s;
-    }
-
-    const Schema<LauncherProviderConfig>& launcherProviderSchema() {
-      static const Schema<LauncherProviderConfig> s = {
-          field(&LauncherProviderConfig::prefix, "prefix"),
-          optionalBoolField(&LauncherProviderConfig::global, "global"),
-      };
-      return s;
-    }
-
-    const Schema<ShellConfig::LauncherConfig>& shellLauncherSchema() {
-      const auto launcherToggle = [](std::string_view label, std::string_view tags) {
-        return RowSpec{.section = "launcher", .group = "launcher", .label = label, .tags = tags};
-      };
-      static const Schema<ShellConfig::LauncherConfig> s = {
-          enumField(
-              &ShellConfig::LauncherConfig::layout, "layout", ShellConfig::kLauncherLayouts,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "launcher",
-                  .group = "launcher",
-                  .label = "panels.launcher-layout",
-                  .tags = "launcher layout simple full classic minimal compact toolbar tabs",
-                  .segmented = true,
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::width, "width", noctalia::config::schema::kLauncherWidthRange,
-              RowSpec{
-                  .kind = RowSpec::Kind::Slider,
-                  .section = "launcher",
-                  .group = "launcher",
-                  .label = "panels.launcher-width",
-                  .tags = "launcher panel width size",
-                  .suffix = "px",
-              }
-          ),
-          retiredField<ShellConfig::LauncherConfig>("search_position"),
-          enumField(
-              &ShellConfig::LauncherConfig::defaultView, "default_view", ShellConfig::kLauncherDefaultViews,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "launcher",
-                  .group = "launcher",
-                  .label = "panels.launcher-default-view",
-                  .tags = "launcher default view recent pinned all apps categories",
-              }
-          ),
-          enumField(
-              &ShellConfig::LauncherConfig::startView, "start_view", ShellConfig::kLauncherStartViews,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "launcher",
-                  .group = "launcher",
-                  .label = "panels.launcher-start-view",
-                  .tags = "launcher start all apps view category grid list",
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::categories, "categories",
-              launcherToggle("panels.launcher-categories", "launcher categories chips filter recent all")
-          ),
-          field(
-              &ShellConfig::LauncherConfig::categoryIconsOnly, "category_icons_only",
-              launcherToggle("panels.launcher-category-icons-only", "launcher app category icons labels text")
-          ),
-          retiredField<ShellConfig::LauncherConfig>("show_settings_button"),
-          field(
-              &ShellConfig::LauncherConfig::showIcons, "show_icons",
-              RowSpec{
-                  .section = "launcher",
-                  .group = "display",
-                  .label = "panels.launcher-show-icons",
-                  .tags = "launcher app icons hide",
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::appGrid, "app_grid",
-              RowSpec{
-                  .section = "launcher",
-                  .group = "display",
-                  .label = "panels.launcher-grid",
-                  .tags = "launcher grid icons view layout",
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::trackUsage, "track_usage",
-              RowSpec{
-                  .section = "launcher",
-                  .group = "history",
-                  .label = "panels.launcher-track-usage",
-                  .tags = "launcher track usage recent history frequency privacy",
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::sortByUsage, "sort_by_usage",
-              RowSpec{
-                  .section = "launcher",
-                  .group = "history",
-                  .label = "panels.launcher-sort-by-usage",
-                  .tags = "launcher sort usage recently used frequency",
-              }
-          ),
-          field(
-              &ShellConfig::LauncherConfig::pinned, "pinned",
-              RowSpec{
-                  .kind = RowSpec::Kind::List,
-                  .section = "launcher",
-                  .group = "pinned-apps",
-                  .label = "panels.launcher-pinned-apps",
-                  .tags = "launcher pinned apps",
-              }
-          ),
-          field(&ShellConfig::LauncherConfig::nicknames, "nicknames"),
-          field(&ShellConfig::LauncherConfig::favorites, "favorites"),
-          field(&ShellConfig::LauncherConfig::quicklinks, "quicklinks"),
-          enumField(
-              &ShellConfig::LauncherConfig::emojiSkinTone, "emoji_skin_tone", kEmojiSkinTones,
-              RowSpec{
-                  .kind = RowSpec::Kind::Select,
-                  .section = "launcher",
-                  .group = "behavior",
-                  .label = "panels.launcher-emoji-skin-tone",
-                  .tags = "launcher emoji skin tone default",
-              }
-          ),
-          subTable(&ShellConfig::LauncherConfig::dmenu, "dmenu", shellLauncherDmenuSchema()),
-          namedMap<ShellConfig::LauncherConfig, LauncherProviderConfig>(
-              &ShellConfig::LauncherConfig::providers, "providers", launcherProviderSchema(),
-              [](LauncherProviderConfig& elem, std::string_view name) { elem.name = StringUtils::toLower(name); },
-              [](const LauncherProviderConfig& elem) { return elem.name; }
-          ),
       };
       return s;
     }
@@ -2201,14 +2006,13 @@ namespace noctalia::config::schema {
   const Schema<ShellConfig::ShadowConfig>& shellShadowRowsSchema() { return shellShadowSchema(); }
 
   const Schema<ShellConfig::ScreenshotConfig>& screenshotSchema() { return shellScreenshotSchema(); }
-  const Schema<ShellConfig::LauncherConfig>& launcherSchema() { return shellLauncherSchema(); }
   const Schema<ShellConfig::PanelConfig>& panelSchema() { return shellPanelSchema(); }
   const Schema<ShellConfig::WindowSwitcherConfig>& windowSwitcherSchema() { return shellWindowSwitcherSchema(); }
   const Schema<ShellSessionConfig>& sessionSchema() { return shellSessionSchema(); }
   const Schema<ControlCenterConfig::CalendarTabConfig>& calendarTabRowsSchema() { return calendarTabSchema(); }
 
   const Schema<ShellConfig>& shellSchema() {
-    static const Schema<ShellConfig> s = {
+    static const Schema<ShellConfig> own = {
         field(
             &ShellConfig::cornerRadiusScale, "corner_radius_scale", kCornerRadiusScaleRange,
             RowSpec{
@@ -2376,7 +2180,6 @@ namespace noctalia::config::schema {
         pathStringField(&ShellConfig::avatarPath, "avatar_path"),
         subTable(&ShellConfig::shadow, "shadow", shellShadowSchema()),
         subTable(&ShellConfig::panel, "panel", shellPanelSchema()),
-        subTable(&ShellConfig::launcher, "launcher", shellLauncherSchema()),
         subTable(&ShellConfig::windowSwitcher, "window_switcher", shellWindowSwitcherSchema()),
         subTable(&ShellConfig::mpris, "mpris", shellMprisSchema()),
         subTable(&ShellConfig::screenshot, "screenshot", shellScreenshotSchema()),
@@ -2384,6 +2187,15 @@ namespace noctalia::config::schema {
         subTable(&ShellConfig::session, "session", shellSessionSchema()),
         subTable(&ShellConfig::greeterSync, "greeter_sync", shellGreeterSyncSchema()),
     };
+    // Warnings come in the order of the fields.
+    static const Schema<ShellConfig> s = [] {
+      Schema<ShellConfig> fields = own;
+      const auto features = featureTables(&ShellConfig::features, "shell");
+      fields.insert(
+          std::ranges::find(fields, "window_switcher", &Field<ShellConfig>::key), features.begin(), features.end()
+      );
+      return fields;
+    }();
     return s;
   }
 
@@ -3378,4 +3190,4 @@ namespace noctalia::config::schema {
     return s;
   }
 
-} // namespace noctalia::config::schema
+} // namespace andromeda::config::schema
