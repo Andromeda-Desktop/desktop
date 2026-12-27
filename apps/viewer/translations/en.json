@@ -444,6 +444,15 @@
     "keep-both": "Keep Both",
     "replace": "Replace"
   },
+  "repair": {
+    "title": "“{name}” stopped responding",
+    "body": "Your unsaved changes are still here, but the document could not be opened again to save them.",
+    "changed-body": "Another app changed the file while it was open here, so your unsaved changes cannot be put back into it.",
+    "locked": "The document had to be opened again. Type its password to get your changes back.",
+    "left-out": "One change could not be made again.",
+    "page": "Page {page} cannot be shown.",
+    "retry": "Try Again"
+  },
   "page-view": {
     "pages": "Pages",
     "one": "One",

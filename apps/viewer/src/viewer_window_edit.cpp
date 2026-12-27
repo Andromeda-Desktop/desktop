@@ -21,6 +21,10 @@ namespace viewer {
   }
 
   void ViewerWindow::change(const Change& change, std::function<void(std::uint32_t)> done, std::function<void(std::uint32_t)> refused) {
+    if (m_lost) {
+      changeLater(change);
+      return;
+    }
     if (!m_helper) {
       return;
     }

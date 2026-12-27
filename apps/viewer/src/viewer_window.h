@@ -13,6 +13,7 @@
 #include "hide_view.h"
 #include "marks.h"
 #include "office_places.h"
+#include "opened_file.h"
 #include "tab_set.h"
 #include "file_kind.h"
 #include "helper_client.h"
@@ -32,8 +33,10 @@
 #include "ui/palette.h"
 
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -425,6 +428,16 @@ namespace viewer {
     void toggleShowText();
     void fail(std::string reason);
     void dropHelper();
+    // All that belongs to the pages on screen goes; the changes and what is saved of them stay.
+    void clearDocument();
+    void layOutPages(const preview::HelperMsg& info);
+    // The helper ended while the document is open (viewer_window_repair.cpp): another one gets the file as it was
+    // opened and every change again. Until it has them m_lost is true, and new changes wait in m_again.
+    void watchHelper();
+    void repair();
+    void changeAgain(std::size_t done = 0);
+    void repaired();
+    void tellNotRepaired(bool changed);
     void unloadTextures();
     void requestVisiblePages();
     void requestThumbs();
@@ -476,6 +489,7 @@ namespace viewer {
     // `done` gets the id of the mark or field, `refused` the helper's error.
     void change(const Change& change, std::function<void(std::uint32_t id)> done = {},
                 std::function<void(std::uint32_t error)> refused = {});
+    void changeLater(const Change& change); // for the next helper
     // Edit: the text and pictures of the pages (viewer_window_edit.cpp).
     void enterEdit();
     std::unique_ptr<PageEdit> m_edit;
@@ -710,6 +724,10 @@ namespace viewer {
     void saveThen(std::function<void()> then) { saveTo({.over = m_identity}, std::move(then)); }
     void saveTo(const SaveTo& to, std::function<void()> then);
     void askChanged(const FileId& other, std::function<void()> then);
+    // Saves once the save under way is done, or the document has a helper again.
+    void saveLater(const SaveTo& to, std::function<void()> then);
+    void saveWaiting();
+    void sayNotSaved();
     void askScans();
     void cleanPages(std::vector<std::size_t> pages);
     void stopCleaning();
@@ -760,11 +778,24 @@ namespace viewer {
     Input* m_password = nullptr;
     bool m_focusPassword = false;
     bool m_encrypted = false; // it opened with a password
-    std::uint64_t m_generation = 0;
+    std::uint64_t m_generation = 0; // of the helper and the pages: a repair is another one
+    std::uint64_t m_document = 0;   // of open()
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // a tab closed in the same loop pass frees this before its deferred calls run
     RequestEpoch m_search;
 
     std::unique_ptr<preview::HelperClient> m_helper;
+    std::unique_ptr<OpenedFile> m_file;
+    bool m_lost = false;
+    std::vector<preview::HelperClient::Sent> m_again;
+    std::size_t m_repeated = 0; // how many of them the helper has answered
+    bool m_leftOut = false;     // and one it did not take
+    struct Losses {
+      std::chrono::steady_clock::time_point last{};
+      int count = 0; // in a row
+      int saves = 0; // of them while it wrote the file
+      std::map<preview::HelperClient::About, int> over;
+    };
+    Losses m_losses;
     DocumentModel m_model;
     std::vector<Page> m_pages;
     std::vector<Page> m_thumbs;
@@ -924,6 +955,12 @@ namespace viewer {
     std::optional<std::size_t> m_copiedDepth;
     int m_changing = 0; // changes on their way to the helper
     bool m_saving = false;
+    struct WaitingSave {
+      SaveTo to;
+      bool own = false; // over the version this document knows then, as the save before it writes a new one
+      std::function<void()> then;
+    };
+    std::optional<WaitingSave> m_waitingSave;
     struct PendingNote {
       std::size_t page;
       annot::Point at;
