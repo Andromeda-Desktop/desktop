@@ -1091,10 +1091,13 @@ namespace control_center {
   // ---- Hotspot ----
 
   std::string HotspotDetailPage::headerSubtitle() const {
-    return m_hotspot != nullptr ? hotspotStatus(*m_hotspot, m_network) : std::string();
+    return m_hotspot != nullptr && !m_switchInRow ? hotspotStatus(*m_hotspot, m_network) : std::string();
   }
 
   std::unique_ptr<Flex> HotspotDetailPage::createHeaderActions() {
+    if (m_switchInRow) {
+      return nullptr;
+    }
     return headerToggle(m_toggle, m_hotspot != nullptr && m_hotspot->active(), contentScale(), [this](bool on) {
       if (m_hotspot != nullptr) {
         m_hotspot->setEnabled(on);
@@ -1142,6 +1145,10 @@ namespace control_center {
     }
     std::string key = std::format("{}|{}|{}|{}|{}", static_cast<int>(m_hotspot->state()), m_hotspot->lastError(),
                                   m_hotspot->pending(), m_regenerating, m_regenError);
+    if (m_switchInRow) {
+      // What the row says, which follows the Wi-Fi the computer is on.
+      key += std::format("|{}|{}", m_hotspot->turnsOffWifi(), hotspotStatus(*m_hotspot, m_network));
+    }
     if (const auto& credentials = m_hotspot->credentials(); credentials.has_value()) {
       key += std::format("|{}:{}", credentials->ssid, credentials->psk);
     }
@@ -1189,6 +1196,12 @@ namespace control_center {
         requestRebuild();
       });
     }
+    if (m_switchInRow) {
+      addSwitchRow();
+      if (m_hotspot->state() != HotspotState::On) {
+        return;
+      }
+    }
     switch (m_hotspot->state()) {
     case HotspotState::Off:
       addEmpty("access-point", tr("control-center.detail.hotspot.off"), tr("control-center.detail.hotspot.off-body"));
@@ -1210,6 +1223,24 @@ namespace control_center {
       addError(m_regenError, [this] { regenerate(); });
     }
     addClients();
+  }
+
+  void HotspotDetailPage::addSwitchRow() {
+    DetailRow row;
+    row.glyph = "access-point";
+    row.title = tr("control-center.detail.hotspot.title");
+    if (m_hotspot->state() != HotspotState::Off) {
+      row.secondary = hotspotStatus(*m_hotspot, m_network);
+    } else {
+      row.secondary = tr(m_hotspot->turnsOffWifi() ? "control-center.detail.hotspot.off-turns-off-wifi"
+                                                   : "control-center.detail.hotspot.off-body");
+    }
+    row.toggle = m_hotspot->active();
+    row.onToggle = [this](bool on) {
+      m_hotspot->setEnabled(on);
+      requestFrame();
+    };
+    addRow(*addDeviceGroup(), row);
   }
 
   void HotspotDetailPage::addCode(const NmHotspot::Credentials& credentials) {

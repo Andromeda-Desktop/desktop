@@ -751,6 +751,7 @@
         "no-password": "The hotspot password could not be read.",
         "off": "Hotspot is off",
         "off-body": "Turn it on to let other devices join through this computer.",
+        "off-turns-off-wifi": "Turning it on turns Wi-Fi off",
         "password": "Password",
         "password-changing": "Changing password…",
         "password-failed": "Could not change the password",

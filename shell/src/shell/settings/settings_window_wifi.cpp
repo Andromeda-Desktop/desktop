@@ -76,7 +76,9 @@ void SettingsWindow::addWifiContent(float scale) {
   m_wifiSearch.start(network);
   if (m_detail == "hotspot") {
     addHostedContent(scale, [this, hotspot, network] {
-      return std::make_unique<control_center::HotspotDetailPage>(hotspot, network, m_clipboardService, nullptr);
+      return std::make_unique<control_center::HotspotDetailPage>(
+          hotspot, network, m_clipboardService, nullptr, /*switchInRow=*/true
+      );
     });
     return;
   }
