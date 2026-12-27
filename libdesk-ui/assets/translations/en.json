@@ -2709,6 +2709,20 @@
       "power-saver": "Power Saver"
     }
   },
+  "safe-mode": {
+    "title": "Safe mode",
+    "body": "Andromeda kept closing, so it started without your plugins and extras. Your settings are safe.",
+    "report": "Save a report",
+    "leave": "Try normal again",
+    "setting-is-off": "This is off in safe mode. Leave safe mode to change it.",
+    "off": {
+      "title": "What is off",
+      "count": "{count} plugin and more",
+      "count-plural": "{count} plugins and more",
+      "plugins": "Plugins to use when you go back",
+      "others": "Also off for now: desktop widgets, changes to your bar, your own commands, clipboard and notification history."
+    }
+  },
   "session": {
     "actions": {
       "custom": "Custom",

@@ -3,6 +3,7 @@
 #include "app/single_instance_lock.h"
 #include "auth/pam_authenticator.h"
 #include "app/lock_app.h"
+#include "app/safe_mode.h"
 #include "shell/lockscreen/lock_helper.h"
 #include "shell/lockscreen/lock_recovery.h"
 #include "cli/completions.h"
@@ -253,6 +254,8 @@ namespace {
       completeDaemonStartup(1);
       _exit(1);
     }
+    // Before the first thread: it tries the settings in a child process.
+    safe_mode::begin();
     capRsvgThreadPool();
     raiseMainThreadPriority();
     try {

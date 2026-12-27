@@ -228,13 +228,29 @@ namespace FileUtils {
     return base.empty() ? base : base + "/andromeda/shell";
   }
 
-  [[nodiscard]] inline std::string stateDir() {
+  [[nodiscard]] inline std::string userStateDir() {
     const char* noctalia = (std::getenv("ANDROMEDA_STATE_HOME") ? std::getenv("ANDROMEDA_STATE_HOME") : std::getenv("NOCTALIA_STATE_HOME"));
     if (noctalia != nullptr && noctalia[0] != '\0') {
       return std::string(noctalia) + "/andromeda/shell";
     }
     const std::string base = xdg::stateHome();
     return base.empty() ? base : base + "/andromeda/shell";
+  }
+
+  namespace detail {
+  inline std::string gHistoryDir;
+  }
+  // Keeps histories and other saved data of this process in `dir` instead of
+  // the user's directory: safe mode neither reads what may have crashed it nor
+  // writes over it (shell/src/app/safe_mode.h). Call it before anything is
+  // loaded.
+  inline void setHistoryDir(std::string dir) {
+    detail::gHistoryDir = std::move(dir);
+  }
+
+  // Where histories and other saved data live. Settings are in userStateDir().
+  [[nodiscard]] inline std::string stateDir() {
+    return detail::gHistoryDir.empty() ? userStateDir() : detail::gHistoryDir;
   }
 
   [[nodiscard]] inline std::string dataDir() {

@@ -2,6 +2,7 @@
 #include "dbus/andromeda/store_service.h"
 #include "app/main_loop.h"
 #include "app/picture_text_features.h"
+#include "app/safe_mode.h"
 #include "app/speech_features.h"
 #include "dbus/picture_text/dbus_picture_text_client.h"
 #include "application.h"
@@ -516,6 +517,7 @@ void Application::initLockScreenAndSession() {
         m_hookManager.fire(HookKind::SessionUnlocked);
         syncLockScreenDoNotDisturb();
         notifyFailedUnlocks(m_lockScreen.takeRejectedWhileLocked());
+        showSafeModeCard();
         m_lockBeforeSleep.onLockEnded();
         requestAllSurfacesRedraw();
         // The bar skipped ticks while locked; refresh it now rather than at the next minute.
@@ -1626,6 +1628,7 @@ void Application::initPanelManagerAndPanels() {
           },
   });
   m_panelManager.registerPanel("setup-keep", m_setupKeep->makePanel());
+  initSafeMode();
   auto setupWizard = std::make_unique<SetupWizardPanel>(&m_configService, &m_wayland, m_linkService.get(),
                                                         m_systemBus.get(), [this] { return softwareUpdateService(); });
   m_setupWizard = setupWizard.get();
@@ -1723,7 +1726,8 @@ void Application::initNotificationAndOsd() {
   // session/andromeda-shell.service writes this marker when the previous run failed.
   if (const std::string runtime = xdg::runtimeDir(); !runtime.empty()) {
     std::error_code ec;
-    if (std::filesystem::remove(std::filesystem::path(runtime) / "andromeda-shell-crashed", ec)) {
+    if (std::filesystem::remove(std::filesystem::path(runtime) / "andromeda-shell-crashed", ec)
+        && !safe_mode::active()) {
       m_notificationManager.addInternal(
           kShellNotificationAppName, i18n::tr("notifications.internal.shell-restarted"),
           i18n::tr("notifications.internal.shell-restarted-body")

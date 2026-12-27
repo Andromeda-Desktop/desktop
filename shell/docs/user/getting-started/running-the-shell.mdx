@@ -55,3 +55,13 @@ andromeda-shell
 ### Logs
 
 Andromeda writes its main log to `$XDG_CACHE_HOME/andromeda/shell/noctalia.log`. If `XDG_CACHE_HOME` is unset, the fallback path is `~/.cache/andromeda/shell/noctalia.log`. The previous file is retained as `noctalia.log.1` when the current log reaches 1 MiB. The separate lock process (`andromeda-shell lock`, which holds the lock screen) writes its own log to `$XDG_CACHE_HOME/andromeda/shell/lock.log`.
+
+### Safe mode
+
+When the shell crashes three times within five minutes, `andromeda-shell.service` starts it in safe mode: without plugins, desktop widgets, your own commands, your changes to the bar, your wallpaper, and saved histories. A card says so, and a mark stays in the bar. Your settings files are not changed.
+
+- **Try normal again** on the card starts your own desktop again. A log out or a restart does too.
+- **What is off** lists your plugins. Switch off one you suspect before you go back.
+- If safe mode itself crashes twice, it starts once more with the built-in settings.
+
+If the desktop does not come up at all, the compositor says so after ten seconds and shows the keys that open a terminal and log out.
