@@ -348,7 +348,7 @@ void StatsPanel::syncHead(const SystemStats& now) {
 
 void StatsPanel::syncPieces(const SystemStats& now) {
   const float scale = contentScale();
-  m_hasGraphics = m_hasGraphics || now.gpuUsagePercent.has_value();
+  m_hasGraphics = m_hasGraphics || now.gpuUsageAvailable;
   const auto share = [](const std::optional<double>& percent) {
     return percent ? std::optional(std::clamp(*percent / 100.0, 0.0, 1.0)) : std::nullopt;
   };

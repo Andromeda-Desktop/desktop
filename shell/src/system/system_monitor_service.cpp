@@ -1275,6 +1275,7 @@ void SystemMonitorService::samplingLoop() {
   auto nextHistory = Clock::now();
   auto lastNetwork = Clock::now();
   bool wasResting = false;
+  bool gpuUsageWasPolled = false;
   bool firstCpu = true;
 
   while (m_running.load()) {
@@ -1322,6 +1323,11 @@ void SystemMonitorService::samplingLoop() {
 
     const auto now = Clock::now();
     bool statsTouched = false;
+    const bool firstGpuUsage = pollGpuUsage && !gpuUsageWasPolled;
+    gpuUsageWasPolled = pollGpuUsage;
+    if (firstGpuUsage) {
+      nextGpu = now;
+    }
 
     if (now >= nextCpu) {
       const auto currentCpu = cpu_stat::readTotals();
@@ -1471,6 +1477,7 @@ void SystemMonitorService::samplingLoop() {
     }
 
     if (now >= nextGpu) {
+      bool usagePending = false;
       if (gpuRetained) {
         const NvidiaDisplayDeviceState nvidiaDisplayState = detectNvidiaPciDisplayDeviceState();
         // The first probe doubles as source detection: it reports what each retained stat resolved to.
@@ -1505,7 +1512,9 @@ void SystemMonitorService::samplingLoop() {
               kLog.info("detected GPU usage source: unavailable");
             }
           }
+          usagePending = !gpuUsage.source.empty() && !gpuUsage.percent.has_value();
           std::scoped_lock lock{m_statsMutex};
+          m_latest.gpuUsageAvailable = m_latest.gpuUsageAvailable || !gpuUsage.source.empty();
           if (gpuUsage.percent.has_value()) {
             m_latest.gpuUsagePercent = gpuUsage.percent;
           }
@@ -1530,7 +1539,8 @@ void SystemMonitorService::samplingLoop() {
           }
         }
       }
-      nextGpu = now + every(kGpuInterval);
+      // A source that counts between two readings gets its second one soon, once.
+      nextGpu = now + (firstGpuUsage && usagePending ? every(std::chrono::seconds(1)) : every(kGpuInterval));
       statsTouched = true;
     }
 
