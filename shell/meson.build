@@ -1654,6 +1654,7 @@ if build_tests
     'offscreen_render',
     'galaxy_render',
     'glyph_change_render',
+    'joined_letters_render',
     'render_occlusion',
     'lockscreen_session_actions',
     'legacy_home_move',
