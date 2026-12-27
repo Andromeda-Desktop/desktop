@@ -97,6 +97,8 @@ namespace andromeda {
     };
     void compile(const EffectPreset& preset);
     static void onRendererHome(void* data, bool ok);
+    // A renderer calls its waiters while it is destroyed, so none of ours may be left by then.
+    void cancelPrepareWait();
     void referencedNames(std::vector<std::string>& names) const;
     void updateCursorActive();
     // Forgets the deformation program so the next prepare() that needs it compiles afresh.

@@ -15,7 +15,7 @@ namespace andromeda {
     constexpr uint32_t kAxisCount = 3;
     constexpr uint32_t kPropertyCount = 5;
     constexpr uint32_t kComponentCount = 4;
-    constexpr uint32_t kCurveCount = 16;
+    constexpr uint32_t kCurveCount = SurfaceMotion::kCurveCount;
   } // namespace
 
   const struct dsk_tracker_v1_interface DskSurfaceManager::kTrackerImplementation = {

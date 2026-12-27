@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/timer_manager.h"
+#include "dbus/andromeda/session_outdated.h"
 #include "dbus/andromeda/update_run.h"
 #include "dbus/name_owner_watch.h"
 
@@ -115,9 +116,13 @@ public:
   // The error behind a Failed run; only meaningful in that state.
   [[nodiscard]] const SoftwareUpdateError& resultFailure() const noexcept { return m_resultFailure; }
   [[nodiscard]] const std::vector<std::string>& questions() const noexcept { return m_choice.questions; }
-  // A kernel, Mesa, systemd or glibc update was installed, here or by pacman outside Settings (the running kernel's
-  // modules are gone, or this program or one of those libraries was replaced on disk): the session must restart.
-  [[nodiscard]] bool restartNeeded() const noexcept { return m_restartNeeded || m_sessionOutdated; }
+  // What installed updates, from here or from a terminal, need a restart for (session_outdated.h).
+  [[nodiscard]] const session_outdated::Need& restart() const noexcept { return m_restart; }
+  [[nodiscard]] bool restartNeeded() const noexcept { return static_cast<bool>(m_restart); }
+  // What was updated, in one sentence; for restartNeeded().
+  [[nodiscard]] std::string restartReason() const;
+  // Reads that again, from files alone: no service starts. For a menu that opens long after the last load.
+  void readRestart();
 
   // Reads the session service (D-Bus activates it); the page calls this when it opens.
   void refresh();
@@ -228,9 +233,8 @@ private:
   struct Flatpaks;
   std::shared_ptr<Flatpaks> m_flatpaks;
   void runFlatpak(std::shared_ptr<Flatpaks> run);
-  bool m_restartNeeded = false;
   // Read again each time Update1's properties load, which it changes after any package database change.
-  bool m_sessionOutdated = false;
+  session_outdated::Need m_restart;
   bool m_tonight = false;
   std::string m_snapshots;
   std::function<void(bool)> m_updateWaiter;

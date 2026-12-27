@@ -1,8 +1,8 @@
 diff --git a/alloc.c b/alloc.c
-index 241f8d7..d0b71f2 100644
+index 9af7fdc..e2ccf45 100644
 --- a/alloc.c
 +++ b/alloc.c
-@@ -865,6 +865,28 @@ update_layers_order(struct liftoff_output *output)
+@@ -880,6 +880,28 @@ update_layers_order(struct liftoff_output *output)
  	return order_changed;
  }
  
@@ -31,7 +31,7 @@ index 241f8d7..d0b71f2 100644
  static int
  reuse_previous_alloc(struct liftoff_output *output, drmModeAtomicReq *req,
  		     uint32_t flags)
-@@ -890,6 +912,12 @@ reuse_previous_alloc(struct liftoff_output *output, drmModeAtomicReq *req,
+@@ -905,6 +927,12 @@ reuse_previous_alloc(struct liftoff_output *output, drmModeAtomicReq *req,
  		}
  	}
  

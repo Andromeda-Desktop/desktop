@@ -44,6 +44,10 @@ namespace andromeda {
     void ready();
     // An output's power change finished: ends the hold when it was the last one the sleep waited for.
     void outputSettled();
+    // A sleep is on its way or runs: the session heard of its start and not of its end.
+    [[nodiscard]] bool sleeping() const {
+      return m_hold == Hold::Waiting || m_hold == Hold::Darkening || m_hold == Hold::Dark || m_hold == Hold::Released;
+    }
     // No sleep runs, and the last one's resume is done.
     [[nodiscard]] bool systemAwake() const { return m_hold == Hold::Awake; }
     // The session is awake, and something still holds up the system's resume.

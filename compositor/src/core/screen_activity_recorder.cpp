@@ -27,6 +27,14 @@ namespace andromeda {
       return ts.tv_sec;
     }
 
+    // Seconds since boot, suspends included. Pauses are measured with it: the wall clock, which the log's entries carry,
+    // jumps when the time is set.
+    std::int64_t uptime() {
+      timespec ts{};
+      clock_gettime(CLOCK_BOOTTIME, &ts);
+      return ts.tv_sec;
+    }
+
     // Seconds the machine spent suspended since boot.
     std::int64_t sleptSeconds() {
       timespec boot{};
@@ -71,7 +79,7 @@ namespace andromeda {
       m_energy.parse(readFile(appEnergyPath()));
     }
     const std::int64_t now = unixNow();
-    m_lastInput = now;
+    m_lastInput = uptime();
     m_sleptSeconds = sleptSeconds();
     m_log.setScreenOn(true, now);
     writeLog(now);
@@ -120,10 +128,10 @@ namespace andromeda {
   }
 
   void ScreenActivityRecorder::inputActivity() {
-    const std::int64_t now = unixNow();
-    // A suspend leaves a gap between inputs; within a stream of input the clocks are not read.
+    const std::int64_t now = uptime();
+    // A suspend leaves a gap between inputs; within a stream of input the other clocks are not read.
     if (now - m_lastInput >= kMinSleepSeconds) {
-      checkSleep(now);
+      checkSleep(unixNow());
     }
     m_lastInput = now;
     if (m_activity == SessionActivity::Idle && m_events) {
@@ -155,12 +163,12 @@ namespace andromeda {
     const bool wasActive = m_activity == SessionActivity::Active;
     m_activity = activity;
     if (activity == SessionActivity::Active) {
-      m_lastInput = now;
+      m_lastInput = uptime();
       m_log.setUserIdle(false, now);
       armCountdown();
     } else if (wasActive) {
       // An idle pause began at the last input, so idle time starts there; a lock starts it now.
-      m_log.setUserIdle(true, activity == SessionActivity::Idle ? m_lastInput : now);
+      m_log.setUserIdle(true, activity == SessionActivity::Idle ? now - (uptime() - m_lastInput) : now);
     }
     writeLog(now);
     write(false);
@@ -169,13 +177,12 @@ namespace andromeda {
 
   int ScreenActivityRecorder::onIdleCheck(void* data) {
     auto* self = static_cast<ScreenActivityRecorder*>(data);
-    const std::int64_t now = unixNow();
-    self->checkSleep(now);
+    self->checkSleep(unixNow());
     if (self->m_inhibited || self->m_activity != SessionActivity::Active) {
       self->m_timerArmed = false;
       return 0;
     }
-    const std::int64_t quiet = now - self->m_lastInput;
+    const std::int64_t quiet = uptime() - self->m_lastInput;
     if (quiet >= ScreenActivityLog::kIdleAfter) {
       self->m_timerArmed = false;
       if (self->m_events) {
@@ -260,10 +267,10 @@ namespace andromeda {
 
   void ScreenActivityRecorder::write(bool force) {
     const std::int64_t now = unixNow();
-    if (!m_persist || (!force && now - m_writtenAt < kWriteEverySeconds)) {
+    if (!m_persist || (!force && uptime() - m_writtenAt < kWriteEverySeconds)) {
       return;
     }
-    m_writtenAt = now;
+    m_writtenAt = uptime();
     saveFile(screenActivityPath(), m_log.snapshot(now));
     // cpu.stat reads go to the worker with the writes; the results are booked on the main thread.
     struct Usage {
