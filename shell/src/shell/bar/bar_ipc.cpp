@@ -297,7 +297,10 @@ std::string Bar::setBarHideIpc(std::string_view args) {
       piece.wanted = true;
       piece.shown = 1.0F;
     }
-    const auto spec = computeBarSurfaceSpec(instance->barConfig, m_config->config().shell.shadow);
+    const WaylandOutput* output = m_platform->findOutputByWl(instance->output);
+    const auto spec = output != nullptr
+        ? barSurfaceSpecOn(instance->barConfig, m_config->config(), *output)
+        : computeBarSurfaceSpec(instance->barConfig, m_config->config().shell.shadow);
     instance->surface->setMargins(spec.marginTop, spec.marginRight, spec.marginBottom, spec.marginLeft);
     instance->surface->requestSize(spec.surfaceWidth, spec.surfaceHeight);
     instance->surface->requestLayout();

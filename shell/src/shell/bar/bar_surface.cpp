@@ -18,6 +18,7 @@
 #include "shell/bar/bar_corner_shape.h"
 #include "shell/bar/bar_fixed_start.h"
 #include "shell/bar/bar_reserved_zone.h"
+#include "shell/chrome_edges.h"
 #include "shell/bar/widget.h"
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/bar/widgets/plugin_widget.h"
@@ -293,30 +294,29 @@ namespace bar_detail {
       return;
     }
     const bool bare = barInkFollowsBackdrop(barIsBare(instance.barConfig), Style::reduceTransparency());
-    instance.scrim->setVisible(bare);
-    if (!bare) {
+    if (bare) {
+      applyBackdropTone(*instance.sceneRoot, barInkTone(instance.ink));
+    }
+    // Dark ink stands on the bare wallpaper; a wash behind it would show as a pale band.
+    const bool shaded = bare && instance.ink == BarInk::Light;
+    instance.scrim->setVisible(shaded);
+    if (!shaded) {
       return;
     }
-    applyBackdropTone(*instance.sceneRoot, barInkTone(instance.ink));
-    const bool bright = instance.ink == BarInk::Dark;
-    const float tone = bright ? 1.0F : 0.0F;
     const bool fromEnd = instance.barConfig.position == "bottom" || instance.barConfig.position == "right";
     const bool vertical = instance.barConfig.position == "left" || instance.barConfig.position == "right";
-    const auto [bounds, profile] = bar_scrim::layout(
-        instance.scrimMenu, instance.sceneRoot->width(), instance.sceneRoot->height(), vertical, fromEnd, bright
-    );
+    const auto [bounds, profile] =
+        bar_scrim::layout(instance.sceneRoot->width(), instance.sceneRoot->height(), vertical, fromEnd);
     instance.scrim->setPosition(bounds.x, bounds.y);
     instance.scrim->setSize(bounds.width, bounds.height);
-    const auto stop = [tone](bar_scrim::Stop value) {
-      return GradientStop{value.at, rgba(tone, tone, tone, value.alpha)};
-    };
+    const auto stop = [](bar_scrim::Stop value) { return GradientStop{value.at, rgba(0.0F, 0.0F, 0.0F, value.alpha)}; };
     instance.scrim->setStyle(
         RoundedRectStyle{
             .fill = rgba(0.0F, 0.0F, 0.0F, 0.0F),
             .border = rgba(0.0F, 0.0F, 0.0F, 0.0F),
             .fillMode = FillMode::LinearGradient,
             .gradientDirection = vertical ? GradientDirection::Horizontal : GradientDirection::Vertical,
-            .gradientStops = {stop(profile[0]), stop(profile[1]), stop(profile[2]), stop(profile[3])},
+            .gradientStops = {stop(profile[0]), stop(profile[1]), stop(profile[2]), stop(profile[2])},
             .radius = 0.0F,
             .softness = 0.0F,
             .borderWidth = 0.0F,
@@ -393,6 +393,20 @@ namespace bar_detail {
     }
 
     spec.exclusiveZone = shell::chromeReservesEdge(barConfig.hide) ? reservedBarExclusiveZone(barConfig, shadowConfig) : 0;
+    return spec;
+  }
+
+  BarSurfaceSpec barSurfaceSpecOn(const BarConfig& barConfig, const Config& config, const WaylandOutput& output) {
+    BarSurfaceSpec spec = computeBarSurfaceSpec(barConfig, config.shell.shadow);
+    if (!shell::chromeReservesEdge(barConfig.hide)) {
+      // At zone 0 the compositor would put it past the dock, which leaves the bar's own place free.
+      spec.exclusiveZone = kBarPlacedFromScreenEdge;
+      const shell::ChromeEdges others = shell::otherBarEdges(config, output, barConfig);
+      spec.marginTop += others.top;
+      spec.marginRight += others.right;
+      spec.marginBottom += others.bottom;
+      spec.marginLeft += others.left;
+    }
     return spec;
   }
 
@@ -712,8 +726,12 @@ namespace {
           const float heads = sectionWidth(instance.centerWidgets, taskbar, gap);
           const auto fixed = bar_fixed_start::layout(barAreaW, heads, instance.barConfig.scale);
           instance.fixedStart = fixed.start;
-          // The stats take the first place, once there is one for the live things too.
-          const bool stats = fixed.places > 1 && instance.startWidgets.size() > 1;
+          // The stats take the first place, once there is one for the live things too. The bar may have either alone: one
+          // turned off in Settings stays in the lane without a widget.
+          const bool numbersToo = std::ranges::any_of(instance.startWidgets, [](const auto& item) {
+            return dynamic_cast<const StatsWidget*>(item.get()) != nullptr;
+          });
+          const bool stats = numbersToo && fixed.places >= static_cast<int>(instance.startWidgets.size());
           for (auto& item : instance.startWidgets) {
             if (auto* live = dynamic_cast<LivePlacesWidget*>(item.get()); live != nullptr) {
               live->setPlaces(fixed.dot ? 1 : fixed.places - (stats ? 1 : 0), fixed.dot);
@@ -1407,7 +1425,6 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
     );
   }
   if (instance.scrim != nullptr) {
-    instance.scrimMenu = {barAreaX, barAreaY, barAreaW, barAreaH};
     applyBareInk(instance);
   }
   if (instance.edgeLine != nullptr) {

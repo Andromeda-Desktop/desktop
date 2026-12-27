@@ -688,6 +688,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   settings::RegistryEnvironment env;
   if (m_config != nullptr) {
     env.shellAvatarPath = shell::resolvedAvatarPath(m_accounts, m_config->config());
+    env.layoutBarStashed = m_config->hasStash(desktop_layout::kBarStash);
     env.layoutGlassStashed = m_config->hasStash(desktop_layout::kGlassStash);
   }
   if (m_compositorSettings != nullptr && m_compositorSettings->ready()) {

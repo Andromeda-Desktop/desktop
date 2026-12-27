@@ -17,6 +17,7 @@
 #include "render/render_target.h"
 #include "render/scene/input_area.h"
 #include "render/scene/node.h"
+#include "shell/chrome_edges.h"
 #include "shell/desktop/desktop_file_ops.h"
 #include "shell/desktop/desktop_icon_name.h"
 #include "shell/panel/panel_manager.h"
@@ -210,6 +211,8 @@ void DesktopIcons::sync() {
     m_output = first;
     open();
   } else if (want) {
+    const shell::ChromeEdges edges = shell::unreservedRestingEdges(m_config->config(), outputs.front());
+    m_surface->setMargins(edges.top, edges.right, edges.bottom, edges.left);
     rebuildCells();
   }
 }
@@ -232,7 +235,9 @@ void DesktopIcons::open() {
       rebuildCells();
     });
   }
-  // Covers the usable area (exclusive zone 0), under windows; the keyboard only after a click on it.
+  // Covers the usable area (exclusive zone 0) that no resting bar or dock stands on, under windows; the keyboard only
+  // after a click on it.
+  const shell::ChromeEdges edges = shell::unreservedRestingEdges(m_config->config(), m_wayland->outputs().front());
   m_surface = std::make_unique<LayerSurface>(
       *m_wayland,
       LayerSurfaceConfig{
@@ -240,6 +245,10 @@ void DesktopIcons::open() {
           .layer = LayerShellLayer::Bottom,
           .anchor = LayerShellAnchor::Top | LayerShellAnchor::Bottom | LayerShellAnchor::Left | LayerShellAnchor::Right,
           .exclusiveZone = 0,
+          .marginTop = edges.top,
+          .marginRight = edges.right,
+          .marginBottom = edges.bottom,
+          .marginLeft = edges.left,
           .keyboard = LayerShellKeyboard::OnDemand,
       }
   );
