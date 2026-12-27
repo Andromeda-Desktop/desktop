@@ -292,6 +292,7 @@ namespace {
     OnScreenKeyboardConfig onScreenKeyboard;
     Palette palette;
     bool pureBlack = false;
+    float uiScale = Tokens::interfaceDefaultScale;
     std::string language; // the loaded catalog; shell.lang is empty when the language follows the session
     std::uint32_t clockInkFrom = 0;
     std::uint32_t clockInkTo = 0;
@@ -378,7 +379,7 @@ namespace {
         .dim = lock.tintIntensity,
         .input =
             {.layout = authLayoutFromName(lock.layout),
-             .scale = 1.0F,
+             .scale = snapshot.uiScale,
              .clockSize = clockSizeFor(lock.clockSize),
              .clockLines = std::max<int>(1, static_cast<int>(lines.size())),
              .clockFill = clockFillsSpace(lock.clockSize),
@@ -398,9 +399,9 @@ namespace {
     const auto size = std::filesystem::file_size(source, ec);
     const auto mtime = std::filesystem::last_write_time(source, ec).time_since_epoch().count();
     std::string id = std::format(
-        "{}|{}|{}|{:.3f}|{:.3f}|{:.3f}|{}|{}|{}|{}|{}|{}", source.string(), size, mtime, look.blur, look.dim,
+        "{}|{}|{}|{:.3f}|{:.3f}|{:.3f}|{}|{}|{}|{}|{}|{}|{:.3f}", source.string(), size, mtime, look.blur, look.dim,
         kBakedBlur, static_cast<int>(look.input.layout), look.input.clockSize, look.input.clockFill,
-        look.input.clockLines, look.slots.greeting, look.slots.glassClock
+        look.input.clockLines, look.slots.greeting, look.slots.glassClock, look.input.scale
     );
     for (const auto& [width, height] : look.screens) {
       id += std::format("|{}x{}", width, height);
@@ -844,6 +845,7 @@ namespace {
     lockscreen.insert_or_assign("blur_intensity", static_cast<double>(ls.blurIntensity));
     lockscreen.insert_or_assign("tint_intensity", static_cast<double>(ls.tintIntensity));
     lockscreen.insert_or_assign("logo", ls.logo);
+    lockscreen.insert_or_assign("ui_scale", static_cast<double>(config.uiScale));
     // The greeter validates these too; the text goes as the lock screen draws it (one line, 24 characters).
     lockscreen.insert_or_assign("greeting", ls.greeting);
     // A text past the greeter's byte limit (many combining marks) goes empty, so the rest of the table still applies.
@@ -1244,6 +1246,7 @@ namespace {
         .onScreenKeyboard = c.onScreenKeyboard,
         .palette = ::palette,
         .pureBlack = c.theme.pureBlackDark,
+        .uiScale = c.accessibility.uiScale,
         .language = std::string(i18n::Service::instance().language()),
         .clockInkFrom = g_clockInkFrom,
         .clockInkTo = g_clockInkTo,

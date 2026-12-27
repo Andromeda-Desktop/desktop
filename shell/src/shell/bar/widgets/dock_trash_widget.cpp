@@ -38,7 +38,7 @@ void DockTrashWidget::create() {
       openMenu();
     }
   });
-  area->addChild(ui::glyph({.out = &m_glyph, .glyph = "trash", .glyphSize = Style::baseGlyphSize * m_contentScale}));
+  area->addChild(ui::glyph({.out = &m_glyph, .glyph = "trash", .glyphSize = Tokens::componentBarIcon * m_contentScale}));
   setRoot(std::move(area));
   sync();
 }
@@ -68,7 +68,7 @@ void DockTrashWidget::doLayout(Renderer& renderer, float /*containerWidth*/, flo
   if (m_glyph == nullptr || root() == nullptr) {
     return;
   }
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
   sync();
   m_glyph->measure(renderer);
   root()->setSize(m_glyph->width(), m_glyph->height());

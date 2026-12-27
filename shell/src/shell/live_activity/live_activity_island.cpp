@@ -2042,7 +2042,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   restContent->addChild(ui::glyph({
       .out = &inst.callGlyph,
       .glyph = "phone-call",
-      .glyphSize = Tokens::componentIslandIcon,
+      .glyphSize = Tokens::componentBarIcon,
       .color = colorSpecFromRole(ColorRole::Success),
       .visible = false,
   }));

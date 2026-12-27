@@ -47,6 +47,8 @@ namespace greeter::config {
     std::string keyboardOpen = "touch";   // never | touch | click
     // The shell's language as a catalog tag ("ne", "zh-Hans"); empty = the system language.
     std::string language;
+    // The shell's accessibility.ui_scale, 0.75..1.5; empty in a file synced before it was sent.
+    std::optional<double> uiScale;
   };
   // 24 characters of at most 8 bytes each (a base and its marks).
   inline constexpr std::size_t kGreetingTextBytes = 192;
