@@ -1,0 +1,75 @@
+--- a/include/wlr/render/interface.h
++++ b/include/wlr/render/interface.h
+@@ -36,6 +36,8 @@
+ 		void (*done)(void *data, bool ok), void *data);
+ 	void (*cancel_kick)(struct wlr_renderer *renderer,
+ 		void (*done)(void *data, bool ok), void *data);
++	uint32_t (*buffer_read_format)(struct wlr_renderer *renderer,
++		struct wlr_buffer *buffer);
+ };
+ 
+ void wlr_renderer_init(struct wlr_renderer *renderer,
+--- a/include/wlr/render/wlr_renderer.h
++++ b/include/wlr/render/wlr_renderer.h
+@@ -132,6 +132,13 @@
+ 	void (*done)(void *data, bool ok), void *data);
+ 
+ /**
++ * The preferred format for reading buffers like this one back, or
++ * DRM_FORMAT_INVALID. The buffer's contents do not matter.
++ */
++uint32_t wlr_renderer_buffer_read_format(struct wlr_renderer *renderer,
++	struct wlr_buffer *buffer);
++
++/**
+  * Allocate and initialise a new render timer.
+  */
+ struct wlr_render_timer *wlr_render_timer_create(struct wlr_renderer *renderer);
+--- a/render/wlr_renderer.c
++++ b/render/wlr_renderer.c
+@@ -1,4 +1,5 @@
+ #include <assert.h>
++#include <drm_fourcc.h>
+ #include <fcntl.h>
+ #include <stdbool.h>
+ #include <stdlib.h>
+@@ -320,6 +321,21 @@
+ 	}
+ }
+ 
++uint32_t wlr_renderer_buffer_read_format(struct wlr_renderer *renderer,
++		struct wlr_buffer *buffer) {
++	if (renderer->impl->buffer_read_format) {
++		return renderer->impl->buffer_read_format(renderer, buffer);
++	}
++
++	struct wlr_texture *texture = wlr_texture_from_buffer(renderer, buffer);
++	if (texture == NULL) {
++		return DRM_FORMAT_INVALID;
++	}
++	uint32_t format = wlr_texture_preferred_read_format(texture);
++	wlr_texture_destroy(texture);
++	return format;
++}
++
+ void wlr_renderer_kick(struct wlr_renderer *renderer,
+ 		void (*done)(void *data, bool ok), void *data) {
+ 	if (!renderer->impl->kick) {
+--- a/types/ext_image_capture_source_v1/base.c
++++ b/types/ext_image_capture_source_v1/base.c
+@@ -85,14 +85,8 @@
+ 		return DRM_FORMAT_INVALID;
+ 	}
+ 
+-	struct wlr_texture *texture = wlr_texture_from_buffer(renderer, buffer);
++	uint32_t format = wlr_renderer_buffer_read_format(renderer, buffer);
+ 	wlr_buffer_unlock(buffer);
+-	if (texture == NULL) {
+-		return DRM_FORMAT_INVALID;
+-	}
+-
+-	uint32_t format = wlr_texture_preferred_read_format(texture);
+-	wlr_texture_destroy(texture);
+ 
+ 	return format;
+ }

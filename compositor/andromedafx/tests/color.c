@@ -2317,6 +2317,14 @@ static bool test_shared_sdr_capture(struct fixture* fixture) {
        )
       && ok;
 
+  const uint32_t read_format = wlr_renderer_buffer_read_format(fixture->renderer, target_b);
+  ok = check(read_format != DRM_FORMAT_INVALID, "current target has a capture format") && ok;
+  ok = check(
+           wlr_renderer_buffer_read_format(fixture->renderer, target_a) == read_format,
+           "target with an older frame has the same capture format"
+       )
+      && ok;
+
   capture_texture = wlr_texture_from_buffer(fixture->renderer, target_b);
   ok = check(capture_texture != NULL, "second target refreshes the SDR capture texture") && ok;
   if (capture_texture != NULL) {

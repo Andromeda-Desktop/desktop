@@ -84,6 +84,8 @@ struct fx_texture_attribs {
 };
 
 struct wlr_texture* fx_texture_from_buffer(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer);
+// The format a capture of the buffer is read in. A buffer whose frame has no capture copy any more has one too.
+uint32_t fx_buffer_read_format(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer);
 
 void fx_texture_get_attribs(struct wlr_texture* texture, struct fx_texture_attribs* attribs);
 

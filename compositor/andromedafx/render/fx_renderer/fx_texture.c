@@ -1115,6 +1115,27 @@ struct wlr_texture* fx_texture_from_buffer(struct wlr_renderer* wlr_renderer, st
   }
 }
 
+uint32_t fx_buffer_read_format(struct wlr_renderer* wlr_renderer, struct wlr_buffer* buffer) {
+  struct wlr_dmabuf_attributes dmabuf;
+  struct wlr_texture* texture = NULL;
+  if (fx_renderer_context_home(wlr_renderer) && wlr_buffer_get_dmabuf(buffer, &dmabuf)) {
+    struct fx_renderer* renderer = fx_get_renderer(wlr_renderer);
+    struct fx_framebuffer* framebuffer = fx_framebuffer_get_or_create(renderer, buffer);
+    if (framebuffer != NULL) {
+      fx_framebuffer_drop_shadow(framebuffer);
+      texture = fx_texture_from_framebuffer(renderer, framebuffer, buffer);
+    }
+  } else {
+    texture = fx_texture_from_buffer(wlr_renderer, buffer);
+  }
+  if (texture == NULL) {
+    return DRM_FORMAT_INVALID;
+  }
+  const uint32_t format = wlr_texture_preferred_read_format(texture);
+  wlr_texture_destroy(texture);
+  return format;
+}
+
 void fx_texture_get_attribs(struct wlr_texture* wlr_texture, struct fx_texture_attribs* attribs) {
   struct fx_texture* texture = fx_get_texture(wlr_texture);
   *attribs = (struct fx_texture_attribs){

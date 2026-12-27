@@ -389,6 +389,7 @@ static const struct wlr_renderer_impl renderer_impl = {
     .defer_submits = fx_renderer_defer_submits,
     .kick = fx_renderer_kick,
     .cancel_kick = fx_renderer_cancel_kick,
+    .buffer_read_format = fx_buffer_read_format,
 };
 
 static const struct wlr_render_timer_impl render_timer_impl = {
