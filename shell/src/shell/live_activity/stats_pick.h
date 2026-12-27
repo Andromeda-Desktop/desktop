@@ -15,7 +15,8 @@
 #include <vector>
 
 // What the stats pill says: up to three plain numbers the user picks and orders (user, 2026-12-25: "12%  24G  54°"),
-// without names: the symbol before each says what it is and fills up to its level (StatsSymbol). The pill's width comes from the widest usual value of each, so it stays still while the numbers change.
+// without names: the symbol before each says what it is (StatsSymbol). The pill's width comes from the widest usual value
+// of each, so it stays still while the numbers change.
 namespace stats_pick {
 
   enum class Metric : std::uint8_t { Cpu, Memory, CpuTemperature, Gpu, GpuTemperature, Network, FrameRate };
@@ -120,29 +121,7 @@ namespace stats_pick {
     return std::nullopt;
   }
 
-  // How full its symbol is, 0 to 1; none: it has no top to be measured against. A temperature runs from a cool computer
-  // to one that slows down.
-  inline constexpr double kCool = 30.0;
-  inline constexpr double kSlows = 95.0;
-  [[nodiscard]] inline std::optional<float> level(Metric metric, const Reading& reading) {
-    const auto of = [](const std::optional<double>& value, double from, double to) -> std::optional<float> {
-      return value.has_value() ? std::optional(static_cast<float>(std::clamp((*value - from) / (to - from), 0.0, 1.0)))
-                               : std::nullopt;
-    };
-    switch (metric) {
-    case Metric::Cpu: return of(reading.cpu, 0.0, 100.0);
-    case Metric::Gpu: return of(reading.gpu, 0.0, 100.0);
-    case Metric::CpuTemperature: return of(reading.cpuTemperature, kCool, kSlows);
-    case Metric::GpuTemperature: return of(reading.gpuTemperature, kCool, kSlows);
-    case Metric::Memory:
-      return reading.memoryUsedMb.has_value() && reading.memoryTotalMb > 0
-          ? of(static_cast<double>(*reading.memoryUsedMb), 0.0, static_cast<double>(reading.memoryTotalMb))
-          : std::nullopt;
-    case Metric::Network:
-    case Metric::FrameRate: return std::nullopt;
-    }
-    return std::nullopt;
-  }
+  inline constexpr double kSlows = 95.0; // degrees from which the computer slows itself down
 
   // Too hot: from here on the computer slows itself down. It stays so until it has cooled by a few degrees, so the
   // colour does not flicker. Nothing else is a warning: a busy processor is one that works.

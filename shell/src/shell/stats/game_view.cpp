@@ -298,19 +298,18 @@ void GameView::sync() {
   const SystemStats now = m_services.monitor != nullptr ? m_services.monitor->latest() : SystemStats{};
   m_part->sync(now);
   const std::optional<double> cpu = now.cpuUsageAvailable ? std::optional(now.cpuUsagePercent) : std::nullopt;
-  const std::optional<double> memory = now.ramTotalMb > 0 ? std::optional(now.ramUsagePercent) : std::nullopt;
-  // The temperature where there is a sensor, for that is what a game changes; the symbol fills with the load.
+  // The temperature where there is a sensor, for that is what a game changes.
   const auto part = [](const std::optional<double>& celsius, const std::optional<double>& load) {
     return celsius ? stats_pick::degrees(*celsius) : load ? stats_pick::percent(*load) : std::string();
   };
-  const std::array<std::pair<std::string, std::optional<double>>, 3> values{{
-      {part(now.gpuTempC, now.gpuUsagePercent), now.gpuUsagePercent},
-      {part(now.cpuTempAvailable ? now.cpuTempC : std::nullopt, cpu), cpu},
-      {memory ? std::format("{:.1f} GB", static_cast<double>(now.ramUsedMb) / 1024.0) : std::string(), memory},
-  }};
+  const std::array<std::string, 3> values{
+      part(now.gpuTempC, now.gpuUsagePercent),
+      part(now.cpuTempAvailable ? now.cpuTempC : std::nullopt, cpu),
+      now.ramTotalMb > 0 ? std::format("{:.1f} GB", static_cast<double>(now.ramUsedMb) / 1024.0) : std::string(),
+  };
   for (std::size_t i = 0; i < values.size(); ++i) {
     Reading& reading = m_readings[i];
-    const auto& [text, load] = values[i];
+    const std::string& text = values[i];
     if (reading.row->visible() != !text.empty()) {
       reading.row->setVisible(!text.empty());
       reading.row->setParticipatesInLayout(!text.empty());
@@ -320,7 +319,6 @@ void GameView::sync() {
       reading.value->setText(text);
       m_dirty = true;
     }
-    reading.symbol->set(static_cast<float>(load.value_or(0.0) / 100.0), false);
   }
 }
 

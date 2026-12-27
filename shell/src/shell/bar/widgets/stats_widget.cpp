@@ -92,7 +92,7 @@ void StatsWidget::useSet(bool game) {
   m_metrics = stats_pick::parse(game ? m_options.showInGame : m_options.show);
   m_shown.clear();
   m_texts.clear();
-  m_levels.clear();
+  m_hot.clear();
   retain(retained);
   read();
 }
@@ -266,7 +266,6 @@ void StatsWidget::read() {
   std::vector<std::string> usual;
   std::vector<std::string> texts;
   std::vector<TooltipRow> rows;
-  std::vector<float> levels;
   for (const Metric picked : m_metrics) {
     // Graphics without a sensor of their own share the processor's heat, as in most laptops.
     const bool shared = m_game && picked == Metric::GpuTemperature && !reading.gpuTemperature
@@ -283,11 +282,13 @@ void StatsWidget::read() {
       usual.push_back(stats_pick::usual(metric, reading));
       rows.push_back({.key = nameOf(metric), .value = *text});
       texts.push_back(*std::move(text));
-      // A tenth of a percent more changes no pixel.
-      levels.push_back(std::round(stats_pick::level(metric, reading).value_or(0.0F) * 100.0F) / 100.0F);
     }
   }
-  if (texts == m_texts && shown == m_shown && levels == m_levels) {
+  std::vector<bool> hot;
+  for (std::size_t i = 0; i < shown.size(); ++i) {
+    hot.push_back(stats_pick::hot(shown[i], reading, m_slots[i].metric == shown[i] && m_slots[i].hot));
+  }
+  if (texts == m_texts && shown == m_shown && hot == m_hot) {
     return;
   }
   for (std::size_t i = 0; i < shown.size(); ++i) {
@@ -297,19 +298,18 @@ void StatsWidget::read() {
         slot.root->removeChild(slot.symbolNode);
       }
       slot.metric = shown[i];
-      slot.hot = false;
       slot.symbol = std::make_unique<StatsSymbol>(shown[i], m_contentScale);
       slot.symbolNode = slot.root->addChild(slot.symbol->takeRoot());
       slot.word->setText(shown[i] == Metric::GpuTemperature ? "GPU" : "");
     }
-    slot.hot = stats_pick::hot(shown[i], reading, slot.hot);
-    slot.symbol->set(levels[i], slot.hot);
+    slot.hot = hot[i];
+    slot.symbol->set(slot.hot);
     for (Label* label : {slot.word, slot.digits, slot.sign}) {
       const ColorRole quiet = label == slot.digits ? ColorRole::Label1 : ColorRole::Label2;
       label->setColor(colorSpecFromRole(slot.hot ? ColorRole::Warning : quiet));
     }
   }
-  m_levels = std::move(levels);
+  m_hot = std::move(hot);
   m_shown = std::move(shown);
   m_usual = std::move(usual);
   m_texts = std::move(texts);

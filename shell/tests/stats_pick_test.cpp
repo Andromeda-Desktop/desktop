@@ -23,7 +23,6 @@ int main() {
   TEST_CHECK(std::ranges::none_of(names(false), [](const Name& name) { return name.metric == Metric::FrameRate; }));
   TEST_CHECK(text(Metric::FrameRate, Reading{.frameRate = 143.6}) == "144fps");
   TEST_CHECK(split("144fps") == std::pair(std::string("144"), std::string("fps")));
-  TEST_CHECK(!level(Metric::FrameRate, Reading{.frameRate = 143.6}).has_value());
 
   const Reading reading{
       .cpu = 12.4,
@@ -61,11 +60,8 @@ int main() {
   TEST_CHECK(places(std::vector<float>{20.0F}, 10.0F, 50.0F) == std::vector<float>{20.0F});
   TEST_CHECK(places({}, 10.0F, 50.0F).empty());
 
-  // Symbols: how full, when it is too hot, and the small sign.
+  // When it is too hot, and the small sign.
   const Reading warm{.cpu = 12.0, .memoryUsedMb = 24576, .memoryTotalMb = 32768, .cpuTemperature = 94.0};
-  TEST_CHECK(std::abs(level(Metric::Cpu, warm).value() - 0.12F) < 0.001F);
-  TEST_CHECK(std::abs(level(Metric::Memory, warm).value() - 0.75F) < 0.001F);
-  TEST_CHECK(!level(Metric::Network, warm).has_value() && !level(Metric::Gpu, warm).has_value());
   TEST_CHECK(!hot(Metric::CpuTemperature, warm, false) && hot(Metric::CpuTemperature, warm, true));
   TEST_CHECK(hot(Metric::CpuTemperature, {.cpuTemperature = 95.0}, false));
   TEST_CHECK(!hot(Metric::Cpu, {.cpu = 100.0, .cpuTemperature = 99.0}, false));

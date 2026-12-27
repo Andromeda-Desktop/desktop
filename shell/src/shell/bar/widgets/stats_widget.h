@@ -112,7 +112,7 @@ private:
   std::vector<stats_pick::Metric> m_shown;  // the ones this computer can read
   std::vector<std::string> m_usual;         // of each shown one, its widest usual value
   std::vector<std::string> m_texts;
-  std::vector<float> m_levels;
+  std::vector<bool> m_hot;                  // whether each shown one is in the warning colour
   InputArea* m_area = nullptr;
   Box* m_plate = nullptr;
   Box* m_wash = nullptr;
