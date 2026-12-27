@@ -1133,6 +1133,11 @@ void Surface::requestFrameTick() {
   queueFrameWork(true, deltaMs);
 }
 
+bool Surface::redrawPending() const noexcept {
+  const bool invalidated = m_sceneRoot != nullptr && (m_sceneRoot->paintDirty() || m_sceneRoot->layoutDirty());
+  return m_redrawRequested || invalidated || m_retryTimer.active();
+}
+
 void Surface::renderNow() {
   if (m_running && m_configured) {
     cancelQueuedFrameWork();
