@@ -13,7 +13,7 @@ LIMITS=$ROOT/tests/counts-limits.tsv
 WINDOW_S=20
 REST_S=11 # past the shell's one-shot start-up work (the speaker offer runs 10 s after start)
 QUIET_US=400000 # longer than a pause inside an open, over before an open field's caret first blinks
-TICK_FROM_S=55 # leaves the wait for rest done before the minute ends
+TICK_FROM_S=58 # the wait for rest ends in the last second of the minute: the bar's stats repaint every 4 s
 # shellcheck source=tests/e2e/measure.sh
 source "$ROOT/tests/e2e/measure.sh"
 
@@ -47,9 +47,17 @@ session_body() {
   }
 
   sleep "$REST_S"
-  sleep $(((TICK_FROM_S - 10#$(date +%S) + 60) % 60))
-  snapshot
-  ticked() { (($(shell_frames) > shell0)); }
+  while :; do
+    sleep $(((TICK_FROM_S - 10#$(date +%S) + 60) % 60))
+    snapshot
+    ((10#$(date +%S) >= TICK_FROM_S)) && break # else the screen came to rest after the minute
+  done
+  local minute
+  minute=$(date +%H:%M)
+  # Only a repaint of the new minute is the tick; a stats repaint before it is not.
+  ticked() {
+    [[ $(date +%H:%M) != "$minute" ]] && log_since "$OUT/noctalia.log" 0 "^$(date +%H:%M):00.*frame-stats "
+  }
   WAIT_S=15 wait_for "the bar did not draw the clock tick" ticked
   scene tick
 
@@ -59,7 +67,6 @@ session_body() {
   msg status > "$OUT/status.json"
   result rest_panels_built "$(jq '[.panelsBuilt[] | select(.)] | length' "$OUT/status.json")"
 
-  local minute
   minute=$(date +%H%M)
   opened() { [[ $(msg panel-state) == "$1"* ]] && (($(shell_frames) > shell0)); }
   closed() {

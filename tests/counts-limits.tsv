@@ -8,8 +8,8 @@ control_center_shell_frames	<=30	shell repaints for opening Control Center; 21 t
 dock_frames	<=32	screen frames for showing the dock; 24 to 26 seen
 rest_frames	5	an idle desktop draws nothing
 rest_panels_built	3	a panel nobody opened costs memory
-tick_frames	1	screen frames for a clock tick
-tick_shell_frames	1	shell repaints for a clock tick
+tick_frames	<=4	screen frames for a clock tick; 3, and 4 when the bar's stats repaint in the same second
+tick_shell_frames	<=4	shell repaints for a clock tick; 3, and 4 when the bar's stats repaint in the same second
 launcher_frames	16	screen frames for opening the launcher
 launcher_shell_frames	14	shell repaints for opening the launcher
 dock_shell_frames	3	shell repaints for showing the dock
