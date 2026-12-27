@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
@@ -494,16 +495,13 @@ namespace settings {
       content.addChild(pieces::note(i18n::tr("settings.privacy.screen-input-note"), scale));
     }
 
-    // One way to sign in: what it is, how it stands, and its page; `on` is its switch, once it is set up.
+    // One way to sign in: what it is, how it stands, and its page.
     void addWay(
         Flex& ways, std::string_view glyph, const std::string& name, std::string state, std::string_view kind,
-        bool opens, std::unique_ptr<Node> on, const SettingsPrivacyContext& ctx
+        bool opens, const SettingsPrivacyContext& ctx
     ) {
       const float scale = ctx.scale;
       auto acts = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-      if (on != nullptr) {
-        acts->addChild(std::move(on));
-      }
       if (opens) {
         acts->addChild(
             chevronButton(name, scale, [open = ctx.openDetail, detail = "privacy:" + name + "\t" + std::string(kind)] {
@@ -527,11 +525,12 @@ namespace settings {
     }
 
     void addSignIn(Flex& content, const SettingsPrivacyContext& ctx) {
+      content.addChild(pieces::heading(i18n::tr("settings.privacy.ways"), ctx.scale));
       auto ways = pieces::thirds(ctx.scale);
       if (ctx.password != nullptr) {
         addWay(
             *ways, "key", i18n::tr("settings.privacy.password"), i18n::tr("settings.privacy.password-use"), "password",
-            true, nullptr, ctx
+            true, ctx
         );
       }
       const std::string unavailable = i18n::tr("settings.privacy.not-available");
@@ -545,22 +544,45 @@ namespace settings {
         }
       }
       addWay(
-          *ways, "face-id", i18n::tr("settings.privacy.face-unlock"), std::move(face), "face", ctx.biometricsKnown,
-          faceReady ? settingToggle(ctx.faceUnlock, {"lockscreen", "face"}, ctx) : nullptr, ctx
+          *ways, "face-id", i18n::tr("settings.privacy.face-unlock"), std::move(face), "face", ctx.biometricsKnown, ctx
       );
       const bool fingerReady = ctx.fingerPresent && !ctx.fingers.empty();
       addWay(
           *ways, "fingerprint", i18n::tr("settings.privacy.fingerprint"),
           fingerReady ? countText(ctx.fingers.size(), "settings.privacy.fingers-one", "settings.privacy.fingers-many")
                       : (ctx.fingerPresent ? notSetUp : unavailable),
-          "finger", ctx.biometricsKnown,
-          fingerReady ? settingToggle(ctx.fingerprintUnlock, {"lockscreen", "fingerprint"}, ctx) : nullptr, ctx
+          "finger", ctx.biometricsKnown, ctx
       );
       content.addChild(std::move(ways));
+
       const RowPieces rows(*ctx.factory, ctx.rows);
-      if (const SettingEntry* row = rows.row("shell.password_style"); row != nullptr) {
-        rows.line(content, row, row->title);
+      const float scale = rows.scale();
+      auto card = group::card(scale);
+      const auto admin = [&](std::string_view key, bool on, const std::function<void(bool)>& set) {
+        card->addChild(group::row(
+            i18n::tr(key), ui::toggle({.checked = on, .scale = scale, .onChange = set}), scale
+        ));
+      };
+      rows.control(*card, rows.row("lockscreen.face"), i18n::tr("settings.privacy.face-unlocks"));
+      if (faceReady && ctx.faceAdminKnown) {
+        admin("settings.privacy.face-admin", ctx.faceAdmin, ctx.setFaceAdmin);
       }
+      rows.control(*card, rows.row("lockscreen.face_on_request"), i18n::tr("settings.lock-page.face-tap"));
+      rows.control(*card, rows.row("lockscreen.fingerprint"), i18n::tr("settings.privacy.finger-unlocks"));
+      if (fingerReady && ctx.fingerAdminKnown) {
+        admin("settings.privacy.finger-admin", ctx.fingerAdmin, ctx.setFingerAdmin);
+      }
+      rows.control(
+          *card, rows.row("lockscreen.allow_empty_password"), i18n::tr("settings.lock-page.empty-password")
+      );
+      if (const SettingEntry* row = rows.row("shell.password_style"); row != nullptr) {
+        rows.control(*card, row, row->title);
+      }
+      if (!card->children().empty()) {
+        group::rule(*card, scale);
+        content.addChild(std::move(card));
+      }
+      addStatus(content, ctx);
     }
 
     // One thing apps may use: its name, and the icons of the apps that do.

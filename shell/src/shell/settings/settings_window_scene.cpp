@@ -44,7 +44,10 @@
 #include "shell/settings/settings_content_desktop_layout.h"
 #include "shell/settings/settings_content_dock.h"
 #include "shell/settings/settings_content_launcher.h"
+#include "shell/lockscreen/lock_screen.h"
+#include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/settings/settings_content_lock.h"
+#include "time/time_format.h"
 #include "shell/settings/settings_content_notifications.h"
 #include "shell/settings/settings_content_plugins.h"
 #include "shell/settings/settings_content_screenshot.h"
@@ -1188,7 +1191,47 @@ void SettingsWindow::addDockContent(
     requestSceneRebuild();
   };
   ctx.addScreen = [this] { openMonitorOverrideCreateDialog(std::nullopt); };
+  const std::string screen =
+      settings::findDockMonitorOverride(cfg.dock, m_selectedMonitorOverride) != nullptr ? m_selectedMonitorOverride
+                                                                                        : std::string{};
+  ctx.pinnedPath = screen.empty() ? std::vector<std::string>{"dock", "pinned"}
+                                  : std::vector<std::string>{"dock", "monitor", screen, "pinned"};
+  ctx.pinned = [this, screen] {
+    const DockConfig& dock = m_config->config().dock;
+    const auto* override = settings::findDockMonitorOverride(dock, screen);
+    return override != nullptr ? resolveDockMonitorOverride(dock, *override).pinned : dock.pinned;
+  };
+  ctx.page = &m_dockPage;
+  ctx.highlight = m_highlightKey;
+  ctx.rebuild = [this] { requestContentRebuild(); };
+  ctx.openBar = [this] { navigateTo("bar"); };
   settings::addSettingsDock(*m_contentContainer, ctx);
+}
+
+bool SettingsWindow::lockVideoBroken(const std::string& file) {
+  if (LockScreen::liveWallpaperType(file) != "video") {
+    return false;
+  }
+  if (file != m_lockVideoFile) {
+    m_lockVideoFile = file;
+    m_lockVideoBroken = false;
+    const auto redraw = [this, alive = std::weak_ptr<void>(m_aliveGuard), file] {
+      if (!alive.expired() && m_lockVideoFile == file && isOpen()) {
+        requestContentRebuild();
+      }
+    };
+    // The still for the preview, and whether this machine can decode the video at all.
+    lock_thumbnail::request(file, redraw);
+    lock_thumbnail::checkDecoder(
+        file, [this, alive = std::weak_ptr<void>(m_aliveGuard), file, redraw](lock_thumbnail::Decoder decoder) {
+          if (!alive.expired() && m_lockVideoFile == file && decoder == lock_thumbnail::Decoder::Unknown) {
+            m_lockVideoBroken = true;
+            redraw();
+          }
+        }
+    );
+  }
+  return m_lockVideoBroken;
 }
 
 void SettingsWindow::addLockContent(const std::function<settings::SettingsContentContext()>& contentContext) {
@@ -1202,14 +1245,17 @@ void SettingsWindow::addLockContent(const std::function<settings::SettingsConten
       .renderer = &m_surface->renderTarget().renderer(),
       .wallpaper = pictureWallpaper(),
       .lock = m_config->config().lockscreen,
+      .parts = openParts(),
+      .animations = &m_animations,
+      .h24 = formatIs24Hour(m_config->config().shell.timeFormat),
+      .videoBroken = lockVideoBroken(m_config->config().lockscreen.wallpaper),
   };
   for (const auto* row : ctx.rows) {
     if (row->path.empty() && row->group == "~lock") {
       ctx.edit = row;
-    } else if (row->path.empty() && row->group == "unlock") {
-      ctx.manageFaces = row;
     }
   }
+  ctx.openUnlock = [this] { navigateTo("sign-in"); };
   settings::addSettingsLock(*m_contentContainer, ctx);
 }
 
@@ -1223,9 +1269,9 @@ void SettingsWindow::addBarContent(
       settings::SettingsBarContext{
           .rows = shownRows(),
           .factory = &factory,
-          .renderer = &m_surface->renderTarget().renderer(),
-          .wallpaper = pictureWallpaper(),
           .management = std::move(management),
+          .more = &m_barMore,
+          .rebuild = [this] { requestContentRebuild(); },
       }
   );
 }
@@ -1291,6 +1337,17 @@ void SettingsWindow::addDesktopLayoutContent(
   settings::addSettingsDesktopLayout(*m_contentContainer, ctx);
 }
 
+settings::OpenPart SettingsWindow::openParts() {
+  return {
+      .open = &m_openPart,
+      .highlight = m_highlightKey,
+      .rebuild = [this] {
+        m_highlightKey.clear();
+        requestContentRebuild();
+      },
+  };
+}
+
 void SettingsWindow::addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext) {
   if (m_buildPart != "windows") {
     return;
@@ -1303,6 +1360,7 @@ void SettingsWindow::addWindowsContent(const std::function<settings::SettingsCon
           .factory = &factory,
           .renderer = &m_surface->renderTarget().renderer(),
           .wallpaper = pictureWallpaper(),
+          .parts = openParts(),
       }
   );
 }
@@ -1412,6 +1470,7 @@ void SettingsWindow::rebuildSettingsContent() {
   m_soundOutputSlider = nullptr;
   m_soundInputSlider = nullptr;
   m_soundProgramSliders.clear();
+  m_soundPage.meter.clear();
   m_sessionActionSummaryLabels.clear();
   m_sessionActionsEditState.reset();
   ControlMotion controlMotion;
@@ -1482,7 +1541,8 @@ void SettingsWindow::rebuildSettingsContent() {
       continue;
     }
     m_buildPart = part->id;
-    if (pageRows && parts.size() > 1) {
+    // Users and password names its own groups, and its two parts interleave.
+    if (pageRows && parts.size() > 1 && m_selectedSection != "users-password") {
       addPartHeading(*part, scale);
     }
     if (pageRows) {
@@ -1559,8 +1619,8 @@ void SettingsWindow::rebuildSettingsContent() {
       addNetworkContent(scale, content);
       addPrintersContent(scale);
       addSoundContent(scale, content);
-      addUsersContent(scale, content);
       addPrivacyContent(scale, content);
+      addUsersContent(scale, content);
       addPowerContent(scale, content);
       addWallpaperContent(content);
       addAboutContent(scale);
@@ -2496,31 +2556,6 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
           },
       .searchText = "your setup export import backup settings transfer",
   });
-
-  // Faces and fingerprints are managed on Users and password; the Lock screen page links there.
-  {
-    auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {
-      return e.path == std::vector<std::string>{"lockscreen", "face_on_request"};
-    });
-    if (it != m_settingsRegistry.end()) {
-      settings::SettingEntry link{
-          .section = settings::SettingsSection::Security,
-          .group = "unlock",
-          .title = i18n::tr("settings.privacy.manage-biometrics"),
-          .subtitle = {},
-          .path = {},
-          .control =
-              settings::ButtonSetting{
-                  .label = i18n::tr("settings.privacy.manage-biometrics-button"),
-                  .action = [this] { navigateTo("sign-in"); },
-                  .glyph = {}
-              },
-          .searchText = "face fingerprint enroll add remove manage biometric",
-          .visibleWhen = [](const Config& c) { return c.lockscreen.enabled; },
-      };
-      m_settingsRegistry.insert(it + 1, std::move(link));
-    }
-  }
 
   if (m_openLockscreenWidgetEditor) {
     auto it = std::ranges::find_if(m_settingsRegistry, [](const settings::SettingEntry& e) {

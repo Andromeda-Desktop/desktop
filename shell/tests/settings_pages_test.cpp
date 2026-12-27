@@ -143,8 +143,8 @@ int main() {
   face.section = SettingsSection::Security;
   face.group = "unlock";
   face.path = {"lockscreen", "face"};
-  check(settingEntryOnPage(face, "lock-screen", "", ""), "lock screen rows are not on the Lock Screen page");
-  check(!settingEntryOnPage(face, "privacy", "", ""), "lock screen rows are still on the Privacy page");
+  check(settingEntryOnPage(face, "users-password", "", ""), "ways to unlock are not on Users and password");
+  check(!settingEntryOnPage(face, "privacy", "", ""), "ways to unlock are still on the Privacy page");
   SettingEntry motion;
   motion.section = SettingsSection::Appearance;
   motion.path = {"andromeda", "appearance", "reduce_motion"};

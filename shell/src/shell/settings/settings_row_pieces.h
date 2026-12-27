@@ -25,6 +25,18 @@ namespace settings {
     [[nodiscard]] std::unique_ptr<Node> draw(float width, std::function<std::string()> body) const;
   };
 
+  // The parts of a page that open in place, one at a time. The window clears `open` on leaving.
+  struct OpenPart {
+    std::string* open = nullptr;
+    // A search result's row, which may stand in a closed part.
+    std::string highlight;
+    // Draws the page again and lets the search result go, so that its part can be closed.
+    std::function<void()> rebuild;
+  };
+
+  // The symbol a row or link row starts with, where its drawing has one.
+  void lead(Flex& row, std::string_view glyph, float scale);
+
   // Draws a page's registry rows as its pieces: which row a piece stands for, what it writes, and the light on the one
   // a search result opened.
   class RowPieces {
@@ -62,6 +74,28 @@ namespace settings {
     [[nodiscard]] std::unique_ptr<Flex> pictures(
         const SettingEntry& row, std::initializer_list<std::string_view> order, Draw draw, Name name = {},
         float width = pieces::kChoiceWidth
+    ) const;
+
+    // Whether the part named `key` shows: it does while open, and for a search result among `rows`.
+    [[nodiscard]] bool opened(
+        const OpenPart& parts, std::string_view key, std::initializer_list<const SettingEntry*> rows
+    ) const;
+    // "More" or "Fewer" for a group's name line, over the part `key`; `name` is what a screen reader calls it.
+    [[nodiscard]] std::unique_ptr<Node> more(const OpenPart& parts, std::string_view key, std::string name) const;
+    // A row that opens its part under it; nothing when the page has none of `rows`.
+    void part(
+        Flex& card, const OpenPart& parts, std::string_view key, std::string title, std::string value,
+        std::initializer_list<const SettingEntry*> rows, const std::function<void(Flex&)>& fill,
+        std::string_view glyph = {}
+    ) const;
+    // A card's row with a slider at its end.
+    [[nodiscard]] std::unique_ptr<Flex> sliderRow(std::string title, pieces::Amount amount) const;
+    // A card's row: the name, and at the end the control the registry row asks for.
+    void control(Flex& card, const SettingEntry* row, std::string title) const;
+    // A select row of a card as words side by side, those of `order` first; nothing for a row the page has not.
+    void words(
+        Flex& card, const SettingEntry* row, std::string title, std::initializer_list<std::string_view> order = {},
+        const Name& word = {}
     ) const;
 
     // The section's rows that only press something, with what that does under their name.

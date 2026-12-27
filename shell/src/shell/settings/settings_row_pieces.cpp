@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_picture.h"
@@ -126,6 +127,100 @@ namespace settings {
     if (row != nullptr) {
       add(group, pieces::line(glyph, std::move(title), m_factory.makeEntryControl(*row), m_scale), {row});
     }
+  }
+
+  void lead(Flex& row, std::string_view glyph, float scale) {
+    Flex* line = &row;
+    // A row with a control stacks its name over its caption: the symbol stands on the name's line.
+    if (auto* copy = dynamic_cast<Flex*>(row.children().front().get());
+        copy != nullptr && copy->direction() == FlexDirection::Vertical) {
+      line = dynamic_cast<Flex*>(copy->children().front().get());
+    }
+    if (line != nullptr) {
+      line->setGap(Tokens::spaceP12 * scale);
+      line->insertChildAt(0, page_rows::symbol(glyph, Tokens::sizeSymbolInline * scale, ColorRole::Label2));
+    }
+  }
+
+  bool RowPieces::opened(
+      const OpenPart& parts, std::string_view key, std::initializer_list<const SettingEntry*> rows
+  ) const {
+    if (!parts.highlight.empty() && std::ranges::any_of(rows, [&](const SettingEntry* row) {
+          return row != nullptr && settingEntryKey(*row) == parts.highlight;
+        })) {
+      *parts.open = std::string(key);
+    }
+    return *parts.open == key;
+  }
+
+  namespace {
+    std::function<void()> toggle(const OpenPart& parts, std::string_view key) {
+      return [open = parts.open, part = std::string(key), rebuild = parts.rebuild] {
+        *open = *open == part ? std::string{} : part;
+        rebuild();
+      };
+    }
+  } // namespace
+
+  std::unique_ptr<Node> RowPieces::more(const OpenPart& parts, std::string_view key, std::string name) const {
+    return group::more(
+        i18n::tr(*parts.open == key ? "settings.window.fewer" : "settings.window.more"), std::move(name), m_scale,
+        toggle(parts, key)
+    );
+  }
+
+  void RowPieces::part(
+      Flex& card, const OpenPart& parts, std::string_view key, std::string title, std::string value,
+      std::initializer_list<const SettingEntry*> rows, const std::function<void(Flex&)>& fill, std::string_view glyph
+  ) const {
+    if (std::ranges::all_of(rows, [](const SettingEntry* row) { return row == nullptr; })) {
+      return;
+    }
+    const bool shows = opened(parts, key, rows);
+    auto head = group::link(std::move(title), std::move(value), m_scale, toggle(parts, key));
+    if (!glyph.empty()) {
+      lead(*head, glyph, m_scale);
+    }
+    card.addChild(std::move(head));
+    if (shows) {
+      fill(card);
+    }
+  }
+
+  std::unique_ptr<Flex> RowPieces::sliderRow(std::string title, pieces::Amount amount) const {
+    constexpr float kSliderWidth = 400.0F;
+    auto slot = ui::row({.align = FlexAlign::Center, .width = kSliderWidth * m_scale});
+    auto slider = pieces::amount(std::move(amount), m_scale);
+    slider->setFlexGrow(1.0F);
+    slot->addChild(std::move(slider));
+    return group::row(std::move(title), std::move(slot), m_scale);
+  }
+
+  void RowPieces::control(Flex& card, const SettingEntry* row, std::string title) const {
+    if (row != nullptr) {
+      add(card, group::row(std::move(title), m_factory.makeEntryControl(*row), m_scale), {row});
+    }
+  }
+
+  void RowPieces::words(
+      Flex& card, const SettingEntry* row, std::string title, std::initializer_list<std::string_view> order,
+      const Name& word
+  ) const {
+    if (row == nullptr) {
+      return;
+    }
+    SelectSetting choices = std::get<SelectSetting>(row->control);
+    std::ranges::stable_sort(choices.options, {}, [order](const SelectOption& option) {
+      return std::ranges::find(order, option.value) - order.begin();
+    });
+    if (word) {
+      for (SelectOption& option : choices.options) {
+        option.label = word(option);
+      }
+    }
+    choices.segmented = true;
+    choices.tiles = false;
+    add(card, group::row(std::move(title), m_factory.makeSelect(choices, row->path), m_scale), {row});
   }
 
   void RowPieces::amount(

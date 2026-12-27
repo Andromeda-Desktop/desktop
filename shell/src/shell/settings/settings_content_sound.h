@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/timer_manager.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/speaker_sound.h"
 
@@ -11,9 +12,11 @@
 #include <vector>
 
 class EasyEffectsService;
+class Box;
 class Flex;
 class Node;
 class PipeWireService;
+class PipeWireSpectrum;
 class Slider;
 struct DesktopEntry;
 
@@ -28,7 +31,16 @@ namespace settings {
     bool speakers = false;
     bool desktop = false;
     std::uint32_t routing = 0; // the app whose output list is open
+    // "Speak to check": the microphone is captured only while this is set. Nothing is recorded.
+    std::unique_ptr<PipeWireSpectrum> microphone;
+    std::vector<Box*> meter; // the bars on the page now; empty when the page does not show them
+    Timer meterTimer;
+    int meterTicks = 0;
+    int meterLit = 0;
 
+    SoundPageState();
+    ~SoundPageState();
+    void stopMicrophone();
     void reset();
   };
 

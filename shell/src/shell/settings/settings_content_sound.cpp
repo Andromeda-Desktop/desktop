@@ -4,6 +4,7 @@
 #include "pipewire/audio_glyphs.h"
 #include "pipewire/audio_route_selection.h"
 #include "pipewire/pipewire_service.h"
+#include "pipewire/pipewire_spectrum.h"
 #include "render/scene/accessible.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
@@ -17,11 +18,13 @@
 #include "system/desktop_entry.h"
 #include "system/easyeffects_service.h"
 #include "ui/builders.h"
+#include "ui/controls/box.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
 #include "ui/style.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <functional>
@@ -31,7 +34,19 @@
 
 namespace settings {
 
+  SoundPageState::SoundPageState() = default;
+  SoundPageState::~SoundPageState() = default;
+
+  void SoundPageState::stopMicrophone() {
+    meterTimer.stop();
+    microphone.reset();
+    meterLit = 0;
+    meterTicks = 0;
+  }
+
   void SoundPageState::reset() {
+    stopMicrophone();
+    meter.clear();
     moreOutput = false;
     moreInput = false;
     speakers = false;
@@ -43,6 +58,14 @@ namespace settings {
 
     constexpr float kTileHeight = 96.0F;
     constexpr float kPercentWidth = 48.0F;
+    constexpr int kMeterBars = 24;
+    constexpr float kMeterBarWidth = 6.0F;
+    constexpr float kMeterBarGap = 3.0F;
+    constexpr float kMeterBarHeight = 12.0F;
+    constexpr float kMeterFloorDb = -50.0F;
+    constexpr std::chrono::milliseconds kMeterInterval{60};
+    // A forgotten check ends by itself.
+    constexpr int kMeterMostTicks = std::chrono::seconds(60) / kMeterInterval;
 
     std::string text(std::string_view key) { return i18n::tr("settings.sound." + std::string(key)); }
 
@@ -273,6 +296,80 @@ namespace settings {
       }
     }
 
+    void paintMeter(const SoundPageState& page) {
+      for (std::size_t i = 0; i < page.meter.size(); ++i) {
+        page.meter[i]->setFill(
+            colorSpecFromRole(static_cast<int>(i) < page.meterLit ? ColorRole::Success : ColorRole::Fill2)
+        );
+      }
+    }
+
+    void tickMeter(SoundPageState& page, const std::function<void()>& rebuild) {
+      // No bars: something else stands where the page was.
+      if (page.microphone == nullptr || page.meter.empty()) {
+        page.stopMicrophone();
+        return;
+      }
+      if (++page.meterTicks >= kMeterMostTicks) {
+        page.stopMicrophone();
+        rebuild();
+        return;
+      }
+      const float peak = page.microphone->takePeak();
+      const float db = peak > 0.0F ? 20.0F * std::log10(peak) : kMeterFloorDb;
+      const float part = std::clamp((db - kMeterFloorDb) / -kMeterFloorDb, 0.0F, 1.0F);
+      const int lit = static_cast<int>(std::lround(part * kMeterBars));
+      // Falls slower than it rises, so a word can be seen.
+      page.meterLit = std::max(lit, page.meterLit - 2);
+      paintMeter(page);
+    }
+
+    // Listens to the microphone in use while pressed and shows how loud it hears.
+    void addMicrophoneCheck(Flex& card, const SettingsSoundContext& ctx) {
+      const float scale = ctx.scale;
+      SoundPageState* page = ctx.page;
+      PipeWireService* audio = ctx.audio;
+      const std::uint32_t source = audio->state().defaultSourceId;
+      page->meter.clear();
+      if (source == 0) {
+        page->stopMicrophone(); // the capture would fall back to what the speakers play
+        return;
+      }
+      if (page->microphone != nullptr) {
+        page->microphone->setTargetNodeId(source);
+        page->microphone->handleAudioStateChanged();
+      }
+      auto control = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+      control->addChild(group::button(
+          text(page->microphone != nullptr ? "mic-check-stop" : "mic-check-start"), ButtonVariant::Tonal, scale,
+          [page, audio, rebuild = ctx.rebuild] {
+            if (page->microphone != nullptr) {
+              page->stopMicrophone();
+            } else if (const std::uint32_t id = audio->state().defaultSourceId; id != 0) {
+              page->microphone = std::make_unique<PipeWireSpectrum>(*audio);
+              page->microphone->setTargetNodeId(id);
+              (void)page->microphone->addChangeListener(1, [] {});
+              page->meterTimer.startRepeating(kMeterInterval, [page, rebuild] { tickMeter(*page, rebuild); });
+            }
+            rebuild();
+          }
+      ));
+      auto bars = ui::row({.align = FlexAlign::Center, .gap = kMeterBarGap * scale});
+      for (int i = 0; i < kMeterBars; ++i) {
+        Box* bar = nullptr;
+        bars->addChild(ui::box({
+            .out = &bar,
+            .radius = 2.0F * scale,
+            .width = kMeterBarWidth * scale,
+            .height = kMeterBarHeight * scale,
+        }));
+        page->meter.push_back(bar);
+      }
+      control->addChild(std::move(bars));
+      paintMeter(*page);
+      card.addChild(group::row(text("mic-check"), std::move(control), scale));
+    }
+
     void addInput(Flex& content, const SettingsSoundContext& ctx) {
       const float scale = ctx.scale;
       SoundPageState* page = ctx.page;
@@ -331,6 +428,7 @@ namespace settings {
       if (const AudioNode* node = audio->defaultSource(); node != nullptr) {
         card.addChild(volumeRow(deviceVolume(ctx, *node, false), scale));
       }
+      addMicrophoneCheck(card, ctx);
       if (page->moreInput) {
         addEffects(card, ctx, AudioEffectsProfileKind::Input, text("mic-effects"));
       }

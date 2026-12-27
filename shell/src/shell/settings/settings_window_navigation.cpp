@@ -49,6 +49,13 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
   if (entry.page != "displays") {
     m_displaysPage = {};
   }
+  if (entry.page != "desktop-dock") {
+    m_dockPage = {};
+  }
+  if (entry.page != "bar") {
+    m_barMore = false;
+  }
+  m_openPart.clear();
   if (entry.page != "sound") {
     m_soundPage.reset();
   } else if (m_effectsProvider != nullptr && m_effectsProvider() != nullptr) {

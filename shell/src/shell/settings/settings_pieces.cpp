@@ -430,10 +430,12 @@ namespace settings::pieces {
           ui::button({
               .text = chip.label,
               .fontSize = Style::fontSizeBody * scale,
-              .variant = ButtonVariant::Ghost,
+              .variant = chip.on ? ButtonVariant::Primary : ButtonVariant::Ghost,
               .customPalette = chip.on
-                  ? selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::AccentText))
-                  : selectedRowPalette(colorSpecFromRole(ColorRole::Fill1), colorSpecFromRole(ColorRole::Label2)),
+                  ? std::nullopt
+                  : std::optional{selectedRowPalette(
+                        colorSpecFromRole(ColorRole::Fill1), colorSpecFromRole(ColorRole::Label2)
+                    )},
               .minHeight = Tokens::sizeControlS * scale,
               .paddingV = 0.0F,
               .paddingH = Tokens::spaceP12 * scale,

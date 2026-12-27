@@ -22,16 +22,25 @@
 namespace {
   constexpr std::int32_t kLiftedZ = 5;
 
-  float offsetY(const Node& node, const Node& ancestor) {
-    float nodeX = 0.0F;
-    float nodeY = 0.0F;
-    float ancestorX = 0.0F;
-    float ancestorY = 0.0F;
-    Node::absolutePosition(&node, nodeX, nodeY);
-    Node::absolutePosition(&ancestor, ancestorX, ancestorY);
-    return nodeY - ancestorY - node.translationY();
-  }
 } // namespace
+
+float ReorderController::slotOf(const Node& node) const {
+  float nodeX = 0.0F;
+  float nodeY = 0.0F;
+  float listX = 0.0F;
+  float listY = 0.0F;
+  Node::absolutePosition(&node, nodeX, nodeY);
+  Node::absolutePosition(m_list, listX, listY);
+  return (m_horizontal ? nodeX - listX : nodeY - listY) - shiftOf(node);
+}
+
+float ReorderController::shiftOf(const Node& node) const {
+  return m_horizontal ? node.translationX() : node.translationY();
+}
+
+void ReorderController::shift(Node& node, float offset) const {
+  node.setTranslation(m_horizontal ? offset : 0.0F, m_horizontal ? 0.0F : offset);
+}
 
 ReorderController::ReorderController(float scale, std::function<void(ReorderDrag::Move)> onMove)
     : m_scale(scale), m_onMove(std::move(onMove)), m_drag(Style::dragStartThreshold * scale) {}
@@ -80,21 +89,30 @@ std::unique_ptr<Button> ReorderController::makeHandle(std::size_t index, std::st
       .tooltip = std::string(tooltip),
       .minWidth = Tokens::sizeControlS * m_scale,
   });
+  grab(*handle, index, tooltip);
+  return handle;
+}
+
+void ReorderController::grab(Button& target, std::size_t index, std::string_view tooltip) {
   m_tooltip = std::string(tooltip);
-  Button* button = handle.get();
+  Button* button = &target;
   button->setCursorShape(CursorShape::Grab);
   if (index >= m_pendingHandles.size()) {
     m_pendingHandles.resize(index + 1, nullptr);
   }
   m_pendingHandles[index] = button;
-  button->setOnPress([this, button, index](float, float localY, bool pressed) {
+  button->setOnPress([this, button, index](float localX, float localY, bool pressed) {
     if (pressed) {
-      press(index, *button, localY);
+      press(index, listPos(*button, localX, localY));
     } else {
       release();
     }
   });
-  button->setOnPointerMotion([this, button](float, float localY) { motion(*button, localY); });
+  button->setOnPointerMotion([this, button](float localX, float localY) {
+    if (m_list != nullptr) {
+      motion(listPos(*button, localX, localY));
+    }
+  });
   button->inputArea()->setOnCancel([this] { cancel(); });
   button->inputArea()->setOnKeyDown([this, index](const InputArea::KeyData& key) {
     if (!key.pressed) {
@@ -107,35 +125,37 @@ std::unique_ptr<Button> ReorderController::makeHandle(std::size_t index, std::st
     if ((key.modifiers & KeyMod::Alt) == 0 || m_drag.phase() != ReorderDrag::Phase::Idle) {
       return;
     }
-    if (key.sym == XKB_KEY_Up && index > 0) {
+    if (key.sym == (m_horizontal ? XKB_KEY_Left : XKB_KEY_Up) && index > 0) {
       commitLater({.from = index, .insertion = index - 1});
-    } else if (key.sym == XKB_KEY_Down && index + 1 < m_rows.size()) {
+    } else if (key.sym == (m_horizontal ? XKB_KEY_Right : XKB_KEY_Down) && index + 1 < m_rows.size()) {
       commitLater({.from = index, .insertion = index + 2});
     }
   });
-  return handle;
 }
 
-float ReorderController::listY(const Node& handle, float localY) const {
+float ReorderController::listPos(const Node& handle, float localX, float localY) const {
+  if (m_list == nullptr) {
+    return 0.0F;
+  }
   float handleX = 0.0F;
   float handleY = 0.0F;
   float listX = 0.0F;
-  float listYPos = 0.0F;
+  float listY = 0.0F;
   Node::absolutePosition(&handle, handleX, handleY);
-  Node::absolutePosition(m_list, listX, listYPos);
-  return handleY + localY - listYPos;
+  Node::absolutePosition(m_list, listX, listY);
+  return m_horizontal ? handleX + localX - listX : handleY + localY - listY;
 }
 
-void ReorderController::press(std::size_t index, const Node& handle, float localY) {
+void ReorderController::press(std::size_t index, float position) {
   if (m_list == nullptr || index >= m_rows.size() || m_drag.phase() != ReorderDrag::Phase::Idle) {
     return;
   }
   std::vector<ReorderDrag::Row> rows;
   rows.reserve(m_rows.size());
   for (const Node* row : m_rows) {
-    rows.push_back({.top = offsetY(*row, *m_list), .height = row->height()});
+    rows.push_back({.top = slotOf(*row), .height = m_horizontal ? row->width() : row->height()});
   }
-  m_drag.press(index, listY(handle, localY), std::move(rows));
+  m_drag.press(index, position, std::move(rows));
   // A tooltip over the grabbed handle would cover the rows while they move.
   if (m_drag.phase() == ReorderDrag::Phase::Armed && m_handles[index] != nullptr) {
     m_handles[index]->inputArea()->clearTooltip();
@@ -153,12 +173,12 @@ void ReorderController::restoreTooltips() {
   }
 }
 
-void ReorderController::motion(const Node& handle, float localY) {
+void ReorderController::motion(float position) {
   if (m_list == nullptr) {
     return;
   }
   const ReorderDrag::Phase before = m_drag.phase();
-  m_drag.motion(listY(handle, localY));
+  m_drag.motion(position);
   if (m_drag.phase() != ReorderDrag::Phase::Dragging) {
     return;
   }
@@ -166,7 +186,7 @@ void ReorderController::motion(const Node& handle, float localY) {
     lift(true);
   }
   Node* lifted = m_rows[*m_drag.liftedRow()];
-  lifted->setTranslation(0.0F, m_drag.offsetFor(*m_drag.liftedRow()));
+  shift(*lifted, m_drag.offsetFor(*m_drag.liftedRow()));
   driveOffsets();
   syncShadow();
 }
@@ -192,14 +212,14 @@ void ReorderController::release() {
   };
   const float target = m_drag.offsetFor(from);
   if (manager == nullptr) {
-    lifted->setTranslation(0.0F, target);
+    shift(*lifted, target);
     finish();
     return;
   }
   m_offsetAnims[from] = manager->drive(
-      m_offsetAnims[from], lifted->translationY(), target, Style::spring(Tokens::springMove),
-      [this, lifted](float y) {
-        lifted->setTranslation(0.0F, y);
+      m_offsetAnims[from], shiftOf(*lifted), target, Style::spring(Tokens::springMove),
+      [this, lifted](float offset) {
+        shift(*lifted, offset);
         syncShadow();
       },
       finish, lifted, 0.0F, Unit::Px, true
@@ -293,16 +313,16 @@ void ReorderController::driveOffsets() {
     const float target = m_drag.offsetFor(i);
     AnimationManager* manager = row->animationManager();
     if (manager == nullptr) {
-      row->setTranslation(0.0F, target);
+      shift(*row, target);
       continue;
     }
-    if (row->translationY() == target && m_offsetAnims[i] == 0) {
+    if (shiftOf(*row) == target && m_offsetAnims[i] == 0) {
       continue;
     }
     m_offsetAnims[i] = manager->drive(
-        m_offsetAnims[i], row->translationY(), target, Style::spring(Tokens::springMove),
-        [this, row](float y) {
-          row->setTranslation(0.0F, y);
+        m_offsetAnims[i], shiftOf(*row), target, Style::spring(Tokens::springMove),
+        [this, row](float offset) {
+          shift(*row, offset);
           syncShadow();
         },
         {}, row, 0.0F, Unit::Px, true
@@ -322,8 +342,9 @@ void ReorderController::syncShadow() {
   const float scale = row->scaleX();
   const float w = row->width() * scale;
   const float h = row->height() * scale;
-  const float x = row->x() + (row->width() - w) * 0.5F;
-  const float y = offsetY(*row, *m_list) + row->translationY() + (row->height() - h) * 0.5F;
+  const float along = slotOf(*row) + shiftOf(*row);
+  const float x = (m_horizontal ? along : row->x()) + (row->width() - w) * 0.5F;
+  const float y = (m_horizontal ? row->y() : along) + (row->height() - h) * 0.5F;
   m_plate->setPosition(x, y);
   m_plate->setFrameSize(w, h);
   m_shadow->setPosition(x, y + Tokens::elevationE3.keyY * m_scale);

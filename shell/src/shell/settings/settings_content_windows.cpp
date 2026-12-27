@@ -2,20 +2,24 @@
 
 #include "i18n/i18n.h"
 #include "shell/settings/settings_control_factory.h"
-#include "shell/settings/settings_page_rows.h"
+#include "shell/settings/settings_group.h"
+#include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_row_pieces.h"
+#include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/style.h"
 
 #include <algorithm>
-#include <format>
+#include <array>
 #include <initializer_list>
 #include <memory>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace settings {
 
@@ -29,13 +33,10 @@ namespace settings {
     // Gaps above this are rare; the slider still shows and keeps one.
     constexpr double kWideGap = 48.0;
 
-    std::string paper() { return picture::fill(picture::sheetColor()); }
-    std::string glass() { return picture::fill(picture::brightColor()); }
-
     std::string sheets(std::initializer_list<Place> places) {
       std::string out;
       for (const Place& at : places) {
-        out += rect(at, 2.5F, paper());
+        out += rect(at, 2.5F, picture::fill(picture::sheetColor()));
       }
       return out;
     }
@@ -61,99 +62,26 @@ namespace settings {
       return sheets({{5, 7, 43, 36}, {51, 7, 24, 10}, {51, 20, 24, 10}, {51, 33, 24, 10}}) + used(5, 7, 43);
     }
 
-    std::string overviewBody(const std::string& style) {
-      const std::string shade = rect({0, 0, 80, 50}, 0.0F, picture::fill(Color{0.0F, 0.0F, 0.0F, 1.0F}, 0.3F));
-      if (style == "spaces") {
-        return shade
-            + rect({14, 4, 11, 7}, 1.5F, glass())
-            + rect({28, 4, 11, 7}, 1.5F, glass())
-            + rect({42, 4, 11, 7}, 1.5F, glass())
-            + rect({56, 4, 11, 7}, 1.5F, glass())
-            + sheets({{17, 17, 46, 27}});
-      }
-      if (style == "taskview") {
-        return shade
-            + sheets({{12, 7, 26, 18}, {42, 7, 26, 18}})
-            + rect({10, 33, 13, 9}, 1.5F, glass())
-            + rect({26, 33, 13, 9}, 1.5F, glass())
-            + rect({42, 33, 13, 9}, 1.5F, glass());
-      }
-      if (style == "strip") {
-        return shade
-            + rect({8, 2, 64, 6}, 2.0F, glass())
-            + sheets({{10, 13, 28, 24}, {42, 13, 28, 24}})
-            + rect({8, 42, 64, 6}, 2.0F, glass());
-      }
-      return shade
-          + rect({-6, 13, 20, 24}, 2.0F, glass())
-          + rect({66, 13, 20, 24}, 2.0F, glass())
-          + sheets({{20, 8, 40, 34}});
-    }
-
-    // The corner of a window with its buttons, in the look and on the side they have.
-    std::string titleBarBody(const std::string& style, bool left) {
-      constexpr float kEdge = 9.0F;
-      constexpr float kTop = 12.0F;
-      constexpr float kBar = 15.0F;
-      constexpr float kMark = 5.6F;
-      const std::string strong = picture::fill(ColorRole::Label2);
-      const std::string quiet = picture::fill(ColorRole::Fill3);
-      const float middle = kTop + kBar * 0.5F;
-      // Closes, then the two others, from the edge inwards.
-      const auto at = [&](float inwards, float width) {
-        return left ? kEdge + inwards - width * 0.5F : 80.0F - kEdge - inwards - width * 0.5F;
-      };
-      std::string out = rect({left ? kEdge : -kEdge, kTop, 80, 60}, 4.5F, paper());
-      const float step = style == "windows" ? 13.0F : 10.0F;
-      const float first = style == "windows" ? 6.5F : 9.0F;
-      if (style == "windows") {
-        out += rect({at(first, step), kTop, step, kBar - 2.0F}, 3.0F, picture::fill(ColorRole::Danger));
-      }
-      for (int i = 0; i < 3; ++i) {
-        const float x = at(first + static_cast<float>(i) * step, kMark);
-        const float y = middle - kMark * 0.5F;
-        if (style == "macos") {
-          const ColorRole role = i == 0 ? ColorRole::Danger : i == 1 ? ColorRole::Warning : ColorRole::Success;
-          out += rect({x, y, kMark, kMark}, kMark * 0.5F, picture::fill(role));
-        } else if (i == 0) {
-          const std::string ink = style == "windows" ? picture::fill(ColorRole::OnAccent) : strong;
-          for (const int turn : {45, -45}) {
-            out += std::format(
-                R"svg(<g transform="rotate({} {} {})">{}</g>)svg", turn, x + kMark * 0.5F, middle,
-                rect({x, middle - 0.7F, kMark, 1.4F}, 0.7F, ink)
-            );
-          }
-        } else if (i == 1) {
-          out += rect({x, y, kMark, kMark}, 1.4F, strong)
-              + rect({x + 1.3F, y + 1.3F, kMark - 2.6F, kMark - 2.6F}, 0.6F, paper());
-        } else {
-          out += rect({x, middle - 0.7F, kMark, 1.4F}, 0.7F, strong);
-        }
-      }
-      const float text = left ? 18.0F : 14.0F;
-      return out + rect({text, 33, 44, 3.4F}, 1.7F, quiet) + rect({text, 41, 30, 3.4F}, 1.7F, quiet);
-    }
-
     std::string cornerName(std::string_view corner) {
       std::string key(corner);
       std::ranges::replace(key, '_', '-');
       return text(key);
     }
 
-    std::string selected(const SettingEntry* row, std::string fallback) {
+    // The words of the option a select row stands on.
+    std::string chosen(const SettingEntry* row) {
       const auto* select = row != nullptr ? std::get_if<SelectSetting>(&row->control) : nullptr;
-      return select != nullptr && !select->selectedValue.empty() ? select->selectedValue : std::move(fallback);
+      if (select == nullptr) {
+        return {};
+      }
+      const auto it = std::ranges::find(select->options, select->selectedValue, &SelectOption::value);
+      return it != select->options.end() ? it->label : std::string{};
     }
 
-    // Nothing for a group whose rows this desktop has not.
-    void addGroup(Flex& content, std::string title, std::unique_ptr<Flex> group, float scale) {
-      if (group->children().empty()) {
-        return;
-      }
-      if (!title.empty()) {
-        content.addChild(pieces::heading(std::move(title), scale));
-      }
-      content.addChild(std::move(group));
+    constexpr std::array<std::string_view, 4> kCorners = {"top_left", "top_right", "bottom_left", "bottom_right"};
+
+    const SettingEntry* cornerRow(const RowPieces& page, std::string_view corner) {
+      return page.row("andromeda.hot_corners." + std::string(corner) + ".action");
     }
 
   } // namespace
@@ -163,126 +91,150 @@ namespace settings {
     const float scale = page.scale();
     const Miniature mini{.renderer = ctx.renderer, .wallpaper = std::move(ctx.wallpaper)};
 
-    auto looks = pieces::pairs(scale);
-    if (const auto* row = page.row("andromeda.layout.mode"); row != nullptr) {
-      page.add(
-          *looks,
-          pieces::titled(
-              text("arrangement"),
-              page.pictures(
-                  *row, {"floating", "scrolling", "dwindle", "master"},
-                  [mini](const std::string& mode, float width) {
-                    return mini.draw(width, [mode] { return arrangementBody(mode); });
-                  }
-              ),
-              scale
-          ),
-          {row}
-      );
+    const auto* mode = page.row("andromeda.layout.mode");
+    if (mode == nullptr) {
+      content.addChild(pieces::note(text("not-ready"), scale));
+      return;
     }
-    if (const auto* row = page.row("andromeda.overview.style"); row != nullptr) {
-      page.add(
-          *looks,
-          pieces::titled(
-              text("overview"),
-              page.pictures(
-                  *row, {"spaces", "taskview", "strip", "deck"},
-                  [mini](const std::string& style, float width) {
-                    return mini.draw(width, [style] { return overviewBody(style); });
-                  }
-              ),
-              scale
-          ),
-          {row}
-      );
-    }
-    page.amount(
-        *looks, page.row("andromeda.layout.gap"), text("gaps"), pieces::amountWord(text("gaps-none"), scale),
-        pieces::amountWord(text("gaps-wide"), scale), pieces::Room::Tight, kWideGap
+    content.addChild(pieces::heading(text("stand"), scale));
+    auto looks = ui::column({.align = FlexAlign::Stretch});
+    const float width =
+        std::max(pieces::kChoiceWidth, (metrics::liveContentWidth() - 3.0F * Tokens::spaceP16) / 4.0F);
+    page.add(
+        *looks,
+        page.pictures(
+            *mode, {"floating", "scrolling", "dwindle", "master"},
+            [mini](const std::string& value, float drawn) {
+              return mini.draw(drawn, [value] { return arrangementBody(value); });
+            },
+            {}, width
+        ),
+        {mode}
     );
-    page.line(*looks, page.row("shell.andromeda_overview_close_on_launch_enabled"), text("overview-closes"));
-    if (const auto* each = page.row("andromeda.workspaces.per-workspace"); each != nullptr) {
-      auto now = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-      now->addChild(page_rows::valueText(each->subtitle, scale));
-      now->addChild(page_rows::chevronButton(each->title, scale, std::get<ButtonSetting>(each->control).action));
-      page.add(*looks, pieces::line({}, text("each-workspace"), std::move(now), scale), {each});
-    }
-    page.line(*looks, page.row("andromeda.layout.scrolling.center_focused"), text("center"));
-    page.line(*looks, page.row("andromeda.input.window_snapping"), text("snapping"));
-    page.line(*looks, page.row("andromeda.input.snap_layouts_hover"), text("snap-layouts"));
-    page.line(*looks, page.row("andromeda.input.snap_groups"), text("snap-groups"));
-    addGroup(content, {}, std::move(looks), scale);
+    content.addChild(std::move(looks));
 
-    auto bars = pieces::pairs(scale);
+    if (const auto* gap = page.row("andromeda.layout.gap"); gap != nullptr) {
+      pieces::Amount amount = page.slider(*gap, text("gaps"), kWideGap);
+      amount.low = pieces::amountWord(text("gaps-none"), scale);
+      amount.high = pieces::amountWord(text("gaps-wide"), scale);
+      auto room = group::card(scale);
+      page.add(*room, page.sliderRow(text("gaps"), std::move(amount)), {gap});
+      content.addChild(std::move(room));
+    }
+
+    const auto* shown = page.row("andromeda.appearance.title_bar.mode");
     const auto* style = page.row("andromeda.appearance.title_bar.style");
     const auto* side = page.row("andromeda.appearance.title_bar.button_position");
-    const auto* shown = page.row("andromeda.appearance.title_bar.mode");
-    if (style != nullptr) {
-      const bool left = selected(side, "right") == "left";
-      page.add(
-          *bars,
-          pieces::titled(
-              text("buttons-look"),
-              page.pictures(
-                  *style, {"andromeda", "macos", "windows"},
-                  [mini, left](const std::string& look, float width) {
-                    return mini.draw(width, [look, left] { return titleBarBody(look, left); });
-                  }
-              ),
-              scale
-          ),
-          {style}
-      );
-    }
-    if (side != nullptr) {
-      page.add(
-          *bars,
-          pieces::titled(
-              text("buttons-side"),
-              page.pictures(
-                  *side, {"left", "right"},
-                  [mini, look = selected(style, "andromeda")](const std::string& where, float width) {
-                    return mini.draw(width, [look, where] { return titleBarBody(look, where == "left"); });
-                  }
-              ),
-              scale
-          ),
-          {side}
-      );
-    }
-    addGroup(content, text("title-bars"), std::move(bars), scale);
-    if (shown != nullptr) {
-      page.line(content, shown, text("title-bars-show"));
+    if (shown != nullptr || style != nullptr || side != nullptr) {
+      Flex& bars = group::add(content, text("title-bars"), scale);
+      page.words(bars, shown, text("title-bars-show"), {"auto", "on", "off"}, [](const SelectOption& option) {
+        return text("title-bars-" + option.value);
+      });
+      page.control(bars, style, text("buttons-look"));
+      page.words(bars, side, text("buttons-side"), {"left", "right"});
+      group::rule(bars, scale);
       content.addChild(pieces::note(text("title-bars-note"), scale));
     }
 
-    auto focus = pieces::pairs(scale);
-    page.line(*focus, page.row("andromeda.input.focus.follows_mouse"), text("focus-follows"));
-    page.line(*focus, page.row("andromeda.input.focus.follows_mouse_floating"), text("focus-floating"));
-    page.line(*focus, page.row("andromeda.animation.dim_unfocused.enabled"), text("dim"));
-    page.amount(
-        *focus, page.row("andromeda.animation.dim_unfocused.dim"), text("dim-amount"),
-        pieces::amountWord(text("dim-low"), scale), pieces::amountWord(text("dim-high"), scale)
+    const OpenPart& open = ctx.parts;
+    auto parts = group::card(scale);
+    const auto* snap = page.row("andromeda.input.window_snapping");
+    const auto* hover = page.row("andromeda.input.snap_layouts_hover");
+    const auto* groups = page.row("andromeda.input.snap_groups");
+    const auto* center = page.row("andromeda.layout.scrolling.center_focused");
+    const auto* follows = page.row("andromeda.input.focus.follows_mouse");
+    const auto* floating = page.row("andromeda.input.focus.follows_mouse_floating");
+    const auto* dim = page.row("andromeda.animation.dim_unfocused.enabled");
+    const auto* dark = page.row("andromeda.animation.dim_unfocused.dim");
+    page.part(
+        *parts, open, "snapping-part", text("snapping-part"),
+        snap != nullptr ? text(std::get<ToggleSetting>(snap->control).checked ? "snaps" : "snaps-off") : std::string{},
+        {snap, hover, groups, center, follows, floating, dim, dark},
+        [&](Flex& card) {
+          page.control(card, snap, text("snapping"));
+          page.control(card, hover, text("snap-layouts"));
+          page.control(card, groups, text("snap-groups"));
+          page.control(card, center, text("center"));
+          page.control(card, follows, text("focus-follows"));
+          page.control(card, floating, text("focus-floating"));
+          page.control(card, dim, text("dim"));
+          if (dark != nullptr) {
+            pieces::Amount amount = page.slider(*dark, text("dim-amount"));
+            amount.low = pieces::amountWord(text("dim-low"), scale);
+            amount.high = pieces::amountWord(text("dim-high"), scale);
+            page.add(card, page.sliderRow(text("dim-amount"), std::move(amount)), {dark});
+          }
+        }
     );
-    addGroup(content, text("focus"), std::move(focus), scale);
 
-    auto switcher = pieces::pairs(scale);
-    page.line(*switcher, page.row("shell.window_switcher.style"), text("switcher-look"));
-    page.line(*switcher, page.row("shell.window_switcher.mru"), text("switcher-recent"));
-    page.line(*switcher, page.row("shell.window_switcher.current_workspace_only"), text("switcher-workspace"));
-    page.line(*switcher, page.row("shell.window_switcher.show_all_outputs"), text("switcher-displays"));
-    addGroup(content, text("switcher"), std::move(switcher), scale);
-
-    // Two by two, each where it is on the screen.
-    auto corners = pieces::pairs(scale);
-    for (const std::string_view corner : {"top_left", "top_right", "bottom_left", "bottom_right"}) {
-      if (const auto* row = page.row("andromeda.hot_corners." + std::string(corner) + ".action"); row != nullptr) {
-        page.line(*corners, row, cornerName(corner));
+    const auto* overview = page.row("andromeda.overview.style");
+    const auto* closes = page.row("shell.andromeda_overview_close_on_launch_enabled");
+    const auto* each = page.row("andromeda.workspaces.per-workspace");
+    page.part(*parts, open, "overview-part", text("overview-part"), chosen(overview), {overview, closes, each},
+              [&](Flex& card) {
+      page.words(card, overview, text("overview"), {"spaces", "taskview", "strip", "deck"});
+      page.control(card, closes, text("overview-closes"));
+      if (each != nullptr) {
+        page.add(
+            card,
+            group::link(
+                text("each-workspace"), each->subtitle, scale, std::get<ButtonSetting>(each->control).action
+            ),
+            {each}
+        );
       }
-    }
-    if (!corners->children().empty()) {
-      addGroup(content, text("corners"), std::move(corners), scale);
-      content.addChild(pieces::note(text("corners-note"), scale));
+    });
+
+    const auto* look = page.row("shell.window_switcher.style");
+    const auto* recent = page.row("shell.window_switcher.mru");
+    const auto* workspace = page.row("shell.window_switcher.current_workspace_only");
+    const auto* displays = page.row("shell.window_switcher.show_all_outputs");
+    page.part(*parts, open, "switcher", text("switcher"), chosen(look), {look, recent, workspace, displays},
+              [&](Flex& card) {
+      page.control(card, look, text("switcher-look"));
+      page.control(card, recent, text("switcher-recent"));
+      page.control(card, workspace, text("switcher-workspace"));
+      page.control(card, displays, text("switcher-displays"));
+    });
+
+    const auto used = std::ranges::count_if(kCorners, [&](std::string_view corner) {
+      const auto* row = cornerRow(page, corner);
+      const auto* select = row != nullptr ? std::get_if<SelectSetting>(&row->control) : nullptr;
+      return select != nullptr && !select->selectedValue.empty() && select->selectedValue != "none";
+    });
+    page.part(
+        *parts, open, "corners", text("corners"),
+        i18n::tr("settings.windows-page.corners-used", "count", std::to_string(used)),
+        {cornerRow(page, kCorners[0]), cornerRow(page, kCorners[1]), cornerRow(page, kCorners[2]),
+         cornerRow(page, kCorners[3])},
+        [&](Flex& card) {
+          // Two by two, each corner's choice where the corner is.
+          auto screen = pieces::pairs(scale);
+          for (const std::string_view corner : kCorners) {
+            const auto* row = cornerRow(page, corner);
+            if (row == nullptr) {
+              continue;
+            }
+            auto cell = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * scale});
+            cell->setPadding(Tokens::spaceP8 * scale, 0.0F);
+            cell->addChild(
+                ui::label({
+                    .text = cornerName(corner),
+                    .fontSize = Style::fontSizeBody * scale,
+                    .color = colorSpecFromRole(ColorRole::Label2),
+                    .maxLines = 1,
+                })
+            );
+            cell->addChild(page.factory().makeEntryControl(*row));
+            page.add(*screen, std::move(cell), {row});
+          }
+          card.addChild(std::move(screen));
+          card.addChild(pieces::note(text("corners-note"), scale));
+        }
+    );
+    if (!parts->children().empty()) {
+      group::rule(*parts, scale);
+      content.addChild(std::move(parts));
     }
   }
 

@@ -789,6 +789,9 @@ void SettingsWindow::destroyWindow() {
   m_bluetoothPage.reset();
   m_soundPage.reset();
   m_displaysPage = {};
+  m_dockPage = {};
+  m_barMore = false;
+  m_openPart.clear();
   releaseHostedContent(false);
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
     models->setWatched(false);
@@ -846,6 +849,7 @@ void SettingsWindow::destroyWindow() {
   m_soundOutputSlider = nullptr;
   m_soundInputSlider = nullptr;
   m_soundProgramSliders.clear();
+  m_soundPage.meter.clear();
   m_sessionActionSummaryLabels.clear();
   if (m_actionsMenuPopup != nullptr) {
     m_actionsMenuPopup->close();
