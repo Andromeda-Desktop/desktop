@@ -1,5 +1,6 @@
 #pragma once
 
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/stats_value_rows.h"
 
 #include <functional>
@@ -25,6 +26,7 @@ namespace settings {
     };
 
     float scale = 1.0F;
+    OpenPart parts;
     Renderer* renderer = nullptr;
     std::optional<GameFeel> feel; // none until the displays have said
     std::function<void(GameFeel)> setFeel;
@@ -37,7 +39,7 @@ namespace settings {
     std::function<std::unique_ptr<Node>(const std::string& appId, float size)> icon; // null for none
   };
 
-  // The Games page: how games feel as pictures, what the bar shows while one is open, and each game's frame limit.
+  // The Games page: how games feel as pictures, each game's frame limit, then the tools key and what the bar shows.
   void addSettingsGames(Flex& content, const SettingsGamesContext& ctx);
 
 } // namespace settings

@@ -4,9 +4,12 @@
 #include "render/core/color.h"
 #include "render/scene/accessible.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_selection_style.h"
+#include "shell/live_activity/stats_pick.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/palette.h"
@@ -21,9 +24,9 @@
 namespace settings {
   namespace {
 
-    // Wide, in units of 80 by 30: three fill the page.
-    constexpr float kSceneWidth = pieces::kChoiceWidth * 3.1F;
-    constexpr float kSceneHeight = pieces::kChoiceWidth * 0.375F;
+    // A game's picture in units of 80 by 30.
+    constexpr float kSceneUnits = 80.0F;
+    constexpr float kSceneHeight = 30.0F;
 
     std::string text(std::string_view key) { return i18n::tr("settings.games-page." + std::string(key)); }
 
@@ -73,37 +76,56 @@ namespace settings {
       return out + "</g>";
     }
 
+    // Three cards: the picture, the name and what it does, before it is pressed.
     void addFeel(Flex& content, const SettingsGamesContext& ctx) {
       constexpr std::array kFeels{GameFeel::Smooth, GameFeel::Fast, GameFeel::Cool};
-      std::vector<pieces::PictureChoice> choices;
+      const float scale = ctx.scale;
+      const float wide = (metrics::liveContentWidth() - 2.0F * Tokens::spaceP16) / 3.0F;
+      const float inner = wide - 2.0F * Tokens::spaceP12;
+      auto cards = ui::row({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
       for (const GameFeel feel : kFeels) {
-        choices.push_back({
-            .value = std::string(keyOf(feel)),
-            .label = text(keyOf(feel)),
-            .selected = ctx.feel == feel,
-            .draw =
-                [feel](float width) -> std::unique_ptr<Node> {
-                  Picture drawing(width, pieces::kChoiceWidth, kSceneHeight, Style::scaledRadius(Tokens::radiusR8, pieces::kChoiceWidth / kSceneWidth));
-                  drawing.art([feel] { return sceneBody(feel); });
-                  drawing.root().setHitTestVisible(false);
-                  return drawing.take();
-                },
-        });
+        const bool chosen = ctx.feel == feel;
+        const std::string name = text(keyOf(feel));
+        const float radius = Style::scaledRadius(Tokens::radiusR12, scale);
+        cards->addChild(
+            ui::button({
+                .variant = ButtonVariant::Ghost,
+                .padding = Tokens::spaceP12 * scale,
+                .radius = radius,
+                .onClick = [set = ctx.setFeel, feel] { set(feel); },
+                .configure =
+                    [&](Button& card) {
+                      card.setDirection(FlexDirection::Vertical);
+                      card.setAlign(FlexAlign::Start);
+                      card.setJustify(FlexJustify::Start);
+                      card.setGap(Tokens::spaceP8 * scale);
+                      card.setMinWidth(wide * scale);
+                      Picture drawing(
+                          inner * scale, kSceneUnits, kSceneHeight, Tokens::radiusR8 * kSceneUnits / inner
+                      );
+                      drawing.art([feel] { return sceneBody(feel); });
+                      drawing.root().setHitTestVisible(false);
+                      card.addChild(drawing.take());
+                      card.addChild(page_rows::title(name, scale));
+                      card.addChild(ui::label({
+                          .text = text(std::string(keyOf(feel)) + "-why"),
+                          .fontSize = Style::fontSizeCaption * scale,
+                          .color = colorSpecFromRole(ColorRole::Label2),
+                          .maxWidth = inner * scale,
+                          .maxLines = 4,
+                      }));
+                      card.setAccessible(
+                          {.role = AccessibleRole::RadioButton, .name = name, .checked = chosen, .actionName = "press"}
+                      );
+                      card.setCheckBadge(
+                          chosen, scale, radius, /*badge=*/false, colorSpecFromRole(ColorRole::Accent)
+                      );
+                    },
+            })
+        );
       }
-      auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * ctx.scale, .fillWidth = true});
-      body->addChild(
-          pieces::pictures(
-              std::move(choices), ctx.scale,
-              [set = ctx.setFeel, kFeels](const std::string& value) {
-                set(*std::ranges::find(kFeels, std::string_view(value), keyOf));
-              },
-              kSceneWidth
-          )
-      );
-      if (ctx.feel) {
-        body->addChild(pieces::note(text(std::string(keyOf(*ctx.feel)) + "-why"), ctx.scale));
-      }
-      content.addChild(pieces::titled(text("feel"), std::move(body), ctx.scale));
+      content.addChild(pieces::heading(text("feel"), scale));
+      content.addChild(std::move(cards));
     }
 
     std::unique_ptr<Node> limitSelect(const SettingsGamesContext& ctx, const SettingsGamesContext::Game& game) {
@@ -164,17 +186,41 @@ namespace settings {
     const float scale = ctx.scale;
     content.addChild(pieces::note(text("what"), scale));
     addFeel(content, ctx);
+    addGames(content, ctx);
+
+    auto card = group::card(scale);
     auto keys = makeChordButton(ctx.toolsChord, false, ColorRole::Label2, scale, ctx.openShortcuts);
     keys->setTabStop(true);
     keys->accessibleState().name = text("tools");
-    content.addChild(pieces::line("keyboard", text("tools"), std::move(keys), scale));
-    addGames(content, ctx);
+    auto tools = group::row(text("tools"), std::move(keys), scale);
+    lead(*tools, "keyboard", scale);
+    card->addChild(std::move(tools));
+    const bool open = ctx.parts.open != nullptr && *ctx.parts.open == "game-bar";
     if (ctx.values) {
-      auto rows = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
-      Flex& card = *rows;
+      std::string shown;
+      for (const stats_pick::Metric metric : stats_pick::parse(ctx.values->keys)) {
+        shown += (shown.empty() ? "" : ", ") + i18n::tr(stats_pick::nameKey(metric));
+      }
+      auto bar = group::link(
+          text("in-bar"), std::move(shown), scale,
+          [part = ctx.parts.open, rebuild = ctx.parts.rebuild] {
+            if (part != nullptr) {
+              *part = *part == "game-bar" ? std::string{} : "game-bar";
+              rebuild();
+            }
+          }
+      );
+      lead(*bar, "layout-navbar", scale);
+      card->addChild(std::move(bar));
+    }
+    group::rule(*card, scale);
+    content.addChild(std::move(card));
+    if (ctx.values && open) {
+      auto under = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
       // In place first: a full list puts its footnote beside the card.
-      content.addChild(pieces::titled(text("in-bar"), std::move(rows), scale));
-      addStatsValueRows(card, *ctx.values);
+      Flex& into = static_cast<Flex&>(*under->addChild(group::card(scale)));
+      content.addChild(std::move(under));
+      addStatsValueRows(into, *ctx.values);
     }
   }
 
