@@ -30,6 +30,8 @@ namespace settings::group {
   // A value and the arrow that opens the rest; the whole row presses it. `glyph` leads the row.
   [[nodiscard]] std::unique_ptr<Flex>
   link(std::string title, std::string value, float scale, std::function<void()> open, std::string glyph = {});
+  // Whether a card holds a row. A filled Flex has its background as a child, so its children are never empty.
+  [[nodiscard]] bool hasRows(const Flex& card);
   // Puts the hairlines between the rows of a filled card.
   void rule(Flex& card, float scale);
 

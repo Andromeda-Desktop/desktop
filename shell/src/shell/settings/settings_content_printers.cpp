@@ -365,7 +365,7 @@ namespace settings {
     if (const auto& adding = model->adding()) {
       printers->addChild(addingRow(*adding, ctx));
     }
-    if (printers->children().empty()) {
+    if (!group::hasRows(*printers)) {
       content.addChild(pieces::note(text("no-printers-hint"), scale));
     } else {
       group::rule(*printers, scale);

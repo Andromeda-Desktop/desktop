@@ -88,7 +88,7 @@ namespace settings {
           );
         }
       }
-      if (offline == nullptr && !address && card->children().empty()) {
+      if (offline == nullptr && !address && !group::hasRows(*card)) {
         return;
       }
       content.addChild(
@@ -97,7 +97,7 @@ namespace settings {
               page.more(ctx.parts, "network-more", i18n::tr("settings.network.more"))
           )
       );
-      if (!card->children().empty()) {
+      if (group::hasRows(*card)) {
         group::rule(*card, scale);
         content.addChild(std::move(card));
       }

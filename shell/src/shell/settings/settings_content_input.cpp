@@ -185,7 +185,7 @@ namespace settings {
         std::unique_ptr<Node> trailing = nullptr
     ) {
       content.addChild(pieces::heading(std::move(title), scale, std::move(trailing)));
-      if (!card->children().empty()) {
+      if (group::hasRows(*card)) {
         group::rule(*card, scale);
         content.addChild(std::move(card));
       }

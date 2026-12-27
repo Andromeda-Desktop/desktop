@@ -277,7 +277,7 @@ namespace settings {
         }
         page.control(*card, window, text("this-window"));
       }
-      if (!card->children().empty()) {
+      if (group::hasRows(*card)) {
         group::rule(*card, scale);
         content.addChild(std::move(card));
       }

@@ -471,7 +471,7 @@ namespace settings {
         if (order == nullptr) {
           page.control(*card, effect, text("effect"));
         }
-        if (!card->children().empty()) {
+        if (group::hasRows(*card)) {
           group::rule(*card, scale);
           content.addChild(std::move(card));
         }
@@ -517,7 +517,7 @@ namespace settings {
           },
           "apps"
       );
-      if (!card->children().empty()) {
+      if (group::hasRows(*card)) {
         group::rule(*card, scale);
         content.addChild(std::move(card));
       }

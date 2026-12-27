@@ -569,7 +569,7 @@ namespace settings {
       if (const SettingEntry* row = rows.row("shell.password_style"); row != nullptr) {
         rows.control(*card, row, row->title);
       }
-      if (!card->children().empty()) {
+      if (group::hasRows(*card)) {
         group::rule(*card, scale);
         content.addChild(std::move(card));
       }

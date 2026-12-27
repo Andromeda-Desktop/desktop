@@ -287,7 +287,7 @@ namespace settings {
       }
     };
     const auto close = [&](std::string_view heading, std::unique_ptr<Flex> card) {
-      if (card->children().empty()) {
+      if (!group::hasRows(*card)) {
         return;
       }
       group::rule(*card, scale);
@@ -339,7 +339,7 @@ namespace settings {
     if (see) {
       auto zoom = group::card(scale);
       place(*zoom, kZoom);
-      if (!zoom->children().empty()) {
+      if (group::hasRows(*zoom)) {
         const bool more = page.opened(ctx.parts, "zoom-more", {page.row(fullKey(".large_text"))});
         if (more) {
           place(*zoom, kZoomMore);
@@ -364,7 +364,7 @@ namespace settings {
         );
       }
     }
-    if (!downloads->children().empty()) {
+    if (group::hasRows(*downloads)) {
       close("speech", std::move(downloads));
       content.addChild(pieces::note(i18n::tr("settings.accessibility.languages-footnote"), scale));
     }

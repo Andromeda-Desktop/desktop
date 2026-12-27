@@ -400,7 +400,7 @@ namespace settings {
       lead(*person, "user", scale);
       others.addChild(std::move(person));
     }
-    if (others.children().empty()) {
+    if (!group::hasRows(others)) {
       others.addChild(group::row(i18n::tr("settings.users.none"), nullptr, scale));
     }
     if (ctx.draft != nullptr) {
