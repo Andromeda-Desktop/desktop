@@ -74,6 +74,8 @@ namespace {
   constexpr Logger kLog("dock");
   // Time to cross from a dock icon to its preview card before the card closes.
   constexpr auto kPreviewCloseGrace = std::chrono::milliseconds(150);
+  // The same with a drag in hand, which moves slower (R6).
+  constexpr auto kDragCloseGrace = std::chrono::milliseconds(300);
 
   void assertDockInitialized(
       [[maybe_unused]] const CompositorPlatform* platform, [[maybe_unused]] const ConfigService* config,
@@ -118,7 +120,8 @@ namespace {
   // File drags over the dock reveal and magnify it like the pointer; a drop on an app that takes files opens them.
   void attachDropTarget(
       CompositorPlatform& platform, ConfigService& config, shell::dock::DockInstance& instance,
-      std::function<void(const std::vector<std::filesystem::path>&, DropTarget::Done)> trashPaths
+      std::function<void(const std::vector<std::filesystem::path>&, DropTarget::Done)> trashPaths,
+      std::function<void(const DragPoint*)> over
   ) {
     DragAndDrop* dnd = platform.wayland().dragAndDrop();
     if (dnd == nullptr || instance.surface == nullptr) {
@@ -213,6 +216,7 @@ namespace {
                 kLog.debug("dock queued {} of {} launches with {}", accepted, lines.size(), entry.id);
               });
             },
+        .over = std::move(over),
     });
   }
 
@@ -673,6 +677,7 @@ void Dock::detachInstanceState(shell::dock::DockInstance& inst) {
     m_itemMenu.reset();
     m_popupOwnerInstance = nullptr;
   }
+  m_dragHold.end();
   // The preview is a child of this instance's surface, and open() compares its parent pointer.
   if (m_previewInstance == &inst) {
     m_previewOpenTimer.stop();
@@ -702,7 +707,7 @@ void Dock::setShelf(shelf::Store* store, std::function<void()> changed) {
     if (auto* dnd = m_platform->wayland().dragAndDrop()) dnd->clearTarget(inst->surface->wlSurface());
     attachDropTarget(*m_platform, *m_config, *inst, [this](const auto& paths, DropTarget::Done done) {
       if (!m_fileOps || !m_fileOps->trash(paths, done)) done(false);
-    });
+    }, [this, held = inst.get()](const DragPoint* at) { dragOver(*held, at); });
   }
   shelfChanged();
 }
@@ -1342,7 +1347,7 @@ void Dock::createInstance(const WaylandOutput& output) {
     if (m_fileOps == nullptr || !m_fileOps->trash(paths, done)) {
       done(false);
     }
-  });
+  }, [this, held = instance.get()](const DragPoint* at) { dragOver(*held, at); });
   instance->transitionId = m_transition.add(output.name);
   auto* created = instance.get();
   m_instances.push_back(std::move(instance));
@@ -2315,10 +2320,62 @@ void Dock::onItemHover(shell::dock::DockInstance& instance, InputArea* area) {
   }
   m_previewOpenTimer.stop();
   if (m_preview != nullptr && m_preview->isOpen()) {
-    m_previewCloseTimer.start(kPreviewCloseGrace, [this] {
-      if (m_preview != nullptr && !m_preview->pointerInside()) {
-        m_preview->close();
-      }
+    closePreviewSoon(kPreviewCloseGrace);
+  }
+}
+
+void Dock::closePreviewSoon(std::chrono::milliseconds grace) {
+  m_previewCloseTimer.start(grace, [this] {
+    if (m_preview != nullptr && !m_preview->pointerInside()) {
+      m_preview->close();
+    }
+  });
+}
+
+void Dock::dragOver(shell::dock::DockInstance& instance, const DragPoint* at) {
+  const auto index = at != nullptr ? shell::dock::itemAt(instance, at->x, at->y) : std::nullopt;
+  const auto* item = index.has_value() && *index < instance.snapshot.items.size()
+          && instance.snapshot.items[*index].stack == shell::dock::Stack::None
+      ? &instance.snapshot.items[*index]
+      : nullptr;
+  if (m_preview != nullptr && m_preview->isOpen()) {
+    if (item != nullptr && m_preview->key() == item->idLower) {
+      m_previewCloseTimer.stop();
+    } else if (!m_previewCloseTimer.active()) {
+      closePreviewSoon(kDragCloseGrace);
+    }
+  }
+  // An app that is not open starts for files only: a tab or a piece of text on its way past should not start one.
+  if (item == nullptr || (!item->running && !std::ranges::contains(at->mimes, uri::kUriListMime))) {
+    m_dragHold.end();
+    return;
+  }
+  m_dragHold.over(
+      item->idLower, item->running ? shell::dock::kHoldRaise : shell::dock::kHoldStart,
+      [this, inst = &instance, idLower = item->idLower] { openHeldItem(inst, idLower); }
+  );
+}
+
+void Dock::openHeldItem(shell::dock::DockInstance* instance, const std::string& idLower) {
+  if (!std::ranges::any_of(m_instances, [&](const auto& owned) { return owned.get() == instance; })) {
+    return;
+  }
+  const auto model = std::ranges::find(instance->snapshot.items, idLower, &shell::dock::DockItemModel::idLower);
+  if (model == instance->snapshot.items.end()) {
+    return;
+  }
+  const auto windows = shell::dock::windowsForDockItem(
+      *m_platform, *model, shell::dock::dockFilterOutput(instance->config, instance->output)
+  );
+  kLog.debug("drag held on {}: {} windows", idLower, windows.size());
+  if (windows.size() > 1) {
+    updateItemPreview(*instance, idLower);
+  } else if (!windows.empty()) {
+    (void)m_platform->activateToplevelInfo(windows.front());
+  } else if (!model->running) {
+    m_platform->prepareAppLaunchOnOutput(instance->output);
+    launchWithDockToken(*m_platform, *m_config, model->entry, [entry = model->entry](auto options) {
+      (void)desktop_entry_launch::launchEntry(entry, options);
     });
   }
 }
@@ -2382,11 +2439,7 @@ void Dock::updateItemPreview(shell::dock::DockInstance& dock, const std::string&
       }
     });
     m_preview->setOnPointerLeave([this] {
-      m_previewCloseTimer.start(kPreviewCloseGrace, [this] {
-        if (m_preview != nullptr && !m_preview->pointerInside()) {
-          m_preview->close();
-        }
-      });
+      closePreviewSoon(kPreviewCloseGrace);
     });
   }
   TooltipManager::instance().onHoverChange(nullptr, nullptr, OutputId::None);

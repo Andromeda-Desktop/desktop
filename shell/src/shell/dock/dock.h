@@ -5,6 +5,7 @@
 #include "core/timer_manager.h"
 #include "shell/chrome_leaving.h"
 #include "shell/dock/dock_launch.h"
+#include "shell/dock/drag_hold.h"
 #include "shell/focus/shell_focus.h"
 #include "shell/bar/widgets/taskbar_preview.h"
 #include "system/desktop_entry.h"
@@ -32,6 +33,7 @@ class InputArea;
 class IpcService;
 class NotificationManager;
 class RenderContext;
+struct DragPoint;
 struct PointerEvent;
 struct WaylandOutput;
 struct wl_surface;
@@ -169,6 +171,10 @@ private:
   void onItemHover(shell::dock::DockInstance& instance, InputArea* area);
   void openItemPreview(shell::dock::DockInstance* instance, const std::string& idLower);
   void updateItemPreview(shell::dock::DockInstance& instance, const std::string& idLower);
+  // A drag from any app over the dock; null when it left. Resting on an app opens it, so the drop can go in its window.
+  void dragOver(shell::dock::DockInstance& instance, const DragPoint* at);
+  void openHeldItem(shell::dock::DockInstance* instance, const std::string& idLower);
+  void closePreviewSoon(std::chrono::milliseconds grace);
   // Closes a preview kept up under an opening item menu: at the menu's first frame or when the menu goes first.
   void finishPreviewHandoff();
   // Whether an open menu or preview of this dock keeps it on the screen.
@@ -179,6 +185,7 @@ private:
   bool m_pendingPreviewHandoff = false;
   Timer m_previewOpenTimer;
   Timer m_previewCloseTimer;
+  shell::dock::DragHold m_dragHold;
   Signal<>::ScopedConnection m_appIconColorizeConn;
   bool m_overlayDisplaySuppressed = false;
   bool m_smartAutoHideReevalQueued = false;

@@ -297,6 +297,7 @@ void DragAndDrop::onEnter(std::uint32_t serial, wl_surface* surface, float x, fl
       break;
     }
   }
+  tellOver(x, y);
   auto it = m_targets.find(surface);
   if (it == m_targets.end() || m_mime.empty() || (it->second->enter && !it->second->enter(mimes))) {
     wl_data_offer_accept(offer, serial, nullptr);
@@ -332,9 +333,32 @@ void DragAndDrop::updateAction(float x, float y) {
   }
 }
 
-void DragAndDrop::onMotion(float x, float y) { updateAction(x, y); }
+void DragAndDrop::tellOver(float x, float y) {
+  const auto it = m_targets.find(m_over);
+  const auto offer = m_offers.find(m_offer);
+  if (it == m_targets.end() || !it->second->over || offer == m_offers.end()) {
+    return;
+  }
+  const auto target = it->second; // it may let go of its surface
+  const std::vector<std::string> mimes = offer->second;
+  const DragPoint at{.x = x, .y = y, .mimes = mimes};
+  target->over(&at);
+}
+
+void DragAndDrop::tellGone() {
+  if (const auto it = m_targets.find(m_over); it != m_targets.end() && it->second->over) {
+    const auto target = it->second;
+    target->over(nullptr);
+  }
+}
+
+void DragAndDrop::onMotion(float x, float y) {
+  tellOver(x, y);
+  updateAction(x, y);
+}
 
 void DragAndDrop::onLeave() {
+  tellGone();
   if (auto it = m_targets.find(m_over); it != m_targets.end() && it->second->leave) {
     it->second->leave();
   }
@@ -345,6 +369,7 @@ void DragAndDrop::onLeave() {
 }
 
 void DragAndDrop::onDrop() {
+  tellGone(); // before the bytes are read, which takes a moment
   auto it = m_targets.find(m_over);
   if (m_offer == nullptr || m_mime.empty() || m_action == None || m_action == kUnset || it == m_targets.end()) {
     onLeave();

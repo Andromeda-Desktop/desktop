@@ -21,6 +21,7 @@
 #include "ui/controls/context_menu_popup.h"
 #include "ui/controls/image.h"
 #include "ui/style.h"
+#include "wayland/drag_and_drop.h"
 #include "wayland/glass_surface.h"
 #include "wayland/popup_surface.h"
 #include "xdg-shell-client-protocol.h"
@@ -28,6 +29,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <format>
 
 namespace {
   // Board desktop-layouts.html section 2 (radius set B): popover p 8; cards 200 wide with p 4 (the lens, r 8), 8 apart,
@@ -84,6 +86,27 @@ float TaskbarPreview::slotX(std::size_t slot) const {
   const float s = m_request.contentScale;
   const float extra = hasGroup() && slot >= 1 ? kSepExtra * s : 0.0F;
   return std::round(m_chrome.contentX() + kPad * s + static_cast<float>(slot) * (cardW() + kGap) * s + extra);
+}
+
+const ToplevelInfo& TaskbarPreview::slotWindow(std::size_t slot) const {
+  if (!hasGroup()) {
+    return m_cards[slot].window;
+  }
+  if (slot > 0) {
+    return m_cards[m_group.size() + slot - 1].window;
+  }
+  // Focus lands on this app's member; the others come up with it (compositor View::raiseToTop).
+  const auto own = std::ranges::find_if(m_group, [&](const GroupMember& member) {
+    return !m_request.windows.empty() && member.window.appId == m_request.windows.front().appId;
+  });
+  return own != m_group.end() ? own->window : m_group.front().window;
+}
+
+void TaskbarPreview::activateSlot(std::size_t slot) {
+  if (slot < m_shown.size()) {
+    m_platform.activateToplevelInfo(m_shown[slot]);
+  }
+  defer([this] { close(); });
 }
 
 void TaskbarPreview::open(Request request) {
@@ -170,7 +193,15 @@ void TaskbarPreview::open(Request request) {
       return;
     }
     popup_chrome::setContentInputRegion(*m_surface, m_chrome);
-
+    if (DragAndDrop* dnd = m_platform.wayland().dragAndDrop(); dnd != nullptr) {
+      dnd->setTarget(
+          m_surface->wlSurface(),
+          {
+              .motion = [](float, float) -> std::uint32_t { return DropNone; },
+              .over = [this](const DragPoint* at) { dragOver(at); },
+          }
+      );
+    }
   }
   m_refresh.stop();
   m_capture->cancelInFlight();
@@ -251,6 +282,8 @@ void TaskbarPreview::close() {
   m_closing = true;
   m_swapPending = false;
   m_swapTimer.stop();
+  m_dragHold.end();
+  m_dragInside = false;
   endPeek();
   m_refresh.stop();
   m_capture->cancelInFlight();
@@ -287,6 +320,8 @@ void TaskbarPreview::closeNow() {
   m_closing = false;
   m_swapPending = false;
   m_swapTimer.stop();
+  m_dragHold.end();
+  m_dragInside = false;
   endPeek();
   m_refresh.stop();
   m_capture->cancelInFlight();
@@ -297,6 +332,9 @@ void TaskbarPreview::closeNow() {
   m_buttonHeld = false;
   // The scene first: its images unload textures through the surface's renderer.
   m_sceneRoot.reset();
+  if (DragAndDrop* dnd = m_surface != nullptr ? m_platform.wayland().dragAndDrop() : nullptr; dnd != nullptr) {
+    dnd->clearTarget(m_surface->wlSurface());
+  }
   m_surface.reset();
   m_cards.clear();
   m_group.clear();
@@ -594,7 +632,9 @@ void TaskbarPreview::build() {
     edge->setHitTestVisible(false);
     m_sceneRoot->addChild(std::move(edge));
   };
-  const auto addArea = [&](std::size_t slot, const ToplevelInfo& target) {
+  m_shown.clear();
+  const auto addArea = [&](std::size_t slot) {
+    m_shown.push_back(slotWindow(slot));
     InputArea* area = nullptr;
     m_sceneRoot->addChild(
         ui::inputArea({.out = &area, .x = slotX(slot), .y = originY, .width = cardW() * s, .height = cardH() * s})
@@ -605,24 +645,18 @@ void TaskbarPreview::build() {
         m_hasHover = true;
         m_hovered = slot;
         applyHover();
-        schedulePeek(slot);
+        if (!m_dragInside) {
+          schedulePeek(slot);
+        }
       }
     });
-    // Activating one member restores and raises its whole snap group (compositor View::raiseToTop).
-    area->setOnClick([this, target](const InputArea::PointerData&) {
-      m_platform.activateToplevelInfo(target);
-      defer([this] { close(); });
-    });
+    area->setOnClick([this, slot](const InputArea::PointerData&) { activateSlot(slot); });
   };
 
   if (hasGroup()) {
     // Group card: member icons and names over a mini of the real layout, one tile per member at its zone.
     const float x = slotX(0);
-    // Focus lands on this app's member; the others come up with it.
-    const auto own = std::ranges::find_if(m_group, [&](const GroupMember& member) {
-      return !m_request.windows.empty() && member.window.appId == m_request.windows.front().appId;
-    });
-    addArea(0, own != m_group.end() ? own->window : m_group.front().window);
+    addArea(0);
     float titleX = x + kCardPad * s;
     std::string names;
     for (const GroupMember& member : m_group) {
@@ -683,7 +717,7 @@ void TaskbarPreview::build() {
   for (std::size_t slot = hasGroup() ? 1 : 0; slot < slotCount(); ++slot) {
     const Card& card = m_cards[m_group.size() + slot - (hasGroup() ? 1 : 0)];
     const float x = slotX(slot);
-    addArea(slot, card.window);
+    addArea(slot);
 
     // Header: icon 16, title (footnote 500, label_1), close 24 at the trailing edge on hover.
     float titleX = x + kCardPad * s;
@@ -738,27 +772,50 @@ void TaskbarPreview::build() {
   }
 }
 
+void TaskbarPreview::pointerLeft() {
+  if (!m_pointerInside) {
+    return;
+  }
+  m_pointerInside = false;
+  m_buttonHeld = false;
+  endPeek();
+  m_input.pointerLeave();
+  if (m_hasHover) {
+    m_hasHover = false;
+    applyHover();
+  }
+  if (m_onPointerLeave) {
+    m_onPointerLeave();
+  }
+}
+
+void TaskbarPreview::dragOver(const DragPoint* at) {
+  if (at == nullptr) {
+    m_dragHold.end();
+    m_dragInside = false;
+    pointerLeft();
+    return;
+  }
+  if (!isOpen()) {
+    return;
+  }
+  m_pointerInside = true;
+  m_dragInside = true;
+  m_input.pointerMotion(at->x, at->y, 0);
+  if (m_hasHover && m_hovered < m_shown.size()) {
+    m_dragHold.over(std::format("{} {}", m_hovered, m_shown[m_hovered].identifier), shell::dock::kHoldRaise, [this] {
+      if (isOpen() && m_hasHover) {
+        activateSlot(m_hovered);
+      }
+    });
+  }
+}
+
 bool TaskbarPreview::onPointerEvent(const PointerEvent& event) {
   if (!isOpen()) {
     return false;
   }
   const bool onPopup = event.surface != nullptr && event.surface == m_surface.get();
-  const auto leave = [this] {
-    if (!m_pointerInside) {
-      return;
-    }
-    m_pointerInside = false;
-    m_buttonHeld = false;
-    endPeek();
-    m_input.pointerLeave();
-    if (m_hasHover) {
-      m_hasHover = false;
-      applyHover();
-    }
-    if (m_onPointerLeave) {
-      m_onPointerLeave();
-    }
-  };
   switch (event.type) {
   case PointerEvent::Type::Enter:
   case PointerEvent::Type::Motion:
@@ -770,12 +827,12 @@ bool TaskbarPreview::onPointerEvent(const PointerEvent& event) {
       return true;
     }
     if (event.surface != nullptr) {
-      leave();
+      pointerLeft();
     }
     return false;
   case PointerEvent::Type::Leave:
     if (onPopup) {
-      leave();
+      pointerLeft();
     }
     return false;
   case PointerEvent::Type::Button:
