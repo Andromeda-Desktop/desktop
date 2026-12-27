@@ -207,7 +207,8 @@ package_andromeda-system-git() {
   pkgdesc='Andromeda system daemon: one API (org.andromeda.System1) for power, battery, thermal, memory, storage and network'
   # NetworkManager connection sharing (the hotspot) starts dnsmasq for DHCP and DNS.
   # andromeda-speech loads espeak-ng at run time and plays and records with PipeWire's pw-cat, pw-dump and pw-link.
-  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak espeak-ng pipewire-audio)
+  # andromeda-raw loads LibRaw at run time.
+  depends=(dbus polkit upower power-profiles-daemon pacman-contrib fakeroot dnsmasq flatpak espeak-ng libraw pipewire-audio)
   backup=(etc/UPower/UPower.conf.d/50-andromeda.conf)
   optdepends=('networkmanager: network state' 'networkmanager-vpn-plugin-openvpn: OpenVPN files' 'fwupd: firmware updates')
   install=andromeda-system.install
@@ -237,6 +238,12 @@ package_andromeda-system-git() {
   install -Dm644 desktop/system/data/andromeda-speech.service "$pkgdir/usr/lib/systemd/user/andromeda-speech.service"
   install -Dm644 desktop/system/data/org.andromeda.Speech1.xml \
     "$pkgdir/usr/share/dbus-1/interfaces/org.andromeda.Speech1.xml"
+  # Photos asks for a model when a person first wants it, if the list has one; it is downloaded on their click.
+  install -Dm755 desktop/system/target/release/andromeda-photo-parts "$pkgdir/usr/lib/andromeda/andromeda-photo-parts"
+  install -Dm644 desktop/system/data/photo-parts-models.toml "$pkgdir/usr/share/andromeda/photo-parts/models.toml"
+  # Photos starts it to edit a camera's raw file, the thumbnailer for one without a picture of the camera's.
+  install -Dm755 desktop/system/target/release/andromeda-raw "$pkgdir/usr/lib/andromeda/andromeda-raw"
+  install -Dm644 desktop/system/data/andromeda-raw.thumbnailer "$pkgdir/usr/share/thumbnailers/andromeda-raw.thumbnailer"
   # The Latin models come with andromeda-picture-text-models; other scripts are downloaded on the user's click.
   install -Dm755 desktop/system/target/release/andromeda-picture-text "$pkgdir/usr/lib/andromeda/andromeda-picture-text"
   install -Dm644 desktop/system/data/picture-text-models.toml "$pkgdir/usr/share/andromeda/picture-text/models.toml"
@@ -291,6 +298,10 @@ package_andromeda-system-git() {
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
   ln -s ../andromeda-update-recover.service \
     "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/andromeda-update-recover.service"
+  install -Dm755 desktop/system/data/andromeda-memory "$pkgdir/usr/lib/andromeda/andromeda-memory"
+  install -Dm644 desktop/system/data/andromeda-memory.service \
+    "$pkgdir/usr/lib/systemd/system/andromeda-memory.service"
+  ln -s ../andromeda-memory.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/andromeda-memory.service"
   install -Dm644 desktop/system/data/andromeda-update-tonight.service \
     "$pkgdir/usr/lib/systemd/system/andromeda-update-tonight.service"
   install -Dm644 desktop/system/data/andromeda-update-tonight.timer \
@@ -408,7 +419,7 @@ package_andromeda-files-git() {
 package_andromeda-player-git() {
   _check_libdesk_abi || return 1
   pkgdesc='Andromeda Player: media player and library'
-  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" mpv ffmpeg icu)
+  depends=("${_app_libs[@]}" "andromeda-libdesk-abi=$_libdesk_abi" mpv ffmpeg icu curl)
   python3 desktop/tools/stage-app.py player build-player "$pkgdir" "$_libdesk_abi" "$pkgname" || return 1
   _notices
   _pin_depends
@@ -503,8 +514,11 @@ package_andromeda-compositor-git() {
   done
   install -Dm644 desktop/session/memory/user-session.slice.conf \
     "$pkgdir/usr/lib/systemd/user/session.slice.d/andromeda-ui-memory.conf"
+  install -Dm644 desktop/session/memory/user-background.slice.conf \
+    "$pkgdir/usr/lib/systemd/user/background.slice.d/andromeda-memory.conf"
   install -Dm644 desktop/session/memory/user-app.slice.conf \
     "$pkgdir/usr/lib/systemd/user/app.slice.d/andromeda-qos.conf"
+  install -Dm644 desktop/session/memory/user-scope.conf "$pkgdir/usr/lib/systemd/user/scope.d/andromeda-memory.conf"
   install -Dm644 desktop/session/memory/user-service.conf \
     "$pkgdir/usr/lib/systemd/system/user@.service.d/andromeda-ui-memory.conf"
   install -Dm644 desktop/session/memory/user-delegate.conf \

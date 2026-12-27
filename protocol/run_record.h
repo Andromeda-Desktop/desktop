@@ -4,7 +4,8 @@
 // it ends as meant. The next run of the same component finds a note that was left, and writes a report in the crash
 // file format (protocol/crash_capture.h, read by `andromeda debug crashes`) with the last log lines of that run:
 // "signal: power-off" when the PC restarted or lost power, "signal: killed" when the process was killed or gave up.
-// A run that left a crash file of its own gets no second report. All file work runs on one short-lived thread.
+// A run that left a crash file of its own, or ended itself in a freeze it reported, gets no second report. All file
+// work runs on one short-lived thread.
 
 #include "crash_capture.h"
 #include "xdg_dirs.h"
@@ -285,6 +286,8 @@ namespace andromeda::run_record {
             freeze = std::max(freeze, entry.path().string());
           }
         }
+        // It ended itself in that freeze: the freeze report tells it all.
+        crashed = crashed || readFile(freeze).contains(std::format("\n{}", crash::kFrozenEnd));
         if (!crashed && !field("pid").empty()) {
           const std::vector<std::string> lines = lastLines(log, field("log_from"));
           std::time_t end = started;

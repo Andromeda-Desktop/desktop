@@ -211,6 +211,13 @@ public:
   void cancelOutputPowerOff();
   void outputsWoke();
   void skipLockOnNextSleep(bool skip);
+  // The process shows its plain lock screen, as it crashed before (lock_recovery.h). Known from its first state read
+  // on.
+  [[nodiscard]] bool plain() const noexcept { return m_state.owned() && m_plain; }
+  // Starts it again with the user's own lock screen; does nothing while locked.
+  void leavePlain();
+  // Once per plain process, when the session is not locked: at its start or at the unlock.
+  void setPlainCallback(std::function<void()> callback) { m_plainCallback = std::move(callback); }
 
   // "locked", "unlocked" or "aborted", also for the state found when the process appears; "left" when the process
   // left the bus before it locked for a request (Result::requestOrphaned).
@@ -225,10 +232,14 @@ private:
   void apply(LockClientState::Event event);
   void sendLock(const std::string& reason);
   void call(const char* method);
+  void tellPlain();
 
   NameOwnerWatch m_lockOwner;
   std::unique_ptr<sdbus::IProxy> m_lock;
   LockClientState m_state;
+  bool m_plain = false;
+  bool m_plainTold = false;
+  std::function<void()> m_plainCallback;
   std::vector<std::function<void()>> m_whenResolved;
   std::function<void(const std::string&)> m_stateCallback;
   std::function<void(const std::vector<std::int64_t>&)> m_failedAttemptsCallback;

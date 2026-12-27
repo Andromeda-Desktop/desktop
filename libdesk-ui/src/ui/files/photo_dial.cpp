@@ -194,13 +194,14 @@ void PhotoDial::setWedge(const std::string& name, float least, float reach, floa
   markLayoutDirty();
 }
 
-void PhotoDial::setPicture(TextureHandle picture) {
+void PhotoDial::setPicture(TextureHandle picture, TextureId beyond, float top) {
   if (m_strip != nullptr) {
     m_strip->setTexture(picture.id); // a wedge only needs any texture to be drawn at all
     if (m_look.wedge) {
       return;
     }
     photo_shader::setUp(*m_strip, aspectOf(picture));
+    photo_shader::setBeyond(*m_strip, beyond, top);
   }
 }
 

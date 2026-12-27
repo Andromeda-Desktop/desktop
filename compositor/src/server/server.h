@@ -227,6 +227,7 @@ namespace andromeda {
   struct WorkspaceLaunchAnchor;
   class ScratchpadManager;
   class ConfigBanner;
+  class ShellNotice;
   class FpsOverlay;
   class ScreenCorners;
   class QuitConfirm;
@@ -252,6 +253,7 @@ namespace andromeda {
     [[nodiscard]] bool run();
     void stop();
     void requestSessionExit();
+    [[nodiscard]] bool exitingSession() const { return m_sessionExit != SessionExit::Idle; }
     [[nodiscard]] bool stopping() const { return m_stopping; }
 
     [[nodiscard]] wl_display* display() const { return m_display; }
@@ -313,6 +315,7 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* overviewTree() const { return m_overviewTree; }
     [[nodiscard]] Overview* overview() const { return m_overview.get(); }
     [[nodiscard]] ConfigBanner* configBanner() const { return m_configBanner.get(); }
+    [[nodiscard]] ShellNotice* shellNotice() const { return m_shellNotice.get(); }
     [[nodiscard]] FpsOverlay* fpsOverlay() const { return m_fpsOverlay.get(); }
     [[nodiscard]] QuitConfirm* quitConfirm() const { return m_quitConfirm.get(); }
     [[nodiscard]] SnapFlyout* snapFlyout() const { return m_snapFlyout.get(); }
@@ -515,6 +518,8 @@ namespace andromeda {
     void relayoutBanner();
     // The shell shows the diagnostics when one is bound; the compositor banner only when none is.
     void showConfigDiagnostics();
+    // The config-reload action: reads the settings again, and ends a plain start (config/plain_start.h).
+    void reloadUserConfig();
     void relayoutQuitConfirm();
     void spawn(const char* command, const char* description = nullptr, bool withActivationToken = false);
     void completeIpcLaunch(std::string_view tokenName, pid_t pid);
@@ -1797,6 +1802,7 @@ namespace andromeda {
     TeardownStep m_stepLayerSurfaces{this, &Server::clearLayerSurfaces};
     std::unique_ptr<SessionLock> m_sessionLock;
     std::unique_ptr<ConfigBanner> m_configBanner;
+    std::unique_ptr<ShellNotice> m_shellNotice;
     std::unique_ptr<ScreenCorners> m_screenCorners;
     TeardownStep m_stepCloseSnapshots{this, &Server::clearCloseSnapshots};
     std::unique_ptr<HintRect> m_insertHint;
