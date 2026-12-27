@@ -2634,20 +2634,17 @@ namespace control_center {
 
   std::unique_ptr<Flex> PhoneDetailPage::createHeaderActions() {
     const LinkDevice* phone = device();
-    const bool on = phone != nullptr && !m_link->paused(phone->id);
+    const bool on = phone != nullptr && m_link->connectionWanted(phone->id);
     return headerToggle(m_toggle, on, contentScale(), [this](bool enabled) {
       const LinkDevice* current = device();
       if (current == nullptr) {
         return;
       }
-      m_pendingOn = enabled;
-      m_pendingSince = std::chrono::steady_clock::now();
       const std::weak_ptr<int> alive = m_alive;
       const auto done = [this, alive, enabled](bool ok) {
         if (alive.expired() || ok) {
           return;
         }
-        m_pendingOn.reset();
         showMessage(tr(enabled ? "control-center.detail.phone.connect-failed" : "control-center.detail.phone.pause-failed"));
       };
       if (enabled) {
@@ -2691,13 +2688,8 @@ namespace control_center {
     }
     syncCallTime();
     const LinkDevice* phone = device();
-    if (m_pendingOn.has_value()
-        && (*m_pendingOn == !m_link->paused(phone != nullptr ? phone->id : std::string{})
-            || std::chrono::steady_clock::now() - m_pendingSince > kPendingTimeout)) {
-      m_pendingOn.reset();
-    }
     if (m_toggle != nullptr && phone != nullptr) {
-      m_toggle->setChecked(m_pendingOn.value_or(!m_link->paused(phone->id)));
+      m_toggle->setChecked(m_link->connectionWanted(phone->id));
     }
     if (phone == nullptr || !phone->connected) {
       m_photosAsked = false;

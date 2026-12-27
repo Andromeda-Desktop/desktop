@@ -481,9 +481,6 @@ namespace control_center {
     std::size_t m_thumbsReady = 0;
     std::string m_message;
     Timer m_messageTimer;
-    // The toggle position the user chose, held until Paused follows it, the call fails, or the time runs out.
-    std::optional<bool> m_pendingOn;
-    std::chrono::steady_clock::time_point m_pendingSince;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   };
 

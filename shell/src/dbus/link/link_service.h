@@ -2,6 +2,7 @@
 
 #include "notification/focus.h"
 #include "core/latest_request.h"
+#include "core/requested.h"
 #include "core/timer_manager.h"
 #include "dbus/link/link_commands.h"
 #include "dbus/link/link_phone_state.h"
@@ -236,6 +237,12 @@ public:
   [[nodiscard]] const std::optional<LinkPairingOutcome>& outcome() const noexcept { return m_outcome; }
   // The user paused the phone here: it stays paired but is refused until connect().
   [[nodiscard]] bool paused(const std::string& deviceId) const { return m_paused.contains(deviceId); }
+  // What the phone's switch shows: on or off as last pressed while the daemon answers, else whether it is not paused.
+  [[nodiscard]] bool connectionWanted(const std::string& deviceId) const {
+    const auto it = m_connectionWishes.find(deviceId);
+    const bool on = !paused(deviceId);
+    return it != m_connectionWishes.end() ? it->second.value(on) : on;
+  }
   // connect() ran and the phone has not dialed back yet; the phone retries within 30 s.
   [[nodiscard]] bool connecting(const std::string& deviceId) const;
   // `done` gets whether the daemon accepted the call.
@@ -341,6 +348,8 @@ private:
   std::unordered_map<std::uint32_t, TransferAction> m_transferActions;
   std::vector<std::string> m_autoAccept;
   std::set<std::string> m_paused;
+  std::map<std::string, Requested<bool>> m_connectionWishes; // by device id
+  Requested<bool>& connectionWish(const std::string& deviceId);
   std::map<std::string, std::chrono::steady_clock::time_point> m_connectDeadline;
   struct PhotoList {
     LinkPhotosState state = LinkPhotosState::Unknown;
