@@ -1,5 +1,6 @@
 #include "application.h"
 #include "application_internal.h"
+#include "app/modules/notes_module.h"
 #include "a11y/atspi_poll_source.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
@@ -85,7 +86,7 @@ std::vector<PollSource*> Application::currentPollSources() {
   sources.push_back(&m_poll.weather);
   sources.push_back(&m_poll.calendar);
   sources.push_back(&m_poll.calendarReminder);
-  sources.push_back(&m_noteReminders);
+  sources.push_back(&m_notesModule->reminders());
   sources.push_back(&m_thumbnailService);
   sources.push_back(&m_asyncTextureCache);
   sources.push_back(&m_sharedTextureCache);

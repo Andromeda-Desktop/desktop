@@ -1,4 +1,6 @@
 #include "app/main_loop.h"
+#include "app/modules/brightness_module.h"
+#include "app/modules/night_light_module.h"
 #include "scripting/plugins_config.h"
 #include <charconv>
 #include <cstdlib>
@@ -1152,8 +1154,8 @@ void Application::initIpc() {
   m_osdOverlay.registerIpc(m_ipcService);
   m_toastOverlay.registerIpc(m_ipcService);
 
-  if (m_brightnessService != nullptr) {
-    m_brightnessService->registerIpc(m_ipcService, [this](BrightnessService::BatchChangePhase phase) {
+  if (BrightnessService* service = brightness(); service != nullptr) {
+    service->registerIpc(m_ipcService, [this](BrightnessService::BatchChangePhase phase) {
       if (phase == BrightnessService::BatchChangePhase::Begin) {
         m_brightnessOsd.beginBatch();
       } else {
@@ -1340,7 +1342,7 @@ void Application::initIpc() {
   m_lockscreenWidgetsController.registerIpc(m_ipcService);
   m_panelManager.registerIpc(m_ipcService);
   m_idleInhibitor.registerIpc(m_ipcService);
-  m_gammaService.registerIpc(m_ipcService);
+  m_nightLightModule->service().registerIpc(m_ipcService);
   m_themeService.registerIpc(m_ipcService);
   m_dock.registerIpc(m_ipcService);
   m_wallpaper.registerIpc(m_ipcService);
@@ -1474,10 +1476,10 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
   case IdleActionKind::ScreenOn:
     return setOutputPower(true);
   case IdleActionKind::Dim:
-    applyIdleDim(IdleDimSource::Idle, true);
+    m_brightnessModule->applyIdleDim(BrightnessModule::IdleDimSource::Idle, true);
     return true;
   case IdleActionKind::Undim:
-    applyIdleDim(IdleDimSource::Idle, false);
+    m_brightnessModule->applyIdleDim(BrightnessModule::IdleDimSource::Idle, false);
     return true;
   case IdleActionKind::Suspend:
     // Only a rule with lock_before_suspend = false stays a plain suspend (normalizeIdleBehaviorAction).
