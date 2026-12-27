@@ -1400,6 +1400,8 @@ namespace andromeda {
     double m_openingScale = 1.0;
     // A float's presented size while windows_in runs; the client's first commits do not resize the opening frame.
     std::optional<std::array<int, 2>> m_openingFloatingSize;
+    // The size the client last drew as a plain float; unset once the compositor asks for another size.
+    std::optional<ClientSize> m_ownFloatSize;
     int m_openingSlide = 0;
     // Rulebook P15: the launch icon's layout box a popin or zoom open grows from instead of its own centre.
     std::optional<wlr_box> m_openingFrom;

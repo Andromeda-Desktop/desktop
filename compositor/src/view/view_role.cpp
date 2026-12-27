@@ -346,6 +346,7 @@ namespace andromeda {
   }
 
   uint32_t View::configureSize(int width, int height) {
+    m_ownFloatSize.reset();
     if (m_toplevel != nullptr) {
       const uint32_t serial = wlr_xdg_toplevel_set_size(m_toplevel, width, height);
       transitionConfigure(ConfigureEvent::Scheduled);
