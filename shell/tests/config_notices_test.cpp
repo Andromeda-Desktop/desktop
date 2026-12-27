@@ -1,5 +1,6 @@
 // A config error found before the notices are set is shown once they are, and closed when the file is right again.
 
+#include "bar/bar_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 
@@ -68,6 +69,16 @@ int main() {
     runDeferred();
     expect(shown.size() == 1, "a right file shows nothing");
     expect(closed == std::vector<std::uint32_t>{1}, "a right file closes the notice");
+
+    writeFile(file, "[bar.kept]\n");
+    config.forceReload();
+    runDeferred();
+    const auto good = config.config();
+    writeFile(file, "[bar.kept\n");
+    config.forceReload();
+    runDeferred();
+    expect(shown.size() == 2, "a file that breaks later is shown");
+    expect(bars(config.config()) == bars(good), "the last right settings stay while the file is wrong");
   }
 
   std::filesystem::remove_all(root);

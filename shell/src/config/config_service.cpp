@@ -1238,6 +1238,7 @@ void ConfigService::loadConfigFiles() {
   }
 
   if (m_includeLoadedFiles.empty()
+      && firstError.empty()
       && m_overridesTable.empty()
       && m_overridesParseError.empty()
       && !safe_layer::active()) {
