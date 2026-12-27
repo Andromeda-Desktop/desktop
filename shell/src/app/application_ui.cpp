@@ -807,7 +807,7 @@ void Application::initInputDispatch() {
          .body = saved.empty() ? i18n::tr("notifications.internal.desktop-restarted-none")
                                : i18n::tr("notifications.internal.desktop-restarted-body", "count",
                                           std::to_string(saved.size())),
-         .target = NoticeTarget::Nothing{},
+         .target = NoticeTarget::SettingsPage{"problems"},
          .buttons = std::move(buttons),
          .timeout = 0, // stays until dismissed: the user may come back to it after the restart
          .persistInHistory = true}
@@ -820,7 +820,7 @@ void Application::initInputDispatch() {
           {.appName = i18n::tr("notifications.internal.desktop"),
            .summary = i18n::tr("notifications.internal.lock-plain"),
            .body = i18n::tr("notifications.internal.lock-plain-body"),
-           .target = NoticeTarget::Nothing{},
+           .target = NoticeTarget::SettingsPage{"problems"},
            .buttons = {
                {"again", i18n::tr("notifications.internal.lock-plain-again"),
                 [this](std::uint32_t, const std::string&) { m_lockClient->leavePlain(); }},
@@ -1816,7 +1816,7 @@ void Application::initNotificationAndOsd() {
           {.appName = kShellNotificationAppName,
            .summary = i18n::tr("notifications.internal.shell-restarted"),
            .body = i18n::tr("notifications.internal.shell-restarted-body"),
-           .target = NoticeTarget::Nothing{}}
+           .target = NoticeTarget::SettingsPage{"problems"}}
       );
     }
   }

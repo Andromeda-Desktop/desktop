@@ -263,7 +263,7 @@ void Application::initIpc() {
           {.appName = i18n::tr("notifications.internal.desktop"),
            .summary = i18n::tr("notifications.internal.desktop-plain"),
            .body = i18n::tr("notifications.internal.desktop-plain-body"),
-           .target = NoticeTarget::Nothing{},
+           .target = NoticeTarget::SettingsPage{"problems"},
            .buttons = {
                {"again", i18n::tr("notifications.internal.desktop-plain-again"),
                 [this](std::uint32_t, const std::string&) {
