@@ -578,7 +578,10 @@ int main() {
         clipboard.withEntryPayload(clipboard.history().front().storageId, [&seen](const ClipboardEntry* entry) {
           seen = entry != nullptr ? std::string(entry->data.begin(), entry->data.end()) : std::string();
         });
-        expect(runDeferredUntil([&seen] { return seen.has_value(); }), "the payload was never delivered");
+        // A payload in memory comes at once; running the queue then would let the write land and evict it.
+        expect(
+            seen.has_value() || runDeferredUntil([&seen] { return seen.has_value(); }), "the payload was never delivered"
+        );
         return seen.value_or(std::string());
       };
       settle();
