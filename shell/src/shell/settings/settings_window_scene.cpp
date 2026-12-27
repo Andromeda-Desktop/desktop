@@ -1370,10 +1370,26 @@ void SettingsWindow::addNotificationsContent(const std::function<settings::Setti
     return;
   }
   settings::SettingsControlFactory factory(contentContext());
-  settings::addSettingsNotifications(
-      *m_contentContainer,
-      settings::SettingsNotificationsContext{.rows = shownRows(), .factory = &factory, .detail = m_detail}
-  );
+  settings::SettingsNotificationsContext ctx{
+      .rows = shownRows(),
+      .factory = &factory,
+      .detail = m_detail,
+      .parts = openParts(),
+      .openPage = [this](std::string page) { navigateTo(std::move(page)); },
+  };
+  if (NotificationManager* manager = m_notificationManager; manager != nullptr) {
+    const auto& active = manager->focus().active();
+    ctx.focusOn = manager->doNotDisturb() && active.has_value() ? active->focusId : std::string{};
+    ctx.setFocus = [this, manager](const std::string& id) {
+      if (id.empty()) {
+        manager->endFocus();
+      } else {
+        (void)manager->startFocus(id, std::nullopt, "user");
+      }
+      requestContentRebuild();
+    };
+  }
+  settings::addSettingsNotifications(*m_contentContainer, std::move(ctx));
 }
 
 void SettingsWindow::addAccessibilityContent(const std::function<settings::SettingsContentContext()>& contentContext) {
