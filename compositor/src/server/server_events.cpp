@@ -300,6 +300,7 @@ namespace andromeda {
     xkb_keymap_unref(m_compiledKeymap);
     m_compiledKeymap = nullptr;
     m_surfaceLayouts.clear();
+    m_seat->applyKeymap();
     for (const auto& keyboard : m_keyboards) {
       keyboard->applyConfig();
       if (m_inputCapture != nullptr && !keyboard->virtualDevice()) {
