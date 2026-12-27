@@ -28,7 +28,7 @@ void ShelfWidget::create() {
       ui::glyph({
           .out = &m_glyph,
           .glyph = m_glyphName,
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
       })
   );
@@ -64,7 +64,7 @@ void ShelfWidget::doLayout(Renderer& renderer, float /*containerWidth*/, float /
   if (m_glyph == nullptr || root() == nullptr) {
     return;
   }
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
   m_glyph->setColor(glyphColor());
   m_glyph->measure(renderer);
   root()->setSize(m_glyph->width(), m_glyph->height());

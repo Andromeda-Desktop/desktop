@@ -176,7 +176,7 @@ void BatteryWidget::createGlyphMode() {
       ui::glyph({
           .out = &m_glyph,
           .glyph = "battery-4",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
       })
   );
@@ -229,9 +229,9 @@ void BatteryWidget::layoutGraphicMode(Renderer& renderer) {
     return;
   }
 
-  // A 20 x 11 body and its nub, 22 wide, in the 16 px icon row; s scales those units. Vertical bars centre it in a
-  // 22 px box (R9) with the percent under it; horizontal bars give it 1 at each side and put the percent after it.
-  const float s = Tokens::componentIslandIcon / 16.0F * m_contentScale;
+  // A 20 x 11 body and its nub, 22 wide, in a 16 unit icon row; s scales those units to the bar's icon. Vertical bars
+  // centre it in a 22 unit box (R9) with the percent under it; horizontal bars give it 1 at each side.
+  const float s = Tokens::componentBarIcon / 16.0F * m_contentScale;
   const float boxW = (m_isVertical ? 22.0F : 24.0F) * s;
   const float boxH = 16.0F * s;
   float labelW = 0.0F;
@@ -444,7 +444,7 @@ void BatteryWidget::syncState(Renderer& renderer) {
 
     if (m_glyph != nullptr) {
       m_glyph->setGlyph(batteryGlyphName(s.percentage, s.state, s.powerSupply));
-      m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+      m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
       m_glyph->setColor(iconColor);
       m_glyph->measure(renderer);
     }
@@ -456,7 +456,9 @@ void BatteryWidget::syncState(Renderer& renderer) {
       m_label->measure(renderer);
     }
   } else if (m_displayMode == BatteryDisplayMode::None) {
-    const ColorSpec fgColor = toneColor(widgetForegroundOr(colorSpecFromRole(ColorRole::Label1)));
+    // Alone the percent says only what needs an eye: a low battery. Charging green vanishes on a coloured wallpaper.
+    const ColorSpec ink = widgetForegroundOr(colorSpecFromRole(ColorRole::Label1));
+    const ColorSpec fgColor = m_lastTone == BatteryTone::Charging ? ink : toneColor(ink);
 
     if (m_label != nullptr && m_showLabel) {
       m_label->setFontSize((m_isVertical ? Style::fontSizeCaption : Style::fontSizeBody) * fontScale());
@@ -492,7 +494,7 @@ void BatteryWidget::syncState(Renderer& renderer) {
       if (dev.isLaptopBattery()) {
         rows.push_back({i18n::tr("power.battery.tooltip.status"), batteryStateLabel(dev.state.state)});
 
-        if (dev.state.timeToEmpty > 0) {
+        if (dev.state.state == BatteryState::Discharging && dev.state.timeToEmpty > 0) {
           auto dur = formatDuration(std::chrono::seconds(dev.state.timeToEmpty));
           rows.push_back({i18n::tr("power.battery.tooltip.time-left"), std::move(dur)});
         } else if (dev.state.timeToFull > 0) {

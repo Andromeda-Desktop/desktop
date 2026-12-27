@@ -50,7 +50,14 @@ DebugService::DebugService(SessionBus& bus, NotificationManager& notifications) 
 uint32_t DebugService::onEmitInternalNotification(
     const std::string& app_name, const std::string& summary, const std::string& body, uint8_t urgency, int32_t timeout
 ) {
-  const uint32_t id = m_notifications.addInternal(app_name, summary, body, clamp_urgency(urgency), timeout);
+  const uint32_t id = m_notifications.addInternal(
+      {.appName = app_name,
+       .summary = summary,
+       .body = body,
+       .target = NoticeTarget::Nothing{},
+       .urgency = clamp_urgency(urgency),
+       .timeout = timeout}
+  );
   kLog.info("debug internal notification emitted id={} app=\"{}\"", id, app_name);
   return id;
 }

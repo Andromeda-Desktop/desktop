@@ -704,7 +704,7 @@ void ActivityWindow::bindTableSlot(Renderer& renderer, TableSlot& slot, const Ta
   }
   std::string glyph;
   ColorRole role = ColorRole::Label3;
-  const Limits limits = m_limitedKeys.contains(row->key) ? limitsOf(*row) : Limits{};
+  const Limits limits = m_limitedKeys.contains(row->key) ? shownLimits(*row) : Limits{};
   if (row->notResponding) {
     glyph = "alert-circle";
     role = ColorRole::DangerText;
@@ -713,7 +713,7 @@ void ActivityWindow::bindTableSlot(Renderer& renderer, TableSlot& slot, const Ta
     role = ColorRole::Warning;
   } else if (m_limitedKeys.contains(row->key) && isFrozen(*row)) {
     glyph = "player-pause";
-  } else if (limits.cpu != 0 || limits.memory != 0 || rowEfficiency(*row) == ActivityMonitor::Efficiency::On) {
+  } else if (limits.cpu != 0 || limits.memory != 0 || rowEfficient(*row)) {
     glyph = "leaf";
     role = ColorRole::Success;
   }

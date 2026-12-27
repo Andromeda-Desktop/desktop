@@ -2512,7 +2512,13 @@ void wlr_scene_update_batch_begin(struct wlr_scene* scene) { scene->update_batch
 
 void wlr_scene_update_batch_end(struct wlr_scene* scene) {
   assert(scene->update_batch_depth > 0);
-  if (--scene->update_batch_depth > 0 || pixman_region32_empty(&scene->batch_update)) {
+  if (--scene->update_batch_depth == 0) {
+    wlr_scene_update_batch_apply(scene);
+  }
+}
+
+void wlr_scene_update_batch_apply(struct wlr_scene* scene) {
+  if (pixman_region32_empty(&scene->batch_update)) {
     return;
   }
   // Recomputing visibility over a larger area is exact, and one box walks faster than a many-rect union.

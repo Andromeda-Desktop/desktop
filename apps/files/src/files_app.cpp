@@ -231,6 +231,15 @@ picture_text::Settings FilesApp::pictureTextSettings() const {
   return m_textSettings ? m_textSettings->values() : picture_text::Settings{};
 }
 
+void FilesApp::exportObjects(SessionBus& bus) {
+  if (!m_picker) {
+    m_openFolders = std::make_unique<open_folders::Service>(
+        bus, [this] { return openFolders(); },
+        [this](std::function<void()> request) { whenStarted(std::move(request)); }
+    );
+  }
+}
+
 void FilesApp::startup() {
   loop().addSource(&m_watcher);
   m_settings.emplace("files", m_watcher, files_settings::parse, files_settings::write);
@@ -331,6 +340,7 @@ void FilesApp::startup() {
                 },
         },
         std::filesystem::path(g_get_user_state_dir()) / "andromeda" / "print.ini");
+    m_portal->claim();
     m_openFoldersOfFiles = std::make_unique<open_folders::Client>(*bus(), kAppId, [this] { foldersChanged(); });
     scheduleIdleQuit();
     return;
@@ -338,7 +348,6 @@ void FilesApp::startup() {
   if (bus() != nullptr) {
     m_linkShare = std::make_unique<LinkShare>(*bus());
     m_linkShare->setChanged([this] { refreshPlaces(); });
-    m_openFolders = std::make_unique<open_folders::Service>(*bus(), [this] { return openFolders(); });
     m_fileManager = std::make_unique<FileManager1>(
         *bus(), [this](FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId) {
           SingleInstance::requireLiveOwner(quitting());

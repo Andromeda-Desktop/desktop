@@ -1,6 +1,7 @@
 #include "shell/settings/settings_content_default_apps.h"
 
 #include "i18n/i18n.h"
+#include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "system/default_app_candidates.h"
 #include "ui/builders.h"
@@ -48,18 +49,28 @@ namespace settings {
       std::vector<std::string> labels;
       std::vector<std::string> ids;
       std::optional<std::size_t> selected;
+      const DesktopEntry* chosen = nullptr;
       for (const DesktopEntry* entry : candidates) {
         const std::string id = entry->id + ".desktop";
         if (id == current) {
           selected = ids.size();
+          chosen = entry;
         }
         ids.push_back(id);
         labels.push_back(entry->name);
       }
-      grid.addChild(
-          pieces::titled(
-              i18n::tr(categoryLabelKey(category)),
-              ui::select({
+      // The app in use shows its icon beside the picker.
+      auto line = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * ctx.scale, .fillWidth = true});
+      if (chosen != nullptr && ctx.appIcon) {
+        const float size = Tokens::spaceP32 * ctx.scale;
+        auto icon = ctx.appIcon(*chosen, size);
+        // An app whose icon the theme does not have still gets one, so the tiles stand alike.
+        line->addChild(
+            icon != nullptr ? std::move(icon) : page_rows::symbol("app-window", size, ColorRole::Label2)
+        );
+      }
+      line->addChild(
+          ui::select({
                   .options = std::move(labels),
                   .selectedIndex = selected,
                   // No default yet (or one not installed): the trigger says so instead of showing the first app.
@@ -69,13 +80,13 @@ namespace settings {
                   .controlHeight = Style::controlHeight * ctx.scale,
                   .glyphSize = Style::fontSizeBody * ctx.scale,
                   .height = Style::controlHeight * ctx.scale,
+                  .flexGrow = 1.0F,
                   .onSelectionChanged = [set = ctx.setDefault, category, ids = std::move(ids)](
                                             std::size_t index, std::string_view
                                         ) { set(category, ids[index]); },
-              }),
-              ctx.scale
-          )
+          })
       );
+      grid.addChild(pieces::titled(i18n::tr(categoryLabelKey(category)), std::move(line), ctx.scale));
     }
 
   } // namespace

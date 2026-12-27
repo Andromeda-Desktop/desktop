@@ -13,6 +13,7 @@
 #include "ui/palette.h"
 #include "ui/popup_parent.h"
 #include "ui/signal.h"
+#include "ui/style.h"
 
 #include <chrono>
 #include <cstdint>
@@ -75,6 +76,9 @@ struct TaskbarFit {
     float menuWidth = 0.0F
 );
 
+// icon_scale counts from Style::baseGlyphSize; unset, an app icon draws at the bar's icon size.
+[[nodiscard]] inline float taskbarBarIconScale() noexcept { return Tokens::componentBarIcon / Style::baseGlyphSize; }
+
 struct TaskbarWidgetOptions {
   bool groupByWorkspace = false;
   bool showAllOutputs = false;
@@ -94,7 +98,7 @@ struct TaskbarWidgetOptions {
   ColorSpec activeIndicatorColor = colorSpecFromRole(ColorRole::Accent);
   float activeOpacity = 1.0F;
   float inactiveOpacity = 1.0F;
-  float iconScale = 1.0F;
+  float iconScale = taskbarBarIconScale();
   bool preferSymbolicIcons = false;
   int itemSpacing = 4;
   std::vector<std::string> pinned;

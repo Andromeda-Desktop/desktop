@@ -90,7 +90,6 @@ void SettingsWindow::addDisplaysContent(
   }
   bindDisplays();
 
-  const bool dirty = hasPendingDisplayEdits();
   const PowerConfigService* powerConfig = m_powerConfigProvider ? m_powerConfigProvider() : nullptr;
   BrightnessService* brightness = m_brightnessProvider ? m_brightnessProvider() : nullptr;
   settings::SettingsControlFactory factory(contentContext());
@@ -101,7 +100,6 @@ void SettingsWindow::addDisplaysContent(
           .outputs = m_outputManagement.get(),
           .mirrors = m_mirrorControl.get(),
           .edits = m_displayEdits,
-          .dirty = dirty,
           .confirmSecondsLeft = m_displayConfirmSecondsLeft,
           .confirmLabelOut = &m_displayConfirmLabel,
           .error = m_displayError,
@@ -114,28 +112,28 @@ void SettingsWindow::addDisplaysContent(
                 requestContentRebuild();
               },
           .edit = [this](OutputHeadConfig config) { editDisplay(std::move(config)); },
-          .apply = [this]() { applyDisplays(m_displayEdits); },
-          .discard =
-              [this]() {
-                m_displayEdits = currentDisplayConfigs(*m_outputManagement);
-                m_displayError.clear();
-                m_displayNote.clear();
-                requestContentRebuild();
-              },
           .keep = [this]() { finishDisplayConfirm(/*keep=*/true); },
           .revert = [this]() { finishDisplayConfirm(/*keep=*/false); },
           .setMirror =
               [this](std::string target, std::string source) {
-                if (source.empty()) {
-                  m_mirrorControl->clearMirror(target);
-                } else {
-                  m_mirrorControl->setMirror(target, source);
-                }
+                const auto mirrored = m_mirrorControl->mirrors().find(target);
+                std::string before = mirrored != m_mirrorControl->mirrors().end() ? mirrored->second : "";
+                changeAndAsk(target, std::move(before), std::nullopt, [this, target, source] {
+                  showOnDisplay(target, source);
+                });
               },
           .setProperty =
               [this](std::string target, std::string key, std::string value) {
-                if (m_mirrorControl != nullptr) {
-                  m_mirrorControl->setProperty(target, key, value);
+                if (m_mirrorControl == nullptr) {
+                  return;
+                }
+                const std::string before = m_mirrorControl->property(target, key);
+                const auto set = [this, target, key, value] { m_mirrorControl->setProperty(target, key, value); };
+                // HDR can leave a screen black; the other properties cannot.
+                if (key == "hdr" && !before.empty()) {
+                  changeAndAsk(target, std::nullopt, before, set);
+                } else {
+                  set();
                 }
               },
           .lidKeepAwake = m_idleInhibitor != nullptr && m_idleInhibitor->lidKeepAwake(),
@@ -166,6 +164,9 @@ void SettingsWindow::addDisplaysContent(
           .colorProfiles = m_colorProfiles,
           .addColorProfile = [this](std::string target) { addColorProfile(std::move(target)); },
           .brightnessSlider = &m_displayBrightness,
+          .page = &m_displaysPage,
+          .highlight = m_highlightKey,
+          .rebuild = [this] { requestContentRebuild(); },
       }
   );
 }
@@ -252,9 +253,15 @@ void SettingsWindow::editDisplay(OutputHeadConfig config) {
   if (it == m_displayEdits.end()) {
     return;
   }
-  *it = std::move(config);
   m_displayError.clear();
   m_displayNote.clear();
+  // Every change applies at once; while one is on its way the controls keep what the screens have.
+  if (!m_outputManagement->busy()) {
+    *it = std::move(config);
+    if (hasPendingDisplayEdits()) {
+      applyDisplays(m_displayEdits);
+    }
+  }
   requestContentRebuild();
 }
 
@@ -294,39 +301,101 @@ void SettingsWindow::applyDisplays(std::vector<OutputHeadConfig> config) {
     m_displayUndo = earlier;
     saveDisplayUndo();
   };
-  const bool sent =
-      m_outputManagement->apply(config, /*testOnly=*/false, [this, forget, tried = config](OutputApplyResult result) {
+  // A change made while the question stands asks again; going back still returns to before the first.
+  const bool asked = m_displayConfirmSecondsLeft > 0;
+  m_displayConfirmTimer.stop();
+  m_displayConfirmSecondsLeft = 0;
+  const bool sent = m_outputManagement->apply(
+      config, /*testOnly=*/false,
+      [this, forget, asked, tried = config](OutputApplyResult result) {
+        // What the screens have now is what the controls show.
+        m_displayEdits = currentDisplayConfigs(*m_outputManagement);
+        m_displayBaseline = m_displayEdits;
         if (result == OutputApplyResult::Succeeded) {
           m_displayTried = tried;
-          m_displayConfirmSecondsLeft = kDisplayConfirmSeconds;
-          m_displayConfirmTimer.startRepeating(std::chrono::seconds(1), [this]() {
-            if (--m_displayConfirmSecondsLeft <= 0) {
-              finishDisplayConfirm(/*keep=*/false);
-              return;
-            }
-            if (m_displayConfirmLabel != nullptr && m_surface != nullptr) {
-              m_displayConfirmLabel->setText(
-                  i18n::tr("settings.displays.confirm-countdown", "seconds", std::to_string(m_displayConfirmSecondsLeft))
-              );
-              m_surface->requestLayout();
-            } else {
-              requestContentRebuild();
-            }
-          });
+          startDisplayConfirm();
         } else {
           forget();
           m_displayError = i18n::tr(
               result == OutputApplyResult::Failed ? "settings.displays.failed" : "settings.displays.cancelled"
           );
+          if (asked) {
+            startDisplayConfirm();
+          }
+        }
+        // Closing the window goes back.
+        if (!isOpen() && m_displayConfirmSecondsLeft > 0) {
+          finishDisplayConfirm(/*keep=*/false);
+          return;
         }
         requestContentRebuild();
         releaseDisplaysAfterClose();
-      });
+      }
+  );
   if (!sent) {
     forget();
+    if (asked) {
+      startDisplayConfirm();
+    }
     m_displayError = i18n::tr("settings.displays.busy");
     requestContentRebuild();
   }
+}
+
+void SettingsWindow::startDisplayConfirm() {
+  m_displayConfirmSecondsLeft = kDisplayConfirmSeconds;
+  m_displayConfirmTimer.startRepeating(std::chrono::seconds(1), [this]() {
+    if (--m_displayConfirmSecondsLeft <= 0) {
+      finishDisplayConfirm(/*keep=*/false);
+      return;
+    }
+    if (m_displayConfirmLabel != nullptr && m_surface != nullptr) {
+      m_displayConfirmLabel->setText(
+          i18n::tr("settings.displays.confirm-countdown", "seconds", std::to_string(m_displayConfirmSecondsLeft))
+      );
+      m_surface->requestLayout();
+    } else {
+      requestContentRebuild();
+    }
+  });
+}
+
+void SettingsWindow::showOnDisplay(const std::string& target, const std::string& source) {
+  if (source.empty()) {
+    m_mirrorControl->clearMirror(target);
+  } else {
+    m_mirrorControl->setMirror(target, source);
+  }
+}
+
+// The compositor saves mirroring and HDR itself, so their way back goes to the state file first, as an Apply's does.
+void SettingsWindow::changeAndAsk(
+    const std::string& target, std::optional<std::string> mirrorBefore, std::optional<std::string> hdrBefore,
+    const std::function<void()>& change
+) {
+  if (m_outputManagement == nullptr || m_outputManagement->busy()) {
+    requestContentRebuild();
+    return;
+  }
+  const auto& heads = m_outputManagement->heads();
+  const auto head = std::ranges::find(heads, target, &OutputHead::name);
+  if (head == heads.end()) {
+    return;
+  }
+  settings::DisplayBefore before = settings::displayBefore(*head);
+  before.mirrorOf = std::move(mirrorBefore);
+  before.hdr = std::move(hdrBefore);
+  m_displayUndo = settings::joinedDisplays(std::move(m_displayUndo), {std::move(before)});
+  saveDisplayUndo();
+  // "Keep" forgets what the question was about.
+  if (!std::ranges::contains(m_displayTried, target, &OutputHeadConfig::name)) {
+    m_displayTried.push_back(OutputManagement::currentConfig(*head));
+  }
+  change();
+  m_displayError.clear();
+  m_displayNote.clear();
+  startDisplayConfirm();
+  requestContentRebuild();
 }
 
 void SettingsWindow::finishDisplayConfirm(bool keep) {
@@ -360,6 +429,21 @@ void SettingsWindow::undoDisplays() {
   std::vector<OutputHeadConfig> due = settings::connectedDisplays(m_displayUndo, m_outputManagement->heads());
   if (due.empty()) {
     return;
+  }
+  for (const settings::DisplayBefore& display : settings::connectedEntries(m_displayUndo, m_outputManagement->heads())) {
+    if ((!display.mirrorOf && !display.hdr) || m_mirrorControl == nullptr) {
+      continue;
+    }
+    if (!m_mirrorControl->ready()) {
+      retryUndoDisplays();
+      return;
+    }
+    if (display.mirrorOf) {
+      showOnDisplay(display.config.name, *display.mirrorOf);
+    }
+    if (display.hdr) {
+      m_mirrorControl->setProperty(display.config.name, "hdr", *display.hdr);
+    }
   }
   due = settings::revertedDisplays(std::move(due), m_displayTried, currentDisplayConfigs(*m_outputManagement));
   const bool sent = m_outputManagement->apply(due, /*testOnly=*/false, [this, due](OutputApplyResult result) {
@@ -433,8 +517,25 @@ void SettingsWindow::addGamesContent(
     page.feel = !m_config->stateString("games", "usual_limit").value_or("").empty() ? GameFeel::Cool
         : atOnce                                                                   ? GameFeel::Fast
                                                                                    : GameFeel::Smooth;
+    // The line under the choices says only what the compositor reports.
+    const bool anyAtOnce = std::ranges::any_of(outputs, [this](const std::string& name) {
+      return m_mirrorControl->property(name, "tearing") == "true";
+    });
+    page.onNow = i18n::tr(
+        atOnce      ? "settings.games-page.on-at-once"
+        : anyAtOnce ? "settings.games-page.on-some"
+                    : "settings.games-page.on-whole"
+    );
+    if (const auto held = m_gameLimitHeld ? m_gameLimitHeld() : std::nullopt) {
+      page.onNow += " · " + i18n::tr("settings.games-page.on-limit", "game", held->first, "limit",
+                                     std::to_string(std::lround(held->second)));
+    }
+    if (m_gameFastAsked && !m_mirrorControl->lastFailure().empty()) {
+      page.refused = i18n::tr("settings.games-page.fast-refused", "reason", m_mirrorControl->lastFailure());
+    }
   }
   page.setFeel = [this, outputs](GameFeel feel) {
+    m_gameFastAsked = feel == GameFeel::Fast;
     (void)m_config->setStateString("games", "usual_limit", feel == GameFeel::Cool ? "60" : "");
     for (const std::string& name : outputs) {
       m_mirrorControl->setProperty(name, "tearing", feel == GameFeel::Fast ? "true" : "");
@@ -515,5 +616,6 @@ void SettingsWindow::addGamesContent(
     constexpr std::string_view kSteam = "steam_app_";
     return appId.starts_with(kSteam) ? appIcon(DesktopEntry{.icon = "steam_icon_" + appId.substr(kSteam.size())}, size) : nullptr;
   };
+  page.parts = openParts();
   settings::addSettingsGames(*m_contentContainer, page);
 }

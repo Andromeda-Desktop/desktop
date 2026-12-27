@@ -27,6 +27,8 @@ struct BluetoothPairingRequest {
   std::uint16_t entered = 0;
   std::string pin;
   std::string uuid;
+  // A page on screen answers this one: nothing else may ask it.
+  bool heldByPage = false;
 };
 
 // Registers an org.bluez.Agent1 on the system bus, again whenever BlueZ
@@ -47,6 +49,9 @@ public:
   BluetoothAgent& operator=(const BluetoothAgent&) = delete;
 
   void setRequestCallback(RequestCallback callback);
+
+  // Whether a page on screen holds the questions; a change reports the pending one again.
+  void setHeldByPage(bool held);
 
   // Reply paths — safe no-ops unless request `id` is the pending one, so a
   // late answer never reaches the next request.

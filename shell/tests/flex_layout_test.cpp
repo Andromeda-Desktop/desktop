@@ -141,6 +141,25 @@ namespace {
     }
   }
 
+  // A neighbour that takes no gap (the break between two islands) leaves none beside it.
+  void gapsBesideFollowTheRow(StubRenderer& renderer) {
+    Flex row;
+    row.setDirection(FlexDirection::Horizontal);
+    row.setGap(12.0F);
+    auto* first = addBox(row, 20.0F, 20.0F);
+    auto* gapless = addBox(row, 40.0F, 20.0F);
+    row.setChildGapExcluded(gapless, true);
+    auto* third = addBox(row, 20.0F, 20.0F);
+    auto* last = addBox(row, 20.0F, 20.0F);
+    row.layout(renderer);
+    TEST_CHECK(third->x() == 60.0F && last->x() == 92.0F);
+    TEST_CHECK(row.gapsBeside(first) == std::pair(false, false));
+    TEST_CHECK(row.gapsBeside(third) == std::pair(false, true));
+    TEST_CHECK(row.gapsBeside(last) == std::pair(true, false));
+    gapless->setVisible(false);
+    TEST_CHECK(row.gapsBeside(third) == std::pair(true, true));
+  }
+
 } // namespace
 
 int main() {
@@ -151,5 +170,6 @@ int main() {
   rejoinedChildKeepsRowLayout(renderer);
   changeAfterLocalLayoutLaysOutAgain(renderer);
   shrinkTakesOnlyTheOverflow(renderer);
+  gapsBesideFollowTheRow(renderer);
   return EXIT_SUCCESS;
 }

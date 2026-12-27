@@ -61,6 +61,13 @@ public:
   void notifyItemChanged(std::size_t index);
 
   void setItemGap(float gap);
+  // A node above the first item, as wide as the items and as high as it needs, that scrolls with them. Call it once.
+  void setHeader(std::unique_ptr<Node> header);
+  // Empty space under the last item.
+  void setEndRoom(float height);
+  // The item with the keyboard focus stays bound while it is out of view, with the ones beside it, so Tab goes on
+  // from it; a focus that moves by Tab is scrolled into view.
+  void keyboardFocusEntered(const Node& focused) override;
   // Items shorter than the viewport sit at its bottom (a chat log).
   void setAnchorBottom(bool anchor);
   void setOverscanItems(std::size_t items);
@@ -99,8 +106,16 @@ private:
   void clearHeightCache(std::size_t index);
   [[nodiscard]] std::size_t firstVisibleIndex(float scrollY) const noexcept;
   [[nodiscard]] std::size_t visibleEndIndex(std::size_t first, float scrollBottom) const noexcept;
+  // The slot that `node` is in; nullptr outside the items.
+  [[nodiscard]] const Slot* slotOf(const Node* node) const noexcept;
+  // The items to hold in slots: the ones from `first` to `end`, and those around the keyboard focus.
+  [[nodiscard]] std::vector<std::size_t> wantedItems(std::size_t first, std::size_t end) const;
+  void orderSlots();
 
   ScrollView* m_scroll = nullptr;
+  Node* m_header = nullptr;
+  float m_headerHeight = 0.0F;
+  float m_endRoom = 0.0F;
   Canvas* m_canvas = nullptr;
 
   VirtualListAdapter* m_adapter = nullptr;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shell/settings/settings_row_pieces.h"
+
 #include <functional>
 #include <string>
 #include <vector>
@@ -19,10 +21,12 @@ namespace settings {
     SettingsControlFactory* factory = nullptr;
     std::string pointerSize; // px, empty without a compositor that says it
     std::function<void(const std::string& px)> setPointerSize;
+    OpenPart parts;
+    std::string* door = nullptr; // the need the page shows: see, hear, type, point or speak
   };
 
-  // The Accessibility page: what helps to see, to hear, to type and to point. A row that the page does not know, from a
-  // newer section, still shows at the end of its group.
+  // The Accessibility page: a door for each need, and the open one's cards under them. A row that the page does not
+  // know, from a newer section, still shows.
   void addSettingsAccessibility(Flex& content, const SettingsAccessibilityContext& ctx);
 
 } // namespace settings

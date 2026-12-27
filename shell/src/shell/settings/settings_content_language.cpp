@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
@@ -128,18 +129,12 @@ namespace settings {
   void addSettingsLanguage(Flex& content, const SettingsLanguageContext& ctx) {
     const float scale = ctx.scale;
     const RowPieces rows(*ctx.factory, ctx.rows);
-    auto choices = pieces::pairs(scale);
-    const auto addOwn = [&] {
-      if (const SettingEntry* own = rows.row("shell.lang"); own != nullptr) {
-        rows.add(
-            *choices, pieces::titled(i18n::tr("settings.language.own"), ctx.factory->makeEntryControl(*own), scale),
-            {own}
-        );
-      }
-    };
+    const SettingEntry* own = rows.row("shell.lang");
+    const auto addOwn = [&](Flex& card) { rows.control(card, own, i18n::tr("settings.language.own")); };
     if (ctx.locale == nullptr || !ctx.locale->ready() || ctx.catalog == nullptr) {
-      addOwn();
-      content.addChild(std::move(choices));
+      Flex& card = group::add(content, i18n::tr("settings.language.card"), scale);
+      addOwn(card);
+      group::rule(card, scale);
       content.addChild(pieces::note(i18n::tr("settings.language.unavailable"), scale));
       return;
     }
@@ -159,8 +154,13 @@ namespace settings {
       const auto it = std::ranges::find(langs, id);
       return it == langs.end() ? std::nullopt : std::optional<std::size_t>(it - langs.begin());
     };
+    const bool more = rows.opened(ctx.parts, "language-more", {});
+    Flex& card = group::add(
+        content, i18n::tr("settings.language.card"), scale,
+        rows.more(ctx.parts, "language-more", i18n::tr("settings.language.card"))
+    );
     const auto choice = [&](std::string_view key, std::unique_ptr<Node> control) {
-      choices->addChild(pieces::titled(i18n::tr(key), std::move(control), scale));
+      card.addChild(group::row(i18n::tr(key), std::move(control), scale));
     };
     choice(
         "settings.language.language",
@@ -187,7 +187,7 @@ namespace settings {
             }
         )
     );
-    addOwn();
+    addOwn(card);
 
     std::vector<std::string> layoutLabels;
     std::vector<std::string> layoutNames;
@@ -202,25 +202,31 @@ namespace settings {
       layoutNames.push_back(layout.name);
       layoutLabels.push_back(layout.description);
     }
-    choice(
-        "settings.language.keyboard-layout",
-        select(
-            std::move(layoutLabels), layoutSelected, scale,
-            [set = ctx.setX11Layout, layoutNames](std::size_t index) { set(layoutNames[index], ""); }
-        )
-    );
-    content.addChild(std::move(choices));
+    if (more) {
+      if (ctx.openKeyboard) {
+        card.addChild(group::link(
+            i18n::tr("settings.language.input-sources"), i18n::tr("settings.parts.keyboard"), scale, ctx.openKeyboard
+        ));
+      }
+      choice(
+          "settings.language.keyboard-layout",
+          select(
+              std::move(layoutLabels), layoutSelected, scale,
+              [set = ctx.setX11Layout, layoutNames](std::size_t index) { set(layoutNames[index], ""); }
+          )
+      );
+    }
+    group::rule(card, scale);
     if (!locale.lastError().empty()) {
       content.addChild(pieces::note(locale.lastError(), scale, ColorRole::DangerText));
-    } else if (std::string preview = formatPreview(region); !preview.empty()) {
-      content.addChild(pieces::note(std::move(preview), scale));
     }
-    content.addChild(pieces::note(i18n::tr("settings.language.system-footnote"), scale));
-    if (ctx.openKeyboard) {
-      const std::string sources = i18n::tr("settings.language.input-sources");
-      content.addChild(pieces::line("keyboard", sources, chevronButton(sources, scale, ctx.openKeyboard), scale));
+    if (more) {
+      if (std::string preview = formatPreview(region); !preview.empty()) {
+        content.addChild(pieces::note(std::move(preview), scale));
+      }
+      content.addChild(pieces::note(i18n::tr("settings.language.system-footnote"), scale));
+      content.addChild(pieces::note(i18n::tr("settings.language.keyboard-footnote"), scale));
     }
-    content.addChild(pieces::note(i18n::tr("settings.language.keyboard-footnote"), scale));
   }
 
 } // namespace settings

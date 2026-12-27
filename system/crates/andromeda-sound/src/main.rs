@@ -4,6 +4,7 @@ use std::{env, fs};
 
 use andromeda_sound::chain;
 use anyhow::{Context, Result, bail};
+use rustix::fs::FlockOperation;
 
 mod driver;
 
@@ -13,6 +14,7 @@ const USAGE: &str = "usage: andromeda-sound import-dolby [--xml FILE | --windows
        andromeda-sound probe [--windows DIR]
        andromeda-sound apply [--profile NAME] [--tuning FILE] [--dsp FILE] [--target SINK] [--loudness DB] [--bass 0-10] [--ieq PRESET] [--width 0-1] [-o FILE]
        andromeda-sound off
+       andromeda-sound refresh
        andromeda-sound import-windows
        andromeda-sound status";
 /// Defaults that make laptop speakers sound fuller and louder than the flat Dolby curve.
@@ -28,7 +30,15 @@ fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     let cmd = args.next();
     // Settings and the login offer may both run a command: one writes the chain at a time.
-    let _lock = if cmd.as_deref() == Some("status") { None } else { Some(lock()?) };
+    let _lock = match cmd.as_deref() {
+        Some("status") => None,
+        // `apply` holds the lock while it starts the service that runs this, and has just written the filter.
+        Some("refresh") => match lock(FlockOperation::NonBlockingLockExclusive) {
+            Ok(lock) => Some(lock),
+            Err(_) => return Ok(()),
+        },
+        _ => Some(lock(FlockOperation::LockExclusive)?),
+    };
     match cmd.as_deref() {
         Some("import-dolby") => import(args).map(drop),
         Some("import-eqapo") => {
@@ -60,6 +70,7 @@ fn main() -> Result<()> {
             systemctl(&["restart", "filter-chain.service"])
         }
         Some("status") => status(),
+        Some("refresh") => refresh(),
         // Import from Windows, then turn the chain on with the user's last bass and loudness.
         Some("import-windows") => {
             let tuning: andromeda_sound::Tuning = toml::from_str(&fs::read_to_string(import(std::iter::empty())?)?)?;
@@ -143,7 +154,10 @@ fn apply(mut args: impl Iterator<Item = String>) -> Result<()> {
     pactl(&["set-sink-volume", &target, &vol])?;
     fs::write(&path, conf)?;
     let _ = fs::remove_file(path.with_extension("conf.off"));
-    systemctl(&["enable", "filter-chain.service"])?;
+    // `enable` reloads the whole user manager, up to a second or more, even when it changes nothing.
+    if systemctl(&["is-enabled", "--quiet", "filter-chain.service"]).is_err() {
+        systemctl(&["enable", "filter-chain.service"])?;
+    }
     systemctl(&["restart", "filter-chain.service"])?;
     wait_sink(chain::SINK_NAME)?;
     pactl(&["set-sink-volume", chain::SINK_NAME, &vol])?;
@@ -158,6 +172,29 @@ fn apply(mut args: impl Iterator<Item = String>) -> Result<()> {
     pactl(&["set-sink-volume", &target, "100%"])?;
     println!("{}", path.display());
     Ok(())
+}
+
+/// Writes the filter again with the user's own settings, the way this version writes it. Runs before the filter starts:
+/// no sound server answers yet, so the speaker comes from the old file.
+fn refresh() -> Result<()> {
+    let path = conf_path()?;
+    if !path.exists() {
+        return Ok(());
+    }
+    let old = fs::read_to_string(&path)?;
+    let target = enhanced_sink(&old).context("the filter names no speaker")?.to_owned();
+    let last = last_settings()?;
+    let new = path.with_extension("conf.new");
+    let args = ["--profile", &last.profile, "--loudness", &last.loudness, "--bass", &last.bass, "--ieq", &last.ieq];
+    let more = ["--width", &last.width, "--target", &target, "-o", new.to_str().context("path is not UTF-8")?];
+    apply(args.into_iter().chain(more).map(str::to_owned))?;
+    if fs::read_to_string(&new)? == old { fs::remove_file(&new)? } else { fs::rename(&new, &path)? }
+    Ok(())
+}
+
+/// The speaker sink a written filter plays to.
+fn enhanced_sink(conf: &str) -> Option<&str> {
+    conf.split_once("target.object = \"")?.1.split('"').next()
 }
 
 fn may_select_speaker_filter(before: Option<&str>, after: Option<&str>, target: &str) -> bool {
@@ -293,10 +330,10 @@ fn default_sink() -> Option<String> {
 }
 
 /// Held until exit: an exclusive lock on $XDG_RUNTIME_DIR/andromeda-sound.lock.
-fn lock() -> Result<fs::File> {
+fn lock(operation: FlockOperation) -> Result<fs::File> {
     let dir = env::var_os("XDG_RUNTIME_DIR").map_or_else(env::temp_dir, PathBuf::from);
     let file = fs::File::create(dir.join("andromeda-sound.lock")).context("create the lock file")?;
-    rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive).context("lock")?;
+    rustix::fs::flock(&file, operation).context("lock")?;
     Ok(file)
 }
 

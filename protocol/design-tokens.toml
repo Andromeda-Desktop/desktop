@@ -32,6 +32,9 @@ p48 = 48.0
 p64 = 64.0
 chrome_gap = 8.0     # R8: floating chrome to the screen edge and to other chrome
 
+[interface]
+default_scale = 1.1  # accessibility.ui_scale and the compositor's mirror of it, until the user picks a size
+
 [size]  # rulebook 2.1
 control_s = 24.0
 control_m = 32.0
@@ -372,7 +375,8 @@ damping = 1.00
 disabled_opacity = 0.38
 
 [motion]  # rulebook 7.4 / 7.7
-content_gate = 0.35      # content fades in after this fraction of the shape's travel
+content_gate = 0.35      # content of a list row or a view fades in after this fraction of the shape's travel
+panel_content_gate = 0.0 # content of a panel starts together with its glass
 face_gate = 0.5          # Morph: the incoming face fades in after this fraction
 return_face_gate = 0.7   # Return: the source face fades back in after this fraction of the close travel
 overview_piece_scale = 0.86  # overview Zoom: workspace pieces grow from this scale as they fade in
@@ -421,6 +425,9 @@ cell = 24.0          # workspace cell, capsule
 cell_inset = 4.0     # R7: 16 - 4 = 12 = capsule 24
 divider_height = 12.0
 privacy_dot = 6.0
+
+[component.bar]  # 9.1
+icon = 18.0          # a status symbol and the app icon in the bar
 
 [component.island_center]
 rest_width = 160.0
@@ -788,7 +795,7 @@ danger_wash = 0.22   # failure card among list cards (Wi-Fi sign-in): danger at 
 [component.sidebar]
 width = 240.0
 width_wide = 280.0  # Settings: beside a two-column page
-padding = 8.0
+padding = 12.0
 row = 32.0
 row_tall = 36.0  # Settings: beside a two-column page, in a window at least tall_from high (every row still fits)
 tall_from = 1240.0

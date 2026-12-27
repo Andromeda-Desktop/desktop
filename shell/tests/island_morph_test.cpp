@@ -307,7 +307,7 @@ namespace {
     for (int cut = 0; cut < 40; ++cut) {
       Island sim;
       FacePresence<kFaces> presence(static_cast<std::size_t>(Face::Rest));
-      const auto draw = [&] { presence.travel(static_cast<std::size_t>(sim.shown()), sim.revealT()); };
+      const auto draw = [&] { presence.travel(static_cast<std::size_t>(sim.shown()), sim.revealT(), 0.5F); };
       for (const Face face : kFacesToShow) {
         const float before[kFaces] = {presence[0], presence[1], presence[2]};
         presence.begin();
@@ -330,6 +330,21 @@ namespace {
       TEST_CHECK(presence[static_cast<std::size_t>(Face::Rest)] == 0.0F);
       TEST_CHECK(presence[static_cast<std::size_t>(Face::Banner)] == 0.0F);
     }
+  }
+
+  // A card that closes takes its content along instead of travelling as empty glass.
+  void contentLeavesWithItsShape() {
+    FacePresence<kFaces> presence(static_cast<std::size_t>(Face::Banner));
+    presence.begin();
+    for (const float t : {0.0F, 0.2F, 0.4F, 0.6F}) {
+      presence.travel(static_cast<std::size_t>(Face::Rest), t, 0.7F);
+      TEST_CHECK(presence[static_cast<std::size_t>(Face::Banner)] >= 0.9F - t / 0.7F);
+      TEST_CHECK(presence[static_cast<std::size_t>(Face::Banner)] > 0.0F);
+      TEST_CHECK(presence[static_cast<std::size_t>(Face::Rest)] == 0.0F);
+    }
+    presence.travel(static_cast<std::size_t>(Face::Rest), 1.0F, 0.7F);
+    TEST_CHECK(presence[static_cast<std::size_t>(Face::Banner)] == 0.0F);
+    TEST_CHECK(presence[static_cast<std::size_t>(Face::Rest)] == 1.0F);
   }
 
   void staleStartedIsRejected() {
@@ -356,6 +371,7 @@ int main() {
   faceFollowsTheSpeedSetting();
   startWaitTimesOut();
   interruptedFacesStayContinuous();
+  contentLeavesWithItsShape();
   TEST_CHECK(!fuzz<Island>(5000).has_value());
   return 0;
 }

@@ -74,6 +74,9 @@ public:
   PickerPortal(const PickerPortal&) = delete;
   PickerPortal& operator=(const PickerPortal&) = delete;
 
+  // Takes the portal bus name; every portal object of this process exists by then.
+  void claim();
+
   // Consumes the request exactly once. False means the caller no longer owns the answer.
   bool answer(std::uint64_t id, const Answer& answer);
   [[nodiscard]] bool idle() const noexcept { return m_pending.empty(); }

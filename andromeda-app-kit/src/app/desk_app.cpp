@@ -260,6 +260,9 @@ std::optional<int> DeskApp::start(int argc, char* argv[], std::chrono::seconds s
   if (!m_services->claim(uris, startAction, serviceStart)) {
     return 0;
   }
+  if (bus() != nullptr) {
+    exportObjects(*bus());
+  }
 
   if (const auto dir = fontWarmupDir(); !dir.empty()) {
     CairoTextRenderer::recordFontsTo(dir / m_info.id);

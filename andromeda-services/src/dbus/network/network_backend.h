@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/latest_request.h"
+#include "core/requested.h"
 #include "dbus/network/inetwork_service.h"
 
 #include <cstdint>
@@ -39,6 +39,8 @@ public:
     return current().vpnConnections();
   }
   void requestScan() override { current().requestScan(); }
+  void checkInternet() override { current().checkInternet(); }
+  void setHeldByPage(bool held) override { current().setHeldByPage(held); }
   bool activateAccessPoint(const AccessPointInfo& ap) override { return current().activateAccessPoint(ap); }
   bool activateAccessPoint(const AccessPointInfo& ap, const std::string& psk) override {
     return current().activateAccessPoint(ap, psk);
@@ -55,6 +57,8 @@ public:
   }
   bool activateVpnConnection(const VpnConnectionInfo& vpn) override { return current().activateVpnConnection(vpn); }
   bool deactivateVpnConnection(const VpnConnectionInfo& vpn) override { return current().deactivateVpnConnection(vpn); }
+  [[nodiscard]] bool wirelessWanted() const override { return m_wireless.value(state().wirelessEnabled); }
+  [[nodiscard]] bool vpnWanted(const VpnConnectionInfo& vpn) const override { return current().vpnWanted(vpn); }
   [[nodiscard]] VpnSetup* vpnSetup() noexcept override { return current().vpnSetup(); }
   [[nodiscard]] bool canActivateWiredConnection() const noexcept override {
     return current().canActivateWiredConnection();
@@ -88,6 +92,8 @@ private:
   void useStandalone();
   void emitCurrent();
   void cancelWirelessRequest();
+  void giveUpWirelessRequest();
+  void forward(const NetworkState& state, NetworkChangeOrigin origin);
 
   std::unique_ptr<INetworkService> m_networkManager;
   StandaloneFactory m_makeStandalone;
@@ -95,6 +101,6 @@ private:
   std::unique_ptr<INetworkService> m_standalone;
   Active m_active = Active::Pending;
   ChangeCallback m_callback;
-  LatestRequest m_wirelessRequest;
+  Requested<bool> m_wireless{[this] { giveUpWirelessRequest(); }};
   WirelessEnabledCompletion m_wirelessCompletion;
 };

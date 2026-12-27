@@ -2657,7 +2657,10 @@ void ConfigService::moveLegacyCompositorThemeKeys(
   }
 }
 
-void ConfigService::seedScalesFromCompositor(const std::function<std::string(std::string_view key)>& value) {
+void ConfigService::seedScalesFromCompositor(
+    const std::function<std::string(std::string_view key)>& value,
+    const std::function<bool(std::string_view key)>& customized
+) {
   if (safe_layer::active()) {
     return; // the next normal start moves them
   }
@@ -2676,6 +2679,9 @@ void ConfigService::seedScalesFromCompositor(const std::function<std::string(std
     float parsed = 0.0F;
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), parsed);
     if (ec != std::errc{} || end != text.data() + text.size() || !std::isfinite(parsed)) {
+      return;
+    }
+    if (parsed == 1.0F && !customized(compositorKey)) {
       return;
     }
     const float clamped = noctalia::config::schema::applyRange(parsed, range);

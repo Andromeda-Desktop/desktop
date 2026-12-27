@@ -35,7 +35,7 @@ void BrightnessWidget::create() {
         ui::glyph({
             .out = &m_glyph,
             .glyph = "brightness-high",
-            .glyphSize = Style::baseGlyphSize * m_contentScale,
+            .glyphSize = Tokens::componentBarIcon * m_contentScale,
             .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
         })
     );
@@ -135,7 +135,7 @@ void BrightnessWidget::syncState(Renderer& renderer) {
       auto* area = static_cast<InputArea*>(rootNode);
       if (m_showWhenUnavailable && m_glyph != nullptr) {
         m_glyph->setGlyph("sun-off");
-        m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+        m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
         m_glyph->setColor(colorSpecFromRole(ColorRole::Label2));
         m_glyph->measure(renderer);
         area->setTooltip(i18n::tr("bar.widgets.brightness.unavailable"));
@@ -149,7 +149,7 @@ void BrightnessWidget::syncState(Renderer& renderer) {
 
   if (m_glyph != nullptr) {
     m_glyph->setGlyph(brightnessGlyphName(brightness));
-    m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+    m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
     m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
     m_glyph->measure(renderer);
   }

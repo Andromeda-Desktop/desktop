@@ -15,6 +15,8 @@ namespace network_display {
     bool dim = false;
     bool cycling = false;
   };
+  // Connected, but the daemon found no way to the internet (none, a sign-in page, limited). False while not checked.
+  [[nodiscard]] bool noInternet(const NetworkState& state) noexcept;
   [[nodiscard]] GlyphLook glyphLookForState(const NetworkState& state) noexcept;
   // The glyph of glyphLookForState, for one-glyph surfaces.
   [[nodiscard]] const char* glyphForState(const NetworkState& state) noexcept;

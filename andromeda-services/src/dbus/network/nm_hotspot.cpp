@@ -366,6 +366,26 @@ void NmHotspot::advance(bool changed) {
     run(*work);
   }
   resumeRestart();
+  followWish();
+}
+
+void NmHotspot::followWish() {
+  const std::optional<bool> wanted = m_wish.wanted();
+  const HotspotState now = state();
+  if (!wanted.has_value() || m_passwordBusy || !m_machine.planKnown() || now == HotspotState::Activating
+      || now == HotspotState::Deactivating) {
+    return;
+  }
+  if ((now == HotspotState::On) == *wanted || m_wishSent) {
+    m_wish.reset();
+    notify(true);
+    return;
+  }
+  m_wishSent = true;
+  if (!send(*wanted)) {
+    m_wish.reset();
+    notify(true);
+  }
 }
 
 void NmHotspot::resumeRestart() {
@@ -374,8 +394,8 @@ void NmHotspot::resumeRestart() {
   }
   if (state() == HotspotState::Off) {
     m_restartPending = false;
-    if (lastError().empty()) {
-      (void)setEnabled(true);
+    if (lastError().empty() && m_wish.value(true)) {
+      (void)send(true);
     }
   } else if (state() == HotspotState::On) {
     // The switch-off failed: the hotspot keeps running with the old key.
@@ -451,12 +471,13 @@ bool NmHotspot::regeneratePassword(std::function<void(std::optional<std::string>
       }
       if (state() == HotspotState::On) {
         m_restartPending = true;
-        if (!setEnabled(false)) {
+        if (!send(false)) {
           m_restartPending = false;
         }
       }
       notify(true);
     }
+    followWish();
     if (done) {
       done(std::move(error));
     }
@@ -531,10 +552,18 @@ void NmHotspot::run(HotspotWork work) {
   }
 }
 
-bool NmHotspot::setEnabled(bool enabled) {
-  if (m_passwordBusy) {
-    return false;
+void NmHotspot::setEnabled(bool enabled) {
+  if (enabled == active()) {
+    return;
   }
+  (void)m_wish.request(enabled);
+  const HotspotState now = state();
+  m_wishSent = (now == HotspotState::Activating || now == HotspotState::Deactivating) && requestedOn() == enabled;
+  followWish();
+  notify(true);
+}
+
+bool NmHotspot::send(bool enabled) {
   const bool beside = enabled && m_plan.kind == ClientPlan::Kind::BesideClient;
   const HotspotEvent event = !enabled ? HotspotEvent::RequestOff
                              : beside ? HotspotEvent::RequestOnBesideClient
@@ -567,6 +596,7 @@ void NmHotspot::setPlan(ClientPlan plan) {
   m_plan = std::move(plan);
   const bool first = m_machine.apply(HotspotEvent::PlanKnown);
   notify(changed || first);
+  followWish();
   followClientChannel();
 }
 

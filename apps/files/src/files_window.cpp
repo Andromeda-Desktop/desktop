@@ -4142,13 +4142,31 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
     return;
   }
   kLog.debug("get info {} items", paths.size());
+  // A sheet with changes still to make outlives its card, and may outlive this window.
+  const std::weak_ptr<bool> window = m_alive;
   auto info = std::make_shared<GetInfoSheet>(
-      paths, m_app.fileOps(), [this] { m_window.dismissSheet(); }, [this] { m_window.requestRebuild(); },
-      [this] { m_window.invalidate(); });
+      paths, m_app.fileOps(), [this] { m_window.dismissSheet(); },
+      [this, window] {
+        if (!window.expired()) {
+          m_window.requestRebuild();
+        }
+      },
+      [this, window] {
+        if (!window.expired()) {
+          m_window.invalidate();
+        }
+      });
+  info->setReport([this, window](const std::string& error) {
+    if (!window.expired()) {
+      showToast(error, false);
+    }
+  });
   if (adminHere() != nullptr) {
-    // The sheet is modal, so this tab and its helper stay until the sheet closes.
-    info->setAdmin([this](const GetInfoSheet::AdminChange& change, std::function<void(const std::string&)> done) {
-      if (const auto* mode = std::get_if<GetInfoSheet::ModeChange>(&change.what)) {
+    info->setAdmin([this, window](const GetInfoSheet::AdminChange& change,
+                                  std::function<void(const std::string&)> done) {
+      if (window.expired()) {
+        done(i18n::tr("files.admin.change-failed"));
+      } else if (const auto* mode = std::get_if<GetInfoSheet::ModeChange>(&change.what)) {
         m_admin->chmod(change.paths, mode->mode, mode->mask, change.recursive, std::move(done));
       } else {
         const auto& owner = std::get<GetInfoSheet::OwnerChange>(change.what);
@@ -4180,7 +4198,14 @@ void FilesWindow::getInfo(std::vector<fs::path> paths) {
       g_clear_error(&error);
     }
   });
-  m_window.presentSheet([info](float scale) { return info->build(scale); }, [this] { m_window.dismissSheet(); });
+  // Its last copy goes when the card has left the window.
+  const std::shared_ptr<void> card(nullptr, [sheet = std::weak_ptr<GetInfoSheet>(info)](void*) {
+    if (const auto left = sheet.lock()) {
+      left->dismissed();
+    }
+  });
+  m_window.presentSheet(
+      [info, card](float scale) { return info->build(scale); }, [this] { m_window.dismissSheet(); });
 }
 
 bool FilesWindow::storageShown() const {

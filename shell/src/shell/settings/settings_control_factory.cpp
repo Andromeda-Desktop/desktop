@@ -524,6 +524,38 @@ namespace {
       title->setEllipsize(TextEllipsize::End);
       return title;
     }
+
+    // A row whose control goes under its name where the two do not fit side by side, as with long words at a large
+    // interface size. A small control, at most 40% of the row, stays beside a name that can wrap.
+    class StackingRow : public Flex {
+    public:
+      StackingRow(Node* name, Node* actions) : m_name(name), m_actions(actions) {}
+
+    protected:
+      LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+        if (constraints.hasMaxWidth) {
+          pick(renderer, constraints.maxWidth);
+        }
+        return Flex::doMeasure(renderer, constraints);
+      }
+
+      void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+        pick(renderer, rect.width);
+        Flex::doArrange(renderer, rect);
+      }
+
+    private:
+      void pick(Renderer& renderer, float width) {
+        const float name = m_name->measure(renderer, LayoutConstraints::unconstrained()).width;
+        const float actions = m_actions->measure(renderer, LayoutConstraints::unconstrained()).width;
+        const bool beside = name + gap() + actions <= width || actions <= 0.4F * width;
+        setDirection(beside ? FlexDirection::Horizontal : FlexDirection::Vertical);
+        setAlign(beside ? FlexAlign::Center : FlexAlign::Start);
+      }
+
+      Node* m_name;
+      Node* m_actions;
+    };
   } // namespace
 
   void SettingsControlFactory::makeRow(Flex& section, const SettingEntry& entry, std::unique_ptr<Node> control) {
@@ -619,7 +651,10 @@ namespace {
         makeLabel(title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label1), FontWeight::Medium)
     ));
     auto actions = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale});
-    actions->addChild(std::move(control));
+    // A row may only say something.
+    if (control != nullptr) {
+      actions->addChild(std::move(control));
+    }
     return layoutRow(std::move(titleRow), std::move(subtitle), true, std::move(actions), scale);
   }
 
@@ -682,16 +717,22 @@ namespace {
     if (rowClick) {
       actions->setZIndex(2);
     }
-    return ui::row(
-        {.align = FlexAlign::Center,
-         .justify = FlexJustify::SpaceBetween,
-         .gap = Style::spaceXs * scale,
-         .paddingV = 2.0F * scale,
-         .paddingH = 0.0F,
-         .minHeight = (hasSubtitle ? metrics::kRowHeightTwoLine : metrics::kRowHeight) * scale,
-         .onClick = std::move(rowClick)},
-        std::move(copy), std::move(actions)
-    );
+    Node* name = copy->children().front().get();
+    name = name->children().front().get();
+    auto row = std::make_unique<StackingRow>(name, actions.get());
+    row->setAlign(FlexAlign::Center);
+    row->setJustify(FlexJustify::SpaceBetween);
+    row->setGap(Style::spaceXs * scale);
+    row->setPadding(2.0F * scale, 0.0F);
+    row->setMinHeight((hasSubtitle ? metrics::kRowHeightTwoLine : metrics::kRowHeight) * scale);
+    row->addChild(std::move(copy));
+    row->addChild(std::move(actions));
+    if (rowClick) {
+      row->setCover(ui::inputArea({.onClick = [click = std::move(rowClick)](const InputArea::PointerData&) {
+        click();
+      }}));
+    }
+    return row;
   }
 
   std::unique_ptr<Toggle> SettingsControlFactory::makeToggle(

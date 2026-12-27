@@ -5,8 +5,11 @@
 #include "compositors/settings_control.h"
 #include "core/files/file_watcher.h"
 #include "core/latest_request.h"
+#include "core/requested.h"
 #include "core/timer_manager.h"
+#include "dbus/bluetooth/bluetooth_search.h"
 #include "dbus/locale/locale_service.h"
+#include "dbus/network/wifi_search.h"
 #include "dbus/sensor/ambient_light_service.h"
 #include "dbus/timedate/timedate_service.h"
 #include "render/animation/animation_manager.h"
@@ -20,6 +23,7 @@
 #include "shell/settings/config_export_dialog_modal.h"
 #include "shell/settings/display_undo.h"
 #include "shell/settings/settings_color_profiles.h"
+#include "shell/settings/settings_bar_picture.h"
 #include "shell/settings/settings_content_about.h"
 #include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_content_problems.h"
@@ -27,12 +31,18 @@
 #include "shell/settings/settings_content_users.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_modal_host.h"
-#include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_registry.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_sheet_modal.h"
 #include "shell/settings/speaker_sound.h"
 #include "shell/settings/widget_add_popup.h"
+#include "shell/control_center/detail/detail_page.h"
+#include "shell/settings/settings_content_bluetooth.h"
+#include "shell/settings/settings_content_displays.h"
+#include "shell/settings/settings_content_dock.h"
+#include "shell/settings/settings_content_sound.h"
+#include "shell/settings/settings_content_wifi.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "shell/settings/wifi_join_form.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
 #include "shell/wallpaper/wallpaper_selection.h"
@@ -62,8 +72,10 @@
 
 class AppPermissions;
 class BiometricEnrollment;
+class BluetoothAgent;
 class SessionBus;
 class Box;
+class EasyEffectsService;
 class BluetoothService;
 class AndroidModel;
 class PrintersModel;
@@ -77,6 +89,7 @@ template <typename Client> class ModelList;
 class SpeechModels;
 class Slider;
 class INetworkService;
+class NmHotspot;
 class AsyncTextureCache;
 class Button;
 class AccountsService;
@@ -91,6 +104,7 @@ class CalendarService;
 class ClipboardService;
 class NotificationManager;
 class LinkService;
+class LocationService;
 class IpcService;
 class ConfigService;
 class CompositorPlatform;
@@ -132,6 +146,7 @@ namespace settings {
   struct SettingsPage;
   struct SettingsPart;
   class SetupController;
+  class SpeakerTuning;
 } // namespace settings
 
 // Standalone xdg-toplevel settings UI (same binary as the shell; shares RenderContext).
@@ -149,8 +164,6 @@ public:
   // one an open window only routes to the page and stays where it is.
   void open(std::string context = "", const std::string& activationToken = {});
   void toggle(std::string context, wl_output* output, const std::string& activationToken = {});
-  // Another caller changed the speaker sound: read the status again on the Sound page.
-  void reloadSpeakerStatus();
   void openToBarWidget(std::string barName, std::string widgetName);
   // Opens the window on the plugins section with the plugin's settings editor.
   // Returns false when the plugin is unknown, disabled, or exposes no settings.
@@ -184,6 +197,8 @@ public:
   void onExternalOptionsChanged();
   // A setting changed anywhere: the open page shows the new value.
   void onConfigReloaded();
+  // The notification service changed: an open Notifications page follows a Focus changed elsewhere.
+  void onNotificationStateChanged();
   void onPluginsChanged();
   // Drop cached plugin-store files for a source that just advanced its git revision.
   void invalidatePluginSourceCache(const std::string& sourceName);
@@ -211,8 +226,17 @@ public:
   void setAccentChoices(std::function<AccentChoices(bool light)> provider) { m_accentChoices = std::move(provider); }
   // A frame limit changed on the Games page.
   void setGameLimitsChanged(std::function<void()> callback) { m_gameLimitsChanged = std::move(callback); }
+  // The open game's title and the frame limit it is held to now; nothing without one.
+  void setGameLimitHeld(std::function<std::optional<std::pair<std::string, double>>()> provider) {
+    m_gameLimitHeld = std::move(provider);
+  }
   void setResetLauncherUsage(std::function<void()> callback) { m_resetLauncherUsage = std::move(callback); }
   void setResetScreenTime(std::function<void()> callback) { m_resetScreenTime = std::move(callback); }
+  void setOpenScreenTime(std::function<void()> callback) { m_openScreenTime = std::move(callback); }
+  void setLocationProvider(std::function<const LocationService*()> location) {
+    m_locationProvider = std::move(location);
+  }
+  void onLocationChanged();
   void setResetEncryptedStorage(std::function<void()> callback) { m_resetEncryptedStorage = std::move(callback); }
   // Also rebuilds the calendar account rows when an account's sync failure changes.
   void setCalendarService(CalendarService* service);
@@ -231,6 +255,13 @@ public:
   void setConnectivityProviders(std::function<INetworkService*()> network, std::function<BluetoothService*()> bluetooth) {
     m_networkProvider = std::move(network);
     m_bluetoothProvider = std::move(bluetooth);
+  }
+  void setHotspotProvider(std::function<NmHotspot*()> hotspot) { m_hotspotProvider = std::move(hotspot); }
+  void setBluetoothAgentProvider(std::function<BluetoothAgent*()> agent) { m_bluetoothAgentProvider = std::move(agent); }
+  // EasyEffects profiles (null without it) and a short sound on the output in use, for the Sound page.
+  void setSoundExtras(std::function<EasyEffectsService*()> effects, std::function<void()> testSound) {
+    m_effectsProvider = std::move(effects);
+    m_testSound = std::move(testSound);
   }
   // Wallpaper, focus or anything else the first screen names changed.
   void onHomeValuesChanged();
@@ -259,6 +290,8 @@ public:
   void setIdleInhibitor(IdleInhibitor* inhibitor) { m_idleInhibitor = inhibitor; }
   // For the apps' own rules on the Windows page; null where the compositor has none to change.
   void setWindowRules(WindowRulesService* rules);
+  // The Sound page's speakers; `tuning` outlives the window.
+  void setSpeakerTuning(settings::SpeakerTuning* tuning);
   // Battery page Apps card: the Activity monitor (created on demand), its details, screen time, and opening Activity.
   void setBatteryAppsSources(std::function<ActivityMonitor*()> activity, const ActivityDetails* details,
                              ScreenTimeService* screenTime, std::function<void(const std::string&)> openActivity) {
@@ -339,14 +372,19 @@ private:
   [[nodiscard]] std::vector<settings::SelectOption> availableOutputs() const;
   void refreshSettingsRegistry(const Config& cfg);
   void syncSelectedBarState(const Config& cfg, const std::vector<std::string>& availableBars);
-  [[nodiscard]] std::unique_ptr<Flex> buildSearchField(float scale);
+  [[nodiscard]] std::unique_ptr<Flex> buildSearchField(float scale, float height);
   [[nodiscard]] std::unique_ptr<Flex> buildHeaderRow(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildStatusRow(float scale);
   [[nodiscard]] std::unique_ptr<Flex> buildBody(float scale);
   // Every name in the sidebar shows, also in a short window.
   void fitSidebar(float windowHeight);
-  // The first screen: every page with what it is set to now.
+  // The list of every page with what it is set to now, in a window with no sidebar.
   void addHomeContent(float scale);
+  // The page Settings opens on: the one that was open last.
+  [[nodiscard]] std::string lastPage() const;
+  void keepLastPage();
+  // Beside the sidebar the list of pages gives way to a page.
+  void leaveHomeForPage();
   [[nodiscard]] std::string homeValue(std::string_view page) const;
   // The state of a place with one obvious switch.
   [[nodiscard]] std::optional<bool> homeSwitch(std::string_view page) const;
@@ -382,16 +420,19 @@ private:
   void addPartHeading(const settings::SettingsPart& part, float scale);
   // The open page's name, or its detail's.
   [[nodiscard]] std::string pageTitle() const;
+  // The page the sidebar shows as open: a subpage's parent, else the page itself.
+  [[nodiscard]] std::string sidebarPageId() const;
   [[nodiscard]] std::string resetPageScope() const;
   // The page's last row: puts its settings back, after a second press.
   void addResetPageRow(float scale);
+  [[nodiscard]] std::unique_ptr<Flex> resetPageControl(float scale);
+  void addSupportContent(float scale);
+  void loadCrashRecords();
   [[nodiscard]] bool changedInThisWindow() const;
   // From search to the page, from a detail to its page, from a page to the first screen.
   void goBack();
   // Shows the search field with the keyboard in it.
   void openSearch(std::string text);
-  // Left and right between the columns of the first screen; false when none has the keyboard.
-  bool moveBetweenColumns(std::uint32_t sym);
   void openNeighbourPage(int delta);
   void scrollNodeToView(const Node& node);
   [[nodiscard]] std::vector<settings::SelectOption> batteryDeviceOptions() const;
@@ -431,6 +472,8 @@ private:
   void scheduleDeferredRebuild();
   void markPluginListDirty();
   void refreshPluginListIfNeeded();
+  void loadBackgroundGrants();
+  [[nodiscard]] int backgroundAppCount() const;
   void addDisplaysContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] bool hasPendingDisplayEdits() const;
   void onDisplaysChanged();
@@ -451,6 +494,7 @@ private:
   void addScreenshotContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addAccessibilityContent(const std::function<settings::SettingsContentContext()>& contentContext);
   void addWindowsContent(const std::function<settings::SettingsContentContext()>& contentContext);
+  void addDesktopLayoutContent(const std::function<settings::SettingsContentContext()>& contentContext);
   // Asks the compositor which outputs there are and what each can do, once.
   void bindDisplays();
   void addGamesContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
@@ -469,7 +513,14 @@ private:
   void addWifiContent(float scale);
   [[nodiscard]] network_sign_in::EnterpriseSignIn& signInFor(INetworkService* network);
   void closeSignIn();
+  // Draws `m_hosted` for the view m_detail; the page is made by `make` when the view is new.
+  void addHostedContent(float scale, const std::function<std::unique_ptr<control_center::DetailPage>()>& make);
+  // Before the content goes: the hosted page keeps its state only while its view stays.
+  void releaseHostedContent(bool viewStays);
+  void openSignInPage();
   void addBluetoothContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
+  // Tells the owners of a pairing question and a Wi-Fi join whether the page that shows them is on screen.
+  void syncPageHolds();
   void addNetworkContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   [[nodiscard]] settings::VpnPage& vpnPage();
   void attachDropTarget();
@@ -480,8 +531,6 @@ private:
   AndroidModel& androidModel();
   [[nodiscard]] settings::SettingsAndroidContext androidContext(float scale);
   void addAndroidContent(float scale);
-  // Null without the runner.
-  [[nodiscard]] std::unique_ptr<Flex> androidEntry(float scale);
   void chooseAndroidFile();
   [[nodiscard]] bool androidShown() const;
   void openPrinterAddressSheet();
@@ -490,10 +539,6 @@ private:
   // How the windows of the app with this id open.
   void openWindowRuleSheet(std::string appId);
   void addSoundContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
-  void runSpeaker(std::vector<std::string> args, settings::SpeakerEvent start);
-  void startSpeakerCommand(std::vector<std::string> args);
-  void onSpeakerCommandDone(bool status, bool import, bool ok, std::optional<settings::SpeakerStatus> parsed,
-                            const std::string& err);
   void addUsersContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   void addPrivacyContent(float scale, const std::function<settings::SettingsContentContext()>& contentContext);
   // Asks polkit (org.andromeda.biometrics.manage) before a fingerprint change; `then` runs only when allowed.
@@ -518,6 +563,20 @@ private:
   void addColorProfile(std::string target);
   void applyDisplays(std::vector<OutputHeadConfig> config);
   void finishDisplayConfirm(bool keep);
+  void startDisplayConfirm();
+  [[nodiscard]] settings::OpenPart openParts();
+  [[nodiscard]] bool lockVideoBroken(const std::string& file);
+  void choosePicture();
+  void renameAccount(std::string name);
+  std::string m_fullNameError;
+  std::string m_lockVideoFile; // the last video asked about
+  bool m_lockVideoBroken = false;
+  void showOnDisplay(const std::string& target, const std::string& source);
+  // Mirroring or HDR: writes the way back, makes the change and asks the same question as an Apply.
+  void changeAndAsk(
+      const std::string& target, std::optional<std::string> mirrorBefore, std::optional<std::string> hdrBefore,
+      const std::function<void()>& change
+  );
   // Puts back the displays of m_displayUndo that are connected; tries again when that fails or a display comes.
   void undoDisplays();
   void retryUndoDisplays();
@@ -598,6 +657,8 @@ private:
   const noctalia::theme::ThemeService* m_themeService = nullptr;
   WallpaperScanner m_wallpaperScanner;
   std::string m_wallpaperDisplay;
+  std::uint64_t m_shownFocusRevision = 0; // of the Focus the Notifications page shows
+  std::string m_keyTryText;               // typed into Keyboard's try box
   std::string m_wallpaperDayPart = "morning";
   std::vector<wallpaper::ReplacedSelection> m_replacedWallpapers;
   ConfigService* m_config = nullptr;
@@ -646,8 +707,6 @@ private:
   void syncBlur();
   // The pages this computer has, in the order of the first screen.
   std::vector<const settings::SettingsPage*> m_pages;
-  settings::metrics::HomeLayout m_homeLayout = settings::metrics::HomeLayout::Columns;
-  std::vector<RovingListNavHost*> m_homeColumns;
   // What the first screen says now, so a service that reports nothing new costs no rebuild.
   struct HomeShown {
     const settings::SettingsPage* page = nullptr;
@@ -667,15 +726,14 @@ private:
   // The registry's sections that this computer has.
   std::vector<settings::SettingsSection> m_sections;
   // What the last scene showed, so that only the way between the first screen and a page fades.
-  bool m_sceneWasHome = true;
+  bool m_sceneWasHome = false;
   // The search button was pressed: the field stays in the header until the way back.
   bool m_searchOpen = false;
   std::int64_t m_openedAt = 0; // seconds since the epoch
   Node* m_headerRow = nullptr;
   Button* m_actionsMenuButton = nullptr;
-  settings::PageColumnsState m_pageColumns;
-  settings::PageColumns* m_contentContainer = nullptr;
-  // Puts metrics::livePageLayout() on the scene.
+  Flex* m_contentContainer = nullptr;
+  // Puts metrics::livePageColumn() on the scene.
   void applyPageLayout(float scale);
   // Pinned under the content scroll view; a page that adds nothing leaves it hidden.
   Flex* m_pageFooter = nullptr;
@@ -705,6 +763,7 @@ private:
   std::vector<settings::SettingEntry> m_settingsRegistry;
   // The rows without any change, while Your Changes shows them.
   std::vector<settings::SettingEntry> m_defaultsRegistry;
+  std::size_t m_undoneHere = 0; // undone since Your changes was opened, so it can offer to put them back
   bool m_rebuildRequested = false;
   // The grouped card fill the content was built with: frameColors() holds a fixed colour of the resolved scheme.
   ColorSpec m_builtCardFill;
@@ -739,6 +798,16 @@ private:
   // The displays from before an Apply that was not kept; each stays until it is back.
   std::vector<settings::DisplayBefore> m_displayUndo;
   std::vector<OutputHeadConfig> m_displayTried;
+  settings::DisplaysPageState m_displaysPage;
+  settings::DockPageState m_dockPage;
+  bool m_barMore = false; // the System bar page shows its rare rows
+  std::optional<settings::BarRemoval> m_barRemoval;
+  // The part opened from its row; kept while the page stays.
+  std::string m_openPagePart;
+  // The row of a part that opens from a row, in `card` with its neighbours; true while the part stands open.
+  [[nodiscard]] bool addPartRow(const settings::SettingsPart& part, Flex*& card, float scale);
+  std::string m_openPart; // the part of the page standing open
+  std::string m_accessDoor; // the need the Accessibility page shows
   Timer m_displayUndoTimer;
   int m_displayUndoTries = 0;
   std::vector<std::uint64_t> m_displayHeads; // connected at the last change, by OutputHead::id
@@ -803,6 +872,7 @@ private:
   std::size_t m_navIndex = 0;
   std::string m_detail;
   std::function<INetworkService*()> m_networkProvider;
+  std::function<NmHotspot*()> m_hotspotProvider;
   std::function<BluetoothService*()> m_bluetoothProvider;
   // Created when the Printers page first shows.
   std::unique_ptr<PrintersModel> m_printers;
@@ -833,16 +903,24 @@ private:
   ScreenTimeService* m_screenTime = nullptr;
   std::function<void(const std::string&)> m_openActivityApp;
   std::string m_soundSignature;
-  // Speaker Sound card (andromeda-sound); the last status stays shown while a command runs.
-  settings::SpeakerPhase m_speakerPhase = settings::SpeakerPhase::Unloaded;
-  std::optional<settings::SpeakerStatus> m_speakerStatus;
-  std::string m_speakerError;
-  // The last apply asked for while a command ran; it runs once the status is read.
-  std::optional<std::vector<std::string>> m_speakerQueuedApply;
+  settings::SpeakerTuning* m_speakerTuning = nullptr;
+  Signal<>::ScopedConnection m_speakerTuningChanged;
   Slider* m_soundOutputSlider = nullptr;
   Slider* m_soundInputSlider = nullptr;
   // The Wi-Fi network whose password row is open, and the text typed so far.
   settings::WifiJoinForm m_wifiJoin;
+  settings::WifiPageState m_wifiPage;
+  std::function<BluetoothAgent*()> m_bluetoothAgentProvider;
+  settings::BluetoothPageState m_bluetoothPage;
+  std::function<EasyEffectsService*()> m_effectsProvider;
+  std::function<void()> m_testSound;
+  settings::SoundPageState m_soundPage;
+  std::unique_ptr<sdbus::IProxy> m_portalProxy;
+  // The Control Center page a view of this window draws (hotspot, join with a code), and its view's name.
+  std::unique_ptr<control_center::DetailPage> m_hosted;
+  std::string m_hostedId;
+  WifiSearch m_wifiSearch;
+  BluetoothSearch m_bluetoothSearch;
   // The 802.1X sign-in sheet of one network; made when the first enterprise network is opened.
   std::unique_ptr<network_sign_in::EnterpriseSignIn> m_signIn;
   INetworkService* m_signInNetwork = nullptr;
@@ -905,6 +983,8 @@ private:
   // Settings › Users › Login Screen: result of the last switch, shown under the select.
   std::string m_loginScreenStatus;
   bool m_loginScreenError = false;
+  // The login screen chosen, while the switch is out.
+  Requested<std::string> m_loginScreen;
   // Config path (or "section/title" for pathless rows) of the row a search result opened; shown highlighted.
   std::string m_highlightKey;
   // A section id that settings-open named: its first group scrolls to the top of the page once it is built.
@@ -923,8 +1003,12 @@ private:
   std::function<std::string()> m_wallpaperAccent;
   std::function<AccentChoices(bool light)> m_accentChoices;
   std::function<void()> m_gameLimitsChanged;
+  std::function<std::optional<std::pair<std::string, double>>()> m_gameLimitHeld;
+  bool m_gameFastAsked = false; // whether a refusal from the displays answers the last press on Games
   std::function<void()> m_resetLauncherUsage;
   std::function<void()> m_resetScreenTime;
+  std::function<void()> m_openScreenTime;
+  std::function<const LocationService*()> m_locationProvider;
   std::function<std::optional<std::size_t>()> m_activityFlaggedCount;
   std::function<void()> m_openActivity;
   std::function<void()> m_resetEncryptedStorage;

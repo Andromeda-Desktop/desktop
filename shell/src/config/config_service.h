@@ -249,8 +249,12 @@ public:
   // The shell keys accessibility.ui_scale and shell.corner_radius_scale are the only user scale keys; the compositor's
   // appearance.ui_scale and corner_scale mirror them. Call it on every compositor settings batch: on the first one,
   // before the shell's own layer reaches the compositor, a shell key that no config file sets takes the compositor's
-  // value, clamped to the shell range.
-  void seedScalesFromCompositor(const std::function<std::string(std::string_view key)>& value);
+  // value, clamped to the shell range. 1 counts only when `customized` says the compositor's settings file holds the key:
+  // otherwise it is the default of an older compositor or the mirror an older shell sent, and no choice.
+  void seedScalesFromCompositor(
+      const std::function<std::string(std::string_view key)>& value,
+      const std::function<bool(std::string_view key)>& customized
+  );
   // Moves each kLegacyThemeKeys value from the overrides file to theme-overrides.toml, unless that file already sets
   // the key: an empty font becomes "system", a number is clamped to the vocabulary range. One commit, so a second
   // call finds nothing to move.

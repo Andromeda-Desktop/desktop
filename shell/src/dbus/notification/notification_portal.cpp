@@ -238,7 +238,7 @@ void NotificationPortal::add(const std::string& appId, const std::string& id, co
       .sender = busname::kPortalFrontend,
       .urgency = urgency,
       .timeout = hinted("persistent") ? 0 : defaultNotifyTimeout(urgency),
-      .origin = NotificationOrigin::Portal,
+      .protocol = NotificationProtocol::Portal,
       .transient = hinted("transient"),
       .actions = std::move(actions),
       .icon = icon.empty() ? std::nullopt : std::optional(icon),

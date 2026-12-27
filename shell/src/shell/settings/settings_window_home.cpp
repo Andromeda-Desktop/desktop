@@ -7,17 +7,17 @@
 #include "dbus/network/inetwork_service.h"
 #include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
+#include "shell/desktop_layout/desktop_layout.h"
 #include "notification/notification_manager.h"
 #include "pipewire/pipewire_service.h"
-#include "render/core/renderer.h"
-#include "render/render_context.h"
-#include "shell/profile/avatar_path.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/printers_model.h"
 #include "shell/settings/settings_content_changes.h"
+#include "shell/settings/settings_content_datetime.h"
 #include "shell/settings/settings_home.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/vpn_page.h"
 #include "system/default_apps.h"
@@ -27,10 +27,8 @@
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/label.h"
-#include "ui/controls/roving_list_nav.h"
 #include "ui/scroll_into_view.h"
 #include "ui/style.h"
-#include "util/string_utils.h"
 
 #include <algorithm>
 #include <cctype>
@@ -54,18 +52,6 @@ namespace {
     return i18n::trp("settings.home.after-minutes", minutes);
   }
 
-  // "Kathmandu" for "Asia/Kathmandu".
-  std::string zoneCity() {
-    try {
-      std::string name(std::chrono::current_zone()->name());
-      name = name.substr(name.rfind('/') + 1);
-      std::ranges::replace(name, '_', ' ');
-      return name;
-    } catch (const std::exception&) {
-      return {};
-    }
-  }
-
   std::string joined(std::string first, const std::string& second) {
     if (first.empty() || second.empty()) {
       return first + second;
@@ -85,9 +71,6 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return {};
   }
   const Config& cfg = m_config->config();
-  const auto compositor = [this](std::string_view key) {
-    return m_compositorSettings != nullptr ? m_compositorSettings->value(key) : std::string{};
-  };
   if (page == "appearance") {
     return shownSetting({"theme", "mode"});
   }
@@ -101,19 +84,12 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     }
     return name;
   }
-  if (page == "desktop-dock") {
-    const std::string_view edge = cfg.dock.position == DockEdge::Left ? "dock-left"
-        : cfg.dock.position == DockEdge::Right                        ? "dock-right"
-        : cfg.dock.position == DockEdge::Top                          ? "dock-top"
-                                                                      : "dock-bottom";
-    return homeText(cfg.dock.enabled ? edge : "off");
-  }
-  if (page == "bar") {
-    std::size_t widgets = 0;
-    for (const auto& bar : cfg.bars) {
-      widgets += settings::shownWidgetCount(bar);
-    }
-    return i18n::trp("settings.home.widgets", static_cast<std::int64_t>(widgets));
+  if (page == "desktop-layout") {
+    const std::string current = desktop_layout::current(cfg, m_compositorSettings.get());
+    // Empty while the compositor's settings are not known.
+    return current.empty()                  ? std::string{}
+        : current == desktop_layout::kCustom ? i18n::tr("settings.desktop-layout.custom")
+                                             : i18n::tr("settings.desktop-layout.options." + current);
   }
   if (page == "lock-screen") {
     const auto lock = std::ranges::find_if(cfg.idle.behaviors, [](const IdleBehaviorConfig& behavior) {
@@ -189,11 +165,6 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return state.connected && state.ssid.empty() ? homeText("cable")
                                                  : homeText(state.vpn == VpnState::Off ? "vpn-off" : "vpn-on");
   }
-  if (page == "windows") {
-    // How windows stand, in words; nothing where the running desktop doesn't tell.
-    const std::string mode = compositor("layout.mode");
-    return mode.empty() ? std::string{} : homeText("windows-" + mode);
-  }
   if (page == "launcher") {
     const auto layout = cfg.shell.launcher.layout;
     return homeText(
@@ -215,7 +186,7 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
     return sessionDisplayName();
   }
   if (page == "date-language") {
-    return joined(zoneCity(), homeText(formatIs24Hour(cfg.shell.timeFormat) ? "24-hour" : "12-hour"));
+    return joined(settings::zoneCity(),homeText(formatIs24Hour(cfg.shell.timeFormat) ? "24-hour" : "12-hour"));
   }
   if (page == "updates-about") {
     const SoftwareUpdateService* updates = m_softwareUpdateProvider ? m_softwareUpdateProvider() : nullptr;
@@ -232,9 +203,43 @@ std::string SettingsWindow::homeValue(std::string_view page) const {
   return {};
 }
 
+namespace {
+
+  constexpr std::string_view kStateOwner = "settings";
+  constexpr std::string_view kLastPageKey = "last_page";
+
+} // namespace
+
+std::string SettingsWindow::lastPage() const {
+  if (m_config != nullptr) {
+    const std::string kept = m_config->stateString(kStateOwner, kLastPageKey).value_or("");
+    if (const auto* page = settings::settingsPageFromId(kept); page != nullptr && page->id == kept) {
+      return kept;
+    }
+  }
+  return std::string(settings::kFirstSettingsPage);
+}
+
+void SettingsWindow::keepLastPage() {
+  if (m_config == nullptr || !std::ranges::contains(m_pages, sidebarPageId(), &settings::SettingsPage::id)) {
+    return;
+  }
+  if (m_config->stateString(kStateOwner, kLastPageKey) != m_selectedSection) {
+    (void)m_config->setStateString(kStateOwner, kLastPageKey, m_selectedSection);
+  }
+}
+
+void SettingsWindow::leaveHomeForPage() {
+  std::string search = std::exchange(m_searchQuery, {});
+  const NavEntry entry{.page = lastPage()};
+  applyNavEntry(entry);
+  m_searchQuery = std::move(search);
+  if (m_navIndex < m_navHistory.size()) {
+    m_navHistory[m_navIndex] = {.entry = entry};
+  }
+}
+
 void SettingsWindow::addHomeContent(float scale) {
-  const Config fallbackCfg{};
-  const Config& cfg = m_config != nullptr ? m_config->config() : fallbackCfg;
   forgetHome();
   std::vector<settings::HomeGroup> groups;
   for (const auto* page : m_pages) {
@@ -249,28 +254,12 @@ void SettingsWindow::addHomeContent(float scale) {
     groups.back().places.push_back(std::move(place));
   }
 
-  std::string wallpaper = m_config != nullptr ? m_config->getWallpaperPath({}) : std::string{};
-  if (wallpaper.starts_with("color:")) {
-    wallpaper.clear();
-  }
   settings::addSettingsHome(
       *m_contentContainer,
       settings::SettingsHomeContext{
           .scale = scale,
           .width = settings::metrics::homeWidthFor(static_cast<float>(m_surface->width()) / scale),
-          .height = static_cast<float>(m_surface->height()) / scale - settings::metrics::kTitleBarHeight,
-          .layout = m_homeLayout,
           .groups = std::move(groups),
-          .picture =
-              settings::HomePictureContext{
-                  .renderer = &m_surface->renderTarget().renderer(),
-                  .wallpaper = std::move(wallpaper),
-                  .dockEdge = cfg.dock.position,
-                  .dockShown = cfg.dock.enabled,
-                  .open = {},
-                  .avatar = shell::avatarDisplayPath(m_accounts, cfg),
-                  .initial = StringUtils::truncateUtf8CodePoints(sessionDisplayName(), 1),
-              },
           .open = [this](std::string page) { navigateTo(std::move(page)); },
           .scrollIntoView =
               [this](const Node* node) {
@@ -278,7 +267,6 @@ void SettingsWindow::addHomeContent(float scale) {
                   scrollNodeToView(*node);
                 }
               },
-          .outColumns = &m_homeColumns,
           .outValues = &m_homeValues,
       }
   );
@@ -333,11 +321,11 @@ void SettingsWindow::onHomeValuesChanged() {
 std::optional<bool> SettingsWindow::homeSwitch(std::string_view page) const {
   if (page == "wifi") {
     const INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
-    return network != nullptr ? std::optional(network->state().wirelessEnabled) : std::nullopt;
+    return network != nullptr ? std::optional(network->wirelessWanted()) : std::nullopt;
   }
   if (page == "bluetooth") {
     const BluetoothService* bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr;
-    return bluetooth != nullptr && bluetooth->state().adapterPresent ? std::optional(bluetooth->state().powered)
+    return bluetooth != nullptr && bluetooth->state().adapterPresent ? std::optional(bluetooth->powerWanted())
                                                                      : std::nullopt;
   }
   return std::nullopt;
@@ -359,9 +347,13 @@ void SettingsWindow::setHomeSwitch(std::string_view page, bool on) {
 }
 
 void SettingsWindow::forgetHome() {
-  m_homeColumns.clear();
   m_homeShown.clear();
   m_homeValues.clear();
+}
+
+std::string SettingsWindow::sidebarPageId() const {
+  const auto* page = settings::settingsPageFromId(m_selectedSection);
+  return page != nullptr && !page->parent.empty() ? std::string(page->parent) : m_selectedSection;
 }
 
 std::string SettingsWindow::pageTitle() const {
@@ -372,6 +364,12 @@ std::string SettingsWindow::pageTitle() const {
   }
   if (m_detail == settings::VpnPage::kAddDetail) {
     return i18n::tr("settings.vpn.add-title");
+  }
+  if (m_detail == "hotspot") {
+    return i18n::tr("settings.wifi.hotspot");
+  }
+  if (m_detail == "wifi-scan") {
+    return i18n::tr("control-center.detail.wifi.join-with-qr");
   }
   // "kind:name" or "kind:name<TAB>id"; the title is the name only.
   const auto colon = m_detail.find(':');
@@ -402,7 +400,7 @@ void SettingsWindow::goBack() {
     requestSceneRebuild();
     return;
   }
-  if (!navigateUp() && m_selectedSection != settings::kSettingsHome) {
+  if (!navigateUp() && !m_sidebarBuilt && m_selectedSection != settings::kSettingsHome) {
     navigateTo(std::string(settings::kSettingsHome));
   }
 }
@@ -416,30 +414,11 @@ void SettingsWindow::openSearch(std::string text) {
   requestSceneRebuild();
 }
 
-bool SettingsWindow::moveBetweenColumns(std::uint32_t sym) {
-  if (sym != XKB_KEY_Left && sym != XKB_KEY_Right) {
-    return false;
-  }
-  const auto& columns = m_homeColumns;
-  const InputArea* focused = m_inputDispatcher.focusedArea();
-  const auto at = std::ranges::find_if(columns, [focused](const RovingListNavHost* column) {
-    return focused != nullptr && column->focusArea() == focused;
-  });
-  if (at == columns.end()) {
-    return false;
-  }
-  const auto index = at - columns.begin() + ((sym == XKB_KEY_Right) != Style::rtl() ? 1 : -1);
-  if (index >= 0 && index < std::ssize(columns)) {
-    m_inputDispatcher.setFocus(columns[static_cast<std::size_t>(index)]->focusArea());
-  }
-  return true;
-}
-
 void SettingsWindow::openNeighbourPage(int delta) {
   if (m_pages.empty()) {
     return;
   }
-  const auto* open = settings::settingsPageFromId(m_selectedSection);
+  const auto* open = settings::settingsPageFromId(sidebarPageId());
   const std::string_view id = open == nullptr ? std::string_view{} : open->id;
   const auto at = std::ranges::find(m_pages, id, &settings::SettingsPage::id);
   const auto count = std::ssize(m_pages);
@@ -447,10 +426,10 @@ void SettingsWindow::openNeighbourPage(int delta) {
   navigateTo(std::string(m_pages[static_cast<std::size_t>((from + delta + count) % count)]->id));
 }
 
-void SettingsWindow::addResetPageRow(float scale) {
+std::unique_ptr<Flex> SettingsWindow::resetPageControl(float scale) {
   auto paths = currentPageResetPaths();
   if (paths.empty()) {
-    return;
+    return nullptr;
   }
   const std::string scope = resetPageScope();
   const auto button = [scale](std::string text, ButtonVariant variant, std::function<void()> onClick) {
@@ -480,5 +459,42 @@ void SettingsWindow::addResetPageRow(float scale) {
       requestResetPageConfirmation();
     }));
   }
-  m_contentContainer->addChild(std::move(row));
+  return row;
+}
+
+void SettingsWindow::addResetPageRow(float scale) {
+  // Updates and about keeps it in its own card, with the support report.
+  if (m_selectedSection == "updates-about") {
+    return;
+  }
+  if (auto row = resetPageControl(scale); row != nullptr) {
+    m_contentContainer->addChild(std::move(row));
+  }
+}
+
+void SettingsWindow::addSupportContent(float scale) {
+  if (m_buildPart != "support" || !m_detail.empty()) {
+    return;
+  }
+  auto card = settings::group::card(scale);
+  card->addChild(settings::group::row(
+      i18n::tr("settings.window.support-report"),
+      settings::group::button(
+          i18n::tr("settings.window.support-save"), ButtonVariant::Default, scale, [this] { saveSupportReport(); }
+      ),
+      scale
+  ));
+  card->addChild(settings::group::row(
+      i18n::tr("settings.window.export-config"),
+      settings::group::button(
+          i18n::tr("settings.window.support-export"), ButtonVariant::Default, scale,
+          [this] { openConfigExportDialog(); }
+      ),
+      scale
+  ));
+  if (auto reset = resetPageControl(scale); reset != nullptr) {
+    card->addChild(settings::group::row(i18n::tr("settings.window.reset-page"), std::move(reset), scale));
+  }
+  settings::group::rule(*card, scale);
+  m_contentContainer->addChild(std::move(card));
 }

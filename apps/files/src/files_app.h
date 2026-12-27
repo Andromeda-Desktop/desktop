@@ -128,6 +128,7 @@ public:
   void showFromFileManager(FileManager1::Show show, const std::vector<std::string>& uris, const std::string& startupId);
 
 protected:
+  void exportObjects(SessionBus& bus) override;
   void startup() override;
   void activate(const std::string& activationToken) override;
   void open(const std::vector<std::string>& uris, const std::string& activationToken) override;

@@ -1,5 +1,6 @@
 #include "shell/settings/settings_pages.h"
 
+#include "shell/settings/settings_places.h"
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -42,11 +43,12 @@ namespace settings {
     constexpr PageGroup kSys = PageGroup::Computer;
 
     // In the order of the first screen and the sidebar. A page of one part shares its id.
-    constexpr std::array<SettingsPage, 24> kPages{{
+    constexpr std::array<SettingsPage, 25> kPages{{
         {"appearance", kDesk, "palette"},
         {"wallpaper", kDesk, "photo"},
-        {"desktop-dock", kDesk, "layout-bottombar"},
-        {"bar", kDesk, "crop-3-2"},
+        {"desktop-layout", kDesk, "layout-grid"},
+        {"desktop-dock", kDesk, "layout-bottombar", false, "desktop-layout"},
+        {"bar", kDesk, "crop-3-2", false, "desktop-layout"},
         {"lock-screen", kDesk, "lock"},
         {"displays", kDev, "device-desktop"},
         {"sound", kDev, "volume"},
@@ -56,7 +58,7 @@ namespace settings {
         {"bluetooth", kConn, "bluetooth"},
         {"network", kConn, "shield"},
         {"phone-printers", kConn, "device-mobile"},
-        {"windows", kApps, "app-window"},
+        {"windows", kApps, "app-window", false, "desktop-layout"},
         {"launcher", kApps, "rocket"},
         {"apps-tools", kApps, "apps"},
         {"games", kApps, "device-gamepad-2"},
@@ -69,9 +71,10 @@ namespace settings {
         {"changes", kSys, "history", false},
     }};
 
-    constexpr std::array<SettingsPart, 36> kParts{{
+    constexpr std::array<SettingsPart, 40> kParts{{
         {"appearance", "appearance", kAppearance},
         {"wallpaper", "wallpaper", kWallpaper},
+        {"desktop-layout", "desktop-layout"},
         {"desktop-dock", "desktop-dock", kDock},
         {"bar", "bar", kBar},
         {"lock-screen", "lock-screen"},
@@ -89,10 +92,11 @@ namespace settings {
         {"windows", "windows", kWindows},
         {"launcher", "launcher", kLauncher},
         {"default-apps", "apps-tools", kDefaultApps},
-        {"services", "apps-tools", kServices},
-        {"screenshot", "apps-tools", kScreenshot},
-        {"automation", "apps-tools", kAutomation},
-        {"plugins", "apps-tools", kPlugins},
+        {"screenshot", "apps-tools", kScreenshot, "camera"},
+        {"services", "apps-tools", kServices, "history"},
+        {"android", "apps-tools", {}, "device-mobile"},
+        {"plugins", "apps-tools", kPlugins, "puzzle"},
+        {"automation", "apps-tools", kAutomation, "bolt"},
         {"games", "games"},
         {"notifications", "notifications", kNotifications},
         {"users", "users-password"},
@@ -103,8 +107,10 @@ namespace settings {
         {"language", "date-language", kLanguage},
         {"software-update", "updates-about"},
         {"about", "updates-about", kAbout},
-        {"problems", "updates-about"},
-        {"your-setup", "updates-about", kSetup},
+        {"update-options", "updates-about", {}, "history"},
+        {"problems", "updates-about", {}, "alert-circle"},
+        {"your-setup", "updates-about", kSetup, "download"},
+        {"support", "updates-about", {}, "settings"},
         {"changes", "changes"},
     }};
 
@@ -137,7 +143,12 @@ namespace settings {
       std::string_view prefix;
       std::string_view part;
     };
-    constexpr std::array<PartRule, 29> kPartRules{{
+    constexpr auto kPartRules = std::to_array<PartRule>({
+        // The ways to unlock stand on Users and password, ahead of the rest of the lock screen's keys.
+        {"lockscreen.face_on_request", "sign-in"},
+        {"lockscreen.face", "sign-in"},
+        {"lockscreen.fingerprint", "sign-in"},
+        {"lockscreen.allow_empty_password", "sign-in"},
         {"on_screen_keyboard.", "accessibility"},
         {"andromeda.appearance.increase_contrast", "accessibility"},
         {"andromeda.appearance.reduce_transparency", "accessibility"},
@@ -152,7 +163,7 @@ namespace settings {
         {"shell.avatar_path", "users"},
         {"shell.password_style", "sign-in"},
         {"shell.lang", "language"},
-        {"shell.desktop_layout", "appearance"},
+        {"shell.desktop_layout", "desktop-layout"},
         {"shell.automount_drives", "services"},
         {"shell.offline_mode", "network"},
         {"shell.screen_time_enabled", "privacy"},
@@ -160,6 +171,9 @@ namespace settings {
         {"battery.", "power"},
         {"lockscreen.", "lock-screen"},
         {"lockscreen_widgets.", "lock-screen"},
+        // When the screen locks by itself stands with the lock screen.
+        {"idle.behavior.lock", "lock-screen"},
+        {"idle.behavior.dim", "lock-screen"},
         {"nightlight.", "displays"},
         {"brightness.", "displays"},
         {"audio.", "sound"},
@@ -167,7 +181,7 @@ namespace settings {
         {"shell.time_format", "date-time"},
         {"shell.date_format", "date-time"},
         {"shell.keyboard_layout.", "keyboard"},
-    }};
+    });
 
     // Every row's card and place: rows show in this order on their page, and rows of one group share a card. A group
     // starting with '~' has no caption. A row that is not listed follows the listed rows of its group, or the page.
@@ -566,10 +580,12 @@ namespace settings {
   }
 
   const SettingsPart& settingsPartForEntry(const SettingEntry& entry) {
-    // The lock screen editor button and the faces link have no path; they share the group of the lock rows.
+    if (entry.section == SettingsSection::Security && entry.group == "unlock") {
+      return *settingsPartFromId("sign-in");
+    }
+    // The lock screen editor button has no path; it shares the group of the lock rows.
     if (entry.section == SettingsSection::Security
-        && (entry.group == "lock-screen" || entry.group == "~lock" || entry.group == "unlock"
-            || entry.group == "greeter")) {
+        && (entry.group == "lock-screen" || entry.group == "~lock" || entry.group == "greeter")) {
       return *settingsPartFromId("lock-screen");
     }
     // About shows only the device (.agent/mockups/settings-d6.html §1): clipboard history is a launcher mode, app
@@ -612,6 +628,19 @@ namespace settings {
     return entry.captionAlways || rule == nullptr || rule->caption;
   }
 
+  const SettingsPart* settingsPartForTarget(
+      std::string_view highlight, std::string_view section, std::span<const SettingEntry> registry
+  ) {
+    std::string_view target = section;
+    if (const auto* place = settingsPlaceFromId(highlight); place != nullptr) {
+      target = place->part;
+    } else if (const auto row = std::ranges::find(registry, highlight, settingEntryKey);
+               !highlight.empty() && row != registry.end()) {
+      target = settingsPartForEntry(*row).id;
+    }
+    return settingsPartFromId(target);
+  }
+
   bool settingEntryDrawnByPage(const SettingEntry& entry) {
     // The calendar's buttons: its accounts, and where the events are kept.
     const bool calendarButton = entry.section == SettingsSection::Calendar && entry.path.empty();
@@ -625,6 +654,8 @@ namespace settings {
             && settingsPartForEntry(entry).id == "lock-screen")
         // The Launcher page's: a cleared history, and clipboard storage that needs a hand.
         || (entry.path.empty() && settingsPartForEntry(entry).id == "launcher")
+        // The Launcher page's nicknames and quick links open from a row of its own.
+        || (entry.section == SettingsSection::Launcher && entry.group == "short-names")
         // All of the Accessibility page's.
         || settingsPartForEntry(entry).id == "accessibility"
         // Text in pictures stands under the screenshots.
@@ -657,12 +688,13 @@ namespace settings {
   }
 
   bool settingsPartHasOwnContent(std::string_view partId) {
-    constexpr std::array<std::string_view, 28> kOwn{
+    constexpr std::array<std::string_view, 32> kOwn{
+        "desktop-layout",
         "accessibility", "screenshot", "notifications", "launcher",  "lock-screen",     "bar",      "appearance",
         "wallpaper",     "about",      "wifi",          "bluetooth", "network",         "printers", "sound",
         "mouse",         "users",      "sign-in",       "privacy",   "software-update", "problems", "changes",
         "power",         "windows",    "keyboard",      "shortcuts", "displays",
-        "your-setup",    "games",
+        "your-setup",    "games",           "android",   "update-options", "support",
     };
     return std::ranges::contains(kOwn, partId);
   }

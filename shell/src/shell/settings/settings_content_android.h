@@ -60,7 +60,7 @@ namespace settings {
   // Before the page's title: one app's icon.
   [[nodiscard]] std::unique_ptr<Node> androidTitleIcon(const SettingsAndroidContext& ctx);
   void addSettingsAndroid(Flex& content, const SettingsAndroidContext& ctx);
-  // The line on Apps and tools that opens it all.
-  [[nodiscard]] std::unique_ptr<Flex> androidEntry(const SettingsAndroidContext& ctx);
+  // How many apps there are, for the row that opens it all; empty until that is known.
+  [[nodiscard]] std::string androidValue(const AndroidModel& model);
 
 } // namespace settings

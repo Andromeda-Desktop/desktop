@@ -1,35 +1,44 @@
 #pragma once
 
 #include "core/timer_manager.h"
-#include "shell/live_activity/stats_symbol.h"
 #include "shell/panel/panel.h"
 #include "shell/stats/game_part.h"
+#include "system/icon_resolver.h"
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
-#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+class Box;
 class Flex;
 class Graph;
 class Label;
 class Node;
+class PowerProfilesService;
+class Segmented;
 class SystemMonitorService;
 struct SystemStats;
 
-// The numbers behind the stats pill, under it: the processor, the graphics card and the memory, each with its last
-// minutes as a line, the app that is busiest now, and the way to Activity. It reads fast only while it is open. With a
-// game open the game's part stands above them, and each of them is one line without its history.
+// The card under the stats pill: how warm the processor is and how busy the last minute was, the processor, the graphics
+// card and the memory, the power mode, the apps that use the most, and the way to Activity. It reads fast only while it
+// is open. With a game open the game's part stands above the three.
 class StatsPanel final : public Panel {
 public:
-  struct Busiest {
+  struct App {
     std::string name;
+    std::string icon;
     double cpuPercent = 0.0;
+    std::uint64_t memoryBytes = 0;
   };
   struct Hooks {
-    std::function<void(bool)> watchApps; // while the card is open
-    std::function<std::optional<Busiest>()> busiest;
+    std::function<void(bool)> watchApps;            // while the card is open
+    std::function<std::vector<App>()> busiest;      // the most memory first, three at most
+    std::function<PowerProfilesService*()> profiles; // none: no power modes
+    std::function<std::optional<double>()> batteryDraw; // watts, only on battery
     std::function<void()> openActivity;
   };
 
@@ -47,37 +56,69 @@ public:
   [[nodiscard]] float measureContentHeight(Renderer& renderer, float contentWidth) override;
   [[nodiscard]] float contentPadding() const noexcept override;
 
-  // "name|value|caption" of every row that shows, one to a line, for `msg stats-card`.
+  // "name|value|caption" of everything that shows, one to a line, for `msg stats-card`.
   [[nodiscard]] std::string describe() const;
 
 private:
-  struct Row {
+  static constexpr std::size_t kApps = 3;
+
+  // One of the three small pieces: a part of the computer and how much of it is in use.
+  struct Piece {
     Flex* root = nullptr;
     Label* value = nullptr;
-    Label* caption = nullptr;
-    Graph* graph = nullptr;
-    std::unique_ptr<StatsSymbol> symbol;
+    Flex* level = nullptr;
+    Box* fill = nullptr;
     std::string name;
+  };
+  struct AppRow {
+    Flex* root = nullptr;
+    Node* iconRoom = nullptr;
+    Node* icon = nullptr;
+    std::string iconPath;
+    Label* name = nullptr;
+    Label* cpu = nullptr;
+    Label* memory = nullptr;
   };
 
   void doLayout(Renderer& renderer, float width, float height) override;
   void doUpdate(Renderer& renderer) override;
-  [[nodiscard]] Row addRow(Flex& column, stats_pick::Metric metric, std::string name);
-  void show(Row& row, const std::string& value, const std::string& caption, std::vector<float> line);
+  [[nodiscard]] std::unique_ptr<Flex> createHead(float width);
+  [[nodiscard]] std::unique_ptr<Flex> createPieces();
+  [[nodiscard]] std::unique_ptr<Flex> createPower();
+  [[nodiscard]] std::unique_ptr<Flex> createApps();
+  void syncHead(const SystemStats& now);
+  void syncPieces(const SystemStats& now);
+  void syncPower();
+  void syncApps();
+  void setText(Label* label, const std::string& text);
+  void setShown(Node* node, bool shown);
   void retain(bool on);
   void sync();
 
   SystemMonitorService* m_monitor = nullptr;
   Hooks m_hooks;
   GamePart m_game;
+  IconResolver m_icons;
   Node* m_gameEnd = nullptr; // the line under the game's part
   Flex* m_column = nullptr;
-  Row m_processor;
-  Row m_graphics;
-  Row m_memory;
-  Flex* m_busyRow = nullptr;
-  Label* m_busyName = nullptr;
-  Label* m_busyValue = nullptr;
+  Flex* m_head = nullptr;
+  Label* m_large = nullptr;
+  Label* m_word = nullptr;
+  Label* m_draw = nullptr;
+  Graph* m_history = nullptr;
+  Flex* m_pieces = nullptr;
+  Piece m_processor;
+  Piece m_graphics;
+  Piece m_memory;
+  std::size_t m_pieceCount = 0;
+  bool m_hasGraphics = false; // it was read once: asleep it keeps its place
+  Flex* m_power = nullptr;
+  Label* m_powerWhy = nullptr;
+  Segmented* m_mode = nullptr;
+  std::vector<std::string> m_modes;
+  bool m_syncing = false; // the control takes what it shows and sets nothing
+  Flex* m_appList = nullptr;
+  std::array<AppRow, kApps> m_apps{};
   bool m_retained = false;
   Timer m_tick;
 };

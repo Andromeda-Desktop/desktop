@@ -279,6 +279,24 @@ void AccountsService::createUser(
   );
 }
 
+void AccountsService::setRealName(const std::string& name, std::function<void(std::string)> done) {
+  if (m_userProxy == nullptr) {
+    done("AccountsService is not available");
+    return;
+  }
+  const std::string user = m_userProxy->getObjectPath();
+  callInteractive(
+      m_bus, "org.freedesktop.Accounts", user.c_str(), kUserInterface, "SetRealName",
+      [&name](sd_bus_message* m) { return sd_bus_message_append(m, "s", name.c_str()); },
+      [done = std::move(done)](sd_bus_message* set, std::string error) {
+        if (set == nullptr) {
+          kLog.warn("SetRealName failed: {}", error);
+        }
+        done(set == nullptr ? std::move(error) : std::string{});
+      }
+  );
+}
+
 void AccountsService::deleteUser(uid_t uid, std::function<void(std::string)> done) {
   callInteractive(
       m_bus,

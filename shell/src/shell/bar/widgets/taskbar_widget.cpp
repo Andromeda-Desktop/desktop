@@ -1635,7 +1635,8 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     return;
   }
   const float effectiveIconScale =
-      m_groupByWorkspace && m_workspaceGroupContent != WorkspaceGroupContent::Icons ? 1.0F : m_configOptions.iconScale;
+      m_groupByWorkspace && m_workspaceGroupContent != WorkspaceGroupContent::Icons ? taskbarBarIconScale()
+                                                                                    : m_configOptions.iconScale;
   float iconSize = std::round(Style::baseGlyphSize * effectiveIconScale * m_contentScale);
   float tilePadding = Style::spaceXs * 0.35F * m_contentScale;
   float tileSize = std::round(iconSize + tilePadding * 2.0F);
@@ -3724,6 +3725,9 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
 
   auto visible = scopeWindowActions() ? visibleTaskWindows(nextTasks) : VisibleTaskWindows{};
   if (m_visibleTaskWindows != visible) {
+    if (m_preview != nullptr) {
+      m_preview->dropClosedWindows();
+    }
     // A popup opened before a workspace change must not keep offering old targets; other windows changing leave it open.
     if (m_preview != nullptr && m_preview->isOpen()
         && std::ranges::any_of(m_preview->windows(), [&](const ToplevelInfo& window) {

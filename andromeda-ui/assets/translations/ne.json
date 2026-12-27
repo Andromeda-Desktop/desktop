@@ -1724,7 +1724,6 @@
   "notifications": {
     "actions": {
       "fallback": "कार्य",
-      "open": "खोल्नुहोस्",
       "show-in-folder": "फोल्डरमा देखाउनुहोस्"
     },
     "copy-code": {
@@ -1785,7 +1784,6 @@
       "activity-stop-dont-start": "रोक्नुहोस् र लगइनमा सुरु नगर्नुहोस्",
       "drive": "ड्राइभहरू",
       "drive-mounted": "{label} तयार छ",
-      "drive-open": "खोल्नुहोस्",
       "drive-eject": "निकाल्नुहोस्",
       "drive-ejected": "अब {label} निकाल्न सकिन्छ",
       "drive-mount-failed": "{label} खोल्न सकिएन",
@@ -1865,7 +1863,6 @@
       "calendar-reminder-catchup-title": "थप आउँदा कार्यक्रम",
       "calendar-reminder-in": "{minutes} मिनेटमा सुरु · {time}",
       "calendar-reminder-now": "अहिले सुरु · {time}",
-      "calendar-reminder-open": "खोल्नुहोस्",
       "calendar-reminder-untitled": "शीर्षक नभएको कार्यक्रम",
       "calendar-reminder-with-location": "{when}\n{location}",
       "config-migration-body": "मूल फाइलमा {path} अपडेट गर्नुहोस्। Andromeda ले यो परिवर्तन अस्थायी रूपमा मात्र लागू गरेको छ। आवश्यक सबै परिवर्तन हेर्न andromeda-shell config validate चलाउनुहोस्।",
@@ -1929,7 +1926,9 @@
       "desktop": "डेस्कटप",
       "config": "कन्फिगरेसन",
       "config-errors-title": "कन्फिगरेसनमा त्रुटि",
-      "config-warnings-title": "कन्फिगरेसनमा चेतावनी"
+      "config-warnings-title": "कन्फिगरेसनमा चेतावनी",
+      "target-gone": "त्यो फाइल अब त्यहाँ छैन",
+      "target-app-gone": "त्यो एप इन्स्टल गरिएको छैन"
     }
   },
   "osd": {

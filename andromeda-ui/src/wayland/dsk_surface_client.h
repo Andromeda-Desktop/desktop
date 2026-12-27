@@ -124,6 +124,10 @@ public:
   // Sets Clip to `rect` (x, y, width, height) of `source`, another layer surface of this client, mapped by the
   // compositor into this surface's coordinates. False when the compositor lacks it (protocol version 1).
   bool setClipFrom(wl_surface* source, const Value& rect);
+  // Protocol version 38: while a clip is set the compositor scales the buffers to cover it, from `rect` (where the
+  // content rests, surface-local), the `edge` side of both kept together. None turns it off. False on an older compositor.
+  enum class CoverEdge : uint32_t { None, Top, Right, Bottom, Left };
+  bool setContentCover(CoverEdge edge, const Value& rect = {});
   // Protocol version 8: the surface-local area outside of which every pixel is transparent, shadows included; null
   // = the whole surface. Applies on the next commit. False when the compositor lacks it.
   bool setVisibleRegion(wl_region* region);

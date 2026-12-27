@@ -37,6 +37,7 @@ struct BluetoothAgent::Impl {
   BluetoothAgent::RequestCallback requestCallback;
 
   std::uint64_t lastId = 0;
+  bool pageHolds = false;
   BluetoothPairingRequest pending;
   std::optional<sdbus::Result<std::string>> pendingString;
   std::optional<sdbus::Result<std::uint32_t>> pendingUint;
@@ -64,6 +65,7 @@ struct BluetoothAgent::Impl {
   void begin(BluetoothPairingKind kind, std::string device) {
     clearPending();
     pending.id = ++lastId;
+    pending.heldByPage = pageHolds;
     pending.kind = kind;
     pending.devicePath = std::move(device);
   }
@@ -305,6 +307,19 @@ BluetoothAgent::~BluetoothAgent() {
 void BluetoothAgent::setRequestCallback(RequestCallback callback) {
   if (m_impl != nullptr) {
     m_impl->requestCallback = std::move(callback);
+  }
+}
+
+void BluetoothAgent::setHeldByPage(bool held) {
+  if (m_impl == nullptr || m_impl->pageHolds == held) {
+    return;
+  }
+  m_impl->pageHolds = held;
+  if (m_impl->hasPending()) {
+    m_impl->pending.heldByPage = held;
+    if (m_impl->requestCallback) {
+      m_impl->requestCallback(m_impl->pending);
+    }
   }
 }
 

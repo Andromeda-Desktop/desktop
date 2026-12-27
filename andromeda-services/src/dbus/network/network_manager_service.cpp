@@ -96,18 +96,21 @@ namespace {
 
   void wirelessFailed(std::string_view name = {}) {
     service_notice::actionFailed(i18n::tr("notifications.internal.network"),
-                                 i18n::tr("notifications.internal.network-wireless-failed"), name);
+                                 i18n::tr("notifications.internal.network-wireless-failed"),
+                                 NoticeTarget::SettingsPage{"wifi"}, name);
   }
 
   void disconnectFailed(const sdbus::Error& e) {
     service_notice::actionFailed(i18n::tr("notifications.internal.network"),
-                                 i18n::tr("notifications.internal.network-disconnect-failed"), e.getName());
+                                 i18n::tr("notifications.internal.network-disconnect-failed"),
+                                 NoticeTarget::SettingsPage{"wifi"}, e.getName());
   }
 
   void notifyConnectFailed(const std::string& ssid, std::string body) {
     service_notice::error(
         i18n::tr("notifications.internal.network"),
-        i18n::tr("notifications.internal.network-connect-failed-title", "ssid", ssid), std::move(body)
+        i18n::tr("notifications.internal.network-connect-failed-title", "ssid", ssid), std::move(body),
+        NoticeTarget::SettingsPage{"wifi"}
     );
   }
 
@@ -366,6 +369,10 @@ void NetworkManagerService::attach() {
                  .cameUp =
                      [this](const std::string& path) {
                        m_vpnFailures.erase(path);
+                       // NetworkManager answers at once; only now is its answer to the wish to connect in.
+                       if (auto asked = m_vpnTurnOns.extract(path); !asked.empty()) {
+                         vpnWish(path).accepted(asked.mapped());
+                       }
                        m_vpnKeeper.cameUp(path);
                      },
                  .unwanted = [this](const std::string& path) { deactivateConnectionsByProfilePaths({path}, "vpn"); },
@@ -378,6 +385,13 @@ void NetworkManagerService::attach() {
                        }
                        m_emitOnNextRefresh = true;
                        refresh();
+                     },
+                 .abandoned =
+                     [this](const std::string& path) {
+                       if (const auto wish = m_vpnWishes.find(path);
+                           wish != m_vpnWishes.end() && wish->second.wanted() == true) {
+                         wish->second.reset();
+                       }
                      },
              }
   );
@@ -440,6 +454,8 @@ void NetworkManagerService::detach() {
   m_scanBaselineLastScan = 0;
   m_scan.cancel();
   m_pendingLocalWirelessEnabled.reset();
+  m_vpnWishes.clear();
+  m_vpnTurnOns.clear();
 
   const bool hadSnapshot = m_hasStateSnapshot;
   m_state = {};
@@ -592,6 +608,23 @@ void NetworkManagerService::requestScan() {
       }
     }
   });
+}
+
+void NetworkManagerService::checkInternet() {
+  if (!available() || !m_state.connected) {
+    return;
+  }
+  try {
+    m_nm->callMethodAsync("CheckConnectivity")
+        .onInterface(kNmInterface)
+        .uponReplyInvoke([](std::optional<sdbus::Error> err, std::uint32_t /*connectivity*/) {
+          if (err.has_value()) {
+            kLog.debug("CheckConnectivity failed: {}", PrivateQuotes{err->what()});
+          }
+        });
+  } catch (const sdbus::Error& e) {
+    kLog.debug("CheckConnectivity dispatch failed: {}", PrivateQuotes{e.what()});
+  }
 }
 
 bool NetworkManagerService::activateAccessPoint(const AccessPointInfo& ap) {
@@ -1044,7 +1077,15 @@ void NetworkManagerService::publishJoinFailure(JoinFailure failure) {
   const std::string ssid = failure.ssid;
   setJoinFailure(std::move(failure));
   m_emitOnNextRefresh = true;
-  notifyConnectFailed(ssid, body);
+  tellJoinFailed(ssid, body);
+}
+
+void NetworkManagerService::tellJoinFailed(const std::string& ssid, std::string body) const {
+  // A network out of the list, such as a hidden one, has no row to show it in.
+  if (m_heldByPage && std::ranges::contains(m_accessPoints, ssid, &AccessPointInfo::ssid)) {
+    return;
+  }
+  notifyConnectFailed(ssid, std::move(body));
 }
 
 void NetworkManagerService::publishRejectedJoin(const std::string& ssid, const JoinAttempt& attempt) {
@@ -1117,7 +1158,7 @@ void NetworkManagerService::failJoinRequest(
       ssid, attempt.method,
       joinFailureKindForRequestError(name, attempt.method == network_enterprise::EapMethod::Tls)
   });
-  notifyConnectFailed(ssid, connectRequestErrorBody(err));
+  tellJoinFailed(ssid, connectRequestErrorBody(err));
   m_emitOnNextRefresh = true;
   refresh();
 }
@@ -1183,10 +1224,32 @@ bool NetworkManagerService::activateVpnConnection(const VpnConnectionInfo& vpn) 
   }
   m_vpnFailures.erase(vpn.path);
   m_vpnKeeper.userOn(vpn.path);
-  return m_vpnActivation->activate(vpn.path);
+  Requested<bool>& wish = vpnWish(vpn.path);
+  const auto ticket = wish.request(true);
+  const bool sent = m_vpnActivation->activate(vpn.path);
+  if (sent) {
+    m_vpnTurnOns.insert_or_assign(vpn.path, ticket); // a password prompt may stand before it connects
+  } else {
+    wish.end(ticket);
+  }
+  publishVpnWish();
+  return sent;
+}
+
+Requested<bool>& NetworkManagerService::vpnWish(const std::string& profilePath) {
+  return m_vpnWishes.try_emplace(profilePath, [this] { publishVpnWish(); }).first->second;
+}
+
+void NetworkManagerService::publishVpnWish() {
+  if (m_changeCallback) {
+    m_changeCallback(m_state, NetworkChangeOrigin::External);
+  }
 }
 
 void NetworkManagerService::onVpnFailed(const std::string& profilePath, VpnFailureKind kind) {
+  if (const auto wish = m_vpnWishes.find(profilePath); wish != m_vpnWishes.end()) {
+    wish->second.reset();
+  }
   if (!m_vpnKeeper.failed(profilePath, kind)) {
     tellVpnFailed(profilePath, kind);
   } else if (!m_vpnKeeper.dropped(profilePath) && kind != VpnFailureKind::NoSecret) {
@@ -1211,7 +1274,7 @@ void NetworkManagerService::onVpnDropped(const std::string& profilePath) {
     service_notice::error(
         i18n::tr("notifications.internal.network"),
         i18n::tr("notifications.internal.vpn-dropped-title", "name", vpn->name),
-        i18n::tr("notifications.internal.vpn-dropped")
+        i18n::tr("notifications.internal.vpn-dropped"), NoticeTarget::SettingsPage{"network"}
     );
   }
 }
@@ -1223,7 +1286,8 @@ void NetworkManagerService::tellVpnFailed(const std::string& profilePath, VpnFai
     m_vpnFailures[profilePath] = kind;
     service_notice::error(
         i18n::tr("notifications.internal.network"),
-        i18n::tr("notifications.internal.vpn-connect-failed-title", "name", vpn->name), vpnFailureBody(kind)
+        i18n::tr("notifications.internal.vpn-connect-failed-title", "name", vpn->name), vpnFailureBody(kind),
+        NoticeTarget::SettingsPage{"network"}
     );
   }
 }
@@ -1236,7 +1300,19 @@ bool NetworkManagerService::deactivateVpnConnection(const VpnConnectionInfo& vpn
   if (m_vpnActivation != nullptr) {
     m_vpnActivation->turnOff(vpn.path);
   }
-  return deactivateConnectionsByProfilePaths({vpn.path}, "vpn");
+  if (!available()) {
+    return false;
+  }
+  Requested<bool>& wish = vpnWish(vpn.path);
+  const auto ticket = wish.request(false);
+  const bool sent = deactivateConnectionsByProfilePaths({vpn.path}, "vpn");
+  if (sent) {
+    wish.accepted(ticket);
+  } else {
+    wish.end(ticket);
+  }
+  publishVpnWish();
+  return sent;
 }
 
 bool NetworkManagerService::deactivateCellularConnection() {
@@ -2317,6 +2393,9 @@ void NetworkManagerService::refreshVpnAndActiveConnections(const std::function<v
             for (VpnConnectionInfo& vpn : vpnState->vpns) {
               rules.emplace(vpn.path, vpn.turnOn);
               vpn.dropped = !vpn.connected && m_vpnKeeper.dropped(vpn.path);
+              if (const auto wish = m_vpnWishes.find(vpn.path); wish != m_vpnWishes.end()) {
+                wish->second.observe(vpn.active);
+              }
               if (vpn.active) {
                 m_vpnFailures.erase(vpn.path);
               } else if (const auto failure = m_vpnFailures.find(vpn.path); failure != m_vpnFailures.end()) {

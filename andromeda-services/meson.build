@@ -117,6 +117,7 @@ _sources = files(
   'src/system/launch_context.cpp',
   'src/system/open_terminal_here.cpp',
   'src/system/rfkill_helper.cpp',
+  'src/dbus/notice_target.cpp',
   'src/dbus/service_notice.cpp',
   'src/core/process/process.cpp',
   'src/core/process/app_zygote.cpp',
@@ -179,6 +180,8 @@ desk_system_dep = declare_dependency(
 test('picture_text', executable('picture_text_test', 'tests/picture_text_test.cpp', 'src/dbus/picture_text/picture_text.cpp',
   dependencies: dependency('glib-2.0'), include_directories: _inc))
 test('index_files', executable('index_files_test', 'tests/index_files_test.cpp', link_with: desk_system_lib,
+  dependencies: _deps, include_directories: _inc))
+test('requested', executable('requested_test', 'tests/requested_test.cpp', link_with: desk_system_lib,
   dependencies: _deps, include_directories: _inc))
 _dbus_run_session = find_program('dbus-run-session', required: false)
 if _dbus_run_session.found()

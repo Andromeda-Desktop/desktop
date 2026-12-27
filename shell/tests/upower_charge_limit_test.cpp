@@ -192,7 +192,7 @@ int main() {
   state.requestPending = true;
   state.requestedEnabled = false;
   TEST_CHECK(ChargeLimitTestAccess::mode(state) == Mode::UPowerDisabled);
-  TEST_CHECK(ChargeLimitTestAccess::control(state) == std::tuple(true, false, false));
+  TEST_CHECK(ChargeLimitTestAccess::control(state) == std::tuple(true, false, true));
 
   // Apple Silicon reports an unrestricted charge limit as 100/100; that is not a
   // restriction and must not be classified as externally managed.
@@ -264,7 +264,7 @@ int main() {
   TEST_CHECK(state.configuredStart != state.effectiveStart);
   TEST_CHECK(state.configuredEnd != state.effectiveEnd);
   TEST_CHECK(ChargeLimitTestAccess::mode(state) == Mode::UPowerActive);
-  TEST_CHECK(ChargeLimitTestAccess::control(state) == std::tuple(true, false, false));
+  TEST_CHECK(ChargeLimitTestAccess::control(state) == std::tuple(true, false, true));
 
   // A reconciled disabled state presents an enabled control after a failed operation.
   state = supportedState(false);

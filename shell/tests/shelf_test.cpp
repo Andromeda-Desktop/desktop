@@ -2,13 +2,16 @@
 #include "core/files/directory_watcher.h"
 #include "platform/drop_target.h"
 #include "protocols/async_file_writer.h"
+#include "shell/shelf/listing.h"
 #include "shell/shelf/shelf_store.h"
 #include "tests/async_file_wait.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"
 #include "util/file_utils.h"
 
+#include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -90,6 +93,44 @@ namespace {
       store.validate();
       TEST_CHECK(runDeferredUntil([&] { return !store.files().has(file); }));
     }
+    removeTree(base);
+  }
+
+  // Recent holds what apps opened and the new files of Downloads, screenshots and Videos, newest first, each once.
+  void recentTests() {
+    char home[] = "/tmp/shelf-recent-XXXXXX";
+    TEST_CHECK(::mkdtemp(home));
+    const fs::path base = home;
+    const pid_t child = ::fork(); // GLib keeps the first folders it is asked for
+    TEST_CHECK(child >= 0);
+    if (child == 0) {
+      ::setenv("HOME", home, 1);
+      ::setenv("XDG_DATA_HOME", (base / "data").c_str(), 1);
+      ::setenv("XDG_CONFIG_HOME", (base / "config").c_str(), 1);
+      ::setenv("XDG_RUNTIME_DIR", home, 1);
+      const auto file = [&](const fs::path& path, int daysAgo) {
+        fs::create_directories(path.parent_path());
+        std::ofstream(path) << "x";
+        fs::last_write_time(path, fs::file_time_type::clock::now() - std::chrono::days(daysAgo));
+        return path;
+      };
+      const auto opened = file(base / "Downloads/opened.docx", 300);
+      const auto download = file(base / "Downloads/new.zip", 3);
+      const auto shot = file(base / "Shots/shot.png", 2);
+      const auto video = file(base / "Videos/video.mp4", 1);
+      (void)file(base / "Videos/.hidden", 0);
+      const auto today = std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+      fs::create_directories(base / "data");
+      std::ofstream(base / "data/recently-used.xbel")
+          << "<?xml version=\"1.0\" encoding=\"UTF-8\"?><xbel version=\"1.0\"><bookmark href=\"file://" << opened.string()
+          << "\" added=\"2020-01-01T00:00:00Z\" modified=\"" << today << "\" visited=\"2020-01-01T00:00:00Z\"/></xbel>";
+      TEST_CHECK((list(Tab::Recent, base / "Shots", {}).paths == Paths{opened, video, shot, download}));
+      TEST_CHECK((list(Tab::Recent, base / "Shots", "SHOT").paths == Paths{shot}));
+      TEST_CHECK((list(Tab::Downloads, {}, {}).paths == Paths{download, opened}));
+      ::_exit(0);
+    }
+    int status = 0;
+    TEST_CHECK(::waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
     removeTree(base);
   }
 
@@ -202,6 +243,7 @@ namespace {
 int main() {
   using namespace shelf;
   namespace fs = std::filesystem;
+  recentTests();
   HeldFiles files;
   TEST_CHECK(files.park({"/a", "/b", "/c"}, 1).empty());
   TEST_CHECK(files.uris(files.ids()) == "file:///a\r\nfile:///b\r\nfile:///c\r\n");

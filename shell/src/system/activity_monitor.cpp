@@ -126,44 +126,82 @@ ActivityMonitor::Efficiency ActivityMonitor::efficiency(const std::string& unit)
   return it != m_efficiency.end() ? it->second.state : Efficiency::Off;
 }
 
+bool ActivityMonitor::efficiencyWanted(const std::string& unit) const {
+  const auto it = m_efficiency.find(unit);
+  return it != m_efficiency.end() && it->second.wanted;
+}
+
 void ActivityMonitor::setEfficiency(const std::string& unit, bool on, std::function<void(std::string error)> done) {
   const Efficiency from = efficiency(unit);
-  if (on && from == Efficiency::Off) {
-    m_efficiency[unit].state = Efficiency::Requesting;
-    ++m_efficiencyVersion;
-    m_compositorApps->callMethodAsync("HoldTier")
-        .onInterface("org.andromeda.Compositor1.Apps")
-        .withArguments(unit, std::string("T3"), std::string("Efficiency Mode"))
-        .uponReplyInvoke([this, unit, done = std::move(done)](std::optional<sdbus::Error> error, const std::string& id) {
-          if (error.has_value()) {
-            m_efficiency.erase(unit);
-          } else {
-            m_efficiency[unit] = {.state = Efficiency::On, .holdId = id};
-          }
-          ++m_efficiencyVersion;
-          done(error.has_value() ? error->getMessage() : std::string());
-        });
+  if (!on && from == Efficiency::Off) {
     return;
   }
-  if (!on && from == Efficiency::On) {
-    EfficiencyHold& hold = m_efficiency[unit];
-    hold.state = Efficiency::Releasing;
-    ++m_efficiencyVersion;
-    m_compositorApps->callMethodAsync("Release")
-        .onInterface("org.andromeda.Compositor1.Apps")
-        .withArguments(hold.holdId)
-        .uponReplyInvoke([this, unit, done = std::move(done)](std::optional<sdbus::Error> error) {
-          // NoHold: the compositor ended the hold already. Any other error leaves the hold in place.
-          const bool gone = !error.has_value() || error->getName().ends_with(".NoHold");
-          if (gone) {
-            m_efficiency.erase(unit);
-          } else if (const auto it = m_efficiency.find(unit); it != m_efficiency.end()) {
-            it->second.state = Efficiency::On;
-          }
-          ++m_efficiencyVersion;
-          done(gone ? std::string() : error->getMessage());
-        });
+  EfficiencyHold& hold = m_efficiency[unit];
+  hold.wanted = on;
+  hold.done = std::move(done);
+  ++m_efficiencyVersion;
+  if (from == Efficiency::Off) {
+    requestHold(unit);
+  } else if (from == Efficiency::On && !on) {
+    releaseHold(unit);
   }
+}
+
+void ActivityMonitor::requestHold(const std::string& unit) {
+  m_efficiency[unit].state = Efficiency::Requesting;
+  ++m_efficiencyVersion;
+  m_compositorApps->callMethodAsync("HoldTier")
+      .onInterface("org.andromeda.Compositor1.Apps")
+      .withArguments(unit, std::string("T3"), std::string("Efficiency Mode"))
+      .uponReplyInvoke([this, unit](std::optional<sdbus::Error> error, const std::string& id) {
+        EfficiencyHold& hold = m_efficiency[unit];
+        ++m_efficiencyVersion;
+        if (error.has_value()) {
+          // Turned off again meanwhile: nothing the user still asks for failed.
+          const std::string message = hold.wanted ? error->getMessage() : std::string();
+          const auto done = std::move(hold.done);
+          m_efficiency.erase(unit);
+          done(message);
+          return;
+        }
+        hold.state = Efficiency::On;
+        hold.holdId = id;
+        if (!hold.wanted) {
+          releaseHold(unit);
+          return;
+        }
+        const auto done = std::move(hold.done);
+        done({});
+      });
+}
+
+void ActivityMonitor::releaseHold(const std::string& unit) {
+  EfficiencyHold& hold = m_efficiency[unit];
+  hold.state = Efficiency::Releasing;
+  ++m_efficiencyVersion;
+  m_compositorApps->callMethodAsync("Release")
+      .onInterface("org.andromeda.Compositor1.Apps")
+      .withArguments(hold.holdId)
+      .uponReplyInvoke([this, unit](std::optional<sdbus::Error> error) {
+        EfficiencyHold& held = m_efficiency[unit];
+        ++m_efficiencyVersion;
+        // NoHold: the compositor ended the hold already. Any other error leaves the hold in place.
+        if (error.has_value() && !error->getName().ends_with(".NoHold")) {
+          const std::string message = held.wanted ? std::string() : error->getMessage();
+          held.state = Efficiency::On;
+          held.wanted = true;
+          const auto done = std::move(held.done);
+          done(message);
+          return;
+        }
+        if (held.wanted) {
+          requestHold(unit);
+          return;
+        }
+        const auto done = std::move(held.done);
+        m_efficiency.erase(unit);
+        done({});
+      });
 }
 
 void ActivityMonitor::sampleNow() {

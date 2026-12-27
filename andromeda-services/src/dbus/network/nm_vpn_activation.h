@@ -29,6 +29,8 @@ public:
     // It is no longer, or an attempt ended without a failure; nullopt when the user turned it off, here or in another
     // program, or removed the profile.
     std::function<void(const std::string& profilePath, std::optional<VpnFailureKind> kind)> ended;
+    // An attempt ended before it connected and without a failure; runs before `ended`.
+    std::function<void(const std::string& profilePath)> abandoned;
   };
 
   NmVpnActivation(SystemBus& bus, Hooks hooks);

@@ -115,7 +115,9 @@
 #include "shell/osk/osk_overlay.h"
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/calendar_panel/timer_panel.h"
+#include "shell/control_center/battery_reading.h"
 #include "shell/stats/game_tools.h"
+#include "shell/stats/stats_card.h"
 #include "shell/stats/stats_panel.h"
 #include "system/battery_impact.h"
 #include "shell/panel/plugin_panel.h"
@@ -204,6 +206,10 @@ namespace {
   }
 
   constexpr Logger kLog("app");
+
+  template <typename... Handlers> struct Overloaded : Handlers... {
+    using Handlers::operator()...;
+  };
 
   [[nodiscard]] bool overviewCloseOnLaunchEnabled(const ConfigService& configService) {
     if (compositors::isAndromeda()) {
@@ -306,7 +312,18 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setSystemBus(m_systemBus.get());
   m_settingsWindow.setSessionBus(m_bus.get());
   m_settingsWindow.setConnectivityProviders([this] { return network(); }, [this] { return bluetooth(); });
+  m_settingsWindow.setHotspotProvider([this] { return m_hotspot.get(); });
+  m_settingsWindow.setBluetoothAgentProvider([this] { return bluetoothAgent(); });
+  m_settingsWindow.setSoundExtras(
+      [this] { return m_easyEffectsService.get(); },
+      [this] {
+        if (m_soundPlayer != nullptr) {
+          (void)m_soundPlayer->playAlert(std::string(SoundPlayer::kEventNotification));
+        }
+      }
+  );
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
+  m_settingsWindow.setSpeakerTuning(&m_speakerTuning);
   m_settingsWindow.setBrightnessProvider([this] { return m_brightnessService.get(); });
   m_settingsWindow.setSpeechModels([this] { return m_speech ? &m_speech->models() : nullptr; });
   m_settingsWindow.setPictureTextModels([this] { return m_pictureText ? &m_pictureText->models() : nullptr; });
@@ -317,9 +334,9 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_settingsWindow.setPowerConfigProvider([this] { return m_powerConfigService.get(); });
   m_settingsWindow.setIdleInhibitor(&m_idleInhibitor);
   m_settingsWindow.setSystemHealthProvider([this] { return m_systemHealthService.get(); });
-  m_notificationManager.setSettingsPageCallback([this](const std::string& page, bool userInput) {
-    m_panelManager.openSettingsWindow(page, userInput);
-  });
+  m_notificationManager.setTargetOpener([this, files = std::make_shared<FileManager1>(m_bus.get())](
+                                            const NoticeTarget& target, const std::string& token, bool userInput
+                                        ) { openNoticeTarget(*files, target, token, userInput); });
   m_settingsWindow.setSoftwareUpdateSources(
       [this] { return softwareUpdateService(); },
       [this] {
@@ -354,7 +371,7 @@ void Application::initUiRenderSurfacesAndSettings() {
     if (!wasEditing && m_desktopWidgetsController.isEditing()) {
       notify::info(
           kShellNotificationAppName, i18n::tr("notifications.internal.desktop-widgets-editor"),
-          i18n::tr("notifications.internal.desktop-widgets-editor-enabled")
+          i18n::tr("notifications.internal.desktop-widgets-editor-enabled"), NoticeTarget::Nothing{}
       );
     }
   });
@@ -365,7 +382,7 @@ void Application::initUiRenderSurfacesAndSettings() {
     if (m_lockScreen.isActive()) {
       notify::info(
           kShellNotificationAppName, i18n::tr("notifications.internal.lockscreen-widgets-editor"),
-          i18n::tr("notifications.internal.lockscreen-widgets-editor-blocked-locked")
+          i18n::tr("notifications.internal.lockscreen-widgets-editor-blocked-locked"), NoticeTarget::Nothing{}
       );
       return;
     }
@@ -608,13 +625,14 @@ void Application::initLockScreenAndSession() {
         [this, action = run.action, done] {
           done(true);
           m_notificationManager.addInternal(
-              "Andromeda", i18n::tr("settings.update.lock-title"),
-              i18n::tr(
-                  action == "logout"         ? "settings.update.lock-logout"
-                      : action == "shutdown" ? "settings.update.lock-shutdown"
-                                             : "settings.update.lock-restart"
-              ),
-              Urgency::Normal
+              {.appName = "Andromeda",
+               .summary = i18n::tr("settings.update.lock-title"),
+               .body = i18n::tr(
+                   action == "logout"         ? "settings.update.lock-logout"
+                       : action == "shutdown" ? "settings.update.lock-shutdown"
+                                              : "settings.update.lock-restart"
+               ),
+               .target = NoticeTarget::SettingsPage{"software-update"}}
           );
         }
     );
@@ -766,77 +784,56 @@ void Application::initInputDispatch() {
   });
   // One notification per restart; "restore" relaunches every saved app that has no window when it is clicked, so
   // apps that reconnected meanwhile (Qt) are not started twice.
-  auto restoreId = std::make_shared<std::uint32_t>(0);
-  m_notificationManager.addInternalActionCallback(
-      [this, restoreId](std::uint32_t id, const std::string& action, const std::string& token, const std::string&) {
-        if (id != *restoreId) {
-          return;
-        }
-        if (action == "report") {
-          crash_report::save(0);
-          return;
-        }
-        if (action != "restore") {
-          return;
-        }
-        const std::vector<std::string> running = m_wayland.runningAppIds();
-        for (const std::string& appId : crashSessionAppIds()) {
-          if (std::ranges::find(running, appId) != running.end()) {
-            continue;
-          }
-          if (const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries()); entry.has_value()) {
-            (void)desktop_entry_launch::launchEntry(*entry, {.activationToken = token});
-          }
-        }
-      }
-  );
-  m_wayland.setRestartedCallback([this, restoreId] {
+  const NoticeCode report = [](std::uint32_t, const std::string&) { crash_report::save(0); };
+  m_wayland.setRestartedCallback([this, report] {
     const std::vector<std::string> saved = crashSessionAppIds();
     kLog.info("the compositor restarted after a crash; {} apps were open", saved.size());
-    NotificationRequest request;
-    request.appName = i18n::tr("notifications.internal.desktop");
-    request.summary = i18n::tr("notifications.internal.desktop-restarted");
-    request.body = saved.empty() ? i18n::tr("notifications.internal.desktop-restarted-none")
-                                 : i18n::tr("notifications.internal.desktop-restarted-body", "count",
-                                            std::to_string(saved.size()));
-    request.origin = NotificationOrigin::Internal;
-    request.timeout = 0; // stays until dismissed: the user may come back to it after the restart
-    request.persistInHistory = true;
+    std::vector<NoticeButton> buttons;
     if (!saved.empty()) {
-      request.actions = {"restore", i18n::tr("notifications.internal.desktop-restore")};
+      buttons.push_back(
+          {"restore", i18n::tr("notifications.internal.desktop-restore"),
+           [this](std::uint32_t, const std::string& token) {
+             const std::vector<std::string> running = m_wayland.runningAppIds();
+             for (const std::string& appId : crashSessionAppIds()) {
+               if (std::ranges::find(running, appId) != running.end()) {
+                 continue;
+               }
+               if (const auto entry = app_identity::findDesktopEntry(appId, windowDesktopEntries()); entry.has_value()) {
+                 (void)desktop_entry_launch::launchEntry(*entry, {.activationToken = token});
+               }
+             }
+           }}
+      );
     }
-    request.actions.push_back("report");
-    request.actions.push_back(i18n::tr("notifications.internal.desktop-report"));
-    *restoreId = m_notificationManager.addOrReplace(std::move(request));
+    buttons.push_back({"report", i18n::tr("notifications.internal.desktop-report"), report});
+    m_notificationManager.addInternal(
+        {.appName = i18n::tr("notifications.internal.desktop"),
+         .summary = i18n::tr("notifications.internal.desktop-restarted"),
+         .body = saved.empty() ? i18n::tr("notifications.internal.desktop-restarted-none")
+                               : i18n::tr("notifications.internal.desktop-restarted-body", "count",
+                                          std::to_string(saved.size())),
+         .target = NoticeTarget::SettingsPage{"problems"},
+         .buttons = std::move(buttons),
+         .timeout = 0, // stays until dismissed: the user may come back to it after the restart
+         .persistInHistory = true}
+    );
   });
   if (m_lockClient != nullptr) {
-    auto plainId = std::make_shared<std::uint32_t>(0);
-    m_notificationManager.addInternalActionCallback(
-        [this, plainId](std::uint32_t id, const std::string& action, const std::string&, const std::string&) {
-          if (id != *plainId) {
-            return;
-          }
-          if (action == "again") {
-            m_lockClient->leavePlain();
-          } else if (action == "report") {
-            crash_report::save(0);
-          }
-        }
-    );
-    m_lockClient->setPlainCallback([this, plainId] {
+    m_lockClient->setPlainCallback([this, report] {
       kLog.info("the lock screen runs plain after crashes");
-      NotificationRequest request;
-      request.appName = i18n::tr("notifications.internal.desktop");
-      request.summary = i18n::tr("notifications.internal.lock-plain");
-      request.body = i18n::tr("notifications.internal.lock-plain-body");
-      request.origin = NotificationOrigin::Internal;
-      request.timeout = 0; // stays until dismissed: it may come up while nobody looks
-      request.persistInHistory = true;
-      request.actions = {
-          "again", i18n::tr("notifications.internal.lock-plain-again"), "report",
-          i18n::tr("notifications.internal.desktop-report")
-      };
-      *plainId = m_notificationManager.addOrReplace(std::move(request));
+      m_notificationManager.addInternal(
+          {.appName = i18n::tr("notifications.internal.desktop"),
+           .summary = i18n::tr("notifications.internal.lock-plain"),
+           .body = i18n::tr("notifications.internal.lock-plain-body"),
+           .target = NoticeTarget::SettingsPage{"problems"},
+           .buttons = {
+               {"again", i18n::tr("notifications.internal.lock-plain-again"),
+                [this](std::uint32_t, const std::string&) { m_lockClient->leavePlain(); }},
+               {"report", i18n::tr("notifications.internal.desktop-report"), report},
+           },
+           .timeout = 0, // stays until dismissed: it may come up while nobody looks
+           .persistInHistory = true}
+      );
     });
     // A changed lock screen may be the way out of the crash: the next lock shows it.
     m_configService.addReloadCallback(
@@ -948,6 +945,59 @@ void Application::openActivityWindow(const std::string& rowKey, bool userInput, 
   m_panelManager.openWindowFromInput(userInput, m_activityWindow.isOpen(), [this, rowKey](std::string token) {
     m_activityWindow.open(rowKey, token);
   });
+}
+
+void Application::openNoticeTarget(
+    FileManager1& files, const NoticeTarget& target, const std::string& activationToken, bool userInput
+) {
+  const auto there = [](const std::string& path) {
+    std::error_code ec;
+    return std::filesystem::exists(path, ec);
+  };
+  const auto gone = [this] { m_toastOverlay.showProblem(i18n::tr("notifications.internal.target-gone")); };
+  const auto appGone = [this] { m_toastOverlay.showProblem(i18n::tr("notifications.internal.target-app-gone")); };
+  std::visit(
+      Overloaded{
+          [&](const NoticeTarget::File& file) {
+            if (there(file.path)) {
+              (void)net::openFile(file.path, activationToken);
+            } else {
+              gone();
+            }
+          },
+          [&](const NoticeTarget::InFolder& items) {
+            std::vector<std::string> present;
+            std::ranges::copy_if(items.paths, std::back_inserter(present), there);
+            if (present.empty()) {
+              gone();
+            } else {
+              files.showItems(present, activationToken);
+            }
+          },
+          [&](const NoticeTarget::SettingsPage& settings) {
+            m_panelManager.openSettingsWindow(settings.page, userInput, activationToken);
+          },
+          [&](const NoticeTarget::App& app) {
+            if (!app_open::open(&m_compositorPlatform, app.desktopId, activationToken)) {
+              appGone();
+            }
+          },
+          [&](const NoticeTarget::AppAction& app) {
+            if (!app_open::action(app.desktopId, app.action, app.arguments, activationToken)) {
+              appGone();
+            }
+          },
+          [&](const NoticeTarget::Activity& activity) {
+            openActivityWindow(activity.row, userInput, activationToken);
+          },
+          [&](const NoticeTarget::NotificationPanel&) {
+            m_panelManager.openPanel("notification-center", PanelOpenRequest{});
+          },
+          [&](const NoticeTarget::Link& link) { (void)net::openInBrowser(link.url, activationToken); },
+          [](const NoticeTarget::Nothing&) {},
+      },
+      target.kind()
+  );
 }
 
 void Application::initPanelManagerAndPanels() {
@@ -1233,9 +1283,9 @@ void Application::initPanelManagerAndPanels() {
             .notify =
                 [](const std::string& title, const std::string& body, bool failed) {
                   if (failed) {
-                    notify::error(i18n::tr("launcher.scripts.title"), title, body);
+                    notify::error(i18n::tr("launcher.scripts.title"), title, body, NoticeTarget::Nothing{});
                   } else {
-                    notify::info(i18n::tr("launcher.scripts.title"), title, body);
+                    notify::info(i18n::tr("launcher.scripts.title"), title, body, NoticeTarget::Nothing{});
                   }
                 },
             .copy = [this](const std::string& text) { (void)m_clipboardService.copyText(text); },
@@ -1338,12 +1388,13 @@ void Application::initPanelManagerAndPanels() {
                     if (reason.empty()) {
                       notify::info(
                           i18n::tr("launcher.providers.store.title"), i18n::tr("launcher.store.done-title", "name", app.name),
-                          i18n::tr("launcher.store.done-body"), StoreProvider::iconOf(app)
+                          i18n::tr("launcher.store.done-body"), NoticeTarget::App{app.id}, StoreProvider::iconOf(app)
                       );
                     } else {
                       notify::error(
                           i18n::tr("launcher.providers.store.title"),
-                          i18n::tr("launcher.store.failed-title", "name", app.name), StoreProvider::failureText(reason)
+                          i18n::tr("launcher.store.failed-title", "name", app.name), StoreProvider::failureText(reason),
+                          NoticeTarget::App{"dev.andromeda.AppStore"}
                       );
                     }
                   },
@@ -1467,6 +1518,12 @@ void Application::initPanelManagerAndPanels() {
         }
     );
     m_settingsWindow.setGameLimitsChanged([this] { m_games->applyLimits(); });
+    m_settingsWindow.setGameLimitHeld([this]() -> std::optional<std::pair<std::string, double>> {
+      if (auto held = m_games->held()) {
+        return std::pair{std::move(held->title), held->limit};
+      }
+      return std::nullopt;
+    });
     (void)m_games->listen([this] {
       if (m_panelManager.isOpenPanel("stats")) {
         m_panelManager.requestUpdateOnly();
@@ -1515,22 +1572,26 @@ void Application::initPanelManagerAndPanels() {
                   on ? monitor->retain() : monitor->release();
                 }
               },
-          .busiest = [this]() -> std::optional<StatsPanel::Busiest> {
-            // An app of the user, not a service, and only while it is really busy.
-            constexpr double kBusy = 3.0;
-            const ActivityRow* most = nullptr;
-            if (m_activityMonitor != nullptr) {
-              for (const ActivityRow& row : m_activityMonitor->activity().rows()) {
-                if ((row.hasWindow || !row.appId.empty()) && row.cpuPercent >= kBusy
-                    && (most == nullptr || row.cpuPercent > most->cpuPercent)) {
-                  most = &row;
+          .busiest =
+              [this]() {
+                std::vector<StatsPanel::App> apps;
+                if (m_activityMonitor != nullptr) {
+                  for (const ActivityRow* row : stats_card::mostMemory(m_activityMonitor->activity().rows(), 3)) {
+                    const RowIdentity identity = identityFor(*row);
+                    apps.push_back(
+                        {.name = identity.name, .icon = identity.icon, .cpuPercent = row->cpuPercent, .memoryBytes = row->memoryBytes}
+                    );
+                  }
                 }
-              }
-            }
-            if (most == nullptr) {
+                return apps;
+              },
+          .profiles = [this] { return powerProfiles(); },
+          .batteryDraw = [this]() -> std::optional<double> {
+            const UPowerService* service = upower();
+            if (service == nullptr || !service->state().onBattery) {
               return std::nullopt;
             }
-            return StatsPanel::Busiest{.name = identityFor(*most).name, .cpuPercent = most->cpuPercent};
+            return control_center::batteryReading(service->state(), false).watts;
           },
           .openActivity = [this] { openActivityWindow({}, true); },
       },
@@ -1552,14 +1613,24 @@ void Application::initPanelManagerAndPanels() {
     }
     notify::info(
         kShellNotificationAppName, i18n::tr("notifications.internal.launcher-usage-reset"),
-        i18n::tr("notifications.internal.launcher-usage-reset-success")
+        i18n::tr("notifications.internal.launcher-usage-reset-success"), NoticeTarget::Nothing{}
     );
   });
+  m_settingsWindow.setOpenScreenTime([this] {
+    m_panelManager.openPanel(
+        "control-center",
+        PanelOpenRequest{
+            .output = m_compositorPlatform.preferredInteractiveOutput(), .context = "detail-screen-time"
+        }
+    );
+  });
+  m_settingsWindow.setLocationProvider([this] { return &m_locationService; });
+  m_locationService.addChangeCallback([this] { m_settingsWindow.onLocationChanged(); });
   m_settingsWindow.setResetScreenTime([this] {
     m_screenTimeService.clearAll();
     notify::info(
         kShellNotificationAppName, i18n::tr("notifications.internal.screen-time-reset"),
-        i18n::tr("notifications.internal.screen-time-reset-success")
+        i18n::tr("notifications.internal.screen-time-reset-success"), NoticeTarget::Nothing{}
     );
   });
   reloadPluginLauncherProviders();
@@ -1683,56 +1754,35 @@ void Application::offerWindowsSpeakerTuning() {
   if (m_configService.stateBool("sound", "windows_tuning_offered").value_or(false)) {
     return;
   }
-  auto offerId = std::make_shared<std::uint32_t>(0);
-  m_notificationManager.addInternalActionCallback(
-      [this, offerId](std::uint32_t id, const std::string& action, const std::string&, const std::string&) {
-        if (id != *offerId || action != "use") {
-          return;
-        }
-        (void)process::runAsync(
-            {"andromeda-sound", "import-windows"},
-            process::RunCallbacks{.onExit =
-                                      [this](process::RunResult result) {
-                                        const char* key = result ? "notifications.internal.speaker-tuning-done"
-                                                                 : settings::speakerImportErrorKey(result.err);
-                                        DeferredCall::callLaterIfAlive(m_alive, [this, key] {
-                                          m_notificationManager.addInternal(
-                                              i18n::tr("settings.sound.speaker-sound"), i18n::tr(key), ""
-                                          );
-                                          m_settingsWindow.reloadSpeakerStatus();
-                                        });
-                                      }},
-            // The udisks mount may wait for the user's password.
-            process::RunOptions{.timeout = std::chrono::seconds(120)}
-        );
-      }
-  );
-  (void)process::runAsync(
-      {"andromeda-sound", "status"},
-      process::RunCallbacks{.onExit =
-                                [this, offerId](process::RunResult result) {
-                                  const auto status =
-                                      result ? settings::parseSpeakerStatus(result.out) : std::nullopt;
-                                  if (!status || !status->speakers || !status->windows || !status->basic()) {
-                                    return;
-                                  }
-                                  DeferredCall::callLaterIfAlive(m_alive, [this, offerId] {
-                                    (void)m_configService.setStateBool("sound", "windows_tuning_offered", true);
-                                    NotificationRequest request;
-                                    request.appName = i18n::tr("settings.sound.speaker-sound");
-                                    request.summary = i18n::tr("notifications.internal.speaker-tuning-title");
-                                    request.body = i18n::tr("notifications.internal.speaker-tuning-body");
-                                    request.origin = NotificationOrigin::Internal;
-                                    request.timeout = 0;
-                                    request.persistInHistory = true;
-                                    request.actions = {"use", i18n::tr("settings.sound.use-tuning"), "later",
-                                                       i18n::tr("notifications.internal.speaker-tuning-later")};
-                                    *offerId = m_notificationManager.addOrReplace(std::move(request));
-                                    kLog.info("offered the Windows speaker tuning (notification #{})", *offerId);
-                                  });
-                                }},
-      process::RunOptions{.timeout = std::chrono::seconds(10)}
-  );
+  const NoticeCode use = [this](std::uint32_t, const std::string&) {
+    m_speakerTuning.importWindows([this](bool ok, const std::string& err) {
+      m_notificationManager.addInternal(
+          {.appName = i18n::tr("settings.sound.speaker-sound"),
+           .summary = i18n::tr(ok ? "notifications.internal.speaker-tuning-done" : settings::speakerImportErrorKey(err)),
+           .target = NoticeTarget::SettingsPage{"sound"}}
+      );
+    });
+  };
+  m_speakerTuning.read([this, use](const std::optional<settings::SpeakerStatus>& status) {
+    if (!status || !status->speakers || !status->windows || !status->basic()) {
+      return;
+    }
+    (void)m_configService.setStateBool("sound", "windows_tuning_offered", true);
+    const std::uint32_t id = m_notificationManager.addInternal(
+        {.appName = i18n::tr("settings.sound.speaker-sound"),
+         .summary = i18n::tr("notifications.internal.speaker-tuning-title"),
+         .body = i18n::tr("notifications.internal.speaker-tuning-body"),
+         .target = NoticeTarget::SettingsPage{"sound"},
+         .buttons = {
+             {"use", i18n::tr("settings.sound.use-tuning"), use},
+             {"later", i18n::tr("notifications.internal.speaker-tuning-later"),
+              NoticeCode([](std::uint32_t, const std::string&) {})},
+         },
+         .timeout = 0,
+         .persistInHistory = true}
+    );
+    kLog.info("offered the Windows speaker tuning (notification #{})", id);
+  });
 }
 
 void Application::initNotificationAndOsd() {
@@ -1767,8 +1817,10 @@ void Application::initNotificationAndOsd() {
     if (std::filesystem::remove(std::filesystem::path(runtime) / "andromeda-shell-crashed", ec)
         && !safe_mode::active()) {
       m_notificationManager.addInternal(
-          kShellNotificationAppName, i18n::tr("notifications.internal.shell-restarted"),
-          i18n::tr("notifications.internal.shell-restarted-body")
+          {.appName = kShellNotificationAppName,
+           .summary = i18n::tr("notifications.internal.shell-restarted"),
+           .body = i18n::tr("notifications.internal.shell-restarted-body"),
+           .target = NoticeTarget::SettingsPage{"problems"}}
       );
     }
   }
@@ -2281,8 +2333,12 @@ void Application::initWidgetControllersAndCallbacks() {
   if (DesktopFileOps* ops = m_desktopIcons.fileOps(); ops != nullptr) {
     ops->setOnProgress([this] { syncLiveActivity(); });
     ops->setOnError([this](DesktopFileOps::Kind, const std::string& message) {
-      m_notificationManager.addInternal(i18n::tr("live-activity.files-app"), i18n::tr("live-activity.files-failed"),
-                                        message);
+      m_notificationManager.addInternal(
+          {.appName = i18n::tr("live-activity.files-app"),
+           .summary = i18n::tr("live-activity.files-failed"),
+           .body = message,
+           .target = NoticeTarget::Nothing{}}
+      );
     });
   }
   m_dock.setLiveActivities(&m_liveActivities);
@@ -2437,6 +2493,7 @@ void Application::initWidgetControllersAndCallbacks() {
   }
   if (m_easyEffectsService != nullptr) {
     m_easyEffectsService->setChangeCallback([this, shouldRefreshControlCenter] {
+      m_settingsWindow.onExternalOptionsChanged();
       m_bar.refresh();
       if (shouldRefreshControlCenter()) {
         m_panelManager.refresh();
@@ -2493,7 +2550,10 @@ void Application::initWidgetControllersAndCallbacks() {
       m_largeText->setPointerSize(compositor.value("input.cursor.size"));
       m_largeText->setEnabled(m_bus->connection(), compositor.value("input.accessibility.large_text") == "true");
     }
-    m_configService.seedScalesFromCompositor([&compositor](std::string_view key) { return compositor.value(key); });
+    m_configService.seedScalesFromCompositor(
+        [&compositor](std::string_view key) { return compositor.value(key); },
+        [&compositor](std::string_view key) { return compositor.customized(key); }
+    );
     m_configService.moveLegacyCompositorSettings(
         [&compositor](std::string_view key) { return compositor.value(key); }, compositor.lastFailure(),
         [this](const std::string& key, const std::string& value) { m_liveAppearance.set(key, value); }

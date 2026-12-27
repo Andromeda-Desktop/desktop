@@ -12,6 +12,7 @@
 #include "shell/settings/settings_content_privacy.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_window.h"
+#include "system/location_service.h"
 #include "system/app_permissions.h"
 #include "system/desktop_entry.h"
 #include "ui/dialogs/file_dialog.h"
@@ -470,6 +471,14 @@ void SettingsWindow::addPrivacyContent(
     );
   };
   settings::SettingsControlFactory factory(contentContext());
+  std::string foundCity;
+  bool locationFailed = false;
+  if (const LocationService* location = m_locationProvider ? m_locationProvider() : nullptr; location != nullptr) {
+    if (const auto resolved = location->resolvedLocation()) {
+      foundCity = resolved->name;
+    }
+    locationFailed = !location->error().empty();
+  }
   settings::addSettingsPrivacy(
       *m_contentContainer,
       settings::SettingsPrivacyContext{
@@ -637,6 +646,10 @@ void SettingsWindow::addPrivacyContent(
           .removeTrustedApp = [this](std::string path) { removeTrustedApp(path); },
           .openKeyboardShortcuts = [this] { navigateTo("shortcuts"); },
           .changePassword = [this] { changePassword(); },
+          .foundCity = std::move(foundCity),
+          .locationFailed = locationFailed,
+          .openScreenTime = m_openScreenTime,
+          .openSignIn = [this] { navigateTo("sign-in"); },
       }
   );
 }
@@ -780,4 +793,10 @@ void SettingsWindow::removeTrustedApp(const std::string& path) {
   m_privacyStatus = ok ? std::string{} : i18n::tr("settings.privacy.change-failed");
   loadTrustedApps();
   requestContentRebuild();
+}
+
+void SettingsWindow::onLocationChanged() {
+  if (isOpen() && pageHasPart("privacy") && m_detail.empty() && m_searchQuery.empty()) {
+    requestContentRebuild();
+  }
 }

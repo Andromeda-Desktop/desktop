@@ -2,9 +2,12 @@
 
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
+#include "render/scene/input_area.h"
+#include "render/scene/input_dispatcher.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/virtual_list_view.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
 #include <print>
@@ -62,6 +65,39 @@ namespace {
     [[nodiscard]] std::unique_ptr<Node> createItem() override { return std::make_unique<Node>(); }
     void bindItem(Renderer&, Node&, std::size_t, float, bool) override {}
     std::size_t takeMeasured() { return std::exchange(measured, 0); }
+  };
+
+  // Items with one control each; a node remembers the item it shows.
+  struct Controls final : VirtualListAdapter {
+    struct Item : Node {
+      InputArea* control = nullptr;
+      std::size_t shows = 0;
+    };
+    std::vector<Item*> items;
+
+    [[nodiscard]] std::size_t itemCount() const override { return 500; }
+    [[nodiscard]] bool itemsShareHeight() const override { return true; }
+    [[nodiscard]] float measureItem(Renderer&, std::size_t, float) override { return 30.0F; }
+    [[nodiscard]] std::unique_ptr<Node> createItem() override {
+      auto item = std::make_unique<Item>();
+      auto control = std::make_unique<InputArea>();
+      control->setFocusable(true);
+      control->setTabStop(true);
+      item->control = static_cast<InputArea*>(item->addChild(std::move(control)));
+      items.push_back(item.get());
+      return item;
+    }
+    void bindItem(Renderer&, Node& item, std::size_t index, float, bool) override {
+      static_cast<Item&>(item).shows = index;
+    }
+    [[nodiscard]] std::size_t focused(const InputDispatcher& input) const {
+      for (const Item* item : items) {
+        if (item->control == input.focusedArea()) {
+          return item->shows;
+        }
+      }
+      return itemCount();
+    }
   };
 
   struct Bench {
@@ -137,9 +173,73 @@ namespace {
     expect(bench.list.scrollView().content()->width() == wide, "a list that scrolls must keep its full width");
   }
 
+  void aHeaderScrollsWithTheItems() {
+    StubRenderer renderer;
+    AnimationManager frames;
+    Controls rows;
+    VirtualListView list;
+    list.setAnimationManager(&frames);
+    auto header = std::make_unique<Node>();
+    header->setSize(300.0F, 100.0F);
+    list.setHeader(std::move(header));
+    list.setEndRoom(20.0F);
+    list.setAdapter(&rows);
+    list.setSize(300.0F, 400.0F);
+    list.layout(renderer);
+    expect(list.scrollView().maxScrollOffset() == 100.0F + 500.0F * 30.0F + 20.0F - 400.0F,
+           "the header and the room under the items must scroll with them");
+    list.scrollView().setScrollOffset(100.0F + 200.0F * 30.0F);
+    list.layoutLocalPending(renderer);
+    const auto topOf = [&rows](std::size_t index) {
+      for (const auto* item : rows.items) {
+        if (item->parent()->visible() && item->shows == index) {
+          float x = 0.0F;
+          float y = 0.0F;
+          Node::absolutePosition(item, x, y);
+          return y;
+        }
+      }
+      return -1.0F;
+    };
+    expect(topOf(200) == 0.0F, "the item the header's height and 200 items down must be at the top of the view");
+    expect(topOf(213) == 390.0F, "the items in view under it must be bound");
+  }
+
+  void theFocusedItemStaysAndTabGoesOn() {
+    StubRenderer renderer;
+    AnimationManager frames;
+    Controls rows;
+    VirtualListView list;
+    list.setAnimationManager(&frames);
+    list.setAdapter(&rows);
+    list.setSize(300.0F, 400.0F);
+    list.layout(renderer);
+    InputDispatcher input;
+    input.setSceneRoot(&list);
+    for (int i = 0; i < 5; ++i) {
+      (void)input.cycleTabFocus(false);
+    }
+    expect(rows.focused(input) == 4, "Tab must go through the items in order");
+    list.scrollView().setScrollOffset(6000.0F);
+    list.layoutLocalPending(renderer);
+    expect(rows.focused(input) == 4, "the focused item must keep its node out of view");
+    (void)input.cycleTabFocus(false);
+    list.layoutLocalPending(renderer);
+    expect(rows.focused(input) == 5, "Tab must go on from the focused item");
+    expect(list.scrollView().scrollOffset() < 5.0F * 30.0F, "the item Tab goes to must come into view");
+    for (int i = 0; i < 40; ++i) {
+      (void)input.cycleTabFocus(false);
+      list.layoutLocalPending(renderer);
+    }
+    expect(rows.focused(input) == 45, "Tab must go on past the items that were built at first");
+    input.setSceneRoot(nullptr);
+  }
+
 } // namespace
 
 int main() {
+  aHeaderScrollsWithTheItems();
+  theFocusedItemStaysAndTabGoesOn();
   scrollingMeasuresNothing();
   onlyChangedItemsAreMeasured();
   itemsOfOneHeightAreAskedOnlyInView();

@@ -38,6 +38,9 @@ public:
   [[nodiscard]] virtual const std::vector<VpnConnectionInfo>& vpnConnections() const noexcept = 0;
 
   virtual void requestScan() = 0;
+  // Asks now whether the connection reaches the internet; the answer arrives in NetworkState::internet. The daemon
+  // itself looks only every few minutes.
+  virtual void checkInternet() {}
   virtual bool activateAccessPoint(const AccessPointInfo& ap) = 0;
   virtual bool activateAccessPoint(const AccessPointInfo& ap, const std::string& psk) = 0;
 
@@ -58,6 +61,11 @@ public:
   ) {
     return false;
   }
+  // Whether a page on screen lists the networks, and so shows a failed join itself: then no notification says it.
+  virtual void setHeldByPage(bool /*held*/) {}
+  // What a switch shows: the wish while a request is open, else the state.
+  [[nodiscard]] virtual bool wirelessWanted() const { return state().wirelessEnabled; }
+  [[nodiscard]] virtual bool vpnWanted(const VpnConnectionInfo& vpn) const { return vpn.active; }
   virtual bool activateVpnConnection(const VpnConnectionInfo& vpn) = 0;
   virtual bool deactivateVpnConnection(const VpnConnectionInfo& vpn) = 0;
   // Null for backends that keep no VPN profiles, and while NetworkManager is off the bus: ask again at each use.

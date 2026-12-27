@@ -768,20 +768,35 @@ bool UPowerService::enableChargeThreshold(std::string_view devicePath, bool enab
       || !it->info.chargeLimit.supported
       || !it->info.chargeLimit.methodAvailable
       || !it->info.chargeLimit.enabledAvailable
-      || chargeLimitIsExternallyManaged(it->info.chargeLimit)
-      || it->info.chargeLimit.requestPending) {
+      || (!it->info.chargeLimit.requestPending && chargeLimitIsExternallyManaged(it->info.chargeLimit))) {
     return false;
   }
 
-  const std::string path = it->info.path;
-  const auto proxy = it->proxy;
-  const std::uint64_t requestId = m_nextChargeThresholdRequestId++;
-  it->chargeThresholdRequestId = requestId;
   auto& operation = it->info.chargeLimit;
-  operation.requestPending = true;
   operation.requestedEnabled = enabled;
   operation.operationError = ChargeLimitOperationError::None;
+  // A call is out: its completion sends the newest wish.
+  if (std::exchange(operation.requestPending, true)) {
+    emitControlOperationChanged();
+    return true;
+  }
+  const std::string path = it->info.path;
+  const auto proxy = it->proxy;
   emitControlOperationChanged();
+  return sendChargeThreshold(path, proxy, enabled);
+}
+
+bool UPowerService::sendChargeThreshold(
+    const std::string& path, const std::shared_ptr<sdbus::IProxy>& proxy, bool enabled
+) {
+  const auto it = std::ranges::find_if(m_devices, [&path](const TrackedDevice& device) {
+    return device.info.path == path;
+  });
+  if (it == m_devices.end()) {
+    return false;
+  }
+  const std::uint64_t requestId = m_nextChargeThresholdRequestId++;
+  it->chargeThresholdRequestId = requestId;
 
   const std::weak_ptr<int> lifetimeToken = m_lifetimeToken;
   try {
@@ -789,11 +804,12 @@ bool UPowerService::enableChargeThreshold(std::string_view devicePath, bool enab
     proxy->callMethodAsync("SetChargeLimit")
         .onInterface(kDeviceInterface)
         .withArguments(enabled, UINT32_MAX, UINT32_MAX)
-        .uponReplyInvoke([this, lifetimeToken, path, requestId, keepAlive = proxy](std::optional<sdbus::Error> error) {
+        .uponReplyInvoke([this, lifetimeToken, path, requestId, enabled,
+                          keepAlive = proxy](std::optional<sdbus::Error> error) {
           if (lifetimeToken.expired() || !chargeThresholdRequestIsCurrent(path, requestId)) {
             return;
           }
-          auto finish = [this, path, requestId, error](std::optional<Props> props) {
+          auto finish = [this, path, requestId, enabled, error](std::optional<Props> props) {
             if (props.has_value()) {
               m_props->byPath.insert_or_assign(path, std::move(*props));
             }
@@ -804,6 +820,13 @@ bool UPowerService::enableChargeThreshold(std::string_view devicePath, bool enab
               return;
             }
             auto changes = refreshTrackedDevice(*current, true);
+            if (const std::optional<bool> wanted = current->info.chargeLimit.requestedEnabled;
+                wanted.has_value() && *wanted != enabled && *wanted != current->info.chargeLimit.enabled) {
+              changes.chargeLimitChanged = true;
+              (void)sendChargeThreshold(path, current->proxy, *wanted);
+              emitChangedIfNeeded(changes.devicesChanged, changes.chargeLimitChanged, changes.deviceCatalogChanged);
+              return;
+            }
             current->chargeThresholdRequestId.reset();
             current->info.chargeLimit.requestPending = false;
             current->info.chargeLimit.requestedEnabled.reset();

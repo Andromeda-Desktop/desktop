@@ -38,7 +38,7 @@ public:
   void start();
   void sync(bool quiet = false);
   void scheduleAuto();
-  // Auto syncs when the lock screen config changed since the last sync.
+  // Auto syncs when the lock screen config or the interface size changed since the last sync.
   void onConfigReload();
 
 private:
@@ -55,6 +55,7 @@ private:
   LockscreenConfig m_lockscreen;
   OnScreenKeyboardConfig m_keyboard;
   std::string m_language;
+  float m_uiScale = 0.0F;
   bool m_clock24h = true; // the greeter clock follows the system hour cycle
   bool m_skipLogged = false;
   std::uint64_t m_generation = 0;

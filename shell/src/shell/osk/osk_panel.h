@@ -98,6 +98,9 @@ private:
   void destroyWindow();
   // Shows an open keyboard on a new surface. One that a tap opened still closes with the field.
   void rebuild();
+  // Glass and keys come and go as one, moved by the compositor; without it the keys move by themselves.
+  void enter(bool fresh);
+  void leave();
   void prepareFrame(Window& window);
   void place(Window& window);
   using Position = std::pair<std::int32_t, std::int32_t>;
@@ -133,6 +136,7 @@ private:
   std::string m_seatKeymap;
   std::vector<std::string> m_extraLayouts;
   std::size_t m_keymapLoads = 0;
+  std::uint64_t m_exits = 0;
   bool m_open = false;
   bool m_private = false;
   bool m_dockHidden = false;

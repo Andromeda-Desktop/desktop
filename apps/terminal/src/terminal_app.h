@@ -46,6 +46,7 @@ namespace term {
     void openWindow(const std::string& activationToken);
     void openPreferences(const std::string& activationToken);
     void openPath(const std::filesystem::path& path); // in its default app, activated from the Preferences window
+    void exportObjects(SessionBus& bus) override;
     void startup() override;
     void shutdown() override;
     [[nodiscard]] bool hideWhenClosed() const override { return true; }
@@ -90,7 +91,7 @@ namespace term {
     // org.andromeda.Terminal1 (control_dbus.cpp, Linux) or the control socket (control_socket.cpp, macOS):
     // `andromeda-terminal ctl` and other clients. Both run controlCall() (terminal_control.cpp).
     std::unique_ptr<control::Server> m_control;
-    void exportControl();
+    void exportControl(SessionBus* bus); // null where there is no session bus
     // A method of org.andromeda.Terminal1 with its arguments as a JSON array; throws control::Error.
     nlohmann::json controlCall(const std::string& method, const nlohmann::json& args);
     std::uint64_t controlOpen(const nlohmann::json& options);

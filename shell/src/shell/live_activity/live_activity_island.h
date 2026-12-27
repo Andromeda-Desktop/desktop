@@ -405,11 +405,15 @@ private:
     GlassInk noticeInk;
   };
 
+  // What a tap on a banner does: the message's action or target; another app's without one opens that app; the shell's
+  // own without one ends the banner.
+  enum class Tap : std::uint8_t { Invoke, App, End };
+
   struct BannerItem {
     std::uint32_t id = 0;
     std::string title;
     std::string body;
-    bool defaultAction = false;
+    Tap tap = Tap::End;
     std::string appName;
     std::string sentName; // the app name as sent, to find the app by
     AppMute app; // the app as the quiet menu holds it

@@ -88,6 +88,7 @@
 #include "shell/plugin_layer/plugin_layer_host.h"
 #include "shell/session/session_action_runner.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/speaker_tuning.h"
 #include "shell/session/power_overlay.h"
 #include "shell/stats/game_view.h"
 #include "shell/session/session_guard.h"
@@ -151,6 +152,7 @@ namespace sdbus {
 
 class LauncherPanel;
 class AccountsService;
+class FileManager1;
 class BluetoothAgent;
 class BluetoothService;
 class BrightnessService;
@@ -332,6 +334,10 @@ private:
   // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
   void syncVpnPrompt();
   void openBluetoothPage();
+  // The one opener of a message's target (docs/app-contracts.md §1).
+  void openNoticeTarget(
+      FileManager1& files, const NoticeTarget& target, const std::string& activationToken, bool userInput
+  );
   void dropPolkitAgent();
   [[nodiscard]] bool likelySupportsInSessionPolkit() const noexcept;
   void syncClipboardService();
@@ -628,7 +634,6 @@ private:
   Timer m_relockTimer; // a crashed lock process has this long to come back
   std::unique_ptr<QuickShareService> m_quickShareService;
   std::unique_ptr<ScreenRecorder> m_screenRecorder;
-  std::map<std::uint32_t, std::pair<std::string, std::string>> m_driveNotifications;
   std::unique_ptr<ModemManagerService> m_modemManagerService;
   Timer m_bluetoothResumeTimer;
   std::unique_ptr<PolkitAgent> m_polkitAgent;
@@ -704,6 +709,7 @@ private:
   // Before m_panelManager: the first start shows its state.
   std::unique_ptr<setup::Steps> m_setupSteps;
   PanelManager m_panelManager;
+  std::uint64_t m_phoneAskedPairing = 0; // the last pairing question a Link phone was asked about
   BluetoothPairingNotice m_bluetoothPairingNotice{
       m_notificationManager,
       {
@@ -765,6 +771,7 @@ private:
   Signal<>::ScopedConnection m_wallpaperDepthChanged;
   // The wallpaper the lock editor's preview wants a mask for; empty = none.
   std::string m_editorDepthWallpaper;
+  settings::SpeakerTuning m_speakerTuning;
   SettingsWindow m_settingsWindow;
   LayerPopupHostRegistry m_layerPopupHosts;
   ColorPickerDialogPopup m_colorPickerDialogPopup;

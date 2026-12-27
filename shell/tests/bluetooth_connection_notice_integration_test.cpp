@@ -66,7 +66,7 @@ int main() {
 
   std::mutex noticeMutex;
   std::vector<std::string> notices;
-  service_notice::setSink([&](service_notice::Level, std::string, std::string title, std::string) {
+  service_notice::setSink([&](service_notice::Level, std::string, std::string title, std::string, NoticeTarget) {
     const std::scoped_lock lock(noticeMutex);
     notices.push_back(std::move(title));
   });

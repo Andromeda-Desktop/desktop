@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/latest_request.h"
+#include "core/requested.h"
 #include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/network/nm_vpn_activation.h"
@@ -55,6 +56,8 @@ public:
 
   // Trigger a Wi-Fi scan on every wifi device. Results arrive via PropertiesChanged.
   void requestScan() override;
+  void checkInternet() override;
+  void setHeldByPage(bool held) override { m_heldByPage = held; }
 
   // Activate a saved connection for the given access point, or create an
   // in-memory profile for a new network and persist it after activation succeeds.
@@ -77,6 +80,10 @@ public:
   // aborts a connection that is stuck activating.
   bool activateVpnConnection(const VpnConnectionInfo& vpn) override;
   bool deactivateVpnConnection(const VpnConnectionInfo& vpn) override;
+  [[nodiscard]] bool vpnWanted(const VpnConnectionInfo& vpn) const override {
+    const auto wish = m_vpnWishes.find(vpn.path);
+    return wish != m_vpnWishes.end() ? wish->second.value(vpn.active) : vpn.active;
+  }
   [[nodiscard]] VpnSetup* vpnSetup() noexcept override { return m_vpnSetup.get(); }
   [[nodiscard]] bool canActivateWiredConnection() const noexcept override;
   bool activateWiredConnection() override;
@@ -119,6 +126,8 @@ private:
   void onVpnFailed(const std::string& profilePath, VpnFailureKind kind);
   void onVpnDropped(const std::string& profilePath);
   void tellVpnFailed(const std::string& profilePath, VpnFailureKind kind);
+  Requested<bool>& vpnWish(const std::string& profilePath);
+  void publishVpnWish();
   [[nodiscard]] VpnKeeper::Link vpnLink() const;
   void reconcileVpnActiveWatchers(const std::set<std::string>& activePaths);
   void finishSavedConnections(
@@ -157,6 +166,8 @@ private:
   void clearJoinFailure(const std::string& ssid);
   // Records the failure and notifies; the caller refreshes.
   void setJoinFailure(std::optional<JoinFailure> failure);
+  // Says a join failed, unless a page on screen lists that network and so shows it.
+  void tellJoinFailed(const std::string& ssid, std::string body) const;
   void publishJoinFailure(JoinFailure failure);
   // A rejected enterprise sign-in may be the server's certificate failing: asks andromeda-system what the supplicant
   // saw and publishes UntrustedServer or the plain Rejected.
@@ -225,6 +236,8 @@ private:
   std::vector<AccessPointInfo> m_accessPoints;
   std::vector<VpnConnectionInfo> m_vpnConnections;
   std::map<std::string, VpnFailureKind> m_vpnFailures; // by profile path
+  std::map<std::string, Requested<bool>> m_vpnWishes; // by profile path
+  std::map<std::string, Requested<bool>::Ticket> m_vpnTurnOns; // wishes to connect that are not up yet
   VpnKeeper m_vpnKeeper;
   std::vector<std::string> m_savedSsids;
   std::vector<std::string> m_savedWiredConnectionPaths;
@@ -241,6 +254,7 @@ private:
   bool m_rebindInFlight = false;
   bool m_rebindQueued = false;
   bool m_emitOnNextRefresh = false;
+  bool m_heldByPage = false;
   bool m_scanning = false;
   bool m_anyVpnConnected = false;
   bool m_anyCellularActive = false;

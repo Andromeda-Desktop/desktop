@@ -24,6 +24,21 @@ namespace app_open {
 
   } // namespace
 
+  std::optional<std::string> onlyNamed(const std::string& name) {
+    const std::string wanted = lower(name);
+    std::optional<std::string> found;
+    for (const DesktopEntry& entry : windowDesktopEntries()) {
+      if (entry.noDisplay || !app_identity::desktopEntryMatchesLower(entry, wanted)) {
+        continue;
+      }
+      if (found.has_value() && *found != entry.id) {
+        return std::nullopt;
+      }
+      found = entry.id;
+    }
+    return found;
+  }
+
   bool focusWindow(CompositorPlatform* platform, const std::string& app) {
     if (platform == nullptr || app.empty()) {
       return false;
@@ -39,12 +54,33 @@ namespace app_open {
     return true;
   }
 
-  bool launch(const std::string& app) {
+  bool launch(const std::string& app, const std::string& activationToken) {
     const auto entry = entryOf(app);
     return entry.has_value()
-        && desktop_entry_launch::launchEntry(*entry, {.dbusActivatable = entry->dbusActivatable, .dbusAppId = entry->id});
+        && desktop_entry_launch::launchEntry(
+            *entry,
+            {.activationToken = activationToken, .dbusActivatable = entry->dbusActivatable, .dbusAppId = entry->id}
+        );
   }
 
-  bool open(CompositorPlatform* platform, const std::string& app) { return focusWindow(platform, app) || launch(app); }
+  bool open(CompositorPlatform* platform, const std::string& app, const std::string& activationToken) {
+    return focusWindow(platform, app) || launch(app, activationToken);
+  }
+
+  bool action(const std::string& desktopId, const std::string& action, const std::vector<std::string>& arguments,
+              const std::string& activationToken) {
+    const auto entry = entryOf(desktopId);
+    // The lookup also matches by name; an action must not reach another app.
+    if (!entry.has_value() || entry->id != desktopId || !entry->dbusActivatable) {
+      return false;
+    }
+    return desktop_entry_launch::launchAction(
+        DesktopAction{.id = action}, entry->id, entry->workingDir, false,
+        {.activationToken = activationToken,
+         .dbusActivatable = true,
+         .dbusAppId = entry->id,
+         .actionArguments = arguments}
+    );
+  }
 
 } // namespace app_open

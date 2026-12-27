@@ -1,6 +1,7 @@
 // Every settings section sits on exactly one part of a page, every part on one page, and every legacy id still opens
 // the page that holds what it named.
 #include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_places.h"
 #include "shell/settings/settings_sidebar.h"
 
 #include <cstdio>
@@ -47,20 +48,16 @@ int main() {
     );
     listed += page.listed ? 1 : 0;
   }
-  // The sidebar shows every name without scrolling at the window's first size (800 high, 8 around the page box), and
-  // with closed up rows on a laptop of 768, where the bar and the dock leave the window 604.
+  // The sidebar shows every name without scrolling at the window's first size (864 high, 142 of it over and under the
+  // list). Users and password is not among them: the user's picture opens it.
   std::set<PageGroup> groups;
   for (const auto& page : settingsPages()) {
     groups.insert(page.group);
   }
-  const auto needs = [&](float height) {
-    const SidebarRows rows = sidebarRows(listed, groups.size(), height);
-    return static_cast<float>(listed) * rows.row + static_cast<float>(groups.size() - 1) * rows.gap;
-  };
-  check(listed <= 23, "the sidebar has room for 23 pages");
-  check(sidebarRows(listed, groups.size(), 784.0F).row == 32.0F, "the first size closes the sidebar's rows up");
-  check(needs(588.0F) <= 588.0F, "a small laptop does not show every name");
-  check(sidebarRows(listed, groups.size(), 300.0F).row == 24.0F, "a sidebar row is too low to hit");
+  const std::size_t names = listed - 1;
+  check(sidebarRows(names, groups.size(), 722.0F).row == 34.0F, "the first size closes the sidebar's rows up");
+  check(sidebarRows(names, groups.size(), 600.0F).row < 34.0F, "a short window does not make the rows lower");
+  check(sidebarRows(names, groups.size(), 300.0F).row == 24.0F, "a sidebar row is too low to hit");
   for (const auto& part : settingsParts()) {
     const auto* page = settingsPageFromId(part.id);
     check(page != nullptr && page->id == part.page, std::string(part.id) + " is on no page");
@@ -100,6 +97,13 @@ int main() {
     const auto* page = settingsPageFromId(legacy.id);
     check(page != nullptr && page->id == legacy.page, std::string(legacy.id) + " does not open " + std::string(legacy.page));
   }
+  // The bar, dock and windows pages are reached from Desktop layout, which the sidebar lists in their place.
+  for (const std::string_view id : {"bar", "desktop-dock", "windows"}) {
+    const auto* page = settingsPageFromId(id);
+    check(page != nullptr && !page->listed, std::string(id) + " is still listed");
+    const auto* parent = settingsPageFromId(page->parent);
+    check(parent != nullptr && parent->listed && parent->id == "desktop-layout", std::string(id) + " leads nowhere");
+  }
   // Page reset uses settingEntryOnPage: every section of a page must count as on that page.
   for (const auto& part : settingsParts()) {
     for (const auto section : part.sections) {
@@ -121,7 +125,7 @@ int main() {
   }
   // Rows that stand with another part than their section's.
   for (const auto& [path, part] : std::initializer_list<std::pair<std::vector<std::string>, std::string_view>>{
-           {{"shell", "desktop_layout"}, "appearance"},
+           {{"shell", "desktop_layout"}, "desktop-layout"},
            {{"andromeda", "screen_corners", "enabled"}, "appearance"},
            {{"shell", "offline_mode"}, "network"},
            {{"shell", "password_style"}, "sign-in"},
@@ -140,12 +144,27 @@ int main() {
   face.section = SettingsSection::Security;
   face.group = "unlock";
   face.path = {"lockscreen", "face"};
-  check(settingEntryOnPage(face, "lock-screen", "", ""), "lock screen rows are not on the Lock Screen page");
-  check(!settingEntryOnPage(face, "privacy", "", ""), "lock screen rows are still on the Privacy page");
+  check(settingEntryOnPage(face, "users-password", "", ""), "ways to unlock are not on Users and password");
+  check(!settingEntryOnPage(face, "privacy", "", ""), "ways to unlock are still on the Privacy page");
   SettingEntry motion;
   motion.section = SettingsSection::Appearance;
   motion.path = {"andromeda", "appearance", "reduce_motion"};
   check(settingEntryOnPage(motion, "accessibility", "", ""), "Reduce Motion is not on the Accessibility page");
   check(settingsPageFromId("unknown-page") == nullptr, "an unknown id opened a page");
+  // A search hit or a link opens the part its row is in, though that part is closed until then.
+  const auto opens = [](const std::string& highlight, std::string_view section, std::span<const SettingEntry> rows) {
+    const auto* part = settingsPartForTarget(highlight, section, rows);
+    return part != nullptr ? part->id : std::string_view{};
+  };
+  SettingEntry drives;
+  drives.section = SettingsSection::Security;
+  drives.path = {"shell", "automount_drives"};
+  const std::vector<SettingEntry> rows{drives};
+  check(opens(settingEntryKey(drives), "", rows) == "services", "a row's hit does not open its part");
+  for (const auto& place : settingsPlaces()) {
+    check(opens(settingsPlaceId(place), "", rows) == place.part, std::string(place.words) + ": hit opens no part");
+  }
+  check(opens("", "plugins", rows) == "plugins", "a link to a part does not open it");
+  check(opens("", "", rows).empty(), "a link to a page opened a part");
   return 0;
 }

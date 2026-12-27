@@ -65,7 +65,8 @@ namespace greeter::config {
         && (lockscreen.keyboardOpen == "never"
             || lockscreen.keyboardOpen == "touch"
             || lockscreen.keyboardOpen == "click")
-        && isSafeLanguageTag(lockscreen.language);
+        && isSafeLanguageTag(lockscreen.language)
+        && (!lockscreen.uiScale.has_value() || (*lockscreen.uiScale >= 0.75 && *lockscreen.uiScale <= 1.5));
   }
 
   std::optional<GreeterLockscreen> parseLockscreen(const toml::table& root, const std::filesystem::path& path) {
@@ -132,6 +133,10 @@ namespace greeter::config {
     readString("keyboard_look", lockscreen.keyboardLook);
     readString("keyboard_open", lockscreen.keyboardOpen);
     readString("language", lockscreen.language);
+    if (const toml::node* node = table->get("ui_scale")) {
+      lockscreen.uiScale = node->value<double>();
+      ok = ok && lockscreen.uiScale.has_value();
+    }
     if (!ok || !isValidLockscreen(lockscreen)) {
       kLog.warn("{}: invalid [lockscreen] table (ignored)", path.string());
       return std::nullopt;

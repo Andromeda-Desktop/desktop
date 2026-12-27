@@ -115,14 +115,12 @@ int main() {
   TEST_CHECK(replies.size() == 3);
 
   // 8. Internal notifications do not trigger external reply callback
-  const uint32_t internalNotif = manager.addOrReplace(
-      NotificationRequest{
-          .appName = "shell",
-          .summary = "Internal",
-          .origin = NotificationOrigin::Internal,
-          .persistInHistory = true,
-          .actions = {"inline-reply", "Reply"},
-      }
+  const uint32_t internalNotif = manager.addInternal(
+      {.appName = "shell",
+       .summary = "Internal",
+       .target = NoticeTarget::Nothing{},
+       .buttons = {{"inline-reply", "Reply", NoticeCode([](std::uint32_t, const std::string&) {})}},
+       .persistInHistory = true}
   );
   TEST_CHECK(manager.invokeInlineReply(internalNotif, "Internal reply", "token", true));
   TEST_CHECK(replies.size() == 3);

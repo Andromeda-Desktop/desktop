@@ -1,16 +1,23 @@
 #include "shell/settings/settings_content_launcher.h"
 
+#include "config/config_types.h"
 #include "i18n/i18n.h"
+#include "shell/settings/settings_group.h"
+#include "shell/settings/settings_content.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
+#include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_row_pieces.h"
 #include "ui/builders.h"
+#include "ui/controls/label.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -18,116 +25,155 @@
 namespace settings {
   namespace {
 
-    // Larger than other choices: the launcher is small on the desktop.
-    constexpr float kLookWidth = pieces::kChoiceWidth * 1.3F;
+    constexpr float kPreviewHeight = 200.0F;
 
     std::string text(std::string_view key) { return i18n::tr("settings.launcher-page." + std::string(key)); }
 
-    std::string strong() { return picture::fill(ColorRole::Label2); }
-    std::string quiet() { return picture::fill(ColorRole::Fill3); }
-
-    // Rows of a list: a small icon and a name, from (x, y) down.
-    std::string listRows(float x, float y, float width, int count) {
-      constexpr float kStep = 6.0F;
-      std::string out;
-      for (int i = 0; i < count; ++i) {
-        const float top = y + static_cast<float>(i) * kStep;
-        out += picture::rect({x, top, 4.0F, 4.0F}, 1.2F, strong());
-        out +=
-            picture::rect({x + 6.0F, top + 1.0F, width - 6.0F - static_cast<float>(i % 2) * 6.0F, 2.0F}, 1.0F, quiet());
+    // The launcher over the wallpaper at its width: the search field, then icons or rows.
+    std::string launcherBody(float unit, float wide, bool grid) {
+      const float x = (unit - wide) * 0.5F;
+      const float tall = grid ? 108.0F : 120.0F;
+      const float y = (kPreviewHeight - tall) * 0.5F;
+      std::string out = picture::rect({x, y, wide, tall}, 14.0F, picture::fill(picture::sheetColor()) + picture::paleEdge())
+          + picture::rect({x + 10.0F, y + 10.0F, wide - 20.0F, 30.0F}, 10.0F, picture::fill(ColorRole::Fill3))
+          + picture::rect({x + 22.0F, y + 23.0F, wide * 0.3F, 4.0F}, 2.0F, picture::fill(ColorRole::Label3));
+      if (grid) {
+        constexpr float kIcon = 28.0F;
+        const int count = std::max(3, static_cast<int>(wide / 72.0F));
+        const float step = (wide - 20.0F) / static_cast<float>(count);
       }
       return out;
     }
 
-    // Icons in a grid, from (x, y).
-    std::string iconGrid(float x, float y, int columns, int rows) {
-      constexpr float kStep = 7.0F;
-      std::string out;
-      for (int row = 0; row < rows; ++row) {
-        for (int column = 0; column < columns; ++column) {
-          out += picture::rect(
-              {x + static_cast<float>(column) * kStep, y + static_cast<float>(row) * kStep, 5.0F, 5.0F}, 1.5F, strong()
+    // The first apps of the list in the picture's launcher: icons in a line, or rows.
+    void standApps(Picture& drawing, const std::vector<SettingsLauncherContext::App>& apps, float unit, float wide,
+                   bool grid) {
+      const float scale = drawing.scale();
+      const float x = (unit - wide) * 0.5F;
+      const float tall = grid ? 108.0F : 120.0F;
+      const float y = (kPreviewHeight - tall) * 0.5F;
+      const auto name = [&](const std::string& text, float width, TextAlign align) {
+        Label* out = nullptr;
+        auto label = ui::label({
+            .out = &out,
+            .text = text,
+            .fontSize = 10.0F * scale,
+            .color = colorSpecFromRole(ColorRole::Label1),
+            .maxWidth = width * scale,
+            .maxLines = 1,
+            .textAlign = align,
+            .ellipsize = TextEllipsize::End,
+        });
+        label->setSize(width * scale, 14.0F * scale);
+        return label;
+      };
+      const std::size_t most = grid ? static_cast<std::size_t>(std::max(3, static_cast<int>(wide / 72.0F))) : 4;
+      const float step = (wide - 20.0F) / static_cast<float>(most);
+      for (std::size_t i = 0; i < std::min(most, apps.size()); ++i) {
+        const float size = grid ? 28.0F : 12.0F;
+        const float cx = grid ? x + 10.0F + step * (static_cast<float>(i) + 0.5F) : x + 22.0F;
+        const float cy = grid ? y + 66.0F : y + 55.0F + 16.0F * static_cast<float>(i);
+        if (auto icon = apps[i].icon ? apps[i].icon(size * scale) : nullptr; icon != nullptr) {
+          icon->setSize(size * scale, size * scale);
+          drawing.stand(std::move(icon), cx, cy);
+        }
+        if (grid) {
+          drawing.stand(name(apps[i].name, step - 4.0F, TextAlign::Center), cx, y + 90.0F);
+        } else {
+          const float width = wide - 50.0F;
+          drawing.stand(name(apps[i].name, width, TextAlign::Start), x + 34.0F + width * 0.5F, cy);
+        }
+      }
+    }
+
+    void addPreview(
+        Flex& content, const SettingsLauncherContext& ctx, const RowPieces& page
+    ) {
+      const float scale = page.scale();
+      const float unit = metrics::liveContentWidth();
+      const auto* width = page.row("shell.launcher.width");
+      const auto* grid = page.row("shell.launcher.app_grid");
+      const double now = width != nullptr ? std::get<SliderSetting>(width->control).value
+                                          : static_cast<double>(ShellConfig::LauncherConfig::kDefaultWidth);
+      // The usual width stands at a little over half the picture.
+      const float wide = std::clamp(
+          static_cast<float>(now / ShellConfig::LauncherConfig::kDefaultWidth) * unit * 0.55F, 160.0F, unit - 24.0F
+      );
+      const bool icons = grid != nullptr && std::get<ToggleSetting>(grid->control).checked;
+      Picture drawing(unit * scale, unit, kPreviewHeight, Tokens::radiusR12);
+      drawing.wallpaper(ctx.renderer, ctx.wallpaper, {0, 0, unit, kPreviewHeight}, Tokens::radiusR12);
+      drawing.art([unit, wide, icons] { return launcherBody(unit, wide, icons); });
+      standApps(drawing, ctx.apps, unit, wide, icons);
+      drawing.root().setHitTestVisible(false);
+      content.addChild(drawing.take());
+    }
+
+    // Width with its way back, how results show and what the launcher opens with.
+    void addShape(Flex& content, const RowPieces& page) {
+      const float scale = page.scale();
+      auto card = group::card(scale);
+      if (const auto* width = page.row("shell.launcher.width"); width != nullptr) {
+        pieces::Amount amount = page.slider(*width, text("width"));
+        amount.low = pieces::amountWord(text("narrow"), scale);
+        amount.high = pieces::amountWord(text("wide"), scale);
+        page.add(*card, page.sliderRow(text("width"), std::move(amount)), {width});
+        constexpr auto kUsual = ShellConfig::LauncherConfig::kDefaultWidth;
+        const double now = std::get<SliderSetting>(width->control).value;
+        if (static_cast<std::int32_t>(std::lround(now)) != kUsual) {
+          card->addChild(
+              group::row(
+                  text(now < kUsual ? "width-narrower" : "width-wider"),
+                  group::button(
+                      text("width-usual"), ButtonVariant::Default, scale,
+                      [set = page.factory().context().setOverride, path = width->path] {
+                        set(path, static_cast<std::int64_t>(kUsual));
+                      }
+                  ),
+                  scale
+              )
           );
         }
       }
-      return out;
+      if (const auto* grid = page.row("shell.launcher.app_grid"); grid != nullptr) {
+        const bool icons = std::get<ToggleSetting>(grid->control).checked;
+        page.add(
+            *card,
+            group::row(
+                text("results"),
+                ui::segmented({
+                    .options = std::vector<ui::SegmentedOption>{{.label = text("list")}, {.label = text("grid")}},
+                    .selectedIndex = icons ? std::size_t{1} : std::size_t{0},
+                    .scale = scale,
+                    .onChange =
+                        [set = page.factory().context().setOverride, path = grid->path](std::size_t index) {
+                          set(path, index == 1);
+                        },
+                }),
+                scale
+            ),
+            {grid}
+        );
+      }
+      page.words(*card, page.row("shell.launcher.layout"), text("opens-with"), {"simple", "start", "full"},
+                 [](const SelectOption& option) { return text("layout-" + option.value); });
+      if (group::hasRows(*card)) {
+        group::rule(*card, scale);
+        content.addChild(std::move(card));
+      }
     }
 
-    // The launcher over the desktop in each of its looks.
-    std::string lookBody(const std::string& look) {
-      const std::string paper = picture::fill(picture::sheetColor());
-      if (look == "simple") {
-        return picture::rect({22, 12, 36, 26}, 4.0F, paper)
-            + picture::rect({25, 15, 30, 4}, 2.0F, quiet())
-            + listRows(26, 22, 27, 2);
-      }
-      if (look == "start") {
-        return picture::rect({17, 6, 46, 38}, 4.0F, paper)
-            + iconGrid(20, 10, 6, 2)
-            + picture::rect({20, 26, 40, 1}, 0.5F, quiet())
-            + listRows(20, 29, 18, 1)
-            + listRows(41, 29, 18, 1)
-            + picture::rect({20, 38, 12, 2}, 1.0F, quiet())
-            + picture::rect({56, 37, 4, 4}, 2.0F, strong());
-      }
-      std::string modes;
-      for (const float x : {50.0F, 54.0F, 58.0F, 62.0F}) {
-        modes += picture::rect({x, 11, 2, 2}, 0.7F, strong());
-      }
-      return picture::rect({13, 7, 54, 36}, 4.0F, paper)
-          + picture::rect({17, 11, 18, 2}, 1.0F, quiet())
-          + modes
-          + picture::rect({13, 16, 54, 0.6F}, 0.0F, quiet())
-          + listRows(17, 20, 26, 4)
-          + picture::rect({50, 21, 12, 12}, 3.0F, strong())
-          + picture::rect({51, 36, 10, 2}, 1.0F, quiet());
-    }
-
-    // What fills the page of a launcher: a list, a grid, or a grid under headings.
-    std::string resultsBody(std::string_view kind) {
-      std::string out = picture::rect({17, 7, 46, 36}, 4.0F, picture::fill(picture::sheetColor()));
-      if (kind == "grid") {
-        return out + iconGrid(20, 11, 6, 4);
-      }
-      if (kind == "list") {
-        return out + listRows(21, 12, 36, 5);
-      }
-      for (const float top : {10.0F, 26.0F}) {
-        out += picture::rect({20, top, 14, 2}, 1.0F, quiet()) + iconGrid(20, top + 5.0F, 6, 1);
-      }
-      return out;
-    }
-
-    // On and off of one row as two pictures.
-    std::unique_ptr<Flex> resultPictures(const RowPieces& page, const SettingEntry& row, const Miniature& mini) {
-      const bool grid = std::get<ToggleSetting>(row.control).checked;
-      std::vector<pieces::PictureChoice> kinds;
-      for (const std::string_view kind : {"list", "grid"}) {
-        kinds.push_back({
-            .value = std::string(kind),
-            .label = text(kind),
-            .selected = grid == (kind == "grid"),
-            .draw = [mini, kind](float width) { return mini.draw(width, [kind] { return resultsBody(kind); }); },
-        });
-      }
-      return pieces::pictures(
-          std::move(kinds), page.scale(),
-          [set = page.factory().context().setOverride, path = row.path](const std::string& value) {
-            set(path, value == "grid");
-          }
-      );
-    }
-
-    // What a search finds beside apps, files and settings.
-    void addFinds(Flex& group, const RowPieces& page) {
+    // What a search finds beside apps, files and settings; "More" holds how results are shown and remembered.
+    void addFinds(Flex& content, const SettingsLauncherContext& ctx, const RowPieces& page) {
       const float scale = page.scale();
       constexpr std::string_view kStore = "store";
-      constexpr std::array<std::string_view, 7> kFinds{"calculator", "windows", "session", "emoji",
-                                                       "wallpaper",  "panels",  kStore};
+      constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kFinds{{
+          {"windows", "app-window"}, {"calculator", "calculator"}, {"emoji", "mood-smile"}, {"wallpaper", "photo"},
+          {"panels", "layout-grid"}, {"session", "lock"},          {kStore, "download"},
+      }};
       std::vector<pieces::Chip> chips;
       std::vector<const SettingEntry*> stands;
       bool store = false;
-      for (const std::string_view find : kFinds) {
+      for (const auto& [find, glyph] : kFinds) {
         const auto* row = page.row("shell.launcher.providers." + std::string(find) + ".global");
         if (row == nullptr) {
           continue;
@@ -139,114 +185,122 @@ namespace settings {
             .label = text("find-" + std::string(find)),
             .on = on,
             .press = [set = page.factory().context().setOverride, path = row->path, on] { set(path, !on); },
+            .glyph = std::string(glyph),
         });
       }
-      if (chips.empty()) {
-        return;
+      const auto* tone = page.row("shell.launcher.emoji_skin_tone");
+      const auto* icons = page.row("shell.launcher.show_icons");
+      const auto* categories = page.row("shell.launcher.categories");
+      const auto* categoryIcons = page.row("shell.launcher.category_icons_only");
+      const auto* start = page.row("shell.launcher.start_view");
+      const auto* view = page.row("shell.launcher.default_view");
+      const auto* track = page.row("shell.launcher.track_usage");
+      const auto* sort = page.row("shell.launcher.sort_by_usage");
+      const bool more = page.opened(
+          ctx.parts, "finds-more", {tone, icons, categories, categoryIcons, start, view, track, sort}
+      );
+      Flex& card =
+          group::add(content, text("finds"), scale, page.more(ctx.parts, "finds-more", text("finds-more")));
+      if (!chips.empty()) {
+        auto body = ui::column({
+            .align = FlexAlign::Stretch,
+            .gap = Tokens::spaceP8 * scale,
+            .paddingV = Tokens::spaceP12 * scale,
+            .fillWidth = true,
+        });
+        body->addChild(pieces::chips(std::move(chips), scale));
+        if (store) {
+          body->addChild(pieces::note(text("store-note"), scale));
+        }
+        page.add(card, std::move(body), stands);
       }
-      auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale, .fillWidth = true});
-      body->addChild(pieces::chips(std::move(chips), scale));
-      if (store) {
-        body->addChild(pieces::note(text("store-note"), scale));
+      if (more) {
+        page.words(card, start, text("all-apps"), {"category", "grid", "list"});
+        page.words(card, view, text("starts-with"));
+        page.control(card, categories, text("categories"));
+        page.control(card, categoryIcons, text("category-icons"));
+        page.control(card, icons, text("icons"));
+        page.control(card, tone, text("skin-tone"));
+        page.control(card, track, text("remember"));
+        page.control(card, sort, text("most-used"));
       }
-      page.add(group, pieces::titled(text("finds"), std::move(body), scale), stands);
+      group::rule(card, scale);
     }
 
-    // Two short pieces as high as the pictures beside them.
-    std::unique_ptr<Flex> stacked(
-        const RowPieces& page, const SettingEntry* first, std::string firstTitle, const SettingEntry* second,
-        std::string secondTitle
-    ) {
-      auto stack = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * page.scale()});
-      page.line(*stack, first, std::move(firstTitle));
-      page.line(*stack, second, std::move(secondTitle));
-      for (const auto& piece : stack->children()) {
-        piece->setFlexGrow(1.0F);
+    void addClipboard(Flex& card, const SettingsLauncherContext& ctx, const RowPieces& page) {
+      const auto* keep = page.row("shell.clipboard_enabled");
+      if (keep == nullptr) {
+        return;
       }
-      return stack;
+      const auto* size = page.row("shell.clipboard_history_max_entries");
+      const auto* paste = page.row("shell.clipboard_auto_paste");
+      const auto* images = page.row("shell.clipboard_image_action_command");
+      std::string value = text("clipboard-off");
+      if (std::get<ToggleSetting>(keep->control).checked) {
+        const auto* slider = size != nullptr ? std::get_if<SliderSetting>(&size->control) : nullptr;
+        value = slider != nullptr
+            ? i18n::tr("settings.launcher-page.clipboard-copies", "count", std::to_string(std::lround(slider->value)))
+            : std::string{};
+      }
+      page.part(
+          card, ctx.parts, "clipboard", text("clipboard"), std::move(value), {keep, size, paste, images},
+          [&](Flex& into) {
+            page.control(into, keep, text("clipboard-keep"));
+            page.control(into, size, text("clipboard-size"));
+            page.control(into, paste, text("clipboard-paste"));
+            page.control(into, images, text("clipboard-images"));
+          },
+          "clipboard"
+      );
+    }
+
+    // Short words that open an app or a web address; the row opens both lists.
+    void addNames(Flex& card, const SettingsLauncherContext& ctx, const RowPieces& page) {
+      const auto* nicknames = page.row("shell.launcher.nicknames");
+      const auto* links = page.row("shell.launcher.quicklinks");
+      std::size_t count = 0;
+      for (const auto* row : {nicknames, links}) {
+        if (row != nullptr) {
+          count += std::get<StringMapSetting>(row->control).entries.size();
+        }
+      }
+      page.part(
+          card, ctx.parts, "names", text("names"), count == 0 ? i18n::tr("settings.window.none") : std::to_string(count),
+          {nicknames, links},
+          [&](Flex& into) {
+            for (const auto* row : {nicknames, links}) {
+              if (row == nullptr) {
+                continue;
+              }
+              auto block = ui::column({
+                  .align = FlexAlign::Stretch,
+                  .paddingV = Tokens::spaceP8 * page.scale(),
+                  .fillWidth = true,
+              });
+              page.factory().makeStringMapBlock(*block, *row, std::get<StringMapSetting>(row->control));
+              page.add(into, std::move(block), {row});
+            }
+          },
+          "link"
+      );
     }
 
   } // namespace
 
   void addSettingsLauncher(Flex& content, SettingsLauncherContext ctx) {
     const RowPieces page(*ctx.factory, std::move(ctx.rows));
-    const float scale = page.scale();
-    const Miniature mini{.renderer = ctx.renderer, .wallpaper = std::move(ctx.wallpaper)};
-
-    auto looks = pieces::pairs(scale);
-    if (const auto* row = page.row("shell.launcher.layout"); row != nullptr) {
-      page.add(
-          *looks,
-          pieces::titled(
-              text("look"),
-              page.pictures(
-                  *row, {"full", "simple", "start"},
-                  [mini](const std::string& value, float width) {
-                    return mini.draw(width, [value] { return lookBody(value); });
-                  },
-                  {}, kLookWidth
-              ),
-              scale
-          ),
-          {row}
-      );
-    }
-    addFinds(*looks, page);
-    const auto* icons = page.row("shell.launcher.show_icons");
-    const auto* tone = page.row("shell.launcher.emoji_skin_tone");
-    const auto* grid = page.row("shell.launcher.app_grid");
-    const auto* categories = page.row("shell.launcher.categories");
-    const auto* categoryIcons = page.row("shell.launcher.category_icons_only");
-    const auto* start = page.row("shell.launcher.start_view");
-    // Only the simple look shows its results as a grid and has categories over them.
-    const bool simple = categories != nullptr;
-    if (simple && grid != nullptr) {
-      page.add(*looks, pieces::titled(text("results"), resultPictures(page, *grid, mini), scale), {grid});
-      looks->addChild(stacked(page, categories, text("categories"), categoryIcons, text("category-icons")));
-    } else if (start != nullptr) {
-      page.add(
-          *looks,
-          pieces::titled(
-              text("all-apps"),
-              page.pictures(
-                  *start, {"category", "grid", "list"},
-                  [mini](const std::string& value, float width) {
-                    return mini.draw(width, [value] { return resultsBody(value); });
-                  }
-              ),
-              scale
-          ),
-          {start}
-      );
-      looks->addChild(stacked(page, icons, text("icons"), tone, text("skin-tone")));
-    }
-    content.addChild(std::move(looks));
-
-    auto more = pieces::pairs(scale);
-    page.line(*more, page.row("shell.launcher.track_usage"), text("remember"));
-    page.line(*more, page.row("shell.launcher.sort_by_usage"), text("most-used"));
-    if (start == nullptr) {
-      page.line(*more, icons, text("icons"));
-      page.line(*more, tone, text("skin-tone"));
-    }
-    page.line(*more, page.row("shell.launcher.default_view"), text("opens-with"));
-    page.amount(
-        *more, page.row("shell.launcher.width"), text("width"), pieces::amountWord(text("narrow"), scale),
-        pieces::amountWord(text("wide"), scale)
-    );
-    if (!more->children().empty()) {
-      content.addChild(std::move(more));
+    addPreview(content, ctx, page);
+    addShape(content, page);
+    addFinds(content, ctx, page);
+    auto card = group::card(page.scale());
+    addClipboard(*card, ctx, page);
+    addNames(*card, ctx, page);
+    if (group::hasRows(*card)) {
+      group::rule(*card, page.scale());
+      content.addChild(std::move(card));
     }
     page.buttons(content, SettingsSection::Launcher);
-
     if (const auto* clipboard = page.row("shell.clipboard_enabled"); clipboard != nullptr) {
-      content.addChild(pieces::heading(text("clipboard"), scale));
-      auto copies = pieces::pairs(scale);
-      page.line(*copies, clipboard, text("clipboard-keep"));
-      page.line(*copies, page.row("shell.clipboard_history_max_entries"), text("clipboard-size"));
-      page.line(*copies, page.row("shell.clipboard_auto_paste"), text("clipboard-paste"));
-      content.addChild(std::move(copies));
-      page.line(content, page.row("shell.clipboard_image_action_command"), text("clipboard-images"));
       page.buttons(content, clipboard->section);
     }
   }

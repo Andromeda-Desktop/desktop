@@ -725,8 +725,12 @@ void ConfigService::notifySaveFailed(const std::filesystem::path& path) {
     m_notificationManager->close(m_saveFailedNotificationId);
   }
   m_saveFailedNotificationId = m_notificationManager->addInternal(
-      kShellNotificationAppName, i18n::tr("notifications.internal.save-failed-title"),
-      i18n::tr("notifications.internal.save-failed-body", "path", path.string()), Urgency::Critical, 0
+      {.appName = kShellNotificationAppName,
+       .summary = i18n::tr("notifications.internal.save-failed-title"),
+       .body = i18n::tr("notifications.internal.save-failed-body", "path", path.string()),
+       .target = NoticeTarget::Nothing{},
+       .urgency = Urgency::Critical,
+       .timeout = 0}
   );
 }
 
@@ -1369,8 +1373,16 @@ void ConfigService::setConfigParseError(ConfigProblem problem) {
   const bool located = problem.origin.valid();
   std::string title = located ? problem.origin.shortFormat(m_configDir) : std::string("Config error");
   std::string body = located ? "Error: " + problem.message : std::move(problem.message);
+  // The tap opens the file the error is in.
+  NoticeTarget target =
+      located ? NoticeTarget(NoticeTarget::File{problem.origin.file}) : NoticeTarget(NoticeTarget::Nothing{});
   m_configErrorNotificationId = m_notificationManager->addInternal(
-      kShellNotificationAppName, std::move(title), std::move(body), Urgency::Critical, 0
+      {.appName = kShellNotificationAppName,
+       .summary = std::move(title),
+       .body = std::move(body),
+       .target = std::move(target),
+       .urgency = Urgency::Critical,
+       .timeout = 0}
   );
 }
 
@@ -1436,10 +1448,13 @@ void ConfigService::notifyLegacyConfigIssues() {
   const std::int64_t now = currentEpochSeconds();
   std::string title = issue.origin.valid() ? issue.origin.shortFormat(m_configDir)
                                            : i18n::tr("notifications.internal.config-migration-title");
+  NoticeTarget target =
+      issue.origin.valid() ? NoticeTarget(NoticeTarget::File{issue.origin.file}) : NoticeTarget(NoticeTarget::Nothing{});
   (void)m_notificationManager->addInternal(
-      kShellNotificationAppName, std::move(title),
-      i18n::tr("notifications.internal.config-migration-body", "path", issue.path + ": " + issue.message),
-      Urgency::Normal
+      {.appName = kShellNotificationAppName,
+       .summary = std::move(title),
+       .body = i18n::tr("notifications.internal.config-migration-body", "path", issue.path + ": " + issue.message),
+       .target = std::move(target)}
   );
   (void)m_stateStore.setString(kMigrationReminderOwner, kMigrationReminderKey, std::format("{}\n{}", now, fingerprint));
   m_legacyReminderPending = false;

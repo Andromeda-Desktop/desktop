@@ -114,7 +114,8 @@ std::vector<LauncherResult> launcher::settingsResults(
   std::vector<LauncherResult> results;
   const auto query = settings::normalizedSettingQuery(text);
   for (const auto& page : settings::settingsPages()) {
-    if (!page.listed) {
+    // A subpage is a page of its own here; "Your changes" is only a button.
+    if (!page.listed && page.parent.empty()) {
       continue;
     }
     const std::string title = i18n::tr(settings::settingsPageLabelKey(page));
@@ -131,7 +132,7 @@ std::vector<LauncherResult> launcher::settingsResults(
         results.push_back(placeResult(*place, rank == 0 ? 1600.0 : rank == 1 ? 1300.0 : 5.0 - rank));
       } else if (
           const auto& page = *settings::settingsPageFromId(place->part);
-          page.listed && !std::ranges::contains(results, page.id, &LauncherResult::id)
+          (page.listed || !page.parent.empty()) && !std::ranges::contains(results, page.id, &LauncherResult::id)
       ) {
         // A part of a page with several is found under its own name.
         results.push_back(place->part == page.id ? pageResult(page, 1.0) : placeResult(*place, 1.0));

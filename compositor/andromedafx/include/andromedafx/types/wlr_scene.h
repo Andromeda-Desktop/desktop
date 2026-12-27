@@ -765,6 +765,11 @@ bool wlr_scene_node_add_update_listener(struct wlr_scene_node* node, struct wl_l
 void wlr_scene_update_batch_begin(struct wlr_scene* scene);
 void wlr_scene_update_batch_end(struct wlr_scene* scene);
 /**
+ * Applies what the open batch has deferred so far, for a render inside it. The
+ * batch goes on.
+ */
+void wlr_scene_update_batch_apply(struct wlr_scene* scene);
+/**
  * Call `iterator` on each buffer in the scene-graph, with the buffer's
  * position in layout coordinates. The function is called from root to leaves
  * (in rendering order).

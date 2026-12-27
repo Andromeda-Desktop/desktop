@@ -44,6 +44,8 @@ CountdownRing::CountdownRing() {
 
 void CountdownRing::setRingSize(float size) {
   m_ringSize = std::max(16.0F, size);
+  // A ring laid over something else takes no part in layout, so its size holds from here.
+  syncGeometry();
   markLayoutDirty();
 }
 

@@ -52,13 +52,17 @@ namespace {
 
   bool near(float a, float b) { return std::abs(a - b) < 1.0e-4F; }
 
-  void batch(ConfigService& config, std::string uiScale, std::string cornerScale) {
+  // `saved` says the compositor's settings file holds the keys.
+  void batch(ConfigService& config, std::string uiScale, std::string cornerScale, bool saved = true) {
     const std::map<std::string, std::string, std::less<>> values{
         {"appearance.ui_scale", std::move(uiScale)}, {"appearance.corner_scale", std::move(cornerScale)}};
-    config.seedScalesFromCompositor([&values](std::string_view key) {
-      const auto it = values.find(key);
-      return it != values.end() ? it->second : std::string();
-    });
+    config.seedScalesFromCompositor(
+        [&values](std::string_view key) {
+          const auto it = values.find(key);
+          return it != values.end() ? it->second : std::string();
+        },
+        [saved](std::string_view) { return saved; }
+    );
   }
 
 } // namespace
@@ -121,11 +125,35 @@ int main() {
   {
     ConfigService config;
     batch(config, "abc", "");
-    expect(near(config.config().accessibility.uiScale, 1.0F), "an unparsable compositor value changed the shell key");
+    expect(
+        near(config.config().accessibility.uiScale, Tokens::interfaceDefaultScale),
+        "an unparsable compositor value changed the shell key"
+    );
     if (!waitForWrite(overridesFile)) {
       return 1;
     }
     expect(!readFile(overridesFile).contains("scale"), "an unparsable compositor value was written");
+  }
+
+  std::filesystem::remove(overridesFile);
+  {
+    ConfigService config;
+    batch(config, "1", "1");
+    expect(near(config.config().accessibility.uiScale, 1.0F), "a compositor ui scale of 1 chosen by the user was lost");
+    if (!waitForWrite(overridesFile)) {
+      return 1;
+    }
+  }
+
+  // The upgrade: an older compositor's default 1, which nobody saved, is not written over the new default.
+  std::filesystem::remove(overridesFile);
+  {
+    ConfigService config;
+    batch(config, "1", "1", false);
+    expect(
+        near(config.config().accessibility.uiScale, Tokens::interfaceDefaultScale),
+        "an older compositor's default ui scale replaced the new default"
+    );
   }
 
   removeTree(root);

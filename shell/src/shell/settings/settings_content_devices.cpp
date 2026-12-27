@@ -3,8 +3,8 @@
 #include "dbus/link/link_service.h"
 #include "i18n/i18n.h"
 #include "shell/phone/phone_state.h"
-#include "shell/settings/settings_page_rows.h"
-#include "shell/settings/settings_pieces.h"
+#include "shell/settings/settings_group.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/style.h"
@@ -12,43 +12,33 @@
 namespace settings {
 
   void addSettingsDevices(Flex& content, const LinkService* link, float scale) {
-    const auto openLink = [scale] {
-      return page_rows::plainButton(i18n::tr("settings.devices.open"), ButtonVariant::Default, scale, [] {
-        LinkService::openApp();
-      });
+    const auto openLink = [scale](const char* key) {
+      return group::button(i18n::tr(key), ButtonVariant::Default, scale, [] { LinkService::openApp(); });
     };
     if (link == nullptr || link->devices().empty()) {
-      content.addChild(pieces::line("device-mobile", i18n::tr("settings.devices.none"), openLink(), scale));
+      group::Feature none{.glyph = "device-mobile", .on = false, .title = i18n::tr("settings.devices.none")};
+      none.actions.push_back(openLink("settings.devices.pair"));
+      group::feature(content, std::move(none), scale);
       return;
     }
-    auto phones = pieces::pairs(scale);
     for (const LinkDevice& device : link->devices()) {
       const LinkStatus* status = link->status(device.id);
-      auto foot = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-      foot->addChild(
-          ui::label({
-              .text = phone::connectionText(*link, device),
-              .fontSize = Style::fontSizeCaption * scale,
-              .color = colorSpecFromRole(ColorRole::Label2),
-              .maxLines = 1,
-              .ellipsize = TextEllipsize::End,
-              .flexGrow = 1.0F,
-          })
-      );
+      std::string state = phone::connectionText(*link, device);
       if (status != nullptr) {
-        foot->addChild(pieces::amountWord(phone::batteryText(*status), scale));
+        if (const std::string battery = phone::batteryText(*status); !battery.empty()) {
+          state += " · " + battery;
+        }
       }
-      phones->addChild(
-          pieces::app(
-              page_rows::symbol(
-                  phone::glyph(device, status), Tokens::spaceP20 * scale,
-                  device.connected ? ColorRole::AccentText : ColorRole::Label2
-              ),
-              device.name, openLink(), std::move(foot), scale
-          )
-      );
+      group::Feature card{
+          .glyph = phone::glyph(device, status),
+          .on = device.connected,
+          .title = device.name,
+          .status = std::move(state),
+          .statusRole = device.connected ? ColorRole::Success : ColorRole::Label2,
+      };
+      card.actions.push_back(openLink("settings.devices.open"));
+      group::feature(content, std::move(card), scale);
     }
-    content.addChild(std::move(phones));
   }
 
 } // namespace settings

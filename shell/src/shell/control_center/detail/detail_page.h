@@ -98,6 +98,15 @@ namespace control_center {
       std::string glyph; // a symbol before the text; none when empty
     };
 
+    // For a page drawn off the Control Center's sheet (Settings): how to ask that window for a new frame, and
+    // whether a press is held there.
+    struct Host {
+      std::function<void()> changed;
+      std::function<bool()> pointerDown;
+    };
+    void setHost(Host host) { m_host = std::move(host); }
+    // The host frees the nodes and will call create() again; what was typed or scanned stays.
+    void detach() { DetailPage::onClose(); }
     void setOnBack(std::function<void()> onBack) { m_onBack = std::move(onBack); }
     std::unique_ptr<Flex> create() final;
     bool handleKey(std::uint32_t sym, std::uint32_t modifiers, bool pressed, bool preedit) override;
@@ -122,6 +131,8 @@ namespace control_center {
     virtual void releaseControls() {}
 
     void requestRebuild();
+    // A new frame from whoever draws the page; `refresh` also re-reads what the page shows.
+    void requestFrame(bool refresh = true);
     // Hides the footer buttons while they cannot act (no adapter).
     void setFooterVisible(bool visible);
     // Loads `raw` pixels, else the first of `candidates` (files or icon names), into `image` at the next layout, decoded
@@ -178,6 +189,7 @@ namespace control_center {
     Node* m_top = nullptr;
     Flex* m_rowCard = nullptr; // the card whose last row was added; a separator goes before the next row
     std::function<void()> m_onBack;
+    Host m_host;
     std::string m_key;
     bool m_dirty = true;
     bool m_syncingSliders = false;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <format>
 #include <iterator>
 #include <nlohmann/json.hpp>
@@ -181,6 +182,79 @@ namespace android {
       }
     }
     return runner;
+  }
+
+  void choose(Runner& runner, std::string_view package, std::string_view key, std::string_view value) {
+    const bool on = value == "yes";
+    const std::string chosen(value == "default" ? std::string_view{} : value);
+    if (package.empty()) {
+      EveryApp& every = runner.every;
+      if (key == "first_answer") {
+        every.firstAnswer = value;
+      } else if (key == "place") {
+        every.place = value;
+      } else if (key == "keep_size") {
+        every.keepSize = on;
+      } else if (key == "keep_running") {
+        every.keepRunning = on;
+      } else if (key == "back_swipe") {
+        every.backSwipe = on;
+      } else if (key == "full_logs") {
+        every.fullLogs = on;
+      } else if (key == "password_app") {
+        every.passwordApp = chosen;
+      } else if (key == "blocked") {
+        every.blocked.clear();
+        for (const auto part : std::views::split(value, ' ')) {
+          if (!part.empty()) {
+            every.blocked.emplace_back(std::string_view(part));
+          }
+        }
+      } else if (key.starts_with("folder.")) {
+        if (const auto it = every.folders.find(std::string(key.substr(7))); it != every.folders.end()) {
+          it->second = on;
+        }
+      }
+      return;
+    }
+    const auto found = std::ranges::find(runner.apps, package, &App::package);
+    if (found == runner.apps.end()) {
+      return;
+    }
+    App& app = *found;
+    const auto number = [value](auto& into) {
+      std::from_chars(value.data(), value.data() + value.size(), into);
+    };
+    if (key == "window") {
+      app.window = value;
+    } else if (key == "keep_size") {
+      app.keepSize = on;
+    } else if (key == "size") {
+      app.size.reset();
+      if (value != "default") {
+        double size = 1.0;
+        number(size);
+        app.size = size;
+      }
+    } else if (key == "internet") {
+      app.internet = on;
+    } else if (key == "keep_running") {
+      app.keepRunning = on;
+    } else if (key == "language") {
+      app.language = chosen;
+    } else if (key == "look") {
+      app.look = chosen;
+    } else if (key == "open_links") {
+      app.openLinks = on;
+    } else if (key == "finger_mouse") {
+      app.fingerMouse = on;
+    } else if (key == "keys") {
+      app.keys = on;
+    } else if (key == "memory") {
+      number(app.memory);
+    } else if (const auto may = std::ranges::find(app.mayUse, key, &MayUse::key); may != app.mayUse.end()) {
+      may->value = value;
+    }
   }
 
   bool validPackage(std::string_view name) {

@@ -72,6 +72,10 @@ public:
   [[nodiscard]] const std::string& key() const noexcept { return m_request.key; }
   [[nodiscard]] const std::vector<ToplevelInfo>& windows() const noexcept { return m_request.windows; }
   [[nodiscard]] bool pointerInside() const noexcept { return m_pointerInside; }
+  // Takes the cards of closed windows away and keeps the others up; without any left the popover closes.
+  void dropClosedWindows();
+  // Called once the popover begins to close.
+  void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
   // Called when the pointer leaves the popover.
   void setOnPointerLeave(std::function<void()> callback) { m_onPointerLeave = std::move(callback); }
   // Routes a pointer event to the popover; returns whether it was consumed.
@@ -138,6 +142,9 @@ private:
   };
   std::unordered_map<std::string, CachedSnapshot> m_snapshots;
   bool m_swapPending = false;
+  float m_pointerX = 0.0F;
+  float m_pointerY = 0.0F;
+  std::function<void()> m_onClosed;
   Timer m_swapTimer;
   std::size_t m_nextCapture = 0;
   std::size_t m_hovered = 0;

@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "core/shared_worker.h"
+#include "i18n/i18n.h"
 #include "notification/notification_filter.h"
 #include "notification/notification_history_store.h"
 #include "pipewire/sound_player.h"
@@ -63,13 +64,23 @@ namespace {
 
   bool hasSameContent(
       const Notification& notification, NotificationOrigin origin, const std::string& appName,
-      const std::string& summary, const std::string& body, const std::string& sender
+      const std::string& summary, const std::string& body, const std::string& sender, const NoticeTarget& target
   ) {
     return notification.origin == origin
         && notification.appName == appName
         && notification.summary == summary
         && notification.body == body
-        && notification.sender == sender;
+        && notification.sender == sender
+        && notification.target == target;
+  }
+
+  // What the tap ("default") or the button `key` opens; Nothing when it opens nothing that is saved.
+  NoticeTarget targetOf(const Notification& notification, std::string_view key) {
+    if (key == "default") {
+      return notification.target;
+    }
+    const auto it = std::ranges::find(notification.buttonTargets, key, &std::pair<std::string, NoticeTarget>::first);
+    return it != notification.buttonTargets.end() ? it->second : NoticeTarget(NoticeTarget::Nothing{});
   }
 
   bool shouldTrackHistory(NotificationOrigin origin, Urgency /*urgency*/, bool transient, bool persistInHistory) noexcept {
@@ -331,6 +342,74 @@ void NotificationManager::notifyUnreadStateChangedIfNeeded(bool previousUnreadSt
 }
 
 uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
+  const NotificationOrigin origin = request.protocol == NotificationProtocol::Portal ? NotificationOrigin::Portal
+                                                                                     : NotificationOrigin::External;
+  NoticeTarget target = request.settingsPage.has_value()
+      ? NoticeTarget(NoticeTarget::SettingsPage{*request.settingsPage})
+      : NoticeTarget(NoticeTarget::Nothing{});
+  return store(std::move(request), Source{.origin = origin, .target = std::move(target), .opens = {}, .runs = {}});
+}
+
+uint32_t NotificationManager::addInternal(ShellNotice notice) {
+  Source source{
+      .origin = NotificationOrigin::Internal,
+      .target = std::move(notice.target),
+      .opens = {},
+      .runs = {},
+      .persistInHistory = notice.persistInHistory,
+  };
+  std::vector<std::string> actions;
+  actions.reserve(notice.buttons.size() * 2);
+  for (NoticeButton& button : notice.buttons) {
+    actions.push_back(button.key);
+    actions.push_back(std::move(button.label));
+    if (auto* opens = std::get_if<NoticeTarget>(&button.does)) {
+      source.opens.emplace_back(std::move(button.key), std::move(*opens));
+    } else {
+      source.runs.emplace_back(std::move(button.key), std::move(std::get<NoticeCode>(button.does)));
+    }
+  }
+  return store(
+      NotificationRequest{
+          .replacesId = notice.replacesId,
+          .appName = std::move(notice.appName),
+          .summary = std::move(notice.summary),
+          .body = std::move(notice.body),
+          .urgency = notice.urgency,
+          .timeout = notice.timeout,
+          .dndPolicy = notice.dndPolicy,
+          .transient = notice.transient,
+          .suppressSound = notice.suppressSound,
+          .actions = std::move(actions),
+          .icon = std::move(notice.icon),
+          .imageData = std::move(notice.imageData),
+          .category = std::move(notice.category),
+          .desktopEntry = std::move(notice.desktopEntry),
+      },
+      std::move(source)
+  );
+}
+
+ShellNotice savedFileNotice(std::string summary, std::string body, const std::string& file) {
+  return ShellNotice{
+      .appName = kShellNotificationAppName,
+      .summary = std::move(summary),
+      .body = std::move(body),
+      .target = NoticeTarget::File{file},
+      .buttons = {{"reveal", i18n::tr("notifications.actions.show-in-folder"), NoticeTarget(NoticeTarget::InFolder{{file}})}},
+      .persistInHistory = true,
+  };
+}
+
+void NotificationManager::setCodes(uint32_t id, std::vector<std::pair<std::string, NoticeCode>> codes) {
+  if (codes.empty()) {
+    m_codes.erase(id);
+  } else {
+    m_codes.insert_or_assign(id, std::move(codes));
+  }
+}
+
+uint32_t NotificationManager::store(NotificationRequest request, Source source) {
   const uint32_t replacesId = request.replacesId;
   auto& appName = request.appName;
   auto& summary = request.summary;
@@ -339,17 +418,16 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
   auto& sender = request.sender;
   const Urgency urgency = request.urgency;
   int32_t timeout = request.timeout;
-  const NotificationOrigin origin = request.origin;
+  const NotificationOrigin origin = source.origin;
   NotificationDndPolicy dndPolicy = request.dndPolicy;
   const bool transient = request.transient;
-  const bool persistInHistory = request.persistInHistory;
+  const bool persistInHistory = source.persistInHistory;
   auto& actions = request.actions;
   auto& icon = request.icon;
   auto& imageData = request.imageData;
   auto& category = request.category;
   auto& desktopEntry = request.desktopEntry;
   auto& group = request.group;
-  auto& settingsPage = request.settingsPage;
   const auto& forcedId = request.forcedId;
 
   if (actions.size() > kMaxNotificationActions * 2) {
@@ -450,7 +528,9 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
            || n.desktopEntry != desktopEntry
            || n.group != group
            || n.resident != request.resident
-           || n.progress != request.progress);
+           || n.progress != request.progress
+           || n.target != source.target
+           || n.buttonTargets != source.opens);
 
       // The next step of a task whose entry was cleared does not bring it back; new words do.
       const bool clearedTask = request.progress.has_value()
@@ -478,7 +558,9 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       n.category = std::move(category);
       n.desktopEntry = std::move(desktopEntry);
       n.group = std::move(group);
-      n.settingsPage = std::move(settingsPage);
+      n.target = std::move(source.target);
+      n.buttonTargets = std::move(source.opens);
+      setCodes(n.id, std::move(source.runs));
       n.resident = request.resident;
       n.progress = request.progress;
       n.receivedTime = now;
@@ -524,7 +606,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       origin == NotificationOrigin::Portal || (origin == NotificationOrigin::Internal && !actions.empty());
   for (const auto& existing : std::views::reverse(m_notifications)) {
     if (!ownId
-        && hasSameContent(existing, origin, appName, summary, body, sender)
+        && hasSameContent(existing, origin, appName, summary, body, sender, source.target)
         && now - existing.receivedTime < kImplicitDuplicateWindow) {
       logNotification(existing, "duplicate ignored");
       return existing.id;
@@ -556,7 +638,8 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
           .imageData = std::move(imageData),
           .category = std::move(category),
           .desktopEntry = std::move(desktopEntry),
-          .settingsPage = std::move(settingsPage),
+          .target = std::move(source.target),
+          .buttonTargets = std::move(source.opens),
           .resident = request.resident,
           .progress = request.progress,
           .group = std::move(group),
@@ -567,6 +650,7 @@ uint32_t NotificationManager::addOrReplace(NotificationRequest request) {
       }
   );
   m_idToIndex.emplace(id, m_notifications.size() - 1);
+  setCodes(id, std::move(source.runs));
 
   auto& n = m_notifications.back();
   logNotification(n, held ? "held" : "added");
@@ -597,7 +681,7 @@ void NotificationManager::announce(Notification& notification, bool sound) {
 }
 
 uint32_t NotificationManager::adoptExternal(uint32_t id, NotificationRequest request) {
-  request.origin = NotificationOrigin::External;
+  request.protocol = NotificationProtocol::Freedesktop;
 
   if (id == 0) {
     request.replacesId = 0;
@@ -618,32 +702,6 @@ uint32_t NotificationManager::adoptExternal(uint32_t id, NotificationRequest req
   request.replacesId = 0;
   request.forcedId = id;
   return addOrReplace(std::move(request));
-}
-
-uint32_t NotificationManager::addInternal(
-    std::string appName, std::string summary, std::string body, Urgency urgency, int32_t timeout,
-    std::optional<std::string> icon, std::optional<NotificationImageData> imageData,
-    std::optional<std::string> category, std::optional<std::string> desktopEntry, NotificationDndPolicy dndPolicy
-) {
-  return addOrReplace(
-      NotificationRequest{
-          .appName = std::move(appName),
-          .summary = std::move(summary),
-          .body = std::move(body),
-          .urgency = urgency,
-          .timeout = timeout,
-          .origin = NotificationOrigin::Internal,
-          .dndPolicy = dndPolicy,
-          .icon = std::move(icon),
-          .imageData = std::move(imageData),
-          .category = std::move(category),
-          .desktopEntry = std::move(desktopEntry),
-      }
-  );
-}
-
-void NotificationManager::addInternalActionCallback(ActionInvokeCallback callback) {
-  m_internalActionCallbacks.push_back(std::move(callback));
 }
 
 void NotificationManager::setActionInvokeCallback(ActionInvokeCallback callback) {
@@ -698,47 +756,77 @@ void NotificationManager::dismissAfterInvoke(uint32_t id) {
     (void)close(id, CloseReason::Dismissed);
   } else if (const auto histIt = m_historyIndex.find(id); histIt != m_historyIndex.end()) {
     emitPendingDBusClose(id, CloseReason::Dismissed);
-    m_history[histIt->second].notification.actions.clear();
+    Notification& n = m_history[histIt->second].notification;
+    // The sender's buttons end with the close; the ones that open something saved stay.
+    std::vector<std::string> saved;
+    for (std::size_t i = 0; i + 1 < n.actions.size(); i += 2) {
+      if (n.actions[i] != "default" && !targetOf(n, n.actions[i]).nothing()) {
+        saved.push_back(n.actions[i]);
+        saved.push_back(n.actions[i + 1]);
+      }
+    }
+    n.actions = std::move(saved);
     m_history[histIt->second].active = false;
     ++m_changeVersion;
     schedulePersistHistory();
   }
 }
 
+bool NotificationManager::canInvoke(uint32_t id, std::string_view key) const {
+  const Notification* notification = findNotification(id);
+  return notification != nullptr && (findInvokable(id) != nullptr || !targetOf(*notification, key).nothing());
+}
+
 bool NotificationManager::invokeAction(
     uint32_t id, const std::string& actionKey, const std::string& activationToken, bool closeAfterInvoke
 ) {
-  if (actionKey.empty()) {
+  // Inline replies are delivered via invokeInlineReply() and the NotificationReplied signal.
+  if (actionKey.empty() || actionKey == kInlineReplyAction) {
     return false;
   }
 
-  const Notification* notification = findInvokable(id);
+  const Notification* notification = findNotification(id);
   if (notification == nullptr) {
     return false;
   }
+  const bool live = findInvokable(id) != nullptr;
+  const bool userInput = !activationToken.empty();
+  const NoticeTarget target = targetOf(*notification, actionKey);
 
-  if (actionKey == kInlineReplyAction) {
-    // Inline replies are delivered via invokeInlineReply() and the NotificationReplied signal.
-    return false;
-  }
-  if (!hasAction(*notification, actionKey)) {
-    return false;
-  }
-  if (actionKey == "default" && notification->settingsPage.has_value() && m_settingsPageCallback) {
-    m_settingsPageCallback(*notification->settingsPage, !activationToken.empty());
-  }
-
-  // Internal notifications have no D-Bus owner, so their actions are dispatched in-process instead.
+  // The shell's own messages have no D-Bus owner: their buttons run their code or open their target.
   if (notification->origin == NotificationOrigin::Internal) {
-    for (const ActionInvokeCallback& callback : m_internalActionCallbacks) {
-      callback(id, actionKey, activationToken, notification->sender);
+    NoticeCode code;
+    if (const auto codes = m_codes.find(id); live && codes != m_codes.end()) {
+      const auto it = std::ranges::find(codes->second, actionKey, &std::pair<std::string, NoticeCode>::first);
+      if (it != codes->second.end()) {
+        code = it->second; // a copy: the code may replace or close its own message
+      }
     }
-  } else if (notification->origin == NotificationOrigin::Portal) {
-    if (m_portalActionCallback) {
-      m_portalActionCallback(id, actionKey, activationToken, notification->sender);
+    if (code) {
+      code(id, activationToken);
+    } else if (!target.nothing() && m_targetOpener) {
+      m_targetOpener(target, activationToken, userInput);
+    } else {
+      return false;
     }
-  } else if (m_actionInvokeCallback) {
-    m_actionInvokeCallback(id, actionKey, activationToken, notification->sender);
+  } else {
+    const bool send = live && hasAction(*notification, actionKey);
+    const bool opens = actionKey == "default" && !target.nothing() && m_targetOpener;
+    if (!send && !opens) {
+      return false;
+    }
+    const bool portal = notification->origin == NotificationOrigin::Portal;
+    const std::string sender = notification->sender;
+    if (opens) {
+      // The click's token goes to the sender; the opener mints its own.
+      m_targetOpener(target, send ? std::string() : activationToken, userInput);
+    }
+    if (send) {
+      const ActionInvokeCallback& callback = portal ? m_portalActionCallback : m_actionInvokeCallback;
+      if (callback) {
+        callback(id, actionKey, activationToken, sender);
+      }
+    }
   }
 
   if (closeAfterInvoke) {
@@ -782,6 +870,7 @@ void NotificationManager::emitPendingDBusClose(uint32_t id, CloseReason reason) 
   }
   const std::string sender = std::move(it->second.sender);
   m_pendingDBusClose.erase(it);
+  m_codes.erase(id);
   if (m_closeCallback) {
     m_closeCallback(id, reason, sender);
   }
@@ -854,6 +943,7 @@ bool NotificationManager::close(uint32_t id, CloseReason reason) {
   if (deferDBusClose) {
     m_pendingDBusClose.emplace(id, PendingClose{.owner = closed.owner, .sender = closed.sender});
   } else {
+    m_codes.erase(id);
     if (m_closeCallback) {
       m_closeCallback(id, reason, closed.sender);
     }

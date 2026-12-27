@@ -202,7 +202,7 @@ void PluginWidget::create() {
   flex->addChild(
       ui::glyph({
           .out = &m_glyph,
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .visible = false,
       })
   );
@@ -716,7 +716,7 @@ void PluginWidget::syncImage(Renderer& renderer) {
     return;
   }
 
-  const float logicalWidth = m_imageWidth > 0.0F ? m_imageWidth : Style::baseGlyphSize;
+  const float logicalWidth = m_imageWidth > 0.0F ? m_imageWidth : Tokens::componentBarIcon;
   const float logicalHeight = m_imageHeight > 0.0F ? m_imageHeight : logicalWidth;
   const float imageWidth = logicalWidth * m_contentScale;
   const float imageHeight = logicalHeight * m_contentScale;
@@ -794,7 +794,10 @@ void PluginWidget::reloadScript() {
   auto name = m_sourcePath.filename().string();
   if (source.empty() || !m_runtime) {
     kLog.warn("hot reload: failed to reload '{}'", name);
-    notify::error(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name);
+    notify::error(
+        kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reload-failed"), name,
+        NoticeTarget::SettingsPage{"plugins"}
+    );
     return;
   }
 
@@ -838,5 +841,5 @@ void PluginWidget::reloadScript() {
   m_updateTimer.start();
   requestRedraw();
   kLog.info("hot reload: reloaded '{}'", name);
-  notify::info(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reloaded"), name);
+  notify::info(kShellNotificationAppName, i18n::tr("bar.widgets.scripted.reloaded"), name, NoticeTarget::Nothing{});
 }
