@@ -68,6 +68,10 @@ private:
   [[nodiscard]] float collapseOpacity() const noexcept;
   void morphWidth(float fromExtent, float toExtent);
   void finishMorph();
+  // Rulebook 7.8: with reduced motion the widget takes a new width at once, fades in at its place and gives its place
+  // up once it has faded out.
+  [[nodiscard]] bool fadesInPlace() const noexcept;
+  void fadePresence(bool in);
   [[nodiscard]] std::string resolveIconPath(const std::string& appId);
   void buildDesktopIconIndex();
 
@@ -106,6 +110,7 @@ private:
   float m_targetContent = 0.0F; // width without gaps that the running spring ends at
   float m_collapseFrom = 0.0F;
   std::uint32_t m_widthAnimId = 0;
+  std::uint32_t m_presenceAnimId = 0;
   bool m_collapsing = false;
   float m_contentFade = 1.0F; // owner key and value of the title and icon fade on a window change
   bool m_fromHidden = false;

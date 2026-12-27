@@ -1289,7 +1289,7 @@ void WorkspacesWidget::startAnimation() {
             finishAnimation();
           }
         },
-        this, speed, unit
+        this, speed, unit, anim == &Item::widthAnim
     );
   };
   for (std::size_t i = 0; i < m_items.size(); ++i) {

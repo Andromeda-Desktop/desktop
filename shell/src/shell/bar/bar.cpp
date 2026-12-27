@@ -887,12 +887,9 @@ void Bar::setInstanceIpcVisible(BarInstance& instance, bool visible) {
   if (instance.slideRoot == nullptr) {
     return;
   }
-  instance.slideRoot->setOpacity(1.0F);
   if (!visible) {
     clearInstancePointerState(instance);
   }
-  const float current = instance.hideOpacity;
-  const float target = visible ? 1.0F : 0.0F;
   autoLayerMotionStarted(instance);
   const auto settled = [inst = &instance, this] {
     syncBarSlideLayerTransform(*inst);
@@ -903,17 +900,7 @@ void Bar::setInstanceIpcVisible(BarInstance& instance, bool visible) {
     }
     finishAutoLayerTransition(*inst);
   };
-  if (!slideOnCompositor(instance, visible, settled)) {
-    instance.slideAnimId = instance.animations.drive(
-        instance.slideAnimId, current, target, Style::spring(visible ? Tokens::springMove : Tokens::springClose),
-        [inst = &instance, this](float v) {
-          inst->hideOpacity = v;
-          syncBarSlideLayerTransform(*inst);
-          syncBarSurfaceChrome(*inst);
-        },
-        settled, instance.slideRoot, 0.0F, Threshold::px(static_cast<float>(instance.barConfig.thickness))
-    );
-  }
+  revealBar(instance, visible, settled);
   syncBarAutoHideInputRegion(instance);
   syncBarSurfaceChrome(instance);
   instance.surface->requestRedraw();

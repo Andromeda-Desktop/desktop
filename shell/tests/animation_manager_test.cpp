@@ -178,6 +178,30 @@ int main() {
     MotionService::instance().setReduced(false);
   }
 
+  // What comes and goes travels at full strength; with reduced motion it fades and never leaves its place.
+  for (const bool reduced : {false, true}) {
+    AnimationManager manager;
+    MotionService::instance().setReduced(reduced);
+    const desk::motion::SpringConfig spring{.damping = 0.8, .stiffness = 342.0};
+    MotionService::Reveal pose = MotionService::instance().reveal(1.0F);
+    const auto start = std::chrono::steady_clock::now();
+    const auto show = [&pose](float v) { pose = MotionService::instance().reveal(v); };
+    manager.driveReveal(0, 1.0F, false, spring, 32.0F, show);
+    manager.tickAt(start + std::chrono::milliseconds(16));
+    manager.tickAt(start + std::chrono::milliseconds(48));
+    if (reduced) {
+      ok &= check(pose.away == 0.0F && pose.opacity > 0.0F && pose.opacity < 1.0F, "reduced reveal did not fade");
+    } else {
+      ok &= check(pose.opacity == 1.0F && pose.away > 0.0F && pose.away < 1.0F, "reveal did not travel");
+    }
+    for (int i = 0; i < 60; ++i) {
+      manager.tickAt(start + std::chrono::milliseconds(64 + 16 * i));
+    }
+    ok &= check(reduced ? pose.opacity == 0.0F : pose.away == 1.0F, "reveal did not end hidden");
+    ok &= check(!manager.hasActive(), "reveal kept running");
+    MotionService::instance().setReduced(false);
+  }
+
   {
     // Idle threshold: a spring stops at 0.5 px of its target and lands exactly on it.
     AnimationManager manager;

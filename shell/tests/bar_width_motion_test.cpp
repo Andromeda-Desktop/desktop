@@ -1,6 +1,6 @@
 // While the title's width springs, each frame gives the title a width and places what stands beside it: no text is
 // measured, no layout of the scene is asked for and the bar's widgets are not updated. The title ends at the width a
-// layout gives it.
+// layout gives it, and with reduced motion it takes that width at once.
 #include "compositors/compositor_platform.h"
 #include "compositors/shell_wayland_connection.h"
 #include "config/config_service.h"
@@ -163,6 +163,13 @@ int main() {
     section.layoutAll();
     TEST_CHECK(!section.animations.hasActive());
     TEST_CHECK(std::fabs(section.title.width() - 100.0F) < 0.01F);
+
+    MotionService::instance().setReduced(true);
+    TEST_CHECK(section.title.setWidthLimit(160.0F));
+    section.layoutAll();
+    TEST_CHECK(std::fabs(section.title.width() - 160.0F) < 0.01F);
+    TEST_CHECK(!section.animations.hasActive());
+    MotionService::instance().setReduced(false);
   }
 
   std::filesystem::remove_all(dir);

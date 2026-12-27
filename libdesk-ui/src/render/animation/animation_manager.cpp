@@ -269,6 +269,17 @@ AnimationManager::Id AnimationManager::drive(
   return animateSpring(from, to, spring, std::move(setter), std::move(onComplete), owner, velocity, unit);
 }
 
+AnimationManager::Id AnimationManager::driveReveal(
+    Id id, float from, bool in, const desk::motion::SpringConfig& travel, float travelPx,
+    std::function<void(float)> setter, std::function<void()> onComplete, const void* owner
+) {
+  const bool fades = MotionService::instance().reduced();
+  return drive(
+      id, from, in ? 1.0F : 0.0F, fades ? Style::spring(in ? Tokens::springFade : Tokens::springFadeOut) : travel,
+      std::move(setter), std::move(onComplete), owner, 0.0F, fades ? Unit::Opacity : Threshold::px(travelPx)
+  );
+}
+
 AnimationManager::Id AnimationManager::animateGated(
     float from, float to, const desk::motion::SpringConfig& spring, std::function<void(float)> setter, float fraction,
     std::function<void()> onPass, std::function<void()> onComplete, const void* owner, float velocity, Threshold unit,
