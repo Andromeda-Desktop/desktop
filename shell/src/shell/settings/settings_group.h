@@ -25,14 +25,15 @@ namespace settings::group {
   // A row of a card; with a subtitle it wraps under the name.
   [[nodiscard]] std::unique_ptr<Flex>
   row(std::string title, std::unique_ptr<Node> control, float scale, std::string subtitle = {});
-  // A value and the arrow that opens the rest; the whole row presses it.
+  // A value and the arrow that opens the rest; the whole row presses it. `glyph` leads the row.
   [[nodiscard]] std::unique_ptr<Flex>
-  link(std::string title, std::string value, float scale, std::function<void()> open);
+  link(std::string title, std::string value, float scale, std::function<void()> open, std::string glyph = {});
   // Puts the hairlines between the rows of a filled card.
   void rule(Flex& card, float scale);
 
-  [[nodiscard]] std::unique_ptr<Node>
-  button(std::string text, ButtonVariant variant, float scale, std::function<void()> press);
+  [[nodiscard]] std::unique_ptr<Node> button(
+      std::string text, ButtonVariant variant, float scale, std::function<void()> press, std::string glyph = {}
+  );
 
   // The thing a page is about: a round symbol, its name, one line of state and its actions.
   struct Feature {
@@ -43,6 +44,7 @@ namespace settings::group {
     std::string statusGlyph;
     ColorRole statusRole = ColorRole::Label2;
     std::vector<std::unique_ptr<Node>> actions;
+    std::string statusRest; // follows the status in the quiet colour
   };
   // Returns its card, for rows that belong with it.
   Flex& feature(Flex& content, Feature feature, float scale);
