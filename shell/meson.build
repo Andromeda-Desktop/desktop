@@ -1728,6 +1728,7 @@ if build_tests
     'glyph_change_render',
     'joined_letters_render',
     'render_occlusion',
+    'texture_parking',
     'lockscreen_session_actions',
     'legacy_home_move',
     'log',

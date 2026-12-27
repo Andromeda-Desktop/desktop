@@ -9,7 +9,6 @@
 #include "system/day_night_schedule.h"
 #include "ui/signal.h"
 
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -133,14 +132,15 @@ private:
       const Color& color
   );
   void onImageChanged(WallpaperInstance& instance);
-  [[nodiscard]] SharedTextureCache::Lease leaseImage(WallpaperInstance& instance, const std::string& path);
-  void releaseIdleSource(WallpaperInstance& instance);
-  void copySource(WallpaperInstance& instance, const std::array<std::int64_t, 5>& id);
+  // Lets the shown picture's texture go while the surface does not draw.
+  void parkSource(WallpaperInstance& instance);
+  // Asks for a parked texture again. finishReturn() goes on from there, or failReturn().
   void returnSource(WallpaperInstance& instance);
-  void leaseReleasedSource(WallpaperInstance& instance, bool fromCopy);
-  void failReturn(WallpaperInstance& instance);
-  void abandonReturn(WallpaperInstance& instance);
   void finishReturn(WallpaperInstance& instance);
+  void failReturn(WallpaperInstance& instance);
+  void startReturnDeadline(WallpaperInstance& instance);
+  // Gives the shown picture up for the change that waits for it.
+  void loseSource(WallpaperInstance& instance);
   static void cancelLoading(WallpaperInstance& instance);
   static void releaseFirstFrame(WallpaperInstance& instance);
   [[nodiscard]] TextureCoverage textureCoverage(const WallpaperInstance& instance) const;
