@@ -1,13 +1,11 @@
 #include "compositors/settings_control.h"
-#include "launcher/clipboard_provider.h"
-#include "launcher/command_provider.h"
+#include "compositors/shortcut_actions.h"
+#include "launcher/habit_text.h"
 #include "launcher/launcher_actions.h"
-#include "launcher/quicklink_provider.h"
-#include "launcher/snippet_provider.h"
+#include "launcher/provider_roles.h"
 #include "launcher/web_links.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/launcher/launcher_panel_detail.h"
-#include "shell/settings/shortcut_actions.h"
 
 // A nickname or a key for a result, from its Ctrl+K list (rulebook 9.14). A nickname is config
 // (shell.launcher.nicknames); a key is a compositor shortcut, the same one Settings > Shortcuts shows.
@@ -109,13 +107,13 @@ void LauncherPanel::addHabitActions(const LauncherResult& result, std::vector<La
 
 bool LauncherPanel::isHabit(std::string_view actionId) {
   return actionId == kNickname || actionId == kNicknameRemove || actionId == kKey || actionId == kKeyRemove
-      || actionId == QuicklinkProvider::kSaveAction || actionId == SnippetProvider::kSaveAction;
+      || actionId == LauncherQuicklinkRole::kSaveAction || actionId == LauncherSnippetRole::kSaveAction;
 }
 
 bool LauncherPanel::askHabit(std::string_view actionId) {
   const bool nickname = actionId == kNickname;
-  const bool link = actionId == QuicklinkProvider::kSaveAction;
-  const bool snippet = actionId == SnippetProvider::kSaveAction;
+  const bool link = actionId == LauncherQuicklinkRole::kSaveAction;
+  const bool snippet = actionId == LauncherSnippetRole::kSaveAction;
   if ((!nickname && !link && !snippet && actionId != kKey) || !m_actions.open) {
     return false;
   }
@@ -203,7 +201,7 @@ std::vector<LauncherAction> LauncherPanel::habitAnswers(const std::string& text)
   }
   if (m_actions.asking == ActionsView::Asking::Snippet) {
     const std::string name = launcher::snippetName(text);
-    const SnippetProvider* snippets = snippetProvider();
+    const LauncherSnippetRole* snippets = snippetProvider();
     if (name.empty() || snippets == nullptr) {
       return {};
     }
@@ -243,16 +241,16 @@ bool LauncherPanel::saveHabit(std::string_view actionId) {
   const LauncherResult result = *it;
   if (actionId == kSnippetSave) {
     // The history keeps only the start of a text in memory: the whole one may come a moment later.
-    if (auto* clipboard = dynamic_cast<ClipboardProvider*>(providerOf(result)); clipboard != nullptr) {
+    if (auto* clipboard = dynamic_cast<LauncherClipboardRole*>(providerOf(result)); clipboard != nullptr) {
       clipboard->withText(result, [this, name = launcher::snippetName(m_ui.input->value())](const std::string& text) {
-        SnippetProvider* snippets = snippetProvider();
+        LauncherSnippetRole* snippets = snippetProvider();
         if (snippets == nullptr || !snippets->save(name, text)) {
           kLog.warn("this text cannot be a snippet");
         }
       });
     }
   } else if (actionId == kLinkSave) {
-    const auto* links = dynamic_cast<const QuicklinkProvider*>(providerOf(result));
+    const auto* links = dynamic_cast<const LauncherQuicklinkRole*>(providerOf(result));
     const std::string name = SearchBroker::foldedText(m_ui.input->value());
     if (links == nullptr || !m_config->setOverride({"shell", "launcher", "quicklinks", name}, links->url(result.id))) {
       kLog.warn("the quicklink {} was not saved", Private{name});
@@ -318,8 +316,8 @@ bool LauncherPanel::runResult(std::string_view providerId, const std::string& id
   return true;
 }
 
-SnippetProvider* LauncherPanel::snippetProvider() const {
-  return dynamic_cast<SnippetProvider*>(providerOf({.providerId = std::string(SnippetProvider::kId)}));
+LauncherSnippetRole* LauncherPanel::snippetProvider() const {
+  return dynamic_cast<LauncherSnippetRole*>(providerOf({.providerId = std::string(LauncherSnippetRole::kId)}));
 }
 
 bool LauncherPanel::toggleFavorite(const LauncherResult& result) {

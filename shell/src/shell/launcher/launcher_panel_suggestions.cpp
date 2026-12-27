@@ -1,4 +1,4 @@
-#include "launcher/quicklink_provider.h"
+#include "launcher/provider_roles.h"
 #include "shell/launcher/launcher_panel.h"
 #include "shell/launcher/launcher_panel_detail.h"
 #include "ui/controls/input.h"
@@ -124,7 +124,8 @@ bool LauncherPanel::enterQuicklink(const std::string& text) {
   if (!m_browserMode || m_ui.input == nullptr || !m_scopedProviderId.empty() || !m_view.is<launcher_view::Default>()) {
     return false;
   }
-  const auto* links = dynamic_cast<const QuicklinkProvider*>(providerOf({.providerId = std::string(QuicklinkProvider::kId)}));
+  const auto* links =
+      dynamic_cast<const LauncherQuicklinkRole*>(providerOf({.providerId = std::string(LauncherQuicklinkRole::kId)}));
   auto split = links == nullptr ? std::nullopt : links->splitValue(text);
   if (!split.has_value()) {
     return false;
@@ -152,7 +153,8 @@ void LauncherPanel::syncFieldToken() {
   const std::string_view name = m_view.quicklink();
   const bool shown = filesScope() || !name.empty();
   if (!name.empty()) {
-    const auto* links = dynamic_cast<const QuicklinkProvider*>(providerOf({.providerId = std::string(QuicklinkProvider::kId)}));
+    const auto* links =
+      dynamic_cast<const LauncherQuicklinkRole*>(providerOf({.providerId = std::string(LauncherQuicklinkRole::kId)}));
     m_ui.filesTokenLabel->setText(links != nullptr ? links->site(name) : std::string(name));
   } else if (filesScope() && m_kindIndex == 0) {
     m_ui.filesTokenLabel->setText(i18n::tr("launcher.files.title"));

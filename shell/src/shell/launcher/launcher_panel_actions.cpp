@@ -110,7 +110,7 @@ LauncherActionOutcome LauncherPanel::runAppAction(const LauncherResult& result, 
   if (actionId.starts_with(kDesktopAction)) {
     LauncherResult target = result;
     target.desktopActionId = std::string(actionId.substr(kDesktopAction.size()));
-    target.id = AppProvider::actionResultId(target.desktopEntryPath, target.desktopActionId);
+    target.id = LauncherAppRole::actionResultId(target.desktopEntryPath, target.desktopActionId);
     const auto provider =
         std::ranges::find(m_providers, std::string_view(target.providerId), [](const auto& p) { return p->id(); });
     if (provider == m_providers.end() || !(*provider)->activate(target)) {
@@ -124,7 +124,11 @@ LauncherActionOutcome LauncherPanel::runAppAction(const LauncherResult& result, 
     if (provider == m_providers.end()) {
       return LauncherActionOutcome::Ignored;
     }
-    static_cast<AppProvider&>(**provider).launchEntry(*entry, nullptr, true);
+    auto* app = dynamic_cast<LauncherAppRole*>(provider->get());
+    if (app == nullptr) {
+      return LauncherActionOutcome::Ignored;
+    }
+    app->launchEntry(*entry, nullptr, true);
     finishActivation(**provider, result.id, false, true);
     return LauncherActionOutcome::Stay; // finishActivation closed the launcher
   }

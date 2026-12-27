@@ -143,7 +143,7 @@ namespace sdbus {
   class IProxy;
 }
 
-class LauncherPanel;
+class Launcher;
 class AccountsService;
 class BluetoothAgent;
 class BluetoothService;
@@ -668,7 +668,7 @@ private:
   std::unique_ptr<setup::Steps> m_setupSteps;
   PanelManager m_panelManager;
   // Owned by m_panelManager; kept raw so plugin launcher providers can be re-applied.
-  LauncherPanel* m_launcherPanel = nullptr;
+  Launcher* m_launcherPanel = nullptr;
   // Owned by the launcher panel; polled for index daemon answers.
   FilesProvider* m_filesProvider = nullptr;
   StoreProvider* m_storeProvider = nullptr; // of the launcher panel, like the one above

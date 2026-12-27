@@ -427,7 +427,7 @@ build = "shell"
 name = "dock"
 keywords = ["dock", "taskbar", "task bar", "app dock", "pinned apps"]
 module = "shell"
-entry = ["shell/src/shell/dock/dock.cpp", "shell/src/shell/dock/dock_model.cpp", "shell/src/shell/dock/pinned_apps.cpp"]
+entry = ["shell/src/shell/dock/dock.cpp", "shell/src/shell/dock/dock_model.cpp", "shell/src/system/pinned_apps.cpp"]
 test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
@@ -593,7 +593,7 @@ notes = "alarm.h has the rules without drawing, sound or clocks (alarm_test); th
 name = "launcher: commands"
 keywords = ["launcher commands", "volume 40", "typed value", "quick toggle", "wifi off", "snap left"]
 module = "shell"
-entry = ["shell/src/launcher/command_provider.cpp", "shell/src/launcher/panel_provider.cpp", "shell/src/shell/settings/shortcut_actions.h"]
+entry = ["shell/src/launcher/command_provider.cpp", "shell/src/launcher/panel_provider.cpp", "shell/src/compositors/shortcut_actions.h"]
 test = "tests/e2e/launcher_commands.sh"
 build = "shell"
 notes = "shortcut_actions holds the action list and names that Settings > Shortcuts also shows. The Control Center's switches come from PanelProvider."

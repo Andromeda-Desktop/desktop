@@ -7,7 +7,7 @@
 #include "scripting/plugin_panel_shell.h"
 #include "scripting/plugin_registry.h"
 #include "scripting/plugin_runtime_context.h"
-#include "shell/launcher/launcher_panel.h"
+#include "shell/launcher/launcher.h"
 #include "shell/panel/plugin_panel.h"
 
 namespace {

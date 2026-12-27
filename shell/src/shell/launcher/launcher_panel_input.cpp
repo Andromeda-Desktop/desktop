@@ -142,11 +142,12 @@ void LauncherPanel::openDefaultFiles(const Node& source) {
   }
   const auto target = m_defaultFiles();
   const auto provider = std::ranges::find(m_providers, kApplicationsProviderId, [](const auto& p) { return p->id(); });
-  if (!target.has_value() || provider == m_providers.end()) {
+  auto* app = provider == m_providers.end() ? nullptr : dynamic_cast<LauncherAppRole*>(provider->get());
+  if (!target.has_value() || app == nullptr) {
     return;
   }
   PanelManager::instance().launchFrom(source);
-  static_cast<AppProvider&>(**provider).launchEntry(target->entry, target->action ? &*target->action : nullptr);
+  app->launchEntry(target->entry, target->action ? &*target->action : nullptr);
   const auto result = std::ranges::find_if(m_allResults, [&](const LauncherResult& r) {
     return r.providerId == kApplicationsProviderId && r.desktopActionId.empty() && r.desktopEntryPath == target->entry.path;
   });
@@ -166,7 +167,7 @@ void LauncherPanel::activateSelected() {
   }
 
   const auto& result = m_results[m_selectedIndex];
-  if (result.providerId == "Files" && result.id == FilesProvider::kShowAllId) {
+  if (result.providerId == "Files" && result.id == LauncherFilesRole::kShowAllId) {
     setFilesScope(true);
     return;
   }

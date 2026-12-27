@@ -92,7 +92,7 @@
 #include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
-#include "shell/launcher/launcher_panel.h"
+#include "shell/launcher/launcher.h"
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/setup/setup_keep_prompt.h"
@@ -1058,12 +1058,12 @@ void Application::initIpc() {
       }
       return "ok\n";
     });
-    m_launcherPanel->setDefaultFilesResolver([resolveDefaultApp]() -> std::optional<LauncherPanel::DefaultApp> {
+    m_launcherPanel->setDefaultFilesResolver([resolveDefaultApp]() -> std::optional<Launcher::DefaultApp> {
       auto choice = resolveDefaultApp("files");
       if (!choice.has_value()) {
         return std::nullopt;
       }
-      return LauncherPanel::DefaultApp{.entry = std::move(choice->entry), .action = std::move(choice->action)};
+      return Launcher::DefaultApp{.entry = std::move(choice->entry), .action = std::move(choice->action)};
     });
   }
 

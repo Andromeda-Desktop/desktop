@@ -22,7 +22,7 @@
 #include "shell/dock/dock_in_panel.h"
 #include "shell/dock/dock_model.h"
 #include "shell/dock/dock_preview.h"
-#include "shell/dock/pinned_apps.h"
+#include "system/pinned_apps.h"
 #include "shell/focus/pressables.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"

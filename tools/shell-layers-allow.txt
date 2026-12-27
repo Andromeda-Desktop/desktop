@@ -27,7 +27,7 @@ dbus shell/settings 1
 launcher shell/bar 2
 launcher shell/control_center 3
 launcher shell/session 2
-launcher shell/settings 7
+launcher shell/settings 6
 launcher shell/wallpaper 1
 notification calendar 1
 notification config 3
@@ -46,7 +46,7 @@ shell shell/switcher 1
 shell/activity shell/settings 3
 shell/auth shell/wallpaper 2
 shell/bar capture 4
-shell/bar shell/dock 9
+shell/bar shell/dock 8
 shell/bar shell/live_activity 17
 shell/bar shell/phone 1
 shell/bar shell/settings 1
@@ -71,9 +71,7 @@ shell/dock shell/live_activity 1
 shell/dock shell/shelf 2
 shell/greeter shell/lockscreen 1
 shell/greeter shell/session 1
-shell/launcher launcher 16
-shell/launcher shell/dock 2
-shell/launcher shell/settings 1
+shell/launcher launcher 12
 shell/live_activity launcher 1
 shell/live_activity shell/bar 3
 shell/live_activity shell/desktop 1

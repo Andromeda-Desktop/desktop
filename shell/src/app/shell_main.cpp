@@ -334,7 +334,7 @@ extern "C" __attribute__((visibility("default"))) int noctalia_shell_main_v1(int
     if (std::strcmp(argv[1], "config") == 0)
       return noctalia::config::runCli(argc, argv);
     if (std::strcmp(argv[1], "dmenu") == 0)
-      return noctalia::launcher::runDmenuCli(argc, argv);
+      return andromeda::launcher::runDmenuCli(argc, argv);
     if (std::strcmp(argv[1], "plugins") == 0)
       return noctalia::plugins::runCli(argc, argv);
   }

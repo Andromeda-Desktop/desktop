@@ -20,7 +20,7 @@ namespace {
     all.resultIndices.resize(results.size());
     std::ranges::iota(all.resultIndices, std::size_t{0});
     std::ranges::stable_sort(all.resultIndices, {}, [&](std::size_t i) {
-      return results[i].providerId == "Web" ? 2 : results[i].id == FilesProvider::kShowAllId ? 1 : 0;
+      return results[i].providerId == "Web" ? 2 : results[i].id == LauncherFilesRole::kShowAllId ? 1 : 0;
     });
     return {std::move(all)};
   }

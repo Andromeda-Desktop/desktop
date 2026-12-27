@@ -6,8 +6,8 @@
 #include "launcher/search_broker.h"
 #include "launcher/usage_tracker.h"
 #include "render/core/thumbnail_service.h"
+#include "shell/launcher/launcher.h"
 #include "shell/launcher/launcher_view.h"
-#include "shell/panel/panel.h"
 #include "system/desktop_entry.h"
 #include "system/icon_resolver.h"
 #include "ui/signal.h"
@@ -38,8 +38,8 @@ class LauncherResultAdapter;
 class LauncherAppGridAdapter;
 class LauncherStartCardAdapter;
 struct LauncherStartCard;
-class FilesProvider;
-class SnippetProvider;
+class LauncherFilesRole;
+class LauncherSnippetRole;
 class LauncherSectionsAdapter;
 class Renderer;
 class Segmented;
@@ -61,21 +61,15 @@ namespace launcher_detail {
   };
 }
 
-class LauncherPanel : public Panel {
+class LauncherPanel : public Launcher {
 public:
   LauncherPanel(ConfigService* config, AccountsService* accounts, AsyncTextureCache* asyncTextures);
   ~LauncherPanel() override;
 
-  void addProvider(std::unique_ptr<LauncherProvider> provider);
-  // Drop every dynamically-registered (plugin-backed) provider, so the enabled
-  // plugin set can be re-applied without disturbing the built-in providers.
-  void clearDynamicProviders();
-  // Drop providers whose stable id starts with `prefix` (e.g. config-driven "dmenu.").
-  void clearProvidersWithIdPrefix(std::string_view prefix);
-  // Restrict the next open to a single provider (stdin/dmenu session). When set,
-  // onInputChanged queries only that provider and skips prefix routing/overview.
-  // Cleared on close.
-  void setScopedProvider(std::string_view providerId, std::string_view placeholder = {});
+  void addProvider(std::unique_ptr<LauncherProvider> provider) override;
+  void clearDynamicProviders() override;
+  void clearProvidersWithIdPrefix(std::string_view prefix) override;
+  void setScopedProvider(std::string_view providerId, std::string_view placeholder = {}) override;
 
   void create() override;
   void onOpen(std::string_view context) override;
@@ -84,37 +78,28 @@ public:
   [[nodiscard]] bool interceptPointerEvent(const PointerEvent& event, float width, float height) override;
   void onIconThemeChanged() override;
 
-  void clearUsage();
-  void syncUsageOrderingState();
+  void clearUsage() override;
+  void syncUsageOrderingState() override;
 
-  // Invoked after a terminal close when the activation copied text and the provider
-  // supports auto-paste. The host schedules virtual-keyboard paste (clipboard path).
-  void setCopiedActivationCallback(std::function<void(bool isImage)> callback) { m_onCopiedActivation = std::move(callback); }
-
-  void setOnAppLaunchCallback(std::function<void()> callback) { m_onAppLaunch = std::move(callback); }
-  // The default Files app and the action that opens a new window of it, for the Start footer's folder button.
-  struct DefaultApp {
-    DesktopEntry entry;
-    std::optional<DesktopAction> action;
-  };
-  void setDefaultFilesResolver(std::function<std::optional<DefaultApp>()> resolver) {
+  void setCopiedActivationCallback(std::function<void(bool isImage)> callback) override {
+    m_onCopiedActivation = std::move(callback);
+  }
+  void setOnAppLaunchCallback(std::function<void()> callback) override { m_onAppLaunch = std::move(callback); }
+  void setDefaultFilesResolver(std::function<std::optional<DefaultApp>()> resolver) override {
     m_defaultFiles = std::move(resolver);
   }
-  // Open windows of the app behind a desktop entry path; none hides Quit.
-  void setWindowCounter(std::function<std::size_t(const std::string&)> counter) { m_windowCounter = std::move(counter); }
-  // Closes every window of the app behind a desktop entry path; `force` ends the app at once.
-  void setQuitAppCallback(std::function<void(const std::string& entryPath, bool force)> callback) {
+  void setWindowCounter(std::function<std::size_t(const std::string&)> counter) override {
+    m_windowCounter = std::move(counter);
+  }
+  void setQuitAppCallback(std::function<void(const std::string& entryPath, bool force)> callback) override {
     m_quitApp = std::move(callback);
   }
-  // Pictures of the files a search finds.
-  void setThumbnails(ThumbnailService& thumbnails);
-  // "Add to Desktop" in the app menu (shown while desktop icons are on) and app drags dropped on the desktop.
-  // The compositor's shortcuts, for "Set Key"; nullptr when it reports none.
-  void setCompositorKeys(std::function<SettingsControl*()> compositor) { m_compositorKeys = std::move(compositor); }
-  // Runs a result of an earlier search without opening the launcher, as its key does: a switch flips, the others do
-  // what Enter does. False when it is gone.
-  bool runResult(std::string_view providerId, const std::string& id);
-  void setAddToDesktopCallback(std::function<void(const std::filesystem::path&)> callback) {
+  void setThumbnails(ThumbnailService& thumbnails) override;
+  void setCompositorKeys(std::function<SettingsControl*()> compositor) override {
+    m_compositorKeys = std::move(compositor);
+  }
+  bool runResult(std::string_view providerId, const std::string& id) override;
+  void setAddToDesktopCallback(std::function<void(const std::filesystem::path&)> callback) override {
     m_addToDesktop = std::move(callback);
   }
 
@@ -300,8 +285,8 @@ private:
   void toggleModeDrop(std::size_t index);
   void syncEmojiStrip();
   [[nodiscard]] bool pillExpanded() const;
-  [[nodiscard]] FilesProvider* filesProvider() const;
-  [[nodiscard]] SnippetProvider* snippetProvider() const;
+  [[nodiscard]] LauncherFilesRole* filesProvider() const;
+  [[nodiscard]] LauncherSnippetRole* snippetProvider() const;
   void showProviderOverview();
   void showSessionActions();
   [[nodiscard]] bool usesBrowserLayout() const;

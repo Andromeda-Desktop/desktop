@@ -1,4 +1,4 @@
-#include "shell/settings/shortcut_actions.h"
+#include "compositors/shortcut_actions.h"
 
 #include <algorithm>
 #include <array>

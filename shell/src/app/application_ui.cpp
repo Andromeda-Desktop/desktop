@@ -67,7 +67,7 @@
 #include "launcher/clipboard_provider.h"
 #include "launcher/command_provider.h"
 #include "launcher/emoji_provider.h"
-#include "shell/settings/shortcut_actions.h"
+#include "compositors/shortcut_actions.h"
 #include "launcher/math_provider.h"
 #include "launcher/panel_provider.h"
 #include "launcher/settings_provider.h"
@@ -108,7 +108,7 @@
 #include "shell/display_mode/display_mode_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/lockscreen/lock_surface.h"
-#include "shell/launcher/launcher_panel.h"
+#include "shell/launcher/launcher.h"
 #include "shell/notification_center/notification_center_panel.h"
 #include "shell/osk/osk_overlay.h"
 #include "shell/calendar_panel/calendar_panel.h"
@@ -1027,8 +1027,7 @@ void Application::initPanelManagerAndPanels() {
   ControlCenterPanel* controlCenterPanelPtr = controlCenterPanel.get();
   m_panelManager.registerPanel("control-center", std::move(controlCenterPanel));
   {
-    auto launcherPanel =
-        std::make_unique<LauncherPanel>(&m_configService, m_accountsService.get(), &m_asyncTextureCache);
+    auto launcherPanel = createLauncher(&m_configService, m_accountsService.get(), &m_asyncTextureCache);
     auto apps = std::make_unique<AppProvider>(&m_configService, &m_compositorPlatform);
     AppProvider* const appProvider = apps.get();
     launcherPanel->addProvider(std::move(apps));

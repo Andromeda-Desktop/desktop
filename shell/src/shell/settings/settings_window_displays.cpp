@@ -10,7 +10,7 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_content_games.h"
 #include "shell/settings/settings_window.h"
-#include "shell/settings/shortcut_actions.h"
+#include "compositors/shortcut_actions.h"
 #include "system/game_tools.h"
 #include "system/app_identity.h"
 #include "system/desktop_entry.h"

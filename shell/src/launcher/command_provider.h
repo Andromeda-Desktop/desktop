@@ -2,6 +2,7 @@
 
 #include "compositors/settings_control.h"
 #include "core/timer_manager.h"
+#include "launcher/habit_text.h"
 #include "launcher/launcher_provider.h"
 
 #include <functional>
@@ -70,8 +71,6 @@ namespace launcher {
     std::string key;
     bool named = true; // false: the title is the compositor's one-line summary, which ranks lower
   };
-  // A compositor chord as rows show it: "SUPER+SHIFT+S" is "Super Shift S".
-  [[nodiscard]] std::string chordText(std::string_view chord);
   [[nodiscard]] std::vector<Command>
   commands(const std::vector<CompositorAction>& actions, const std::vector<CompositorKeybind>& keybinds);
   [[nodiscard]] std::vector<LauncherResult> commandResults(const std::vector<Command>& commands, std::string_view text);

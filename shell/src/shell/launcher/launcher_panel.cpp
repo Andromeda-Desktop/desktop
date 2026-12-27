@@ -19,6 +19,11 @@ LauncherPanel::LauncherPanel(ConfigService* config, AccountsService* accounts, A
 
 LauncherPanel::~LauncherPanel() = default;
 
+std::unique_ptr<Launcher>
+createLauncher(ConfigService* config, AccountsService* accounts, AsyncTextureCache* asyncTextures) {
+  return std::make_unique<LauncherPanel>(config, accounts, asyncTextures);
+}
+
 bool LauncherPanel::usesBrowserLayout() const {
   return m_scopedProviderId.empty()
       && (m_config == nullptr || m_config->config().shell.launcher.layout == ShellConfig::LauncherLayout::Full);

@@ -425,7 +425,6 @@ _noctalia_source_paths = [
   'src/notes/notes_service.cpp',
   'src/calendar/sync_failure.cpp',
   'src/calendar/vdir_reader.cpp',
-  'src/config/atomic_file.cpp',
   'src/config/change_journal.cpp',
   'src/config/config_export.cpp',
   'src/config/config_merge.cpp',
@@ -498,7 +497,6 @@ _noctalia_source_paths = [
   'src/launcher/sticker_provider.cpp',
   'src/launcher/symbol_provider.cpp',
   'src/launcher/web_search_provider.cpp',
-  'src/launcher/web_links.cpp',
   'src/launcher/quicklink_provider.cpp',
   'src/launcher/store_provider.cpp',
   'src/launcher/script_provider.cpp',
@@ -506,11 +504,7 @@ _noctalia_source_paths = [
   'src/launcher/focus_provider.cpp',
   'src/launcher/wallpaper_provider.cpp',
   'src/launcher/window_provider.cpp',
-  'src/launcher/launcher_actions.cpp',
-  'src/launcher/search_broker.cpp',
-  'src/launcher/search_ranker.cpp',
   'src/launcher/timer_provider.cpp',
-  'src/launcher/usage_tracker.cpp',
   'src/net/http_client.cpp',
   'src/net/uri.cpp',
   'src/net/url_open.cpp',
@@ -590,7 +584,7 @@ _noctalia_source_paths = [
   'src/shell/dock/dock_drop.cpp',
   'src/shell/dock/dock_items.cpp',
   'src/shell/dock/dock_model.cpp',
-  'src/shell/dock/pinned_apps.cpp',
+  'src/system/pinned_apps.cpp',
   'src/shell/desktop/desktop_widget.cpp',
   'src/shell/desktop/desktop_widget_factory.cpp',
   'src/shell/desktop/desktop_widget_settings_registry.cpp',
@@ -632,7 +626,6 @@ _noctalia_source_paths = [
   'src/shell/control_center/shortcut_registry.cpp',
   'src/shell/control_center/sheet/weather_page.cpp',
   'src/shell/control_center/sheet/power_menu_page.cpp',
-  'src/shell/launcher/launcher_panel.cpp',
   'src/shell/notification_center/notification_center_model.cpp',
   'src/shell/notification_center/notification_center_panel.cpp',
   'src/shell/notification_center/notification_icon.cpp',
@@ -643,14 +636,6 @@ _noctalia_source_paths = [
   'src/shell/stats/game_part.cpp',
   'src/shell/stats/game_view.cpp',
   'src/shell/stats/stats_panel.cpp',
-  'src/shell/launcher/launcher_panel_actions.cpp',
-  'src/shell/launcher/launcher_panel_habits.cpp',
-  'src/shell/launcher/launcher_panel_suggestions.cpp',
-  'src/shell/launcher/launcher_panel_control.cpp',
-  'src/shell/launcher/launcher_panel_input.cpp',
-  'src/shell/launcher/launcher_panel_modes.cpp',
-  'src/shell/launcher/launcher_panel_navigation.cpp',
-  'src/shell/launcher/launcher_panel_start.cpp',
   'src/shell/switcher/window_switcher.cpp',
   'src/shell/switcher/window_switcher_style.cpp',
   'src/shell/switcher/window_switcher_carousel_style.cpp',
@@ -768,7 +753,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_window_displays.cpp',
   'src/shell/settings/settings_content_input.cpp',
   'src/shell/settings/settings_content_shortcuts.cpp',
-  'src/shell/settings/shortcut_actions.cpp',
+  'src/compositors/shortcut_actions.cpp',
   'src/shell/settings/settings_window_input.cpp',
   'src/shell/settings/settings_content_datetime.cpp',
   'src/shell/settings/settings_window_changes.cpp',
@@ -1304,6 +1289,53 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
   cpp_args: _noctalia_cpp_args,
 )
 
+atomic_file_lib = static_library('atomic_file',
+  sources: files('src/config/atomic_file.cpp'),
+  dependencies: [desk_ui_dep],
+  include_directories: _noctalia_inc,
+  cpp_args: _noctalia_cpp_args,
+)
+
+launcher_model_lib = static_library('launcher_model',
+  sources: files(
+    'src/launcher/launcher_actions.cpp',
+    'src/launcher/search_broker.cpp',
+    'src/launcher/search_ranker.cpp',
+    'src/launcher/usage_tracker.cpp',
+    'src/launcher/web_links.cpp',
+    'src/launcher/habit_text.cpp',
+    'src/launcher/provider_roles.cpp',
+  ),
+  dependencies: [desk_ui_dep, desk_system_dep],
+  link_with: atomic_file_lib,
+  include_directories: _noctalia_inc,
+  cpp_args: _noctalia_cpp_args,
+)
+
+launcher_model_dep = declare_dependency(
+  link_with: [launcher_model_lib, atomic_file_lib],
+  dependencies: [desk_ui_dep, desk_system_dep],
+  include_directories: _noctalia_inc,
+  compile_args: _noctalia_compile_definitions,
+)
+
+launcher_lib = static_library('launcher',
+  sources: files(
+    'src/shell/launcher/launcher_panel.cpp',
+    'src/shell/launcher/launcher_panel_actions.cpp',
+    'src/shell/launcher/launcher_panel_control.cpp',
+    'src/shell/launcher/launcher_panel_habits.cpp',
+    'src/shell/launcher/launcher_panel_input.cpp',
+    'src/shell/launcher/launcher_panel_modes.cpp',
+    'src/shell/launcher/launcher_panel_navigation.cpp',
+    'src/shell/launcher/launcher_panel_start.cpp',
+    'src/shell/launcher/launcher_panel_suggestions.cpp',
+  ) + _protocol_headers,
+  dependencies: _noctalia_dependencies,
+  include_directories: _noctalia_inc,
+  cpp_args: _noctalia_cpp_args,
+)
+
 noctalia_core_lib = static_library('noctalia_core',
   sources: _noctalia_sources + _protocol_sources + _protocol_headers + [_git_revision_h],
   dependencies: _noctalia_dependencies,
@@ -1319,8 +1351,21 @@ noctalia_cold_lib = static_library('noctalia_cold',
   cpp_args: _noctalia_cpp_args + _noctalia_cold_args,
 )
 
+_shell_module_libs = [
+  noctalia_core_lib,
+  noctalia_cold_lib,
+  noctalia_auth_ui_lib,
+  launcher_lib,
+  launcher_model_lib,
+  atomic_file_lib,
+]
+_shell_module_objects = []
+foreach _lib : _shell_module_libs
+  _shell_module_objects += _lib.extract_all_objects(recursive: false)
+endforeach
+
 noctalia_core_dep = declare_dependency(
-  link_with: [noctalia_core_lib, noctalia_cold_lib, noctalia_auth_ui_lib],
+  link_with: _shell_module_libs,
   dependencies: _noctalia_test_dependencies,
   include_directories: _noctalia_inc,
   compile_args: _noctalia_compile_definitions,
@@ -1335,8 +1380,7 @@ noctalia_shell_module = shared_module('andromeda-shell',
   dependencies: _noctalia_dependencies,
   include_directories: _noctalia_inc,
   cpp_args: _noctalia_cpp_args,
-  objects: [noctalia_core_lib.extract_all_objects(recursive: false), noctalia_cold_lib.extract_all_objects(recursive: false),
-    noctalia_auth_ui_lib.extract_all_objects(recursive: false)],
+  objects: _shell_module_objects,
   link_args: ['-Wl,-Bsymbolic', '-Wl,-z,defs', '-Wl,--version-script=' + meson.current_source_dir() / 'src/app/shell_module.map'],
   link_depends: files('src/app/shell_module.map'),
   name_prefix: '',
@@ -1639,7 +1683,6 @@ if build_tests
     'iwd_diagnostics',
     'jxl_decoder',
     'keyboard_layout_label',
-    'launcher_actions',
     'launcher_category_state',
     'launcher_full_look',
     'launcher_panel_pick',
@@ -1649,7 +1692,6 @@ if build_tests
     'window_provider',
     'command_provider',
     'typed_path',
-    'web_links',
     'quicklink_provider',
     'store_provider',
     'script_provider',
@@ -1760,8 +1802,6 @@ if build_tests
     'screenshot_ipc_request',
     'scrollbar_geometry',
     'selection_list',
-    'search_broker',
-    'search_ranker',
     'secret_store',
     'secret_service_state',
     'security_primitives',
@@ -1834,7 +1874,6 @@ if build_tests
     'workspaces_widget',
     'zoom_pan',
     'xdg_autostart',
-    'launcher_view',
     'launcher_settings',
     'menu_provider',
     'notification_center_model',
@@ -1853,36 +1892,50 @@ if build_tests
     'voice_typing',
   ]
 
-  foreach test_name : _cpp_test_names
-    if test_name == 'plugin_git_export' and not git_program.found()
-      continue
-    endif
-    test_exe = executable(test_name + '_test',
-      sources: files('tests' / (test_name + '_test.cpp')),
-      dependencies: noctalia_core_dep,
-      override_options: ['b_ndebug=false'],
-    )
-    test_args = []
-    if test_name == 'app_access' or test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows' or test_name == 'settings_search'
-      test_args = [_assets_dir]
-    elif test_name == 'setup_words'
-      test_args = [_assets_dir]
-    elif test_name == 'theme_package'
-      test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']
-    elif test_name == 'settings_scopes'
-      test_args = [meson.project_source_root() / 'protocols' / 'settings-scopes.toml']
-    elif test_name == 'i18n_supported_languages'
-      test_args = [_assets_dir / 'translations']
-    elif test_name == 'settings_rows_generated'
-      test_args = [
-        meson.project_source_root() / 'tests' / 'settings_rows_generated' / 'hand_written_rows.tsv',
-        _assets_dir / 'translations' / 'en.json',
-        meson.project_source_root() / 'tests' / 'settings_rows_generated' / 'hand_written_allowed.tsv',
-      ]
-    endif
-    # render_occlusion: 12800 GPU renders with readback; ~40 s on a debug build, more on llvmpipe.
-    test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
-      timeout: test_name == 'render_occlusion' ? 240 : 30)
+  _launcher_model_test_names = [
+    'launcher_actions',
+    'launcher_view',
+    'search_broker',
+    'search_ranker',
+    'web_links',
+  ]
+
+  foreach _test_group : [
+    [noctalia_core_dep, _cpp_test_names],
+    [launcher_model_dep, _launcher_model_test_names],
+  ]
+    _test_dep = _test_group[0]
+    foreach test_name : _test_group[1]
+      if test_name == 'plugin_git_export' and not git_program.found()
+        continue
+      endif
+      test_exe = executable(test_name + '_test',
+        sources: files('tests' / (test_name + '_test.cpp')),
+        dependencies: _test_dep,
+        override_options: ['b_ndebug=false'],
+      )
+      test_args = []
+      if test_name == 'app_access' or test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows' or test_name == 'settings_search'
+        test_args = [_assets_dir]
+      elif test_name == 'setup_words'
+        test_args = [_assets_dir]
+      elif test_name == 'theme_package'
+        test_args = [meson.project_source_root() / 'protocols' / 'theme-vocabulary.toml']
+      elif test_name == 'settings_scopes'
+        test_args = [meson.project_source_root() / 'protocols' / 'settings-scopes.toml']
+      elif test_name == 'i18n_supported_languages'
+        test_args = [_assets_dir / 'translations']
+      elif test_name == 'settings_rows_generated'
+        test_args = [
+          meson.project_source_root() / 'tests' / 'settings_rows_generated' / 'hand_written_rows.tsv',
+          _assets_dir / 'translations' / 'en.json',
+          meson.project_source_root() / 'tests' / 'settings_rows_generated' / 'hand_written_allowed.tsv',
+        ]
+      endif
+      # render_occlusion: 12800 GPU renders with readback; ~40 s on a debug build, more on llvmpipe.
+      test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
+        timeout: test_name == 'render_occlusion' ? 240 : 30)
+    endforeach
   endforeach
 
   fake_nvml = shared_library('nvidia-ml',
