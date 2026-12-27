@@ -3,12 +3,14 @@
 #include "core/latest_request.h"
 #include "core/poll_source.h"
 #include "core/sys/sys.h"
+#include "cut_view.h"
 #include "transport_progress.h"
 #include "video_scaling.h"
 
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -186,6 +188,15 @@ public:
   void setSubtitleCeiling(int percent = 150);
   // The pixels the video is drawn into: mpv resizes the picture with the cheapest filter that keeps its detail there.
   void setViewSize(int width, int height);
+  // How the video is shown: turned by quarters clockwise more than its file asks for, a part of its stored pixels (none:
+  // all), and what stays free around it as shares of the view: left, top, right, bottom.
+  struct Framing {
+    int turns = 0;
+    std::optional<video_cut::StoredRect> crop;
+    std::array<float, 4> free{};
+    bool operator==(const Framing&) const = default;
+  };
+  void setFraming(const Framing& framing);
   // A paused, local-only software frame on a worker, independent of the playing handle.
   [[nodiscard]] static std::vector<std::uint8_t> preview(const std::string& path, int second, int width, int height);
 
@@ -241,6 +252,7 @@ private:
   void updateScaling();
   bool m_ownScaling = true; // false when ANDROMEDA_PLAYER_MPV_OPTIONS names a filter or places the picture
   VideoShape m_shape;
+  Framing m_framing;
   VideoScaling m_scaling = VideoScaling::Standard;
   int m_viewWidth = 0;
   int m_viewHeight = 0;

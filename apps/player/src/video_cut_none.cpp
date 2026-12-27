@@ -13,8 +13,8 @@ namespace video_cut {
   double nextPicture(const std::filesystem::path& /*file*/, double at, bool /*forward*/) { return at; }
   Facts look(const std::filesystem::path& /*file*/) { return {}; }
 
-  std::vector<Picture> pictures(const std::filesystem::path& /*file*/, const std::vector<double>& times, double /*slack*/, int /*width*/,
-                                int /*height*/, const std::atomic<bool>& /*stop*/) {
+  std::vector<Picture> pictures(const std::filesystem::path& /*file*/, const View& /*view*/, const std::vector<double>& times,
+                                double /*slack*/, int /*width*/, int /*height*/, const std::atomic<bool>& /*stop*/) {
     return std::vector<Picture>(times.size());
   }
 

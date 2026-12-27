@@ -52,7 +52,10 @@ namespace {
   ColorSpec black(float alpha) { return fixedColorSpec(rgba(0.0F, 0.0F, 0.0F, alpha)); }
 } // namespace
 
-float CutPanel::panelHeight(float scale) {
+float CutPanel::panelHeight(float scale, bool low) {
+  if (low) {
+    return std::round((2.0F * kPad + Tokens::sizeControlL) * scale);
+  }
   return std::round((kPad + Tokens::sizeControlL + 14.0F + kStrip + Tokens::spaceP8 + Tokens::typeFootnote.line + Tokens::spaceP12) * scale);
 }
 
@@ -84,6 +87,12 @@ CutPanel::CutPanel(float scale, const CutList& list, CutPictures& pictures, Acti
   m_split = tool(*tools, "scissors", i18n::tr("player.cut.split"), "player.cut.split-tip", [this] { m_actions.split(); });
   m_remove = tool(*tools, "trash", i18n::tr("player.cut.remove"), "player.cut.remove-tip", [this] { m_actions.remove(); });
   m_add = tool(*tools, "plus", i18n::tr("player.cut.add"), "player.cut.add-tip", [this] { m_actions.add(); });
+  // In place of these three while the picture is cropped.
+  m_shape = tool(*tools, "chevron-down", i18n::tr("player.cut.shape-any"), "player.cut.shape-tip", [this] { m_actions.shapes(*m_shape); });
+  m_shape->setGlyphTrailing(true);
+  m_whole = tool(*tools, "maximize", i18n::tr("player.cut.whole"), "player.cut.whole-tip", [this] { m_actions.whole(); });
+  m_crop = tool(*tools, "crop", i18n::tr("player.cut.crop"), "player.cut.crop-tip", [this] { m_actions.crop(); });
+  m_turn = tool(*tools, "rotate-clockwise", i18n::tr("player.cut.turn"), "player.cut.turn-tip", [this] { m_actions.turn(); });
   addChild(std::move(tools));
   const auto pill = [&](Button** out, ButtonVariant variant, const char* name, std::function<void()> action) {
     addChild(ui::button({.out = out, .text = i18n::tr(name), .fontSize = text, .controlHeight = side, .variant = variant,
@@ -181,6 +190,21 @@ bool CutPanel::setState(const State& state) {
   m_split->setEnabled(state.canSplit);
   m_remove->setEnabled(state.canRemove);
   m_save->setEnabled(state.canSave);
+  m_whole->setEnabled(state.cropped);
+  for (Button* button : {m_split, m_remove, m_add, m_shape, m_whole}) {
+    const bool shown = state.cropping == (button == m_shape || button == m_whole);
+    button->setVisible(shown);
+    button->setParticipatesInLayout(shown);
+  }
+  if (state.cropping) {
+    m_shape->setText(state.shape);
+    m_shape->accessibleState().name = i18n::tr("player.cut.shape-is", "shape", state.shape);
+  }
+  const std::string crop = i18n::tr(state.cropping ? "player.cut.crop-done" : "player.cut.crop");
+  m_crop->setGlyph(state.cropping ? "check" : "crop");
+  m_crop->setText(crop);
+  m_crop->setTooltip(i18n::tr(state.cropping ? "player.cut.crop-done-tip" : "player.cut.crop-tip"));
+  m_crop->accessibleState().name = crop;
   for (Node* node : std::initializer_list<Node*>{m_play, m_now, m_all, m_tools, m_save, m_head, m_frame, m_handles[0], m_handles[1]}) {
     node->setVisible(!busy);
   }
@@ -199,6 +223,12 @@ bool CutPanel::setState(const State& state) {
   }
   markLayoutDirty();
   return true;
+}
+
+void CutPanel::setLow(bool low) {
+  if (std::exchange(m_low, low) != low) {
+    markLayoutDirty();
+  }
 }
 
 void CutPanel::layRow(Renderer& renderer, float width) {
@@ -224,7 +254,7 @@ void CutPanel::layRow(Renderer& renderer, float width) {
   }
   // What has no room leaves in this order: the words of the tools, the whole length, Cancel (Back and Escape do it too).
   const auto needs = [&](bool words, bool all, bool cancel) {
-    for (Button* button : {m_split, m_remove, m_add}) {
+    for (Button* button : {m_split, m_remove, m_add, m_whole, m_crop, m_turn}) { // the shape is its word
       button->label()->setVisible(words);
       button->label()->setParticipatesInLayout(words);
       button->markLayoutDirty();
@@ -270,22 +300,28 @@ void CutPanel::layTiles(Renderer& renderer, Tiles& tiles, const CutPiece& piece,
   const double pixels = static_cast<double>(width) / (to - from); // of one second
   constexpr float kNarrowest = 0.45F;
   constexpr float kWidest = 2.4F;
-  const float aspect = std::clamp(static_cast<float>(piece.facts.width) / static_cast<float>(std::max(1, piece.facts.height)), kNarrowest, kWidest);
+  // The crop has a frame of its own in the window meanwhile.
+  const video_cut::View view = m_state.cropping ? video_cut::View{.turns = piece.view.turns} : piece.view;
+  const CutPictures::Source source{.file = piece.file, .view = view};
+  const bool turned = view.turns % 2 != 0;
+  const double across = (turned ? piece.facts.height : piece.facts.width) * view.width;
+  const double down = (turned ? piece.facts.width : piece.facts.height) * view.height;
+  const float aspect = std::clamp(static_cast<float>(across / std::max(1.0, down)), kNarrowest, kWidest);
   const float tile = std::max(1.0F, std::round(height * aspect));
   const double step = static_cast<double>(tile) / pixels;
   constexpr double kSameStep = 0.001;
-  if (tiles.file != piece.file || std::abs(step - tiles.step) > step * kSameStep) {
+  if (tiles.source != source || std::abs(step - tiles.step) > step * kSameStep) {
     for (const auto& [number, image] : tiles.images) {
       (void)tiles.clip->removeChild(image);
     }
     tiles.images.clear();
     tiles.shown.clear();
-    tiles.file = piece.file;
+    tiles.source = source;
     tiles.step = step;
   }
-  const auto view = static_cast<double>(m_view->width());
+  const auto seen = static_cast<double>(m_view->width());
   const auto first = static_cast<long>(std::floor((from + std::max(0.0, -static_cast<double>(x)) / pixels) / tiles.step));
-  const auto last = static_cast<long>(std::floor((to - std::max(0.0, static_cast<double>(x + width) - view) / pixels - 1e-6) / tiles.step));
+  const auto last = static_cast<long>(std::floor((to - std::max(0.0, static_cast<double>(x + width) - seen) / pixels - 1e-6) / tiles.step));
   std::erase_if(tiles.images, [&](const auto& entry) {
     if (entry.first >= first && entry.first <= last) {
       return false;
@@ -305,8 +341,8 @@ void CutPanel::layTiles(Renderer& renderer, Tiles& tiles, const CutPiece& piece,
     }
     image->setPosition(static_cast<float>((static_cast<double>(number) * tiles.step - from) * pixels), 0.0F);
     const double time = std::clamp((static_cast<double>(number) + 0.5) * tiles.step, 0.0, piece.facts.length);
-    m_wanted.push_back({.file = piece.file, .time = time, .slack = tiles.step / 2.0, .width = pictureWidth, .height = pictureHeight});
-    const CutPictures::Found found = m_pictures.find(piece.file, time);
+    m_wanted.push_back({.source = source, .time = time, .slack = tiles.step / 2.0, .width = pictureWidth, .height = pictureHeight});
+    const CutPictures::Found found = m_pictures.find(source, time);
     if (found.picture != nullptr && !found.picture->pixels.empty() && (!tiles.shown.contains(number) || tiles.shown[number] != found.stamp)) {
       tiles.shown[number] = found.stamp;
       const video_cut::Picture& picture = *found.picture;
@@ -326,6 +362,7 @@ void CutPanel::doLayout(Renderer& renderer) {
   const float top = (kPad + Tokens::sizeControlL + 14.0F) * s;
   m_strip->setPosition(pad, top - past);
   m_strip->setSize(stripWidth, kStrip * s + 2.0F * past);
+  m_strip->setVisible(!m_low);
   m_view->setPosition(0.0F, past - kFrame * s);
   m_view->setSize(stripWidth, (kStrip + 2.0F * kFrame) * s);
 
@@ -362,7 +399,7 @@ void CutPanel::doLayout(Renderer& renderer) {
     // In the middle of what is seen of the piece.
     const float from = std::max(0.0F, span.x);
     const float to = std::min(stripWidth, span.right());
-    shown.length->setVisible(!m_state.saving && to - from >= size.width);
+    shown.length->setVisible(!m_state.saving && !m_low && to - from >= size.width);
     shown.length->arrange(renderer, {.x = std::round(pad + (from + to - size.width) / 2.0F), .y = std::round(labels), .width = size.width, .height = size.height});
   }
   // What was cut off outside, beside its piece.

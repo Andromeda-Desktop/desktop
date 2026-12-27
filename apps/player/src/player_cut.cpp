@@ -38,7 +38,7 @@ namespace {
 
   // For mpv: the pieces one after another, or the file itself while it is whole.
   std::string preview(const CutList& list) {
-    if (!list.changed()) {
+    if (list.whole()) {
       return list.pieces().front().file.string();
     }
     // mpv leaves a picture out that is before the beginning, and the numbers here are rounded.
@@ -52,8 +52,11 @@ namespace {
     return out;
   }
 
-  // "Holiday (cut).mp4" beside the video; in Videos when its folder can't be written.
-  fs::path copyFor(const fs::path& first) {
+  // "Holiday (cut).mp4" beside the video, or what else was done to it; in Videos when its folder can't be written.
+  fs::path copyFor(const CutList& list) {
+    const CutPiece& piece = list.pieces().front();
+    const fs::path& first = piece.file;
+    const std::string kind = !list.whole() ? "player.cut.copy-name" : piece.view.whole() ? "player.cut.turned-name" : "player.cut.cropped-name";
     std::error_code ec;
     fs::path folder = first.parent_path();
     if (::access(folder.c_str(), W_OK) != 0) {
@@ -63,9 +66,9 @@ namespace {
     }
     const std::string extension = video_cut::extensionFor(first);
     const std::string name = first.stem().string();
-    fs::path out = folder / (i18n::tr("player.cut.copy-name", "name", name) + extension);
+    fs::path out = folder / (i18n::tr(kind, "name", name) + extension);
     for (int number = 2; fs::exists(out, ec); ++number) {
-      out = folder / (i18n::tr("player.cut.copy-name-number", "name", name, "number", number) + extension);
+      out = folder / (i18n::tr(kind + "-number", "name", name, "number", number) + extension);
     }
     return out;
   }
@@ -128,7 +131,7 @@ void PlayerWindow::openCut(CutList pieces) {
   if (st.muted) {
     engine.toggleMute();
   }
-  const bool whole = !m_cut->list.changed();
+  const bool whole = m_cut->list.whole();
   m_cut->at = whole ? std::clamp(st.position, 0.0, std::max(0.0, m_cut->list.length() - kPicture)) : 0.0;
   playCut(MpvPlayer::LoadMode::ReplaceAndHold);
   resetControls();
@@ -186,6 +189,13 @@ std::unique_ptr<CutPanel> PlayerWindow::buildCutPanel(float scale, float width) 
           .split = [this] { splitCut(); },
           .remove = [this] { removeCutPiece(); },
           .add = [this] { chooseClips(); },
+          .crop = [this] { cropCut(!m_cut->cropping); },
+          .turn = [this] { turnCut(false); },
+          .shapes = [this](Button& anchor) { cutShapes(anchor); },
+          .whole = [this] {
+            m_cut->shape = CropShape::free();
+            showCutView({.turns = m_cut->shown().view.turns});
+          },
           .cancel = [this] { leaveCut(); },
           .save = [this] { saveCut(); },
           .seek = [this](double time) { seekCut(time); },
@@ -216,6 +226,7 @@ std::unique_ptr<CutPanel> PlayerWindow::buildCutPanel(float scale, float width) 
             cut.at = end == CutList::End::From ? cut.list.begins(index) : std::max(0.0, cut.list.begins(index + 1) - kPicture);
             cut.wanted = end == CutList::End::From ? piece.from : std::max(piece.from, piece.to - kPicture);
             flushCutSeek();
+            showCutPicture();
             cut.panel->setTime(cut.at);
             cut.panel->refresh();
             m_window->invalidate();
@@ -242,20 +253,34 @@ std::unique_ptr<Node> PlayerWindow::buildCut(Renderer& renderer, float width, fl
   m_cut->panel = panel.get();
   m_controlsBar = panel.get();
   m_capsuleFill = panel->fill();
+  auto frame = std::make_unique<CropFrame>(s, CropFrame::Host{
+      .begin = [this] { m_cut->list.hold(); },
+      .change = [this](const video_cut::View& view) {
+        m_cut->list.show(m_cut->shown().file, view);
+        showCutPicture();
+        showCutState();
+      },
+      .end = [this] {
+        m_cut->list.settle();
+        noteCutView();
+        showCutState();
+      }});
+  m_cut->frame = frame.get();
   panel->setTime(m_cut->at);
   showCutState();
   content->setPlace([this, area = area.get(), panel = panel.get(), s](float w, float h) {
     area->setSize(w, h);
-    panel->setSize(CutPanel::panelWidth(w, s), CutPanel::panelHeight(s));
-    panel->setPosition(std::round((w - panel->width()) / 2.0F), h - Tokens::spaceP24 * s - panel->height());
+    placeCutPanel(w, h);
     if (m_videoTop != nullptr) {
       m_videoTop->setSize(w, Tokens::sizeControlM * s);
     }
     if (m_toast.has_value()) {
       m_toast->resize(w, panel->y());
     }
+    showCutPicture();
   });
   content->addChild(std::move(area));
+  content->addChild(std::move(frame));
   if (m_toast.has_value()) {
     m_toast->attach(*content, renderer, s, width, height);
   }
@@ -285,6 +310,10 @@ void PlayerWindow::syncCut() {
   if (m_cut == nullptr) {
     return;
   }
+  takeEarlyKeys();
+  if (m_cut == nullptr) {
+    return;
+  }
   CutSession& cut = *m_cut;
   const MpvPlayer::State& st = cut.preview.engine().state();
   flushCutSeek();
@@ -294,8 +323,148 @@ void PlayerWindow::syncCut() {
       m_window->invalidate();
     }
   }
+  showCutPicture();
   showCutState();
   updateInhibit();
+}
+
+// The window shows one file at a time, and its view is what is cropped and turned. At a join of two that are seen
+// differently the preview changes with the first picture behind it.
+void PlayerWindow::showCutPicture() {
+  CutSession& cut = *m_cut;
+  if (cut.panel == nullptr || cut.frame == nullptr || m_stage == nullptr) {
+    return;
+  }
+  const CutPiece& piece = cut.shown();
+  const video_cut::Facts& facts = piece.facts;
+  MpvPlayer::Framing framing{.turns = piece.view.turns};
+  cut.frame->setVisible(cut.cropping);
+  if (!cut.cropping) {
+    if (!piece.view.whole()) {
+      framing.crop = video_cut::storedRect(piece.view, facts.storedWidth, facts.storedHeight, facts.storedTurns);
+    }
+    cut.preview.engine().setFraming(framing);
+    return;
+  }
+  // All of it, between the title and the panel.
+  const float s = m_window->uiScale();
+  const float w = m_stage->width();
+  const float h = m_stage->height();
+  const float side = Tokens::spaceP32 * s;
+  const float top = m_videoTop != nullptr ? m_videoTop->y() + m_videoTop->height() + Tokens::spaceP16 * s : side;
+  const float bottom = std::max(top + 1.0F, cut.panel->y() - Tokens::spaceP24 * s);
+  framing.free = {side / w, top / h, side / w, (h - bottom) / h};
+  cut.preview.engine().setFraming(framing);
+  const bool turned = piece.view.turns % 2 != 0;
+  const auto across = static_cast<float>(turned ? facts.height : facts.width);
+  const auto down = static_cast<float>(turned ? facts.width : facts.height);
+  const float zoom = std::min((w - 2.0F * side) / across, (bottom - top) / down);
+  const float past = CropFrame::reach(s);
+  const float x = (w - across * zoom) / 2.0F;
+  const float y = (top + bottom - down * zoom) / 2.0F;
+  if (std::abs(cut.frame->x() + past - x) > 0.5F || std::abs(cut.frame->y() + past - y) > 0.5F
+      || std::abs(cut.frame->width() - 2.0F * past - across * zoom) > 0.5F) {
+    kLog.debug("the picture to crop at {:.0f} {:.0f}, {:.0f} x {:.0f}", x, y, across * zoom, down * zoom);
+  }
+  cut.frame->setPosition(x - past, y - past);
+  cut.frame->setSize(across * zoom + 2.0F * past, down * zoom + 2.0F * past);
+  if (cut.frame->show(facts.width, facts.height, piece.view, cut.shape)) {
+    m_window->invalidate();
+  }
+}
+
+// In a small window the strip gives its place to the picture while that is cropped.
+void PlayerWindow::placeCutPanel(float width, float height) {
+  const float s = m_window->uiScale();
+  constexpr float kLowest = 420.0F;
+  const bool low = m_cut->cropping && height < kLowest * s;
+  CutPanel& panel = *m_cut->panel;
+  panel.setLow(low);
+  panel.setSize(CutPanel::panelWidth(width, s), CutPanel::panelHeight(s, low));
+  panel.setPosition(std::round((width - panel.width()) / 2.0F), height - (low ? Tokens::spaceP12 : Tokens::spaceP24) * s - panel.height());
+}
+
+void PlayerWindow::noteCutView() const {
+  const video_cut::View& view = m_cut->shown().view;
+  kLog.debug("the video turned by {} and {:.3f} x {:.3f} of it", view.turns, view.width, view.height);
+}
+
+void PlayerWindow::cropCut(bool on) {
+  CutSession& cut = *m_cut;
+  if (cut.saving.has_value() || cut.cropping == on || cut.panel == nullptr) {
+    return;
+  }
+  cut.cropping = on;
+  if (!on && cut.frame->area()->focused()) {
+    m_window->input().setFocus(nullptr);
+  }
+  placeCutPanel(m_stage->width(), m_stage->height());
+  showCutPicture();
+  showCutState();
+  cut.panel->refresh();
+  m_window->invalidate();
+}
+
+void PlayerWindow::showCutView(const video_cut::View& view) {
+  CutSession& cut = *m_cut;
+  if (cut.saving.has_value() || cut.panel == nullptr || cut.panel->dragging() || cut.frame->dragging()) {
+    return;
+  }
+  cut.list.hold();
+  cut.list.show(cut.shown().file, view);
+  cut.list.settle();
+  noteCutView();
+  showCutPicture();
+  showCutState();
+  cut.panel->refresh();
+  m_window->invalidate();
+}
+
+void PlayerWindow::turnCut(bool left) {
+  m_cut->shape = m_cut->shape.turned();
+  showCutView(CropFrame::turned(m_cut->shown().view, left));
+}
+
+// One undo for a key that is held.
+void PlayerWindow::nudgeCrop(float dx, float dy, bool size, bool again) {
+  if (m_cut->frame->dragging() || m_cut->saving.has_value()) {
+    return;
+  }
+  if (!again) {
+    m_cut->list.hold();
+  }
+  m_cut->frame->nudge(dx, dy, size);
+  if (!again) {
+    m_cut->list.settle();
+  }
+  noteCutView();
+}
+
+void PlayerWindow::shapeCut(CropShape shape) {
+  m_cut->shape = shape;
+  const CutPiece& piece = m_cut->shown();
+  if (shape != CropShape::free()) {
+    showCutView(CropFrame::shaped(piece.facts.width, piece.facts.height, piece.view, shape));
+  }
+  showCutPicture(); // it keeps the shape from now on
+  showCutState();
+}
+
+void PlayerWindow::cutShapes(Button& anchor) {
+  static constexpr std::array kShapes{CropShape::free(), CropShape::original(), CropShape{1, 1}, CropShape{16, 9}, CropShape{9, 16},
+                                      CropShape{4, 3}, CropShape{4, 5}};
+  std::vector<ContextMenuControlEntry> entries;
+  for (std::size_t i = 0; i < kShapes.size(); ++i) {
+    entries.push_back({.id = static_cast<std::int32_t>(i) + 1, .label = kShapes[i].name(), .radio = true, .toggleState = m_cut->shape == kShapes[i] ? 1 : 0});
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  Node::mapToScene(&anchor, 0.0F, anchor.height() + Tokens::spaceP4 * m_window->uiScale(), x, y);
+  m_window->openContextMenu(std::move(entries), x, y, [this](std::int32_t id) {
+    if (m_cut != nullptr && id > 0 && static_cast<std::size_t>(id) <= kShapes.size()) {
+      shapeCut(kShapes[static_cast<std::size_t>(id) - 1]);
+    }
+  }, AppWindow::ContextMenuOrigin::PopupButton);
 }
 
 void PlayerWindow::showCutState() {
@@ -307,7 +476,10 @@ void PlayerWindow::showCutState() {
   CutPanel::State state{.playing = !st.paused && !st.eof && !st.idle,
                         .canSplit = cut.list.canSplit(cut.list.at(cut.at)),
                         .canRemove = cut.list.canRemove(),
-                        .canSave = cut.list.changed()};
+                        .canSave = cut.list.changed(),
+                        .cropping = cut.cropping,
+                        .cropped = !cut.shown().view.whole(),
+                        .shape = cut.shape.name()};
   if (cut.saving.has_value()) {
     state.saving = cut.saving->progress;
     state.left = cut.saving->left;
@@ -347,6 +519,7 @@ void PlayerWindow::cutChanged() {
     cut.panel->refresh();
     m_window->invalidate();
   }
+  showCutPicture();
   showCutState();
 }
 
@@ -362,6 +535,7 @@ void PlayerWindow::seekCut(double time) {
   if (cut.panel != nullptr && cut.panel->setTime(cut.at)) {
     m_window->invalidate();
   }
+  showCutPicture();
   showCutState();
 }
 
@@ -375,7 +549,7 @@ void PlayerWindow::flushCutSeek() {
 }
 
 void PlayerWindow::toggleCutPlay() {
-  if (m_cut->saving.has_value() || (m_cut->panel != nullptr && m_cut->panel->dragging())) {
+  if (m_cut->saving.has_value() || (m_cut->panel != nullptr && (m_cut->panel->dragging() || m_cut->frame->dragging()))) {
     return;
   }
   if (m_cut->oneFile) {
@@ -436,8 +610,10 @@ void PlayerWindow::removeCutPiece() {
 }
 
 void PlayerWindow::undoCut(bool again) {
-  if (!m_cut->saving.has_value() && (again ? m_cut->list.redo() : m_cut->list.undo())) {
+  if (!m_cut->saving.has_value() && !m_cut->frame->dragging() && (again ? m_cut->list.redo() : m_cut->list.undo())) {
+    m_cut->shape = CropShape::free();
     cutChanged();
+    noteCutView();
   }
 }
 
@@ -568,7 +744,7 @@ void PlayerWindow::addClips(std::vector<std::string> files) {
 }
 
 void PlayerWindow::cutMenu(float sceneX, float sceneY) {
-  enum : std::int32_t { Split = 1, Remove, Earlier, Later, Add };
+  enum : std::int32_t { Split = 1, Remove, Earlier, Later, Add, Crop, Right, Left };
   const CutList& list = m_cut->list;
   const std::size_t picked = list.picked();
   std::vector<ContextMenuControlEntry> entries;
@@ -581,6 +757,10 @@ void PlayerWindow::cutMenu(float sceneX, float sceneY) {
     entries.push_back({.separator = true});
   }
   entries.push_back({.id = Add, .label = i18n::tr("player.cut.add-behind")});
+  entries.push_back({.separator = true});
+  entries.push_back({.id = Crop, .label = i18n::tr("player.cut.crop"), .shortcut = "C", .enabled = !m_cut->cropping});
+  entries.push_back({.id = Right, .label = i18n::tr("player.cut.turn-right"), .shortcut = "R"});
+  entries.push_back({.id = Left, .label = i18n::tr("player.cut.turn-left"), .shortcut = "Shift+R"});
   m_window->openContextMenu(std::move(entries), sceneX, sceneY, [this](std::int32_t id) {
     if (m_cut == nullptr) {
       return;
@@ -591,6 +771,9 @@ void PlayerWindow::cutMenu(float sceneX, float sceneY) {
     case Earlier:
     case Later: moveCutPiece(id == Later); break;
     case Add: chooseClips(); break;
+    case Crop: cropCut(true); break;
+    case Right:
+    case Left: turnCut(id == Left); break;
     default: break;
     }
   });
@@ -608,13 +791,14 @@ void PlayerWindow::saveCut() {
   if (m_cut != nullptr && afterAnswer([this] { saveCut(); })) {
     return;
   }
-  if (m_cut == nullptr || m_cut->saving.has_value() || !m_cut->list.changed() || m_cut->panel->dragging()) {
+  if (m_cut == nullptr || m_cut->saving.has_value() || !m_cut->list.changed() || m_cut->panel->dragging() || m_cut->frame->dragging()) {
     return;
   }
+  cropCut(false);
   m_cut->preview.engine().setPaused(true);
   auto& saving = m_cut->saving.emplace();
   saving.began = std::chrono::steady_clock::now();
-  saving.to = copyFor(m_cut->list.pieces().front().file);
+  saving.to = copyFor(m_cut->list);
   auto ended = std::make_shared<std::promise<void>>();
   saving.ended = ended->get_future();
   const std::weak_ptr<const void> alive = m_cut->alive;
@@ -672,10 +856,22 @@ void PlayerWindow::cutSaved(const video_cut::Result& result) {
   showCutState();
 }
 
+void PlayerWindow::takeEarlyKeys() {
+  if (m_cut->panel == nullptr) {
+    return;
+  }
+  for (const KeyboardEvent& event : std::exchange(m_cut->early, {})) {
+    if (m_cut != nullptr) {
+      cutKey(event);
+    }
+  }
+}
+
 bool PlayerWindow::cutKey(const KeyboardEvent& event) {
   const InputDispatcher& input = m_window->input();
   const InputArea* focus = input.focusedArea();
-  const bool onButton = focus != nullptr && InputDispatcher::focusVisible() && !m_cut->panel->isStrip(focus);
+  const bool onButton = focus != nullptr && InputDispatcher::focusVisible() && (m_cut->panel == nullptr || !m_cut->panel->isStrip(focus));
+  const bool onFrame = m_cut->frame != nullptr && m_cut->cropping && focus == m_cut->frame->area();
   const bool ctrl = (event.modifiers & KeyMod::Ctrl) != 0;
   const bool shift = (event.modifiers & KeyMod::Shift) != 0;
   const bool alt = (event.modifiers & KeyMod::Alt) != 0;
@@ -691,11 +887,15 @@ bool PlayerWindow::cutKey(const KeyboardEvent& event) {
     }
     return true;
   };
+  if (m_cut->cropping && (event.sym == XKB_KEY_Escape || (KeySymbol::isEnter(event.sym) && (onFrame || !onButton)))) {
+    return once([this] { cropCut(false); });
+  }
   if (event.sym == XKB_KEY_Escape) {
     return once([this] { leaveCut(); });
   }
   if (m_cut->panel == nullptr) {
-    return false;
+    m_cut->early.push_back(event);
+    return true;
   }
   if (ctrl) {
     switch (event.sym) {
@@ -718,11 +918,13 @@ bool PlayerWindow::cutKey(const KeyboardEvent& event) {
       break;
     case XKB_KEY_Left:
     case XKB_KEY_Right:
-      return held([this, shift, repeat = event.repeat, forward = event.sym == XKB_KEY_Right] {
+      return held([this, shift, onFrame, repeat = event.repeat, forward = event.sym == XKB_KEY_Right] {
         if (m_cut->saving.has_value()) {
           return;
         }
-        if (shift) {
+        if (onFrame) {
+          nudgeCrop(forward ? 1.0F : -1.0F, 0.0F, shift, repeat);
+        } else if (shift) {
           seekCut(m_cut->at + (forward ? 1.0 : -1.0));
         } else if (!repeat || !m_cut->asking) { // a held key stops where it is let go
           stepCut(forward);
@@ -733,6 +935,21 @@ bool PlayerWindow::cutKey(const KeyboardEvent& event) {
     case XKB_KEY_s: return once([this] { splitCut(); });
     case XKB_KEY_Delete:
     case XKB_KEY_BackSpace: return once([this] { removeCutPiece(); });
+    case XKB_KEY_Up:
+    case XKB_KEY_Down:
+      if (onFrame) {
+        return held([this, shift, repeat = event.repeat, down = event.sym == XKB_KEY_Down] { nudgeCrop(0.0F, down ? 1.0F : -1.0F, shift, repeat); });
+      }
+      break;
+    case XKB_KEY_c:
+      return once([this] {
+        cropCut(!m_cut->cropping);
+        if (m_cut->cropping) {
+          m_window->input().setFocus(m_cut->frame->area()); // the arrows move it
+        }
+      });
+    case XKB_KEY_r:
+    case XKB_KEY_R: return once([this, shift] { turnCut(shift); });
     case XKB_KEY_i: return once([this] { endCutHere(CutList::End::From); });
     case XKB_KEY_o: return once([this] { endCutHere(CutList::End::To); });
     default: break;

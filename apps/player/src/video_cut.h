@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cut_view.h"
+
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -10,12 +12,15 @@
 // Writes parts of videos, one after another, into a new file. A picture that a part keeps is copied as it is: only the
 // ones between a cut and the next place where the stream begins anew are made again, in high quality. Nothing outside of
 // the parts is in the new file. Sound is made again throughout, so that a cut is where it was put and has no click.
+// A video that is only turned is copied too, with a note of how to hold it, where players go by that note. One that is
+// cropped is made again: what was left out must not stay hidden in the file.
 namespace video_cut {
 
   struct Part {
     std::filesystem::path file;
     double from = 0.0; // seconds in the file; the picture shown at `to` is the first one left out
     double to = 0.0;
+    View view;
     bool operator==(const Part&) const = default;
   };
 
@@ -46,6 +51,9 @@ namespace video_cut {
     double length = 0.0; // seconds; 0: not a video that can be cut
     int width = 0;       // as it is seen: turned, and with the shape of its pixels
     int height = 0;
+    int storedWidth = 0;
+    int storedHeight = 0;
+    int storedTurns = 0; // quarters clockwise that the file asks for
   };
   [[nodiscard]] Facts look(const std::filesystem::path& file);
 
@@ -54,9 +62,9 @@ namespace video_cut {
     int height = 0;
     std::vector<std::uint8_t> pixels; // RGBA; empty when there is none
   };
-  // Small pictures for a strip, one for each of `times`, which rise. One may be `slack` seconds early: a place that is
+  // Small pictures of a view for a strip, one for each of `times`, which rise. One may be `slack` seconds early: a place that is
   // quick to get at.
-  [[nodiscard]] std::vector<Picture> pictures(const std::filesystem::path& file, const std::vector<double>& times, double slack,
-                                              int width, int height, const std::atomic<bool>& stop);
+  [[nodiscard]] std::vector<Picture> pictures(const std::filesystem::path& file, const View& view, const std::vector<double>& times,
+                                              double slack, int width, int height, const std::atomic<bool>& stop);
 
 } // namespace video_cut
