@@ -4,7 +4,7 @@
 #include "config/store.h"
 #include "core/json_text.h"
 #include "core/log.h"
-#include "core/main_loop_worker.h"
+#include "util/main_loop_worker.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/assist_keyboard.h"
 #include "input/assist_pointer.h"

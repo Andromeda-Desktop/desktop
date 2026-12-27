@@ -23,9 +23,9 @@
 #include "core/application_scope.h"
 #include "core/fdlimit.h"
 #include "core/log.h"
-#include "core/main_loop_worker.h"
 #include "core/process.h"
 #include "core/tracy.h"
+#include "i18n/strings.h"
 #include "input/assist_keyboard.h"
 #include "input/assist_pointer.h"
 #include "input/cursor.h"
@@ -59,6 +59,7 @@
 #include "scene/popup_motion.h"
 #include "scene/quit_confirm.h"
 #include "scene/screen_corners.h"
+#include "util/main_loop_worker.h"
 #include "util/private_state_file.h"
 #include "view/snap_assist.h"
 #include "scene/ssd_frame.h"
@@ -1083,6 +1084,7 @@ namespace andromeda {
       throw std::runtime_error("failed to attach the file write completion source");
     }
     setFileWriteDonePoster([worker = m_fileWriteDone.get()](std::function<void()> fn) { worker->postToLoop(std::move(fn)); });
+    strings::setLanguageProvider([] { return config().appearance.language; });
     m_layerShellPermissions = std::make_unique<LayerShellPermissions>(
         wl_display_get_event_loop(m_display), LayerShellPermissions::defaultPath()
     );

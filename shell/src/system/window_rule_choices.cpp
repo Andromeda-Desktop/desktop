@@ -1,4 +1,4 @@
-#include "shell/window_menu/window_rule_choices.h"
+#include "system/window_rule_choices.h"
 
 namespace shell::window_menu {
 

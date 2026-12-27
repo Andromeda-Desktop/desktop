@@ -167,7 +167,21 @@ void Application::initIpc() {
     handleAuthDialog(m_askpassBroker.hasPendingRequest() ? AuthDialogEvent::AskpassBegin : AuthDialogEvent::AskpassEnded);
   });
 
-  m_dmenuIpc.setLauncherPanel(m_launcherPanel);
+  if (m_launcherPanel != nullptr) {
+    m_dmenuIpc.setLauncher({
+        .addProvider = [this](std::unique_ptr<LauncherProvider> provider) {
+          m_launcherPanel->addProvider(std::move(provider));
+        },
+        .setScopedProvider = [this](std::string_view providerId, std::string_view placeholder) {
+          m_launcherPanel->setScopedProvider(providerId, placeholder);
+        },
+        .clearProvidersWithIdPrefix = [this](std::string_view prefix) {
+          m_launcherPanel->clearProvidersWithIdPrefix(prefix);
+        },
+    });
+  } else {
+    m_dmenuIpc.setLauncher({});
+  }
   m_dmenuIpc.setPanelManager(&m_panelManager);
   m_dmenuIpc.start();
 
@@ -1294,7 +1308,7 @@ void Application::initIpc() {
     registerMprisIpc(m_ipcService, *mpris());
   }
   if (pipewire() != nullptr) {
-    pipewire()->registerIpc(m_ipcService, m_configService);
+    pipewire()->registerIpc(m_ipcService, [this] { return maxAudioVolume(m_configService.config().audio); });
   }
   if (m_easyEffectsService) {
     m_easyEffectsService->registerIpc(

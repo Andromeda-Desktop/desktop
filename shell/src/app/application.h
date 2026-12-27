@@ -706,7 +706,7 @@ private:
   std::unique_ptr<SpeechFeatures> m_speech;
   // Copy text from pictures; null without a session bus.
   std::unique_ptr<PictureTextFeatures> m_pictureText;
-  HotCorners m_hotCorners{this};
+  HotCorners m_hotCorners;
   OskPanel m_onScreenKeyboard;
   TrayMenu m_trayMenu;
   WindowMenu m_windowMenu;

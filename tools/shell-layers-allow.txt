@@ -26,17 +26,13 @@ dbus shell/lockscreen 9
 dbus shell/settings 1
 launcher shell/bar 2
 launcher shell/control_center 3
-launcher shell/launcher 1
 launcher shell/session 2
 launcher shell/settings 7
 launcher shell/wallpaper 1
 notification calendar 1
 notification config 3
-notification pipewire 1
 notification security 2
 notification system 3
-picture_text shell/live_activity 1
-pipewire config 1
 scripting clipboard 1
 scripting compositors 2
 scripting config 10
@@ -59,7 +55,6 @@ shell/bar shell/tray 2
 shell/calendar_panel shell/control_center 1
 shell/calendar_panel shell/live_activity 1
 shell/control_center capture 1
-shell/control_center shell/calendar_panel 1
 shell/control_center shell/live_activity 1
 shell/control_center shell/network 3
 shell/control_center shell/notification_center 2
@@ -76,7 +71,6 @@ shell/dock shell/live_activity 1
 shell/dock shell/shelf 2
 shell/greeter shell/lockscreen 1
 shell/greeter shell/session 1
-shell/hot_corners app 1
 shell/launcher launcher 16
 shell/launcher shell/dock 2
 shell/launcher shell/settings 1

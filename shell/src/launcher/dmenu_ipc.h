@@ -3,12 +3,14 @@
 #include "core/poll_source.h"
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
-class LauncherPanel;
+class LauncherProvider;
 class PanelManager;
 
 // Dedicated Unix socket implementing the `noctalia dmenu` stdin/stdout contract.
@@ -26,7 +28,13 @@ public:
   // (dmenu stays unavailable; the shell is otherwise unaffected).
   bool start();
 
-  void setLauncherPanel(LauncherPanel* panel);
+  struct LauncherHooks {
+    std::function<void(std::unique_ptr<LauncherProvider>)> addProvider;
+    std::function<void(std::string_view providerId, std::string_view placeholder)> setScopedProvider;
+    std::function<void(std::string_view prefix)> clearProvidersWithIdPrefix;
+  };
+
+  void setLauncher(LauncherHooks hooks);
   void setPanelManager(PanelManager* panelManager);
 
 protected:
@@ -58,7 +66,7 @@ private:
 
   int m_listenFd = -1;
   std::string m_socketPath;
-  LauncherPanel* m_launcherPanel = nullptr;
+  LauncherHooks m_launcher;
   PanelManager* m_panelManager = nullptr;
   std::size_t m_nextToken = 1;
   std::vector<std::unique_ptr<Session>> m_sessions;

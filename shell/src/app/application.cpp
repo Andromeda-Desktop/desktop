@@ -241,12 +241,17 @@ void trimAllocator() {
 }
 
 Application::Application()
-    : m_calculator(&m_configService, &m_httpClient, &m_dirWatcher),
+    : m_calculator(&m_httpClient, &m_dirWatcher, [this] { return m_configService.config().shell.offlineMode; }),
       m_lockKeysService(m_wayland),
       m_calendarService(m_configService, m_httpClient, m_secretStore, m_storageKeyProvider, m_dirWatcher,
                         &m_notificationManager),
       m_gammaService(m_wayland), m_locationService(m_configService, m_httpClient),
-      m_weatherService(m_configService, m_httpClient) {
+      m_weatherService(m_configService, m_httpClient),
+      m_hotCorners({
+          .runCommand = [this](const std::string& command) { (void)runShellCommand(command); },
+          .triggerAction = [this](const std::string& action, wl_output* output) { triggerShellAction(action, output); },
+          .layerForOutput = [this](wl_output* output) { return hotCornerLayerForOutput(output); },
+      }) {
   m_notificationManager.loadPersistedHistory();
   notify::setInstance(&m_notificationManager);
 

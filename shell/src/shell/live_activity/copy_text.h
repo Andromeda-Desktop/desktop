@@ -1,7 +1,7 @@
 #pragma once
 
 #include "picture_text/picture_text_models.h"
-#include "shell/live_activity/live_activity_island.h"
+#include "shell/live_activity/live_activity.h"
 
 #include <chrono>
 #include <cstdint>
@@ -11,13 +11,6 @@
 #include <string>
 #include <variant>
 #include <vector>
-
-// How one read of a picture ended: Ended of org.andromeda.PictureText1 with the read lines put together.
-struct PictureTextRead {
-  picture_text::End end = picture_text::End::Done;
-  std::string text;                 // joined as Keep Line Breaks says
-  std::vector<std::string> missing; // names of the script models the picture seems to need
-};
 
 // Copying the text of a picture, from the end of a read to the island's notices. Draws nothing.
 class CopyText {

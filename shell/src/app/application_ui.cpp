@@ -113,7 +113,7 @@
 #include "shell/osk/osk_overlay.h"
 #include "shell/calendar_panel/calendar_panel.h"
 #include "shell/calendar_panel/timer_panel.h"
-#include "shell/stats/game_tools.h"
+#include "system/game_tools.h"
 #include "shell/stats/stats_panel.h"
 #include "system/battery_impact.h"
 #include "shell/panel/plugin_panel.h"
@@ -367,7 +367,10 @@ void Application::initUiRenderSurfacesAndSettings() {
     }
     m_lockscreenWidgetsController.toggleEdit();
   });
-  m_settingsWindow.setSyncGreeterAppearance([this] { m_greeterSync.sync(); });
+  m_settingsWindow.setSyncGreeterAppearance(
+      [this] { m_greeterSync.sync(); },
+      [this] { return greeter::appearanceSyncAvailable(m_configService.config().shell.greeterSync); }
+  );
   m_settingsWindow.setWallpaperAccent([this] {
     refreshWallpaperAccent(true);
     return m_wallpaperAccent;

@@ -28,7 +28,6 @@
 #include "render/scene/node.h"
 #include "shell/bar/widget_action.h"
 #include "shell/desktop_layout/desktop_layout.h"
-#include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/profile/avatar_path.h"
 #include "shell/settings/font_family_catalog.h"
 #include "shell/settings/printers_model.h"
@@ -751,8 +750,7 @@ settings::RegistryEnvironment SettingsWindow::buildRegistryEnvironment() const {
   env.openPage = [window = const_cast<SettingsWindow*>(this)](std::string page, std::string highlight) {
     window->navigateTo(std::move(page), {}, std::move(highlight), {});
   };
-  env.greeterSyncAvailable =
-      m_config != nullptr && greeter::appearanceSyncAvailable(m_config->config().shell.greeterSync);
+  env.greeterSyncAvailable = m_greeterSyncAvailable && m_greeterSyncAvailable();
   static const std::vector<settings::SelectOption> kFontFamilies = discoverFontFamilyOptions();
   env.fontFamilies = kFontFamilies;
   const auto allBatteryDeviceOptions = upowerBatteryDeviceOptions(m_upower);

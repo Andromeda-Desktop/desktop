@@ -196,7 +196,10 @@ public:
     m_themeService = theme;
   }
   void setPluginManager(scripting::PluginManager* manager) { m_pluginManager = manager; }
-  void setSyncGreeterAppearance(std::function<void()> callback) { m_syncGreeterAppearance = std::move(callback); }
+  void setSyncGreeterAppearance(std::function<void()> callback, std::function<bool()> available) {
+    m_syncGreeterAppearance = std::move(callback);
+    m_greeterSyncAvailable = std::move(available);
+  }
   // The From Wallpaper accent ("#rrggbb"), or empty before it is picked.
   void setWallpaperAccent(std::function<std::string()> provider) { m_wallpaperAccent = std::move(provider); }
   // The theme's and the custom accent ("#rrggbb", empty when unknown) for the scheme: light when true.
@@ -890,6 +893,7 @@ private:
   std::function<void()> m_openWallpaperPanel;
   std::function<void()> m_onClosed;
   std::function<void()> m_syncGreeterAppearance;
+  std::function<bool()> m_greeterSyncAvailable;
   std::function<std::string()> m_wallpaperAccent;
   std::function<AccentChoices(bool light)> m_accentChoices;
   std::function<void()> m_gameLimitsChanged;

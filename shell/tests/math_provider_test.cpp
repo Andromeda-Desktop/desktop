@@ -39,7 +39,7 @@ int main() {
   setenv("QALCULATE_USER_DIR", root.c_str(), 1);
 
   DirectoryWatcher dirs;
-  CalculatorService service(nullptr, nullptr, &dirs);
+  CalculatorService service(nullptr, &dirs, {});
   MathProvider provider(nullptr, service);
   unsigned callbacks = 0;
   provider.setResultsChangedCallback([&callbacks] { ++callbacks; });

@@ -1,6 +1,5 @@
 #include "pipewire/pipewire_service.h"
 
-#include "config/config_service.h"
 #include "core/log.h"
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
@@ -2828,8 +2827,7 @@ void PipeWireService::moveProgramOutput(std::uint32_t programStreamId, std::uint
   clearProperty(kMetadataTargetNodeKey);
 }
 
-void PipeWireService::registerIpc(IpcService& ipc, const ConfigService& config) {
-  const auto maxVolume = [&config] { return maxAudioVolume(config.config().audio); };
+void PipeWireService::registerIpc(IpcService& ipc, std::function<float()> maxVolume) {
   const auto* parseVolumeValueError =
       "error: invalid volume value (use percent like 65 or 65%, or normalized like 0.65)\n";
   const auto* parseVolumeStepError = "error: invalid volume step (use percent like 5 or 5%, or normalized like 0.05)\n";

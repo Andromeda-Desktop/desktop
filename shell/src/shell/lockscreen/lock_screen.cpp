@@ -22,6 +22,7 @@
 #include "protocols/xdg_dirs.h"
 #include "i18n/i18n.h"
 #include "render/render_context.h"
+#include "security/secret_store.h"
 #include "shell/desktop/desktop_widget_layout.h"
 #include "shell/keyboard_layout_label.h"
 #include "shell/lockscreen/lock_surface.h"
@@ -2180,7 +2181,13 @@ void LockScreen::tryAuthenticate() {
         password->text(), pamService, pamLanguage, pamStartFailure, std::chrono::seconds(60), ask
     );
     if (result.expired) {
-      result = expired_password::renew(*password, ask, password_change::change, expiredTexts);
+      result = expired_password::renew(
+          *password, ask,
+          [](std::string& current, std::string& next) {
+            return password_change::change(current, next, security::changeLoginKeyringPassword);
+          },
+          expiredTexts
+      );
     }
     password->clear();
     DeferredCall::callLaterIfAlive(guard, [this, request, result] { handleAuthResult(request, result); });

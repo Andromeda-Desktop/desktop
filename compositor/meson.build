@@ -1068,7 +1068,7 @@ core_sources = files(
   'src/core/cpu_boost.cpp',
   'src/core/package_energy.cpp',
   'protocols/async_file_writer.cpp',
-  'src/core/main_loop_worker.cpp',
+  'src/util/main_loop_worker.cpp',
   'src/core/scanout_keeper.cpp',
   'src/core/drm_clients.cpp',
   'src/core/screen_activity_recorder.cpp',

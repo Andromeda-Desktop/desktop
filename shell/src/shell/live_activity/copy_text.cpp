@@ -1,4 +1,4 @@
-#include "picture_text/copy_text.h"
+#include "shell/live_activity/copy_text.h"
 
 #include "design_tokens.h"
 #include "i18n/i18n.h"

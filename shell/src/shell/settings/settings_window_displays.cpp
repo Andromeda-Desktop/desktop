@@ -11,7 +11,7 @@
 #include "shell/settings/settings_content_games.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/shortcut_actions.h"
-#include "shell/stats/game_tools.h"
+#include "system/game_tools.h"
 #include "system/app_identity.h"
 #include "system/desktop_entry.h"
 #include "system/brightness_service.h"

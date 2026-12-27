@@ -22,6 +22,7 @@ class BluetoothService;
 class BluetoothAgent;
 class BrightnessService;
 class ClipboardService;
+class ConfigService;
 class SystemMonitorService;
 class ScreenTimeService;
 class MprisService;

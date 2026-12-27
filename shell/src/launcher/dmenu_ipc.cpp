@@ -5,7 +5,6 @@
 #include "launcher/dmenu_socket_path.h"
 #include "launcher/dmenu_stdin_provider.h"
 #include "protocols/ipc_channel.h"
-#include "shell/launcher/launcher_panel.h"
 #include "shell/panel/panel_manager.h"
 
 #include <algorithm>
@@ -60,7 +59,7 @@ bool DmenuIpcService::start() {
   return true;
 }
 
-void DmenuIpcService::setLauncherPanel(LauncherPanel* panel) { m_launcherPanel = panel; }
+void DmenuIpcService::setLauncher(LauncherHooks hooks) { m_launcher = std::move(hooks); }
 
 void DmenuIpcService::setPanelManager(PanelManager* panelManager) { m_panelManager = panelManager; }
 
@@ -194,7 +193,8 @@ void DmenuIpcService::flushSessionResponse(Session& session) {
 }
 
 void DmenuIpcService::finalizeSession(Session& session) {
-  if (m_launcherPanel == nullptr || m_panelManager == nullptr) {
+  if (!m_launcher.addProvider || !m_launcher.setScopedProvider || !m_launcher.clearProvidersWithIdPrefix
+      || m_panelManager == nullptr) {
     discardSession(session.connFd);
     return;
   }
@@ -242,8 +242,8 @@ void DmenuIpcService::finalizeSession(Session& session) {
       std::move(lines), providerId,
       [this, connFd](std::optional<std::string> selection) { completeSession(connFd, std::move(selection)); }
   );
-  m_launcherPanel->addProvider(std::move(provider));
-  m_launcherPanel->setScopedProvider(providerId, prompt);
+  m_launcher.addProvider(std::move(provider));
+  m_launcher.setScopedProvider(providerId, prompt);
   m_panelManager->openPanel("launcher", PanelOpenRequest{});
 }
 
@@ -267,9 +267,11 @@ void DmenuIpcService::completeSession(int connFd, std::optional<std::string> sel
   // The provider is being iterated by LauncherPanel during activate()/reset(); mutate
   // the panel after this event completes.
   DeferredCall::callLaterIfAlive(m_alive, [this] {
-    if (m_launcherPanel != nullptr) {
-      m_launcherPanel->clearProvidersWithIdPrefix("dmenu.stdin.");
-      m_launcherPanel->setScopedProvider({});
+    if (m_launcher.clearProvidersWithIdPrefix) {
+      m_launcher.clearProvidersWithIdPrefix("dmenu.stdin.");
+    }
+    if (m_launcher.setScopedProvider) {
+      m_launcher.setScopedProvider({}, {});
     }
   });
 }

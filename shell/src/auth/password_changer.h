@@ -1,8 +1,14 @@
 #pragma once
 
+#include <cstdint>
+#include <functional>
+#include <span>
 #include <string>
 
 namespace password_change {
+
+  using KeyringChange =
+      std::function<bool(std::span<const std::uint8_t> current, std::span<const std::uint8_t> next)>;
 
   struct Result {
     bool ok = false;
@@ -14,10 +20,10 @@ namespace password_change {
     std::string message;
   };
 
-  // Changes the current user's password through setuid passwd on a pty, then the gnome-keyring login keyring
-  // password. Blocks for seconds (pam_faillock delays a wrong password; a stalled PAM stack up to 4 prompts x 15 s):
-  // never call it on the main thread.
+  // Changes the current user's password through setuid passwd on a pty, then runs `changeKeyring` unless PAM already
+  // runs pam_gnome_keyring. Blocks for seconds (pam_faillock delays a wrong password; a stalled PAM stack up to
+  // 4 prompts x 15 s): never call it on the main thread.
   // Both strings are cleared before it returns.
-  [[nodiscard]] Result change(std::string& current, std::string& next);
+  [[nodiscard]] Result change(std::string& current, std::string& next, const KeyringChange& changeKeyring);
 
 } // namespace password_change
