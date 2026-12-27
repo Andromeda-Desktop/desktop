@@ -27,6 +27,7 @@ pub mod near;
 pub mod object;
 pub mod outline;
 pub mod pages;
+pub mod parts;
 pub mod photo;
 pub mod placed;
 pub mod qpdf;

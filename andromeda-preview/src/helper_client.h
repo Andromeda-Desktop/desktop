@@ -144,6 +144,8 @@ namespace preview {
     inline constexpr std::uint32_t PagesCrop = 43;
     // fd = 2 f32, the sides of a sheet in points, then the pages; a = 1: smaller ones grow -> EditReply.
     inline constexpr std::uint32_t PagesSize = 79;
+    // b = bytes: where to cut the document so that no file of PagesOut is larger -> PagesPartsReply.
+    inline constexpr std::uint32_t PagesParts = 90;
     // fd = page numbers or a watermark as StampsReply has them, then the pages; a = 1: none -> EditReply.
     inline constexpr std::uint32_t PagesNumber = 44;
     inline constexpr std::uint32_t PagesWatermark = 45;
@@ -218,6 +220,8 @@ namespace preview {
     inline constexpr std::uint32_t PeaksReply = 0x8c;
     // a = page, b = links; data (b > 0) = what links::read() in apps/viewer/src/links.h reads.
     inline constexpr std::uint32_t LinksReply = 0x8d;
+    // a = files; data = 3 u32 each: its first page, how many, and its bytes.
+    inline constexpr std::uint32_t PagesPartsReply = 0xa8;
     // b = entries; data (b > 0) = what chapters::read() in apps/viewer/src/chapters.h reads.
     inline constexpr std::uint32_t OutlineReply = 0x8e;
     // a = the page to ask for next; when that is past the last one, the rest is as in OutlineReply.

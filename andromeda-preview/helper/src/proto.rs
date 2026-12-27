@@ -130,6 +130,10 @@ pub const OP_PAGES_IN: u32 = 42;
 /// fd = 4 f32, the part of the page to keep as fractions of its sides, then the pages; a = 1: all of the page again.
 /// Reply `OP_EDIT_REPLY`.
 pub const OP_PAGES_CROP: u32 = 43;
+/// b = bytes: where the document is cut so that no file of `OP_PAGES_OUT` is larger -> `OP_PAGES_PARTS_REPLY`.
+pub const OP_PAGES_PARTS: u32 = 90;
+/// a = files; fd = 3 u32 each: its first page, how many, and the bytes it gets (more than asked for when that is one page).
+pub const OP_PAGES_PARTS_REPLY: u32 = 0xa8;
 /// fd = 2 f32, the sides of a sheet in points in any order, then the pages that go on it, wide ones across it; a = 1:
 /// smaller ones grow. Reply `OP_EDIT_REPLY`.
 pub const OP_PAGES_SIZE: u32 = 79;

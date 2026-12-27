@@ -47,10 +47,11 @@ namespace viewer {
     void open(const Node* anchor);
 
   private:
-    enum class Way : std::uint8_t { Each, Some, Chapters, Chosen };
+    enum class Way : std::uint8_t { Each, Some, Chapters, Size, Chosen };
     struct Part {
       PageRange pages;
       std::string name; // without its extension
+      std::uint32_t bytes = 0; // when it is cut by size
     };
     struct Picture {
       std::vector<std::uint8_t> pixels;
@@ -60,6 +61,7 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> build(float s);
     [[nodiscard]] std::unique_ptr<Node> buildList(float s);
     void plan(); // m_parts, after the way
+    void askParts(); // where the document is cut by size: only the helper can tell
     void rebuild();
     void askPictures();
     void pickFolder();
@@ -69,6 +71,9 @@ namespace viewer {
     Way m_way = Way::Each;
     std::vector<Way> m_ways; // those this document has
     int m_each = 2;
+    int m_most = 10; // MB
+    bool m_cutting = false; // the answer is on its way
+    std::uint64_t m_cut = 0;
     std::vector<Part> m_parts;
     std::filesystem::path m_folder; // the new folder goes in there; empty when it has to be picked
     std::map<std::size_t, Picture> m_pictures;     // by page, while the popover is open

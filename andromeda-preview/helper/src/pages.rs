@@ -4,9 +4,10 @@
 use crate::decode::{Pdf, sealed};
 use andromeda_pdf::marks::Picture;
 use crate::edit::{Reader, len, read_body, read_other};
-use crate::proto::{ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, Msg, OP_EDIT_REPLY, OP_SAVED, OP_STAMPS_REPLY};
+use crate::proto::{ERR_BAD_REQUEST, ERR_DECODE, ERR_RANGE, Msg, OP_EDIT_REPLY, OP_PAGES_PARTS_REPLY, OP_SAVED, OP_STAMPS_REPLY};
 use andromeda_pdf::doc::Doc;
 use andromeda_pdf::pages;
+use andromeda_pdf::parts;
 use andromeda_pdf::photo::{self, Photo};
 use andromeda_pdf::sized;
 use andromeda_pdf::stamp::{self, Line, Numbers, Watermark};
@@ -145,6 +146,19 @@ impl Pdf {
         let doc = self.engine()?;
         let taken = if whole { pages::uncrop(doc, &which) } else { pages::crop(doc, &which, area) };
         self.paged(taken, 0)
+    }
+
+    /// # Errors
+    /// `ERR_BAD_REQUEST` for no size, `ERR_DECODE` when the reply cannot be written.
+    pub fn page_parts(&mut self, limit: u32) -> Reply {
+        if limit == 0 {
+            return Err(ERR_BAD_REQUEST);
+        }
+        let parts = parts::by_size(self.engine()?, limit as usize);
+        let row = |p: &parts::Part| [p.first, p.count, p.bytes].map(|v| u32::try_from(v).unwrap_or(u32::MAX).to_le_bytes());
+        let bytes: Vec<u8> = parts.iter().flat_map(row).flatten().collect();
+        let count = u32::try_from(parts.len()).unwrap_or(0);
+        Ok((Msg::new(OP_PAGES_PARTS_REPLY, count, 0, 0, 0), Some(crate::decode::sealed("preview-parts", &bytes)?)))
     }
 
     /// Pages on sheets of one size, as `OP_PAGES_SIZE` says.

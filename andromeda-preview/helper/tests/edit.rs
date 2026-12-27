@@ -882,3 +882,20 @@ fn pages_go_on_sheets_of_one_size() {
         assert_eq!(ask(1, sheet, &[page]).0.op, proto::OP_ERROR);
     }
 }
+
+#[test]
+fn a_document_is_cut_by_size() {
+    let file = pages_pdf(&["One", "Two", "Three"]);
+    let helper = Helper::start(file.path());
+    let ask = |bytes: u32| helper.ask_data(Msg::new(proto::OP_PAGES_PARTS, 0, bytes, 0, 0), None);
+    let rows = |bytes: u32| {
+        let (reply, fd) = ask(bytes);
+        assert_eq!(reply.op, proto::OP_PAGES_PARTS_REPLY);
+        let all: Vec<u32> = data(fd).as_chunks::<4>().0.iter().map(|v| u32::from_le_bytes(*v)).collect();
+        assert_eq!(all.len(), reply.a as usize * 3);
+        all.as_chunks::<3>().0.iter().map(|r| (r[0], r[1])).collect::<Vec<_>>()
+    };
+    assert_eq!(rows(10_000_000), [(0, 3)]);
+    assert_eq!(rows(1), [(0, 1), (1, 1), (2, 1)]);
+    assert_eq!(ask(0).0.op, proto::OP_ERROR);
+}

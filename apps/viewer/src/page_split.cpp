@@ -17,6 +17,7 @@
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/segmented.h"
 #include "ui/controls/stepper.h"
+#include "ui/files/file_format.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -35,7 +36,7 @@ namespace viewer {
   namespace {
     constexpr Logger kLog("viewer");
     // The popover's measures, before the ui scale.
-    constexpr float kWide = 360.0F;
+    constexpr float kWide = 400.0F;
     constexpr float kRow = 52.0F;
     constexpr float kRows = 4.6F; // in view: a part of one tells that there are more
     constexpr float kPageWide = 30.0F;
@@ -71,6 +72,11 @@ namespace viewer {
                                              : i18n::tr("viewer.pages.split-pages", "from", pages.first + 1, "to", pages.second);
     }
 
+    std::string nameOf(const std::string& stem, PageRange range) {
+      return range.second - range.first == 1 ? i18n::tr("viewer.pages.file-one", "name", stem, "page", range.first + 1)
+                                             : i18n::tr("viewer.pages.file-range", "name", stem, "from", range.first + 1, "to", range.second);
+    }
+
     // Each file is open until it is written, and they are all asked for at once: so the pages are those of now.
     bool roomFor(std::size_t files) {
       rlimit limit{};
@@ -96,11 +102,12 @@ namespace viewer {
     if (std::ranges::any_of(chapters, [&](const Chapter& c) { return c.page > 0 && c.page < count; })) {
       m_ways.push_back(Way::Chapters);
     }
+    m_ways.push_back(Way::Size);
     if (const auto chosen = m_host.chosen(); std::ranges::any_of(chosen, [](std::size_t page) { return page > 0; }) && chosen.size() < count) {
       m_ways.push_back(Way::Chosen);
     }
     // Pages somebody chose, then the document's own parts: that is most often what is wanted.
-    m_way = m_ways.size() > 2 ? m_ways.back() : Way::Each;
+    m_way = m_ways.back() == Way::Chosen ? Way::Chosen : m_ways[2] == Way::Chapters ? Way::Chapters : Way::Each;
     m_each = std::clamp(m_each, 2, static_cast<int>(std::min<std::size_t>(count, 9999)));
     m_folder = access(m_host.path.parent_path().c_str(), W_OK) == 0 ? m_host.path.parent_path() : std::filesystem::path();
     m_open = true;
@@ -128,6 +135,7 @@ namespace viewer {
     case Way::Each: ranges = splitEvery(count, 1); break;
     case Way::Some: ranges = splitEvery(count, static_cast<std::size_t>(m_each)); break;
     case Way::Chosen: ranges = splitAt(count, m_host.chosen()); break;
+    case Way::Size: askParts(); return;
     case Way::Chapters: {
       std::vector<std::size_t> starts;
       for (Chapter& chapter : m_host.chapters()) {
@@ -145,12 +153,37 @@ namespace viewer {
         const auto title = titles.find(range.first);
         name = std::format("{:0{}} {}", m_parts.size() + 1, digits, title != titles.end() && !title->second.empty() ? title->second : stem);
       } else {
-        name = range.second - range.first == 1
-            ? i18n::tr("viewer.pages.file-one", "name", stem, "page", range.first + 1)
-            : i18n::tr("viewer.pages.file-range", "name", stem, "from", range.first + 1, "to", range.second);
+        name = nameOf(stem, range);
       }
       m_parts.push_back({.pages = range, .name = std::move(name)});
     }
+  }
+
+  void PageSplit::askParts() {
+    preview::HelperClient* helper = m_host.helper();
+    if (helper == nullptr) {
+      return;
+    }
+    m_cutting = true;
+    helper->request({.op = preview::op::PagesParts, .b = static_cast<std::uint32_t>(m_most) * 1'000'000U},
+                    [this, asked = ++m_cut, alive = std::weak_ptr<bool>(m_alive)](const preview::HelperReply& reply) {
+                      if (alive.expired() || asked != m_cut || m_way != Way::Size) {
+                        return;
+                      }
+                      m_cutting = false;
+                      const auto bytes = reply.data != nullptr ? reply.data->bytes() : std::span<const std::uint8_t>{};
+                      const std::string stem = m_host.path.stem().string();
+                      const std::size_t count = m_host.count();
+                      for (std::size_t i = 0; reply.msg.op == preview::op::PagesPartsReply && i < std::min<std::size_t>(reply.msg.a, bytes.size() / 12); ++i) {
+                        std::uint32_t row[3];
+                        std::memcpy(row, bytes.data() + i * sizeof(row), sizeof(row));
+                        const PageRange pages{row[0], static_cast<std::size_t>(row[0]) + row[1]};
+                        if (row[1] > 0 && pages.second <= count) {
+                          m_parts.push_back({.pages = pages, .name = nameOf(stem, pages), .bytes = row[2]});
+                        }
+                      }
+                      rebuild();
+                    });
   }
 
   void PageSplit::rebuild() {
@@ -205,6 +238,7 @@ namespace viewer {
       options.push_back({.label = i18n::tr(way == Way::Each       ? "viewer.pages.split-each"
                                            : way == Way::Some     ? "viewer.pages.split-some"
                                            : way == Way::Chapters ? "viewer.pages.split-chapters"
+                                           : way == Way::Size     ? "viewer.pages.split-size"
                                                                   : "viewer.pages.split-chosen")});
     }
     panel->addChild(ui::segmented({.options = std::move(options), .selectedIndex = static_cast<std::size_t>(std::ranges::find(m_ways, m_way) - m_ways.begin()),
@@ -226,6 +260,16 @@ namespace viewer {
                                      rebuild();
                                    }
                                  }}));
+    } else if (m_way == Way::Size) {
+      how->addChild(words(i18n::tr("viewer.pages.split-most"), ColorRole::Label1, s, Tokens::typeBody.size));
+      how->addChild(ui::row({.flexGrow = 1.0F}));
+      how->addChild(ui::stepper({.minValue = 1, .maxValue = 999, .step = 1, .value = m_most, .scale = s, .valueSuffix = " MB", .onValueChanged = [this](int value) {
+                                   if (value != m_most) {
+                                     m_most = value;
+                                     plan();
+                                     rebuild();
+                                   }
+                                 }}));
     } else {
       how->addChild(words(i18n::tr(m_way == Way::Each       ? "viewer.pages.split-each-about"
                                    : m_way == Way::Chapters ? "viewer.pages.split-chapters-about"
@@ -242,7 +286,7 @@ namespace viewer {
                               .height = control() * s, .onClick = [this] { pickFolder(); }}));
     end->addChild(ui::row({.flexGrow = 1.0F}));
     Button* save = nullptr;
-    end->addChild(ui::button({.out = &save, .text = i18n::tr("viewer.pages.split-save", "count", m_parts.size()), .enabled = m_parts.size() > 1, .variant = ButtonVariant::Primary,
+    end->addChild(ui::button({.out = &save, .text = m_parts.size() > 1 ? i18n::tr("viewer.pages.split-save", "count", m_parts.size()) : i18n::tr("viewer.pages.split"), .enabled = m_parts.size() > 1, .variant = ButtonVariant::Primary,
                               .radius = Style::scaledRadius(Tokens::radiusR8, s), .height = control() * s, .onClick = [this] { this->save(); }}));
     save->inputArea()->setTabFocusKey(AppPopover::kFocusKey); // Return saves
     panel->addChild(std::move(end));
@@ -275,8 +319,19 @@ namespace viewer {
       text->addChild(std::move(name));
       if (m_way == Way::Chapters) { // the other names say it themselves
         text->addChild(words(pagesText(part.pages), ColorRole::Label2, s, Tokens::typeFootnote.size));
+      } else if (m_way == Way::Size) {
+        const bool large = part.bytes > static_cast<std::uint32_t>(m_most) * 1'000'000U; // one page, which cannot be cut
+        const std::string size = formatFileSize(part.bytes);
+        text->addChild(words(large ? i18n::tr("viewer.pages.split-large", "size", size) : size, large ? ColorRole::Warning : ColorRole::Label2, s,
+                             Tokens::typeFootnote.size));
       }
       row->addChild(std::move(text));
+      list->addChild(std::move(row));
+    }
+    if (m_way == Way::Size && m_parts.size() < 2) {
+      auto row = ui::row({.align = FlexAlign::Center, .width = width, .height = kRow * s});
+      row->addChild(words(i18n::tr(m_cutting || m_parts.empty() ? "viewer.pages.split-cutting" : "viewer.pages.split-small", "most", m_most), ColorRole::Label2, s,
+                          Tokens::typeFootnote.size));
       list->addChild(std::move(row));
     }
     if (m_parts.size() > kListed) {

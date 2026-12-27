@@ -589,36 +589,42 @@ fn slim(doc: &mut Doc) {
     let pages = doc.pages();
     for page in pages.iter() {
         let mut dict = on_its_own(doc, page.id);
-        let mut resources = doc.dict_at(&dict, "Resources");
-        let objects = doc.dict_at(&resources, "XObject");
-        // A form without a list of its own takes from the page's.
-        let shares = |o: &Obj| doc.resolve(o).dict().is_some_and(|d| d.is("Subtype", "Form") && !d.has("Resources"));
-        if objects.0.iter().any(|(_, o)| shares(o)) {
-            continue;
+        if only_named(doc, &mut dict) {
+            doc.set(page.id, dict);
         }
-        let data = contents(doc, &dict);
-        let mut named: HashSet<Vec<u8>> = HashSet::new();
-        let mut parser = Parser::new(&data);
-        while let Some(token) = parser.token() {
-            match token {
-                Token::Value(Obj::Name(name)) => _ = named.insert(name),
-                // Over the bytes of a picture inside the contents.
-                Token::Op(op) if op == b"ID" => past_picture(&mut parser, &data),
-                _ => {}
-            }
-        }
-        for kind in ["Font", "XObject", "ExtGState", "ColorSpace", "Pattern", "Shading", "Properties"] {
-            if resources.has(kind) {
-                let mut list = doc.dict_at(&resources, kind);
-                // A colour space can stand in for one that is not named: those stay.
-                list.0.retain(|(name, _)| named.contains(name) || name.starts_with(b"Default"));
-                resources.set(kind, list);
-            }
-        }
-        dict.set("Resources", resources);
-        doc.set(page.id, dict);
     }
     doc.commit(Vec::new());
+}
+
+/// Leaves of the fonts and pictures of a page, all its own in `page`, those it names. False when that cannot be told.
+pub(crate) fn only_named(doc: &Doc, page: &mut Dict) -> bool {
+    let mut resources = doc.dict_at(page, "Resources");
+    let objects = doc.dict_at(&resources, "XObject");
+    // A form without a list of its own takes from the page's.
+    let shares = |o: &Obj| doc.resolve(o).dict().is_some_and(|d| d.is("Subtype", "Form") && !d.has("Resources"));
+    if objects.0.iter().any(|(_, o)| shares(o)) {
+        return false;
+    }
+    let data = contents(doc, page);
+    let mut named: HashSet<Vec<u8>> = HashSet::new();
+    let mut parser = Parser::new(&data);
+    while let Some(token) = parser.token() {
+        match token {
+            Token::Value(Obj::Name(name)) => _ = named.insert(name),
+            Token::Op(op) if op == b"ID" => past_picture(&mut parser, &data),
+            _ => {}
+        }
+    }
+    for kind in ["Font", "XObject", "ExtGState", "ColorSpace", "Pattern", "Shading", "Properties"] {
+        if resources.has(kind) {
+            let mut list = doc.dict_at(&resources, kind);
+            // A colour space can stand in for one that is not named: those stay.
+            list.0.retain(|(name, _)| named.contains(name) || name.starts_with(b"Default"));
+            resources.set(kind, list);
+        }
+    }
+    page.set("Resources", resources);
+    true
 }
 
 /// These pages as a file of their own; the document stays as it is.
