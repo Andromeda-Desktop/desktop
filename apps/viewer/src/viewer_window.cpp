@@ -412,6 +412,8 @@ namespace viewer {
     dropPhoto();
     m_photoAhead.reset();
     m_selection.reset();
+    // The answers these wait for belong to the document before.
+    m_scanPending = m_snippetPending = m_selectPending = m_selectDirty = m_selecting = m_saving = false;
     m_searchText.clear();
     m_model.clearSearch();
     m_scrollOffset = 0.0F;
