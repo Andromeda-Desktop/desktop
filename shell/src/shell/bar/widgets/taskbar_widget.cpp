@@ -16,7 +16,7 @@
 #include "shell/live_activity.h"
 #include "shell/bar/widgets/app_menu_rows.h"
 #include "shell/bar/widgets/dock_more_popup.h"
-#include "shell/bar/widgets/taskbar_preview.h"
+#include "shell/tooltip/taskbar_preview.h"
 #include "shell/bar/widgets/window_menu_widget.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/tooltip/tooltip_manager.h"

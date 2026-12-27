@@ -1,7 +1,7 @@
 #pragma once
 
 #include "capture/page_scroller.h"
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "core/signal.h"
 #include "render/animation/animation_manager.h"
 #include "render/scene/input_dispatcher.h"

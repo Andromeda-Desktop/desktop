@@ -6,11 +6,10 @@
 #include "config/config_service.h"
 #include "core/log.h"
 #include "ipc/ipc_service.h"
-#include "shell/desktop/desktop_widget_layout.h"
+#include "widgets/desktop_widget_layout.h"
 #include "shell/desktop/desktop_widgets_host.h"
 #include "shell/desktop/editor/desktop_widgets_editor.h"
 #include "shell/desktop/editor/desktop_widgets_editor_types.h"
-#include "shell/lockscreen/lockscreen_widgets_controller.h"
 
 #include <algorithm>
 #include <charconv>
@@ -96,7 +95,7 @@ DesktopWidgetsController::~DesktopWidgetsController() = default;
 void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices& services) {
   m_wayland = &services.widgets.wayland;
   m_config = services.widgets.config;
-  m_lockscreenWidgets = services.lockscreenWidgets;
+  m_closeLockEditor = services.closeLockEditor;
   m_renderContext = services.widgets.renderContext;
   m_host = std::make_unique<DesktopWidgetsHost>();
   m_host->initialize(services.widgets);
@@ -332,8 +331,8 @@ void DesktopWidgetsController::enterEdit() {
   if (!m_initialized || m_editor == nullptr || m_host == nullptr || isEditing()) {
     return;
   }
-  if (m_lockscreenWidgets != nullptr && m_lockscreenWidgets->isEditing()) {
-    m_lockscreenWidgets->exitEdit();
+  if (m_closeLockEditor) {
+    m_closeLockEditor();
   }
   if (m_config != nullptr && !m_config->config().features.get<DesktopWidgetsConfig>().enabled) {
     return;

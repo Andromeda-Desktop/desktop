@@ -1,6 +1,6 @@
 #pragma once
 
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 #include "compositors/window_state.h"
 #include "render/core/render_styles.h"
 #include "render/scene/input_area.h"

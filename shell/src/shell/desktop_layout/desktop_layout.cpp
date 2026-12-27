@@ -1,15 +1,13 @@
 #include "shell/desktop_layout/desktop_layout.h"
 
 #include "compositors/settings_control.h"
+#include "compositors/settings_writes.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
-#include "shell/settings/quick_setting.h"
 #include "protocols/glass_material.h"
 #include "render/core/renderer.h"
 #include "render/scene/rect_node.h"
-#include "shell/settings/settings_content_common.h"
-#include "shell/settings/settings_registry.h"
-#include "shell/settings/settings_selection_style.h"
+#include "shell/wallpaper_illustration.h"
 #include "ui/builders.h"
 #include "ui/controls/image.h"
 #include "ui/palette.h"
@@ -404,7 +402,8 @@ namespace desktop_layout {
     return card;
   }
 
-  std::unique_ptr<Node> preview(std::string_view preset, float width, float height, float scale) {
+  std::unique_ptr<Node>
+  preview(std::string_view preset, float width, float height, float scale, float pickerRadius) {
     // Board desktop-layouts.html section 6 pics, in its 200 x 124 px: glass shapes over the wallpaper, app windows.
     enum class Kind : std::uint8_t { Glass, Window };
     struct Shape {
@@ -432,7 +431,7 @@ namespace desktop_layout {
     }
     const bool light = isLightPalette();
     // Concentric with the picker's accent ring.
-    const float cardRadius = (settings::metrics::kPickerRadius - Style::focusRingWidth - Style::focusRingGap) * scale;
+    const float cardRadius = (pickerRadius - Style::focusRingWidth - Style::focusRingGap) * scale;
     auto card = ui::column({.radius = cardRadius, .clipChildren = true, .width = width, .height = height});
     // The default wallpaper's night blue to teal, as a horizontal sweep, under a 0.5 px tokens.css --edge hairline.
     const Color night = rgbHex(0x0D1630);

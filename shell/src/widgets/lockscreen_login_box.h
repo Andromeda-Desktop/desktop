@@ -2,6 +2,7 @@
 
 #include "config/config_types.h"
 #include "ui/palette.h"
+#include "widgets/desktop_widget_settings_scope.h"
 #include "widgets/login_box_type.h"
 #include "widgets/placed_widgets.h"
 
@@ -13,10 +14,6 @@
 #include <vector>
 
 struct WaylandOutput;
-
-namespace desktop_settings {
-  enum class DesktopWidgetSettingsScope;
-}
 
 namespace lockscreen_login_box {
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "capture/page_stitcher.h"
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 
 #include <cstdint>
 #include <deque>

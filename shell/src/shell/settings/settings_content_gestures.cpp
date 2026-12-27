@@ -1,6 +1,7 @@
 #include "shell/settings/settings_content_gestures.h"
 
 #include "compositors/settings_control.h"
+#include "compositors/settings_writes.h"
 #include "i18n/i18n.h"
 #include "render/scene/accessible.h"
 #include "shell/settings/settings_content.h"

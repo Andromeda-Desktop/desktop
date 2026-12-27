@@ -29,6 +29,8 @@
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "compositors/settings_writes.h"
+#include "shell/settings/setup_words.h"
 #include "shell/settings/speaker_sound.h"
 #include "system/crash_report.h"
 #include "capture/screen_recorder.h"
@@ -80,7 +82,7 @@
 #include "launcher/launcher_settings.h"
 #include "launcher/math_provider.h"
 #include "launcher/panel_provider.h"
-#include "launcher/settings_provider.h"
+#include "shell/settings/settings_provider.h"
 #include "launcher/plugin_launcher_provider.h"
 #include "launcher/people_provider.h"
 #include "launcher/session_provider.h"
@@ -1696,6 +1698,9 @@ void Application::initPanelManagerAndPanels() {
             m_setupSteps->reread();
             m_settingsWindow.onSetupAnswered(kept);
           },
+      .title = setup::keepTitle,
+      .text = setup::keepText,
+      .error = setup::errorText,
   });
   m_panelManager.registerPanel("setup-keep", [this] { return m_setupKeep->makePanel(); }, PanelHosting::Persistent);
   initSafeMode();
@@ -2206,6 +2211,7 @@ void Application::initBarDockAndLayout() {
                 }
               },
           .copy = [this](const std::string& text) { (void)m_clipboardService.copyText(text); },
+          .words = setup::stepsText,
       },
       m_notificationManager
   );
@@ -2331,7 +2337,11 @@ void Application::initWidgetControllersAndCallbacks() {
   });
   m_desktopWidgetsController.initialize({
       .widgets = desktopWidgetServices,
-      .lockscreenWidgets = &m_lockscreenWidgetsController,
+      .closeLockEditor = [this] {
+        if (m_lockscreenWidgetsController.isEditing()) {
+          m_lockscreenWidgetsController.exitEdit();
+        }
+      },
   });
   m_desktopIcons.initialize(m_wayland, m_configService, m_renderContext, m_thumbnailService, m_bus.get());
   if (DesktopFileOps* ops = m_desktopIcons.fileOps(); ops != nullptr) {

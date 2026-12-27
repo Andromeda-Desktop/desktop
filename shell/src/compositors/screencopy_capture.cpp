@@ -1,4 +1,4 @@
-#include "capture/screencopy_capture.h"
+#include "compositors/screencopy_capture.h"
 
 #include "compositors/shell_wayland_connection.h"
 #include "wlr-screencopy-unstable-v1-client-protocol.h"

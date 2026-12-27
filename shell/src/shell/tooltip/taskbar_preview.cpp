@@ -1,7 +1,7 @@
-#include "shell/bar/widgets/taskbar_preview.h"
+#include "shell/tooltip/taskbar_preview.h"
 #include "core/input/cursor_shape.h"
 
-#include "capture/toplevel_thumbnail_capture.h"
+#include "compositors/toplevel_thumbnail_capture.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/shell_wayland_connection.h"
 #include "ui/palette.h"

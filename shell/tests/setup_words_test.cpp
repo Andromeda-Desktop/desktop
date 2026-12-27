@@ -1,6 +1,6 @@
 #include "i18n/i18n.h"
 #include "shell/desktop/desktop_widget_settings_registry.h"
-#include "shell/setup/setup_words.h"
+#include "shell/settings/setup_words.h"
 #include "tests/test_check.h"
 #include "widgets/placed_widgets.h"
 

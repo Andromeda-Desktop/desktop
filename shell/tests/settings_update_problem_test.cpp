@@ -1,4 +1,4 @@
-#include "shell/settings/update_problem.h"
+#include "system/update_problem.h"
 #include "tests/test_check.h"
 
 #include <string_view>

@@ -1,4 +1,4 @@
-#include "shell/settings/color_spec_picker.h"
+#include "shell/color_spec_picker.h"
 
 #include "config/color_spec.h"
 #include "i18n/i18n.h"

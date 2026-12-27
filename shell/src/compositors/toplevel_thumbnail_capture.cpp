@@ -1,6 +1,6 @@
-#include "capture/toplevel_thumbnail_capture.h"
+#include "compositors/toplevel_thumbnail_capture.h"
 
-#include "capture/screencopy_util.h"
+#include "compositors/screencopy_util.h"
 #include "ext-image-capture-source-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
 // Needs the ext-image-capture-source declarations above.

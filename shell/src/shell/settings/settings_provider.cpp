@@ -1,5 +1,6 @@
-#include "launcher/settings_provider.h"
+#include "shell/settings/settings_provider.h"
 
+#include "compositors/settings_writes.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"

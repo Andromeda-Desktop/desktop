@@ -21,7 +21,7 @@
 #include "shell/bar/bar_widget_registry.h"
 #include "shell/settings/bar_shown_lanes.h"
 #include "shell/settings/bar_widget_editor.h"
-#include "shell/settings/color_spec_picker.h"
+#include "shell/color_spec_picker.h"
 #include "shell/settings/notification_apps.h"
 #include "shell/settings/plugin_store_content.h"
 #include "shell/settings/settings_alert.h"

@@ -1,5 +1,5 @@
-#include "shell/desktop/desktop_widget_layout.h"
-#include "shell/lockscreen/lockscreen_login_box.h"
+#include "widgets/desktop_widget_layout.h"
+#include "widgets/lockscreen_login_box.h"
 #include "tests/test_check.h"
 #include "widgets/placed_widgets.h"
 

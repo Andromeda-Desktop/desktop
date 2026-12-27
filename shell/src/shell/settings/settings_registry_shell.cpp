@@ -16,7 +16,7 @@
 #include "shell/bar/widget_gesture_defaults.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/shortcut_registry.h"
-#include "shell/settings/color_spec_picker.h"
+#include "shell/color_spec_picker.h"
 #include "shell/settings/duration_choices.h"
 #include "shell/switcher/window_switcher_settings_schema.h"
 #include "shell/wallpaper/wallpaper_paths.h"

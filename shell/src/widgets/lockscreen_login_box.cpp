@@ -1,9 +1,8 @@
-#include "shell/lockscreen/lockscreen_login_box.h"
+#include "widgets/lockscreen_login_box.h"
 
 #include "core/log.h"
-#include "shell/desktop/desktop_widget_layout.h"
-#include "shell/desktop/desktop_widget_settings_registry.h"
 #include "ui/style.h"
+#include "widgets/desktop_widget_layout.h"
 
 #include <algorithm>
 #include <cmath>

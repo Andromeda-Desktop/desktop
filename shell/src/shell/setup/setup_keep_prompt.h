@@ -24,6 +24,10 @@ namespace setup {
       std::function<bool()> isOpen;
       std::function<void(StepList)> kept; // with what now runs
       std::function<void(bool kept)> settled; // undone, or answered elsewhere: kept or undone
+      // The words the prompt shows.
+      std::function<std::string(const Entry&)> title;
+      std::function<std::string(const Entry&, long seconds)> text;
+      std::function<std::string(const Error&)> error;
     };
 
     KeepPrompt(DirectoryWatcher& dirs, Host host);

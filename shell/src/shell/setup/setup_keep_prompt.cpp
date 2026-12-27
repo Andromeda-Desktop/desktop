@@ -6,7 +6,6 @@
 #include "i18n/i18n.h"
 #include "protocols/setup_layer.h"
 #include "render/core/renderer.h"
-#include "shell/setup/setup_words.h"
 #include "ui/builders.h"
 #include "ui/controls/alert.h"
 #include "ui/controls/button.h"
@@ -251,13 +250,13 @@ namespace setup {
     }
   }
 
-  std::string KeepPrompt::title() const { return m_entry.has_value() ? keepTitle(*m_entry) : std::string{}; }
+  std::string KeepPrompt::title() const { return m_entry.has_value() ? m_host.title(*m_entry) : std::string{}; }
 
   std::string KeepPrompt::text() const {
     if (!m_entry.has_value()) {
       return {};
     }
-    std::string out = keepText(*m_entry, secondsLeft());
+    std::string out = m_host.text(*m_entry, secondsLeft());
     if (!m_error.empty()) {
       out += "\n\n" + m_error;
     }
@@ -299,7 +298,7 @@ namespace setup {
       hide();
       return;
     }
-    m_error = errorText(result.error());
+    m_error = m_host.error(result.error());
     m_host.refresh();
     m_tries = 0;
     ask(); // it may have been answered elsewhere

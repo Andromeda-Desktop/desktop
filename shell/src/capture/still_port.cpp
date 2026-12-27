@@ -3,7 +3,7 @@
 #include "capture/screenshot_capture.h"
 #include "capture/still_layout.h"
 #include "capture/still_request.h"
-#include "capture/toplevel_thumbnail_capture.h"
+#include "compositors/toplevel_thumbnail_capture.h"
 #include "compositors/shell_wayland_connection.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"

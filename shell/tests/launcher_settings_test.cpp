@@ -1,5 +1,5 @@
 #include "i18n/i18n.h"
-#include "launcher/settings_provider.h"
+#include "shell/settings/settings_provider.h"
 #include "shell/settings/quick_setting.h"
 #include "shell/settings/settings_pages.h"
 #include "tests/test_check.h"
