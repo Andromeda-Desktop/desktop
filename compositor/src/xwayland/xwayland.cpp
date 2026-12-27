@@ -1,10 +1,11 @@
 #include "xwayland/xwayland.h"
 
-#include "config/config.h"
 #include "core/log.h"
 #include "input/cursor.h"
+#include "input/input_settings.h"
 #include "input/seat.h"
 #include "server/server.h"
+#include "server/session_settings.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "xwayland/shape.h"
@@ -69,15 +70,15 @@ namespace andromeda {
   }
 
   Xwayland::Xwayland(Server& server)
-      : m_server(server), m_gamesOnly(config().general.xwaylandNativeResolution == XwaylandResolution::Games),
-        m_xsettingsEnabled(config().general.xwaylandXsettings) {
+      : m_server(server), m_gamesOnly(generalSettings().xwaylandNativeResolution == XwaylandResolution::Games),
+        m_xsettingsEnabled(generalSettings().xwaylandXsettings) {
     m_wlr = wlr_xwayland_create(server.display(), server.compositor(), /*lazy=*/true);
     if (m_wlr == nullptr) {
       kLog.error("failed to create the Xwayland server");
       return;
     }
     m_outputs = std::make_unique<XwaylandOutputs>(server.display(), server.outputLayout(),
-        config().general.xwaylandNativeResolution == XwaylandResolution::On);
+        generalSettings().xwaylandNativeResolution == XwaylandResolution::On);
     m_shapes = std::make_unique<XwaylandShapes>(server.display());
     m_wlr->data = this;
     m_wlr->user_event_handler = onXEvent;
@@ -499,7 +500,7 @@ namespace andromeda {
     if (connection == nullptr || connection != m_xsettingsConnection) {
       return;
     }
-    const InputSettings::Cursor& cursor = config().input.cursor;
+    const InputSettings::Cursor& cursor = inputSettings().cursor;
     XsettingsValues values = xsettingsFor(gamesOnly() ? 1.0 : m_outputs->scale(), cursor.theme, cursor.size);
     if (m_xsettingsVersion != 0 && values == m_xsettings) {
       return;

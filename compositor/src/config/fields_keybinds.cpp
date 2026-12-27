@@ -335,7 +335,7 @@ namespace andromeda {
                 warnAt(idKey.source(), "ignoring global_shortcuts.'{}'.'{}' (bad chord '{}')", app, id, *text);
                 continue;
               }
-              target[id] = Config::GlobalShortcutChord{
+              target[id] = GlobalShortcutChord{
                   .modifiers = bind.modifiers, .useMod = bind.useMod, .keysym = bind.keysym
               };
             }

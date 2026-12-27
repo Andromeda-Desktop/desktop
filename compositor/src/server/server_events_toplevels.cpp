@@ -1,8 +1,5 @@
 #include "core/cpu_boost.h"
-#include "config/change.h"
-#include "config/config.h"
 #include "config/config_watcher.h"
-#include "config/store.h"
 #include "core/log.h"
 #include "desktop-unstable-v1-protocol.h"
 #include "input/cursor.h"
@@ -33,6 +30,7 @@
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
+#include "server/session_settings.h"
 #include "server/ipc.h"
 #include "overview/app_icons.h"
 #include "server/server.h"
@@ -441,7 +439,7 @@ namespace andromeda {
     for (const auto& entry : self->m_registry.all()) {
       if (entry->toplevel() == toplevel) {
         const std::optional<bool> rulePolicy = entry->resolvedRules().focusOnActivate;
-        const bool focusOnActivate = rulePolicy.value_or(trusted || config().general.focusOnActivate);
+        const bool focusOnActivate = rulePolicy.value_or(trusted || generalSettings().focusOnActivate);
         Output* preferredOutput = self->outputFromWlr(self->preferredOutput());
         Workspace* preferredWorkspace = preferredOutput != nullptr && preferredOutput->workspaceGroup() != nullptr
             ? preferredOutput->workspaceGroup()->active()

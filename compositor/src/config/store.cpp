@@ -365,7 +365,17 @@ namespace andromeda {
 
   const AnimationSettings& animationSettings() { return config().animation; }
 
+  const Effects& effectSettings() { return config().effects; }
+
+  const OverviewSettings& overviewSettings() { return config().overview; }
+
   const LayoutSettings& layoutSettings() { return config().layout; }
+
+  const GeneralSettings& generalSettings() { return config().general; }
+
+  const EventSettings& eventSettings() { return config().events; }
+
+  const std::vector<Keybind>& keybindSettings() { return config().keybinds; }
 
   const std::vector<ScratchpadConfig>& scratchpadSettings() { return config().scratchpads; }
 

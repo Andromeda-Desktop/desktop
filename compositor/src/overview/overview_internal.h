@@ -7,7 +7,7 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 }
 
-#include "config/config.h"
+#include "overview/overview_settings.h"
 #include "core/color.h"
 #include "core/log.h"
 #include "core/tracy.h"
@@ -67,7 +67,7 @@ namespace andromeda::ovimpl {
 
   static_assert(static_cast<int>(OverviewStyle::Strip) == static_cast<int>(ov::Style::Strip));
   static_assert(static_cast<int>(OverviewStyle::Deck) == static_cast<int>(ov::Style::Deck));
-  inline ov::Style configuredStyle() { return static_cast<ov::Style>(config().overview.style); }
+  inline ov::Style configuredStyle() { return static_cast<ov::Style>(overviewSettings().style); }
 
   inline std::string_view arrangementLabel(LayoutMode mode) {
     switch (mode) {

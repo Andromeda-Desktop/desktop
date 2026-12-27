@@ -1,5 +1,6 @@
 #include "check.h"
 #include "config/change.h"
+#include "config/config.h"
 #include "config/resolve.h"
 
 using andromeda::AccelProfile;

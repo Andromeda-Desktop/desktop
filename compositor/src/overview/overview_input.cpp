@@ -1072,7 +1072,7 @@ namespace andromeda {
       cancelNavigation();
       return;
     }
-    const auto& overview = config().overview;
+    const auto& overview = overviewSettings();
     const double factor =
         axis == OverviewNavigation::Axis::Horizontal ? overview.scrollFactorHorizontal : overview.scrollFactorVertical;
     const auto travel = OverviewNavigation::travelFor(m_navigationSource);

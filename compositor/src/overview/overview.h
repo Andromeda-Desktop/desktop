@@ -1,7 +1,7 @@
 #pragma once
 
-#include "config/config.h"
 #include "core/animation.h"
+#include "design_tokens.h"
 #include "layout/drop_target.h"
 #include "overview/app_icons.h"
 #include "overview/card_pointer.h"
