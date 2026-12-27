@@ -295,18 +295,6 @@ luau_dep = declare_dependency(
   include_directories: _luau_inc,
 )
 
-# Tests link vendored archives selectively. The application keeps link_whole so
-# release LTO sees every member, but propagating that policy to every small test
-# would embed all vendored code in every test executable.
-_mcu_selective_dep = declare_dependency(
-  link_with: _mcu_lib,
-  include_directories: include_directories('third_party/material_color_utilities', is_system: true),
-)
-_luau_selective_dep = declare_dependency(
-  link_with: _luau_lib,
-  include_directories: _luau_inc,
-)
-
 # ── Wayland protocol generation ───────────────────────────────────────────────
 wayland_scanner    = find_program('wayland-scanner')
 wayland_protos_dir = wayland_protos_dep.get_variable('pkgdatadir')
@@ -373,6 +361,10 @@ foreach _p : [
   )
   _protocol_sources += _c
   _protocol_headers += _h
+  # A test that serves a protocol compiles its code: private-code is hidden in the test library.
+  if _name == 'wlr-screencopy-unstable-v1'
+    _wlr_screencopy_code = _c
+  endif
 endforeach
 
 # ── Main sources ──────────────────────────────────────────────────────────────
@@ -1195,10 +1187,8 @@ foreach _l : [
   _lazy_sonames += _lazy_soname
 endforeach
 configure_file(output: 'lazy-sonames.txt', command: ['printf', '%s\\n'] + _lazy_sonames, capture: true)
+_lazy_dep = declare_dependency(compile_args: _lazy_args)
 _noctalia_system_dependencies = [
-  declare_dependency(compile_args: _lazy_args),
-  desk_ui_dep,
-  desk_system_dep,
   sdbus_cpp_dep,
   wayland_client_dep,
   egl_dep,
@@ -1240,15 +1230,7 @@ _noctalia_system_dependencies = [
   qrencode_dep.partial_dependency(compile_args: true, includes: true),
 ] + (dl_dep.found() ? [dl_dep] : [])
 
-_noctalia_dependencies = _noctalia_system_dependencies + [
-  mcu_dep,
-  luau_dep,
-]
-
-_noctalia_test_dependencies = _noctalia_system_dependencies + [
-  _mcu_selective_dep,
-  _luau_selective_dep,
-]
+_noctalia_dependencies = [_lazy_dep, desk_ui_dep, desk_system_dep] + _noctalia_system_dependencies + [mcu_dep, luau_dep]
 
 _noctalia_compile_definitions = [
   '-DNOCTALIA_INSTALL_PREFIX="' + get_option('prefix') + '"',
@@ -1262,9 +1244,7 @@ _noctalia_cpp_args = [
   '-Werror=return-type',
 ] + _noctalia_compile_definitions
 
-# Production sources and generated protocols compile once. The shell links the
-# archive whole; tests link it normally so only the objects they exercise enter
-# each test executable.
+# Production sources and generated protocols compile once, for the shell and for the tests.
 # Lock, greeter and polkit auth UI, with the people it offers to switch to; the greeter-mode launcher links it too.
 noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
   sources: files(
@@ -1369,9 +1349,25 @@ foreach _lib : _shell_module_libs
   _shell_module_objects += _lib.extract_all_objects(recursive: false)
 endforeach
 
+# The whole shell and its toolkit once, for all tests: a test is only its own code, and is linked again only when the
+# symbols of this library change. Never installed.
+andromeda_test_shell_lib = shared_library('andromeda-test-shell',
+  sources: _protocol_headers,
+  objects: _shell_module_objects,
+  link_whole: [_desk_ui_sp.get_variable('desk_ui_lib'), _desk_system.get_variable('desk_system_lib')],
+  dependencies: _noctalia_dependencies,
+  build_by_default: false,
+)
 noctalia_core_dep = declare_dependency(
-  link_with: _shell_module_libs,
-  dependencies: _noctalia_test_dependencies,
+  link_with: andromeda_test_shell_lib,
+  dependencies: [
+    _lazy_dep,
+    desk_ui_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+    desk_system_dep.partial_dependency(compile_args: true, includes: true, sources: true),
+  ] + _noctalia_system_dependencies + [
+    mcu_dep.partial_dependency(includes: true),
+    luau_dep.partial_dependency(includes: true),
+  ],
   include_directories: _noctalia_inc,
   compile_args: _noctalia_compile_definitions,
   sources: _protocol_headers,
@@ -1989,7 +1985,7 @@ if build_tests
   )
 
   screencopy_connection_isolation_exe = executable('screencopy_connection_isolation_test',
-    sources: files('tests/screencopy_connection_isolation_test.cpp') + [_wlr_screencopy_test_server_h],
+    sources: files('tests/screencopy_connection_isolation_test.cpp') + [_wlr_screencopy_test_server_h, _wlr_screencopy_code],
     dependencies: [noctalia_core_dep, wayland_server_dep],
     override_options: ['b_ndebug=false'],
   )
