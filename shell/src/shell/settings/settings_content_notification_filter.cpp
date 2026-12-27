@@ -10,7 +10,7 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_selection_style.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"

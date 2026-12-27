@@ -21,9 +21,6 @@ shell 21
   shell/shelf
   shell/tray
   shell/wallpaper
-shell 2
-  compositors
-  system
 compositor 13
   config
   input

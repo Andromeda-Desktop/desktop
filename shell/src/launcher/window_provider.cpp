@@ -2,9 +2,9 @@
 
 #include "compositors/compositor_platform.h"
 #include "i18n/i18n.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
-#include "system/internal_app_metadata.h"
+#include "app_catalog/app_identity.h"
+#include "app_catalog/desktop_entry.h"
+#include "app_catalog/internal_app_metadata.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

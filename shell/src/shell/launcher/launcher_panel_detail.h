@@ -29,7 +29,7 @@
 #include "ui/controls/glyph.h"
 #include "ui/controls/image.h"
 #include "shell/profile/avatar_path.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "time/time_format.h"
 #include "system/distro_info.h"
 #include "ui/app_icon_colorization.h"

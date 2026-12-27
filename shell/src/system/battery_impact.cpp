@@ -1,8 +1,8 @@
 #include "system/battery_impact.h"
 
 #include "dbus/systemd/systemd_unit_name.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/app_identity.h"
+#include "app_catalog/desktop_entry.h"
 
 #include <algorithm>
 

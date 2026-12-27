@@ -1,5 +1,6 @@
 #include "shell/settings/android_model.h"
 
+#include "app_catalog/desktop_entry.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -7,7 +8,6 @@
 #include "dbus/link/link_service.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
-#include "system/desktop_entry.h"
 
 #include <algorithm>
 #include <chrono>

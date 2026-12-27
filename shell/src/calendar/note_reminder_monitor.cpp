@@ -6,7 +6,7 @@
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
 #include "notification/notification_manager.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "time/time_format.h"
 

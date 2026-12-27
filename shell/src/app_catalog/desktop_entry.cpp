@@ -1,4 +1,4 @@
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 
 #include "core/freedesktop_key_file.h"
 #include "core/files/directory_watcher.h"
@@ -6,7 +6,7 @@
 #include "core/shared_worker.h"
 #include "i18n/language_tag.h"
 #include "protocols/xdg_dirs.h"
-#include "system/xdg_autostart.h"
+#include "util/executable_lookup.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 

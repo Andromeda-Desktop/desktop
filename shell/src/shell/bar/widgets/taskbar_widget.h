@@ -8,7 +8,7 @@
 #include "render/scene/input_area.h"
 #include "shell/bar/widget.h"
 #include "shell/clock_icon.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/icon_resolver.h"
 #include "ui/controls/context_menu.h"
 #include "ui/palette.h"

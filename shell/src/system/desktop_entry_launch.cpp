@@ -8,7 +8,7 @@
 #include "dbus/name_owner_watch.h"
 #include "core/process/process.h"
 #include "system/app_graphics.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/launch_context.h"
 #include "system/launch_files.h"
 #include "system/terminal_launch.h"

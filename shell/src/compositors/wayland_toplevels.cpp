@@ -1,7 +1,7 @@
 #include "compositors/wayland_toplevels.h"
 
-#include "system/app_identity.h"
-#include "system/internal_app_metadata.h"
+#include "app_catalog/app_identity.h"
+#include "app_catalog/internal_app_metadata.h"
 #include "util/string_utils.h"
 #include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
 

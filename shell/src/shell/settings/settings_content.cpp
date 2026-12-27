@@ -16,7 +16,7 @@
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_selection_style.h"
 #include "shell/settings/settings_control_factory.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"

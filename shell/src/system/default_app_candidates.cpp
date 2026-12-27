@@ -1,6 +1,6 @@
 #include "system/default_app_candidates.h"
 
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "util/string_utils.h"
 
 #include <algorithm>

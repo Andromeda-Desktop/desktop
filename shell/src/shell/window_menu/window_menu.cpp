@@ -1,5 +1,7 @@
 #include "shell/window_menu/window_menu.h"
 
+#include "app_catalog/app_identity.h"
+#include "app_catalog/desktop_entry.h"
 #include "cli/schema_msg.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_platform.h"
@@ -11,8 +13,6 @@
 #include "render/render_context.h"
 #include "render/scene/node.h"
 #include "shell/panel/panel_manager.h"
-#include "system/app_identity.h"
-#include "system/desktop_entry.h"
 #include "system/window_rules_service.h"
 #include "ui/controls/context_menu.h"
 #include "ui/style.h"

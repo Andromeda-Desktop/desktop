@@ -1,4 +1,4 @@
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "notification/focus.h"
 #include "shell/settings/settings_registry_internal.h"
 #include "config/app_icon_settings.h"

@@ -8,7 +8,7 @@
 #include "system/activity_monitor.h"
 #include "system/background_warning_state.h"
 #include "system/cgroup_stats.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/xdg_autostart.h"
 
 #include <algorithm>

@@ -1,7 +1,7 @@
 #pragma once
 
+#include "app_catalog/desktop_entry.h"
 #include "shell/panel/panel.h"
-#include "system/desktop_entry.h"
 
 #include <cstddef>
 #include <filesystem>

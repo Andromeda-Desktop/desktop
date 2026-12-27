@@ -1,5 +1,4 @@
 # shell-layers allowlist: from to count. Counts only fall; tools/shell-layers.py --update.
-compositors system 3
 launcher shell/bar 2
 launcher shell/control_center 3
 launcher shell/session 2
@@ -62,4 +61,3 @@ shell/stats shell/live_activity 4
 shell/switcher capture 2
 shell/tray shell/bar 2
 shell/wallpaper shell/settings 1
-system compositors 11

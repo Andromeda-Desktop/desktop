@@ -1,4 +1,4 @@
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 
 #include <cstdio>

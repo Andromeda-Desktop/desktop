@@ -1,5 +1,5 @@
 // A D-Bus-only app has no Exec to fall back on: with no session bus the dock's attempt must end as not sent.
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/desktop_entry_launch.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"

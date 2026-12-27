@@ -8,7 +8,7 @@
 #include "i18n/i18n.h"
 #include "render/render_context.h"
 #include "system/pinned_apps.h"
-#include "system/desktop_entry.h"
+#include "app_catalog/desktop_entry.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/context_menu_popup.h"
 #include "ui/style.h"

@@ -1,7 +1,7 @@
-#include "system/internal_app_metadata.h"
+#include "app_catalog/internal_app_metadata.h"
 
+#include "app_catalog/desktop_entry.h"
 #include "core/files/resource_paths.h"
-#include "system/desktop_entry.h"
 #include "util/string_utils.h"
 
 namespace internal_apps {

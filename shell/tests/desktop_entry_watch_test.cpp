@@ -1,5 +1,5 @@
+#include "app_catalog/desktop_entry.h"
 #include "core/files/directory_watcher.h"
-#include "system/desktop_entry.h"
 #include "tests/test_check.h"
 #include "tests/test_deferred.h"
 
