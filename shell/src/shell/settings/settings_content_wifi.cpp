@@ -330,9 +330,15 @@ namespace settings {
         feature.statusRole = ColorRole::WarningText;
       } else {
         const bool reached = state.internet == InternetReach::Full;
-        feature.status = text(reached ? "works" : "connected") + " · " + signalWords(state.signalStrength);
+        feature.status = text(reached ? "works" : "connected");
+        feature.statusRest = "· " + signalWords(state.signalStrength);
+        const auto& points = ctx.network->accessPoints();
+        if (std::ranges::any_of(points, [](const AccessPointInfo& ap) { return ap.active && ap.secured; })) {
+          feature.statusRest += " · " + text("protected");
+        }
         if (reached) {
           feature.statusGlyph = "circle-check";
+          feature.statusRole = ColorRole::Success;
         }
       }
       if (portal && ctx.openPortal) {
@@ -587,14 +593,14 @@ namespace settings {
       if (state.scanning) {
         tools->addChild(ui::spinner({.spinnerSize = Tokens::sizeSymbolInline * scale, .spinning = true}));
       }
-      tools->addChild(group::button(i18n::tr("control-center.detail.wifi.join-with-qr"), ButtonVariant::Ghost, scale,
-                                    [open = ctx.openDetail] { open("wifi-scan"); }));
+      tools->addChild(group::button(text("join-qr"), ButtonVariant::Ghost, scale,
+                                    [open = ctx.openDetail] { open("wifi-scan"); }, "qrcode"));
       if (ctx.network->supportsHiddenJoin()) {
         tools->addChild(group::button(i18n::tr("control-center.detail.wifi.other-network"), ButtonVariant::Ghost, scale,
                                       [page = ctx.page, rebuild = ctx.rebuild] {
                                         page->other = true;
                                         rebuild();
-                                      }));
+                                      }, "plus"));
       }
       Flex& card = group::add(content, text("nearby"), scale, std::move(tools));
       if (list.empty()) {
@@ -634,23 +640,25 @@ namespace settings {
       Flex& card = group::add(content, text("other-ways"), scale);
       if (ctx.hotspot != nullptr) {
         card.addChild(group::link(text("hotspot"), text(ctx.hotspot->active() ? "on" : "off"), scale,
-                                  [open = ctx.openDetail] { open("hotspot"); }));
+                                  [open = ctx.openDetail] { open("hotspot"); }, "access-point"));
       }
       if (wired || canCable) {
-        card.addChild(group::row(
-            text("cable"),
-            group::button(
-                text(wired ? "disconnect" : "connect"), ButtonVariant::Default, scale,
-                [wired, network = ctx.network] {
-                  if (wired) {
-                    (void)network->deactivateWiredConnection();
-                  } else {
-                    (void)network->activateWiredConnection();
-                  }
-                }
-            ),
-            scale, wired ? i18n::tr("settings.wifi.cable-connected", "address", state.ipv4) : std::string{}
+        auto line = labelRow("ethernet", text("cable"), scale);
+        line->setMinHeight(metrics::kGroupRowHeight * scale);
+        if (wired) {
+          line->addChild(valueText(i18n::tr("settings.wifi.cable-connected", "address", state.ipv4), scale));
+        }
+        line->addChild(group::button(
+            text(wired ? "disconnect" : "connect"), ButtonVariant::Default, scale,
+            [wired, network = ctx.network] {
+              if (wired) {
+                (void)network->deactivateWiredConnection();
+              } else {
+                (void)network->activateWiredConnection();
+              }
+            }
         ));
+        card.addChild(std::move(line));
       }
       group::rule(card, scale);
     }
