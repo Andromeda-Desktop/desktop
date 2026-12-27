@@ -10,6 +10,7 @@
 #include <string>
 
 class Flex;
+class InputArea;
 class NmHotspot;
 class Renderer;
 
@@ -76,6 +77,8 @@ namespace settings {
     std::function<void(const AccessPointInfo&)> openSignIn;
     // Called when the build draws the password row for joinSsid.
     std::function<void()> joinRowShown;
+    // Gives the keyboard to a field this build drew.
+    std::function<void(InputArea*)> focusArea;
     // Called when the build draws the sign-in sheet.
     std::function<void()> signInShown;
     std::function<void()> back;

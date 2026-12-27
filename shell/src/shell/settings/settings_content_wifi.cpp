@@ -384,7 +384,9 @@ namespace settings {
         close({});
       };
       auto r = row(scale);
+      Input* field = nullptr;
       r->addChild(ui::input({
+          .out = &field,
           .value = ctx.password(),
           .placeholder = text("password"),
           .passwordMode = true,
@@ -397,6 +399,10 @@ namespace settings {
       r->addChild(plainButton(text("join"), ButtonVariant::Default, scale,
                               [join, password = ctx.password] { join(password()); }));
       entry.addChild(std::move(r));
+      // What is typed next is the password, not a search.
+      if (ctx.focusArea) {
+        ctx.focusArea(field->inputArea());
+      }
       if (!ctx.joinError.empty()) {
         entry.addChild(errorLine(ctx.joinError, scale));
       }

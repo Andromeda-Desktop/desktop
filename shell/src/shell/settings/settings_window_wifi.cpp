@@ -133,6 +133,7 @@ void SettingsWindow::addWifiContent(float scale) {
                 requestContentRebuild();
               },
           .joinRowShown = [&joinRowShown] { joinRowShown = true; },
+          .focusArea = [this](InputArea* area) { m_inputDispatcher.setFocus(area); },
           .signInShown = [&signInShown] { signInShown = true; },
           .back = [this] { leaveDetail(); },
           .copy =
