@@ -151,7 +151,14 @@ void TaskbarPreview::open(Request request) {
         build();
       }
     });
-    m_surface->setDismissedCallback([this] { defer([this] { closeNow(); }); });
+    m_surface->setDismissedCallback([this] {
+      defer([this] {
+        closeNow();
+        if (m_onClosed) {
+          m_onClosed();
+        }
+      });
+    });
     // It waits for the compositor, and what comes in meanwhile can take the bar away and this preview with it.
     const auto alive = m_alive;
     const bool shown = m_surface->initialize(m_request.parent, m_request.output, config);
@@ -252,6 +259,26 @@ void TaskbarPreview::close() {
   // During the return fade this surface is visual only, also when a popup is on top of it.
   m_surface->setInputRegion({});
   driveShown(false);
+  if (m_onClosed) {
+    m_onClosed();
+  }
+}
+
+void TaskbarPreview::dropClosedWindows() {
+  if (!isOpen()) {
+    return;
+  }
+  Request rest = m_request;
+  if (std::erase_if(rest.windows, [this](const ToplevelInfo& window) {
+        return window.extHandle != nullptr && !handleLive(window.extHandle);
+      }) == 0) {
+    return;
+  }
+  if (rest.windows.empty()) {
+    close();
+    return;
+  }
+  open(std::move(rest));
 }
 
 void TaskbarPreview::closeNow() {
@@ -688,8 +715,8 @@ void TaskbarPreview::build() {
         .height = kHeader * s,
         .participatesInLayout = false,
         .onClick = [this, window = card.window] {
-          m_platform.closeToplevelInfo(window);
-          defer([this] { close(); });
+          endPeek();
+          m_platform.closeToplevelInfo(window); // Its card goes once the window is gone: it may ask to save first.
         },
     }));
     closeButton->setPosition(closeX, headerY);
@@ -705,6 +732,10 @@ void TaskbarPreview::build() {
     m_platform.setCursorShape(serial, std::to_underlying(shape));
   });
   m_surface->setSceneRoot(m_sceneRoot.get());
+  // New cards under a resting pointer: the one it stands on is hovered without another movement.
+  if (m_pointerInside && !m_hasHover) {
+    m_input.pointerMotion(m_pointerX, m_pointerY, m_platform.lastInputSerial());
+  }
 }
 
 bool TaskbarPreview::onPointerEvent(const PointerEvent& event) {
@@ -733,6 +764,8 @@ bool TaskbarPreview::onPointerEvent(const PointerEvent& event) {
   case PointerEvent::Type::Motion:
     if (onPopup) {
       m_pointerInside = true;
+      m_pointerX = static_cast<float>(event.sx);
+      m_pointerY = static_cast<float>(event.sy);
       m_input.pointerMotion(static_cast<float>(event.sx), static_cast<float>(event.sy), event.serial);
       return true;
     }

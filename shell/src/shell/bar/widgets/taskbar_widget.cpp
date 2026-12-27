@@ -3764,6 +3764,9 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
 
   auto visible = scopeWindowActions() ? visibleTaskWindows(nextTasks) : VisibleTaskWindows{};
   if (m_visibleTaskWindows != visible) {
+    if (m_preview != nullptr) {
+      m_preview->dropClosedWindows();
+    }
     // A popup opened before a workspace change must not keep offering old targets; other windows changing leave it open.
     if (m_preview != nullptr && m_preview->isOpen()
         && std::ranges::any_of(m_preview->windows(), [&](const ToplevelInfo& window) {
