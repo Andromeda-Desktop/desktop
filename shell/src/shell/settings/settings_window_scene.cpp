@@ -1305,7 +1305,6 @@ void SettingsWindow::addDesktopLayoutContent(
       .factory = &factory,
       .renderer = &m_surface->renderTarget().renderer(),
       .wallpaper = pictureWallpaper(),
-      .mix = {},
       .dockApps = cfg.dock.pinned.size(),
       .open =
           [this](std::string page, std::string highlight) {
@@ -1326,14 +1325,6 @@ void SettingsWindow::addDesktopLayoutContent(
   if (const BarConfig* bar = settings::findBar(cfg, m_selectedBarName); bar != nullptr) {
     ctx.barItems = settings::shownWidgetCount(*bar);
   }
-  if (!cfg.bars.empty()) {
-    ctx.mix.bar = cfg.bars.front().enabled;
-    ctx.mix.islands = cfg.bars.front().islands;
-    ctx.mix.bottom = cfg.bars.front().position == "bottom";
-  } else {
-    ctx.mix.bar = false;
-  }
-  ctx.mix.dock = cfg.dock.enabled;
   settings::addSettingsDesktopLayout(*m_contentContainer, ctx);
 }
 

@@ -1,6 +1,7 @@
 #include "shell/settings/settings_content_desktop_layout.h"
 
 #include "i18n/i18n.h"
+#include "shell/desktop_layout/desktop_layout.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
@@ -26,11 +27,8 @@ namespace settings {
 
     std::string label(std::string_view key) { return i18n::tr(std::string(key)); }
 
-    std::unique_ptr<Node> layoutPicture(
-        const Miniature& mini, const std::string& preset, const DesktopMix& mix, float width
-    ) {
-      return mini.draw(width, [preset, mix] {
-        using picture::Place;
+    std::unique_ptr<Node> layoutPicture(const Miniature& mini, const std::string& preset, float width) {
+      return mini.draw(width, [preset] {
         using picture::rect;
         const std::string glass = picture::fill(picture::brightColor());
         const std::string paper = picture::fill(picture::sheetColor());
@@ -50,23 +48,11 @@ namespace settings {
         if (preset == "windows") {
           return rect({16, 8, 48, 29}, 3.0F, paper) + rect({0, 43, 80, 7}, 0.0F, glass);
         }
-        if (preset == "tiling") {
-          return rect({4, 4, 16, 4}, 2.0F, glass)
-              + rect({60, 4, 16, 4}, 2.0F, glass)
-              + rect({4, 12, 35, 34}, 2.0F, paper)
-              + rect({41, 12, 35, 16}, 2.0F, paper)
-              + rect({41, 30, 35, 16}, 2.0F, paper);
-        }
-        std::string out = rect({20, 11, 40, 24}, 3.0F, paper);
-        if (mix.bar && mix.islands) {
-          out += islands(mix.bottom ? 42.0F : 4.0F);
-        } else if (mix.bar) {
-          out += rect(mix.bottom ? Place{0, 43, 80, 7} : Place{0, 0, 80, 4}, 0.0F, glass);
-        }
-        if (mix.dock) {
-          out += rect({25, mix.bar && mix.bottom ? 33.0F : 40.0F, 30, 6}, 3.0F, glass);
-        }
-        return out;
+        return rect({4, 4, 16, 4}, 2.0F, glass)
+            + rect({60, 4, 16, 4}, 2.0F, glass)
+            + rect({4, 12, 35, 34}, 2.0F, paper)
+            + rect({41, 12, 35, 16}, 2.0F, paper)
+            + rect({41, 30, 35, 16}, 2.0F, paper);
       });
     }
 
@@ -93,9 +79,12 @@ namespace settings {
     // One group, its rarer settings behind "More" on its own page.
     template <typename Fill>
     void addPart(
-        Flex& content, const SettingsDesktopLayoutContext& ctx, std::string_view page, float scale, Fill fill
+        Flex& content, const SettingsDesktopLayoutContext& ctx, std::string_view page, float scale, Fill fill,
+        std::string name = {}
     ) {
-      const std::string name = i18n::tr(settingsPageLabelKey(*settingsPageFromId(page)));
+      if (name.empty()) {
+        name = i18n::tr(settingsPageLabelKey(*settingsPageFromId(page)));
+      }
       auto more = group::more(
           label("settings.window.more"), name, scale,
           [open = ctx.open, page = std::string(page)] { open(page, {}); }
@@ -124,17 +113,23 @@ namespace settings {
       const float width =
           std::max(pieces::kChoiceWidth, (metrics::liveContentWidth() - 3.0F * Tokens::spaceP16) / 4.0F);
       auto looks = ui::column({.align = FlexAlign::Stretch});
+      // The four layouts only; a mix of the user's own rings none of them, and the line under them says so.
+      SettingEntry four = *row;
+      auto& select = std::get<SelectSetting>(four.control);
+      std::erase_if(select.options, [](const SelectOption& option) {
+        return option.value == desktop_layout::kCustom;
+      });
       page.add(
           *looks,
           page.pictures(
-              *row, {"andromeda", "macos", "windows", "tiling"},
-              [mini, mix = ctx.mix](const std::string& value, float drawn) {
-                return layoutPicture(mini, value, mix, drawn);
-              },
-              {}, width
+              four, {"andromeda", "macos", "windows", "tiling"},
+              [mini](const std::string& value, float drawn) { return layoutPicture(mini, value, drawn); }, {}, width
           ),
           {row}
       );
+      if (select.selectedValue == desktop_layout::kCustom) {
+        looks->addChild(pieces::note(label("settings.desktop-layout.own-mix"), scale));
+      }
       stack->addChild(std::move(looks));
     }
 
@@ -156,7 +151,7 @@ namespace settings {
             )
         );
       }
-    });
+    }, label("settings.desktop-layout.bar"));
 
     addPart(*stack, ctx, "desktop-dock", scale, [&](Flex& card) {
       page.words(card, page.row("dock.position"), label("settings.dock-page.place"));

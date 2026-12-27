@@ -9163,7 +9163,9 @@
     },
     "desktop-layout": {
       "label": "Desktop Layout",
+      "bar": "System bar",
       "custom": "Custom",
+      "own-mix": "This is your own mix of settings.",
       "shows": "What it shows",
       "items": "{count} item",
       "items-plural": "{count} items",
