@@ -15,27 +15,30 @@ namespace settings {
     const auto openLink = [scale](const char* key) {
       return group::button(i18n::tr(key), ButtonVariant::Default, scale, [] { LinkService::openApp(); });
     };
-    auto card = group::card(scale);
     if (link == nullptr || link->devices().empty()) {
-      auto none = group::row(i18n::tr("settings.devices.none"), openLink("settings.devices.pair"), scale);
-      lead(*none, "device-mobile", scale);
-      card->addChild(std::move(none));
-    } else {
-      for (const LinkDevice& device : link->devices()) {
-        const LinkStatus* status = link->status(device.id);
-        std::string state = phone::connectionText(*link, device);
-        if (status != nullptr) {
-          if (const std::string battery = phone::batteryText(*status); !battery.empty()) {
-            state += " · " + battery;
-          }
-        }
-        auto row = group::row(device.name, openLink("settings.devices.open"), scale, std::move(state));
-        lead(*row, phone::glyph(device, status), scale);
-        card->addChild(std::move(row));
-      }
+      group::Feature none{.glyph = "device-mobile", .on = false, .title = i18n::tr("settings.devices.none")};
+      none.actions.push_back(openLink("settings.devices.pair"));
+      group::feature(content, std::move(none), scale);
+      return;
     }
-    group::rule(*card, scale);
-    content.addChild(std::move(card));
+    for (const LinkDevice& device : link->devices()) {
+      const LinkStatus* status = link->status(device.id);
+      std::string state = phone::connectionText(*link, device);
+      if (status != nullptr) {
+        if (const std::string battery = phone::batteryText(*status); !battery.empty()) {
+          state += " · " + battery;
+        }
+      }
+      group::Feature card{
+          .glyph = phone::glyph(device, status),
+          .on = device.connected,
+          .title = device.name,
+          .status = std::move(state),
+          .statusRole = device.connected ? ColorRole::Success : ColorRole::Label2,
+      };
+      card.actions.push_back(openLink("settings.devices.open"));
+      group::feature(content, std::move(card), scale);
+    }
   }
 
 } // namespace settings
