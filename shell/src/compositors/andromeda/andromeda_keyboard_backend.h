@@ -27,7 +27,11 @@ public:
 
   void setChangeCallback(ChangeCallback callback);
   void handleEvent(std::string_view event, const nlohmann::json& data) override;
+  void handleStreamReset() override;
 
 private:
   ChangeCallback m_changeCallback;
+  bool m_completeEvents = false;
+  mutable bool m_layoutCached = false;
+  mutable std::optional<KeyboardLayoutState> m_cachedLayout;
 };

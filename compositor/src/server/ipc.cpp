@@ -87,16 +87,18 @@ namespace andromeda {
       return nlohmann::json{{"event", "overview"}, {"data", std::move(data)}};
     }
 
-    // Nullopt when no physical keyboard exists; the caller then skips the send
-    // entirely so the event stream simply starts when a keyboard arrives.
-    std::optional<nlohmann::json> keyboardLayoutEvent(Server& server) {
+    // Include absence so subscribers can discard their last layout on keyboard removal.
+    nlohmann::json keyboardLayoutEvent(Server& server) {
       const auto state = server.keyboardLayoutState();
       if (!state.has_value()) {
-        return std::nullopt;
+        return nlohmann::json{
+            {"event", "keyboard_layout"},
+            {"data", {{"available", false}, {"names", nlohmann::json::array()}, {"current_index", -1}}},
+        };
       }
       return nlohmann::json{
           {"event", "keyboard_layout"},
-          {"data", {{"names", state->names}, {"current_index", state->currentIndex}}},
+          {"data", {{"available", true}, {"names", state->names}, {"current_index", state->currentIndex}}},
       };
     }
 
@@ -745,9 +747,7 @@ namespace andromeda {
       if (connection.deadline != nullptr) {
         wl_event_source_timer_update(connection.deadline, 0);
       }
-      // Initial-state lines in a fixed order; prepareResponse appends the final newline. A keyboard_layout line with no
-      // keyboard is skipped, so that stream simply starts when a keyboard arrives. workspace_slide has no initial line:
-      // it streams only while a slide runs.
+      // Initial-state lines in a fixed order, including keyboard absence; workspace_slide streams only during a slide.
       std::string response;
       auto append = [&response](const nlohmann::json& event) {
         if (!response.empty()) {
@@ -762,9 +762,7 @@ namespace andromeda {
         append(overviewEvent(*m_server));
       }
       if ((requested & Ipc::kEventKeyboardLayout) != 0) {
-        if (const auto event = keyboardLayoutEvent(*m_server)) {
-          append(*event);
-        }
+        append(keyboardLayoutEvent(*m_server));
       }
       if ((requested & Ipc::kEventWindows) != 0) {
         append(windowsEvent(*m_server));
@@ -920,9 +918,7 @@ namespace andromeda {
     if (!hasSubscriber(kEventKeyboardLayout)) {
       return;
     }
-    if (const auto event = keyboardLayoutEvent(*m_server)) {
-      broadcastEvent(kEventKeyboardLayout, *event);
-    }
+    broadcastEvent(kEventKeyboardLayout, keyboardLayoutEvent(*m_server));
   }
 
   void Ipc::notifyWindowsChanged() {
