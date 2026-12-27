@@ -8,6 +8,7 @@
 // lines. All capture and file work runs on the watch thread, never on the stalled one.
 // In every build a pass that runs 3 s or more is a freeze: its report goes to the crash directory while the pass still
 // runs, and to the disk at once, because a freeze often ends with the power button and never with the pass.
+// endFrozen() goes one step further: a process that is found hung ends, so that its service starts it again.
 
 #include "crash_capture.h"
 
@@ -21,6 +22,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <pthread.h>
@@ -205,6 +207,14 @@ namespace andromeda::stall {
       m_developer.store(on);
     }
 
+    // Ends the process with `exitCode` in a freeze that will not end by itself. `hung` is asked on the watch thread about
+    // once a second, first when the report is on disk, with the start of the pass; true ends the process at once: with
+    // its main thread stuck, no destructor may run. Before the first arm().
+    void endFrozen(int exitCode, std::function<bool(std::uint64_t startNs)> hung) {
+      m_endCode = exitCode;
+      m_hung = std::move(hung);
+    }
+
     void setTiming(Timing timing) { m_timing.store(timing); }
 
     [[nodiscard]] bool developer() const { return m_developer.load(std::memory_order_relaxed); }
@@ -342,6 +352,7 @@ namespace andromeda::stall {
     // A pass past its samples: reports it once it is m_freezeNs old.
     void watchFreeze(std::uint64_t start, std::uint64_t now) {
       if (m_freezeStartNs.load() == start) {
+        endIfHung(start);
         return;
       }
       // This thread woke late too, so the whole process was stopped (a sleep, a frozen session, a debugger) or starved:
@@ -364,10 +375,35 @@ namespace andromeda::stall {
           detail::gFrozenTid.store(0);
         }
       }
+      endIfHung(start);
       // The pass may have ended before disarm() could see the freeze.
       if (m_startNs.load() != start) {
         setTimer(1);
       }
+    }
+
+    void endIfHung(std::uint64_t start) {
+      if (!m_hung) {
+        return;
+      }
+      const bool hung = m_hung(start);
+      if (m_startNs.load() != start) {
+        return;
+      }
+      if (!hung) {
+        setTimer(monotonicNs() + kLookNs);
+        return;
+      }
+      const std::string end =
+          std::format("{}{} ms, for a new start\n", crash::kFrozenEnd, (monotonicNs() - start) / 1'000'000);
+      const int fd =
+          m_freezePath.empty() ? -1 : ::open(m_freezePath.c_str(), O_WRONLY | O_APPEND | O_CLOEXEC);
+      if (fd >= 0) {
+        writeAll(fd, end);
+        ::close(fd);
+      }
+      writeAll(STDERR_FILENO, std::format("{}: {}", m_component, end));
+      ::_exit(m_endCode);
     }
 
     bool allowFreeze(std::uint64_t nowNs) {
@@ -624,7 +660,11 @@ namespace andromeda::stall {
     const int m_timer;
     // A timer wake this much after its deadline means this thread could not run either.
     static constexpr std::uint64_t kLateNs = 500'000'000;
+    // Between two looks at a frozen pass.
+    static constexpr std::uint64_t kLookNs = 1'000'000'000;
     const std::uint64_t m_freezeNs;
+    std::function<bool(std::uint64_t)> m_hung;
+    int m_endCode = 1;
     std::atomic<Timing> m_timing;
     std::atomic<bool> m_timerRuns{false};
     std::atomic<std::uint64_t> m_deadlineNs{0};

@@ -2,6 +2,9 @@
 
 #include "core/deferred_call.h"
 #include "core/log.h"
+#include "render/core/color_profile.h"
+#include "render/core/image_decoder.h"
+#include "render/core/raw_preview.h"
 
 #include <glycin-2/glycin.h>
 
@@ -15,7 +18,26 @@ namespace preview {
     };
     template <typename T> using GPtr = std::unique_ptr<T, GObjectDeleter<T>>;
 
+    // The camera's own picture inside a raw file: the loaders know no raw files.
+    std::optional<Pixels> fromRaw(const std::string& path) {
+      const auto taken = raw_preview::read(path);
+      auto image = taken ? decodeWuffsImage(taken->jpeg.data(), taken->jpeg.size()) : std::unexpected(std::string());
+      if (!image) {
+        return std::nullopt;
+      }
+      applyImageOrientation(image->pixels, image->width, image->height, taken->orientation);
+      convertToSrgb(taken->jpeg.data(), taken->jpeg.size(), image->pixels, 4);
+      const auto owner = std::make_shared<const std::vector<std::uint8_t>>(std::move(image->pixels));
+      return Pixels{.width = static_cast<std::uint32_t>(image->width), .height = static_cast<std::uint32_t>(image->height),
+                    .stride = static_cast<std::uint32_t>(image->width) * 4, .owner = owner, .bytes = *owner};
+    }
+
     Pixels decode(const std::string& path, std::uint32_t maxWidth, std::uint32_t maxHeight) {
+      if (raw_preview::isRaw(path)) {
+        if (auto image = fromRaw(path)) {
+          return std::move(*image);
+        }
+      }
       GPtr<GFile> file(g_file_new_for_path(path.c_str()));
       GPtr<GlyLoader> loader(gly_loader_new(file.get()));
       gly_loader_set_accepted_memory_formats(loader.get(), GLY_MEMORY_SELECTION_R8G8B8A8);

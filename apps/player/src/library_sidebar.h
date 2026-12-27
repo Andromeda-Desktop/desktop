@@ -25,6 +25,7 @@ public:
   };
   // The playlists, under a header with a button that makes one.
   struct Playlists {
+    bool shown = true; // with music
     std::vector<Entry> entries;
     std::function<void()> create;
     std::function<void(int id, float sceneX, float sceneY)> menu; // a secondary click on one

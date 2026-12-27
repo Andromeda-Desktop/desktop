@@ -48,6 +48,21 @@ private:
   std::vector<Item> m_playlists;
 };
 
+// The same search in names alone.
+class NameSearch {
+public:
+  struct Name {
+    std::string name;
+    std::string rest; // what else finds it
+  };
+  NameSearch() = default;
+  explicit NameSearch(const std::vector<Name>& names);
+  [[nodiscard]] std::vector<std::size_t> find(std::string_view query) const; // the best first
+
+private:
+  std::vector<std::pair<std::string, std::string>> m_folded;
+};
+
 // Lower case without accents.
 [[nodiscard]] std::string foldForSearch(std::string_view text);
 // The byte range in `text` of the first place that a word of `query` stands at; {0, 0} without one.

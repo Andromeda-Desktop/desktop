@@ -17,7 +17,7 @@
 // The file offset of IFD0's Orientation value (a SHORT, 1-8) in a JPEG's first bytes; none when it has no such tag.
 [[nodiscard]] std::optional<std::size_t> jpegOrientationOffset(std::string_view bytes);
 // Turns a JPEG a quarter clockwise by rewriting its Orientation tag in place (lossless: pixels untouched). False when
-// the file has no Orientation tag to rewrite.
+// the file has no Orientation tag to rewrite. The file's time moves on by one second only.
 bool rotateJpegClockwise(const std::filesystem::path& file);
 
 // What the Gallery Info card shows (mockup section 15): camera, exposure chips, date taken and the GPS position.

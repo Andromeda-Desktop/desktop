@@ -1,6 +1,7 @@
 #include "core/process.h"
 
 #include "core/fdlimit.h"
+#include "protocols/oom_score.h"
 
 #include <cerrno>
 #include <climits>
@@ -53,6 +54,7 @@ namespace andromeda {
     if (pid == 0) {
       resetChildSignalState();
       restoreFileDescriptorLimit();
+      oom_score::becomeApp();
       child();
       _exit(127);
     }

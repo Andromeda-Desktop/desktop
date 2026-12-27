@@ -153,6 +153,20 @@ ANDROMEDA_TEST(aCrashFileIsTheOnlyReportOfItsRun) {
   CHECK(home.files("running").empty());
 }
 
+ANDROMEDA_TEST(aRunThatEndedItselfInAFreezeHasItsReport) {
+  const Home home;
+  const pid_t hung = runOnce(home, "andromeda-shell", End::Killed);
+  fs::create_directories(home.root / "andromeda/crashes");
+  const std::string freeze = "andromeda-shell-20261223T101500Z-" + std::to_string(hung) + "-freeze.txt";
+  std::ofstream(home.root / "andromeda/crashes" / freeze)
+      << "component: andromeda-shell\nsignal: freeze\n"
+      << andromeda::crash::kFrozenEnd
+      << "15000 ms, for a new start\n";
+  runOnce(home, "andromeda-shell", End::Clean);
+  CHECK_EQ(home.files("crashes").size(), std::size_t{1});
+  CHECK(home.files("running").empty());
+}
+
 ANDROMEDA_TEST(aRunThatStillRunsIsLeftAlone) {
   const Home home;
   int ready[2];

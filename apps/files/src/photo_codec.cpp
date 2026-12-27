@@ -1,8 +1,10 @@
 #include "photo_codec.h"
 
 #include "core/log.h"
+#include "render/core/color_profile.h"
 #include "render/core/image_decoder.h"
 #include "render/core/image_encoder.h"
+#include "render/core/raw_preview.h"
 
 #include <cstring>
 #include <dlfcn.h>
@@ -14,6 +16,7 @@ namespace fs = std::filesystem;
 namespace {
   constexpr Logger kLog("photo-codec");
   constexpr int kJpegQuality = 95; // above it files grow a lot and look the same
+  constexpr int kSmallQuality = 85;
   constexpr int kWebpQuality = 95;
 
   // Loaded when the first such photo is edited; the package that Files depends on brings it.
@@ -102,6 +105,16 @@ namespace {
 
   std::optional<photo_edit::Picture> decode(const fs::path& file, std::string_view bytes) {
     const auto* data = reinterpret_cast<const std::uint8_t*>(bytes.data());
+    if (raw_preview::isRaw(file.native())) {
+      const auto found = raw_preview::find({data, bytes.size()});
+      auto camera = found ? decodeWuffsImage(found->jpeg.data(), found->jpeg.size()) : std::unexpected(std::string());
+      if (!camera) {
+        return std::nullopt;
+      }
+      applyImageOrientation(camera->pixels, camera->width, camera->height, found->orientation);
+      convertToSrgb(found->jpeg.data(), found->jpeg.size(), camera->pixels, 4);
+      return photo_edit::Picture{.rgba = std::move(camera->pixels), .width = camera->width, .height = camera->height};
+    }
     auto image = photo_meta::formatOf(bytes) == photo_meta::Format::Webp ? decodeWebPImage(data, bytes.size()) : decodeWuffsImage(data, bytes.size());
     if (image) {
       return photo_edit::Picture{.rgba = std::move(image->pixels), .width = image->width, .height = image->height};
@@ -127,6 +140,15 @@ namespace {
 } // namespace
 
 const photo_save::Codec& photoCodec() {
-  static const photo_save::Codec codec{.decode = decode, .encode = encode};
+  static const photo_save::Codec codec{.decode = decode, .encode = encode,
+                                       .encodeSmall = [](const photo_edit::Picture& p) {
+                                         std::string error;
+                                         const auto out = encodeJpeg(p.rgba.data(), p.width, p.height, kSmallQuality, &error);
+                                         return std::string(out.begin(), out.end());
+                                       },
+                                       .toSrgb = [](std::string_view file, photo_edit::Picture& p) {
+                                         convertToSrgb(reinterpret_cast<const std::uint8_t*>(file.data()), file.size(), p.rgba, 4);
+                                       },
+                                       .develop = photo_raw::developed};
   return codec;
 }

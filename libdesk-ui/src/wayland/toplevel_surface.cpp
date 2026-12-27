@@ -97,6 +97,7 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
   m_floatingHeight = m_pendingHeight;
   m_lastToplevelWidth = 0;
   m_lastToplevelHeight = 0;
+  m_freeSize = false;
 
   m_xdgSurface = xdg_wm_base_get_xdg_surface(m_connection.xdgWmBase(), m_surface);
   if (m_xdgSurface == nullptr) {
@@ -233,8 +234,7 @@ void ToplevelSurface::showWindowMenu(std::uint32_t serial, std::int32_t x, std::
 }
 
 bool ToplevelSurface::requestWindowSize(std::uint32_t width, std::uint32_t height) {
-  if (m_xdgSurface == nullptr || m_windowWidth == 0 || m_state.maximized || m_state.fullscreen ||
-      m_lastToplevelWidth > 0 || m_lastToplevelHeight > 0) {
+  if (m_xdgSurface == nullptr || m_windowWidth == 0 || m_state.maximized || m_state.fullscreen || !m_freeSize) {
     return false;
   }
   width = std::max<std::uint32_t>(1, width);
@@ -285,6 +285,9 @@ void ToplevelSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface
   width = std::max<std::uint32_t>(1, width);
   height = std::max<std::uint32_t>(1, height);
   if (floating) {
+    const bool picks = self->m_lastToplevelWidth <= 0 && self->m_lastToplevelHeight <= 0;
+    const bool same = width == self->m_floatingWidth && height == self->m_floatingHeight;
+    self->m_freeSize = picks || (self->m_freeSize && (same || next.resizing));
     self->m_floatingWidth = width;
     self->m_floatingHeight = height;
   }
