@@ -186,7 +186,7 @@ namespace {
         clipboard.setHistoryRetentionEnabled(retention);
         break;
       case 10:
-        clipboard.evictAllPayloads();
+        (void)clipboard.holdPayloads(); // dropped at once, so it evicts
         break;
       case 11:
         // Copying a pinned entry again (its payload maybe evicted) adds nothing.

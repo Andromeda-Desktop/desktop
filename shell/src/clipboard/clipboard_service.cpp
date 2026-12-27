@@ -996,7 +996,7 @@ std::uint64_t ClipboardService::contentHash(std::span<const std::uint8_t> data) 
 void ClipboardService::withEntryPayload(const std::string& storageId, std::function<void(const ClipboardEntry*)> done) {
   ClipboardEntry* entry = findEntry(storageId);
   if (entry != nullptr && entry->payloadLoaded) {
-    done(entry->data.empty() ? nullptr : entry);
+    handPayload(*entry, done);
     return;
   }
   if (entry == nullptr || m_dataKey == nullptr || !isValidStorageId(storageId)) {
@@ -1030,9 +1030,34 @@ void ClipboardService::withEntryPayload(const std::string& storageId, std::funct
             entry->textPreview = previewText(entry->dataMimeType, entry->data.span());
           }
         }
-        done(entry->data.empty() ? nullptr : entry);
+        handPayload(*entry, done);
       }
   );
+}
+
+void ClipboardService::handPayload(
+    const ClipboardEntry& entry, const std::function<void(const ClipboardEntry*)>& done
+) {
+  // `done` may reorder or remove history entries.
+  const std::string storageId = entry.storageId;
+  done(entry.data.empty() ? nullptr : &entry);
+  if (m_payloadHold.expired()) {
+    const auto it = std::ranges::find(m_history, storageId, &ClipboardEntry::storageId);
+    evictEntryPayload(static_cast<std::size_t>(it - m_history.begin()));
+  }
+}
+
+ClipboardService::PayloadHold ClipboardService::holdPayloads() {
+  std::shared_ptr<void> token = m_payloadHold.lock();
+  if (token == nullptr) {
+    token = std::shared_ptr<void>(this, [alive = std::weak_ptr<int>(m_alive)](ClipboardService* service) {
+      if (!alive.expired()) {
+        service->evictAllPayloads();
+      }
+    });
+    m_payloadHold = token;
+  }
+  return PayloadHold(std::move(token));
 }
 
 namespace {
@@ -2395,7 +2420,8 @@ void ClipboardService::finishPersist(const PersistResult& result) {
   }
   m_storageKeyProvider.noteEncryptedDataExists();
   for (auto& entry : m_history) {
-    if (inJob(entry.storageId) && m_evictAfterWrite.erase(entry.storageId) > 0) {
+    // Under a hold the payload stays; the last hold evicts it.
+    if (inJob(entry.storageId) && m_evictAfterWrite.erase(entry.storageId) > 0 && m_payloadHold.expired()) {
       evictPayloadData(entry);
     }
   }

@@ -144,16 +144,30 @@ public:
   [[nodiscard]] bool hasEncryptedPersistence() const;
   // True while a storage job (open, write, delete) has not delivered its result to the main loop.
   [[nodiscard]] bool persistenceBusy() const noexcept;
+  // While one lives, loaded payloads stay in memory; when the last one goes, every payload that disk can give back is
+  // evicted. It may outlive the service.
+  class PayloadHold {
+  public:
+    PayloadHold() = default;
+    PayloadHold(PayloadHold&&) noexcept = default;
+    PayloadHold& operator=(PayloadHold&&) noexcept = default;
+
+  private:
+    friend class ClipboardService;
+    explicit PayloadHold(std::shared_ptr<void> token) : m_token(std::move(token)) {}
+
+    std::shared_ptr<void> m_token;
+  };
+  [[nodiscard]] PayloadHold holdPayloads();
   // Runs `done` with the entry once its payload is in memory: at once when it is loaded, otherwise later on the main
   // loop after a decrypt on the storage worker. nullptr when the entry is gone or its payload does not decrypt.
-  // Callers guard their own lifetime.
+  // Callers guard their own lifetime. With no PayloadHold the payload is evicted when `done` returns.
   void withEntryPayload(const std::string& storageId, std::function<void(const ClipboardEntry*)> done);
   // The same data URI with the decrypt and base64 on the SharedWorker; `done` runs on the main loop.
   void imageDataUriAsync(const std::string& storageId, std::function<void(std::optional<std::string>)> done);
   // Writes an image entry to the exports directory on the storage worker; `done(path)` runs later on the main loop.
   void exportEntryAsync(const std::string& storageId, std::function<void(std::optional<std::string>)> done);
   void evictEntryPayload(std::size_t index);
-  void evictAllPayloads();
   // TextClipboard implementation (used by UI controls for copy/paste). Reflects
   // the live selection, not history: a copy history declines to keep (password
   // hint, duplicate of a pin, blank or oversized text) is still what pastes.
@@ -347,6 +361,8 @@ private:
                  std::string_view mimeType);
   [[nodiscard]] static std::uint64_t contentHash(std::span<const std::uint8_t> data);
   [[nodiscard]] ClipboardEntry* findEntry(std::string_view storageId);
+  void handPayload(const ClipboardEntry& entry, const std::function<void(const ClipboardEntry*)>& done);
+  void evictAllPayloads();
   [[nodiscard]] static bool loadLegacyEntryPayload(ClipboardEntry& entry);
   static void evictPayloadData(ClipboardEntry& entry);
   [[nodiscard]] static std::string stateDirectory();
@@ -425,6 +441,8 @@ private:
   // Counts openPersistence calls; a completed open applies only when it is the newest.
   LatestRequest m_openRequest;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
+  // Shared by every PayloadHold; expired while none lives.
+  std::weak_ptr<void> m_payloadHold;
   ClipboardPersistenceState m_persistenceState = ClipboardPersistenceState::Opening;
   SavedClear m_savedClear = SavedClear::None;
   bool m_persistenceMigrationPending = false;

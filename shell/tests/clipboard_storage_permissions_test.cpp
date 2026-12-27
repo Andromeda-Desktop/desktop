@@ -86,7 +86,8 @@ namespace {
 
   // Paste reads the live selection, so persisted history is checked directly.
   std::optional<std::string> newestEntryText(ClipboardService& clipboard) {
-    if (clipboard.history().empty() || !loadEntry(clipboard, 0)) {
+    const auto hold = clipboard.holdPayloads();
+    if(clipboard.history().empty() || !loadEntry(clipboard, 0)) {
       return std::nullopt;
     }
     const auto& data = clipboard.history().front().data;

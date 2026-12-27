@@ -9,12 +9,16 @@
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
 #include "tests/clipboard_fake_compositor.h"
+#include "tests/test_deferred.h"
 
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <fcntl.h>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <poll.h>
@@ -521,6 +525,79 @@ int main() {
     expect(!read().has_value(), "read a selection marked as a secret");
     harness.clipboard.handlePrimarySelection(nullptr);
     expect(!read().has_value(), "read a selection that is gone");
+  }
+
+  {
+    // Payload bytes stay in memory only while a hold lives, unless disk cannot give them back yet.
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / ("clipboard-service-holds-" + std::to_string(::getpid()));
+    fs::create_directories(root);
+    std::ofstream(root / "key") << "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\n";
+    ::setenv("ANDROMEDA_STATE_HOME", root.c_str(), 1);
+    expect(security::initializeSecurityPrimitives(), "libsodium init failed");
+
+    ClipboardService::PayloadHold outlives;
+    {
+      Harness harness;
+      ClipboardService& clipboard = harness.clipboard;
+      harness.keys.setChangeCallback([&clipboard] { clipboard.syncPersistence(); });
+      harness.keys.configure(StorageKeySource::File, (root / "key").string(), false);
+      const auto settle = [&clipboard] {
+        expect(
+            runDeferredUntil([&clipboard] {
+              return clipboard.persistenceState() == ClipboardPersistenceState::Ready && !clipboard.persistenceBusy();
+            }),
+            "storage did not settle"
+        );
+      };
+      const auto newest = [&clipboard] {
+        const ClipboardBytes& data = clipboard.history().front().data;
+        return std::string(data.begin(), data.end());
+      };
+      // The bytes `done` gets for the newest entry.
+      const auto load = [&clipboard] {
+        std::optional<std::string> seen;
+        clipboard.withEntryPayload(clipboard.history().front().storageId, [&seen](const ClipboardEntry* entry) {
+          seen = entry != nullptr ? std::string(entry->data.begin(), entry->data.end()) : std::string();
+        });
+        expect(runDeferredUntil([&seen] { return seen.has_value(); }), "the payload was never delivered");
+        return seen.value_or(std::string());
+      };
+      settle();
+
+      simulateCopy(clipboard, &offerIds[0], "text/plain;charset=utf-8", bytesOf("first"));
+      if (expect(clipboard.history().size() == 1, "the copy was not recorded")) {
+        (void)clipboard.holdPayloads();
+        expect(load() == "first" && newest() == "first", "a payload that is not on disk yet was evicted");
+        settle();
+        expect(!clipboard.history().front().payloadLoaded, "a written capture stayed in memory");
+
+        {
+          const auto first = clipboard.holdPayloads();
+          {
+            const auto second = clipboard.holdPayloads();
+            expect(load() == "first", "a held payload did not load");
+          }
+          expect(newest() == "first", "a payload left memory while a hold lived");
+        }
+        expect(
+            !clipboard.history().front().payloadLoaded && clipboard.history().front().data.empty(),
+            "the last hold to go left the payload in memory"
+        );
+
+        expect(load() == "first", "an evicted payload did not load again");
+        expect(clipboard.history().front().data.empty(), "a payload loaded without a hold stayed after done");
+
+        outlives = clipboard.holdPayloads();
+        simulateCopy(clipboard, &offerIds[1], "text/plain;charset=utf-8", bytesOf("second"));
+        settle();
+        expect(newest() == "second", "a capture left memory while a hold lived");
+      }
+    }
+    outlives = {};
+
+    ::unsetenv("ANDROMEDA_STATE_HOME");
+    fs::remove_all(root);
   }
 
   gFake = nullptr;
