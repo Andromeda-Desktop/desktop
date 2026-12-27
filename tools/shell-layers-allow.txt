@@ -7,7 +7,7 @@ calendar system 3
 capture shell/switcher 1
 clipboard config 3
 clipboard security 2
-compositors capture 2
+compositors capture 1
 compositors clipboard 1
 compositors system 5
 config compositors 1
