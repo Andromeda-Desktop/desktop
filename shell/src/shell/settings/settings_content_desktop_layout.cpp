@@ -77,6 +77,7 @@ namespace settings {
       }
       SelectSetting choices = std::get<SelectSetting>(row->control);
       choices.segmented = true;
+      choices.tiles = false;
       page.add(
           card, group::row(std::move(name), page.factory().makeSelect(choices, row->path), page.scale()), {row}
       );
