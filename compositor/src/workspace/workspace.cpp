@@ -3777,14 +3777,26 @@ namespace andromeda {
     return workspace == slide.previous ? -1 : workspace == slide.next ? 1 : 0;
   }
 
+  double WorkspaceGroup::slideStep() const {
+    // The room the bar and the dock keep free already parts two workspaces. A fullscreen window covers it.
+    const bool covered = std::ranges::any_of(m_workspaces, [](const auto& workspace) {
+      return std::ranges::any_of(workspace->allViews(), [](const View* view) { return view->layoutFullscreen(); });
+    });
+    const wlr_box usable = m_output->usableArea();
+    const double extent = slideExtent();
+    const double free = m_workspaceAxis == WorkspaceAxis::Horizontal ? usable.width : usable.height;
+    const double kept = covered || free <= 0 ? 0.0 : extent - free;
+    return extent + std::max(0.0, static_cast<double>(Tokens::motionPageGap) - kept);
+  }
+
   bool WorkspaceGroup::slideVisible(const Slide& slide, double away) {
-    return slide.row ? std::abs(away) * (slide.extent + Tokens::motionPageGap) < slide.extent : std::abs(away) < 1.0;
+    return slide.row ? std::abs(away) * slide.step < slide.extent : std::abs(away) < 1.0;
   }
 
   void WorkspaceGroup::slidePlace(const Slide& slide, Workspace* workspace) {
     // Increasing workspace index moves outgoing content toward negative coordinates
     // on the group's axis; the other coordinate stays at rest.
-    double displacement = (slideLaneOf(slide, workspace) - slide.progress) * (slide.extent + Tokens::motionPageGap);
+    double displacement = (slideLaneOf(slide, workspace) - slide.progress) * slide.step;
     if (slide.reveal != nullptr && (workspace == slide.base || workspace == revealIncoming(slide.progress))) {
       displacement = 0.0;
     }
@@ -3852,6 +3864,7 @@ namespace andromeda {
         running = m_slide.data();
         running->base = m_active;
         running->extent = extent;
+        running->step = slideStep();
         running->progress = start;
       } else {
         beside = slideLane(*running, lane + (start < 0 ? -1 : 1));
@@ -3864,6 +3877,7 @@ namespace andromeda {
       Slide slide;
       slide.base = m_active;
       slide.extent = extent;
+      slide.step = slideStep();
       beginReveal(slide);
       if (beside == nullptr || slide.row) {
         start = 0.0;
@@ -3973,10 +3987,10 @@ namespace andromeda {
   bool WorkspaceGroup::tickAnimations(double nowMsec) {
     const bool ticked = m_slideAnim.tick(nowMsec);
     if (ticked && m_slideAnim.animating() && m_slideAnim.curve().easing == Easing::Spring) {
-      // One step is the output's extent and the gap, so a spring that can no longer move a pixel has already landed
+      // Progress 1 is one step, so a spring that can no longer move a pixel has already landed
       // there: end it now rather than letting it creep at amplitudes the pixel grid rounds away.
       static_cast<void>(m_slideAnim.finishSpringTail(
-          m_slide.data() != nullptr ? m_slide.data()->extent + Tokens::motionPageGap : 0.0
+          m_slide.data() != nullptr ? m_slide.data()->step : 0.0
       ));
     }
     if (config().animation.workspaces.style == "slide") {
@@ -4093,6 +4107,7 @@ namespace andromeda {
     Slide started;
     started.base = from;
     started.extent = extent;
+    started.step = slideStep();
     beginReveal(started);
     int lane = static_cast<int>(workspace->index()) - static_cast<int>(from->index());
     if (!started.row) {
