@@ -2222,7 +2222,7 @@ build = "shell"
 name = "shell: picture text (copy text from screen)"
 keywords = ["picture text", "copy text", "ocr", "screen text", "extract text"]
 module = "shell"
-entry = ["shell/src/picture_text/copy_text.cpp", "shell/src/picture_text/picture_text_models.h"]
+entry = ["shell/src/shell/live_activity/copy_text.cpp", "shell/src/picture_text/picture_text_models.h"]
 test = ""
 build = "shell"
 
