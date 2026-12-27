@@ -788,6 +788,7 @@ void SettingsWindow::destroyWindow() {
   m_wifiPage.reset();
   m_bluetoothPage.reset();
   m_soundPage.reset();
+  m_displaysPage = {};
   releaseHostedContent(false);
   if (SpeechModels* models = m_speechModels ? m_speechModels() : nullptr) {
     models->setWatched(false);
@@ -799,6 +800,10 @@ void SettingsWindow::destroyWindow() {
   m_softwareUpdateRead = false;
   if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {
     m_speakerPhase = *next;
+  }
+  // Closing the window answers the display question with "Go back".
+  if (m_displayConfirmSecondsLeft > 0) {
+    finishDisplayConfirm(/*keep=*/false);
   }
   // A display that may have to go back keeps the binding after the window closes.
   if (!displaysInUse()) {
@@ -1433,6 +1438,15 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
 
   if (m_modalHost.onKeyboardEvent(event)) {
     return;
+  }
+
+  // "Keep these display settings?": Enter keeps, Escape goes back.
+  if (event.pressed && m_displayConfirmSecondsLeft > 0 && m_selectedSection == "displays") {
+    const bool keep = KeybindMatcher::matches(KeybindAction::Validate, event.sym, event.modifiers);
+    if (keep || KeybindMatcher::matches(KeybindAction::Cancel, event.sym, event.modifiers)) {
+      finishDisplayConfirm(keep);
+      return;
+    }
   }
 
   if (const InputArea* focused = m_inputDispatcher.focusedArea(); focused != nullptr && focused->capturesAllKeys()) {

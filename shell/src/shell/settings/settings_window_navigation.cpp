@@ -46,6 +46,9 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
     m_bluetoothPage.reset();
   }
   m_bluetoothPage.forget.clear();
+  if (entry.page != "displays") {
+    m_displaysPage = {};
+  }
   if (entry.page != "sound") {
     m_soundPage.reset();
   } else if (m_effectsProvider != nullptr && m_effectsProvider() != nullptr) {

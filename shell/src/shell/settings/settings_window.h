@@ -36,6 +36,7 @@
 #include "shell/settings/widget_add_popup.h"
 #include "shell/control_center/detail/detail_page.h"
 #include "shell/settings/settings_content_bluetooth.h"
+#include "shell/settings/settings_content_displays.h"
 #include "shell/settings/settings_content_sound.h"
 #include "shell/settings/settings_content_wifi.h"
 #include "shell/settings/wifi_join_form.h"
@@ -54,6 +55,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -543,6 +545,9 @@ private:
   void addColorProfile(std::string target);
   void applyDisplays(std::vector<OutputHeadConfig> config);
   void finishDisplayConfirm(bool keep);
+  void startDisplayConfirm();
+  // A change the compositor saves itself (mirror, HDR): the same question, and `revert` puts it back.
+  void askAboutDisplayChange(std::string key, std::function<void()> revert);
   // Puts back the displays of m_displayUndo that are connected; tries again when that fails or a display comes.
   void undoDisplays();
   void retryUndoDisplays();
@@ -761,6 +766,9 @@ private:
   // The displays from before an Apply that was not kept; each stays until it is back.
   std::vector<settings::DisplayBefore> m_displayUndo;
   std::vector<OutputHeadConfig> m_displayTried;
+  // How to take back what was not an OutputHeadConfig, by what it changed; the first value stands.
+  std::map<std::string, std::function<void()>> m_displayRevertExtra;
+  settings::DisplaysPageState m_displaysPage;
   Timer m_displayUndoTimer;
   int m_displayUndoTries = 0;
   std::vector<std::uint64_t> m_displayHeads; // connected at the last change, by OutputHead::id
