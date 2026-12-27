@@ -331,12 +331,15 @@ pub(crate) fn plain(shapes: &Shapes) -> String {
     "-./()%+*#=".chars().filter(is).collect()
 }
 
-/// Whether a font draws Latin letters: b, g, o and p have an opening there, and in these fonts none of them has.
-/// Nepali typed for a font that is not there has such shapes, and none of its signs says what it stands for.
+/// Codes whose letter has an opening or two parts in Latin and not in these fonts, and those where it is the other way round.
+const LATIN_OPEN: &str = "bpqDOPQ68";
+const LATIN_WHOLE: &str = "kmvzCEGHIMNTVYZ";
+
+/// Whether a font draws Latin letters. Nepali typed for a font that is not there has such shapes, and then none of its
+/// signs says what it stands for: a slash is the key of a letter.
 fn latin(shapes: &Shapes) -> bool {
-    let rounds = "bgop".chars().filter_map(|c| shapes.get(&c)).map(|s| s.rounds.len()).filter(|n| *n > 0);
-    let (open, all) = rounds.fold((0, 0), |(open, all), n| (open + usize::from(n > 1), all + 1));
-    open * 2 > all
+    let count = |codes: &str, open: bool| codes.chars().filter_map(|c| shapes.get(&c)).filter(|s| !s.rounds.is_empty() && (s.rounds.len() > 1) == open).count();
+    count(LATIN_OPEN, true) + count(LATIN_WHOLE, false) > count(LATIN_OPEN, false) + count(LATIN_WHOLE, true)
 }
 
 /// [`plain`] for the font `id` of a document.
@@ -344,7 +347,7 @@ pub(crate) fn plain_of(doc: &Doc, id: Id) -> String {
     let object = doc.get(id);
     let Some(dict) = object.dict() else { return String::new() };
     let font = Font::read(doc, dict);
-    let shapes = shapes(doc, dict, &font, "-./()%+*#=bgop".chars());
+    let shapes = shapes(doc, dict, &font, "-./()%+*#=".chars().chain(LATIN_OPEN.chars()).chain(LATIN_WHOLE.chars()));
     if latin(&shapes) { String::new() } else { plain(&shapes) }
 }
 

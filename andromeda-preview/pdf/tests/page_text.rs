@@ -809,3 +809,12 @@ fn a_line_under_the_end_of_a_word_stays_when_the_word_is_taken_apart() {
     doc.commit(vec![0]);
     assert_eq!(under(&doc), was);
 }
+
+#[test]
+fn nepali_typed_for_a_font_that_is_not_there_keeps_its_letters() {
+    // The Latin font in its place draws a slash as a slash; there it is the key of a letter.
+    for (typed, shown) in [("g]kfn ;/sf/ lzIff ljefu", "नेपाल सरकार शिक्षा विभाग"), ("lzIff ;/sf/ ljefu sf7df8f}+", "शिक्षा सरकार विभाग काठमाडौं")] {
+        let doc = page(|cr| lines(cr, "Liberation Sans", &[(20.0, 50.0, typed)]));
+        assert_eq!(texts(&doc), [shown]);
+    }
+}
