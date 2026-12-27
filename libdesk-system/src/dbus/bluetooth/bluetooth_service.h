@@ -109,6 +109,8 @@ public:
   bool cancelPair(const std::string& devicePath);
   // The user asked for this pairing here and it has not ended yet.
   [[nodiscard]] bool isPairing(const std::string& devicePath) const { return m_pairing.contains(devicePath); }
+  // The last Pair() or Connect() the user asked for failed; the next try clears it.
+  [[nodiscard]] bool hasFailed(const std::string& devicePath) const { return m_failed.contains(devicePath); }
   void setTrusted(const std::string& devicePath, bool trusted);
   void forget(const std::string& devicePath);
 
@@ -155,6 +157,7 @@ private:
   // matching Connected transition consumes the entry so feedback for the user's own action stays quiet.
   std::unordered_map<std::string, bool> m_localDeviceRequests;
   std::unordered_set<std::string> m_pairing; // device paths with a Pair() out
+  std::unordered_set<std::string> m_failed;
   // Connect pass after power-on. Arming: waits for the controller. Draining: one Connect out at a time, each with a
   // reply deadline, so a lost reply cannot stall the pass.
   enum class ConnectPass : std::uint8_t { Idle, Arming, Draining };

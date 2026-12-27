@@ -41,6 +41,10 @@ void SettingsWindow::applyNavEntry(const NavEntry& entry) {
     m_wifiPage.reset();
   }
   m_wifiPage.forget.clear();
+  if (entry.page != "bluetooth") {
+    m_bluetoothPage.reset();
+  }
+  m_bluetoothPage.forget.clear();
   m_contentScrollState.offset = 0.0F;
   m_scrollSection.clear();
   // Swap, initramfs and logind can change outside Settings; the page shows them as they are now.

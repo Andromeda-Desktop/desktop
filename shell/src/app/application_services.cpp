@@ -2123,6 +2123,7 @@ void Application::initSystemBusServices() {
                     if (shouldRefreshControlCenter()) {
                       m_panelManager.refresh();
                     }
+                    m_settingsWindow.onConnectivityChanged();
                     std::string device = request.devicePath;
                     if (const auto it = std::ranges::find(bluetooth()->devices(), device, &BluetoothDeviceInfo::path);
                         it != bluetooth()->devices().end() && !it->alias.empty()) {

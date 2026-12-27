@@ -35,6 +35,7 @@
 #include "shell/settings/speaker_sound.h"
 #include "shell/settings/widget_add_popup.h"
 #include "shell/control_center/detail/detail_page.h"
+#include "shell/settings/settings_content_bluetooth.h"
 #include "shell/settings/settings_content_wifi.h"
 #include "shell/settings/wifi_join_form.h"
 #include "shell/wallpaper/panel/wallpaper_scanner.h"
@@ -65,6 +66,7 @@
 
 class AppPermissions;
 class BiometricEnrollment;
+class BluetoothAgent;
 class SessionBus;
 class Box;
 class BluetoothService;
@@ -237,6 +239,7 @@ public:
     m_bluetoothProvider = std::move(bluetooth);
   }
   void setHotspotProvider(std::function<NmHotspot*()> hotspot) { m_hotspotProvider = std::move(hotspot); }
+  void setBluetoothAgentProvider(std::function<BluetoothAgent*()> agent) { m_bluetoothAgentProvider = std::move(agent); }
   // Wallpaper, focus or anything else the first screen names changed.
   void onHomeValuesChanged();
   // Rebuilds an open Wi-Fi, Bluetooth or Network page; skipped while a password field is open.
@@ -857,6 +860,8 @@ private:
   // The Wi-Fi network whose password row is open, and the text typed so far.
   settings::WifiJoinForm m_wifiJoin;
   settings::WifiPageState m_wifiPage;
+  std::function<BluetoothAgent*()> m_bluetoothAgentProvider;
+  settings::BluetoothPageState m_bluetoothPage;
   std::unique_ptr<sdbus::IProxy> m_portalProxy;
   // The Control Center page a view of this window draws (hotspot, join with a code), and its view's name.
   std::unique_ptr<control_center::DetailPage> m_hosted;

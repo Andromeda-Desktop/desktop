@@ -4,6 +4,7 @@
 #include "core/process/process.h"
 #include "core/shared_worker.h"
 #include "dbus/accounts/accounts_service.h"
+#include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_interactive_call.h"
 #include "i18n/i18n.h"
@@ -251,7 +252,11 @@ void SettingsWindow::onConnectivityChanged() {
     m_signIn->update();
     return;
   }
-  if (m_wifiJoin.isOpen() || (m_selectedSection == "wifi" && m_wifiPage.holdsTyping())
+  BluetoothAgent* agent = m_bluetoothAgentProvider ? m_bluetoothAgentProvider() : nullptr;
+  // A half-typed code stays while its question does.
+  const bool typingCode = m_selectedSection == "bluetooth" && !m_bluetoothPage.code.empty() && agent != nullptr
+      && agent->hasPendingRequest() && agent->pendingRequest().id == m_bluetoothPage.codeFor;
+  if (m_wifiJoin.isOpen() || (m_selectedSection == "wifi" && m_wifiPage.holdsTyping()) || typingCode
       || (m_vpnPage != nullptr && pageHasPart("network") && m_vpnPage->holdsTyping())) {
     return;
   }
@@ -281,9 +286,12 @@ void SettingsWindow::addBluetoothContent(
           .factory = &factory,
           .scale = scale,
           .bluetooth = bluetooth,
-          .detail = m_detail,
-          .openDetail = [this](std::string detail) { openDetail(std::move(detail)); },
-          .back = [this] { leaveDetail(); },
+          .agent = m_bluetoothAgentProvider ? m_bluetoothAgentProvider() : nullptr,
+          .page = &m_bluetoothPage,
+          .highlight = m_highlightKey,
+          .rebuild = [this] { requestContentRebuild(); },
+          .openSound = [this] { navigateTo("sound"); },
+          .openBattery = [this] { navigateTo("power"); },
       }
   );
 }

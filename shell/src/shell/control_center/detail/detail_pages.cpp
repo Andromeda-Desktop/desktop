@@ -42,6 +42,7 @@
 #include "notification/notification_manager.h"
 #include "pipewire/audio_route_selection.h"
 #include "pipewire/pipewire_service.h"
+#include "shell/bluetooth/pairing_prompt.h"
 #include "shell/control_center/bluetooth_glyph.h"
 #include "shell/panel/panel_button_style.h"
 #include "render/core/color.h"
@@ -1400,37 +1401,15 @@ namespace control_center {
     body->addChild(ui::label({.text = i18n::tr("control-center.bluetooth.pair-title", "device", alias),
                               .fontSize = Tokens::typeHeadline.size * s, .fontWeight = FontWeight::SemiBold,
                               .color = colorSpecFromRole(ColorRole::Label1), .maxLines = 1, .ellipsize = TextEllipsize::End}));
-    std::string detail;
-    switch (req.kind) {
-    case BluetoothPairingKind::Confirm: detail = tr("control-center.bluetooth.pairing-detail.confirm"); break;
-    case BluetoothPairingKind::Authorize: detail = tr("control-center.bluetooth.pairing-detail.authorize"); break;
-    case BluetoothPairingKind::AuthorizeService:
-      detail = i18n::tr("control-center.bluetooth.pairing-detail.authorize-service", "uuid", bluetoothServiceLabel(req.uuid));
-      break;
-    case BluetoothPairingKind::DisplayPinCode: detail = tr("control-center.bluetooth.pairing-detail.display-pin"); break;
-    case BluetoothPairingKind::DisplayPasskey: detail = tr("control-center.bluetooth.pairing-detail.display-passkey"); break;
-    case BluetoothPairingKind::PinCode: detail = tr("control-center.bluetooth.pairing-detail.pin-code"); break;
-    case BluetoothPairingKind::Passkey: detail = tr("control-center.bluetooth.pairing-detail.passkey"); break;
-    case BluetoothPairingKind::None: break;
-    }
-    body->addChild(ui::label({.text = detail, .fontSize = Tokens::typeFootnote.size * s, .color = colorSpecFromRole(ColorRole::Label2),
-                              .maxLines = 3}));
-    const bool needsInput = req.kind == BluetoothPairingKind::PinCode || req.kind == BluetoothPairingKind::Passkey;
-    const bool showsCode = req.kind == BluetoothPairingKind::Confirm || req.kind == BluetoothPairingKind::DisplayPasskey
-        || req.kind == BluetoothPairingKind::DisplayPinCode;
-    if (showsCode) {
-      const std::string code = req.kind == BluetoothPairingKind::DisplayPinCode ? req.pin : std::format("{:06}", req.passkey);
+    body->addChild(ui::label({.text = pairing_prompt::detail(req), .fontSize = Tokens::typeFootnote.size * s,
+                              .color = colorSpecFromRole(ColorRole::Label2), .maxLines = 3}));
+    const bool needsInput = pairing_prompt::needsInput(req.kind);
+    if (const std::string code = pairing_prompt::shownCode(req); !code.empty()) {
       body->addChild(ui::label({.text = code, .fontSize = Tokens::typeTitle2.size * s, .fontWeight = FontWeight::SemiBold,
                                 .color = colorSpecFromRole(ColorRole::Label1)}));
     }
     const auto submit = [this, kind = req.kind, id = req.id](const std::string& value) {
-      if (kind == BluetoothPairingKind::PinCode) {
-        m_agent->submitPin(id, value);
-      } else if (const auto passkey = parseNumber<std::uint32_t>(StringUtils::trim(value)); passkey.has_value() && *passkey <= 999999) {
-        m_agent->submitPasskey(id, *passkey);
-      } else {
-        m_agent->cancel(id);
-      }
+      pairing_prompt::submit(*m_agent, kind, id, value);
       m_code = nullptr;
       requestRebuild();
     };
@@ -1455,13 +1434,11 @@ namespace control_center {
       b->setOnClick(std::move(onClick));
       return b;
     };
-    const bool yesNo = req.kind == BluetoothPairingKind::Confirm || req.kind == BluetoothPairingKind::Authorize
-        || req.kind == BluetoothPairingKind::AuthorizeService;
     buttons->addChild(button(tr("control-center.detail.bluetooth.cancel"), false, [this, id = req.id] {
       m_agent->cancel(id);
       requestRebuild();
     }));
-    if (yesNo || req.kind == BluetoothPairingKind::DisplayPinCode) {
+    if (pairing_prompt::isYesNo(req.kind)) {
       buttons->addChild(button(tr("control-center.detail.bluetooth.pair"), true, [this, id = req.id] {
         m_agent->acceptConfirm(id);
         requestRebuild();
