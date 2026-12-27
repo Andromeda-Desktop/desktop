@@ -1175,6 +1175,9 @@ void CairoTextRenderer::applySpans(PangoLayout* layout, float contentScale, floa
       pango_font_description_free(desc);
       put(pango_attr_letter_spacing_new(static_cast<int>(std::lround(span.tracking * span.size * toRaster))), span);
     }
+    if (span.italic) {
+      put(pango_attr_style_new(PANGO_STYLE_ITALIC), span);
+    }
     if (span.lineHeight > 0.0F) {
       put(pango_attr_line_height_new_absolute(static_cast<int>(std::lround(span.lineHeight * toRaster))), span);
     }

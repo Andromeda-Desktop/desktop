@@ -3,17 +3,33 @@
 #include "core/latest_request.h"
 #include "annotations.h"
 #include "core/timer_manager.h"
+#include "compare_list.h"
+#include "aloud.h"
+#include "chapters.h"
 #include "document_model.h"
+#include "links.h"
+#include "form_fields.h"
+#include "form_maker.h"
+#include "hide_view.h"
 #include "marks.h"
+#include "office_places.h"
 #include "tab_set.h"
 #include "file_kind.h"
 #include "helper_client.h"
 #include "image_loader.h"
 #include "page_text.h"
+#include "page_edit.h"
+#include "flow_view.h"
+#include "pages_view.h"
+#include "scan_pages.h"
+#include "seal_view.h"
+#include "seals.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/texture_handle.h"
 #include "render/scene/input_area.h"
+#include "ui/controls/multi_click.h"
 #include "ui/controls/zoom_area.h"
+#include "ui/palette.h"
 
 #include <array>
 #include <filesystem>
@@ -43,17 +59,26 @@ class StateStore;
 struct KeyboardEvent;
 struct ContextMenuControlEntry;
 namespace desk {
+  class FileChooser;
   class PrintDialog;
 }
 
 namespace viewer {
 
 
+  class ChaptersView;
+  class NotesView;
+  class SaveCopy;
+  class Comparison;
+
   // One Viewer window (.agent/DESIGN-viewer.md): a PDF with thumbnails, search and text selection, or an image with
   // its folder neighbours.
   class ViewerWindow {
   public:
-    enum class Tool : std::uint8_t { Select, Highlight, Note, Draw, Sign };
+    // What a press on a page does.
+    enum class Tool : std::uint8_t { Select, Edit, Highlight, Underline, Strike, Note, Draw, Arrow, Line, Square, Circle, Link, Type, Tick, Sign, Form, Hide, Arrange };
+    // The words in the caption: each brings its own tools to the bar at the bottom.
+    enum class Word : std::uint8_t { Read, Edit, Mark, Sign, Hide, Pages };
 
     // Helper jobs in flight across every document of one window; `released` runs when one ends.
     struct RenderBudget {
@@ -92,14 +117,17 @@ namespace viewer {
     // The colour the pages show on. One choice for every document; the file and its print stay as they are.
     enum class Paper : std::uint8_t { White, Cream, Dark };
     void setPaper(Paper paper);
+    void setFlowing(bool flowing);
+    void toggleFlowing() { setFlowing(!m_flowing); }
     void toggleDarkPaper() { setPaper(m_paper == Paper::Dark ? Paper::White : Paper::Dark); }
     // Two pages side by side, or one; kept for the document.
     void setSpreads(bool spreads);
     void toggleSpreads() { setSpreads(!m_model.spreads()); }
     // Turns a page, or all of them, by quarters clockwise to read them; kept for the document, not in the file.
     void turnPage(std::size_t page, int quarters);
-    void turnPageLeft() { turnPage(currentPage(), -1); }
-    void turnPageRight() { turnPage(currentPage(), 1); }
+    // Among the pages: the chosen ones, in the file.
+    void turnPageLeft();
+    void turnPageRight();
     void turnAll(int quarters);
     void turnAllLeft() { turnAll(-1); }
     void turnAllRight() { turnAll(1); }
@@ -109,6 +137,40 @@ namespace viewer {
     // Opens the system print dialog with the pages as they show, unsaved annotations included.
     void print(desk::PrintDialog& dialog);
     void setTool(Tool tool);
+    [[nodiscard]] static constexpr Word wordOf(Tool tool) {
+      return tool == Tool::Select ? Word::Read : tool == Tool::Edit ? Word::Edit : tool <= Tool::Link ? Word::Mark : tool <= Tool::Form ? Word::Sign : tool == Tool::Hide ? Word::Hide : Word::Pages;
+    }
+    // A link on the words that are selected; with none, the tool for it.
+    void readAloud(); // from what is chosen or the top of the view; ends it when it reads
+    [[nodiscard]] bool canReadAloud() const;
+    void addLink();
+    // To where a link in the document was followed from.
+    void back();
+    // Takes up the tool that was last in hand under this word.
+    void setWord(Word word);
+    void read() { setWord(Word::Read); }
+    void edit() { setWord(Word::Edit); }
+    void mark() { setWord(Word::Mark); }
+    void sign() { setWord(Word::Sign); }
+    void hide() { setWord(Word::Hide); }
+    void arrange() { setWord(Word::Pages); }
+    void cleanScans(); // in Pages: the chosen ones, or all
+    // Its pages are scans, just put together: they are cleaned once it shows, and the file saved.
+    void cleanWhenOpen() { m_cleanNew = true; }
+    void makePdf(); // of the photo
+    void addPages(); // from other files, which the system's dialog asks for
+    void splitPages(); // into several files
+    void numberPages();
+    void addChapter();
+    void findChapters();
+    void watermarkPages();
+    void sizePages();
+    void hideForGood();
+    void clearForm();
+    void makeForm(); // draws and changes its boxes
+    void sealDocument(); // with a certificate
+    // Save a copy (smaller, locked, without its details, as pictures) and where to send it, under the share button.
+    void showSaveCopy(desk::FileChooser* chooser, LinkShare* link, bool inside = false); // `inside`: at the pictures in it
     // TextShared::settings changed.
     void textSettingsChanged();
     // The cache dropped these results.
@@ -116,13 +178,22 @@ namespace viewer {
 
     // ViewerTabs drives these for the tab it shows. The window builds the caption, then the content, then the sidebar.
     [[nodiscard]] std::unique_ptr<Node> build(Renderer& renderer, float width, float height);
-    // The caption's tools: page, zoom, tool picker; a find button while the sidebar is hidden.
+    // The caption's tools: the words, print and share; a find button while the sidebar is hidden.
     [[nodiscard]] std::unique_ptr<Node> buildCaption();
     void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
-    [[nodiscard]] std::unique_ptr<Node> buildSearch();
+    [[nodiscard]] std::unique_ptr<Node> buildSearch(float width);
     [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf; }
+    // Its file is a PDF, whether its pages are there yet or not.
+    [[nodiscard]] bool holdsPdf() const;
+    // The file opens when it is first shown: one of many must not cost what an open one does.
+    void openLater(const std::filesystem::path& path, std::optional<FileId> file, const DocumentGroup& group);
+    void wake();
+    [[nodiscard]] bool sealed() const noexcept { return !m_seals.empty(); }
+    [[nodiscard]] bool unlocked() const noexcept { return m_unlocked; }
     [[nodiscard]] bool failed() const noexcept { return m_mode == Mode::Error; }
+    void fitWords(float width); // the pages have this width now
+    [[nodiscard]] bool loading() const noexcept { return m_mode == Mode::Loading; }
     // The sidebar's switch (Pages, Outline, Results) and its list; null when there is no page list.
     [[nodiscard]] std::unique_ptr<Node> buildSidebarList(Renderer& renderer, float width);
     [[nodiscard]] bool onKey(const KeyboardEvent& event);
@@ -131,16 +202,58 @@ namespace viewer {
     // The pane is now `width` px wide: its pages lay out once for it and spring from where they were.
     void resizePane(float width);
     void retainNoteEditor();
-    [[nodiscard]] bool unsaved() const { return m_savedDepth != m_edits.size(); }
+    [[nodiscard]] bool unsaved() const { return m_changing > 0 || m_savedDepth != m_depth || typed(); }
+    // Closing now would lose changes: they are in no file, not even a copy.
+    [[nodiscard]] bool losesWork() const { return unsaved() && (m_changing > 0 || m_copiedDepth != m_depth || typed()); }
     [[nodiscard]] std::string title() const { return m_path.filename().string(); }
     void setTitleChanged(std::function<void()> changed) { m_titleChanged = std::move(changed); }
     // The parts of the window a document draws; a change builds again only the ones it touches.
     enum Part : std::uint8_t { kPages = 1, kCaption = 2, kSidebar = 4, kAllParts = 7 };
     // Builds these parts again in place, after the event that asked; unset: the whole window rebuilds.
     void setRebuild(std::function<void(unsigned parts)> rebuild) { m_rebuild = std::move(rebuild); }
-    // The window's short message, with an optional button.
+    // The window's short message, with an optional button; an empty one takes it away.
     using Toast = std::function<void(std::string text, std::string actionLabel, std::function<void()> action)>;
     void setToast(Toast toast) { m_toast = std::move(toast); }
+    // The other PDFs that are open, and the system's file dialog; for pages that come in or go out.
+    void setPagesFrom(std::function<std::vector<OpenPdf>()> others, std::function<desk::FileChooser*()> chooser) {
+      m_otherPdfs = std::move(others);
+      m_chooser = std::move(chooser);
+    }
+    // Opens a file in a tab beside this one.
+    void setOpenBeside(std::function<void(const std::filesystem::path&)> open) { m_openBeside = std::move(open); }
+    // Opens an older version of this document beside it and shows where they differ.
+    void setCompareWith(std::function<void(const std::filesystem::path& older)> compare) { m_compareWith = std::move(compare); }
+    // Another tab has this file: that one comes forward, and this one goes. False: no other has it.
+    void setGoTo(std::function<bool(const std::filesystem::path&)> go) { m_goTo = std::move(go); }
+    // The document's pages are there.
+    void setMakePdf(std::function<void(const DocumentGroup&)> make) { m_makePdf = std::move(make); }
+    void setOpened(std::function<void()> opened) { m_opened = std::move(opened); }
+    // This document is one side of a comparison, or no longer (viewer_window_compare.cpp). comparisonChanged() draws it.
+    void setComparison(Comparison* comparison, std::size_t side);
+    // Two PDFs stand side by side: the bar offers to show where they differ. Empty: it does not.
+    void setCompareOffer(std::function<void()> offer);
+    void comparisonChanged();
+    void copyFor(std::function<void(std::shared_ptr<preview::SharedFd> copy)> ready);
+    // The place at the height where both versions keep the same words, and the way there.
+    [[nodiscard]] std::optional<ComparePlace> lookingAt() const;
+    void follow(std::size_t page, float y);
+    void lookAt(const ComparePlace& place);
+    // This document for another one that takes pages of it.
+    [[nodiscard]] OpenPdf asOpenPdf();
+    // Files dragged over the pages while they are arranged, or dropped there; false: not there.
+    bool aimFiles(float sceneX, float sceneY) { return arranging() && m_pagesView->aimFiles(sceneX, sceneY); }
+    bool dropFiles(const std::vector<std::filesystem::path>& paths, float sceneX, float sceneY) {
+      return arranging() && m_pagesView->dropFiles(paths, sceneX, sceneY);
+    }
+    void endAim() {
+      if (m_pagesView) {
+        m_pagesView->endAim();
+      }
+    }
+    // px at the lower edge that the floating bars take.
+    [[nodiscard]] float barSpace() const;
+    [[nodiscard]] float barBottom() const; // from the bars to the lower edge
+    void coverBars(bool covered);          // a message stands in their place
     // The caption shows a find button while the sidebar is hidden.
     void syncFindButton();
     // The pages lay out for the built width; an image only fits the node it shows in.
@@ -196,12 +309,21 @@ namespace viewer {
       Page px;
       Image* node = nullptr;
     };
-    // A finished stroke stays drawn until a page render made after the helper took it shows it.
+    // A finished stroke, or words that were typed, stay drawn until a page render made after the helper took it shows it.
     struct PendingInk {
       std::size_t page = 0;
       annot::Stroke stroke;
-      std::optional<std::uint64_t> shownAfter; // set when the helper took the stroke
+      std::optional<std::uint64_t> shownAfter; // set when the helper took it
+      std::function<void(Node& layer, float zoom)> words = nullptr; // in place of a stroke
+      std::uint64_t id = 0;
+      std::uint32_t rgb = 0; // of the stroke, and its pen in points
+      float pen = 2.0F;
     };
+    std::uint64_t m_nextInk = 1;
+    // Keeps it drawn; the id is for inkTaken, or inkDropped when the helper refused it.
+    std::uint64_t keepInk(PendingInk ink);
+    void inkTaken(std::uint64_t id);
+    void inkDropped(std::uint64_t id);
     struct Selection {
       std::size_t page = 0;
       float x0 = 0.0F; // points, page-local
@@ -224,7 +346,6 @@ namespace viewer {
     [[nodiscard]] float pagesWidth(float paneWidth) const; // without the padding beside the pages
     float m_areaWidth = 0.0F; // the width of the last build: the window's content or this document's pane
     float m_areaHeight = 0.0F;
-    [[nodiscard]] std::unique_ptr<Node> buildOutline(float width);
     [[nodiscard]] std::unique_ptr<Node> buildResults(float width);
     // One SELECT_LINE at a time fills the snippet of the next built result row that has none.
     void requestSnippet();
@@ -232,25 +353,40 @@ namespace viewer {
     void refreshResults();
     // "3 of 17", "No results" or "" (nothing searched yet, or still scanning with no hits).
     [[nodiscard]] std::string countText() const;
-    void requestOutline();
     // Asks for the sizes of the pages from `first` on; the document shows once the first ones are known.
     void requestSizes(std::size_t first);
     void showPdf();
-    // The outline entry the current page belongs to: the last one that starts at or before it.
-    [[nodiscard]] std::optional<std::size_t> currentEntry() const;
     [[nodiscard]] std::unique_ptr<Node> buildMessage(const std::string& title, const std::string& caption);
 
+    void openOffice(const std::string& password = {}); // makes a PDF of it, beside it, and opens that
+    void getOffice();
+    [[nodiscard]] std::unique_ptr<Node> buildMaking();
     void openPdf(const std::string& password = {});
     void unlock();
     void openImage();
     void loadFolder();
     // `at`: the pointer on `page`, in points; x and y: in the scene.
     void pageMenu(std::size_t page, const annot::Point& at, float x, float y);
-    void highlightSelection();
-    // The colour the next highlight gets: the last one picked.
-    [[nodiscard]] const HighlightColor& highlighter() const;
-    void setHighlighter(const HighlightColor& color);
-    [[nodiscard]] std::unique_ptr<Node> buildHighlighters();
+    // What a tool of Mark puts on the page: preview::kAnnot*.
+    [[nodiscard]] static std::uint32_t markKind(Tool tool);
+    void markSelection(std::uint32_t kind); // the selected words get a mark
+    // The bars that float over the lower edge of the pages: the tools of the word in hand, and page and zoom.
+    void addBars(Renderer& renderer);
+    void refreshBars(); // after the event that asked
+    [[nodiscard]] std::unique_ptr<Flex> buildToolBar(bool wide);
+    [[nodiscard]] std::unique_ptr<Flex> buildPageBar(bool wide);
+    [[nodiscard]] std::unique_ptr<Node> buildZoom(bool framed);
+    void fillBars(Renderer& renderer);
+    void wordMenu();
+    // The colour the next mark of a kind gets: the last one picked. Lines and shapes share one, and the pen's width.
+    [[nodiscard]] const HighlightColor& markColor(std::uint32_t kind) const;
+    void setMarkColor(std::uint32_t kind, const HighlightColor& color);
+    [[nodiscard]] float penWidth() const;
+    void penMenu(Node* button);
+    [[nodiscard]] static ContextMenuControlEntry colorRow(std::int32_t first, std::uint32_t kind, std::uint32_t current);
+    // The colour a row's dot stands for; null for another id.
+    [[nodiscard]] static const HighlightColor* pickedColor(std::int32_t id, std::int32_t first, std::uint32_t kind);
+    [[nodiscard]] std::unique_ptr<Node> buildMarkColors(std::uint32_t kind);
     void syncHighlighters();
 
     // Text read from pixels (viewer_window_text.cpp). A scanned page is one the helper finds no text on.
@@ -304,7 +440,7 @@ namespace viewer {
     void dropPage(Page& page);
     void showRender(std::vector<Page>& cache, std::size_t page);
     void fillMarks(std::size_t page);
-    void addInkSegment(Node* layer, const annot::Point& a, const annot::Point& b);
+    void addInkSegment(Node* layer, const annot::Point& a, const annot::Point& b, float pen, std::uint32_t rgb);
     // Search hits, the selection, the stroke and the toolbar counts change in place, without a rebuild.
     void refreshMarks();
     void refreshLabels();
@@ -324,11 +460,172 @@ namespace viewer {
     [[nodiscard]] std::size_t targetPage() const;
     void onPagePress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
     void goToPage(std::size_t page);
-    void onPageMotion(float x, float y);
-    // A new edit by the user: it ends the redo history.
-    void addAnnotation(std::size_t page, std::uint32_t kind, std::uint32_t rgb, std::vector<std::uint8_t> body);
-    // `replaces`: the id of an edit this one takes the place of in the undo history (a moved stamp).
-    void sendAnnotation(Edit edit, std::optional<std::uint32_t> replaces = std::nullopt);
+    [[nodiscard]] float pageTop(std::size_t page) const;
+    void onPageMotion(float x, float y, bool even);
+    // Changes to the document (viewer_window_edit.cpp). The helper makes them, in the order they are sent, and holds
+    // the undo history; its reply says which pages to draw again.
+    struct Change {
+      preview::HelperMsg msg;
+      std::vector<std::uint8_t> body;      // goes along in a memfd when it holds something
+      std::optional<RectF> box = std::nullopt; // AnnotPlace: as the file has it
+      std::shared_ptr<preview::SharedFd> fd = nullptr; // in place of a body: another document
+      std::string payload = {};
+      // Gets what the reply says behind the pages, and draws them; without it they are drawn again here.
+      std::function<void(std::span<const std::uint8_t> rest)> made = nullptr;
+    };
+    // `done` gets the id of the mark or field, `refused` the helper's error.
+    void change(const Change& change, std::function<void(std::uint32_t id)> done = {},
+                std::function<void(std::uint32_t error)> refused = {});
+    // Edit: the text and pictures of the pages (viewer_window_edit.cpp).
+    void enterEdit();
+    std::unique_ptr<PageEdit> m_edit;
+    // The Pages view (viewer_window_pages.cpp).
+    [[nodiscard]] bool arranging() const { return m_mode == Mode::Pdf && m_tool == Tool::Arrange && m_pagesView; }
+    void enterPages();
+    // Pages came, went or moved: page i is the one that was at was[i], UINT32_MAX for a new one. `changed` look different.
+    void pagesMoved(const std::vector<std::uint32_t>& was, const std::vector<std::size_t>& changed);
+    void applyMoved(const std::vector<std::uint32_t>& was, const std::vector<std::size_t>& changed, const std::vector<PageSize>& sizes);
+    [[nodiscard]] PageSize fileSize(std::size_t page) const; // before the turn it is read with
+    [[nodiscard]] std::vector<PageSplit::Chapter> chapters() const;
+    std::unique_ptr<PagesView> m_pagesView;
+    // The document as text that fits the window, while it is read (viewer_window_flow.cpp).
+    [[nodiscard]] bool flows() const;
+    void enterFlow();
+    void turnFlow(bool flowed, std::size_t page, float down); // builds the text or the pages, where the other was
+    [[nodiscard]] std::pair<std::size_t, float> flowPlace() const;
+    [[nodiscard]] std::unique_ptr<Node> buildFlow();
+    [[nodiscard]] std::vector<FlowView::Tint> flowTints(std::size_t page) const;
+    [[nodiscard]] int flowSize() const;
+    void setFlowSize(int step);
+    std::unique_ptr<FlowView> m_flow;
+    bool m_flowing = false;       // chosen for this document
+    std::map<std::size_t, std::vector<RectF>> m_flowMore; // the words chosen on the pages after that of m_selection
+    float m_flowWheel = 0.0F;     // turns that made no whole step yet
+    std::size_t m_restoreBlock = 0; // of the page to restore
+    float m_restoreDown = 0.0F;   // below the top of that page, in points of the file
+    std::unique_ptr<ScanPages> m_scans; // while they are cleaned
+    bool m_cleanNew = false;
+    std::optional<DocumentGroup> m_asleep; // openLater
+    bool m_making = false;   // a PDF of the Office file at m_path
+    bool m_noOffice = false; // what makes one is not here
+    bool m_makeAgain = false; // though there is one
+    bool m_unlocked = false;     // opened with a password
+    bool m_lockedOffice = false; // the password is for the Office file
+    Button* m_makePdfButton = nullptr;
+    std::function<void(const DocumentGroup&)> m_makePdf;
+    std::function<bool(const std::filesystem::path&)> m_goTo;
+    // Hide (viewer_window_hide.cpp).
+    [[nodiscard]] bool hiding() const { return m_mode == Mode::Pdf && m_tool == Tool::Hide && m_hideView; }
+    void enterHide();
+    void hidePress(std::size_t page, float x, float y, bool pressed);
+    void hideMotion(float x, float y);
+    void hideSettle();
+    void drawHide(Node& layer, std::size_t page);
+    void refreshHideList();
+    // A press on a page while it hides, in points of the page as it shows: over words it takes them, else a part of the page.
+    struct HideDrag {
+      enum class Kind : std::uint8_t { Unknown, Words, Part };
+      std::size_t page = 0;
+      float x0 = 0.0F;
+      float y0 = 0.0F;
+      float x1 = 0.0F;
+      float y1 = 0.0F;
+      Kind kind = Kind::Unknown;
+      bool over = false; // the button is up
+      [[nodiscard]] bool still() const;
+    };
+    // The areas of the words that are selected, a scan's too, in points of the page as it shows.
+    [[nodiscard]] std::vector<RectF> selectedAreas() const;
+    // Links (viewer_window_links.cpp). The Link tool takes words or a part of a page as Hide does.
+    void askLinks(std::size_t page); // again: they changed
+    void drawLinks(Node& layer, std::size_t page);
+    void linkPart(std::size_t page, std::vector<RectF> areas, std::string text); // as it shows
+    bool changeLink(std::size_t page, float x, float y);
+    void removeLink(std::uint32_t id);
+    void addLinkEntries(std::vector<ContextMenuControlEntry>& entries, const PageLink& link) const;
+    bool pickLinkEntry(std::int32_t id, std::size_t page, const PageLink& link);
+    void lookUpLink();
+    void openLinkPanel();
+    [[nodiscard]] float linkPanelHeight() const;
+    [[nodiscard]] std::unique_ptr<Node> buildLinkPanel(float s);
+    void linkTyped(const std::string& text);
+    void linkTo(const links::Offer& offer);
+    [[nodiscard]] std::string offerName(const links::Offer& offer) const;
+    [[nodiscard]] std::string goalName(const LinkGoal& goal) const;
+    // What the open panel is about: a new link on `areas`, or the one that is there.
+    struct Linking {
+      std::size_t page = 0;
+      std::uint32_t id = 0;
+      std::vector<RectF> areas;
+      std::string text; // the words it is on
+      std::string typed;
+      std::vector<links::Offer> offers;
+      std::size_t chosen = 0;
+      Input* field = nullptr;
+      std::optional<std::size_t> caret; // none: all of it is selected
+      struct {
+        LayoutRect at;
+        float height = 0.0F;
+      } shown;
+    };
+    std::optional<Linking> m_linking;
+    std::vector<std::pair<std::size_t, float>> m_cameFrom; // places links were followed from, the last one last
+    std::unique_ptr<HideView> m_hideView;
+    std::optional<HideDrag> m_hideDrag;
+    Flex* m_hideSide = nullptr; // holds its list in the sidebar
+    bool m_hideDue = false;
+    std::function<void(const std::filesystem::path&)> m_openBeside;
+    std::function<void(const std::filesystem::path&)> m_compareWith;
+    std::function<void()> m_opened;
+    Comparison* m_comparison = nullptr;
+    std::size_t m_compareSide = 0; // 0: the older version
+    std::function<void()> m_compareOffer;
+    std::optional<float> m_guidedTo; // lookAt() scrolls there: the other version does not follow
+    void drawComparison(Node& layer, std::size_t page) const;
+    // Places to look at after the document was saved as a Word or Excel file (viewer_window_places.cpp).
+    struct Unsure {
+      std::vector<OfficePlace> places;
+      std::size_t current = 0;
+      std::size_t depth = 0; // of the document they are of
+      bool open = false;     // the way through them; before, the bar only says that there are some
+    };
+    std::optional<Unsure> m_unsure;
+    // Reading aloud (viewer_window_aloud.cpp).
+    std::unique_ptr<Aloud> m_aloud;
+    std::optional<ComparePlace> m_aloudAt;  // the word spoken last
+    std::vector<std::size_t> m_aloudPages; // where words are marked
+    struct ScanSpoken {
+      std::size_t page = 0;
+      std::function<void(std::optional<spoken::Texts>)> done;
+    } m_scanSpoken; // waits for the words of a scan
+    Timer m_scanWait;
+    Button* m_rateButton = nullptr;
+    void readAloudFrom(std::size_t page, const annot::Point& at);
+    void beginAloud(std::size_t page, Aloud::Find find);
+    void endAloud();
+    [[nodiscard]] double aloudRate() const;
+    void askSpoken(std::size_t page, std::function<void(std::optional<spoken::Texts>, bool)> done);
+    void scanSpoken(std::size_t page, std::function<void(std::optional<spoken::Texts>)> done);
+    void scanRead(bool late);
+    void aloudMoved();
+    [[nodiscard]] bool aloudShown() const; // it has the bar
+    [[nodiscard]] bool inView(std::size_t page, const RectF& area, float margin) const;
+    void drawAloud(Node& layer, std::size_t page) const;
+    [[nodiscard]] bool aloudKey(const KeyboardEvent& event);
+    void addAloudTools(Flex& bar, bool wide, float s);
+    void rateMenu();
+    void showPlaces(std::vector<OfficePlace> places);
+    void stepPlace(int by);
+    void endPlaces();
+    void addPlaceTools(Flex& bar, bool wide, float s);
+    void drawPlaces(Node& layer, std::size_t page) const;
+    std::function<std::vector<OpenPdf>()> m_otherPdfs;
+    std::function<desk::FileChooser*()> m_chooser;
+    std::uint64_t m_shape = 0; // goes up when pages move: renders asked for before are of other pages
+    void addMark(std::size_t page, std::uint32_t kind, std::uint32_t rgb, std::vector<std::uint8_t> body,
+                 std::function<void(std::uint32_t id)> done = {});
+    void removeMark(std::uint32_t id);
+    void history(std::uint32_t op); // Undo or Redo
     // True when the press or release went to the selected stamp.
     bool stampPress(std::size_t page, float x, float y, bool pressed);
     void moveStamp(const RectF& box);
@@ -336,15 +633,68 @@ namespace viewer {
     // Asks for the page's marks again when an edit changed them.
     void requestMarks(std::size_t page);
     [[nodiscard]] const Mark* markAt(std::size_t page, float x, float y) const;
-    // Takes a mark away or gives it another colour, as one step of the undo history.
-    void changeMark(Edit edit);
-    // Tells the helper about a Remove or Color edit, or the way back from it.
-    void sendChange(const Edit& edit, bool forward);
     // The colours and Remove for the mark under the pointer.
     void addMarkEntries(std::vector<ContextMenuControlEntry>& entries, const Mark& mark) const;
     // True when `id` was one of those entries.
     bool pickMarkEntry(std::int32_t id, std::size_t page, const Mark& mark);
+    void markMenu(std::size_t page, const Mark& mark, float x, float y); // at a point of the page
+
+    // Forms, words typed on the page and signatures (viewer_window_sign.cpp).
+    void requestFields();
+    void refreshFilled(); // counts the questions that have an answer
+    // Places without a field (viewer_window_form.cpp).
+    void lookForPlaces(); // page after page, those in view first
+    [[nodiscard]] bool lookingForPlaces() const;
+    [[nodiscard]] std::optional<std::size_t> nextPlacePage() const;
+    void showPlaces(); // among the boxes of the form while Sign is in hand
+    void placesChanged(const std::vector<std::size_t>& pages);
+    void forgetPlaces();
+    void enterForm();
+    [[nodiscard]] bool beingMade(const Field& place) const;
+    void formLooked(); // no page is left to be looked at
+    void fillPlace(const Field& field, const std::string& value, std::uint64_t kept);
+    void addFieldMarks(Node& layer, std::size_t page); // the boxes to fill in, tinted, and the one in hand
+    [[nodiscard]] const Field* fieldById(std::uint32_t id) const;
+    [[nodiscard]] bool signedAt(const Field& field) const; // a signature or a drawing lies on it
+    void pressField(const Field& field);
+    void setField(const Field& field, const std::string& value);
+    void openChoices(const Field& field);
+    // Tab: the next box takes the keys; false past the last one.
+    void moveField(std::uint32_t from, bool forward);
+    void focusField(const Field& field);
+    void showNextEmpty();
+    void reveal(std::size_t page, const RectF& box); // scrolls when it is out of view
+    [[nodiscard]] bool fieldKey(const KeyboardEvent& event);
+    void signPress(std::size_t page, float x, float y, bool pressed, std::uint32_t time);
+    void hoverPage(std::size_t page, float x, float y);
+    void beginTyping(const Field& field);
+    void beginTyping(std::size_t page, const annot::Point& at);
+    void beginTyping(std::size_t page, const Mark& mark);
+    [[nodiscard]] std::unique_ptr<Node> buildTyping();
+    void showTyping();
+    void restyle(const annot::Look& look);
+    void typeMenu(); // another font, size or colour for the words being typed
+    void layoutTyping(); // typed words take the room they need
+    // What is being typed goes into the document, or is dropped.
+    void finishTyping();
+    void cancelTyping();
+    void removeTyping();
+    [[nodiscard]] bool typed() const { return m_typing && (m_typing->text != m_typing->was || restyled()); }
+    // Words that were there get another look.
+    [[nodiscard]] bool restyled() const { return m_typing && m_typing->mark != 0 && m_typing->look != m_typing->before; }
+    void tick(std::size_t page, float x, float y);
     void placeSignature(std::size_t page, float x, float y);
+    void placeSignature(const Field& field);
+    void addSignature(std::size_t page, const RectF& box, bool grab);
+    void armSignature();
+    void hideGhost();
+    void openSignatures(std::optional<std::uint32_t> field, bool sealing = false);
+    [[nodiscard]] std::unique_ptr<Node> buildSignatures(float scale);
+    void pickSignature(const std::filesystem::path& path);
+    void dropSignature(const std::filesystem::path& path);
+    void resizeSignatures();
+    [[nodiscard]] std::pair<float, float> signaturesSize() const;
+    [[nodiscard]] LayoutRect signaturesAnchor() const;
     void updateTitle();
     // Forget the scene nodes of one build part: the tree they were in is gone.
     void forgetNodes();
@@ -360,10 +710,13 @@ namespace viewer {
     void saveThen(std::function<void()> then) { saveTo({.over = m_identity}, std::move(then)); }
     void saveTo(const SaveTo& to, std::function<void()> then);
     void askChanged(const FileId& other, std::function<void()> then);
-    // `ready` gets the document with every edit, open for reading, or null when that failed.
+    void askScans();
+    void cleanPages(std::vector<std::size_t> pages);
+    void stopCleaning();
+    void cleaned(const ScanPages::Result& result);
+    // `ready` gets the document with every edit and without a lock, open for reading, or null when that failed.
     void openCopy(std::function<void(std::shared_ptr<preview::SharedFd> copy)> ready);
     void tellPrintFailed(const char* reason);
-    [[nodiscard]] std::unique_ptr<Node> buildSignaturePad(Renderer& renderer);
 
     // Per document (key: SHA-1 of the path): page, fit and zoom, for the 50 documents changed last.
     struct ViewState {
@@ -372,6 +725,8 @@ namespace viewer {
       float zoom = 1.0F;
       bool spreads = false;
       PageTurns turns;
+      bool flowing = false;
+      std::size_t block = 0; // at the top of the text
       bool operator==(const ViewState&) const = default;
     };
     void restoreViewState();
@@ -413,15 +768,10 @@ namespace viewer {
     DocumentModel m_model;
     std::vector<Page> m_pages;
     std::vector<Page> m_thumbs;
-    // A link area in points and where it goes: a page index or a URI.
-    struct Link {
-      RectF area;
-      std::variant<std::size_t, std::string> target;
-    };
     struct PageLinks {
       enum class State : std::uint8_t { Unasked, Asked, Known };
       State state = State::Unasked;
-      std::vector<Link> links;
+      std::vector<PageLink> links;
     };
     std::vector<PageLinks> m_links;
     struct PageMarks {
@@ -430,14 +780,8 @@ namespace viewer {
       std::vector<Mark> marks;
     };
     std::vector<PageMarks> m_marks;
-    struct OutlineEntry {
-      std::uint32_t depth = 0;
-      std::optional<std::size_t> page;
-      std::string title;
-    };
-    std::vector<OutlineEntry> m_outline;
     // Results exists only while a search is open (m_searchText non-empty); closing it returns to m_viewBeforeSearch.
-    enum class SidebarView : std::uint8_t { Pages, Outline, Results };
+    enum class SidebarView : std::uint8_t { Pages, Outline, Notes, Results };
     SidebarView m_sidebarView = SidebarView::Pages;
     SidebarView m_viewBeforeSearch = SidebarView::Pages;
     void setSidebarView(SidebarView view);
@@ -467,12 +811,9 @@ namespace viewer {
     std::optional<std::pair<std::size_t, std::size_t>> m_shownHit;
     std::unordered_map<std::uint64_t, std::string> m_snippets; // by page << 32 | index, for m_search
     bool m_snippetPending = false;
-    SelectionList* m_outlineList = nullptr;
-    std::vector<Flex*> m_outlineRows;
-    std::optional<std::size_t> m_shownEntry;
     void requestLinks(std::size_t page);
-    [[nodiscard]] const Link* linkAt(std::size_t page, float x, float y) const;
-    void follow(const Link& link);
+    [[nodiscard]] const PageLink* linkAt(std::size_t page, float x, float y) const;
+    void follow(const PageLink& link);
     std::unordered_map<std::uint64_t, Tile> m_tiles; // by tileKey
     std::vector<Job> m_jobs;
     float m_pixels = 1.0F;    // device px per logical px m_jobs was last made for
@@ -503,10 +844,23 @@ namespace viewer {
     Button* m_zoomOut = nullptr;
     Button* m_zoomIn = nullptr;
     Button* m_findButton = nullptr;
-    Segmented* m_toolSwitch = nullptr; // the tools of a caption with room for all; null in a split pane
-    Button* m_toolButton = nullptr;    // the current tool in a split pane's caption
-    Node* m_highlighters = nullptr;    // the highlighter's colours, in the caption while it is the tool
-    std::array<Node*, kHighlightColors.size()> m_highlighterRings{};
+    Segmented* m_wordSwitch = nullptr; // the words of a caption with room for them; null in a split pane
+    bool m_wordsFolded = false; // into one button
+    Button* m_wordButton = nullptr;    // the word in hand in a split pane's caption
+    Node* m_root = nullptr;            // what build() made
+    Node* m_bars = nullptr;            // over the pages
+    bool m_barsCovered = false;
+    struct BarPlace {
+      float area = 0.0F; // the width they stand in
+      float x = 0.0F;
+    } m_markBar; // where the bars stand under Mark
+    bool m_barsDue = false;            // a refresh waits for the end of the event
+    Segmented* m_toolSwitch = nullptr; // the tools of the word in hand
+    Button* m_filledLabel = nullptr;
+    Button* m_saveButton = nullptr;
+    Button* m_undoButton = nullptr;
+    void forgetTools(); // the bar that held them is going
+    std::vector<Node*> m_colorRings; // of the mark tool's colours
     void zoomMenu();
     Label* m_countLabel = nullptr;
     std::size_t m_shownPage = 0;
@@ -560,13 +914,15 @@ namespace viewer {
     bool m_selectDirty = false;
 
     Tool m_tool = Tool::Select;
-    // Changes in the order they were made (Ctrl+Z takes the last back); m_undone holds what Ctrl+Shift+Z does again.
-    std::vector<Edit> m_edits;
-    std::vector<Edit> m_undone;
-    std::uint32_t m_readding = 0; // the old id of a mark a redo adds again; it gets a new one with the reply
-    // m_edits.size() when the file on disk last matched; empty once undo went below it (a redo adds a new
-    // annotation with a new id, so the file never matches again).
+    Tool m_markTool = Tool::Highlight; // the last one under its word
+    Tool m_shapeTool = Tool::Arrow;    // and the last shape
+    Tool m_signTool = Tool::Type;
+    // How many changes the helper's document holds, and how many when the file on disk, or a copy, last matched; empty
+    // once undo went below that and another change came.
+    std::size_t m_depth = 0;
     std::optional<std::size_t> m_savedDepth = 0;
+    std::optional<std::size_t> m_copiedDepth;
+    int m_changing = 0; // changes on their way to the helper
     bool m_saving = false;
     struct PendingNote {
       std::size_t page;
@@ -580,43 +936,167 @@ namespace viewer {
     // The note's pin and field join its page, or leave it, in place.
     void showNote();
     void endNote();
-    // What a mark on a page says (a note, or a comment another app put on a highlight), beside it until the next press.
+    // The card with what a mark on a page says and the answers, beside it until the next press.
     struct Comment {
       std::uint32_t id = 0;
       std::size_t page = 0;
-      RectF area; // of the mark
-      std::string text;
-      std::string author;
     };
+    std::unique_ptr<NotesView> m_notes;
+    // The chapters (viewer_window_chapters.cpp).
+    void enterChapters();
+    void goTo(const Chapter& chapter);
+    void chapterHere(std::function<void(Chapter)> then);
+    [[nodiscard]] std::pair<std::size_t, float> readingAt() const; // a page, and how far down it, as the file has it
+    [[nodiscard]] bool hasChapters() const;
+    std::unique_ptr<ChaptersView> m_chapters;
+    void enterNotes();
     std::optional<Comment> m_comment;
     Node* m_commentCard = nullptr;
     std::uint32_t m_closedComment = 0; // the mark whose text the press under way put away
-    void readComment(std::size_t page, const Mark& mark);
+    void readComment(std::size_t page, const Mark& mark); // when it says something
+    void openRemark(std::size_t page, std::uint32_t id, bool focus);
+    void refreshCard(); // the marks were read again, or its words are being changed
+    bool m_cardDue = false;
     [[nodiscard]] std::unique_ptr<Node> buildComment(Renderer& renderer, float pageWidth, float pageHeight);
     void closeComment();
     std::size_t m_strokePage = 0;
     annot::Stroke m_stroke;
     bool m_drawing = false;
-    std::optional<std::pair<std::size_t, annot::Point>> m_pendingSign;
-    // The placed signature the user can move (drag inside) or resize (drag the corner handle); points.
+    std::vector<Field> m_fields; // empty: no form
+    bool m_fieldsAsked = false;
+    bool m_fieldsStale = false; // a change came after the ask
+    struct Places {
+      struct Page {
+        bool known = false;
+        bool form = false;         // it looks like one of a form
+        std::vector<Field> found; // boxes in points of the file
+      };
+      std::vector<Page> pages;
+      bool asked = false;
+      bool own = false;   // the file has a form of its own
+      bool whole = false; // every page is to be looked at
+      std::uint64_t age = 0;
+      struct Made {
+        std::uint32_t id = 0;
+        std::size_t page = 0;
+        RectF box;
+      };
+      std::vector<Made> making; // those that are being made fields
+    };
+    Places m_places;
+    std::unique_ptr<FormMaker> m_formMaker; // since its tool was first taken up
+    Filled m_filled;
+    std::uint32_t m_fieldFocus = 0; // the box that takes the keys without being typed in
+    // Words being typed: into a box of the form, or anywhere on a page.
+    struct Typing {
+      std::size_t page = 0;
+      RectF box;               // points, as the page shows
+      std::uint32_t field = 0; // or
+      std::uint32_t mark = 0;  // words that were there; both 0: new ones
+      annot::Look look;
+      annot::Look before;    // of words that were there
+      float baseline = 0.0F; // of the first line of typed words, points from the top
+      std::string text;
+      std::string was;
+      Input* input = nullptr; // null until its page is built
+      Node* card = nullptr;
+      Button* other = nullptr;   // opens typeMenu()
+      Node* otherBack = nullptr; // what it stands on, so that it shows on every paper
+      bool focus = true;
+      bool keep = false; // the words stay as they are when it shows again, not selected
+    };
+    std::optional<Typing> m_typing;
+    std::uint64_t m_typeAsk = 0; // the last press that words are to go to
+    // A look a person picked, for the words typed from then on; without it they look like the page.
+    struct Picked {
+      std::optional<std::string> family;
+      std::optional<float> size;
+      std::optional<bool> bold;
+      std::optional<std::uint32_t> rgb;
+      [[nodiscard]] bool any() const { return family || size || bold || rgb; }
+      void apply(annot::Look& look) const;
+    };
+    Picked m_picked;
+    MultiClick m_signClicks;
+    // The signature the next press places, and its picture under the pointer.
+    std::optional<annot::Signature> m_signature;
+    struct Ghost {
+      std::size_t page = 0;
+      Image* node = nullptr;
+    };
+    std::optional<Ghost> m_ghost;
+    // The popover to pick or make a signature.
+    struct Signatures {
+      enum class Page : std::uint8_t { Choose, Draw, Type, Seal };
+      Page page = Page::Choose;
+      std::optional<std::uint32_t> field; // the box of the form it is for
+      std::vector<std::filesystem::path> saved;
+      std::vector<annot::Stroke> strokes;
+      bool drawing = false;
+      std::string name;
+      Button* use = nullptr;
+      std::function<void()> repaint;
+    };
+    std::optional<Signatures> m_signatures;
+    std::unique_ptr<SaveCopy> m_saveCopy;
+    // Seals (viewer_window_seal.cpp): what the document has, and the steps to a new one, in the signatures' popover.
+    std::vector<Seal> m_seals; // the newest last
+    bool m_sealsAsked = false;
+    bool m_sealsStale = false;
+    std::unique_ptr<SealView> m_sealView;
+    std::optional<std::uint32_t> m_sealField; // the box of the form it goes in
+    Button* m_sealButton = nullptr;
+    void requestSeals();
+    void beginSeal(std::optional<std::uint32_t> field);
+    [[nodiscard]] SealLook sealLook();
+    [[nodiscard]] const Seal* sealAt(std::size_t page, float x, float y) const;
+    void openSeals(const Node* anchor, std::optional<LayoutRect> at = {});
+    void showSealAt(std::size_t page, const RectF& box);
+    [[nodiscard]] std::unique_ptr<Node> buildSeals(float s);
+    [[nodiscard]] float sealsHeight() const;
+    void openAsSealed(std::size_t index);
+    // The mark the user can move (drag inside) or resize (drag the corner handle); points.
     struct StampFocus {
       enum class Drag : std::uint8_t { None, Move, Resize };
       std::uint32_t id = 0;
+      std::uint32_t kind = preview::kAnnotStamp;
       std::size_t page = 0;
       RectF at;  // where the helper has it
       RectF box; // where the frame shows it
       Drag drag = Drag::None;
+      bool fresh = false; // taken up by the press under way
       annot::Point grab;
     };
     std::optional<StampFocus> m_stamp;
+    // A line, an arrow, a box or a circle that is being drawn, or that was taken up to be moved. Points, as the page shows.
+    struct ShapeFocus {
+      enum class Drag : std::uint8_t { None, Move, Start, End };
+      std::uint32_t id = 0; // 0: not in the document yet
+      std::uint32_t kind = preview::kAnnotArrow;
+      std::size_t page = 0;
+      RectF at;   // where the helper has it
+      RectF ends; // where it shows
+      std::uint32_t rgb = 0;
+      float pen = 2.0F;
+      Drag drag = Drag::None;
+      annot::Point grab;
+      bool moved = false; // since the helper heard of it
+    };
+    std::optional<ShapeFocus> m_shapeFocus;
+    LatestRequest m_shapeRequest; // for the id that the helper gives it
+    [[nodiscard]] RectF endsFromFile(std::size_t page, const RectF& ends) const;
+    [[nodiscard]] RectF endsToFile(std::size_t page, const RectF& ends) const;
+    void shapePress(std::size_t page, float x, float y, bool pressed);
+    void shapeMotion(float x, float y, bool even);
+    void sendShape(bool pen); // its new ends, and the pen when that changed
+    [[nodiscard]] std::uint64_t keepShape(const ShapeFocus& shape);
+    void drawFocusedShape(Node& layer, std::size_t page) const;
+    void dropShape();
     std::function<void()> m_titleChanged;
     std::function<void(unsigned)> m_rebuild;
     std::string m_shownTitle;
-    bool m_signing = false;
-    std::vector<annot::Stroke> m_padStrokes;
-    bool m_padDrawing = false;
-    // The selection under the Highlight tool turns into a highlight when its last select reply arrives.
-    bool m_highlightOnSelect = false;
+    // The selection under a tool that marks words turns into its mark when its last select reply arrives.
+    bool m_markOnSelect = false;
 
     struct Photo {
       std::filesystem::path path;
@@ -668,5 +1148,14 @@ namespace viewer {
     float m_textButtonWidth = 0.0F;
     std::unique_ptr<PageReader> m_reader; // null without a session bus; after what its hooks use
   };
+
+  // The words in the caption that work today, in ViewerWindow::Word's order.
+  [[nodiscard]] std::span<const ViewerWindow::Word> captionWords();
+  [[nodiscard]] std::size_t captionIndex(ViewerWindow::Word word); // in those
+  [[nodiscard]] std::string wordName(ViewerWindow::Word word);
+
+  // The colour of a page, and of what is written on it.
+  [[nodiscard]] ColorSpec paperSpec(ViewerWindow::Paper paper);
+  [[nodiscard]] ColorSpec inkSpec(ViewerWindow::Paper paper);
 
 } // namespace viewer

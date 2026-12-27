@@ -446,6 +446,7 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
         }
         auto dot = std::make_unique<Box>();
         dot->setFill(entry.dots[d].color);
+        dot->setBorder(colorSpecFromRole(ColorRole::Label1, 0.25F), 1.0F * scale); // black shows on a dark menu
         dot->setFrameSize(kDot * scale, kDot * scale);
         dot->setRadius(kDot * scale * 0.5F);
         dot->setPosition((kDotCell - kDot) * 0.5F * scale, std::round((rowHeight - kDot * scale) * 0.5F));

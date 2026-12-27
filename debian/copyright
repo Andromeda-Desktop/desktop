@@ -114,9 +114,20 @@ Copyright: 2021 The Outfit Project Authors
 License: OFL-1.1
 Comment: andromeda-shell installs each font with its licence in /usr/share/noctalia/assets/fonts.
 
+Files: andromeda-preview/fonts/*.ttf
+Copyright: 2019 Google Inc.
+License: OFL-1.1
+Comment: Made from Noto Serif Devanagari by andromeda-preview/fonts/make.py. andromeda-preview installs them with their
+ licence in /usr/share/fonts/andromeda.
+
 Files: libdesk-ui/assets/emoji.json libdesk-ui/assets/unicode.json
 Copyright: 1991-2026 Unicode, Inc.
 License: Unicode-3.0
+
+Files: andromeda-preview/pdf/data/glyphs.txt
+Copyright: 2002-2019 Adobe (http://www.adobe.com/)
+License: BSD-3-Clause
+Comment: The Adobe Glyph List 2.0, from https://github.com/adobe-type-tools/agl-aglfn, with other separators.
 
 Files: libdesk-ui/assets/geo/places.tsv
 Copyright: GeoNames

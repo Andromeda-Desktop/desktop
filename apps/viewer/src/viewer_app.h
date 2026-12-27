@@ -39,6 +39,8 @@ namespace viewer {
     [[nodiscard]] ViewerWindow* active() const;
     [[nodiscard]] ViewerTabs* activeTabs() const;
     void chooseFile();
+    void chooseScans(); // a folder of them
+    [[nodiscard]] desk::FileChooser* chooser(); // null without a session bus
     bool openPaths(AppWindow* target, const std::vector<std::filesystem::path>& paths, const std::string& token);
 
     std::unique_ptr<desk::FileChooser> m_chooser;
@@ -47,6 +49,7 @@ namespace viewer {
     // Text in pictures, shared by every document; before the windows, whose readers use it.
     std::unique_ptr<picture_text::Client> m_textClient;
     std::unique_ptr<shell_text::Client> m_shell;
+    std::unique_ptr<SpeechClient> m_speech;
     std::unique_ptr<picture_text::SettingsFollower> m_textSettings;
     TextShared m_text;
 

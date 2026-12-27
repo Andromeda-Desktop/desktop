@@ -7,8 +7,64 @@ const LONGEST: usize = 400;
 /// Titles that end in a period without ending the sentence.
 const TITLES: [&str; 12] = ["Mr", "Mrs", "Ms", "Dr", "Prof", "Sr", "Jr", "St", "Mt", "vs", "e.g", "i.e"];
 
+/// The same in Nepali and Hindi, where a sentence ends with a danda.
+const SHORT: [&str; 10] = ["डा", "प्रा", "रु", "नं", "सं", "पं", "मि", "श्री", "कि", "मो"];
+
 fn closes(c: char) -> bool {
     matches!(c, '"' | '\'' | ')' | ']' | '}' | '”' | '’' | '»')
+}
+
+fn devanagari(c: char) -> bool {
+    ('\u{900}'..='\u{97f}').contains(&c)
+}
+
+/// The language `text` is read in, for a reader of `user`: theirs when it is written with the same letters.
+pub fn language(text: &str, user: &str) -> String {
+    const SCRIPTS: [(&str, char, char); 18] = [
+        ("ne", '\u{900}', '\u{97f}'),
+        ("bn", '\u{980}', '\u{9ff}'),
+        ("pa", '\u{a00}', '\u{a7f}'),
+        ("gu", '\u{a80}', '\u{aff}'),
+        ("or", '\u{b00}', '\u{b7f}'),
+        ("ta", '\u{b80}', '\u{bff}'),
+        ("te", '\u{c00}', '\u{c7f}'),
+        ("kn", '\u{c80}', '\u{cff}'),
+        ("ml", '\u{d00}', '\u{d7f}'),
+        ("si", '\u{d80}', '\u{dff}'),
+        ("th", '\u{e00}', '\u{e7f}'),
+        ("my", '\u{1000}', '\u{109f}'),
+        ("el", '\u{370}', '\u{3ff}'),
+        ("ru", '\u{400}', '\u{52f}'),
+        ("he", '\u{590}', '\u{5ff}'),
+        ("ar", '\u{600}', '\u{6ff}'),
+        ("ja", '\u{3040}', '\u{30ff}'),
+        ("ko", '\u{ac00}', '\u{d7af}'),
+    ];
+    let count = |first, last| text.chars().filter(|c| (first..=last).contains(c)).count();
+    let latin = text.chars().filter(|&c| c.is_alphabetic() && c < '\u{250}').count();
+    let most = SCRIPTS.iter().map(|&(tag, first, last)| (count(first, last), tag)).max_by_key(|&(n, _)| n);
+    let Some((_, tag)) = most.filter(|&(n, _)| n > latin) else {
+        // Letters that are not the user's: most of what is written with them is English.
+        let own = SCRIPTS.iter().any(|&(tag, ..)| tag == user)
+            || matches!(user, "hi" | "mr" | "fa" | "ur" | "uk" | "bg" | "zh");
+        return if own { "en".into() } else { user.into() };
+    };
+    match (tag, user) {
+        ("ne", "hi" | "mr") | ("ar", "fa" | "ur") | ("ru", "uk" | "bg") => user.into(),
+        // Nepali and Hindi are told apart by their smallest words, for a reader of neither.
+        ("ne", user) if user != "ne" => {
+            let has = |all: &[&str]| text.split_whitespace().filter(|w| all.contains(&w.trim_end_matches('।'))).count();
+            let hindi = has(&["है", "हैं", "के", "का", "की", "में", "और", "से", "यह", "नहीं"]);
+            if hindi > has(&["छ", "छन्", "र", "हो", "भएको", "गर्ने", "पनि", "यो", "थियो", "छैन"])
+            {
+                "hi"
+            } else {
+                "ne"
+            }
+            .into()
+        }
+        _ => tag.into(),
+    }
 }
 
 /// The mark at byte `at` when it ends a sentence or clause there: followed by space or the end.
@@ -16,9 +72,10 @@ fn mark_at(text: &str, at: usize, c: char) -> Option<char> {
     let mark = match c {
         '.' | '…' => '.',
         '!' | '?' | ',' | ';' | ':' => c,
-        '。' => return Some('.'),
+        '。' | '।' | '॥' | '۔' => return Some('.'),
         '！' => return Some('!'),
-        '？' => return Some('?'),
+        '？' | '؟' => return Some('?'),
+        '،' => return Some(','),
         _ => return None,
     };
     let after = text[at + c.len_utf8()..].trim_start_matches(closes);
@@ -30,7 +87,9 @@ fn mark_at(text: &str, at: usize, c: char) -> Option<char> {
         let word = before.rsplit(|c: char| c.is_whitespace() || c == '(').next().unwrap_or_default();
         let initial = word.len() == 1 && word.chars().all(char::is_uppercase) && word != "I";
         let goes_on = after.trim_start().chars().next().is_some_and(char::is_lowercase);
-        if initial || goes_on || TITLES.contains(&word) {
+        let short =
+            TITLES.contains(&word) || SHORT.contains(&word) || (word.starts_with(devanagari) && word.contains('.'));
+        if initial || goes_on || short {
             return None;
         }
     }
@@ -123,7 +182,7 @@ pub fn clauses(sentence: &str) -> Vec<(Range<usize>, Option<char>)> {
 
 /// The words that are marked while they are read: runs without space, without the punctuation around them.
 pub fn words(sentence: &str) -> Vec<Range<usize>> {
-    let punctuation = |c: char| closes(c) || ".,;:!?([{<>…“‘«—–-".contains(c);
+    let punctuation = |c: char| closes(c) || ".,;:!?([{<>…“‘«—–-".contains(c) || "।॥۔؟،".contains(c);
     let base = sentence.as_ptr() as usize;
     sentence
         .split_whitespace()
@@ -150,6 +209,32 @@ mod tests {
             ["Dr. Smith paid 3.50 to J. Doe, e.g. today.", "\"Why?\"", "I asked!"]
         );
         assert_eq!(split("So did I. Then we left."), ["So did I.", "Then we left."]);
+    }
+
+    #[test]
+    fn a_danda_ends_a_sentence_and_a_period_after_a_short_form_does_not() {
+        assert_eq!(
+            split("डा. आशा राई वि.सं. २०८२ मा आइन्। रु. ५०० तिरे॥ ठीक छ. राम्रो"),
+            ["डा. आशा राई वि.सं. २०८२ मा आइन्।", "रु. ५०० तिरे॥", "ठीक छ.", "राम्रो"]
+        );
+        let sentence = "यो ठूलो छ।";
+        assert_eq!(words(sentence).into_iter().map(|r| &sentence[r]).collect::<Vec<_>>(), ["यो", "ठूलो", "छ"]);
+    }
+
+    #[test]
+    fn the_language_is_told_by_the_letters_and_the_reader() {
+        for (text, user, told) in [
+            ("The library", "en", "en"),
+            ("Die Bibliothek", "de", "de"),
+            ("The library", "ne", "en"),
+            ("यो पुस्तकालय ठूलो छ।", "en", "ne"),
+            ("यह पुस्तकालय बड़ा है।", "en", "hi"),
+            ("पुस्तकालय", "hi", "hi"),
+            ("المكتبة", "fa", "fa"),
+            ("12.5", "en", "en"),
+        ] {
+            assert_eq!(language(text, user), told, "{text} for {user}");
+        }
     }
 
     #[test]

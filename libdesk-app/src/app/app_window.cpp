@@ -470,6 +470,8 @@ std::string AppWindow::activationToken(const std::string& appId) {
   return m_surface != nullptr ? m_loop.display().requestActivationToken(*m_surface, appId) : std::string();
 }
 
+std::uint32_t AppWindow::keyboardModifiers() const noexcept { return m_loop.display().keyboardModifiers(); }
+
 void AppWindow::exportHandle(std::function<void(const std::string& handle)> ready) {
   if (m_surface == nullptr) {
     ready({});

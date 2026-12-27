@@ -5,7 +5,7 @@ use super::audio::{self, CAPTURE_RATE, Graph, Monitor, Source};
 use super::engine::Engine;
 use super::transcript::{Limit, Transcript};
 use super::{Control, Reason, Shared};
-use crate::models::{Kind, Model};
+use crate::models::Model;
 use crate::proto::{Reply, Request};
 use anyhow::{Context, Result, bail};
 use std::sync::Arc;
@@ -150,7 +150,7 @@ async fn hearing(
     let name = format!("andromeda-speech-hear-{}-{id}", std::process::id());
     // Recording starts while the model loads, so what is said meanwhile is heard.
     let (mut recorder, mut input) = audio::record(source, &name)?;
-    let loading = shared.engine(Kind::Listen, &model);
+    let loading = shared.listener(&model);
     tokio::pin!(loading);
     let mut engine = None;
     let mut pending = None;

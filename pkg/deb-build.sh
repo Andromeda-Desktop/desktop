@@ -65,7 +65,7 @@ case ${1:-} in
     want shell || ! want greeter || meson compile -C build-shell tools/greeter-apply-appearance/andromeda-greeter-apply-appearance
     [[ -n ${ANDROMEDA_ONLY:-} ]] || meson compile -C build-indexer
     for app in "${apps[@]}"; do meson compile -C build-$app; _app_crates $app; done
-    want preview && _crates preview desktop/andromeda-preview/helper/Cargo.toml desktop/andromeda-preview/thumbnailer/Cargo.toml
+    want preview && _crates preview desktop/andromeda-preview/helper/Cargo.toml desktop/andromeda-preview/pdf/Cargo.toml desktop/andromeda-preview/thumbnailer/Cargo.toml
     [[ -n ${ANDROMEDA_ONLY:-} ]] || _crates index desktop/indexer/extract/Cargo.toml
     if want system; then
       cargo build --locked --release --manifest-path desktop/system/Cargo.toml --workspace \

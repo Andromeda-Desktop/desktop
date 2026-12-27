@@ -4,7 +4,7 @@ use crate::models::Kind;
 use crate::proto::{Reply, Request};
 use andromeda_service::{child, frame};
 use anyhow::{Result, anyhow, bail, ensure};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::time::Duration;
 use tokio::process::{Child, ChildStdin, ChildStdout};
@@ -74,7 +74,16 @@ async fn run(mut child: Child, mut pipes: Pipes, mut calls: mpsc::UnboundedRecei
 impl Engine {
     /// Starts `program child <kind> <folder>` and waits until its model is loaded.
     pub async fn start(program: &[OsString], kind: Kind, folder: &Path) -> Result<Self> {
-        let (child, stdin, stdout) = child::spawn(program, &[kind.name().as_ref(), folder.as_os_str()])?;
+        Self::run(program, &[kind.name().as_ref(), folder.as_os_str()]).await
+    }
+
+    /// Starts `program child plain <language>`, which has no model.
+    pub async fn plain(program: &[OsString], language: &str) -> Result<Self> {
+        Self::run(program, &["plain".as_ref(), language.as_ref()]).await
+    }
+
+    async fn run(program: &[OsString], args: &[&OsStr]) -> Result<Self> {
+        let (child, stdin, stdout) = child::spawn(program, args)?;
         let mut pipes = Pipes { stdin, stdout };
         let Reply::Ready { rate } = tokio::time::timeout(REPLY_WAIT, pipes.reply()).await?? else {
             bail!("the speech child did not say it is ready")
