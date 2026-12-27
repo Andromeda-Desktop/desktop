@@ -1,0 +1,96 @@
+#include "overview/app_icons.h"
+
+#include "check.h"
+#include "loop_pump.h"
+
+#include <cairo.h>
+#include <cstddef>
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+
+using andromeda::ov::AppIcons;
+
+namespace {
+  std::filesystem::path g_dataHome;
+
+  void writeIcon(const std::string& appId) {
+    cairo_surface_t* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 4, 4);
+    CHECK(
+        cairo_surface_write_to_png(surface, (g_dataHome / "pixmaps" / (appId + ".png")).c_str()) == CAIRO_STATUS_SUCCESS
+    );
+    cairo_surface_destroy(surface);
+  }
+} // namespace
+
+ANDROMEDA_TEST(theLeastRecentlyUsedIconGoesPastTheByteLimit) {
+  constexpr int kPx = 1024;
+  constexpr std::size_t kFit = AppIcons::kMaxBytes / (std::size_t{kPx} * kPx * 4);
+  static_assert(kFit >= 2);
+  const auto name = [](std::size_t i) { return "big" + std::to_string(i); };
+
+  AppIcons icons(test::eventLoop());
+  std::size_t drawn = 0;
+  static_cast<void>(icons.subscribe([&drawn] { ++drawn; }));
+  for (std::size_t i = 0; i < kFit; ++i) {
+    writeIcon(name(i));
+    CHECK(icons.get(name(i), kPx) == nullptr);
+  }
+  test::pumpUntil([&] { return drawn == kFit; });
+
+  CHECK(icons.get(name(0), kPx) != nullptr); // used again, so the next one is now the oldest
+  writeIcon(name(kFit));
+  CHECK(icons.get(name(kFit), kPx) == nullptr);
+  test::pumpUntil([&] { return drawn == kFit + 1; });
+
+  CHECK(icons.get(name(0), kPx) != nullptr);
+  CHECK(icons.get(name(kFit), kPx) != nullptr);
+  CHECK(icons.get(name(1), kPx) == nullptr);
+}
+
+ANDROMEDA_TEST(anIconAskedForAgainWhileItLoadsIsLoadedOnce) {
+  writeIcon("twice");
+  writeIcon("last");
+  AppIcons icons(test::eventLoop());
+  int drawn = 0;
+  static_cast<void>(icons.subscribe([&drawn] { ++drawn; }));
+  CHECK(icons.get("twice", 16) == nullptr);
+  CHECK(icons.get("twice", 16) == nullptr);
+  static_cast<void>(icons.get("last", 16));
+  // Loads finish in the order asked for.
+  test::pumpUntil([&] { return icons.get("last", 16) != nullptr; });
+  CHECK_EQ(drawn, 2);
+}
+
+ANDROMEDA_TEST(theOldestMissIsForgottenPastTheCountLimit) {
+  const auto name = [](std::size_t i) { return "none" + std::to_string(i); };
+  AppIcons icons(test::eventLoop());
+  for (std::size_t i = 0; i <= AppIcons::kMaxMisses; ++i) {
+    static_cast<void>(icons.get(name(i), 16));
+  }
+  writeIcon("after");
+  static_cast<void>(icons.get("after", 16));
+  test::pumpUntil([&] { return icons.get("after", 16) != nullptr; });
+
+  writeIcon(name(0));
+  writeIcon(name(AppIcons::kMaxMisses));
+  CHECK(icons.get(name(AppIcons::kMaxMisses), 16) == nullptr);        // a remembered miss
+  test::pumpUntil([&] { return icons.get(name(0), 16) != nullptr; }); // forgotten, so looked up again
+  CHECK(icons.get(name(AppIcons::kMaxMisses), 16) == nullptr);
+}
+
+int main() {
+  std::string root = (std::filesystem::temp_directory_path() / "andromeda-app-icons-XXXXXX").string();
+  if (mkdtemp(root.data()) == nullptr) {
+    return 1;
+  }
+  g_dataHome = std::filesystem::path(root) / "data";
+  std::filesystem::create_directories(g_dataHome / "pixmaps");
+  setenv("HOME", root.c_str(), 1);
+  setenv("XDG_DATA_HOME", g_dataHome.c_str(), 1);
+  setenv("XDG_DATA_DIRS", (root + "/system").c_str(), 1);
+  setenv("XDG_CONFIG_HOME", (root + "/config").c_str(), 1);
+  const int result = RUN_TESTS();
+  std::filesystem::remove_all(root);
+  return result;
+}

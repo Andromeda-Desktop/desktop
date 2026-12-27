@@ -380,11 +380,10 @@ namespace andromeda::ov {
     wlr_scene_node_set_position(&label.text->node, left + lead, (label.height - label.textHeight) / 2);
     if (style.icon != nullptr) {
       if (label.icon == nullptr) {
-        label.icon = wlr_scene_buffer_create(label.tree, style.icon);
-      } else {
-        wlr_scene_buffer_set_buffer(label.icon, style.icon);
+        label.icon = wlr_scene_buffer_create(label.tree, nullptr);
       }
       if (label.icon != nullptr) {
+        label.iconImage.show(label.icon, style.icon);
         label.icon->point_accepts_input = [](wlr_scene_buffer*, double*, double*) { return false; };
         wlr_scene_buffer_set_dest_size(label.icon, style.iconSize, style.iconSize);
         wlr_scene_node_set_position(&label.icon->node, left, (label.height - style.iconSize) / 2);
@@ -392,6 +391,7 @@ namespace andromeda::ov {
     } else if (label.icon != nullptr) {
       wlr_scene_node_destroy(&label.icon->node);
       label.icon = nullptr;
+      label.iconImage.reset();
     }
     label.alpha = -1.0F; // the new buffer starts opaque
   }
