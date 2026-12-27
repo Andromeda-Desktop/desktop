@@ -13,11 +13,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <format>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #ifndef ANDROMEDA_PREVIEW_HELPER_PATH
@@ -142,6 +144,10 @@ namespace preview {
       callback(HelperReply{});
       return;
     }
+    if (m_refused.contains(about(msg))) {
+      callback(HelperReply{.msg = {.op = op::Error, .a = kDamaged}, .data = nullptr, .payload = {}, .fds = {}});
+      return;
+    }
     const auto head = encode(msg);
     std::vector<std::uint8_t> bytes(head.begin(), head.end());
     bytes.insert(bytes.end(), payload.begin(), payload.end());
@@ -149,15 +155,9 @@ namespace preview {
     if ((msg.op == op::Info || msg.op == op::CopyMake) && !payload.empty()) { // they carry a password
       util::secureWipe(bytes.data() + kMsgSize, payload.size());
     }
-    if (sent != static_cast<ssize_t>(bytes.size())) {
-      callback(HelperReply{});
-      fail();
-      return;
-    }
-    if (m_pending.empty()) {
-      m_deadline = std::chrono::steady_clock::now() + m_timeout;
-    }
-    m_pending.push_back(std::move(callback));
+    const bool kept = m_keeps && isChange(msg);
+    queue({.sent = {.msg = msg, .payload = kept ? payload : std::vector<std::uint8_t>{}, .fd = nullptr}, .kept = kept, .callback = std::move(callback)},
+          sent == static_cast<ssize_t>(bytes.size()));
   }
 
   void HelperClient::request(const HelperMsg& msg, int fd, ReplyCallback callback) {
@@ -167,15 +167,85 @@ namespace preview {
     }
     const auto bytes = encode(msg);
     const std::string_view view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    if (ipc::sendFds(m_fd, view, std::span<const int>(&fd, 1), ipc::Deadline{}) != static_cast<ssize_t>(bytes.size())) {
-      callback(HelperReply{});
-      fail();
+    const auto sent = ipc::sendFds(m_fd, view, std::span<const int>(&fd, 1), ipc::Deadline{});
+    const bool kept = m_keeps && isChange(msg);
+    queue({.sent = {.msg = msg, .payload = {}, .fd = kept ? std::make_shared<SharedFd>(fcntl(fd, F_DUPFD_CLOEXEC, 0)) : nullptr},
+           .kept = kept,
+           .callback = std::move(callback)},
+          sent == static_cast<ssize_t>(bytes.size()));
+  }
+
+  void HelperClient::request(const Sent& sent, ReplyCallback callback) {
+    if (sent.fd == nullptr) {
+      request(sent.msg, sent.payload, std::move(callback));
       return;
     }
-    if (m_pending.empty()) {
-      m_deadline = std::chrono::steady_clock::now() + m_timeout;
+    // Opened again, since the helper before left the place it had read up to.
+    const SharedFd fd(::open(std::format("/proc/self/fd/{}", sent.fd->get()).c_str(), O_RDONLY | O_CLOEXEC));
+    request(sent.msg, fd.get(), std::move(callback));
+  }
+
+  bool HelperClient::isChange(const HelperMsg& msg) {
+    switch (msg.op) {
+    case op::LinkSet:
+    case op::LinkRemove:
+    case op::OutlineSet:
+    case op::AnnotAdd:
+    case op::AnnotRemove:
+    case op::AnnotPlace:
+    case op::AnnotColor:
+    case op::AnnotShape:
+    case op::AnnotRewrite:
+    case op::RemarkAnswer:
+    case op::RemarkDone:
+    case op::FieldSet:
+    case op::FormClear:
+    case op::FieldsMake:
+    case op::FieldsDrop:
+    case op::Undo:
+    case op::Redo:
+    case op::PagesArrange:
+    case op::PagesTurn:
+    case op::PagesBlank:
+    case op::PagesIn:
+    case op::PagesCrop:
+    case op::PagesSize:
+    case op::PagesNumber:
+    case op::PagesWatermark:
+    case op::ScanKeep: // waits for ScanGo
+    case op::ScanGo:
+    case op::BlockOpen: // the block the next BlockWrite is for
+    case op::BlockWrite:
+    case op::BlockRemove:
+    case op::PicturePlace:
+    case op::PictureSwap:
+    case op::PictureAdd: return true;
+    default: return false;
     }
-    m_pending.push_back(std::move(callback));
+  }
+
+  HelperClient::About HelperClient::about(const HelperMsg& msg) {
+    // The top bits of a page to draw are its turn.
+    const bool drawn = msg.op == op::Render || msg.op == op::RenderTile;
+    return {msg.op, drawn ? msg.a & ((1U << kTurnShift) - 1) : msg.a};
+  }
+
+  std::vector<HelperClient::Sent> HelperClient::takeChanges() { return std::exchange(m_changes, {}); }
+
+  void HelperClient::queue(Pending pending, bool sent) {
+    const bool idle = m_pending.empty();
+    m_pending.push_back(std::move(pending));
+    if (!sent) {
+      fail(!idle);
+    } else if (idle) {
+      startDeadline();
+    }
+  }
+
+  void HelperClient::startDeadline() {
+    const std::uint32_t at = m_pending.empty() ? 0 : m_pending.front().sent.msg.op;
+    const bool writes = at == op::Save || at == op::PagesOut || at == op::SealOut;
+    m_deadline = std::chrono::steady_clock::now() + (writes ? std::max<std::chrono::seconds>(m_timeout, kSaveTimeout) : m_timeout);
   }
 
   void HelperClient::notify(const HelperMsg& msg) {
@@ -220,13 +290,16 @@ namespace preview {
       fail();
       return;
     }
-    auto callback = std::move(m_pending.front());
+    Pending answered = std::move(m_pending.front());
     m_pending.pop_front();
-    m_deadline = std::chrono::steady_clock::now() + m_timeout;
-    callback(reply);
+    startDeadline();
+    if (answered.kept && reply.ok()) {
+      m_changes.push_back(std::move(answered.sent));
+    }
+    answered.callback(reply);
   }
 
-  void HelperClient::fail() {
+  void HelperClient::fail(bool answering) {
     if (m_fd >= 0) {
       ::close(m_fd);
       m_fd = -1;
@@ -238,8 +311,16 @@ namespace preview {
     }
     auto pending = std::move(m_pending);
     m_pending.clear();
-    for (auto& callback : pending) {
-      callback(HelperReply{});
+    for (Pending& one : pending) {
+      if (one.kept) {
+        m_changes.push_back(std::move(one.sent));
+      }
+    }
+    if (const auto lost = std::exchange(m_lost, nullptr)) {
+      lost(answering && !pending.empty() ? pending.front().sent.msg : HelperMsg{});
+    }
+    for (Pending& one : pending) {
+      one.callback(HelperReply{});
     }
   }
 

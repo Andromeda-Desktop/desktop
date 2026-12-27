@@ -8,8 +8,10 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 #include <sys/types.h>
 
@@ -410,6 +412,8 @@ namespace preview {
 
     // A request that takes longer kills the helper (a decoder loop on a hostile file).
     static constexpr std::chrono::seconds kRequestTimeout{10};
+    // A large document on a slow drive takes minutes to write.
+    static constexpr std::chrono::minutes kSaveTimeout{10};
 
     // Starts the helper on `path` (Copy and Compare: "-"); nullptr when it cannot start.
     static std::unique_ptr<HelperClient> start(HelperKind kind, const std::string& path,
@@ -424,6 +428,30 @@ namespace preview {
     void notify(const HelperMsg& msg);
     [[nodiscard]] bool alive() const noexcept { return m_fd >= 0; }
 
+    // A request that changed the document, or has to come before one that does: sent again in this order to another
+    // helper of the same file, they bring the document to where it was, its history and its ids included.
+    struct Sent {
+      HelperMsg msg;
+      std::vector<std::uint8_t> payload;
+      std::shared_ptr<SharedFd> fd;
+    };
+    [[nodiscard]] static bool isChange(const HelperMsg& msg);
+    // Keeps them from here on.
+    void keepChanges() { m_keeps = true; }
+    // The kept ones, then those a helper that ended had not answered.
+    [[nodiscard]] std::vector<Sent> takeChanges();
+    void request(const Sent& sent, ReplyCallback callback);
+
+    // What a request is about: its op, and the page for one that has a page.
+    using About = std::pair<std::uint32_t, std::uint32_t>;
+    static About about(const HelperMsg& msg);
+    // These get an error at once: they ended the helpers before this one.
+    void refuse(std::set<About> refused) { m_refused = std::move(refused); }
+
+    // `lost` runs once when the helper dies, breaks the protocol or is ended for taking too long, before the requests
+    // still out get their op 0. `during`: the request it was at, op 0 when it had none. It must not destroy the client.
+    void setLost(std::function<void(const HelperMsg& during)> lost) { m_lost = std::move(lost); }
+
     // Blocks until every queued request is answered. For tests and the first frame of a cold start.
     void drain();
 
@@ -435,14 +463,26 @@ namespace preview {
 
   private:
     HelperClient(int fd, pid_t pid, std::chrono::seconds timeout) : m_fd(fd), m_pid(pid), m_timeout(timeout) {}
+    struct Pending {
+      Sent sent; // only its message, unless it is kept
+      bool kept = false;
+      ReplyCallback callback;
+    };
+    void queue(Pending pending, bool sent);
+    // The helper is at the oldest request now.
+    void startDeadline();
     void readOne();
-    void fail();
+    void fail(bool answering = true);
 
     int m_fd;
     pid_t m_pid;
     std::chrono::seconds m_timeout;
-    std::deque<ReplyCallback> m_pending;
+    std::deque<Pending> m_pending;
     std::chrono::steady_clock::time_point m_deadline{};
+    bool m_keeps = false;
+    std::vector<Sent> m_changes;
+    std::function<void(const HelperMsg&)> m_lost;
+    std::set<About> m_refused;
   };
 
   // The helper binary: $ANDROMEDA_PREVIEW_HELPER, else the installed libexec path.
