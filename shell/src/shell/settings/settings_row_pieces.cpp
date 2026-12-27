@@ -130,6 +130,10 @@ namespace settings {
   }
 
   void lead(Flex& row, std::string_view glyph, float scale) {
+    lead(row, page_rows::symbol(glyph, Tokens::sizeSymbolInline * scale, ColorRole::Label2), scale);
+  }
+
+  void lead(Flex& row, std::unique_ptr<Node> picture, float scale) {
     Flex* line = &row;
     // A row with a control stacks its name over its caption: the symbol stands on the name's line.
     if (auto* copy = dynamic_cast<Flex*>(row.children().front().get());
@@ -138,7 +142,7 @@ namespace settings {
     }
     if (line != nullptr) {
       line->setGap(Tokens::spaceP12 * scale);
-      line->insertChildAt(0, page_rows::symbol(glyph, Tokens::sizeSymbolInline * scale, ColorRole::Label2));
+      line->insertChildAt(0, std::move(picture));
     }
   }
 

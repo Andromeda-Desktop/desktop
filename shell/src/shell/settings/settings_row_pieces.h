@@ -36,6 +36,8 @@ namespace settings {
 
   // The symbol a row or link row starts with, where its drawing has one.
   void lead(Flex& row, std::string_view glyph, float scale);
+  // The same with a picture of the caller's, an app's icon.
+  void lead(Flex& row, std::unique_ptr<Node> picture, float scale);
 
   // Draws a page's registry rows as its pieces: which row a piece stands for, what it writes, and the light on the one
   // a search result opened.

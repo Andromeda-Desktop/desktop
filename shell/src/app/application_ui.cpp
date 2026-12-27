@@ -1564,6 +1564,16 @@ void Application::initPanelManagerAndPanels() {
         i18n::tr("notifications.internal.launcher-usage-reset-success")
     );
   });
+  m_settingsWindow.setOpenScreenTime([this] {
+    m_panelManager.openPanel(
+        "control-center",
+        PanelOpenRequest{
+            .output = m_compositorPlatform.preferredInteractiveOutput(), .context = "detail-screen-time"
+        }
+    );
+  });
+  m_settingsWindow.setLocationProvider([this] { return &m_locationService; });
+  m_locationService.addChangeCallback([this] { m_settingsWindow.onLocationChanged(); });
   m_settingsWindow.setResetScreenTime([this] {
     m_screenTimeService.clearAll();
     notify::info(

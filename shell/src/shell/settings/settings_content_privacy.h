@@ -109,6 +109,12 @@ namespace settings {
     std::function<void(std::string path)> removeTrustedApp;
     std::function<void()> openKeyboardShortcuts;
     std::function<void()> changePassword;
+    // The city that was found while the location is found by itself; empty while there is none.
+    std::string foundCity;
+    bool locationFailed = false;
+    // Both empty where there is nothing to open.
+    std::function<void()> openScreenTime;
+    std::function<void()> openSignIn;
   };
 
   // The ways to sign in, or the Privacy page's app access card; or the page behind one of their rows.

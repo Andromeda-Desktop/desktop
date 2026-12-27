@@ -103,6 +103,7 @@ class CalendarService;
 class ClipboardService;
 class NotificationManager;
 class LinkService;
+class LocationService;
 class IpcService;
 class ConfigService;
 class CompositorPlatform;
@@ -227,6 +228,11 @@ public:
   void setGameLimitsChanged(std::function<void()> callback) { m_gameLimitsChanged = std::move(callback); }
   void setResetLauncherUsage(std::function<void()> callback) { m_resetLauncherUsage = std::move(callback); }
   void setResetScreenTime(std::function<void()> callback) { m_resetScreenTime = std::move(callback); }
+  void setOpenScreenTime(std::function<void()> callback) { m_openScreenTime = std::move(callback); }
+  void setLocationProvider(std::function<const LocationService*()> location) {
+    m_locationProvider = std::move(location);
+  }
+  void onLocationChanged();
   void setResetEncryptedStorage(std::function<void()> callback) { m_resetEncryptedStorage = std::move(callback); }
   // Also rebuilds the calendar account rows when an account's sync failure changes.
   void setCalendarService(CalendarService* service);
@@ -992,6 +998,8 @@ private:
   std::function<void()> m_gameLimitsChanged;
   std::function<void()> m_resetLauncherUsage;
   std::function<void()> m_resetScreenTime;
+  std::function<void()> m_openScreenTime;
+  std::function<const LocationService*()> m_locationProvider;
   std::function<std::optional<std::size_t>()> m_activityFlaggedCount;
   std::function<void()> m_openActivity;
   std::function<void()> m_resetEncryptedStorage;
