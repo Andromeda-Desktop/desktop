@@ -1,10 +1,10 @@
 #include "overview/chrome.h"
 
 #include "config/config.h"
+#include "core/color.h"
 #include "i18n/strings.h"
 #include "output/output.h"
 #include "scene/border_rect.h"
-#include "scene/color.h"
 #include "scene/surface_blur.h"
 #include "scene/text_buffer.h"
 #include "wlr.h"

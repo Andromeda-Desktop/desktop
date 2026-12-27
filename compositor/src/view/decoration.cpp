@@ -1,8 +1,8 @@
 #include "view/decoration.h"
 
 #include "config/config.h"
+#include "core/color.h"
 #include "scene/border_rect.h"
-#include "scene/color.h"
 #include "view/border_ring.h"
 
 #include <algorithm>

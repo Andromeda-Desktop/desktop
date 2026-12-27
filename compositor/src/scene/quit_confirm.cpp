@@ -1,10 +1,10 @@
 #include "scene/quit_confirm.h"
 
 #include "config/config.h"
+#include "core/color.h"
 #include "input/input_capture.h"
 #include "server/global_shortcut_service.h"
 #include "scene/border_rect.h"
-#include "scene/color.h"
 #include "scene/text_buffer.h"
 #include "server/server.h"
 #include "wlr.h"

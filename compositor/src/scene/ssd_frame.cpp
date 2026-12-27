@@ -1,9 +1,9 @@
 #include "scene/ssd_frame.h"
 
 #include "config/config.h"
+#include "core/color.h"
 #include "design_tokens.h"
 #include "scene/text_buffer.h"
-#include "scene/color.h"
 #include "scene/tab_label_cache.h"
 #include "output/output.h"
 #include "server/server.h"

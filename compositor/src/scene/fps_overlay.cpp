@@ -1,8 +1,8 @@
 #include "scene/fps_overlay.h"
 
 #include "config/config.h"
+#include "core/color.h"
 #include "output/output.h"
-#include "scene/color.h"
 #include "scene/text_buffer.h"
 #include "server/server.h"
 #include "wlr.h"

@@ -1,7 +1,7 @@
 #include "scene/selection_lens.h"
 
 #include "config/config.h"
-#include "scene/color.h"
+#include "core/color.h"
 #include "wlr.h"
 
 #include <algorithm>

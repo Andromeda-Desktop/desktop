@@ -2,11 +2,11 @@
 
 #include "config/config.h"
 #include "config/resolve.h"
+#include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
 #include "overview/app_icons.h"
 #include "overview/overview_internal.h"
-#include "scene/color.h"
 #include "scene/glass_panel.h"
 #include "scene/ssd_frame.h"
 #include "scene/text_buffer.h"

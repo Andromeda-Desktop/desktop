@@ -1,9 +1,9 @@
 #include "scene/hint_rect.h"
 
 #include "config/config.h"
+#include "core/color.h"
 #include "output/output.h"
 #include "scene/border_rect.h"
-#include "scene/color.h"
 #include "scene/glass_panel.h"
 #include "server/server.h"
 

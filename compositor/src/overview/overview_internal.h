@@ -8,6 +8,7 @@ extern "C" {
 }
 
 #include "config/config.h"
+#include "core/color.h"
 #include "core/log.h"
 #include "core/tracy.h"
 #include "input/cursor.h"
@@ -23,7 +24,6 @@ extern "C" {
 #include "output/output.h"
 #include "overview/interact.h"
 #include "scene/border_rect.h"
-#include "scene/color.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
 #include "scene/ssd_frame.h"
@@ -157,7 +157,7 @@ namespace andromeda::ovimpl {
   }
 
   // wlr_scene_rect colors are premultiplied; straight alpha renders as an
-  // over-bright wash (scene/color.h).
+  // over-bright wash (core/color.h).
   inline std::array<float, 4> tint(const std::array<float, 4>& base, double opacity) {
     std::array<float, 4> out{};
     // Overshooting curves push the overview progress past [0, 1].

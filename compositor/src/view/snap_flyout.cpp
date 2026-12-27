@@ -1,9 +1,9 @@
 #include "view/snap_flyout.h"
 
 #include "config/config.h"
+#include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
-#include "scene/color.h"
 #include "scene/glass_panel.h"
 #include "server/server.h"
 #include "view/view.h"

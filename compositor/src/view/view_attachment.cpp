@@ -1,8 +1,8 @@
 #include "config/config.h"
+#include "core/color.h"
 #include "input/seat.h"
 #include "output/output.h"
 #include "overview/overview.h"
-#include "scene/color.h"
 #include "server/server.h"
 #include "view/view.h"
 // clang-format off

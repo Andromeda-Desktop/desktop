@@ -40,9 +40,8 @@ shell 40
   speech
   system
   theme
-compositor 15
+compositor 13
   config
-  core
   input
   layer
   layout
@@ -50,12 +49,14 @@ compositor 15
   output
   overview
   provider
-  qos
   scene
   server
   view
   workspace
   xwayland
+compositor 2
+  core
+  qos
 libdesk-ui 10
   a11y
   core

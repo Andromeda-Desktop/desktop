@@ -1,11 +1,11 @@
 #include "scene/hover_ring.h"
 
 #include "config/config.h"
+#include "core/color.h"
 #include "design_tokens.h"
 #include "input/event_time.h"
 #include "input/hover_click.h"
 #include "output/output.h"
-#include "scene/color.h"
 #include "scene/text_buffer.h"
 #include "server/server.h"
 #include "wlr.h"

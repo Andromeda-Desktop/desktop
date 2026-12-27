@@ -1,6 +1,6 @@
 #pragma once
+#include "core/color.h"
 #include "motion/desk_motion.h"
-#include "scene/color.h"
 
 #include <array>
 #include <cstddef>

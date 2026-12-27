@@ -1,11 +1,11 @@
 #include "output/zoom.h"
 
 #include "config/config.h"
+#include "core/color.h"
 #include "core/log.h"
 #include "design_tokens.h"
 #include "output/magnifier.h"
 #include "output/output.h"
-#include "scene/color.h"
 #include "scene/surface_shadow.h"
 #include "server/server.h"
 

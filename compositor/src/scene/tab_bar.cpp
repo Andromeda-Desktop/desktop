@@ -1,6 +1,6 @@
 #include "scene/tab_bar.h"
 
-#include "scene/color.h"
+#include "core/color.h"
 #include "scene/tab_label_cache.h"
 #include "wlr.h"
 
