@@ -13,11 +13,11 @@ namespace settings {
   // Every size of the Settings frame (first screen, rows, cards, page) in unscaled design units; layout code
   // multiplies by the ui scale. A restyle edits this header only.
   namespace metrics {
-    // The first screen: five columns, 40 apart while the window gives them that, then narrower columns without symbols,
-    // then one list (logical px of window width).
+    // The first screen: five columns, 40 apart while the window gives them that, then closer together as long as a
+    // name fits beside its symbol, then one list (logical px of window width).
     enum class HomeLayout : std::uint8_t { Columns, NarrowColumns, List };
     inline constexpr float kHomeColumnsBreak = 1040.0F;
-    inline constexpr float kHomeListBreak = 860.0F;
+    inline constexpr float kHomeListBreak = 960.0F;
     inline constexpr const float& kHomeColumnGap = Tokens::spaceP40;
     inline constexpr const float& kHomeColumnGapNarrow = Tokens::spaceP24;
     inline constexpr const float& kHomeMargin = Tokens::spaceP32;

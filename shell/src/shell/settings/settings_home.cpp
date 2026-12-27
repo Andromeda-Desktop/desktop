@@ -45,12 +45,12 @@ namespace settings {
     }
 
     void addPlace(
-        RovingListNavHost& column, HomePlace place, const SettingsHomeContext& ctx, float width, float height, bool icon
+        RovingListNavHost& column, HomePlace place, const SettingsHomeContext& ctx, float width, float height
     ) {
       const float scale = ctx.scale;
       const float padding = metrics::kHomeRowPaddingH * scale;
       const float toggle = place.on.has_value() ? (Tokens::componentToggleWidth + Tokens::spaceP8) * scale : 0.0F;
-      const float symbol = icon ? (Tokens::sizeSymbolL + Tokens::spaceP12) * scale : 0.0F;
+      const float symbol = (Tokens::sizeSymbolL + Tokens::spaceP12) * scale;
       const auto open = [open = ctx.open, page = std::string(place.page->id)] { open(page); };
 
       auto text =
@@ -79,17 +79,15 @@ namespace settings {
           .onClick = open,
           .configure = [](Button& row) { row.setTabStop(false); },
       });
-      if (icon) {
-        button->addChild(
-            ui::glyph({
-                .glyph = std::string(place.page->glyph),
-                .glyphSize = Tokens::sizeSymbolL * scale,
-                .color = colorSpecFromRole(ColorRole::Label2),
-                .width = Tokens::sizeSymbolL * scale,
-                .height = Tokens::sizeSymbolL * scale,
-            })
-        );
-      }
+      button->addChild(
+          ui::glyph({
+              .glyph = std::string(place.page->glyph),
+              .glyphSize = Tokens::sizeSymbolL * scale,
+              .color = colorSpecFromRole(ColorRole::Label2),
+              .width = Tokens::sizeSymbolL * scale,
+              .height = Tokens::sizeSymbolL * scale,
+          })
+      );
       button->addChild(std::move(text));
       column.registerItem(button.get(), open);
       if (!place.on.has_value()) {
@@ -124,7 +122,6 @@ namespace settings {
     using metrics::HomeLayout;
     const float scale = ctx.scale;
     const bool list = ctx.layout == HomeLayout::List;
-    const bool icons = ctx.layout != HomeLayout::NarrowColumns;
     const float gap =
         (ctx.layout == HomeLayout::Columns ? metrics::kHomeColumnGap : metrics::kHomeColumnGapNarrow) * scale;
     const float padding = metrics::kHomeRowPaddingH * scale;
@@ -165,7 +162,7 @@ namespace settings {
       auto column = makeColumn(group, ctx);
       column->setMinWidth(width + padding + padding);
       for (auto& place : group.places) {
-        addPlace(*column, std::move(place), ctx, width, rowHeight, icons);
+        addPlace(*column, std::move(place), ctx, width, rowHeight);
       }
       if (ctx.outColumns != nullptr) {
         ctx.outColumns->push_back(column.get());
