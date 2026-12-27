@@ -38,6 +38,7 @@ namespace andromeda {
     ~Snapshot() override;
 
     [[nodiscard]] CloseSnapshotId id() const { return m_id; }
+    void hold() { m_hold = Hold::Armed; }
     void release() { m_hold = Hold::None; }
     // Ends the snapshot: hidden and moved under `parking`, so its owner's tree can go. It is reaped as a settled one.
     void drop(wlr_scene_tree* parking);
@@ -644,6 +645,12 @@ namespace andromeda {
   std::optional<WindowMotion> CloseSnapshots::take(CloseSnapshotId id) {
     Snapshot* snapshot = find(id);
     return snapshot != nullptr ? snapshot->take() : std::nullopt;
+  }
+
+  void CloseSnapshots::hold(CloseSnapshotId id) {
+    if (Snapshot* snapshot = find(id); snapshot != nullptr) {
+      snapshot->hold();
+    }
   }
 
   void CloseSnapshots::release(CloseSnapshotId id) {

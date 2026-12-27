@@ -309,6 +309,12 @@ private:
   [[nodiscard]] static bool
   parseManifest(std::span<const std::uint8_t> contents, bool legacy, std::deque<ClipboardEntry>& entries);
   void mergePersistedHistory(std::deque<ClipboardEntry> entries);
+  // What a clear takes from the saved entries that were not in m_history when the user asked.
+  enum class SavedClear : std::uint8_t { None, Unpinned, All };
+  // Applies a clear that could not be written to the saved history: now when it can be opened, else once it is.
+  void clearSavedHistory(SavedClear clear);
+  // Drops what m_savedClear covers from `entries`, except entries still in m_history; true when any went.
+  bool applySavedClear(std::deque<ClipboardEntry>& entries);
   [[nodiscard]] static bool removeLegacyStorage();
   // Every file operation runs here: one FIFO SharedWorker job, counted for the destructor drain.
   template <typename Result> void postStorageJob(std::function<Result()> work, std::function<void(Result)> done);
@@ -420,6 +426,7 @@ private:
   LatestRequest m_openRequest;
   std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   ClipboardPersistenceState m_persistenceState = ClipboardPersistenceState::Opening;
+  SavedClear m_savedClear = SavedClear::None;
   bool m_persistenceMigrationPending = false;
   ChangeCallback m_changeCallback;
   ChangeCallback m_persistenceChangeCallback;

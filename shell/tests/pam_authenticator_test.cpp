@@ -1,5 +1,5 @@
 // The authenticator re-execs /proc/self/exe as its PAM helper: here that is this test. The PAM service name picks what
-// the helper plays: a module that hangs, or a stack that asks for a code after the password.
+// the helper plays: a module that hangs, one that prints, or a stack that asks for a code after the password.
 #include "auth/pam_authenticator.h"
 #include "auth/pam_prompt_channel.h"
 #include "tests/test_check.h"
@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <sys/wait.h>
@@ -34,14 +35,26 @@ namespace {
     message.append(reinterpret_cast<const char*>(&len), sizeof(len)).append(text);
   }
 
-  void send(const std::string& message) {
-    TEST_CHECK(::write(STDOUT_FILENO, message.data(), message.size()) == static_cast<ssize_t>(message.size()));
+  void send(const std::string& message, int fd = STDOUT_FILENO) {
+    TEST_CHECK(::write(fd, message.data(), message.size()) == static_cast<ssize_t>(message.size()));
   }
 
   int playHelper(std::string_view service) {
     if (service == "hangs") {
       ::sleep(30);
       return 0;
+    }
+    if (service == "prints") {
+      const int replies = PamAuthenticator::moveRepliesOffStdout();
+      TEST_CHECK(replies > STDERR_FILENO);
+      const std::string password = readText();
+      // The module itself, and a program it starts.
+      send("Welcome back!\n");
+      TEST_CHECK(std::system("echo Welcome back") == 0);
+      std::string result{static_cast<char>(password == "secret" ? kAccepted : kRejected)};
+      write(result, "");
+      send(result, replies);
+      return password == "secret" ? 0 : 1;
     }
     const std::string password = readText();
     std::string prompt{static_cast<char>(kPrompt), '\0'};
@@ -66,6 +79,18 @@ namespace {
     TEST_CHECK(!result.success);
     TEST_CHECK(!result.rejected);
     TEST_CHECK(result.message == "helper failed");
+    checkNoChildLeft();
+  }
+
+  void printingModuleLeavesTheReplyWhole() {
+    const auto unlock = [](std::string_view password) {
+      return PamAuthenticator{}.authenticateCurrentUser(
+          password, "prints", "C", "helper failed", std::chrono::seconds(5)
+      );
+    };
+    TEST_CHECK(unlock("secret").success);
+    const PamAuthenticator::Result wrong = unlock("other");
+    TEST_CHECK(!wrong.success && wrong.rejected);
     checkNoChildLeft();
   }
 
@@ -121,6 +146,7 @@ int main(int argc, char* argv[]) {
     return playHelper(argv[2]);
   }
   hungHelperIsStopped();
+  printingModuleLeavesTheReplyWhole();
   promptGetsTheUsersAnswer();
   unansweredPromptIsNoFailure();
   passwordGoesToNoCodePrompt();

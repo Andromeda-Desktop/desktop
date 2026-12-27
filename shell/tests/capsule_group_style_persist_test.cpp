@@ -70,7 +70,8 @@ start = [ "clock", "weather" ]
     std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> edits;
     edits.emplace_back(std::vector<std::string>{"bar", "default", "start"}, std::vector<std::string>{"group:g1"});
     edits.emplace_back(
-        std::vector<std::string>{"bar", "default", "capsule_group"}, std::vector<BarCapsuleGroupStyle>{group}
+        std::vector<std::string>{"bar", "default", "capsule_group"},
+        overrideRows(std::vector<BarCapsuleGroupStyle>{group})
     );
     expect(config.setOverrides(std::move(edits)), "group override writes");
   }

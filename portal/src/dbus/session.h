@@ -116,8 +116,9 @@ namespace xdpu {
 
     bool shareSound() const;
     void setShareSound(bool shareSound);
-    // Kept until the streams end (ShareSound::hold).
-    void setSoundHold(std::shared_ptr<void> hold);
+    // `hold` starts the sound, which plays until its result is released (ShareSound::hold). The session keeps it only
+    // while a stream has a source: a closed window or a cleared target ends the sound with the picture.
+    void setSound(std::function<std::shared_ptr<void>()> hold);
 
     void setSelections(std::vector<Selection> selections);
     const std::vector<Selection>& selections() const;
@@ -127,6 +128,9 @@ namespace xdpu {
         std::unique_ptr<PipeWireStream> stream, const CaptureConstraints& constraints, const Selection& selection,
         CaptureCursorMode cursorMode, uint32_t maxFps, DynamicMode dynamicMode, ClosedHandler backendClosedHandler
     );
+    // Runs `ready` once PipeWire gave every stream its node: at once, or later when it is busy. Never when the streams
+    // end first.
+    void whenNodesKnown(std::function<void()> ready);
     std::vector<StreamResult> streamResults() const;
     void setDynamicTarget(const std::optional<Selection>& target);
     void setDynamicMode(DynamicMode mode);

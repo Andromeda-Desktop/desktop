@@ -38,6 +38,17 @@ void NetworkModule::start(const Config& /*config*/) {
         [this](const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner) {
           m_service->setNetworkManagerOwned(!newOwner.empty());
         });
+    const auto appeared = [this](
+                              const std::string& /*name*/, const std::string& /*oldOwner*/, const std::string& newOwner
+                          ) {
+      if (!newOwner.empty()) {
+        m_service->standaloneAppeared();
+      }
+    };
+    m_standaloneOwners = {
+        NameOwnerWatch::changes(m_bus.connection(), "fi.w1.wpa_supplicant1", appeared),
+        NameOwnerWatch::changes(m_bus.connection(), "net.connman.iwd", appeared),
+    };
     m_hooks.started(*m_service);
   }
 
@@ -75,6 +86,7 @@ std::unique_ptr<INetworkService> NetworkModule::makeStandalone() {
 
 void NetworkModule::stop() {
   m_nmOwner = {};
+  m_standaloneOwners = {};
   m_secretAgent.reset();
   m_service.reset();
 }

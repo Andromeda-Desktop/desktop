@@ -37,7 +37,32 @@ namespace xdpu {
       }
     });
     m_sessions.emplace(path, session);
+    watchOwner(owner);
     return session;
+  }
+
+  void SessionTable::watchOwner(const std::string& owner) {
+    if (m_owners.contains(owner)) {
+      return;
+    }
+    m_owners.emplace(
+        owner,
+        NameOwnerWatch::name(
+            m_connection, owner,
+            [this, owner](const std::string&, const std::string&, const std::string& now) {
+              if (!now.empty()) {
+                return;
+              }
+              for (const auto& [path, session] : std::map(m_sessions)) {
+                if (session->owner() == owner) {
+                  session->close();
+                }
+              }
+              // Later: this callback belongs to the watch.
+              DeferredCall::callLaterIfAlive(m_alive, [this, owner]() { m_owners.erase(owner); });
+            }
+        )
+    );
   }
 
   std::shared_ptr<Session> SessionTable::find(const std::string& path) const {

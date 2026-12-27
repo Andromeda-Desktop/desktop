@@ -45,6 +45,13 @@ int main() {
   ok &= expect(merged["bar"]["height"].value_or(0) == 40, "an earlier XDG_CONFIG_DIRS entry wins over a later one");
   ok &= expect(merged["bar"]["layer"].value_or(std::string{}) == "top", "a key only a system file sets is kept");
 
+  // Links are common in shared dotfiles; one that leads to itself has no file type to read and is left out.
+  fs::create_symlink("loop.toml", user / "loop.toml");
+  const auto withLoop = andromeda::config::mergeConfigWithIncludes(user.string(), dirs);
+  ok &= expect(withLoop.firstError.empty(), "a link that leads to itself is no error");
+  ok &= expect(withLoop.merged["bar"]["position"].value_or(std::string{}) == "bottom", "the files beside it still load");
+  fs::remove(user / "loop.toml");
+
   const auto userOnly = andromeda::config::mergeConfigWithIncludes(user.string(), {}).merged;
   ok &= expect(!userOnly["bar"]["height"], "without system dirs only the user files merge");
 

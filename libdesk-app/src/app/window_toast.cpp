@@ -62,7 +62,7 @@ void WindowToast::place() {
   if (m_capsule != nullptr) {
     m_capsule->setPosition(std::round((m_width - m_capsule->width()) / 2.0F),
                            std::round(m_height
-                                      - std::max((Tokens::spaceP40 + Tokens::spaceP4) * m_scale, m_bottom + Tokens::spaceP12 * m_scale)
+                                      - (m_instead > 0.0F ? m_instead : std::max((Tokens::spaceP40 + Tokens::spaceP4) * m_scale, m_bottom + Tokens::spaceP12 * m_scale))
                                       - m_capsule->height()));
   }
 }

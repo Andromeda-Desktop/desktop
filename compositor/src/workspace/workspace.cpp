@@ -858,7 +858,15 @@ namespace andromeda {
   }
 
   void Workspace::holdCloseSnapshot(CloseSnapshotId snapshot) {
-    if (snapshot != kInvalidCloseSnapshot && config().animation.holdsClosedTile()) {
+    if (snapshot == kInvalidCloseSnapshot || m_group == nullptr) {
+      return;
+    }
+    const auto& animation = config().animation;
+    if (animation.holdsClosedTile()) {
+      m_heldCloseSnapshots.push_back(snapshot);
+    } else if (animation.enabled && animation.windowsMove.enabled) {
+      // It fades as its neighbours slide into its space, which may wait for them to redraw.
+      m_group->server()->closeSnapshots().hold(snapshot);
       m_heldCloseSnapshots.push_back(snapshot);
     }
   }
@@ -1535,13 +1543,22 @@ namespace andromeda {
       return;
     }
 
-    if (wait) {
+    // A slide that grows a member starts once its client has redrawn, unless it bends a running slide.
+    const bool underway = m_motion.progress.animating() || m_motion.size.animating();
+    // The overview's cards stay live, so nothing covers a wait there.
+    const bool slideWaits =
+        !wait && !underway && !overviewActive && std::ranges::any_of(views, &LayoutMotion::ViewEntry::grows);
+    if (slideWaits && m_motion.wait == LayoutMotion::Wait::Timing && m_motion.then == LayoutMotion::Then::Slide) {
+      // The clients' time limit runs from the first of these layout changes.
+      m_motion.views = std::move(views);
+    } else if (wait || slideWaits) {
       m_motion.views = std::move(views);
       m_motion.progress.snap(0.0);
       m_motion.size.snap(0.0);
       m_motion.progressPhysics = false;
       m_motion.sizePhysics = false;
       m_motion.wait = LayoutMotion::Wait::Armed;
+      m_motion.then = wait ? LayoutMotion::Then::Switch : LayoutMotion::Then::Slide;
     } else {
       // An interrupted motion hands its speed to the next one, so repeated actions bend the motion instead of stopping
       // it and starting again from rest.
@@ -1561,6 +1578,11 @@ namespace andromeda {
       entry.view->beginLayoutMotion(
           entry.direction, entry.anchor, !output.overlaps(entry.from) && output.overlaps(entry.to)
       );
+      if (!wait
+          && !entry.slidingIn
+          && (entry.from.width != entry.to.width || entry.from.height != entry.to.height)) {
+        entry.view->holdFrameForResize(entry.from, entry.to, slideWaits);
+      }
       entry.view->presentTiledBox(entry.from);
       // Freeze what a resized member shows, so its client's redraw stays out of sight until the switch.
       if (wait
@@ -1610,8 +1632,9 @@ namespace andromeda {
       m_motion.waitStartMsec = nowMsec;
     }
     const auto answered = [](const View* view) { return !view->tiledSizeRequestPending(); };
-    bool ready =
-        std::ranges::all_of(m_motion.views, [&](const LayoutMotion::ViewEntry& entry) { return answered(entry.view); });
+    bool ready = std::ranges::all_of(m_motion.views, [&](const LayoutMotion::ViewEntry& entry) {
+      return answered(entry.view) || (m_motion.then == LayoutMotion::Then::Slide && !entry.grows());
+    });
     for (const LayoutMotion::Opener& opener : m_motion.openers) {
       ready = ready && (!heldOpenerAlive(opener.view) || answered(opener.view));
     }
@@ -1620,6 +1643,14 @@ namespace andromeda {
     }
 
     m_motion.wait = LayoutMotion::Wait::None;
+    if (m_motion.then == LayoutMotion::Then::Slide) {
+      releaseHeldCloseSnapshots();
+      for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
+        entry.view->startResizeSlide();
+      }
+      startLayoutTimelines(0.0, 0.0);
+      return false;
+    }
     // One switch: the frozen frames go, the openers appear, and every member lands at its target in this tick.
     releaseHeldCloseSnapshots();
     resumeHeldOpeners();
@@ -1649,6 +1680,11 @@ namespace andromeda {
   }
 
   bool Workspace::tickLayoutMotion(double nowMsec) {
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
+      entry.view->paceBehindHeldFrame(&now);
+    }
     if (m_motion.wait != LayoutMotion::Wait::None && tickLayoutMotionWait(nowMsec)) {
       return true;
     }
@@ -1677,7 +1713,9 @@ namespace andromeda {
     const auto [position, size] = layoutMotionProgress();
     for (const LayoutMotion::ViewEntry& entry : m_motion.views) {
       if (entry.view->mapped() && m_layout->columnOf(entry.view) >= 0) {
-        entry.view->presentTiledBox(interpolateBox(entry.from, entry.to, position, size));
+        const wlr_box box = interpolateBox(entry.from, entry.to, position, size);
+        entry.view->handOverHeldFrame(box, entry.to);
+        entry.view->presentTiledBox(box);
       }
     }
     if (running) {

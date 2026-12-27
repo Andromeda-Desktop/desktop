@@ -8,6 +8,7 @@
 #include "desktop-unstable-v1-protocol.h"
 #include "input/assist_keyboard.h"
 #include "input/assist_pointer.h"
+#include "input/caps_lock.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/gestures.h"
@@ -288,7 +289,7 @@ namespace andromeda {
         return nullptr;
       }
       xkb_keymap_unref(m_compiledKeymap);
-      m_compiledKeymap = keymap;
+      m_compiledKeymap = releaseCapsLockOnPress(keymap);
       m_compiledKeymapNames = names;
     }
     return xkb_keymap_ref(m_compiledKeymap);
@@ -299,6 +300,7 @@ namespace andromeda {
     xkb_keymap_unref(m_compiledKeymap);
     m_compiledKeymap = nullptr;
     m_surfaceLayouts.clear();
+    m_seat->applyKeymap();
     for (const auto& keyboard : m_keyboards) {
       keyboard->applyConfig();
       if (m_inputCapture != nullptr && !keyboard->virtualDevice()) {

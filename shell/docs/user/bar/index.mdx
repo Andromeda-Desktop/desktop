@@ -1,11 +1,11 @@
 ---
-title: Bar
-description: Add and customize Andromeda bars, choose their widgets, and adjust them per monitor.
+title: System Bar
+description: Add and customize Andromeda system bars, choose their widgets, and adjust them per monitor.
 sidebar:
   order: 2
 ---
 
-Bars are defined as named subtables under `[bar.*]`. Each bar is spawned on every connected monitor, then per-monitor overrides are applied.
+System bars, called bars on these pages, are defined as named subtables under `[bar.*]`. Each bar is spawned on every connected monitor, then per-monitor overrides are applied.
 
 Widget hover tooltips open on the side of the bar facing into the screen (below a top bar, above a bottom bar, and beside a left or right bar), so they do not cover other bar widgets.
 
@@ -61,7 +61,7 @@ end                = ["volume", "clock"]
 
 Only the fields you specify are overridden; everything else falls through to the `[bar.*]` defaults. Supported override fields: `position`, `enabled`, `hide`, `thickness`, `scale`, `compositor_blur`, `show_tooltip`, `start`, `center`, `end`, and `capsule_group`.
 
-`compositor_blur = true` publishes the bar's shape as a blur region when the compositor supports `ext-background-effect-v1`. Set it to `false` to clear the bar's blur request without changing blur for panels, the dock, notifications, or other surfaces. The bar's tint follows Glass Tint in Settings. This setting defaults to `true`, applies immediately on reload, and can be overridden per monitor. In the Settings GUI it lives under **Bar → Effects** and only appears when the compositor supports `ext-background-effect-v1`; on other compositors the key has no effect.
+`compositor_blur = true` publishes the bar's shape as a blur region when the compositor supports `ext-background-effect-v1`. Set it to `false` to clear the bar's blur request without changing blur for panels, the dock, notifications, or other surfaces. The bar's tint follows Glass Tint in Settings. This setting defaults to `true`, applies immediately on reload, and can be overridden per monitor. In the Settings GUI it lives under **System Bar → Effects** and only appears when the compositor supports `ext-background-effect-v1`; on other compositors the key has no effect.
 
 ---
 
@@ -141,7 +141,7 @@ capsule_radius = 0.0         # square capsule and workspace pills
 
 A **capsule group** is a container that holds several widgets and renders them inside one shared capsule with a single common style. A group is a real item in the lane - its members live *inside* it, so inserting another widget elsewhere can never split it. Grouping is managed entirely from the Settings GUI:
 
-1. Open **Settings → Bar → Bar Widgets**.
+1. Open **Settings → System Bar → Bar Widgets**.
 2. **Drag one widget onto the middle of another** (using its drag handle) to instantly create a group from the two. Or tick the checkbox on two or more widgets in the same lane and click **Group** - they need not sit next to each other; the group takes the place of the first one. Either way they move into one group container and a style editor opens.
 3. Edit the group's background, border, foreground, padding, spacing, radius, and opacity - every member updates together. Turning on **Accordion** collapses the group to its first widget until you hover it; **Reveal direction** picks which side the remaining widgets unfold on. Expanding an accordion keeps neighboring widgets anchored on the end side of the lane steady, including on vertical bars.
 4. **Drag a widget onto the group** to add it; **drag a member out**, or use its eject button, to remove it. Reorder members by dragging them within the group. Drag the group's own handle to move the whole group along the lane or into another lane.

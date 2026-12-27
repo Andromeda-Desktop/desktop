@@ -45,6 +45,10 @@ bool fx_renderer_context_home(struct wlr_renderer* renderer);
 // Starts to link the RGBA/RGBX texture variants, and the glass ones when `glass`, on threads of its own: after an update
 // each takes up to 0.4 s. A draw waits only for the programs it uses. False when they all link on their first draw.
 bool fx_renderer_warm_programs(struct wlr_renderer* renderer, bool glass);
+// Glass in a shape few sessions show: fx_renderer_warm_programs leaves its programs out.
+enum fx_glass_variant { FX_GLASS_FLARED, FX_GLASS_SHAPED, FX_GLASS_FRONTED };
+// Queues the programs of `variant` once, after a warm-up with `glass`; call it when such glass is about to be drawn.
+void fx_renderer_warm_glass_part(struct wlr_renderer* renderer, enum fx_glass_variant variant);
 // Test hook: the next render-thread job sleeps `ms` first. False without a render thread.
 bool fx_renderer_inject_submit_stall(struct wlr_renderer* renderer, int ms);
 // Runs on the render thread around each job, for a stall watch. Process-wide; NULL removes it. `watch` must outlive

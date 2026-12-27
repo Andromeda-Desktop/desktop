@@ -20,6 +20,9 @@ struct program_job {
 // Copies `jobs`. NULL when no thread could start: the programs then link on their first draw.
 struct program_warmup* program_warmup_start(struct wlr_egl* egl, const struct program_job* jobs, size_t count);
 
+// Copies `jobs` ahead of the jobs not started and starts threads again for them. One thread calls this and destroy.
+void program_warmup_add(struct program_warmup* warmup, const struct program_job* jobs, size_t count);
+
 // Drops the jobs not started and waits for the running ones. Accepts NULL.
 void program_warmup_destroy(struct program_warmup* warmup);
 

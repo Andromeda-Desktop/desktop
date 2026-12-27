@@ -70,8 +70,9 @@ wait_for_mapped_layers() {
 }
 
 configure windows_move
-"$ANDROMEDA_UNMAP_CLIENT" shader-events-a 700 700 > "$ANDROMEDA_RUNTIME_DIR/a.log" 2>&1 &
-"$ANDROMEDA_UNMAP_CLIENT" shader-events-b 700 700 > "$ANDROMEDA_RUNTIME_DIR/b.log" 2>&1 &
+# A growing tile's motion starts once its client draws at the larger size, so these clients follow configures.
+FOLLOW_CONFIGURES=1 "$ANDROMEDA_UNMAP_CLIENT" shader-events-a 700 700 > "$ANDROMEDA_RUNTIME_DIR/a.log" 2>&1 &
+FOLLOW_CONFIGURES=1 "$ANDROMEDA_UNMAP_CLIENT" shader-events-b 700 700 > "$ANDROMEDA_RUNTIME_DIR/b.log" 2>&1 &
 for _ in $(seq 60); do
   [[ $("$ANDROMEDA" windows --json | jq length) == 2 ]] && break
   sleep 0.05

@@ -112,6 +112,8 @@ Use `~/.config/andromeda/shell/` for curated config: the things you want to keep
 
 Treat `~/.local/state/andromeda/shell/overrides.toml` as an app-managed override file. It is useful to inspect when debugging GUI changes, and safe to delete when you want to clear those overrides. Keeping it outside `~/.config` also lets the GUI save changes when your config directory is read-only, for example on NixOS. Support reports include config sources and `overrides.toml`, but omit `state.toml` contents because they can contain private runtime data.
 
+If `state.toml` is damaged and cannot be read, Andromeda starts with an empty state and keeps the damaged file beside the new one as `state.toml.broken` (then `state.toml.broken-2`, and so on). Remove these copies when you no longer need them.
+
 Both layers are watched for changes and hot-reloaded. A save is applied about 150 ms after the file is written, so editors that save in several steps reload once; removing a config file also reloads. If neither layer exists, Andromeda uses its built-in defaults.
 
 ## Automatic configuration migrations
@@ -238,7 +240,7 @@ There the file is shown relative to your config directory (or as a bare file nam
 
 - [Shell](/noctalia/configuration/shell/) covers global behavior like fonts, scale, shadows, OSD, and keybinds.
 - [Hooks](/noctalia/automation/hooks/) covers advanced event-driven automation.
-- [Bars](/noctalia/bar/) and [Widgets](/noctalia/bar/widgets/) cover the top or side bar and everything inside it.
+- [System bars](/noctalia/bar/) and [Widgets](/noctalia/bar/widgets/) cover the top or side bar and everything inside it.
 - [Dock](/noctalia/dock/) covers the optional app dock.
 - [Theme](/noctalia/theming/) covers theme mode, shell mode, and toolkit themes.
 - [Palette](/noctalia/theming/palette/) covers color roles.

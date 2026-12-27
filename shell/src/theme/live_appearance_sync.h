@@ -2,6 +2,7 @@
 
 #include "protocols/glass_material.h"
 #include "theme/scheme_follow.h"
+#include "ui/style.h"
 
 #include <cstdint>
 #include <functional>
@@ -31,6 +32,8 @@ struct LiveAppearance {
   bool developerDiagnostics = false;
   // appearance.title_bar.button_position: server-side title bars put their buttons on the left.
   bool titleBarButtonsLeft = false;
+  // appearance.title_bar.style: the look of those buttons.
+  Style::WindowButtonStyle titleBarStyle = Style::WindowButtonStyle::Andromeda;
 
   bool operator==(const LiveAppearance&) const = default;
 };

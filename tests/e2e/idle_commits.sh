@@ -24,8 +24,12 @@ measure() {
     }
     WAIT_S=15 wait_for "the panel prewarm did not finish" grep -q "panel prewarm done" "$OUT/noctalia.log"
     grim "$OUT/'"$name"'.png"
+    # The compositor finishes the stored blur 2 s after the last frame (Output::kSettleQuiet); the desktop rests after it.
+    rested() { local n; n=$(commits); sleep 3; [[ $(commits) == "$n" ]]; }
+    WAIT_S=20 wait_for "the desktop did not come to rest" rested
     # A window that ends before the next minute holds no clock tick, so the static screen owes zero commits.
-    while (( 10#$(date +%S) < 1 || 10#$(date +%S) + '"$WINDOW"' > 58 )); do sleep 0.5; done
+    # One read of the clock per pass: two may lie on both sides of the minute.
+    until second=$((10#$(date +%S))); (( second >= 1 && second + '"$WINDOW"' <= 58 )); do sleep 0.5; done
     before=$(commits)
     sleep '"$WINDOW"' # real time: the measurement window
     echo "'"$name"' window_s='"$WINDOW"' commits=$(($(commits) - before))" | tee -a "$OUT/commits.txt"

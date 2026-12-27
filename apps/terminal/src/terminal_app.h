@@ -78,6 +78,10 @@ namespace term {
     enum class LayoutWrites : std::uint8_t { Live, Kept };
     LayoutWrites m_layoutWrites = LayoutWrites::Live;
     void saveLayouts();
+    SavedWindows m_saved;
+    [[nodiscard]] std::vector<SavedWindow> restorable(); // none with sessions.restore off
+    // Before a window that is no restore: with none open, the saved windows wait for the next launch of its own.
+    void keepSavedWindows();
     std::deque<ClosedItem> m_closed; // newest first: what "Reopen closed" brings back
     void pushClosed(ClosedItem item);
     bool reopenClosed(AppWindow& from); // false: nothing closed

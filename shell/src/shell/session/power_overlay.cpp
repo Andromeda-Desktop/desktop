@@ -904,6 +904,7 @@ bool PowerOverlay::holdForOthers(std::string_view action) {
 // A computer whose rules want a password for this asks before any window closes, so a "no" changes nothing.
 void PowerOverlay::endForOthers() {
   const std::string action = m_endAction;
+  const std::optional<SessionPanelActionConfig> waited = m_waited;
   hide();
   if (action == "reboot_uefi" && m_runner != nullptr) {
     m_agreed = action;
@@ -911,17 +912,29 @@ void PowerOverlay::endForOthers() {
     return;
   }
   if (m_runner != nullptr) {
-    m_runner->authorizeEnd(action, [this, alive = std::weak_ptr<int>(m_aliveToken), action] {
+    m_runner->authorizeEnd(action, [this, alive = std::weak_ptr<int>(m_aliveToken), action, waited] {
       if (!alive.expired() && m_mode == Mode::Choices) {
-        beginEnd(action, true);
+        beginEnd(action, true, waited);
       }
     });
   }
 }
 
-void PowerOverlay::beginEnd(const std::string& action, bool authorized) {
+void PowerOverlay::endAfterWait(const SessionPanelActionConfig& run) {
+  if (m_mode != Mode::Choices) {
+    kLog.info("{} after the update dropped: another session end runs", run.action);
+    return;
+  }
+  // The sheets have no words of their own for the firmware setup.
+  beginEnd(run.action == "reboot_uefi" ? "reboot" : run.action, false, run);
+}
+
+void PowerOverlay::beginEnd(
+    const std::string& action, bool authorized, std::optional<SessionPanelActionConfig> waited
+) {
   m_authorized = authorized;
   m_endAction = action;
+  m_waited = std::move(waited);
   if (!authorized && action != "logout" && !othersIn().empty()) {
     if (!isActive()) {
       show(nullptr);
@@ -936,6 +949,14 @@ void PowerOverlay::beginEnd(const std::string& action, bool authorized) {
   watchGuard(true);
   // Taken before the windows close, so the next login can open the same apps again.
   m_reopenApps = m_platform != nullptr ? m_platform->runningAppIds() : std::vector<std::string>{};
+  if (m_waited.has_value()) {
+    // The apps that closed before the wait.
+    for (std::string& app : takeReopenApps()) {
+      if (!std::ranges::contains(m_reopenApps, app)) {
+        m_reopenApps.push_back(std::move(app));
+      }
+    }
+  }
   m_blockers = openWindows();
   m_tickTimer.stop();
   // Apps that watch the session (Inhibit portal monitors) save now; ones that must not end yet hold a logout inhibitor.
@@ -1080,7 +1101,7 @@ void PowerOverlay::finishEnd() {
   (void)m_sessionEnd.apply(session_end::Run{.action = m_endAction});
   const std::uint64_t generation = m_sessionEnd.generation();
   syncPortal();
-  const std::string action = m_endAction;
+  const SessionPanelActionConfig run = m_waited.value_or(SessionPanelActionConfig{.action = m_endAction});
   m_closeTimer.stop();
   m_tickTimer.stop();
   if (m_platform != nullptr) {
@@ -1091,24 +1112,31 @@ void PowerOverlay::finishEnd() {
     }
   }
   // The session ends only after the reopen list landed: a logout must not race its own save.
-  saveReopen(m_reopenApps, [this, action, generation](bool /*saved*/) { runEnd(action, generation); });
+  saveReopen(m_reopenApps, [this, run, generation](bool /*saved*/) { runEnd(run, generation); });
 }
 
-void PowerOverlay::runEnd(const std::string& action, std::uint64_t generation) {
+void PowerOverlay::runEnd(const SessionPanelActionConfig& run, std::uint64_t generation) {
   hide();
   const auto failed = [this, generation] {
     if (m_sessionEnd.apply(session_end::Failed{.generation = generation})) {
       syncPortal();
     }
   };
-  const auto canonical = session_action::canonicalActionName(action);
+  const auto canonical = session_action::canonicalActionName(run.action);
   if (m_runner == nullptr || !canonical.has_value()) {
-    kLog.warn("session end {}: no session action runs it", action);
+    kLog.warn("session end {}: no session action runs it", run.action);
     failed();
     return;
   }
   m_agreed = m_authorized ? *canonical : std::string_view{};
-  m_runner->invoke({.action = std::string(*canonical)}, failed);
+  if (*canonical == "reboot_uefi" && !run.command.has_value()) {
+    m_runner->requestFirmwareReboot(true, [this, failed] {
+      m_agreed.clear();
+      failed();
+    });
+    return;
+  }
+  m_runner->invoke({.action = std::string(*canonical), .command = run.command}, failed);
 }
 
 std::string PowerOverlay::endText(const char* kind) const {

@@ -225,6 +225,7 @@ namespace andromeda {
   struct WorkspaceLaunchAnchor;
   class ScratchpadManager;
   class ConfigBanner;
+  class ShellNotice;
   class FpsOverlay;
   class ScreenCorners;
   class QuitConfirm;
@@ -250,6 +251,7 @@ namespace andromeda {
     [[nodiscard]] bool run();
     void stop();
     void requestSessionExit();
+    [[nodiscard]] bool exitingSession() const { return m_sessionExit != SessionExit::Idle; }
     [[nodiscard]] bool stopping() const { return m_stopping; }
 
     [[nodiscard]] wl_display* display() const { return m_display; }
@@ -311,6 +313,7 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* overviewTree() const { return m_overviewTree; }
     [[nodiscard]] Overview* overview() const { return m_overview.get(); }
     [[nodiscard]] ConfigBanner* configBanner() const { return m_configBanner.get(); }
+    [[nodiscard]] ShellNotice* shellNotice() const { return m_shellNotice.get(); }
     [[nodiscard]] FpsOverlay* fpsOverlay() const { return m_fpsOverlay.get(); }
     [[nodiscard]] QuitConfirm* quitConfirm() const { return m_quitConfirm.get(); }
     [[nodiscard]] SnapFlyout* snapFlyout() const { return m_snapFlyout.get(); }
@@ -505,6 +508,8 @@ namespace andromeda {
     void relayoutBanner();
     // The shell shows the diagnostics when one is bound; the compositor banner only when none is.
     void showConfigDiagnostics();
+    // The config-reload action: reads the settings again, and ends a plain start (config/plain_start.h).
+    void reloadUserConfig();
     void relayoutQuitConfirm();
     void spawn(const char* command, const char* description = nullptr, bool withActivationToken = false);
     void completeIpcLaunch(std::string_view tokenName, pid_t pid);
@@ -541,6 +546,9 @@ namespace andromeda {
     bool cycleKeyboardLayout();
     // Switch to a named layout through a compatible physical keyboard; false when none has it.
     bool setKeyboardLayout(std::string_view layout);
+    // Leaves a layout that types no Latin letters, such as Nepali, for one that does while the session is locked: a
+    // password typed in the wrong script fails with no hint why. The layout can still be changed on the lock screen.
+    void usePasswordLayout();
     // A physical keyboard changed groups through real input. It becomes the
     // canonical source for IPC state and compatible keyboard synchronization.
     void keyboardLayoutChanged(Keyboard* origin);
@@ -559,6 +567,7 @@ namespace andromeda {
     struct KeyboardLayoutState {
       std::vector<std::string> names;
       uint32_t currentIndex = 0;
+      xkb_keymap* keymap = nullptr; // the keyboard's own; not referenced
     };
     // The canonical physical keyboard's layout vocabulary and effective group.
     // Nullopt when no configured physical keyboard exists.
@@ -1235,6 +1244,8 @@ namespace andromeda {
     // unlocking restores focus there instead of wherever the cursor rests.
     // Empty when no window was focused or that output is gone.
     std::string m_lockFocusOutput;
+    // The layout the lock left for one that types Latin letters; unlocking goes back to it. Empty when it stayed.
+    std::string m_layoutBeforeLock;
     struct BindCooldown {
       std::string submap;
       uint32_t modifiers = 0;
@@ -1650,6 +1661,7 @@ namespace andromeda {
     TeardownStep m_stepLayerSurfaces{this, &Server::clearLayerSurfaces};
     std::unique_ptr<SessionLock> m_sessionLock;
     std::unique_ptr<ConfigBanner> m_configBanner;
+    std::unique_ptr<ShellNotice> m_shellNotice;
     std::unique_ptr<ScreenCorners> m_screenCorners;
     TeardownStep m_stepCloseSnapshots{this, &Server::clearCloseSnapshots};
     std::unique_ptr<HintRect> m_insertHint;

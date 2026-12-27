@@ -300,12 +300,15 @@ namespace {
     return secret;
   }
 
+  // Where the helper answers the shell; runHelperMode moves it off stdout.
+  int g_replyFd = STDOUT_FILENO;
+
   // The helper's side of a prompt: the question goes to the shell, the answer comes back as the password did.
   [[nodiscard]] std::optional<security::SecureBuffer> askShell(const PamAuthenticator::Prompt& prompt) {
     const Reply reply = Reply::Prompt;
     const std::uint8_t error = prompt.noticeError ? 1 : 0;
-    if (!writeAll(STDOUT_FILENO, &reply, sizeof(reply)) || !writeAll(STDOUT_FILENO, &error, sizeof(error))
-        || !writeText(STDOUT_FILENO, prompt.notice) || !writeText(STDOUT_FILENO, prompt.text)) {
+    if (!writeAll(g_replyFd, &reply, sizeof(reply)) || !writeAll(g_replyFd, &error, sizeof(error))
+        || !writeText(g_replyFd, prompt.notice) || !writeText(g_replyFd, prompt.text)) {
       return std::nullopt;
     }
     return readSecret(STDIN_FILENO);
@@ -544,6 +547,24 @@ PamAuthenticator::Result PamAuthenticator::authenticateCurrentUser(
   return result;
 }
 
+int PamAuthenticator::moveRepliesOffStdout() {
+  // Close-on-exec: a program that a module starts must not hold the pipe either.
+  const int replies = ::fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+  if (replies < 0) {
+    return -1;
+  }
+  const int nowhere = ::open("/dev/null", O_WRONLY | O_CLOEXEC);
+  const bool moved = nowhere >= 0 && ::dup2(nowhere, STDOUT_FILENO) == STDOUT_FILENO;
+  if (nowhere >= 0) {
+    ::close(nowhere);
+  }
+  if (!moved) {
+    ::close(replies);
+    return -1;
+  }
+  return replies;
+}
+
 int PamAuthenticator::runHelperMode(int argc, char* argv[]) {
   if (argc != 4 || argv[2][0] == '\0' || argv[3][0] == '\0') {
     return 2;
@@ -556,6 +577,11 @@ int PamAuthenticator::runHelperMode(int argc, char* argv[]) {
     return 2;
   }
 
+  g_replyFd = moveRepliesOffStdout();
+  if (g_replyFd < 0) {
+    return 2;
+  }
+
   auto password = readSecret(STDIN_FILENO);
   if (!password.has_value()) {
     return 2;
@@ -564,7 +590,7 @@ int PamAuthenticator::runHelperMode(int argc, char* argv[]) {
   Result result = authenticateDirect(password->text(), service);
   password->clear();
 
-  if (!writeResult(STDOUT_FILENO, result)) {
+  if (!writeResult(g_replyFd, result)) {
     return 2;
   }
   return result.success ? 0 : 1;

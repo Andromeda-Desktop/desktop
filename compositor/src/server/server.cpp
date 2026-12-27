@@ -22,6 +22,7 @@
 #include "config/config_watcher.h"
 #include "config/resolve.h"
 #include "core/animation_loop.h"
+#include "config/store.h"
 #include "core/application_scope.h"
 #include "core/fdlimit.h"
 #include "core/log.h"
@@ -62,6 +63,7 @@
 #include "scene/quit_confirm.h"
 #include "scene/screen_corners.h"
 #include "util/main_loop_worker.h"
+#include "scene/shell_notice.h"
 #include "util/private_state_file.h"
 #include "view/close_snapshots.h"
 #include "view/snap_assist.h"
@@ -1461,7 +1463,13 @@ namespace andromeda {
     if (holdsSleep) {
       m_sleepWatch = std::make_unique<SleepWatch>(
           wl_display_get_event_loop(m_display), [this](bool sleeping) { onPrepareForSleep(sleeping); },
-          [this] { lockBehindBlank(); },
+          [this] {
+            lockBehindBlank();
+            // Nobody holds this lock yet: whoever serves the lock screen must put one on, now or after the resume.
+            if (m_sessionLock == nullptr && m_desktopShell != nullptr) {
+              m_desktopShell->sendRelock();
+            }
+          },
           [this] { darkenForSleep(true); },
           [this] { return std::ranges::all_of(m_outputs, [](const auto& output) { return output->darkForSleep(); }); },
           [this] { m_backendManager->closeSecondaryCards(); }, [this] { reopenSecondaryCards(); },
@@ -2747,6 +2755,10 @@ namespace andromeda {
       watchFiles();
     });
     m_configBanner = std::make_unique<ConfigBanner>(*this, m_bannerTree);
+    m_shellNotice = std::make_unique<ShellNotice>(*this, m_bannerTree);
+    if (m_lockFileManaged && !greeterMode()) {
+      m_shellNotice->shellMissing();
+    }
     m_fpsOverlay = std::make_unique<FpsOverlay>(*this, m_bannerTree);
     m_screenCorners = std::make_unique<ScreenCorners>(*this, m_screenCornersTree);
     watchFiles();
@@ -2851,6 +2863,25 @@ namespace andromeda {
     return true;
   }
 
+  void Server::reloadUserConfig() {
+    const bool plain = configStore().plain();
+    configStore().setPlain(false);
+    const ConfigReloadResult result = reloadConfig();
+    // Settings that do not load leave the plain ones in place.
+    configStore().setPlain(plain && !result.success);
+    handleConfigReload(result);
+    if (!plain || !result.success) {
+      return;
+    }
+    kLog.info("the user's settings are back after a plain start");
+    if (m_desktopShell != nullptr) {
+      (void)m_desktopShell->sendAction("plain-start off", KeybindSource::Program);
+    }
+    for (const std::string& command : config().general.autostart) {
+      spawn(command.c_str());
+    }
+  }
+
   void Server::showConfigDiagnostics() {
     std::vector<ConfigDiagnostic> diagnostics = configDiagnostics();
     if (config().general.xwayland && m_xwayland == nullptr) {
@@ -2901,6 +2932,9 @@ namespace andromeda {
   void Server::relayoutBanner() {
     if (m_configBanner != nullptr) {
       m_configBanner->relayout();
+    }
+    if (m_shellNotice != nullptr) {
+      m_shellNotice->relayout();
     }
   }
 

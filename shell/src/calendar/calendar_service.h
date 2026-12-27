@@ -10,6 +10,7 @@
 #include "calendar/vdir_reader.h"
 #include "config/config_types.h"
 #include "core/files/directory_watcher.h"
+#include "protocols/backoff.h"
 #include "security/storage_key_provider.h"
 
 #include <atomic>
@@ -101,7 +102,8 @@ public:
   readLocalEvent(const calendar::EventEdit& edit, std::function<void(std::optional<calendar::EventDraft> draft)> done);
   // Changes or removes localEvent(), as `edit` says.
   void editEvent(calendar::EventEdit edit, EditCallback done);
-  // Take back the last edit, or make it again. Refused when another program wrote the file since.
+  // Take back the last edit, or make it again. Refused when another program wrote the file since; a step the disk
+  // refused can be tried again.
   void undoEdit(EditCallback done);
   void redoEdit(EditCallback done);
   [[nodiscard]] bool canUndoEdit() const noexcept { return !m_undo.empty(); }
@@ -168,13 +170,19 @@ private:
   void onConfigReload();
   void notifyChanged();
   void startRefresh();
-  void accountDone(const std::string& accountId, calendar::SyncFailure failure, std::vector<CalendarEvent> events);
+  // A failure keeps the events the account had: all of them, or those of `failedCalendars` when the others synced.
+  void accountDone(
+      const std::string& accountId, calendar::SyncFailure failure, std::vector<CalendarEvent> events,
+      const std::vector<std::string>& failedCalendars = {}
+  );
   // Records the account's latest failure, or its last successful sync.
   void recordSyncResult(const std::string& accountId, calendar::SyncFailure failure);
   void loadLastSynced();
   void setSyncPhase(const std::string& accountId, AccountStatus::Phase phase);
   void rebuildSnapshot();
   void scheduleNextRefresh();
+  // A server that could not be reached is tried again sooner: the network is often not back yet after a resume.
+  void retrySoonIfUnreachable();
 
   void fetchCalDav(const CalendarConfig::Account& account);
   void lookupCalDavPassword(
@@ -269,7 +277,9 @@ private:
 
   CalendarSnapshot m_snapshot;
   EventsByAccount m_eventsByAccount;
+  static constexpr auto kRefreshInterval = std::chrono::minutes(15);
   std::chrono::steady_clock::time_point m_nextRefreshAt;
+  retry::Backoff m_retry{std::chrono::seconds(30), kRefreshInterval};
   // Superseded: the config changed during the refresh; its replies drain without writing.
   enum class RefreshState : std::uint8_t { Idle, Running, Superseded };
   RefreshState m_refreshState = RefreshState::Idle;

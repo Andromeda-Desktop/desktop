@@ -2,12 +2,13 @@
 #include "config/config_merge.h"
 #include "config/config_service.h"
 #include "config/config_validate.h"
+#include "config/safe_layer.h"
 #include "config/schema/ranges.h"
 #include "config/widget_config.h"
 #include "core/files/resource_paths.h"
-#include "core/input/key_chord.h"
 #include "core/log.h"
 #include "design_tokens.h"
+#include "i18n/i18n.h"
 #include "render/core/color.h"
 #include "scripting/plugin_id.h"
 #include "shell/settings/widget_settings_registry.h"
@@ -317,162 +318,52 @@ namespace {
     return widgetTable;
   }
 
+  template <typename T> void insertPlainValue(toml::table& table, std::string_view key, const T& value) {
+    if constexpr (std::is_same_v<T, std::vector<std::string>>) {
+      toml::array array;
+      for (const auto& item : value) {
+        array.push_back(item);
+      }
+      table.insert_or_assign(key, std::move(array));
+    } else {
+      table.insert_or_assign(key, value);
+    }
+  }
+
+  toml::table overrideRowTable(const OverrideRow& row) {
+    toml::table table;
+    for (const auto& [key, value] : row.values) {
+      std::visit([&](const auto& concrete) { insertPlainValue(table, key, concrete); }, value);
+    }
+    return table;
+  }
+
+  void insertOverrideRows(toml::table& table, std::string_view key, const OverrideRows& value) {
+    if (value.orderKey.empty()) {
+      toml::array array;
+      for (const auto& row : value.rows) {
+        array.push_back(overrideRowTable(row));
+      }
+      table.insert_or_assign(key, std::move(array));
+      return;
+    }
+    toml::table byName;
+    toml::array order;
+    for (const auto& row : value.rows) {
+      byName.insert_or_assign(row.name, overrideRowTable(row));
+      order.push_back(row.name);
+    }
+    table.insert_or_assign(key, std::move(byName));
+    table.insert_or_assign(value.orderKey, std::move(order));
+  }
+
   void insertOverrideValue(toml::table& table, std::string_view key, const ConfigOverrideValue& value) {
     std::visit(
         [&](const auto& concrete) {
-          using T = std::decay_t<decltype(concrete)>;
-          if constexpr (std::is_same_v<T, std::vector<std::string>>) {
-            toml::array array;
-            for (const auto& item : concrete) {
-              array.push_back(item);
-            }
-            table.insert_or_assign(key, std::move(array));
-          } else if constexpr (std::is_same_v<T, std::vector<SessionPanelActionConfig>>) {
-            toml::array array;
-            for (const auto& item : concrete) {
-              if (item.action.empty()) {
-                continue;
-              }
-              toml::table row;
-              row.insert_or_assign("action", item.action);
-              row.insert_or_assign("enabled", item.enabled);
-              if (item.command.has_value() && !item.command->empty()) {
-                row.insert_or_assign("command", *item.command);
-              }
-              if (item.label.has_value() && !item.label->empty()) {
-                row.insert_or_assign("label", *item.label);
-              }
-              if (item.glyph.has_value() && !item.glyph->empty()) {
-                row.insert_or_assign("glyph", *item.glyph);
-              }
-              row.insert_or_assign("variant", std::string(enumToKey(kSessionActionButtonVariants, item.variant)));
-              if (item.shortcut.has_value()) {
-                row.insert_or_assign("shortcut", keyChordToString(*item.shortcut));
-              }
-              if (item.lockscreenShortcut.has_value()) {
-                row.insert_or_assign("lockscreen_shortcut", keyChordToString(*item.lockscreenShortcut));
-              }
-              array.push_back(std::move(row));
-            }
-            table.insert_or_assign(key, std::move(array));
-          } else if constexpr (std::is_same_v<T, std::vector<BarCapsuleGroupStyle>>) {
-            toml::array array;
-            for (const auto& item : concrete) {
-              if (item.id.empty()) {
-                continue;
-              }
-              toml::table row;
-              row.insert_or_assign("id", item.id);
-              row.insert_or_assign("enabled", item.enabled);
-              toml::array members;
-              for (const auto& member : item.members) {
-                members.push_back(member);
-              }
-              row.insert_or_assign("members", std::move(members));
-              row.insert_or_assign("fill", colorSpecToConfigString(item.fill));
-              if (item.borderSpecified) {
-                row.insert_or_assign(
-                    "border", item.border.has_value() ? colorSpecToConfigString(*item.border) : std::string{}
-                );
-              }
-              row.insert_or_assign("border_width", static_cast<double>(item.borderWidth));
-              if (item.foreground.has_value()) {
-                row.insert_or_assign("foreground", colorSpecToConfigString(*item.foreground));
-              }
-              row.insert_or_assign("padding", static_cast<double>(item.padding));
-              if (item.radius.has_value()) {
-                row.insert_or_assign("radius", static_cast<double>(*item.radius));
-              }
-              row.insert_or_assign("opacity", static_cast<double>(item.opacity));
-              row.insert_or_assign("accordion", item.accordion);
-              row.insert_or_assign(
-                  "accordion_direction", std::string(enumToKey(kBarAccordionDirections, item.accordionDirection))
-              );
-              if (item.accordionDelayMs.has_value()) {
-                row.insert_or_assign("accordion_delay_ms", static_cast<std::int64_t>(*item.accordionDelayMs));
-              }
-              if (item.widgetSpacing.has_value()) {
-                row.insert_or_assign("widget_spacing", static_cast<std::int64_t>(*item.widgetSpacing));
-              }
-              array.push_back(std::move(row));
-            }
-            table.insert_or_assign(key, std::move(array));
-          } else if constexpr (std::is_same_v<T, std::vector<IdleBehaviorConfig>>) {
-            toml::table behaviorTable;
-            toml::array behaviorOrder;
-            for (const auto& item : concrete) {
-              if (item.name.empty()) {
-                continue;
-              }
-              toml::table row;
-              row.insert_or_assign("enabled", item.enabled);
-              row.insert_or_assign("timeout", item.timeoutSeconds);
-              if (item.lockedTimeoutSeconds > 0.0) {
-                row.insert_or_assign("locked_timeout", item.lockedTimeoutSeconds);
-              }
-              if (item.power != "any") {
-                row.insert_or_assign("power", item.power);
-              }
-              if (!item.action.empty()) {
-                row.insert_or_assign("action", item.action);
-              }
-              if (!item.command.empty()) {
-                row.insert_or_assign("command", item.command);
-              }
-              if (!item.resumeCommand.empty()) {
-                row.insert_or_assign("resume_command", item.resumeCommand);
-              }
-              if (item.action == "suspend" && !item.lockBeforeSuspend) {
-                row.insert_or_assign("lock_before_suspend", false);
-              }
-              behaviorTable.insert_or_assign(item.name, std::move(row));
-              behaviorOrder.push_back(item.name);
-            }
-            table.insert_or_assign(key, std::move(behaviorTable));
-            // Preserve user-defined behavior list order (table iteration order is not
-            // a reliable ordering source after round-trips).
-            if (key == "behavior") {
-              table.insert_or_assign("behavior_order", std::move(behaviorOrder));
-            }
-          } else if constexpr (std::is_same_v<T, std::vector<NotificationFilterConfig>>) {
-            toml::table filterTable;
-            toml::array filterOrder;
-            for (const auto& item : concrete) {
-              if (item.name.empty()) {
-                continue;
-              }
-              toml::table row;
-              row.insert_or_assign("enabled", item.enabled);
-              if (!item.match.empty()) {
-                row.insert_or_assign("match", item.match);
-              }
-              if (!item.matchContent.empty()) {
-                row.insert_or_assign("match_content", item.matchContent);
-              }
-              row.insert_or_assign("show_toast", item.showToast);
-              row.insert_or_assign("save_history", item.saveHistory);
-              row.insert_or_assign("play_sound", item.playSound);
-              row.insert_or_assign("bypass_dnd", item.bypassDnd);
-              row.insert_or_assign("allow_permanent", item.allowPermanent);
-              if (item.overrideDuration.has_value()) {
-                row.insert_or_assign("override_duration", static_cast<std::int64_t>(*item.overrideDuration));
-              }
-              if (!item.allowedUrgencies.empty()) {
-                toml::array urgencies;
-                for (const auto& urgency : item.allowedUrgencies) {
-                  urgencies.push_back(urgency);
-                }
-                row.insert_or_assign("allowed_urgencies", std::move(urgencies));
-              }
-              filterTable.insert_or_assign(item.name, std::move(row));
-              filterOrder.push_back(item.name);
-            }
-            table.insert_or_assign(key, std::move(filterTable));
-            if (key == "filter") {
-              table.insert_or_assign("filter_order", std::move(filterOrder));
-            }
+          if constexpr (std::is_same_v<std::decay_t<decltype(concrete)>, OverrideRows>) {
+            insertOverrideRows(table, key, concrete);
           } else {
-            table.insert_or_assign(key, concrete);
+            insertPlainValue(table, key, concrete);
           }
         },
         value
@@ -767,7 +658,7 @@ void ConfigService::setPluginEnabled(std::string_view pluginId, bool enabled) {
   }
 
   const std::string id(pluginId);
-  std::vector<std::string> next = m_config.plugins.enabled;
+  std::vector<std::string> next = safe_layer::active() ? m_savedPlugins : m_config.plugins.enabled;
   const bool currentlyEnabled = std::ranges::contains(next, id);
 
   if (enabled) {
@@ -1283,7 +1174,7 @@ void ConfigService::reconcileCapsuleGroupOverrides(toml::table& candidate) const
       scopeTable = scopeTable->get_as<toml::table>(path[i]);
     }
     if (scopeTable != nullptr) {
-      insertOverrideValue(*scopeTable, "capsule_group", reconciled);
+      insertOverrideValue(*scopeTable, "capsule_group", overrideRows(reconciled));
     }
   }
 }
@@ -1371,11 +1262,30 @@ andromeda::config::schema::Diagnostics ConfigService::diagnosticsForOverrides(co
   return diagnostics;
 }
 
+bool ConfigService::insertValue(
+    toml::table& table, const std::vector<std::string>& path, const ConfigOverrideValue& value
+) {
+  toml::table* at = &table;
+  for (std::size_t i = 0; at != nullptr && i + 1 < path.size(); ++i) {
+    at = ensureTable(*at, path[i]);
+  }
+  if (at == nullptr || path.empty()) {
+    return false;
+  }
+  insertOverrideValue(*at, path.back(), value);
+  return true;
+}
+
 bool ConfigService::validateOverrideMutation(const toml::table& candidateOverrides, const OverrideDiagnostics& known) {
   using Diagnostics = andromeda::config::schema::Diagnostics;
   m_lastMutationError.clear();
   if (!m_overridesParseError.empty()) {
     m_lastMutationError = m_overridesParseError.flatten(m_configDir);
+    return false;
+  }
+  if (safe_layer::active()
+      && safe_layer::layer().hidden(candidateOverrides) != safe_layer::layer().hidden(m_persistedOverridesTable)) {
+    m_lastMutationError = i18n::tr("safe-mode.setting-is-off");
     return false;
   }
 
@@ -2117,6 +2027,10 @@ std::optional<ConfigService::ThemeOverridesEdit> ConfigService::editThemeOverrid
     const std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>& sets,
     const std::vector<std::vector<std::string>>& clears
 ) {
+  if (safe_layer::active()) {
+    m_lastMutationError = i18n::tr("safe-mode.setting-is-off");
+    return std::nullopt;
+  }
   const std::filesystem::path path = noctalia::theme::themeOverridesPath();
   // Read again for each write: a hand edit since the last load is kept, and a file that does not parse is refused.
   auto text = noctalia::theme::readThemeOverridesText(path);
@@ -2372,6 +2286,9 @@ void ConfigService::moveLegacyCompositorSettings(
     const std::function<std::string(std::string_view key)>& value, std::string_view failure,
     const std::function<void(const std::string& key, const std::string& value)>& set
 ) {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
   const JournalPause pause(*this);
   using Move = LegacyCompositorMove;
   for (LegacyCompositorSection& section : m_legacyCompositorSections) {
@@ -2413,6 +2330,9 @@ void ConfigService::moveLegacyCompositorSettings(
 }
 
 void ConfigService::moveLegacyThemeKeys() {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
   const JournalPause pause(*this);
   const auto& vocabulary = noctalia::theme::shippedVocabulary();
   std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>> sets;
@@ -2452,6 +2372,9 @@ void ConfigService::moveLegacyCompositorThemeKeys(
     const std::function<bool(std::string_view key)>& customized,
     const std::function<void(const std::string& key, const std::string& value)>& set, std::string_view shellAccent
 ) {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
   if (m_compositorThemeKeyMove == CompositorThemeKeyMove::Done) {
     return;
   }
@@ -2552,6 +2475,9 @@ void ConfigService::moveLegacyCompositorThemeKeys(
 }
 
 void ConfigService::seedScalesFromCompositor(const std::function<std::string(std::string_view key)>& value) {
+  if (safe_layer::active()) {
+    return; // the next normal start moves them
+  }
   const JournalPause pause(*this);
   if (m_scaleSeed == ScaleSeed::Done) {
     return;
@@ -2643,7 +2569,7 @@ bool ConfigService::resetBarLaneOverride(const std::vector<std::string>& lanePat
           scope = scope->get_as<toml::table>(groupPath[i]);
         }
         if (scope != nullptr) {
-          insertOverrideValue(*scope, groupPath.back(), restored);
+          insertOverrideValue(*scope, groupPath.back(), overrideRows(restored));
           anyChanged = true;
         }
       }

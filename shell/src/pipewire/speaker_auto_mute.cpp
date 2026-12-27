@@ -1,12 +1,20 @@
 #include "pipewire/speaker_auto_mute.h"
 
+#include "protocols/shell_socket.h"
+#include "protocols/xdg_dirs.h"
+
 #include <fcntl.h>
 #include <sound/asound.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include <algorithm>
+#include <cerrno>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <set>
 #include <string>
+#include <system_error>
 
 namespace {
   snd_ctl_elem_id control(const char* name, snd_ctl_elem_iface_t iface = SNDRV_CTL_ELEM_IFACE_MIXER) {
@@ -57,6 +65,43 @@ namespace {
     value.value.enumerated.item[0] = enable;
     return ioctl(fd, SNDRV_CTL_IOCTL_ELEM_WRITE, &value) == 0;
   }
+
+  int openCard(int card) {
+    return open(("/dev/snd/controlC" + std::to_string(card)).c_str(), O_RDWR | O_CLOEXEC | O_NONBLOCK);
+  }
+
+  // An empty file per held card and session of this user.
+  std::filesystem::path heldMarker(int card) {
+    const std::string runtime = xdg::runtimeDir();
+    const char* display = std::getenv("WAYLAND_DISPLAY");
+    if (runtime.empty() || display == nullptr || display[0] == '\0') {
+      return {};
+    }
+    return shell_runtime::path(runtime, "andromeda/auto-mute-", display, "-" + std::to_string(card));
+  }
+
+  void markHeld(int card) {
+    const std::filesystem::path marker = heldMarker(card);
+    if (marker.empty()) {
+      return;
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(marker.parent_path(), ec);
+    if (const int fd = open(marker.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600); fd >= 0) {
+      close(fd);
+    }
+  }
+
+  void forgetHeld(int card) {
+    std::error_code ec;
+    std::filesystem::remove(heldMarker(card), ec);
+  }
+
+  // Held by the shell before this one, and not turned on again yet.
+  std::set<int>& leftHeld() {
+    static std::set<int> cards;
+    return cards;
+  }
 } // namespace
 
 namespace noctalia::pipewire {
@@ -71,21 +116,44 @@ namespace noctalia::pipewire {
       changeAutoMute(m_fd, true);
       close(m_fd);
       m_fd = -1;
+      forgetHeld(m_card);
     }
     m_card = runningSpeakerCard;
     if (m_card < 0) {
       return;
     }
-    const auto path = "/dev/snd/controlC" + std::to_string(m_card);
-    const int fd = open(path.c_str(), O_RDWR | O_CLOEXEC | O_NONBLOCK);
+    const int fd = openCard(m_card);
     if (fd < 0) {
       return;
+    }
+    if (leftHeld().erase(m_card) > 0) {
+      changeAutoMute(fd, true);
+      forgetHeld(m_card);
     }
     if (jackConnected(fd) && switchIs(fd, control("Headphone Playback Switch"), false)
         && switchIs(fd, control("Speaker Playback Switch"), true) && changeAutoMute(fd, false)) {
       m_fd = fd;
+      markHeld(m_card);
     } else {
       close(fd);
+    }
+  }
+
+  void SpeakerAutoMute::recover() {
+    for (int card = 0; card < 32; ++card) { // the kernel's limit without a module option
+      std::error_code ec;
+      if (const std::filesystem::path marker = heldMarker(card);
+          marker.empty() || !std::filesystem::exists(marker, ec)) {
+        continue;
+      }
+      if (const int fd = openCard(card); fd >= 0) {
+        changeAutoMute(fd, true);
+        close(fd);
+      } else if (errno == EACCES || errno == EPERM) {
+        leftHeld().insert(card);
+        continue;
+      }
+      forgetHeld(card);
     }
   }
 } // namespace noctalia::pipewire

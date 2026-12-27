@@ -75,7 +75,7 @@ namespace settings {
       normalizeNotificationFilterNames(*rules);
       const auto commit = [set = calls.setOverride, path = row.path, rules, rebuild = calls.requestContentRebuild] {
         normalizeNotificationFilterNames(*rules);
-        set(path, *rules);
+        set(path, overrideRows(*rules));
         rebuild();
       };
 

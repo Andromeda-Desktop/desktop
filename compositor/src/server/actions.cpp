@@ -13,6 +13,7 @@
 #include "overview/overview.h"
 #include "scene/fps_overlay.h"
 #include "scene/quit_confirm.h"
+#include "scene/shell_notice.h"
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/focus.h"
@@ -585,6 +586,9 @@ namespace andromeda {
     bool actionShell(Server& server, const Keybind& bind, std::string* error) {
       const auto* arg = payloadIf<SpawnArg>(bind);
       DesktopShell* shell = server.desktopShell();
+      if (arg != nullptr && server.shellNotice() != nullptr && server.shellNotice()->runWithoutShell(arg->command)) {
+        return true;
+      }
       if (arg == nullptr || shell == nullptr || !shell->sendAction(arg->command, server.keybindSource())) {
         if (error != nullptr) {
           *error = "no desktop shell is bound";
@@ -604,7 +608,9 @@ namespace andromeda {
         server.requestSessionExit();
         return true;
       }
-      if (DesktopShell* shell = server.desktopShell(); shell != nullptr && shell->sendAction("power-overlay end logout", KeybindSource::Program)) {
+      const bool noShell = server.shellNotice() != nullptr && server.shellNotice()->visible();
+      if (DesktopShell* shell = server.desktopShell();
+          !noShell && shell != nullptr && shell->sendAction("power-overlay end logout", KeybindSource::Program)) {
         return true;
       }
       if (confirm != nullptr && !confirm->visible()) {
@@ -616,8 +622,7 @@ namespace andromeda {
     }
 
     bool actionConfigReload(Server& server, const Keybind& /*bind*/, std::string* /*error*/) {
-      const ConfigReloadResult result = reloadConfig();
-      server.handleConfigReload(result);
+      server.reloadUserConfig();
       return true;
     }
 

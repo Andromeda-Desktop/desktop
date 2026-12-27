@@ -33,11 +33,16 @@ pub struct Model<A> {
     pub title: String,
     pub licence: String,
     pub author: String,
-    #[serde(rename = "file")]
+    #[serde(rename = "file", default)]
     pub files: Vec<ModelFile>,
 }
 
 impl<A> Model<A> {
+    /// It has no files of its own: the package brings what it needs.
+    pub fn included(&self) -> bool {
+        self.files.is_empty()
+    }
+
     pub fn size(&self) -> u64 {
         self.files.iter().map(|f| f.size).sum()
     }
@@ -58,7 +63,7 @@ fn plain(name: &str) -> bool {
 pub fn parse<A: DeserializeOwned>(text: &str) -> Result<Vec<Model<A>>> {
     let list: List<A> = toml::from_str(text)?;
     for model in &list.models {
-        ensure!(plain(&model.name) && !model.files.is_empty(), "bad model {:?}", model.name);
+        ensure!(plain(&model.name), "bad model {:?}", model.name);
         for file in &model.files {
             let sha = file.sha256.len() == 64 && file.sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
             ensure!(plain(&file.file) && file.file != STAMP && sha, "bad file {:?} of {}", file.file, model.name);

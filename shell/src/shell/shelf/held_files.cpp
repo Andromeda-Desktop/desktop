@@ -28,6 +28,8 @@ namespace shelf {
     constexpr std::size_t kMaxCaptures = 4096;
     constexpr std::size_t kMaxState = 4 * kMiB;
     constexpr const char* kPending = ".andromeda-pending";
+    // gvfs shows every network share as a folder of this one mount.
+    constexpr const char* kGvfs = "gvfs";
     bool captureName(const fs::path& name) {
       return name.native().starts_with("Shelf-") && !name.has_parent_path()
           && (name.extension() == ".txt" || name.extension() == ".desktop" || name.extension() == ".png"
@@ -161,12 +163,22 @@ namespace shelf {
     return removed;
   }
 
+  bool HeldFiles::onDrives(const std::vector<std::pair<Id, fs::path>>& drives) {
+    bool changed = false;
+    for (const auto& [id, drive] : drives) {
+      const auto item = std::ranges::find(m_items, id, &Held::id);
+      if (item != m_items.end() && std::exchange(item->drive, drive) != drive) changed = true;
+    }
+    return changed;
+  }
+
   std::size_t HeldFiles::restore(const Undo& removed) {
     std::size_t restored = 0;
     for (const auto& [index, entry, capture] : removed) {
       if (has(entry.path) || m_items.size() == kLimit || (capture && capture->deleting())
           || !setExpiry(entry.path, 0)) continue;
-      m_items.insert(m_items.begin() + std::min(m_items.size(), index), {entry.path, entry.parked, m_next++});
+      m_items.insert(m_items.begin() + std::min(m_items.size(), index),
+                     {entry.path, entry.parked, m_next++, entry.drive});
       ++restored;
     }
     return restored;
@@ -202,7 +214,11 @@ namespace shelf {
   std::string HeldFiles::encode() const {
     nlohmann::json doc{{"version", 1}, {"output", output}, {"right", right}, {"position", position},
                        {"held", nlohmann::json::array()}, {"owned", nlohmann::json::array()}};
-    for (const auto& item : m_items) doc["held"].push_back({uri::fileUri(item.path.native()), item.parked});
+    for (const auto& item : m_items) {
+      auto held = nlohmann::json::array({uri::fileUri(item.path.native()), item.parked});
+      if (!item.drive.empty()) held.push_back(uri::fileUri(item.drive.native()));
+      doc["held"].push_back(std::move(held));
+    }
     for (const auto& file : m_captures) {
       doc["owned"].push_back({file.path.filename().native(), file.device, file.inode, file.expires});
     }
@@ -235,7 +251,9 @@ namespace shelf {
       for (const auto& entry : doc.at("held")) {
         auto path = uri::pathFromFileUri(entry.at(0).get<std::string>());
         if (path && validPath(*path) && !result.has(*path)) {
-          result.m_items.push_back({*path, entry.at(1).get<Time>(), result.m_next++});
+          fs::path drive;
+          if (entry.size() > 2) drive = uri::pathFromFileUri(entry.at(2).get<std::string>()).value_or("");
+          result.m_items.push_back({*path, entry.at(1).get<Time>(), result.m_next++, std::move(drive)});
           if (result.m_items.size() == kLimit) break;
         }
       }
@@ -252,6 +270,47 @@ namespace shelf {
       return {};
     }
     return result;
+  }
+
+  std::optional<fs::path> driveOf(const fs::path& path) {
+    std::error_code ec;
+    // A held drive is its own mount point; a link is where the link is.
+    fs::path at = fs::canonical(fs::is_directory(fs::symlink_status(path, ec)) ? path : path.parent_path(), ec);
+    struct stat here{};
+    if (ec || ::stat(at.c_str(), &here) != 0) return std::nullopt;
+    for (fs::path below; at.has_relative_path(); at = at.parent_path()) {
+      struct stat above{};
+      if (::stat(at.parent_path().c_str(), &above) != 0) return std::nullopt;
+      if (above.st_dev != here.st_dev) return at.filename() == kGvfs && !below.empty() ? below : at;
+      below = at;
+    }
+    return fs::path{};
+  }
+
+  bool mounted(const fs::path& drive) {
+    struct stat here{};
+    struct stat above{};
+    if (::stat(drive.c_str(), &here) != 0 || ::stat(drive.parent_path().c_str(), &above) != 0) return false;
+    return here.st_dev != above.st_dev || drive.parent_path().filename() == kGvfs;
+  }
+
+  Presence look(const std::vector<Held>& items) {
+    Presence found;
+    for (const auto& item : items) {
+      std::error_code ec;
+      const bool there = fs::symlink_status(item.path, ec).type() != fs::file_type::not_found;
+      // A held drive can leave its empty folder behind.
+      if (there && (item.path != item.drive || mounted(item.drive))) {
+        if (auto drive = driveOf(item.path); drive && *drive != item.drive) {
+          found.drives.emplace_back(item.id, std::move(*drive));
+        }
+      } else if (item.drive.empty() || mounted(item.drive)) {
+        found.gone.push_back(item.id);
+      } else {
+        found.away.insert(item.path);
+      }
+    }
+    return found;
   }
 
   std::size_t byteLimit(std::string_view mime) {

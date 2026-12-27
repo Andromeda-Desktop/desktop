@@ -57,8 +57,11 @@ protected:
   LinkPhoneState(const LinkPhoneState&) = delete;
   LinkPhoneState& operator=(const LinkPhoneState&) = delete;
 
-  // Devices, DeviceStatus, Grants and NotificationCounts, from GetAll or PropertiesChanged.
+  // Devices, DeviceStatus, Grants and NotificationCounts, from GetAll or PropertiesChanged. A call goes with its
+  // phone's status, which lasts as long as the phone's session: nobody reports the call's end after that. Devices would
+  // not do, since a phone that only misses a heartbeat is not connected there for a moment.
   void applyPhoneProperties(const std::map<std::string, sdbus::Variant>& properties);
+  // Everything the daemon said, the call included: its bus owner is gone.
   void clearPhoneState();
   // A Call signal: ringing or active sets the call, any other state ends that phone's call.
   void applyCall(

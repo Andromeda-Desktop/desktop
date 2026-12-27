@@ -820,6 +820,7 @@ PipeWireService::PipeWireService() {
     // Until setAway says who is at the screen.
     m_awayProfiles.leave();
   }
+  noctalia::pipewire::SpeakerAutoMute::recover();
 
   m_loop = pw_loop_new(nullptr);
   if (m_loop == nullptr) {

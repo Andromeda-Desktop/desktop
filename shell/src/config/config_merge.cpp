@@ -31,7 +31,9 @@ namespace andromeda::config {
         return files;
       }
       for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-        if (entry.is_regular_file() && entry.path().extension() == ".toml") {
+        // A link that loops or leads into a closed folder has no readable type: it is not a settings file, and no error.
+        std::error_code typeEc;
+        if (entry.is_regular_file(typeEc) && entry.path().extension() == ".toml") {
           files.push_back(entry.path());
         }
       }

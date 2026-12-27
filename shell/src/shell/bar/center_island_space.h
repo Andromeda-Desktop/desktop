@@ -37,6 +37,9 @@ struct CenterIslandSpace {
   // The bar shows running things in its own live places (LivePlacesWidget) or in the pills beside the clock
   // (LivePillWidget), so the island leaves them to it; at rest it still keeps a call and a recording.
   bool livePlaces = false;
+  bool besidePills = false; // the bar's own pills stand right beside the clock, which keeps to the room they leave it
+  float clockRoom = 0.0F; // the widest the clock may be between them
+  std::int32_t clockOffset = 0; // the clock's middle from the middle of the bar, right of it above 0
   IslandLane lane = IslandLane::Row;
   float scale = 1.0F;             // the bar's content scale (ui_scale included): the island's layout scale
   float opacity = 1.0F;           // follows the bar's auto-hide fade

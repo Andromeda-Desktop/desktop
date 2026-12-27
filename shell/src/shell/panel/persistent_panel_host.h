@@ -56,6 +56,8 @@ public:
   void close(const std::string& id);
   void toggle(const std::string& id, wl_output* output, std::string_view context);
   void closeAll();
+  // Closes the panels on an output that is going away: the compositor has closed their surfaces.
+  void onOutputRemoved(wl_output* output);
   [[nodiscard]] bool isOpen(std::string_view id) const noexcept;
   [[nodiscard]] bool anyOpen() const noexcept { return !m_instances.empty(); }
   [[nodiscard]] std::optional<LayerPopupParentContext> popupParentContext(std::string_view id) const noexcept;

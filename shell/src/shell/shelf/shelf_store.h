@@ -52,6 +52,7 @@ namespace shelf {
                       std::function<void(bool)> finish);
     std::map<std::filesystem::path, Detail> m_details;
     std::set<std::filesystem::path> m_describing;
+    std::set<std::filesystem::path> m_away; // held files whose drive was not mounted at the last look
     std::shared_ptr<bool> m_drop;
     DirectoryWatcher* m_dirs = nullptr;
     std::map<std::filesystem::path, DirectoryWatcher::WatchId> m_watches;

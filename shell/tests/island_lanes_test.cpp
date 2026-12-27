@@ -4,6 +4,8 @@
 
 #include "tests/test_check.h"
 
+#include <tuple>
+
 int main() {
   using namespace island_lanes;
   const auto bar = [](Lane start, Lane center, Lane end) {
@@ -46,5 +48,21 @@ int main() {
   side.position = "left";
   apply(side);
   TEST_CHECK(side.centerWidgets.empty() && side.endWidgets == kEnd);
+
+  // In one piece the untouched bar says the same, its clock included; one the user arranged stays.
+  for (const auto& [startLane, centerLane, endLane] : {std::tuple{unset.startWidgets, Lane{}, unset.endWidgets}, std::tuple{kStart, kCenter, kEnd}}) {
+    BarConfig whole;
+    whole.islands = false;
+    whole.startWidgets = startLane;
+    whole.centerWidgets = centerLane;
+    whole.endWidgets = endLane;
+    resolve(whole);
+    TEST_CHECK(whole.startWidgets == kWholeStart && whole.centerWidgets.empty() && whole.endWidgets == kWholeEnd);
+  }
+  BarConfig arranged;
+  arranged.islands = false;
+  arranged.endWidgets = {"clock"};
+  resolve(arranged);
+  TEST_CHECK(arranged.startWidgets == unset.startWidgets && arranged.endWidgets == Lane{"clock"});
   return 0;
 }

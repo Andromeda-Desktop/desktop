@@ -77,11 +77,13 @@ _sources = files(
   'src/dbus/picture_text/dbus_picture_text_client.cpp',
   'src/dbus/picture_text/picture_text.cpp',
   'src/dbus/picture_text/picture_text_settings.cpp',
+  'src/dbus/speech/dbus_speech_client.cpp',
   'src/dbus/shell1/shell_text_client.cpp',
   'src/dbus/link/link_lock_client.cpp',
   'src/dbus/link/link_phone_state.cpp',
   'src/dbus/network/iwd_diagnostics.cpp',
   'src/dbus/network/network_lock_client.cpp',
+  'src/dbus/network/agent_registration.cpp',
   'src/dbus/network/iwd_secret_agent.cpp',
   'src/dbus/network/iwd_service.cpp',
   'src/dbus/network/enterprise_cert_store.cpp',
@@ -110,6 +112,7 @@ _sources = files(
   'src/system/app_graphics.cpp',
   'src/system/default_apps.cpp',
   'src/system/index_client.cpp',
+  'src/system/index_files.cpp',
   'src/system/index_search.cpp',
   'src/system/launch_context.cpp',
   'src/system/open_terminal_here.cpp',
@@ -175,6 +178,8 @@ desk_system_dep = declare_dependency(
 
 test('picture_text', executable('picture_text_test', 'tests/picture_text_test.cpp', 'src/dbus/picture_text/picture_text.cpp',
   dependencies: dependency('glib-2.0'), include_directories: _inc))
+test('index_files', executable('index_files_test', 'tests/index_files_test.cpp', link_with: desk_system_lib,
+  dependencies: _deps, include_directories: _inc))
 _dbus_run_session = find_program('dbus-run-session', required: false)
 if _dbus_run_session.found()
   test('picture_text_client', _dbus_run_session, args: ['--',
@@ -182,6 +187,12 @@ if _dbus_run_session.found()
       dependencies: _deps, include_directories: _inc)])
   test('shell_text_client', _dbus_run_session, args: ['--',
     executable('shell_text_client_test', 'tests/shell_text_client_test.cpp', link_with: desk_system_lib,
+      dependencies: _deps, include_directories: _inc)])
+  test('secret_agents', _dbus_run_session, args: ['--',
+    executable('secret_agents_test', 'tests/secret_agents_test.cpp', link_with: desk_system_lib,
+      dependencies: _deps, include_directories: _inc)])
+  test('network_manager', _dbus_run_session, args: ['--',
+    executable('network_manager_test', 'tests/network_manager_test.cpp', link_with: desk_system_lib,
       dependencies: _deps, include_directories: _inc)])
 endif
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compositors/area_scroller.h"
 #include "capture/still_request.h"
 #include "compositors/ext_foreign_toplevels.h"
 #include "compositors/wayland_toplevels.h"
@@ -46,7 +47,7 @@ public:
   void setToplevelTitleCallback(std::function<void(bool active)> callback);
   // dsk_shell_v1: keybind actions, lock-key state, and system bells from the compositor. grant is nonzero when the
   // user's own input ran the command (version 8 user_action); nameActivationToken hands it back with the token the
-  // command made.
+  // command made. What the compositor itself sent before (its configuration problems, a plain start) comes at once.
   void setShellActionCallback(std::function<void(const std::string& command, std::uint32_t grant)> callback);
   void nameActivationToken(std::uint32_t grant, const std::string& token);
   void registerSettings(wl_surface* surface);
@@ -104,6 +105,10 @@ public:
   // when `sharedMemory` and else as dmabufs. Null on an older compositor.
   std::unique_ptr<StillRequest>
   captureStill(capture_session::SessionId session, bool pointer, bool sharedMemory, StillRequest::Callback onResult);
+  // dsk_shell_v1 version 19: wheel steps to the window under a point of `output`, in its logical coordinates. Null on
+  // an older compositor.
+  [[nodiscard]] bool canScrollAreas() const;
+  std::unique_ptr<capture::AreaScroller> areaScroller(wl_output* output, int x, int y, std::function<void()> gone);
   void setFrameFrozenCallback(std::function<void(std::uint32_t serial)> callback);
   // dsk_shell_v1 version 16: keyboard help. The modifier masks are dsk_shell_v1.accessibility_modifier.
   struct StickyModifiers {
@@ -297,6 +302,9 @@ private:
   dsk_shell_v1* m_desktopShell = nullptr;
   std::vector<WaylandGlobalShortcutsSession*> m_globalShortcutsSessions;
   std::function<void(const std::string&, std::uint32_t)> m_shellActionCallback;
+  // A process that takes no actions (the lock screen) never empties it.
+  static constexpr std::size_t kEarlyShellActions = 8;
+  std::vector<std::string> m_earlyShellActions;
   std::function<wl_surface*()> m_settingsShortcut;
   std::function<wl_surface*()> m_activityShortcut;
   std::function<wl_surface*()> m_wallpaperShortcut;

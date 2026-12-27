@@ -3,18 +3,19 @@
 #include "config/config_types.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/core/wallpaper_types.h"
+#include "shell/wallpaper/external_outputs.h"
 #include "shell/wallpaper/wallpaper_day.h"
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
 #include "system/day_night_schedule.h"
 #include "ui/signal.h"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_set>
 #include <vector>
 
 class ConfigService;
@@ -49,8 +50,9 @@ public:
   void onOutputChange();
   // Mark an output as driven by an external wallpaper source (e.g. an mpvpaper plugin):
   // its Background surface is torn down so the external surface shows through. Runtime-only
-  // (not persisted) — it clears on restart and is re-asserted by the owner.
-  void setOutputExternallyManaged(const std::string& connector, bool managed);
+  // (not persisted) — it clears on restart and with its owner, and is re-asserted by the owner.
+  void setOutputExternallyManaged(std::uint64_t ownerId, const std::string& connector, bool managed);
+  void releaseExternallyManagedOutputs(std::uint64_t ownerId);
   [[nodiscard]] std::vector<WallpaperChange> onStateChange();
   // A Focus wallpaper shown on every output instead of the saved paths, which stay unchanged; empty: none.
   void setFocusPath(std::string path);
@@ -131,6 +133,14 @@ private:
       const Color& color
   );
   void onImageChanged(WallpaperInstance& instance);
+  [[nodiscard]] SharedTextureCache::Lease leaseImage(WallpaperInstance& instance, const std::string& path);
+  void releaseIdleSource(WallpaperInstance& instance);
+  void copySource(WallpaperInstance& instance, const std::array<std::int64_t, 5>& id);
+  void returnSource(WallpaperInstance& instance);
+  void leaseReleasedSource(WallpaperInstance& instance, bool fromCopy);
+  void failReturn(WallpaperInstance& instance);
+  void abandonReturn(WallpaperInstance& instance);
+  void finishReturn(WallpaperInstance& instance);
   static void cancelLoading(WallpaperInstance& instance);
   static void releaseFirstFrame(WallpaperInstance& instance);
   [[nodiscard]] TextureCoverage textureCoverage(const WallpaperInstance& instance) const;
@@ -168,5 +178,5 @@ private:
   Signal<>::ScopedConnection m_paletteConn;
   Signal<> m_changed;
   std::vector<std::unique_ptr<WallpaperInstance>> m_instances;
-  std::unordered_set<std::string> m_externallyManagedOutputs;
+  wallpaper::ExternalOutputs m_externallyManagedOutputs;
 };

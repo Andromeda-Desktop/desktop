@@ -57,6 +57,13 @@ namespace {
     }
   };
 
+  enum class MidRefresh { Nothing, Disable, AskAgain };
+
+  struct Outcome {
+    std::size_t events = 0;
+    int nextWakeMs = -1;
+  };
+
   void writeConfig(const std::filesystem::path& path, const std::filesystem::path& vdir, bool enabled) {
     std::ofstream file(path);
     file << "[calendar]\nenabled = " << (enabled ? "true" : "false") << "\n[calendar.account.work]\ntype = \"vdir\"\n"
@@ -72,8 +79,8 @@ namespace {
     return buf;
   }
 
-  // Returns the number of events after the vdir reply arrives; the config change (if any) lands before it.
-  std::size_t eventsAfterLateReply(const std::filesystem::path& root, bool disableMidRefresh) {
+  // What the service shows once the vdir reply arrives, and when it wakes next; `mid` happens before the reply.
+  Outcome afterLateReply(const std::filesystem::path& root, MidRefresh mid) {
     const auto configPath = root / "config" / "andromeda" / "shell" / "config.toml";
     const auto vdir = root / "vdir";
     writeConfig(configPath, vdir, true);
@@ -92,7 +99,7 @@ namespace {
     while (!calendar.accountStatus(account).phase.has_value()) {
       if (std::chrono::steady_clock::now() > deadline) {
         expect(false, "refresh did not start");
-        return 0;
+        return {};
       }
       calendar.tick();
       if (calendar.accountStatus(account).phase.has_value()) {
@@ -107,26 +114,31 @@ namespace {
       }
     }
 
-    if (disableMidRefresh) {
+    if (mid == MidRefresh::Disable) {
       writeConfig(configPath, vdir, false);
       config.forceReload();
+    } else if (mid == MidRefresh::AskAgain) {
+      calendar.requestRefresh();
     }
-    // The worker reply is still queued in DeferredCall: only this pump delivers it.
+    // The worker reply is still queued in DeferredCall: only this pump delivers it. Other work, such as a save of the
+    // state file, may report there too, so it goes on until nothing came for a moment.
     const auto replyBy = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     std::size_t delivered = 0;
-    while (delivered == 0 && std::chrono::steady_clock::now() < replyBy) {
+    bool quiet = false;
+    while ((delivered == 0 || !quiet) && std::chrono::steady_clock::now() < replyBy) {
       auto calls = DeferredCall::takePending();
       for (auto& call : calls) {
         call();
       }
-      delivered = calls.size();
+      delivered += calls.size();
       pollfd pfd{.fd = DeferredCall::wakeFd(), .events = POLLIN, .revents = 0};
-      if (delivered == 0 && poll(&pfd, 1, 10) > 0) {
+      quiet = calls.empty() && poll(&pfd, 1, 200) == 0;
+      if (!quiet) {
         DeferredCall::drainWakeFd();
       }
     }
-    expect(delivered == 1, "exactly the worker reply was delivered after the refresh started");
-    return calendar.snapshot().events.size();
+    expect(delivered > 0 && quiet, "the worker reply was delivered after the refresh started");
+    return {.events = calendar.snapshot().events.size(), .nextWakeMs = calendar.pollTimeoutMs()};
   }
 
 } // namespace
@@ -151,10 +163,22 @@ int main() {
         << "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
   }
 
-  expect(eventsAfterLateReply(root, false) == 1, "enabled calendar should publish the vdir event");
-  removeTree(root / "cache");
-  std::filesystem::create_directories(root / "cache");
-  expect(eventsAfterLateReply(root, true) == 0, "a reply after the calendar was disabled must not publish events");
+  const auto fresh = [&root] {
+    removeTree(root / "cache");
+    std::filesystem::create_directories(root / "cache");
+  };
+  const Outcome quiet = afterLateReply(root, MidRefresh::Nothing);
+  expect(quiet.events == 1, "enabled calendar should publish the vdir event");
+  expect(quiet.nextWakeMs > 0, "a finished refresh should not start again at once");
+  fresh();
+  const Outcome again = afterLateReply(root, MidRefresh::AskAgain);
+  expect(again.events == 1, "a refresh asked for during another must not drop its events");
+  expect(again.nextWakeMs == 0, "a refresh asked for during another should start when that one ends");
+  fresh();
+  expect(
+      afterLateReply(root, MidRefresh::Disable).events == 0,
+      "a reply after the calendar was disabled must not publish events"
+  );
 
   removeTree(root);
   return g_failures == 0 ? 0 : 1;

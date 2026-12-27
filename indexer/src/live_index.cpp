@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <ctime>
+#include <random>
 #include <unordered_map>
 #include <vector>
 
@@ -37,7 +38,9 @@ namespace andromeda::index {
     }
   } // namespace
 
-  LiveIndex::LiveIndex(IndexDb& db, const std::vector<std::filesystem::path>& roots) : m_db(db) {
+  // Not the first folder: a program that never runs long would read the same ones again each time.
+  LiveIndex::LiveIndex(IndexDb& db, const std::vector<std::filesystem::path>& roots)
+      : m_db(db), m_rereadFrom(std::random_device{}()) {
     for (const std::filesystem::path& root : roots) {
       addRoot(root, false);
     }
@@ -49,7 +52,7 @@ namespace andromeda::index {
     m_roots.push_back({.path = path.string(), .device = read ? st.st_dev : 0, .opened = opened});
   }
 
-  void LiveIndex::setRoots(const SearchRoots& roots) {
+  bool LiveIndex::setRoots(const SearchRoots& roots) {
     // The kernel drops the watches of an unmounted drive: an opened drive whose root lost its watch was taken out, and
     // the one there now may be another.
     readEvents();
@@ -73,10 +76,10 @@ namespace andromeda::index {
       });
       m_db.removeTree(root.path);
     }
-    m_db.commit();
+    bool written = m_db.commit();
     std::vector<std::filesystem::path> all = roots.kept;
     all.insert(all.end(), roots.opened.begin(), roots.opened.end());
-    m_db.setRoots(all);
+    written = m_db.setRoots(all) && written;
     m_roots.clear();
     for (const std::filesystem::path& root : roots.kept) {
       addRoot(root, false);
@@ -90,6 +93,7 @@ namespace andromeda::index {
         markDirty(*id, root.path);
       }
     }
+    return written;
   }
 
   const LiveIndex::Root* LiveIndex::rootOf(const std::string& path) const {
@@ -170,6 +174,10 @@ namespace andromeda::index {
         offset += static_cast<ssize_t>(sizeof(inotify_event) + event->len);
         if ((event->mask & IN_Q_OVERFLOW) != 0) {
           markChanged();
+          // A file written in place does not change its folder's time.
+          for (const auto& [wd, folder] : m_byWatch) {
+            markDirty(folder.id, folder.path);
+          }
           continue;
         }
         const auto it = m_byWatch.find(event->wd);
@@ -203,12 +211,18 @@ namespace andromeda::index {
       return true;
     }
     const auto until = deadline(budget);
+    std::vector<decltype(m_dirty)::node_type> read;
     m_db.begin();
     do {
-      const auto next = m_dirty.extract(m_dirty.begin());
-      rescan(next.key().second, next.mapped());
-    } while (!m_dirty.empty() && std::chrono::steady_clock::now() < until);
-    m_db.commit();
+      read.push_back(m_dirty.extract(m_dirty.begin()));
+      rescan(read.back().key().second, read.back().mapped());
+    } while (!m_dirty.empty() && !m_db.failed() && std::chrono::steady_clock::now() < until);
+    m_writeFailed = !m_db.commit();
+    if (m_writeFailed) {
+      for (auto& folder : read) {
+        m_dirty.insert(std::move(folder));
+      }
+    }
     return m_dirty.empty();
   }
 
@@ -226,13 +240,15 @@ namespace andromeda::index {
     }
   }
 
-  void LiveIndex::beginSweep() {
+  void LiveIndex::beginSweep(std::size_t reread) {
     if (m_sweep == SweepState::Running) {
       return;
     }
     m_sweepFolders = m_db.folders();
     m_sweepNext = 0;
     m_sweep = SweepState::Running;
+    m_rereadFrom = m_sweepFolders.empty() ? 0 : m_rereadFrom % m_sweepFolders.size();
+    m_rereadEnd = std::min(m_rereadFrom + reread, m_sweepFolders.size());
   }
 
   bool LiveIndex::sweepSlice(std::chrono::milliseconds budget) {
@@ -247,13 +263,23 @@ namespace andromeda::index {
       }
       const Folder& folder = m_sweepFolders[m_sweepNext];
       // A flush between slices may have removed this folder and handed its id to a new row: check it still is ours.
-      if (mtimeOf(folder.path) != folder.mtime && m_db.idOf(folder.path) == folder.id) {
+      if ((mtimeOf(folder.path) != folder.mtime || rereads(m_sweepNext)) && m_db.idOf(folder.path) == folder.id) {
         markDirty(folder.id, folder.path);
       }
     }
+    m_rereadFrom = m_rereadEnd;
     m_sweepFolders = {};
     m_sweep = SweepState::Idle;
     return true;
+  }
+
+  bool LiveIndex::rereads(std::size_t position) const {
+    const Folder& folder = m_sweepFolders[position];
+    if (position < m_rereadFrom || position >= m_rereadEnd || m_watchOf.contains(folder.id)) {
+      return false;
+    }
+    const Root* root = rootOf(folder.path);
+    return root != nullptr && !root->opened;
   }
 
   void LiveIndex::rescan(std::int64_t id, const Dirty& folder) {
@@ -264,6 +290,8 @@ namespace andromeda::index {
       return;
     }
     const bool isRoot = path == root->path;
+    // Taken before the folder is read: a change while it is read gives it a newer time, and the next sweep sees that.
+    const std::int64_t mtime = mtimeOf(path);
     std::vector<DiskEntry> entries;
     const FolderRead read = readFolder(path, isRoot, root->device, entries);
     if (read == FolderRead::Missing) {
@@ -311,8 +339,6 @@ namespace andromeda::index {
       }
       m_db.removeTree(child.id);
     }
-    // The folder's own time is recorded after its rows match the disk, so sweep() sees it as settled.
-    const std::int64_t mtime = mtimeOf(path);
     m_db.update(id, mtime, 0);
     if (folder.added && mtime < recentSince()) {
       unwatch(id);

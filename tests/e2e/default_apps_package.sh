@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # P7 (docs/apps.md): in an Andromeda session with a clean HOME, the package's own apps are the defaults:
-# Files for folders, Photos (in the Files build) for images, Viewer for PDFs, Player for audio and video, Text Editor for text.
-# Installs the four app build dirs
+# Files for folders, Photos (in the Files build) for images, Viewer for PDFs, Player for audio and video, Text Editor for text, App Store for downloaded apps.
+# Installs the five app build dirs
 # (no rebuild) and session/applications/andromeda-mimeapps.list into a staging prefix, as pkg/PKGBUILD does.
 # Fails when `xdg-mime query default` gives another app for a type, or when a default names a .desktop file that
 # is not installed. A session that is not Andromeda (XDG_CURRENT_DESKTOP=GNOME) must keep its own defaults.
@@ -11,7 +11,7 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 
-for app in files viewer player editor; do
+for app in files viewer player editor store; do
   [[ -f $ROOT/apps/$app/build/meson-private/install.dat ]] || { echo "SKIP: apps/$app/build is not built"; exit 77; }
   meson install -C "$ROOT/apps/$app/build" --destdir "$STAGE" --skip-subprojects --no-rebuild --quiet > /dev/null
 done
@@ -37,6 +37,7 @@ declare -A want=(
   [audio/mpeg]=dev.andromeda.Player.desktop [audio/flac]=dev.andromeda.Player.desktop
   [video/mp4]=dev.andromeda.Player.desktop [video/x-matroska]=dev.andromeda.Player.desktop
   [text/plain]=dev.andromeda.TextEditor.desktop [text/markdown]=dev.andromeda.TextEditor.desktop
+  [application/vnd.debian.binary-package]=dev.andromeda.AppStore.desktop [application/vnd.appimage]=dev.andromeda.AppStore.desktop
 )
 for mime in "${!want[@]}"; do
   got=$(query andromeda "$mime")

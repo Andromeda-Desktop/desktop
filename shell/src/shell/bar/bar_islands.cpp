@@ -296,11 +296,13 @@ namespace bar_detail {
     // Two neighbouring islands of one lane sit islandGap apart: the break spans the gap and both facing insets. A whole
     // island ends where its content does, so it has none.
     float barIslandBreakExtent(
-        const BarConfig& config, std::size_t lane, const SpacerWidget& spacer, bool wholeBefore, bool wholeAfter
+        const BarConfig& config, float clockWidth, std::size_t lane, const SpacerWidget& spacer, bool wholeBefore,
+        bool wholeAfter
     ) {
       if (spacer.keepsClockRoom()) {
         // Whole islands stand on both sides of the clock, islandGap from it.
-        return std::round((Tokens::componentIslandCenterRestWidth + 2.0F * Tokens::componentIslandGap) * config.scale);
+        const float clock = clockWidth > 0.0F ? clockWidth : Tokens::componentIslandCenterRestWidth * config.scale;
+        return std::round(clock + 2.0F * Tokens::componentIslandGap * config.scale);
       }
       const IslandInsets inset = barIslandInsets(config, lane);
       return std::round(Tokens::componentIslandGap * config.scale) + (wholeBefore ? 0.0F : inset.end)
@@ -342,8 +344,10 @@ namespace bar_detail {
         }
       }
       for (std::size_t k = 0; k < breaks.size(); ++k) {
-        const bool active = instance.barConfig.islands && hasContent[k] && hasContent[k + 1];
-        const float extent = active ? barIslandBreakExtent(instance.barConfig, lane, *breaks[k], whole[k], whole[k + 1]) : 0.0F;
+        // The clock is there whatever stands beside it, so one pill is enough to need its room.
+        const bool beside = breaks[k]->keepsClockRoom() ? hasContent[k] || hasContent[k + 1] : hasContent[k] && hasContent[k + 1];
+        const bool active = instance.barConfig.islands && beside;
+        const float extent = active ? barIslandBreakExtent(instance.barConfig, instance.clockWidth, lane, *breaks[k], whole[k], whole[k + 1]) : 0.0F;
         if (breaks[k]->setBreakExtent(extent)) {
           breaks[k]->layout(renderer, areaW, areaH);
         }

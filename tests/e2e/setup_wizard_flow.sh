@@ -85,7 +85,7 @@ with_noctalia '
   tip() {
     grim -g "$left,$((footer - 500 * pct / 100)) $((right - left))x$((460 * pct / 100))" "$OUT/done.png" &&
       magick "$OUT/done.png" -colorspace Gray -resize 300% -negate -threshold 35% "$OUT/done-ocr.png" &&
-      tesseract "$OUT/done-ocr.png" - --psm 11 2> /dev/null | grep -qi "icon in the bar"
+      tesseract "$OUT/done-ocr.png" - --psm 11 2> /dev/null | grep -qi "icon in the system bar"
   }
   poll_for 10 tip || fail "the last page does not say how to open Control Center"
   ! find "$HOME" -name .setup-complete | grep -q . || fail "marker written before Done"

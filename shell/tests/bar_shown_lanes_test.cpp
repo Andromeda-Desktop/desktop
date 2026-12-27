@@ -79,14 +79,18 @@ int main() {
   keepOtherLanes(own, ownWrites);
   TEST_CHECK(ownWrites.size() == 1);
 
-  // So is a bar in one piece.
+  // An untouched bar in one piece lists what it draws, and an edit keeps the other lanes.
   Config piece;
   piece.bars = {BarConfig{}};
   piece.bars[0].islands = false;
-  TEST_CHECK(shownLane(piece, start) == BarConfig{}.startWidgets && !laneAsShipped(piece, start));
+  TEST_CHECK(shownLane(piece, start) == island_lanes::kWholeStart && shownLane(piece, center).empty());
+  TEST_CHECK(shownLane(piece, end) == island_lanes::kWholeEnd && laneAsShipped(piece, end));
   Writes pieceWrites{{start, Lane{"clock"}}};
   keepOtherLanes(piece, pieceWrites);
-  TEST_CHECK(pieceWrites.size() == 1 && !laneToRestore(piece, start).has_value());
+  TEST_CHECK(written(pieceWrites, end) != nullptr && std::get<Lane>(*written(pieceWrites, end)) == island_lanes::kWholeEnd);
+  TEST_CHECK(written(pieceWrites, center) == nullptr);
+  piece.bars[0].startWidgets = {"clock"};
+  TEST_CHECK(laneToRestore(piece, end) == std::optional(island_lanes::kWholeEnd));
 
   // One screen of its own: the other lanes are kept there too, and the bar of the other screens is not touched.
   Config screen = fresh;

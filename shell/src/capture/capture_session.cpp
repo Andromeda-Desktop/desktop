@@ -45,6 +45,16 @@ namespace capture_session {
       return {.session = session, .copy = std::move(copy), .file = Encoding{.toFile = outputs.file}};
     }
 
+    // The picture of `session` is taken: it goes to the editor, or to the clipboard and the file.
+    void deliverTaken(State& state, SessionId session, const Outputs& outputs, Effects& effects) {
+      if (outputs.editor) {
+        effects.emplace_back(OpenEditor{session});
+        state.phase = Idle{};
+        return;
+      }
+      state.phase = Delivering{.delivery = startDelivery(state, session, outputs, effects)};
+    }
+
     // Ends a session that waits for its timer, as a cancel or a lock does.
     void endCountdown(State& state, std::optional<SessionId> only, Effects& effects) {
       const auto* counting = std::get_if<Counting>(&state.phase);
@@ -52,6 +62,18 @@ namespace capture_session {
         effects.emplace_back(StopCountdown{counting->session});
         state.phase = Idle{};
       }
+    }
+
+    // Ends a session that grows its page, only the one named when `only` is set.
+    std::optional<SessionId> endPage(State& state, std::optional<SessionId> only, Effects& effects) {
+      const auto* growing = std::get_if<Growing>(&state.phase);
+      if (growing == nullptr || (only && *only != growing->session)) {
+        return std::nullopt;
+      }
+      const SessionId session = growing->session;
+      effects.emplace_back(StopPage{session});
+      state.phase = Idle{};
+      return session;
     }
 
     // Ends the session that waits for its still or for its selection, only the one named when `only` is set.
@@ -80,7 +102,7 @@ namespace capture_session {
                 state.phase = Idle{};
                 return selecting.session;
               },
-              [](const AnyOf<Idle, Counting, Reading, Delivering> auto&) -> std::optional<SessionId> {
+              [](const AnyOf<Idle, Counting, Reading, Growing, Delivering> auto&) -> std::optional<SessionId> {
                 return std::nullopt;
               },
           },
@@ -155,6 +177,8 @@ namespace capture_session {
                 startStill(state, event, effects);
               },
               [&](const Selecting& selecting) { effects.emplace_back(FocusOverlay{selecting.session}); },
+              // Print again is Done: the page that grows is the picture, and no new still is taken.
+              [&](const Growing& growing) { effects.emplace_back(FinishPage{growing.session}); },
               // One picture at a time: the running session has its still on the way or in use, or its timer runs.
               [](const AnyOf<Stilling, Counting, Reading> auto&) {},
           },
@@ -162,8 +186,13 @@ namespace capture_session {
       );
     }
 
+    // While a page grows no still is held, so the screen that went is the page's.
     void on(State& state, const ScreenRemoved&, Effects& effects) {
-      if (const auto session = endUnpicked(state, std::nullopt, effects)) {
+      auto session = endUnpicked(state, std::nullopt, effects);
+      if (!session) {
+        session = endPage(state, std::nullopt, effects);
+      }
+      if (session) {
         effects.emplace_back(TellUser{.session = *session, .failure = Failure::ScreenRemoved, .reason = {}});
       }
     }
@@ -172,6 +201,7 @@ namespace capture_session {
     void on(State& state, const ScreenLocked&, Effects& effects) {
       endCountdown(state, std::nullopt, effects);
       endUnpicked(state, std::nullopt, effects);
+      endPage(state, std::nullopt, effects);
     }
 
     void on(State& state, const Deliver& event, Effects& effects) {
@@ -186,7 +216,9 @@ namespace capture_session {
                 state.phase = Delivering{.delivery = delivery};
               },
               // A picture session keeps the phase.
-              [&](const AnyOf<Stilling, Selecting, Counting, Reading> auto&) { state.earlier.push_back(delivery); },
+              [&](const AnyOf<Stilling, Selecting, Counting, Reading, Growing> auto&) {
+                state.earlier.push_back(delivery);
+              },
           },
           phase
       );
@@ -224,7 +256,7 @@ namespace capture_session {
                   release();
                 }
               },
-              [&](const AnyOf<Idle, Counting, Delivering> auto&) { release(); },
+              [&](const AnyOf<Idle, Counting, Growing, Delivering> auto&) { release(); },
           },
           phase
       );
@@ -246,6 +278,13 @@ namespace capture_session {
                 }
                 const Outputs outputs = event.outputs.value_or(selecting.outputs);
                 effects.emplace_back(CloseOverlay{selecting.session});
+                // A page is taken from the live screen, with no timer before it.
+                if (const auto* page = std::get_if<PageTarget>(&event.target)) {
+                  state.phase = Growing{.session = selecting.session, .outputs = outputs};
+                  effects.emplace_back(ReleaseStill{selecting.session});
+                  effects.emplace_back(StartPage{.session = selecting.session, .target = *page, .outputs = outputs});
+                  return;
+                }
                 if (event.delay != 0) {
                   state.phase = Counting{.session = selecting.session, .target = event.target, .outputs = outputs};
                   effects.emplace_back(ReleaseStill{selecting.session});
@@ -257,7 +296,7 @@ namespace capture_session {
                     ReadBack{.session = selecting.session, .target = event.target, .outputs = outputs}
                 );
               },
-              [](const AnyOf<Idle, Stilling, Counting, Reading, Delivering> auto&) {},
+              [](const AnyOf<Idle, Stilling, Counting, Reading, Growing, Delivering> auto&) {},
           },
           phase
       );
@@ -266,6 +305,7 @@ namespace capture_session {
     void on(State& state, const Cancelled& event, Effects& effects) {
       endCountdown(state, event.session, effects);
       endUnpicked(state, event.session, effects);
+      endPage(state, event.session, effects);
     }
 
     void on(State& state, const CountdownDone& event, Effects& effects) {
@@ -281,7 +321,7 @@ namespace capture_session {
                 state.phase = Stilling{.session = session, .kind = counting.target, .outputs = counting.outputs};
                 effects.emplace_back(AskStill{session});
               },
-              [](const AnyOf<Idle, Stilling, Selecting, Reading, Delivering> auto&) {},
+              [](const AnyOf<Idle, Stilling, Selecting, Reading, Growing, Delivering> auto&) {},
           },
           phase
       );
@@ -296,14 +336,9 @@ namespace capture_session {
                   return;
                 }
                 effects.emplace_back(ReleaseStill{reading.session});
-                if (reading.outputs.editor) {
-                  effects.emplace_back(OpenEditor{reading.session});
-                  state.phase = Idle{};
-                  return;
-                }
-                state.phase = Delivering{.delivery = startDelivery(state, reading.session, reading.outputs, effects)};
+                deliverTaken(state, reading.session, reading.outputs, effects);
               },
-              [](const AnyOf<Idle, Stilling, Selecting, Counting, Delivering> auto&) {},
+              [](const AnyOf<Idle, Stilling, Selecting, Counting, Growing, Delivering> auto&) {},
           },
           phase
       );
@@ -323,10 +358,33 @@ namespace capture_session {
                 );
                 state.phase = Idle{};
               },
-              [](const AnyOf<Idle, Stilling, Selecting, Counting, Delivering> auto&) {},
+              [](const AnyOf<Idle, Stilling, Selecting, Counting, Growing, Delivering> auto&) {},
           },
           phase
       );
+    }
+
+    void on(State& state, const PageDone& event, Effects& effects) {
+      const Phase phase = state.phase;
+      std::visit(
+          Overload{
+              [&](const Growing& growing) {
+                if (growing.session != event.session) {
+                  return;
+                }
+                effects.emplace_back(StopPage{growing.session});
+                deliverTaken(state, growing.session, growing.outputs, effects);
+              },
+              [](const AnyOf<Idle, Stilling, Selecting, Counting, Reading, Delivering> auto&) {},
+          },
+          phase
+      );
+    }
+
+    void on(State& state, const PageFailed& event, Effects& effects) {
+      if (const auto session = endPage(state, event.session, effects)) {
+        effects.emplace_back(TellUser{.session = *session, .failure = Failure::Capture, .reason = event.reason});
+      }
     }
 
     void on(State& state, const ClipboardOffered& event, Effects& effects) {

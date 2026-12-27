@@ -175,7 +175,7 @@ pub(crate) struct ScopedTrash<'a> {
 pub(crate) fn trash_candidate(
     path: &Path,
     destination: &ScopedTrash<'_>,
-    check: impl FnOnce() -> io::Result<Option<(OwnedFd, OsString)>>,
+    check: impl Fn() -> io::Result<Option<(OwnedFd, OsString)>>,
 ) -> io::Result<Option<Trashed>> {
     let info_name = |entry: &Trashed| format!("{}.trashinfo", entry.name);
     let reserve = |entry: &Trashed| {
@@ -205,8 +205,8 @@ fn trash_into(
     trash_dir: &Path,
     stored: &Path,
     reserve: impl Fn(&Trashed) -> io::Result<fs::File>,
-    remove: impl FnOnce(&Trashed),
-    move_item: impl FnOnce(&Trashed) -> io::Result<bool>,
+    remove: impl Fn(&Trashed),
+    move_item: impl Fn(&Trashed) -> io::Result<bool>,
 ) -> io::Result<Option<Trashed>> {
     let base = path.file_name().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?.to_string_lossy();
     let base = shortened(&base);
@@ -224,6 +224,8 @@ fn trash_into(
         drop(info);
         match written.and_then(|()| move_item(&entry)) {
             Ok(true) => return Ok(Some(entry)),
+            // An item without its info file, left by a crash or another program, holds this name.
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => remove(&entry),
             result => {
                 remove(&entry);
                 return result.map(|_| None);
@@ -323,6 +325,31 @@ mod tests {
         fs::set_permissions(&info_dir, fs::Permissions::from_mode(0o755)).expect("chmod");
         assert_eq!(restore(&entry).expect("restore"), entry.original);
         assert!(!entry.info().exists());
+    }
+
+    #[test]
+    fn a_leftover_in_the_trash_does_not_block_its_name() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let (item, trash_dir) = (dir.path().join("a.txt"), dir.path().join("Trash"));
+        fs::create_dir_all(trash_dir.join("files")).expect("mkdir");
+        fs::create_dir_all(trash_dir.join("info")).expect("mkdir");
+        fs::write(trash_dir.join("files/a.txt"), "leftover").expect("write");
+        fs::write(&item, "mine").expect("write");
+        let entry = trash_into(
+            &item,
+            &trash_dir,
+            &item,
+            |entry| OpenOptions::new().write(true).create_new(true).open(entry.info()),
+            |entry| fs::remove_file(entry.info()).expect("info"),
+            |entry| Ok(renameat_with(CWD, &item, CWD, entry.file(), RenameFlags::NOREPLACE).map(|()| true)?),
+        )
+        .expect("trashed")
+        .expect("moved");
+        assert_eq!(entry.name, "a.txt.2");
+        assert_eq!(fs::read_to_string(entry.file()).expect("read"), "mine");
+        assert_eq!(fs::read_to_string(trash_dir.join("files/a.txt")).expect("read"), "leftover");
+        assert_eq!(fs::read_dir(trash_dir.join("info")).expect("info").count(), 1);
+        assert_eq!(restore(&entry).expect("restore"), item);
     }
 
     #[test]

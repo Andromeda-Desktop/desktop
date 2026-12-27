@@ -1,5 +1,7 @@
 #include "exif_date.h"
 
+#include "render/core/raw_preview.h"
+
 #include <array>
 #include <cerrno>
 #include <cmath>
@@ -365,14 +367,29 @@ namespace {
     }
     return true;
   }
+
+  // A turned photo keeps its place among the others: a second later, as an edit does, so thumbnails notice the change.
+  void keepTime(const std::filesystem::path& file, const struct stat& before) {
+    std::array<timespec, 2> times{timespec{.tv_sec = 0, .tv_nsec = UTIME_OMIT}, before.st_mtim};
+    times[1].tv_sec += 1;
+    ::utimensat(AT_FDCWD, file.c_str(), times.data(), 0);
+  }
 } // namespace
 
 bool rotateJpegClockwise(const std::filesystem::path& file) {
+  struct stat before{};
+  if (::stat(file.c_str(), &before) != 0) {
+    return false;
+  }
   const std::string head = readHead(file);
   const auto at = jpegOrientationOffset(head);
   if (!at && !jpegTiff(head) && head.size() >= 4 && static_cast<std::uint8_t>(head[0]) == 0xff &&
       static_cast<std::uint8_t>(head[1]) == 0xd8) {
-    return addOrientation(file, head, 6);
+    const bool ok = addOrientation(file, head, 6);
+    if (ok) {
+      keepTime(file, before);
+    }
+    return ok;
   }
   if (!at) {
     return false; // EXIF without an Orientation entry: adding one means rewriting its IFD
@@ -392,7 +409,11 @@ bool rotateJpegClockwise(const std::filesystem::path& file) {
   }
   io.seekp(static_cast<std::streamoff>(*at));
   io.write(out.data(), out.size());
-  return static_cast<bool>(io.flush());
+  if (!io.flush()) {
+    return false;
+  }
+  keepTime(file, before);
+  return true;
 }
 
 std::optional<std::chrono::system_clock::time_point> readDateTaken(const std::filesystem::path& file) {
@@ -437,7 +458,9 @@ namespace {
     }
     const std::string make = tiff.ascii(*ifd0, kTagMake);
     const std::string model = tiff.ascii(*ifd0, kTagModel);
-    out.camera = make.empty() || model.starts_with(make) ? model : model.empty() ? make : make + " " + model;
+    // "NIKON CORPORATION" and "NIKON D4" is one name; "SONY" and "ILCE-7M3" are two.
+    const std::string maker = make.substr(0, make.find(' '));
+    out.camera = make.empty() || model.starts_with(maker) ? model : model.empty() ? make : make + " " + model;
     out.taken = fromTiff(data);
     if (const auto exif = tiff.entry(*ifd0, kTagExifIfd); exif && exif->type == 4) {
       if (const auto ifd = tiff.u32(exif->at)) {
@@ -477,6 +500,9 @@ namespace {
 PhotoExif parsePhotoExif(std::string_view bytes) {
   if (bytes.starts_with("II*") || bytes.starts_with("MM")) {
     return photoFromTiff(bytes);
+  }
+  if (const std::string raw = raw_preview::exif({reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()}); !raw.empty()) {
+    return photoFromTiff(raw);
   }
   const auto tiff = jpegTiff(bytes);
   return tiff ? photoFromTiff(bytes.substr(tiff->first, tiff->second)) : PhotoExif{};

@@ -44,5 +44,8 @@ public:
   // A prompt for a one-time code, which must not get the password typed before it.
   [[nodiscard]] static bool asksForCode(std::string_view prompt);
   [[nodiscard]] static std::string currentUsername();
+  // Gives the reply pipe the helper got as stdout a descriptor of its own and points stdout at /dev/null: text that a
+  // PAM module prints would otherwise mix with the reply, and a right password would be refused. -1 on failure.
+  [[nodiscard]] static int moveRepliesOffStdout();
   [[nodiscard]] static int runHelperMode(int argc, char* argv[]);
 };

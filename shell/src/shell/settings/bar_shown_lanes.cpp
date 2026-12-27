@@ -48,6 +48,7 @@ namespace settings {
     Lane freshLane(const BarConfig& like, std::string_view name) {
       BarConfig fresh;
       fresh.position = like.position;
+      fresh.islands = like.islands;
       return laneOf(drawn(std::move(fresh)), name);
     }
 
@@ -77,7 +78,7 @@ namespace settings {
 
   bool laneAsShipped(const Config& cfg, const std::vector<std::string>& lanePath) {
     const auto bar = writtenBar(cfg, lanePath);
-    return bar.has_value() && bar->islands && shownLane(cfg, lanePath) == freshLane(*bar, lanePath.back());
+    return bar.has_value() && shownLane(cfg, lanePath) == freshLane(*bar, lanePath.back());
   }
 
   void
@@ -115,7 +116,6 @@ namespace settings {
   std::optional<std::vector<std::string>> laneToRestore(const Config& cfg, const std::vector<std::string>& lanePath) {
     const auto bar = writtenBar(cfg, lanePath);
     if (!bar.has_value()
-        || !bar->islands
         || lanePath.size() >= 5
         || laneOf(*bar, lanePath.back()) != laneOf(BarConfig{}, lanePath.back())
         || laneAsShipped(cfg, lanePath)) {

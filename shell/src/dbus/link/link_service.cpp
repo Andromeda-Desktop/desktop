@@ -135,6 +135,13 @@ LinkService::LinkService(
     m_outcome = LinkPairingOutcome{.paired = false, .detail = reason};
     notify();
   });
+  m_link->uponSignal("SharingAnswered")
+      .onInterface(kLinkInterface)
+      .call([this](const std::string& deviceId, const std::string& feature, bool allowed) {
+        if (m_sharingCallback) {
+          m_sharingCallback(deviceId, feature, allowed);
+        }
+      });
   m_link->uponSignal("Received")
       .onInterface(kLinkInterface)
       .call([this](const std::string& deviceId, const std::string& kind, const std::string& text) {
@@ -234,9 +241,17 @@ void LinkService::refresh() {
 }
 
 void LinkService::apply(const std::map<std::string, sdbus::Variant>& properties) {
-  const std::string callDevice = m_call.has_value() ? m_call->device : std::string();
+  const bool hadCall = m_call.has_value();
+  const std::string callDevice = hadCall ? m_call->device : std::string();
+  const auto statusBefore = m_status;
   applyPhoneProperties(properties);
-  if (m_call.has_value() && m_call->device != callDevice && m_activityCallback) {
+  // The buttons of a ringing call go with its phone's session.
+  for (const std::string& deviceId : m_callNotifications | std::views::keys | std::ranges::to<std::vector>()) {
+    if (statusBefore.contains(deviceId) && !m_status.contains(deviceId)) {
+      closeCallNotification(deviceId);
+    }
+  }
+  if (hadCall && (!m_call.has_value() || m_call->device != callDevice) && m_activityCallback) {
     m_activityCallback();
   }
   if (properties.contains("Devices")) {
@@ -344,9 +359,8 @@ void LinkService::apply(const std::map<std::string, sdbus::Variant>& properties)
 }
 
 void LinkService::detach() {
-  if (!m_available) {
-    return;
-  }
+  // Signals can come before the first properties do, so this runs whether or not the daemon was available yet.
+  const bool activity = m_call.has_value() || !m_transfers.empty();
   m_available = false;
   clearPhoneState();
   m_info.clear();
@@ -357,6 +371,24 @@ void LinkService::detach() {
   m_contactNames.clear();
   m_nearby.clear();
   m_pairing.reset();
+  m_phonesRinging.clear();
+  // Each map is emptied before its notifications close: their close handlers look into it.
+  for (auto& [id, transfer] : std::exchange(m_transfers, {})) {
+    closeTransferNotification(transfer.offerNotification);
+    closeTransferNotification(transfer.progressNotification);
+  }
+  m_callNotifications.clear();
+  for (const auto& [id, deviceId] : std::exchange(m_callDevices, {})) {
+    (void)m_notifications.close(id, CloseReason::ClosedByCall);
+  }
+  for (std::uint32_t* notification : {&m_hotspotNotice, &m_hotspotAsk}) {
+    if (const std::uint32_t shown = std::exchange(*notification, 0); shown != 0) {
+      (void)m_notifications.close(shown, CloseReason::ClosedByCall);
+    }
+  }
+  if (activity && m_activityCallback) {
+    m_activityCallback();
+  }
   notify();
 }
 
@@ -827,6 +859,22 @@ bool LinkService::connecting(const std::string& deviceId) const {
 namespace {
 
   // The daemon's typed refusal: error org.andromeda.Link1.Error.Refused with the reason as its message.
+  LinkRefusal refusal(const sdbus::Error& error) {
+    constexpr std::string_view kPrefix = "org.andromeda.Link1.Error.";
+    const std::string name = error.getName();
+    if (name == std::string(kPrefix) + "NotConnected") {
+      return LinkRefusal::Away;
+    }
+    if (name != std::string(kPrefix) + "Refused") {
+      return LinkRefusal::Failed;
+    }
+    const std::string why = error.getMessage();
+    return why == "not-allowed" ? LinkRefusal::NotAllowed
+        : why == "not-found"    ? LinkRefusal::NotFound
+        : why == "update"       ? LinkRefusal::TooOld
+                                : LinkRefusal::Failed;
+  }
+
   bool isDenied(const sdbus::Error& error) {
     return error.getName() == "org.andromeda.Link1.Error.Refused" && error.getMessage() == "denied";
   }
@@ -962,6 +1010,54 @@ LinkService::photoThumbnail(const std::string& deviceId, const std::string& path
         );
       });
   return nullptr;
+}
+
+void LinkService::listFiles(
+    const std::string& deviceId, const std::string& path,
+    std::function<void(std::optional<LinkRefusal>, std::vector<LinkFile>)> done
+) {
+  m_link->callMethodAsync("ListFiles")
+      .onInterface(kLinkInterface)
+      .withArguments(deviceId, path)
+      .uponReplyInvoke([done = std::move(done)](
+                           std::optional<sdbus::Error> error,
+                           std::vector<sdbus::Struct<std::string, bool, std::uint64_t, std::uint64_t>> entries
+                       ) {
+        if (error.has_value()) {
+          done(refusal(*error), {});
+          return;
+        }
+        std::vector<LinkFile> files;
+        files.reserve(entries.size());
+        for (const auto& entry : entries) {
+          files.push_back({.name = entry.get<0>(), .folder = entry.get<1>(), .size = entry.get<2>()});
+        }
+        done(std::nullopt, std::move(files));
+      });
+}
+
+void LinkService::readFile(
+    const std::string& deviceId, const std::string& path, std::uint64_t offset, std::uint32_t length,
+    std::function<void(std::optional<LinkRefusal>, std::vector<std::uint8_t>)> done
+) {
+  m_link->callMethodAsync("ReadFile")
+      .onInterface(kLinkInterface)
+      .withArguments(deviceId, path, offset, length)
+      .uponReplyInvoke([done = std::move(done)](std::optional<sdbus::Error> error, std::vector<std::uint8_t> data) {
+        done(error.has_value() ? std::optional(refusal(*error)) : std::nullopt, std::move(data));
+      });
+}
+
+void LinkService::askSharing(
+    const std::string& deviceId, const std::string& feature, std::function<void(std::optional<LinkRefusal>)> done
+) {
+  m_link->callMethodAsync("AskSharing")
+      .onInterface(kLinkInterface)
+      .withArguments(deviceId, feature)
+      .uponReplyInvoke([done = std::move(done)](std::optional<sdbus::Error> error) {
+        logFailure("AskSharing", error);
+        done(error.has_value() ? std::optional(refusal(*error)) : std::nullopt);
+      });
 }
 
 void LinkService::savePhoto(
@@ -1122,16 +1218,11 @@ void LinkService::onCall(
     }
     return;
   }
-  const auto shown = m_callNotifications.find(deviceId);
   if (state != "ringing") {
-    if (shown != m_callNotifications.end()) {
-      const std::uint32_t id = shown->second;
-      m_callNotifications.erase(shown);
-      m_callDevices.erase(id);
-      (void)m_notifications.close(id, CloseReason::ClosedByCall);
-    }
+    closeCallNotification(deviceId);
     return;
   }
+  const auto shown = m_callNotifications.find(deviceId);
   const std::string caller =
       !name.empty() ? name : (!number.empty() ? number : i18n::tr("notifications.internal.link-call-unknown"));
   NotificationRequest request;
@@ -1152,6 +1243,17 @@ void LinkService::onCall(
     m_callNotifications[deviceId] = id;
     m_callDevices[id] = deviceId;
   }
+}
+
+void LinkService::closeCallNotification(const std::string& deviceId) {
+  const auto shown = m_callNotifications.find(deviceId);
+  if (shown == m_callNotifications.end()) {
+    return;
+  }
+  const std::uint32_t id = shown->second;
+  m_callNotifications.erase(shown);
+  m_callDevices.erase(id);
+  (void)m_notifications.close(id, CloseReason::ClosedByCall);
 }
 
 void LinkService::stopRinging() {

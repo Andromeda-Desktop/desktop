@@ -54,7 +54,9 @@ namespace andromeda {
     void setTarget(CloseSnapshotId id, const wlr_box& box, const std::array<double, 4>& speed);
     // Takes the snapshot off the screen and returns what it showed; nullopt once it has finished.
     [[nodiscard]] std::optional<WindowMotion> take(CloseSnapshotId id);
-    // End a held snapshot; it is reaped at the end of the current animation tick.
+    // Show a snapshot unchanged until release() or the longest hold; its lifecycle runs from there.
+    void hold(CloseSnapshotId id);
+    // Let a held snapshot go on; one captured held has no lifecycle and is reaped at the end of the current tick.
     void release(CloseSnapshotId id);
     // Ends a snapshot for an owner whose scene tree goes first. During an animation tick it is hidden, moved off the
     // owner's tree and reaped at the end of that tick; outside one it is freed at once.

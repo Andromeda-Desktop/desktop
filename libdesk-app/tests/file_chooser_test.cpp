@@ -177,8 +177,8 @@ int main() {
   f.response("cancel", 0, "/duplicate");
   if (!f.fence())
     return 1;
-  ok &= check(queued.empty() && cancel == Paths{std::nullopt} && f.requests.at("queued").closes == 0,
-              "queued stale result is dropped and current user Cancel completes once");
+  ok &= check(queued == Paths{std::nullopt} && cancel == Paths{std::nullopt} && f.requests.at("queued").closes == 0,
+              "queued stale result completes as cancelled and current user Cancel completes once");
 
   Paths known, late, newest;
   a.openFile("", "known-old", collect(known));
@@ -187,14 +187,14 @@ int main() {
   a.openFile("", "alternate-late", collect(late));
   if (!f.fence())
     return 1;
-  ok &= check(f.requests.at("known-old").closes == 1 && known.empty(),
-              "superseded live dialog receives Request.Close without a Response");
+  ok &= check(f.requests.at("known-old").closes == 1 && known == Paths{std::nullopt},
+              "superseded live dialog receives Request.Close and its caller a cancel, without a Response");
   a.openFile("", "newest", collect(newest));
   if (!f.fence())
     return 1;
   auto& old = f.requests.at("alternate-late");
-  ok &= check(old.closes == 0 && old.actual != old.predicted && old.reply.has_value(),
-              "unreplied dialog waits for actual alternate handle");
+  ok &= check(old.closes == 0 && old.actual != old.predicted && old.reply.has_value() && late == Paths{std::nullopt},
+              "unreplied dialog waits for actual alternate handle, its caller does not");
   f.sendHandle("alternate-late");
   if (!f.until([&old] { return old.closes > 0; }))
     ok &= check(false, "late alternate handle was closed");
@@ -203,8 +203,8 @@ int main() {
   f.response("newest", 0, "/newest");
   if (!f.fence())
     return 1;
-  ok &= check(old.closes == 1 && late.empty() && known.empty() && newest == only("/newest"),
-              "late alternate path closed once and only the newest handler completes");
+  ok &= check(old.closes == 1 && late.size() == 1 && known.size() == 1 && newest == only("/newest"),
+              "late alternate path closed once and every handler completes once");
 
   Paths early, alternate;
   a.openFile("", "early", collect(early));

@@ -3,13 +3,24 @@ set -e
 case "$1" in
   configure)
     /usr/lib/andromeda/andromeda-update-helper --seed-migrations
+    # Compressed swap for a computer without any, from now on; nothing waits for it. Already set up: no change.
+    # debhelper's reload comes after these lines.
+    [ ! -d /run/systemd/system ] || systemctl daemon-reload || true
+    systemctl start --no-block andromeda-memory.service 2> /dev/null || true
     systemctl start andromeda-update-tonight.timer 2> /dev/null || true
     # An unused GPU sleeps from now on, not from the next boot.
     udevadm control --reload 2> /dev/null || true
     udevadm trigger --action=add --subsystem-match=pci --attr-match='class=0x03*' 2> /dev/null || true
     ;;
   triggered)
-    case " $2 " in *" /usr/share/andromeda/migrations "*) /usr/lib/andromeda/andromeda-update-helper --run-migrations ;; esac
+    # A failed script must not leave the package half configured, which stops apt for every other package. The next
+    # update runs it again and tells.
+    case " $2 " in
+      *" /usr/share/andromeda/migrations "*)
+        /usr/lib/andromeda/andromeda-update-helper --run-migrations ||
+          echo "andromeda-system: a migration failed; the next update tries it again" >&2
+        ;;
+    esac
     case " $2 " in *" /usr/bin "* | *" /usr/lib/andromeda "* | *" /usr/lib/xdg-desktop-portal-andromeda "*)
       /usr/lib/andromeda/andromeda-restart-replaced
       ;;
