@@ -134,6 +134,9 @@ void RenderTarget::resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight)
     return;
   }
 
+  if (m_bufferWidth != bufferWidth || m_bufferHeight != bufferHeight) {
+    m_spare = false; // EGL drops the buffer with the old size
+  }
   m_bufferWidth = bufferWidth;
   m_bufferHeight = bufferHeight;
 
@@ -144,37 +147,16 @@ void RenderTarget::resize(std::uint32_t bufferWidth, std::uint32_t bufferHeight)
 
 bool RenderTarget::isReady() const noexcept { return m_surfaceTarget != nullptr && m_surfaceTarget->isReady(); }
 
-void RenderTarget::noteDrawn(RenderContext& context, std::chrono::steady_clock::time_point at) {
-  m_lastDraw = at;
-  if (m_idleOwner == nullptr) {
-    m_idleOwner = &context;
-    context.trackIdleTarget(*this);
+void RenderTarget::releaseBuffers() {
+  if (m_surfaceTarget != nullptr) {
+    (void)m_surfaceTarget->releaseBuffers();
   }
-}
-
-void RenderTarget::releaseIdleBuffers(std::chrono::steady_clock::time_point before) {
-  if (m_keepsBuffers || m_lastDraw >= before || !isReady()) {
-    return;
-  }
-  if (m_surfaceTarget->releaseBuffers()) {
-    forgetPixels();
-  }
-  if (m_idleCallback) {
-    m_idleCallback();
-  }
-}
-
-void RenderTarget::setKeepsBuffers(bool keeps) {
-  if (std::exchange(m_keepsBuffers, keeps) && !keeps && m_idleOwner != nullptr) {
-    m_idleOwner->scheduleIdleSweep();
-  }
+  m_spare = false;
+  m_newBuffers = 0;
 }
 
 void RenderTarget::destroy() {
-  if (m_idleOwner != nullptr) {
-    m_idleOwner->untrackIdleTarget(*this);
-    m_idleOwner = nullptr;
-  }
+  releaseBuffers();
   if (m_surfaceTarget != nullptr) {
     m_surfaceTarget->destroy();
     m_surfaceTarget.reset();

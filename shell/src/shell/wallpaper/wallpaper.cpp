@@ -1450,6 +1450,11 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->surface->setConfigureCallback([this, inst](std::uint32_t width, std::uint32_t height) {
     const auto sw = static_cast<float>(width);
     const auto sh = static_cast<float>(height);
+    // Every panel that maps sends a configure; one of the same size leaves a released picture away.
+    if (inst->sourceReleased && inst->surface->parked() && inst->sceneRoot->width() == sw
+        && inst->sceneRoot->height() == sh) {
+      return;
+    }
     inst->sceneRoot->setSize(sw, sh);
     inst->fillNode->setPosition(0.0F, 0.0F);
     inst->fillNode->setSize(sw, sh);
@@ -1468,7 +1473,7 @@ void Wallpaper::createInstance(const WaylandOutput& output) {
   instance->surface->setAnimationManager(&instance->animations);
 
   instance->surface->setUpdateCallback([this, inst] { updateRendererState(*inst); });
-  instance->surface->renderTarget().setIdleCallback([this, inst] { releaseIdleSource(*inst); });
+  instance->surface->setParkedCallback([this, inst] { releaseIdleSource(*inst); });
   // A new scale redraws without a configure.
   instance->surface->setScaleChangedCallback([this, inst](float) { updateRendererState(*inst); });
 
