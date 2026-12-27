@@ -6,10 +6,12 @@
 
 #include <algorithm>
 #include <any>
+#include <cstdint>
 #include <format>
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -17,6 +19,8 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+class OverrideDraft;
 
 // How a feature hands its settings to the store. The feature owns the type, its defaults, its schema (keys, limits,
 // retired keys, settings rows) and the two checks a schema cannot express; the store reads, writes, compares and
@@ -30,6 +34,22 @@ namespace andromeda::config {
   struct NamedRows {
     std::string_view key;
     std::string_view orderKey;
+  };
+
+  // What a path is among the tables a tablesInFiles hook lists. InEffect: a listed table that the config in effect has;
+  // when no file and no override holds it, the program built it in, and its keys count one by one.
+  enum class ListedTable : std::uint8_t { No, Yes, InEffect };
+
+  // What the store does with the overrides on a feature's behalf.
+  struct OverrideHooks {
+    // Adds the path of each table of the feature that the user's files hold; `root` is those files merged.
+    void (*tablesInFiles)(const toml::table& root, std::set<std::vector<std::string>>& paths) = nullptr;
+    // Set with tablesInFiles.
+    ListedTable (*listedTable)(const Config& config, const std::vector<std::string>& path) = nullptr;
+    // The deepest listed table on a path that only the overrides hold stays when it runs empty.
+    bool keepsEmptyTables = false;
+    // After an edit that removed a value: repairs what the removal left broken.
+    void (*tidyOverrides)(OverrideDraft& draft) = nullptr;
   };
 
   struct FeatureSettings {
@@ -47,9 +67,7 @@ namespace andromeda::config {
     // Merges `overlay` onto `base` for this table before the plain table merge handles the rest. Empty: plain merge.
     void (*merge)(toml::table& base, const toml::table& overlay, TableMergeFn mergeTable) = nullptr;
     NamedRows namedRows; // empty: none
-    // The key of a table of named tables in the feature's own, [dock.monitor.<name>]: the store keeps which of them the
-    // user's files hold, for ConfigService::isOverrideOnlyTable. Empty: none.
-    std::string_view namedTables;
+    OverrideHooks overrides;
     // Copies what the settings give to another part of `config`, once the sections are read. Empty: nothing.
     std::function<void(Config& config)> amendConfig;
   };
@@ -88,7 +106,7 @@ namespace andromeda::config {
         .validate = validate,
         .merge = merge,
         .namedRows = namedRows,
-        .namedTables = {},
+        .overrides = {},
         .amendConfig = nullptr,
     };
     if (section.empty()) {
@@ -107,6 +125,9 @@ namespace andromeda::config {
   // Every feature that owns its settings, in the order their tables are read. Defined in app/feature_list.cpp: without
   // the list a program does not link, so no store can take a feature's keys for unknown ones.
   [[nodiscard]] std::span<const FeatureSettings* const> featureSettings();
+
+  // The hooks of every feature that has some, also of one with no FeatureSettings. Defined in app/feature_list.cpp.
+  [[nodiscard]] std::span<const OverrideHooks* const> overrideHooks();
 
   // Each feature's amendConfig.
   inline void amendForFeatures(Config& config) {

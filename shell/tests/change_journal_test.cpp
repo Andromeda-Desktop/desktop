@@ -1,5 +1,6 @@
 // The change journal: what one action changed, taking it back, and what ConfigService records and restores.
 
+#include "bar/bar_overrides.h"
 #include "config/change_journal.h"
 #include "config/config_service.h"
 #include "dock/dock_settings.h"
@@ -179,7 +180,7 @@ namespace {
         break;
       }
     }
-    expect(config.createBarOverride("second"), "bar added");
+    expect(createBarOverride(config, "second"), "bar added");
     const auto hasBar = [&config] { return std::ranges::contains(config.config().bars, "second", &BarConfig::name); };
     expect(hasBar(), "the new bar is there");
     expect(
@@ -188,7 +189,7 @@ namespace {
     );
     expect(!hasBar(), "undo removes the bar whole");
     expect(config.redoChange().has_value() && hasBar(), "redo brings the bar back");
-    expect(config.deleteBarOverride("second") && !hasBar(), "bar removed");
+    expect(deleteBarOverride(config, "second") && !hasBar(), "bar removed");
 
     const std::vector<std::string> font{std::string(ConfigService::kThemeOverridesRoot), "font.ui"};
     expect(config.setOverride(font, std::string("Inter")), "theme value writes");

@@ -1,3 +1,4 @@
+#include "bar/bar_overrides.h"
 #include "compositors/settings_control.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
@@ -329,7 +330,7 @@ void SettingsWindow::resetBarLane(std::vector<std::string> lanePath) {
     bool changed = false;
     const bool needsSceneRebuild = settingPathNeedsSceneRebuild(lanePath);
     const auto previousResetPaths = currentPageResetPaths();
-    if (!m_config->resetBarLaneOverride(lanePath, &changed)) {
+    if (!resetBarLaneOverride(*m_config, lanePath, &changed)) {
       markSettingsWriteError(i18n::tr("settings.errors.write"));
       return;
     }
@@ -386,7 +387,7 @@ void SettingsWindow::createBar(std::string name) {
     if (m_config == nullptr) {
       return;
     }
-    if (m_config->createBarOverride(name)) {
+    if (createBarOverride(*m_config, name)) {
       navigateTo("bar", name);
       m_creatingBarName.clear();
       m_renamingBarName.clear();
@@ -405,7 +406,7 @@ void SettingsWindow::renameBar(std::string oldName, std::string newName) {
     if (m_config == nullptr) {
       return;
     }
-    if (m_config->renameBarOverride(oldName, newName)) {
+    if (renameBarOverride(*m_config, oldName, newName)) {
       if (m_selectedBarName == oldName) {
         m_selectedBarName = newName;
       }
@@ -426,7 +427,7 @@ void SettingsWindow::deleteBar(std::string name) {
     if (m_config == nullptr) {
       return;
     }
-    if (m_config->deleteBarOverride(name)) {
+    if (deleteBarOverride(*m_config, name)) {
       if (m_selectedBarName == name) {
         m_selectedBarName.clear();
         m_selectedMonitorOverride.clear();
@@ -447,7 +448,7 @@ void SettingsWindow::moveBar(std::string name, int direction) {
     if (m_config == nullptr) {
       return;
     }
-    if (m_config->moveBarOverride(name, direction)) {
+    if (moveBarOverride(*m_config, name, direction)) {
       markSettingsWriteSuccess();
       return;
     }
@@ -460,7 +461,7 @@ void SettingsWindow::createMonitorOverride(std::string barName, std::string matc
     if (m_config == nullptr) {
       return;
     }
-    if (m_config->createMonitorOverride(barName, match)) {
+    if (::createMonitorOverride(*m_config, barName, match)) {
       navigateTo("bar", barName, {}, match);
       m_renamingMonitorOverrideBarName.clear();
       m_renamingMonitorOverrideMatch.clear();
@@ -478,7 +479,7 @@ void SettingsWindow::renameMonitorOverride(std::string barName, std::string oldM
     if (m_config == nullptr) {
       return;
     }
-    if (m_config->renameMonitorOverride(barName, oldMatch, newMatch)) {
+    if (::renameMonitorOverride(*m_config, barName, oldMatch, newMatch)) {
       if (m_selectedBarName == barName && m_selectedMonitorOverride == oldMatch) {
         m_selectedMonitorOverride = newMatch;
       }
@@ -497,7 +498,7 @@ void SettingsWindow::deleteMonitorOverride(std::string barName, std::string matc
     if (m_config == nullptr) {
       return;
     }
-    if (m_config->deleteMonitorOverride(barName, match)) {
+    if (::deleteMonitorOverride(*m_config, barName, match)) {
       if (m_selectedBarName == barName && m_selectedMonitorOverride == match) {
         m_selectedMonitorOverride.clear();
         m_contentScrollState.offset = 0.0F;

@@ -3,6 +3,7 @@
 // Doing that as a clear followed by a set publishes an intermediate account that is neither shape and
 // fails schema validation, so the mutation must reach the config exactly once.
 
+#include "bar/bar_overrides.h"
 #include "capture/screenshot_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
@@ -198,14 +199,49 @@ int main() {
   ::setenv("XDG_STATE_HOME", (anchorRoot / "state").c_str(), 1);
   {
     ConfigService config;
-    expect(config.createBarOverride("second"), "second bar was created");
+    expect(createBarOverride(config, "second"), "second bar was created");
     expect(config.setOverride({"shell", "panel_anchor_bar"}, std::string("default")), "anchor bar was set");
-    expect(config.renameBarOverride("default", "topbar"), "anchor bar was renamed");
+    int reloads = 0;
+    std::string anchorAtReload;
+    config.addReloadCallback([&] {
+      ++reloads;
+      anchorAtReload = config.config().shell.panelAnchorBar;
+    });
+    expect(renameBarOverride(config, "default", "topbar"), "anchor bar was renamed");
+    expect(reloads == 1 && anchorAtReload == "topbar", "the rename and its anchor bar arrive in one reload");
     expect(config.config().shell.panelAnchorBar == "topbar", "rename carried panel_anchor_bar to the new name");
-    expect(config.renameBarOverride("second", "other"), "non-anchor bar was renamed");
+    expect(renameBarOverride(config, "second", "other"), "non-anchor bar was renamed");
     expect(config.config().shell.panelAnchorBar == "topbar", "renaming another bar left panel_anchor_bar alone");
-    expect(config.deleteBarOverride("topbar"), "anchor bar was deleted");
+    expect(deleteBarOverride(config, "topbar"), "anchor bar was deleted");
     expect(config.config().shell.panelAnchorBar.empty(), "deleting the anchor bar cleared panel_anchor_bar");
+  }
+
+  // A file's monitor table counts by its `match`, also when its key is another word.
+  const std::filesystem::path matchRoot = root / "bar-match-case";
+  writeFile(
+      matchRoot / "config" / "andromeda" / "shell" / "config.toml",
+      "[bar.main.monitor.side]\nmatch = \"DP-1\"\n"
+  );
+  ::setenv("ANDROMEDA_CONFIG_HOME", (matchRoot / "config").c_str(), 1);
+  ::setenv("XDG_STATE_HOME", (matchRoot / "state").c_str(), 1);
+  {
+    ConfigService config;
+    expect(
+        config.setOverride({"bar", "main", "monitor", "DP-1", "thickness"}, std::int64_t{57}),
+        "a setting of a bar's display from the config file is written"
+    );
+    expect(!isOverrideOnlyBar(config, "main"), "the config file's bar is not GUI-owned");
+    expect(!isOverrideOnlyMonitorOverride(config, "main", "DP-1"), "the config file's display is not GUI-owned");
+    expect(!deleteMonitorOverride(config, "main", "DP-1"), "the config file's display is not deleted");
+    expect(createMonitorOverride(config, "main", "HDMI-A-1"), "a second display gets a table");
+    expect(isOverrideOnlyMonitorOverride(config, "main", "HDMI-A-1"), "the second display's table is GUI-owned");
+
+    // An override-only display keeps its table when its last key is cleared.
+    const std::vector<std::string> thickness{"bar", "main", "monitor", "HDMI-A-1", "thickness"};
+    expect(config.setOverride(thickness, std::int64_t{57}), "the second display's setting is written");
+    expect(config.clearOverride(thickness), "the second display's setting is cleared");
+    expect(!config.hasOverride(thickness), "the cleared setting is gone");
+    expect(isOverrideOnlyMonitorOverride(config, "main", "HDMI-A-1"), "the emptied display table stays");
   }
 
   // A reload callback may add others, as a service that is built when its setting turns on does.

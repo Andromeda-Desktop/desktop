@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 using namespace andromeda::config::schema;
 
@@ -57,6 +58,23 @@ namespace {
 
   std::vector<std::string> monitorTablePath(std::string_view tableName) {
     return {"dock", std::string(kMonitorKey), std::string(tableName)};
+  }
+
+  void monitorTablesInFiles(const toml::table& root, std::set<std::vector<std::string>>& paths) {
+    const auto* tables = root["dock"][kMonitorKey].as_table();
+    if (tables == nullptr) {
+      return;
+    }
+    for (const auto& [name, node] : *tables) {
+      if (node.is_table()) {
+        paths.insert(monitorTablePath(name.str()));
+      }
+    }
+  }
+
+  andromeda::config::ListedTable listedDockTable(const Config& /*config*/, const std::vector<std::string>& path) {
+    const bool monitor = path.size() == 3 && path[0] == "dock" && path[1] == kMonitorKey;
+    return monitor ? andromeda::config::ListedTable::Yes : andromeda::config::ListedTable::No;
   }
 
 } // namespace
@@ -155,7 +173,7 @@ const andromeda::config::FeatureSettings& dockFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = [] {
     andromeda::config::FeatureSettings declared =
         andromeda::config::declareSettings<DockSettings>("", "dock", "idle", dockSettingsSchema());
-    declared.namedTables = kMonitorKey;
+    declared.overrides = {.tablesInFiles = monitorTablesInFiles, .listedTable = listedDockTable};
     declared.amendConfig = seedTaskbarPins;
     return declared;
   }();

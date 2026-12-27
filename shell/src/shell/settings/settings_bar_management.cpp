@@ -1,5 +1,6 @@
 #include "shell/settings/settings_bar_management.h"
 
+#include "bar/bar_overrides.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
 #include "dock/dock_settings.h"
@@ -197,8 +198,8 @@ namespace settings {
           && ctx.selectedBar != nullptr
           && ctx.selectedMonitorOverride != nullptr
           && ctx.configService != nullptr
-          && ctx.configService->isOverrideOnlyMonitorOverride(
-              ctx.selectedBar->name, ctx.selectedMonitorOverride->match
+          && isOverrideOnlyMonitorOverride(
+              *ctx.configService, ctx.selectedBar->name, ctx.selectedMonitorOverride->match
           )) {
         const std::string barName = ctx.selectedBar->name;
         const std::string match = ctx.selectedMonitorOverride->match;
@@ -425,9 +426,9 @@ namespace settings {
           && ctx.configService != nullptr
           && ctx.config.bars.size() > 1) {
         const std::string barName = ctx.selectedBar->name;
-        const bool overrideOnly = ctx.configService->isOverrideOnlyBar(barName);
-        const bool canMoveUp = ctx.configService->canMoveBarOverride(barName, -1);
-        const bool canMoveDown = ctx.configService->canMoveBarOverride(barName, 1);
+        const bool overrideOnly = isOverrideOnlyBar(*ctx.configService, barName);
+        const bool canMoveUp = canMoveBarOverride(*ctx.configService, barName, -1);
+        const bool canMoveDown = canMoveBarOverride(*ctx.configService, barName, 1);
         if (!overrideOnly && !canMoveUp && !canMoveDown) {
           return;
         }
@@ -516,7 +517,7 @@ namespace settings {
             ));
           }
 
-          if (ctx.configService->canDeleteBarOverride(barName)) {
+          if (canDeleteBarOverride(*ctx.configService, barName)) {
             actionRow->addChild(makeManagementButton(
                 i18n::tr("settings.entities.bar.delete"), ButtonVariant::Ghost, ctx.scale,
                 [confirmDelete = ctx.confirmDelete, deleteBar = ctx.deleteBar, barName] {
