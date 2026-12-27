@@ -16,10 +16,10 @@
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_registry.h"
-#include "shell/wallpaper/panel/wallpaper_scanner.h"
-#include "shell/wallpaper/panel/wallpaper_tile.h"
+#include "core/files/wallpaper_scanner.h"
 #include "tests/test_check.h"
 #include "ui/builders.h"
+#include "ui/files/wallpaper_tile.h"
 #include "ui/controls/button.h"
 #include "ui/palette.h"
 

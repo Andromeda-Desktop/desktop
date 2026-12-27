@@ -2,9 +2,10 @@
 Type=Application
 Name=Wallpaper
 Comment=Choose the desktop wallpaper
-Exec=andromeda-shell msg panel-open wallpaper
+Exec=andromeda-wallpaper
+DBusActivatable=true
 Icon=dev.andromeda.Wallpaper
 Terminal=false
 NoDisplay=true
-StartupNotify=false
+StartupNotify=true
 StartupWMClass=dev.andromeda.Wallpaper

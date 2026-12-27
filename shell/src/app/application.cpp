@@ -31,6 +31,7 @@
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/andromeda/software_update_service.h"
+#include "dbus/andromeda/wallpaper_bus_service.h"
 #include "system/accessibility_follow.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/logind/power_config_service.h"
@@ -109,8 +110,7 @@
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/bar/widgets/tray_drawer_panel.h"
-#include "shell/wallpaper/panel/wallpaper_panel.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "system/brightness_service.h"
 #include "system/distro_info.h"
 #include "system/easyeffects_service.h"
@@ -368,7 +368,6 @@ Application::~Application() {
   m_settingsWindow.shutdownDialogPresenter();
   // m_activityWindow outlives m_renderContext and the activity monitor (declared before them): close it while they live.
   m_activityWindow.close();
-  m_wallpaperWindow.shutdown();
   // m_systemMonitor is declared after the plugin hosts, so it is destroyed first; drop the script
   // API's pointer to it here, while both are still alive, or a plugin that used noctalia.cpuCores
   // releases its reference through a dangling pointer as its host is torn down.

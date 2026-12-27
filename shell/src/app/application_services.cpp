@@ -31,6 +31,7 @@
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/andromeda/system_health_service.h"
+#include "dbus/andromeda/wallpaper_bus_service.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/idle/screensaver_poll_source.h"
@@ -119,8 +120,7 @@
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/bar/widgets/tray_drawer_panel.h"
-#include "shell/wallpaper/panel/wallpaper_panel.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "shell/auth/clock_style.h"
 #include "system/accessibility_follow.h"
 #include "system/brightness_service.h"
@@ -1296,6 +1296,10 @@ void Application::initStyleThemeAndWayland() {
       syncScriptApiWallpaperDirectory, "wallpaper-directory"
   );
   m_configService.addReloadCallback(
+      [](const ConfigChangeSet& change) { return change.wallpaper || change.theme || change.location; },
+      [this] { refreshWallpaperBus(); }, "wallpaper-bus"
+  );
+  m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
         return change.changed([](const Config& config) {
           return std::tie(config.shell.timeFormat, config.shell.dateFormat);
@@ -1425,6 +1429,16 @@ void Application::initWallpaperDepth() {
 }
 
 // The lock wallpapers of every output while the lock shows a glass clock over them sharp, and the editor's preview.
+bool Application::wallpaperAppRunning() const {
+  return m_wallpaperBusService != nullptr && m_wallpaperBusService->appRunning();
+}
+
+void Application::refreshWallpaperBus() {
+  if (m_wallpaperBusService != nullptr) {
+    m_wallpaperBusService->refresh();
+  }
+}
+
 void Application::syncWallpaperDepth() {
   if (m_wallpaperDepth == nullptr) {
     return;
@@ -1502,6 +1516,7 @@ void Application::initWaylandCallbacks() {
     }
     m_pluginServiceHost.onOutputChange();
     reconcileOutputSurfaces();
+    refreshWallpaperBus();
   });
   m_clipboardService.setChangeCallback([this] {
     m_scriptApi.setClipboardText(m_clipboardService.clipboardText());
@@ -1701,6 +1716,7 @@ void Application::initAuxServicesAndHooks() {
     }
     m_lockScreen.onWallpaperChanged();
     syncWallpaperDepth();
+    refreshWallpaperBus();
     if (m_panelManager.isOpenPanel("control-center")) {
       m_panelManager.refresh();
     }
@@ -1727,7 +1743,7 @@ void Application::initAuxServicesAndHooks() {
     ContextMenuPopup::relayoutOpen();
     m_settingsWindow.onThemeChanged();
     m_activityWindow.onThemeChanged();
-    m_wallpaperWindow.onThemeChanged();
+    refreshWallpaperBus();
     m_greeterSync.scheduleAuto();
     updateIconColorScheme();
   });
@@ -2820,6 +2836,16 @@ void Application::initSessionBusServices() {
         m_alarmBusService = std::make_unique<AlarmBusService>(*m_bus, m_alarmService);
       } catch (const std::exception& e) {
         kLog.warn("org.andromeda.Alarms1 disabled: {}", e.what());
+      }
+    }
+    if (m_andromedaShellService != nullptr) {
+      try {
+        m_wallpaperBusService = std::make_unique<WallpaperBusService>(
+            *m_bus, m_configService, [this]() -> const std::vector<WaylandOutput>& { return m_wayland.outputs(); },
+            [this] { return m_themeService.isLightMode(); }
+        );
+      } catch (const std::exception& e) {
+        kLog.warn("org.andromeda.Wallpaper1 disabled: {}", e.what());
       }
     }
     try {

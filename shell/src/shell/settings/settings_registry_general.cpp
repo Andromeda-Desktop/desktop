@@ -23,7 +23,7 @@
 #include "shell/color_spec_picker.h"
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/settings_choices.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "system/system_font.h"
 #include "theme/builtin_palettes.h"

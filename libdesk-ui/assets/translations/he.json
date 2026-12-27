@@ -4130,17 +4130,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "הכל",
-      "color-title": "צבע טפט",
-      "filter-placeholder": "סנן…",
-      "flatten": "שטוח",
-      "loading": "טוען טפטים…",
-      "sort-date-asc": "מיין לפי תאריך (הישן ביותר תחילה)",
-      "sort-date-desc": "מיון לפי תאריך (החדש ביותר ראשון)",
-      "sort-name-asc": "מיין לפי שם (א-ת)",
-      "sort-name-desc": "מיין לפי שם (ת-א)",
-      "sort-random": "מיין באקראי (ערבוב)",
-      "title": "טפט"
+      "loading": "טוען טפטים…"
     }
   },
   "weather": {

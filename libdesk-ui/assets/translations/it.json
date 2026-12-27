@@ -5101,25 +5101,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "TUTTI",
-      "choose-color": "Scegli il colore dello sfondo",
-      "close": "Chiudi il pannello sfondi",
-      "color-title": "Colore sfondo",
-      "favorite-add": "Aggiungi ai preferiti",
-      "favorite-current": "Aggiungi lo sfondo corrente ai preferiti",
-      "favorite-remove": "Rimuovi dai preferiti",
-      "filter-placeholder": "Filtra...",
-      "flatten": "Appiattisci",
-      "loading": "Caricamento sfondi...",
-      "navigate-up": "Vai alla cartella padre",
-      "refresh": "Aggiorna gli sfondi",
-      "sort-date-asc": "Ordina per data (prima i più vecchi)",
-      "sort-date-desc": "Ordina per data (prima i più recenti)",
-      "sort-name-asc": "Ordina per nome (A-Z)",
-      "sort-name-desc": "Ordina per nome (Z-A)",
-      "sort-random": "Ordina in modo casuale (shuffle)",
-      "title": "Sfondo",
-      "unfavorite-current": "Rimuovi lo sfondo corrente dai preferiti"
+      "loading": "Caricamento sfondi..."
     }
   },
   "weather": {

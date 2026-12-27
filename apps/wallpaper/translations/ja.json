@@ -1,0 +1,22 @@
+{
+  "panel": {
+    "all-monitors": "すべて",
+    "choose-color": "壁紙の色を選択",
+    "close": "壁紙パネルを閉じる",
+    "color-title": "壁紙の色",
+    "favorite-add": "お気に入りに追加",
+    "favorite-current": "現在の壁紙をお気に入りに追加",
+    "favorite-remove": "お気に入りから外す",
+    "filter-placeholder": "絞り込み…",
+    "flatten": "階層をまとめて表示",
+    "navigate-up": "親フォルダーへ移動",
+    "refresh": "壁紙を再読み込み",
+    "sort-date-asc": "日付順（古い順）",
+    "sort-date-desc": "日付順（新しい順）",
+    "sort-name-asc": "名前順（昇順）",
+    "sort-name-desc": "名前順（降順）",
+    "sort-random": "ランダム表示・シャッフル",
+    "title": "壁紙",
+    "unfavorite-current": "現在の壁紙をお気に入りから削除"
+  }
+}

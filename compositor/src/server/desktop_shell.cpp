@@ -76,6 +76,17 @@ namespace andromeda {
       return appId != nullptr && std::string_view(appId) == "dev.andromeda.Wallpaper";
     }
 
+    // A selector popup takes a grab; a tooltip does not.
+    bool hasGrabbingPopup(const View& view) {
+      wlr_xdg_popup* popup = nullptr;
+      wl_list_for_each(popup, &view.toplevel()->base->popups, link) {
+        if (popup->seat != nullptr && popup->base->surface->mapped) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     DesktopShell* shellFrom(wl_resource* resource) {
       return static_cast<DesktopShell*>(wl_resource_get_user_data(resource));
     }
@@ -976,7 +987,7 @@ namespace andromeda {
     cancelUtilityShortcut();
     const UtilityRegistration& slot = registration(role);
     if (!slot.view || !slot.owner || !m_server.isSessionShell(wl_resource_get_client(slot.owner))) {
-      return false;
+      return role == UtilityShortcutRole::Wallpaper && presentWallpaperApp();
     }
     Workspace* target = m_server.utilityShortcutTarget(*slot.view);
     if (!target) {
@@ -1000,6 +1011,26 @@ namespace andromeda {
       case UtilityShortcutRole::Wallpaper:
         dsk_shell_v1_send_wallpaper_shortcut(slot.owner, serial);
         break;
+    }
+    return true;
+  }
+
+  // The Wallpaper app is not the shell's client, so no surface is registered and there is no one to ask.
+  bool DesktopShell::presentWallpaperApp() {
+    View* view = nullptr;
+    for (const auto& candidate : m_server.views()) {
+      if (candidate->mapped() && candidate->toplevel() && candidate->placementRoot() == candidate.get()
+          && matchesUtilityRole(*candidate, UtilityShortcutRole::Wallpaper)
+          && (view == nullptr || candidate->focusSerial() > view->focusSerial())) {
+        view = candidate.get();
+      }
+    }
+    Workspace* target = view != nullptr ? m_server.utilityShortcutTarget(*view) : nullptr;
+    if (target == nullptr) {
+      return false;
+    }
+    if (!hasGrabbingPopup(*view)) {
+      m_server.presentUtility(*view, *target);
     }
     return true;
   }

@@ -1,0 +1,14 @@
+{
+  "panel": {
+    "all-monitors": "ALLE",
+    "color-title": "Leten på bakgrunnsbilete",
+    "filter-placeholder": "Vilkår ...",
+    "flatten": "Gjera flat",
+    "sort-date-asc": "Sorter med dato (eldst fyrst)",
+    "sort-date-desc": "Sorter med dato (yngst fyrst)",
+    "sort-name-asc": "Sorter med namn (A - Å)",
+    "sort-name-desc": "Sorter med namn (Å - A)",
+    "sort-random": "Sorter vilkårleg (stokka)",
+    "title": "Bakgrunnsbilete"
+  }
+}

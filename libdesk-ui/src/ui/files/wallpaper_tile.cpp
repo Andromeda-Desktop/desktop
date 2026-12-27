@@ -1,6 +1,5 @@
-#include "shell/wallpaper/panel/wallpaper_tile.h"
+#include "ui/files/wallpaper_tile.h"
 
-#include "config/config_types.h"
 #include "core/input/cursor_shape.h"
 #include "render/animation/animation_manager.h"
 #include "render/core/renderer.h"
@@ -563,17 +562,17 @@ void WallpaperTile::setOnStarClick(std::function<void(const WallpaperEntry&)> ca
   m_onStarClick = std::move(callback);
 }
 
-void WallpaperTile::setFavoriteState(bool favorited, std::optional<ThemeMode> themeModeBadge) {
+void WallpaperTile::setFavoriteState(bool favorited, Badge badge) {
   m_favorited = favorited;
-  m_themeModeBadge = themeModeBadge;
+  m_badge = badge;
   if (m_starGlyph != nullptr) {
     m_starGlyph->setVisible(m_showStar && m_hasEntry && !m_entry.isDir);
   }
   if (m_modeBadge != nullptr) {
-    if (themeModeBadge == ThemeMode::Light) {
+    if (badge == Badge::Light) {
       m_modeBadge->setGlyph("sun");
       m_modeBadge->setVisible(true);
-    } else if (themeModeBadge == ThemeMode::Dark) {
+    } else if (badge == Badge::Dark) {
       m_modeBadge->setGlyph("moon");
       m_modeBadge->setVisible(true);
     } else {

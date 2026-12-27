@@ -152,8 +152,7 @@
 #include "shell/auth/person_avatar.h"
 #include "shell/bar/widgets/tray_drawer_panel.h"
 #include "shell/bar/widgets/tray_settings.h"
-#include "shell/wallpaper/panel/wallpaper_panel.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "app_catalog/app_identity.h"
 #include "system/system_font.h"
 #include "system/brightness_service.h"
@@ -271,8 +270,6 @@ bool Application::routeKeyToFocusOwner(const KeyboardEvent& event) {
     m_settingsWindow.onKeyboardEvent(event);
   } else if (m_activityWindow.ownsKeyboardSurface(focus)) {
     m_activityWindow.onKeyboardEvent(event);
-  } else if (m_wallpaperWindow.ownsKeyboardSurface(focus)) {
-    m_wallpaperWindow.onKeyboardEvent(event);
   } else if (focus == m_panelManager.wlSurface()) {
     (void)m_panelManager.onKeyboardEvent(event);
   } else if (m_windowSwitcher.ownsSurface(focus)) {
@@ -763,8 +760,6 @@ void Application::initInputDispatch() {
       return;
     if (m_activityWindow.onPointerEvent(event))
       return;
-    if (m_wallpaperWindow.onPointerEvent(event))
-      return;
     if (m_liveActivity.onPointerEvent(event))
       return;
     if (m_bar.onPointerEvent(event))
@@ -998,7 +993,6 @@ void Application::initPanelManagerAndPanels() {
   m_panelManager.setSettingsWindowOpenProbe([this] { return m_settingsWindow.isOpen(); });
   m_wayland.setSettingsShortcutCallback([this] { return m_settingsWindow.shortcutSurface(); });
   m_wayland.setActivityShortcutCallback([this] { return m_activityWindow.shortcutSurface(); });
-  m_wayland.setWallpaperShortcutCallback([this] { return m_wallpaperWindow.shortcutSurface(); });
   m_panelManager.setCloseSettingsWindowCallback([this] { m_settingsWindow.close(); });
   m_panelManager.setToggleSettingsWindowCallback([this](std::string context, wl_output* output, std::string token) {
     if (output == nullptr) {
@@ -1012,9 +1006,8 @@ void Application::initPanelManagerAndPanels() {
     }
   });
   m_settingsWindow.setOpenWallpaperPanel([this] {
-    wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
-    m_panelManager.openWindowFromInput(true, m_wallpaperWindow.isOpen(), [this, output](std::string token) {
-      m_wallpaperWindow.open(output, token);
+    m_panelManager.openWindowFromInput(true, m_wallpaperAppWindow.isOpen(), [this](std::string token) {
+      m_wallpaperAppWindow.open(token);
     });
   });
   m_settingsWindow.setCalendarService(&m_calendarService);
@@ -1707,22 +1700,16 @@ void Application::initPanelManagerAndPanels() {
     // Deferred: the panel that took this one's place is open by then.
     DeferredCall::callLaterIfAlive(m_alive, [this] { returnSetupWizard(); });
   });
-  m_wallpaperWindow.initialize(
-      m_wayland, &m_configService, &m_renderContext,
-      std::make_unique<WallpaperPanel>(
-          &m_wayland, &m_configService, &m_thumbnailService, &m_wallpaperScanner, &m_themeService
-      )
-  );
   m_panelManager.setWindowPanel("wallpaper", [this](bool toggle, wl_output* output, std::string token) {
+    if (!toggle) {
+      m_wallpaperAppWindow.open(token);
+      return;
+    }
     if (output == nullptr) {
       output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
     }
-    if (toggle) {
-      m_wallpaperWindow.toggle(output, token);
-    } else {
-      m_wallpaperWindow.open(output, token);
-    }
-  }, [this] { m_wallpaperWindow.close(); }, [this] { return m_wallpaperWindow.isOpen(); });
+    m_wallpaperAppWindow.toggle(output, token, m_panelManager.isOpen());
+  }, [this] { m_wallpaperAppWindow.close(); }, [this] { return m_wallpaperAppWindow.isOpen(); });
   m_panelManager.registerPanel("tray-drawer", [this] {
     return std::make_unique<TrayDrawerPanel>(m_trayService.get(), &m_configService);
   });
@@ -2384,10 +2371,6 @@ void Application::initBarDockAndLayout() {
   m_layerPopupHosts.registerHost(
       [this](Surface* surface) { return m_settingsWindow.popupParentContextForSurface(surface); }, {}, {},
       [this] { return m_settingsWindow.fallbackPopupParentContext(); }
-  );
-  m_layerPopupHosts.registerHost(
-      [this](Surface* surface) { return m_wallpaperWindow.popupParentContextForSurface(surface); }, {}, {},
-      [this] { return m_wallpaperWindow.fallbackPopupParentContext(); }
   );
 
   m_colorPickerDialogPopup.initialize(m_wayland, m_configService, m_renderContext, m_layerPopupHosts);

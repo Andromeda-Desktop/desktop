@@ -204,4 +204,3 @@ shell/src/shell/test/test_panel.cpp|S1|.width = 28.0F * scale,
 shell/src/shell/test/test_panel.cpp|S1|.width = 280.0F * scale,
 shell/src/shell/test/test_panel.cpp|S1|.width = 360.0F * scale,
 shell/src/shell/test/test_panel.cpp|S1|grid->setSize(300.0F * scale, 0.0F);
-shell/src/shell/wallpaper/panel/wallpaper_panel.cpp|S1|constexpr float kMinTileWidth = 180.0F;

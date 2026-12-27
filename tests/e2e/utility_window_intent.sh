@@ -35,6 +35,9 @@ TOML
   *) echo "Usage: $0 [default|global|rule [settings|wallpaper|activity]]" >&2; exit 2 ;;
 esac
 echo "Test focus policy: $1"
+case "$UTILITY_TEST_APP" in
+  all|wallpaper) install_wallpaper_app ;;
+esac
 
 with_noctalia '
   fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -57,7 +60,7 @@ with_noctalia '
     app=$1
     local open=$2 toggle=$3 close=$4 id ws1 ws2 repeat events observer
     send "$open"
-    WAIT_S=5 wait_for "$app did not open" mapped
+    WAIT_S=10 wait_for "$app did not open" mapped
     id=$(window | jq -r ".[0].id")
     [[ -n $id && $id != null ]] || fail "$app has no compositor id"
     ws1=$(active_ws)
@@ -79,8 +82,7 @@ with_noctalia '
       send "$repeat"
       # Settling twice lets the asynchronous Wayland activation callback flush and
       # the compositor process its request. Check identity, not process count.
-      settle_shell
-      settle_shell
+      settle_wallpaper
       mapped || fail "$repeat destroyed or duplicated $app"
       [[ $(window | jq -r ".[0].id") == "$id" ]] || fail "$repeat replaced $app"
       [[ $(active_ws) == "$ws2" ]] || fail "$repeat stole the workspace"
@@ -96,7 +98,7 @@ with_noctalia '
     [[ $(active_ws) == "$ws1" ]] || fail "explicit selection did not return to $app"
     if [[ $open != "$toggle" ]]; then
       send "$open"
-      settle_shell
+      settle_wallpaper
       [[ $(window | jq -r ".[0].id") == "$id" ]] || fail "opening a focused $app closed it"
     fi
     if [[ -n $close ]]; then
@@ -105,6 +107,7 @@ with_noctalia '
       "$ANDROMEDA" msg "window-close:$id" > /dev/null
     fi
     WAIT_S=5 wait_for "$app did not close" closed
+    WAIT_S=5 wait_for "the Wallpaper app did not exit" wallpaper_exited
   }
 
   case "$UTILITY_TEST_APP" in

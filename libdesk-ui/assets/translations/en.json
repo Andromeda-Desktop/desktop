@@ -2416,6 +2416,8 @@
       "speaker-tuning-body": "Windows may have a tuning made for these speakers.",
       "speaker-tuning-later": "Not Now",
       "speaker-tuning-done": "Speakers now use the Windows tuning",
+      "wallpaper-missing-title": "Wallpaper is not installed",
+      "wallpaper-missing-body": "Install andromeda-wallpaper to choose wallpapers.",
       "activity": "Activity",
       "activity-background-body": "It has no window and uses {memory} of memory. Started {ago} ago.",
       "activity-background-body-login": "It has no window and uses {memory} of memory. Started {ago} ago at login.",
@@ -9393,52 +9395,8 @@
   },
   "wallpaper": {
     "panel": {
-      "all": "All",
       "all-displays": "All Displays",
-      "clear-search": "Clear Search",
-      "favorite": "Favourite",
-      "favorited": "Favourited",
-      "favorites": "Favourites",
-      "none": "No wallpaper",
-      "open-settings": "Wallpaper Settings…",
-      "state": {
-        "empty-folder": {
-          "body": "Add pictures to {folder}, or choose another folder.",
-          "title": "No Wallpapers"
-        },
-        "missing-folder": {
-          "body": "{folder} does not exist. Choose a folder in Wallpaper Settings.",
-          "title": "Folder Not Found"
-        },
-        "no-favorites": {
-          "body": "Select a wallpaper and press F, or click its star.",
-          "title": "No Favourites"
-        },
-        "no-matches": {
-          "body": "No file name contains this text.",
-          "title": "No Results"
-        }
-      },
-      "subfolders": "Include Subfolders",
-      "all-monitors": "ALL",
-      "choose-color": "Choose wallpaper color",
-      "close": "Close wallpaper panel",
-      "color-title": "Wallpaper color",
-      "favorite-add": "Add to favorites",
-      "favorite-current": "Add current wallpaper to favorites",
-      "favorite-remove": "Remove from favorites",
-      "filter-placeholder": "Filter…",
-      "flatten": "Flatten",
-      "loading": "Loading wallpapers…",
-      "navigate-up": "Go to parent folder",
-      "refresh": "Refresh wallpapers",
-      "sort-date-asc": "Sort by date (oldest first)",
-      "sort-date-desc": "Sort by date (newest first)",
-      "sort-name-asc": "Sort by name (A-Z)",
-      "sort-name-desc": "Sort by name (Z-A)",
-      "sort-random": "Sort by random (shuffle)",
-      "title": "Wallpaper",
-      "unfavorite-current": "Remove current wallpaper from favorites"
+      "loading": "Loading wallpapers…"
     }
   },
   "weather": {

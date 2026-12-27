@@ -27,6 +27,6 @@ shell/lockscreen shell/notification_center 1
 shell/lockscreen shell/osd 1
 shell/lockscreen shell/phone 2
 shell/lockscreen shell/session 3
-shell/lockscreen shell/wallpaper 3
+shell/lockscreen shell/wallpaper 2
 shell/shelf shell/osd 1
 shell/stats shell/live_activity 4

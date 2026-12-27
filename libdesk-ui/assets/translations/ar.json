@@ -4243,17 +4243,7 @@
   },
   "wallpaper": {
     "panel": {
-      "all-monitors": "جميع الشاشات",
-      "color-title": "لون الخلفية",
-      "filter-placeholder": "تصفية...",
-      "flatten": "تسطيح",
-      "loading": "جاري تحميل الخلفيات...",
-      "sort-date-asc": "الفرز حسب التاريخ (الأقدم أولًا)",
-      "sort-date-desc": "الفرز حسب التاريخ (الأحدث أولًا)",
-      "sort-name-asc": "الفرز حسب الاسم (أ-ي)",
-      "sort-name-desc": "الفرز حسب الاسم (ي-أ)",
-      "sort-random": "الترتيب عشوائياً (خلط)",
-      "title": "خلفية الشاشة"
+      "loading": "جاري تحميل الخلفيات..."
     }
   },
   "weather": {

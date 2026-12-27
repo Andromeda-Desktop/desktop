@@ -1,7 +1,7 @@
 #pragma once
 
 #include "shell/settings/settings_content.h"
-#include "shell/wallpaper/wallpaper_selection.h"
+#include "wallpaper/wallpaper_selection.h"
 
 #include <functional>
 #include <string>

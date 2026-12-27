@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=dev.andromeda.Wallpaper
+Exec=@bindir@/andromeda-wallpaper --gapplication-service

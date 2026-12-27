@@ -3,7 +3,7 @@
 // registry before any of them moved to the schema (`--write-fixture <file>` rewrites it).
 // A row still written by hand must be on tests/settings_rows_generated/hand_written_allowed.tsv
 // (page, path or title key, reason); a new hand-written row or a stale list entry fails the test.
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "bar/bar_settings.h"
 #include "config/config_types.h"
 #include "dock/dock_settings.h"

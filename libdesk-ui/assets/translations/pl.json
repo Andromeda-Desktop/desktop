@@ -2968,19 +2968,6 @@
       }
     }
   },
-  "wallpaper": {
-    "panel": {
-      "all-monitors": "Wszystkie",
-      "color-title": "Kolor tapety",
-      "filter-placeholder": "Filtruj…",
-      "flatten": "Spłaszcz",
-      "sort-date-asc": "Sortuj po dacie (najstarsze pierwsze)",
-      "sort-date-desc": "Sortuj po dacie (najnowsze pierwsze)",
-      "sort-name-asc": "Sortuj po nazwie (A–Z)",
-      "sort-name-desc": "Sortuj po nazwie (Z–A)",
-      "title": "Tapeta"
-    }
-  },
   "weather": {
     "conditions": {
       "full": {

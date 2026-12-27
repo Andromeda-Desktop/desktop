@@ -25,7 +25,7 @@
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/idle_times.h"
 #include "shell/settings/settings_choices.h"
-#include "shell/wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_paths.h"
 #include "theme/builtin_palettes.h"
 #include "ui/app_icon_colorization.h"
 #include "util/file_utils.h"
