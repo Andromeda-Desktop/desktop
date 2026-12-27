@@ -4191,6 +4191,66 @@ static int partial_frame_error(
   return error;
 }
 
+static int stored_blur_count(const struct fx_offscreen_buffers* fbos) {
+  int count = 0;
+  for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
+    count += fbos->strength_blurs[i].buffer != NULL;
+  }
+  return count;
+}
+
+static void trim_idle_frame_buffers(struct fixture* fixture) {
+  fx_renderer_trim_frame_buffers(
+      fx_get_renderer(fixture->renderer), get_current_time_msec() + 2 * FX_FRAME_BUFFER_IDLE_MS, FX_FRAME_BUFFER_IDLE_MS
+  );
+}
+
+// An idle output gives up its stored blurs; the frame that next draws one renders it again, a partial frame included.
+static bool test_blur_strength_trim(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  struct wlr_swapchain* swapchain = create_swapchain(fixture);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  struct wlr_scene_tree* source = wlr_scene_tree_create(&scene->tree);
+  const float base[4] = {0.2f, 0.6f, 0.3f, 1}, red[4] = {1, 0, 0, 1}, blue[4] = {0, 0, 1, 1};
+  wlr_scene_rect_create(source, TEST_WIDTH, TEST_HEIGHT, base);
+  struct wlr_scene_rect* spot = wlr_scene_rect_create(source, 4, 4, red);
+  wlr_scene_node_set_position(&spot->node, 6, 6);
+  struct wlr_scene_optimized_blur* cache = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_optimized_blur_add_source(cache, &source->node);
+  struct wlr_scene_blur* glass = wlr_scene_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_blur_set_should_only_blur_bottom_layer(glass, true);
+  struct wlr_scene_rect* above = wlr_scene_rect_create(&scene->tree, 2, 2, blue);
+  uint8_t before[TEST_WIDTH * TEST_HEIGHT * 4], after[TEST_WIDTH * TEST_HEIGHT * 4];
+  bool ok = check(swapchain != NULL, "stored blur swapchain")
+      && warm_up(output, swapchain)
+      && blur_model_render(fixture, output, before);
+  const struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(fixture->output);
+  ok = ok && check(fbos != NULL && stored_blur_count(fbos) > 0, "a held strength has a stored blur");
+  if (ok) {
+    trim_idle_frame_buffers(fixture);
+    ok = check(stored_blur_count(fbos) == 0, "an idle output gives up its stored blurs")
+        && check(fbos->optimized_no_blur_buffer != NULL, "the sharp backdrop stays");
+  }
+  fx_frame_stats_take();
+  ok = ok && blur_model_render(fixture, output, after);
+  ok = ok
+      && check(fx_frame_stats_take().blur_px > 0, "the next frame blurs again")
+      && check(stored_blur_count(fbos) > 0, "and stores it again")
+      && check(memcmp(before, after, sizeof(before)) == 0, "with the same pixels");
+
+  ok = ok && warm_up(output, swapchain);
+  if (ok) {
+    trim_idle_frame_buffers(fixture);
+    wlr_scene_node_set_position(&above->node, 1, 0);
+    const int error = partial_frame_error(fixture, output, swapchain);
+    ok = check(error >= 0 && error <= 1, "a partial frame after the trim equals the scene drawn whole");
+  }
+  wlr_swapchain_destroy(swapchain);
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // Damage above a live blur redraws only itself; damage below one grows by the blur's reach. Either way the partial frame
 // equals the scene drawn whole.
 static bool test_blur_backdrop_damage(struct fixture* fixture) {
@@ -6770,6 +6830,8 @@ int main(int argc, char* argv[]) {
     ok = test_blur_source_copy_failure(&fixture);
   } else if (strcmp(argv[1], "frame-buffers-restore") == 0) {
     ok = test_frame_buffers_restore(&fixture);
+  } else if (strcmp(argv[1], "blur-strength-trim") == 0) {
+    ok = test_blur_strength_trim(&fixture);
   } else if (strcmp(argv[1], "blur-probe-grade") == 0) {
     ok = test_blur_probe_grade(&fixture);
   } else if (strcmp(argv[1], "blur-strength-partial") == 0) {

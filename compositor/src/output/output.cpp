@@ -2120,9 +2120,6 @@ namespace andromeda {
     if (m_awaitingFirstFrame) {
       scanout_keeper::firstFrameShown();
     }
-    if (m_redactSwapchain != nullptr) {
-      wlr_swapchain_destroy(m_redactSwapchain);
-    }
     if (m_blackFrame != nullptr) {
       wlr_buffer_unlock(m_blackFrame);
     }
@@ -2926,19 +2923,6 @@ namespace andromeda {
     return started ? FrameSample::Started : FrameSample::None;
   }
 
-  wlr_buffer* Output::acquireRedactBuffer(int width, int height) {
-    if (m_output->swapchain == nullptr) {
-      return nullptr;
-    }
-    if (m_redactSwapchain != nullptr && (m_redactSwapchain->width != width || m_redactSwapchain->height != height)) {
-      wlr_swapchain_destroy(std::exchange(m_redactSwapchain, nullptr));
-    }
-    if (m_redactSwapchain == nullptr) {
-      m_redactSwapchain = wlr_swapchain_create(m_output->allocator, width, height, &m_output->swapchain->format);
-    }
-    return m_redactSwapchain != nullptr ? wlr_swapchain_acquire(m_redactSwapchain) : nullptr;
-  }
-
   bool Output::paintRedacted(wlr_buffer* frame, wlr_buffer* copy, const std::vector<wlr_box>& boxes) const {
     wlr_texture* texture = wlr_texture_from_buffer(m_server->renderer(), frame);
     wlr_render_pass* pass =
@@ -2966,7 +2950,7 @@ namespace andromeda {
   }
 
   wlr_buffer* Output::redactFrame(wlr_buffer* frame, const std::vector<wlr_box>& boxes) {
-    wlr_buffer* copy = acquireRedactBuffer(frame->width, frame->height);
+    wlr_buffer* copy = fx_renderer_acquire_redact_buffer(m_output, frame->width, frame->height);
     if (copy != nullptr && paintRedacted(frame, copy, boxes)) {
       return copy;
     }
@@ -3054,7 +3038,7 @@ namespace andromeda {
     // Draw the redacted source frame the way the mirror drew the real one.
     wlr_buffer* redactedSource =
         boxes.empty() ? wlr_buffer_lock(source.m_lastFrame) : source.redactFrame(source.m_lastFrame, boxes);
-    wlr_buffer* copy = acquireRedactBuffer(frame->width, frame->height);
+    wlr_buffer* copy = fx_renderer_acquire_redact_buffer(m_output, frame->width, frame->height);
     wlr_render_pass* pass =
         copy != nullptr ? wlr_renderer_begin_buffer_pass(m_server->renderer(), copy, nullptr) : nullptr;
     bool ok = pass != nullptr;

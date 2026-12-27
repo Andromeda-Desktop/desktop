@@ -49,7 +49,6 @@ struct wlr_scene_node;
 struct wlr_scene_optimized_blur;
 struct wlr_scene_tree;
 struct wlr_surface;
-struct wlr_swapchain;
 
 extern "C" {
 #include <wlr/util/box.h>
@@ -513,8 +512,6 @@ namespace andromeda {
     void forgetFrame();
     // The buffer pixels an output-local logical `box` covers in a frame; `view`: seen through the magnifier.
     [[nodiscard]] wlr_box framePixels(const wlr_box& box, const ZoomPlacement* view) const;
-    // A locked buffer of this output's format for a redacted capture frame; null on failure.
-    [[nodiscard]] wlr_buffer* acquireRedactBuffer(int width, int height);
     // A locked opaque black buffer of `width` x `height`.
     [[nodiscard]] wlr_buffer* lockedBlackBuffer(int width, int height);
     // A locked copy of `frame` with `boxes` painted black, or a locked all-black buffer when drawing it fails.
@@ -536,7 +533,6 @@ namespace andromeda {
     std::optional<float> m_runtimeSdrWhite;
     wlr_scene_output* m_sceneOutput = nullptr;
     OutputZoom m_zoom{*m_server, *this};
-    wlr_swapchain* m_redactSwapchain = nullptr;
     wlr_scene_tree* m_layerTrees[kLayerCount]{};
     wlr_scene_tree* m_layerPopupTrees[kLayerCount]{};
     wlr_scene_tree* m_viewRoot = nullptr;

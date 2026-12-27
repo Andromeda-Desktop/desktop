@@ -180,6 +180,10 @@ namespace andromeda::ov {
       return drawn ? out : nullptr;
     }
 
+    std::size_t pixelBytes(const wlr_buffer& buffer) {
+      return static_cast<std::size_t>(buffer.width) * static_cast<std::size_t>(buffer.height) * 4;
+    }
+
   } // namespace
 
   AppIcons::AppIcons(wl_event_loop* loop) : m_worker(std::make_unique<MainLoopWorker>(loop, "andro-icons")) {}
@@ -195,9 +199,9 @@ namespace andromeda::ov {
 
   AppIcons::~AppIcons() {
     m_worker.reset();
-    for (auto& [key, buffer] : m_entries) {
-      if (buffer != nullptr) {
-        wlr_buffer_drop(buffer);
+    for (const Entry& entry : m_entries) {
+      if (entry.buffer != nullptr) {
+        wlr_buffer_drop(entry.buffer);
       }
     }
   }
@@ -207,10 +211,13 @@ namespace andromeda::ov {
       return nullptr;
     }
     std::string key = std::string(appId) + "@" + std::to_string(px);
-    if (auto it = m_entries.find(key); it != m_entries.end()) {
-      return it->second;
+    if (auto it = m_index.find(key); it != m_index.end()) {
+      m_entries.splice(m_entries.begin(), m_entries, it->second);
+      return it->second->buffer;
     }
-    m_entries.emplace(key, nullptr);
+    if (!m_loading.insert(key).second) {
+      return nullptr;
+    }
     m_worker->post<Surface>(
         [id = std::string(appId), px]() -> Surface {
           const std::vector<fs::path> dirs = dataDirs();
@@ -218,8 +225,9 @@ namespace andromeda::ov {
           return file.has_value() ? render(*file, px) : nullptr;
         },
         [this, key](Surface surface) {
+          m_loading.erase(key);
+          keep(key, surface != nullptr ? imageBuffer(surface.get()) : nullptr);
           if (surface != nullptr) {
-            m_entries[key] = imageBuffer(surface.get());
             const auto listeners = m_listeners;
             for (const auto& [id, changed] : listeners) {
               changed();
@@ -228,6 +236,33 @@ namespace andromeda::ov {
         }
     );
     return nullptr;
+  }
+
+  void AppIcons::keep(std::string key, wlr_buffer* buffer) {
+    if (buffer != nullptr) {
+      m_bytes += pixelBytes(*buffer);
+    } else {
+      ++m_misses;
+    }
+    m_entries.push_front({.key = std::move(key), .buffer = buffer});
+    m_index.emplace(m_entries.front().key, m_entries.begin());
+    // The new entry stays, whatever its size: its listeners have not asked for it yet.
+    for (auto it = m_entries.end(); --it != m_entries.begin() && (m_bytes > kMaxBytes || m_misses > kMaxMisses);) {
+      if (it->buffer != nullptr) {
+        if (m_bytes <= kMaxBytes) {
+          continue;
+        }
+        m_bytes -= pixelBytes(*it->buffer);
+        wlr_buffer_drop(it->buffer);
+      } else {
+        if (m_misses <= kMaxMisses) {
+          continue;
+        }
+        --m_misses;
+      }
+      m_index.erase(it->key);
+      it = m_entries.erase(it);
+    }
   }
 
 } // namespace andromeda::ov

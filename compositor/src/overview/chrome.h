@@ -7,6 +7,7 @@
 #include "scene/glass_panel.h"
 #include "scene/grow_motion.h"
 #include "scene/selection_lens.h"
+#include "scene/text_buffer.h"
 #include "wlr.h"
 
 #include <array>
@@ -163,6 +164,7 @@ namespace andromeda::ov {
       wlr_scene_rect* fill = nullptr;
       wlr_scene_buffer* text = nullptr;
       wlr_scene_buffer* icon = nullptr; // leading icon inside the capsule
+      ShownImage iconImage;             // locks it: `key` holds its address, which no other icon may take
       std::string key; // markup, font, scale and box the buffer was rendered for
       int textMax = 0; // text width limit the buffer was rendered for
       int width = 0;   // capsule (or text) size

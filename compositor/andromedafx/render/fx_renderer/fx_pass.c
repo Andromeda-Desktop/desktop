@@ -4771,6 +4771,9 @@ static struct fx_framebuffer* strength_blur(
     slot->held = true;
   }
   slot->last_used = ++fbos->strength_blur_clock;
+  if (slot->buffer != NULL) {
+    slot->buffer->used_ms = get_current_time_msec();
+  }
   // A strength new in this frame can be one step of a fade, which never comes back: storing it would cost a buffer.
   if (!slot->held) {
     return NULL;

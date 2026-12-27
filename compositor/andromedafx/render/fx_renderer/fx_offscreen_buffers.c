@@ -4,6 +4,7 @@
 #include "render/egl.h"
 #include "render/fx_renderer/fx_renderer.h"
 #include "types/format_view.h"
+#include "util/time.h"
 
 #include <drm_fourcc.h>
 #include <stdlib.h>
@@ -266,6 +267,24 @@ bool fx_renderer_trim_frame_buffers(struct fx_renderer* renderer, int64_t now_ms
     }
     busy |= trim_framebuffer(fbos, &fbos->blur_saved_pixels_buffer, now_ms, idle_ms);
     busy |= fx_offscreen_buffers_trim_outlines(fbos, now_ms, idle_ms);
+    for (size_t i = 0; i < sizeof(fbos->strength_blurs) / sizeof(fbos->strength_blurs[0]); i++) {
+      struct fx_strength_blur* slot = &fbos->strength_blurs[i];
+      if (trim_framebuffer(fbos, &slot->buffer, now_ms, idle_ms)) {
+        busy = true;
+      } else {
+        pixman_region32_clear(&slot->valid);
+      }
+    }
+    if (fbos->redact_swapchain == NULL) {
+      continue;
+    }
+    if (now_ms - fbos->redact_used_ms >= idle_ms) {
+      wlr_log(WLR_INFO, "output '%s': redaction buffers freed", fbos->screen->name);
+      wlr_swapchain_destroy(fbos->redact_swapchain);
+      fbos->redact_swapchain = NULL;
+    } else {
+      busy = true;
+    }
   }
   return busy;
 }
@@ -289,6 +308,7 @@ static void addon_handle_destroy(struct wlr_addon* addon) {
   }
   drop_framebuffer(&fbos->sdr_capture_buffer);
   drop_framebuffer(&fbos->blend_buffer);
+  wlr_swapchain_destroy(fbos->redact_swapchain);
 
   wl_list_remove(&fbos->link);
   wlr_addon_finish(&fbos->addon);
@@ -331,6 +351,27 @@ void fx_offscreen_buffers_drop_outlines(struct wlr_output* output) {
   }
   struct fx_offscreen_buffers* fbos = wl_container_of(addon, fbos, addon);
   drop_outlines(fbos);
+}
+
+struct wlr_buffer* fx_renderer_acquire_redact_buffer(struct wlr_output* output, int width, int height) {
+  if (output->swapchain == NULL) {
+    return NULL;
+  }
+  struct fx_offscreen_buffers* fbos = fx_offscreen_buffers_try_get(output);
+  if (fbos == NULL) {
+    return NULL;
+  }
+  fbos->allocator = output->allocator;
+  if (fbos->redact_swapchain != NULL
+      && (fbos->redact_swapchain->width != width || fbos->redact_swapchain->height != height)) {
+    wlr_swapchain_destroy(fbos->redact_swapchain);
+    fbos->redact_swapchain = NULL;
+  }
+  if (fbos->redact_swapchain == NULL) {
+    fbos->redact_swapchain = wlr_swapchain_create(output->allocator, width, height, &output->swapchain->format);
+  }
+  fbos->redact_used_ms = get_current_time_msec();
+  return fbos->redact_swapchain != NULL ? wlr_swapchain_acquire(fbos->redact_swapchain) : NULL;
 }
 
 void fx_renderer_clear_animation_buffers(struct wlr_output* output) {
