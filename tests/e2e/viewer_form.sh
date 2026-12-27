@@ -8,6 +8,7 @@
 #   - Return in "Save a copy" does not save, the copy lacks an answer, or closing asks to save again.
 # Writes viewer-*.log and the pictures 1-filled.png and 2-copy.png to $OUT (default ./artifacts/viewer-form).
 set -euo pipefail
+export LC_ALL=C.UTF-8 # wtype reads its words in this charset
 OUT=${OUT:-$(pwd)/artifacts/viewer-form}
 source "$(dirname "$0")/lib.sh"
 VIEWER=${VIEWER:-$ROOT/apps/viewer/build/andromeda-viewer}

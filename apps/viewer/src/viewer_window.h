@@ -11,6 +11,7 @@
 #include "form_maker.h"
 #include "hide_view.h"
 #include "marks.h"
+#include "office_places.h"
 #include "tab_set.h"
 #include "file_kind.h"
 #include "helper_client.h"
@@ -560,6 +561,19 @@ namespace viewer {
     std::function<void()> m_compareOffer;
     std::optional<float> m_guidedTo; // lookAt() scrolls there: the other version does not follow
     void drawComparison(Node& layer, std::size_t page) const;
+    // Places to look at after the document was saved as a Word or Excel file (viewer_window_places.cpp).
+    struct Unsure {
+      std::vector<OfficePlace> places;
+      std::size_t current = 0;
+      std::size_t depth = 0; // of the document they are of
+      bool open = false;     // the way through them; before, the bar only says that there are some
+    };
+    std::optional<Unsure> m_unsure;
+    void showPlaces(std::vector<OfficePlace> places);
+    void stepPlace(int by);
+    void endPlaces();
+    void addPlaceTools(Flex& bar, bool wide, float s);
+    void drawPlaces(Node& layer, std::size_t page) const;
     std::function<std::vector<OpenPdf>()> m_otherPdfs;
     std::function<desk::FileChooser*()> m_chooser;
     std::uint64_t m_shape = 0; // goes up when pages move: renders asked for before are of other pages

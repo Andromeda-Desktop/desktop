@@ -196,6 +196,12 @@ namespace preview {
     inline constexpr std::uint32_t PictureSwap = 54;
     // a, c as for BlockOpen; fd = the box it goes into, 4 f32 in points, then as for PictureSwap -> EditReply.
     inline constexpr std::uint32_t PictureAdd = 55;
+    // The document as an Office file: a = kOffice*, b = first page, c = pages; fd = a file open for writing -> CopyOfficed.
+    inline constexpr std::uint32_t CopyOffice = 80;
+    // fd = 4 bytes where the helper keeps how far such a file is, u32 from 0 to 1000 -> Saved.
+    inline constexpr std::uint32_t CopyFar = 81;
+    // Whether pages have words: b = first page, c = pages -> CopyWorded.
+    inline constexpr std::uint32_t CopyWords = 82;
     // A Compare helper takes these. fd = a document, not locked, the older version first -> Saved.
     inline constexpr std::uint32_t CompareOpen = 64;
     // Where the words of the two differ -> Compared (the Viewer's compare_list.h).
@@ -268,6 +274,10 @@ namespace preview {
     // (then no copy was made), d = how often the same words still show elsewhere, e = fonts that still have letters only
     // the hidden words were written with.
     inline constexpr std::uint32_t CopyHidden = 0x98;
+    // a = places to look at, b = pages (0: no table was found, and nothing written), c = sheets; data (a > 0) = what readOfficePlaces in apps/viewer/src/office_places.h reads.
+    inline constexpr std::uint32_t CopyOfficed = 0xc0;
+    // a = pages looked at, b = those that are a picture without words.
+    inline constexpr std::uint32_t CopyWorded = 0xc1;
     // a = changes, b = lines both have, c = pairs of pages; fd = what CompareList::read() takes.
     inline constexpr std::uint32_t Compared = 0xa2;
     // a = the pair, b = places; fd = per place its box on the older and on the newer page.
@@ -329,6 +339,8 @@ namespace preview {
   inline constexpr std::uint32_t kAnnotCircle = 12;
   inline constexpr std::uint8_t kCopyKeep = 255;
   inline constexpr std::uint8_t kCopyClean = 1;
+  inline constexpr std::uint32_t kOfficeWord = 1;
+  inline constexpr std::uint32_t kOfficeExcel = 2;
   // What a document says beside its pages.
   inline constexpr std::uint32_t kHiddenAuthor = 1;
   inline constexpr std::uint32_t kHiddenDetails = 2; // with what it was made and when

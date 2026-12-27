@@ -203,6 +203,11 @@ fn prune_fields(doc: &mut Doc, lost: &HashSet<Id>) {
 
 /// Where a bookmark or link goes: its page, when it is one of this document.
 fn target(doc: &Doc, dict: &Dict) -> Option<Id> {
+    place(doc, dict).map(|p| p.0)
+}
+
+/// Where a bookmark or link goes: its page, and how high on it when it says so.
+pub(crate) fn place(doc: &Doc, dict: &Dict) -> Option<(Id, Option<f64>)> {
     let dest = match doc.at(dict, "Dest") {
         Obj::Null => {
             let action = doc.dict_at(dict, "A");
@@ -213,7 +218,15 @@ fn target(doc: &Doc, dict: &Dict) -> Option<Id> {
         }
         dest => dest,
     };
-    explicit(doc, &dest)?.array()?.first()?.id()
+    let dest = explicit(doc, &dest)?;
+    let dest = dest.array()?;
+    let at = match doc.resolve(dest.get(1)?).name() {
+        Some(b"XYZ") => dest.get(3),
+        Some(b"FitH" | b"FitBH") => dest.get(2),
+        Some(b"FitR") => dest.get(5),
+        _ => None,
+    };
+    Some((dest.first()?.id()?, at.and_then(|y| doc.resolve(y).number())))
 }
 
 /// The page a bookmark goes to.

@@ -11,6 +11,7 @@ mod hide;
 mod links;
 mod making;
 pub mod media;
+pub mod office;
 mod old;
 mod outline;
 mod page_edit;
@@ -132,6 +133,9 @@ pub fn serve(sock: BorrowedFd<'_>, mut source: Source) -> std::io::Result<()> {
                 (Some(c), proto::OP_COPY_INSIDE) => c.inside(req.b, req.c),
                 (Some(c), proto::OP_COPY_LIFT) => c.lift(req.a, req_fd).map(|m| (m, None)),
                 (Some(c), proto::OP_COPY_PICTURE) => c.picture(req.a, req.b, req.c == 1, req_fd).map(|m| (m, None)),
+                (Some(c), proto::OP_COPY_OFFICE) => c.office(req.a, req.b, req.c, req_fd),
+                (Some(c), proto::OP_COPY_FAR) => c.tell(req_fd).map(|m| (m, None)),
+                (Some(c), proto::OP_COPY_WORDS) => Ok((c.words(req.b, req.c), None)),
                 _ => Err(ERR_BAD_REQUEST),
             };
             match reply {

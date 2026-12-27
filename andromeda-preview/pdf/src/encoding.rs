@@ -25,6 +25,7 @@ pub fn glyph_text(name: &str) -> Option<String> {
                 let name = words.next()?;
                 Some((name, words.filter_map(|w| char::from_u32(u32::from_str_radix(w, 16).ok()?)).collect()))
             })
+            .chain(TEX.split_whitespace().collect::<Vec<_>>().as_chunks::<2>().0.iter().filter_map(|[name, code]| Some((*name, char::from_u32(u32::from_str_radix(code, 16).ok()?)?.to_string()))))
             .collect()
     });
     let stem = name.split('.').next().unwrap_or(name);
@@ -41,6 +42,20 @@ pub fn glyph_text(name: &str) -> Option<String> {
     // Letters drawn as one: "T_h".
     if stem.contains('_') { stem.split('_').map(|part| if part.is_empty() { None } else { glyph_text(part) }).collect() } else { None }
 }
+
+/// Names of the signs in the fonts of TeX that the list does not have.
+const TEX: &str = "circlecopyrt 25EF owner 220B negationslash 0338 mapsto 21A6 latticetop 22A4 floorleft 230A floorright 230B \
+    ceilingleft 2308 ceilingright 2309 angbracketleft 27E8 angbracketright 27E9 wreathproduct 2240 coproduct 2210 unionsq 2294 \
+    intersectionsq 2293 subsetsqequal 2291 supersetsqequal 2292 equivasymptotic 224D greatermuch 226B lessmuch 226A \
+    precedesequal 2AAF followsequal 2AB0 follows 227B precedes 227A similarequal 2243 reflexsubset 2286 reflexsuperset 2287 \
+    arrowlefttophalf 21BC arrowleftbothalf 21BD arrowrighttophalf 21C0 arrowrightbothalf 21C1 arrownortheast 2197 \
+    arrowsoutheast 2198 arrownorthwest 2196 arrowsouthwest 2199 triangle 25B3 triangleinv 25BD triangleright 25B7 \
+    triangleleft 25C1 lscript 2113 dotlessj 0237 vector 20D7 tie 2040 star 22C6 slurbelow 2323 slurabove 2322 flat 266D \
+    natural 266E sharp 266F multicloseleft 22C9 multicloseright 22CA turnstileleft 22A2 turnstileright 22A3 emptyset 2205 \
+    logicaland 2227 logicalor 2228 unionmulti 228E circledivide 2298 diamondmath 22C4 openbullet 2218 asteriskmath 2217 \
+    square 25A1 squaresolid 25A0 check 2713 maltesecross 2720 circleR 00AE backprime 2035 lozengesolid 29EB \
+    lessorequalslant 2A7D greaterorequalslant 2A7E lessorsimilar 2272 greaterorsimilar 2273 epsilon1 03B5 pi1 03D6 rho1 03F1 \
+    sigma1 03C2 theta1 03D1 phi1 03D5 ff FB00 ffi FB03 ffl FB04 compwordmark 200C perthousandzero 0030";
 
 /// The style of a font as its name tells it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

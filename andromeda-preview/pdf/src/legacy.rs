@@ -5,7 +5,9 @@
 //! stands before its letter, the r over a letter after it, and a letter with no stem of its own is a half one with the
 //! sign aa: so a syllable is gathered piece by piece and written in Unicode's order.
 
+use crate::cut::Shapes;
 use crate::doc::Doc;
+use crate::fonts::{Font, shapes};
 use crate::letters::{Letters, letters};
 use crate::object::{Id, Obj};
 use std::collections::{HashMap, HashSet};
@@ -287,6 +289,56 @@ pub fn syllables(text: impl Iterator<Item = char>, keys: Keys, mut take: impl Fn
     close(&mut now, end, true);
 }
 
+/// [`syllables`], but for the `plain` codes: those draw the sign that they stand for on any keyboard.
+pub fn parted(codes: &[char], keys: Keys, plain: &str, mut take: impl FnMut(&str, Range<usize>)) {
+    let mut from = 0;
+    for (at, code) in codes.iter().enumerate().chain([(codes.len(), &' ')]) {
+        if at < codes.len() && !plain.contains(*code) {
+            continue;
+        }
+        syllables(codes[from..at].iter().copied(), keys, |shown, range| take(shown, range.start + from..range.end + from));
+        if at < codes.len() {
+            take(code.encode_utf8(&mut [0; 4]), at..at + 1);
+        }
+        from = at + 1;
+    }
+}
+
+/// The signs that a font of this kind has in their own places, by what it draws there: some have a minus where the others
+/// have a bracket, and a full stop where the others end a sentence.
+pub(crate) fn plain(shapes: &Shapes) -> String {
+    let is = |c: &char| {
+        let Some(rounds) = shapes.get(c).map(|s| &s.rounds).filter(|r| !r.is_empty()) else { return false };
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for (x, y) in rounds.iter().flatten() {
+            (x0, y0, x1, y1) = (x0.min(*x), y0.min(*y), x1.max(*x), y1.max(*y));
+        }
+        let (wide, high) = (x1 - x0, y1 - y0);
+        let points: usize = rounds.iter().map(Vec::len).sum();
+        match c {
+            '-' => high < 0.4 * wide,
+            '.' => high < 0.25 && y0.abs() < 0.15,
+            '/' => rounds.len() == 1 && points < 8 && wide > 0.1,
+            '(' | ')' => rounds.len() == 1 && wide < 0.42 * high,
+            '%' => rounds.len() > 3,
+            '+' => rounds.len() == 1 && (12..15).contains(&points) && high > 0.2,
+            '*' => rounds.len() < 3 && y0 > 0.2,
+            '#' => rounds.len() == 2 && points < 40,
+            '=' => rounds.len() == 2 && high < 0.6 * wide && points < 12,
+            _ => false,
+        }
+    };
+    "-./()%+*#=".chars().filter(is).collect()
+}
+
+/// [`plain`] for the font `id` of a document.
+pub(crate) fn plain_of(doc: &Doc, id: Id) -> String {
+    let object = doc.get(id);
+    let Some(dict) = object.dict() else { return String::new() };
+    let font = Font::read(doc, dict);
+    plain(&shapes(doc, dict, &font, "-./()%+*#=".chars()))
+}
+
 /// What the arm makes of a letter, and how the row under a stem is written: groups of two codes and more.
 const GROUPS: [(&str, &str); 8] = [
     ("क्र", "qm"), ("क्त", "Qm"), ("फ्र", "k|m"), ("फ्", "Km"), ("फ", "km"), ("ऊ", "pm"), ("झ्", "Em"), ("झ", "em"),
@@ -432,23 +484,33 @@ pub fn keys(text: &str, named: Option<Keys>) -> Found {
     // What is Nepali already says nothing about the Latin letters and digits beside it.
     let words: Vec<&str> = text.split_whitespace().filter(|word| !word.contains(|c| matches!(c, '\u{900}'..='\u{97f}'))).collect();
     let start = named.unwrap_or(PREETI);
-    let mut best: Option<Found> = None;
+    let mut best: Option<(Found, i64)> = None;
     for (digits, u) in [(false, false), (true, false), (false, true), (true, true)] {
         let keys = Keys { plain_digits: start.plain_digits != digits, long_u_first: start.long_u_first != u };
         let mut different = HashSet::new();
         let mut common = 0;
+        // Digits in the middle of words, and numbers that read as words: the other row is the right one.
+        let mut wrong = 0;
         for word in &words {
-            if let Some(known) = known.get(read(word, keys).trim_matches(['।', ',', ':', '(', ')'])) {
+            let shown = read(word, keys);
+            let all: Vec<char> = shown.chars().collect();
+            let digit = |c: char| ('०'..='९').contains(&c);
+            let letter = |c: char| ('\u{901}'..='\u{963}').contains(&c);
+            let core = word.trim_matches(['.', ',', '-', '÷', ';', ':', '=', 'M']);
+            let number = core.chars().count() > 1 && core.chars().all(|c| row(c).is_some());
+            wrong += usize::from(all.windows(2).any(|w| digit(w[0]) && letter(w[1]) || letter(w[0]) && digit(w[1])) || number && !all.iter().any(|c| digit(*c)));
+            if let Some(known) = known.get(shown.trim_matches(['।', ',', ':', '(', ')'])) {
                 common += 1;
                 different.insert(*known);
             }
         }
         let found = Found { keys, words: words.len(), common, different: different.len() };
-        if best.is_none_or(|best| found.common > best.common) {
-            best = Some(found);
+        let score = i64::try_from(common).unwrap_or(0) - i64::try_from(wrong).unwrap_or(0);
+        if best.is_none_or(|best| score > best.1) {
+            best = Some((found, score));
         }
     }
-    best.unwrap_or(Found { keys: start, words: 0, common: 0, different: 0 })
+    best.map(|b| b.0).unwrap_or(Found { keys: start, words: 0, common: 0, different: 0 })
 }
 
 /// How many of `text`'s words have a sign in them that no Latin word has there, but these fonts' words often do.
@@ -502,7 +564,10 @@ pub(crate) fn spoken(page: &Letters, mut tell: impl FnMut(usize, &str)) {
         if (l.y - line).abs() > 1.0 || l.x > end + 0.12 * l.size {
             tell(l.font, " ");
         }
-        tell(l.font, page.says(l));
+        // A space that is taken back at once is none.
+        if l.dx.abs() > 0.02 * l.size || !page.says(l).trim().is_empty() {
+            tell(l.font, page.says(l));
+        }
         (line, end) = (l.y, l.x + l.dx);
     }
 }
@@ -512,7 +577,7 @@ pub(crate) fn spoken(page: &Letters, mut tell: impl FnMut(usize, &str)) {
 pub fn named(name: &str) -> Option<Keys> {
     const SHIFTED: [&str; 8] =
         ["preeti", "kantipur", "sagarmatha", "ganess", "ganesh", "aakriti", "navjeevan", "shreenath"];
-    const PLAIN: [&str; 3] = ["himal", "pcsnepali", "suryodaya"];
+    const PLAIN: [&str; 4] = ["himal", "pcsnepali", "suryodaya", "mercantile"];
     let name = name.rsplit('+').next().unwrap_or(name);
     let name: String = name.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_ascii_lowercase();
     if SHIFTED.iter().any(|known| name.contains(known)) {

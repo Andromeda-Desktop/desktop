@@ -123,6 +123,7 @@ pub struct Doc {
     /// How the fonts asked for so far store Nepali.
     old: RefCell<HashMap<Id, Option<Keys>>>,
     /// What its first pages say in each font, once a font was asked for.
+    old_signs: RefCell<HashMap<Id, Rc<str>>>,
     said: RefCell<Option<Rc<Said>>>,
 }
 
@@ -177,6 +178,7 @@ impl Doc {
             cache: RefCell::default(),
             pages: RefCell::default(),
             old: RefCell::default(),
+            old_signs: RefCell::default(),
             said: RefCell::default(),
         })
     }
@@ -190,6 +192,16 @@ impl Doc {
         let found = legacy::of(self, id);
         self.old.borrow_mut().insert(id, found);
         found
+    }
+
+    /// The signs that such a font has in their own places ([`legacy::plain`]).
+    pub(crate) fn old_signs(&self, id: Id) -> Rc<str> {
+        let known = self.old_signs.borrow().get(&id).cloned();
+        known.unwrap_or_else(|| {
+            let signs: Rc<str> = legacy::plain_of(self, id).into();
+            self.old_signs.borrow_mut().insert(id, Rc::clone(&signs));
+            signs
+        })
     }
 
     /// What its first pages say. Read once: every font of a page asks for it.

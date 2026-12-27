@@ -529,8 +529,9 @@ pub fn words(doc: &Doc, page: &Letters) -> Words {
         let mut read = Vec::new();
         if let Some(keys) = old[first.font] {
             // One letter to a code, whatever the file says it is.
-            let codes = run.held.iter().map(|i| page.says(&page.all[*i]).chars().next().unwrap_or('\u{fffd}'));
-            legacy::syllables(codes, keys, |text, glyphs| read.push(Syllable { text: text.to_owned(), glyphs: glyphs.collect() }));
+            let codes: Vec<char> = run.held.iter().map(|i| page.says(&page.all[*i]).chars().next().unwrap_or('\u{fffd}')).collect();
+            let signs = page.fonts[first.font].resource.id().map(|id| doc.old_signs(id)).unwrap_or_default();
+            legacy::parted(&codes, keys, &signs, |text, glyphs| read.push(Syllable { text: text.to_owned(), glyphs: glyphs.collect() }));
             read.retain(|s| !s.glyphs.is_empty());
             brackets(&mut read);
         } else if let Some(text) = drawing(first).filter(|t| !word_part(t)) {

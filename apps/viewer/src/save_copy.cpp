@@ -34,6 +34,7 @@
 #include <fcntl.h>
 #include <format>
 #include <gio/gio.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -41,8 +42,9 @@ namespace viewer {
 
   namespace {
     constexpr Logger kLog("viewer");
-    constexpr std::chrono::seconds kPatience{180}; // a long scan takes its time to get smaller
+    constexpr std::chrono::seconds kPatience{900}; // a book as a Word file takes its time; its message has a button that stops it
     constexpr std::chrono::milliseconds kRest{180}; // the slider rests before the copy is made again
+    constexpr std::chrono::milliseconds kTell{500}; // between two looks at how far a file is
     constexpr int kKeepFrom = 96;                   // the slider's end: pictures as they are
     constexpr float kDots = 200.0F;                 // per inch, of a page saved as a picture
     constexpr std::size_t kLongest = 128;           // bytes of a password
@@ -50,6 +52,7 @@ namespace viewer {
     // The popover's measures, before the ui scale.
     constexpr float kInner = 360.0F;
     constexpr float kTile = 84.0F;
+    constexpr float kTiles = 4.0F; // in a row
     constexpr float kCropHeight = 96.0F;
     constexpr float kRow = 40.0F;
     const float& pad() { return Tokens::spaceP20; }
@@ -57,7 +60,7 @@ namespace viewer {
     const float& line() { return Tokens::typeBody.line; }
 
     // A sheet of paper with a coloured foot, as the kind of file it stands for.
-    std::unique_ptr<Node> sheet(float s, std::uint32_t rgb, bool picture) {
+    std::unique_ptr<Node> sheet(float s, std::uint32_t rgb, bool picture, bool table) {
       constexpr float w = 34.0F;
       constexpr float h = 42.0F;
       const auto put = [s](Node& on, float x, float y, float bw, float bh, ColorSpec fill, float r) {
@@ -72,6 +75,11 @@ namespace viewer {
         put(*page, 4, 4, w - 8, 22, fixedColorSpec(rgbHex(0xbfd6f2)), 2);
         put(*page, 4, 18, w - 8, 8, fixedColorSpec(rgbHex(0x6d9b6a)), 2);
         put(*page, 22, 7, 5, 5, fixedColorSpec(rgbHex(0xffffff)), 2.5F);
+      } else if (table) {
+        for (int i = 0; i < 12; ++i) {
+          put(*page, 5.0F + 8.3F * static_cast<float>(i % 3), 6.0F + 5.5F * static_cast<float>(i / 3), 7.3F, 4.5F,
+              fixedColorSpec(rgbHex(i < 3 ? 0x3f8a5c : 0xd0d0d5)), 0.7F);
+        }
       } else {
         for (int i = 0; i < 4; ++i) {
           put(*page, 5, 7.0F + 5.0F * static_cast<float>(i), i == 3 ? 14.0F : 24.0F, 1.5F, fixedColorSpec(rgbHex(0xb4b4bb)), 0.7F);
@@ -83,6 +91,8 @@ namespace viewer {
     }
 
     std::uint64_t sizeOf(const preview::HelperMsg& msg) { return msg.a | static_cast<std::uint64_t>(msg.b) << 32; }
+
+    const char* officeExtension(bool excel) { return excel ? ".xlsx" : ".docx"; }
 
     // Clear over the tile's own fill; what is picked shows in the ring round it.
     Button::ButtonPalette tilePalette() {
@@ -98,6 +108,10 @@ namespace viewer {
   SaveCopy::SaveCopy(Host host) : m_host(std::move(host)) {}
 
   SaveCopy::~SaveCopy() {
+    if (m_stop) {
+      m_host.toast = [](const std::string&, const std::string&, const std::function<void()>&) {};
+      stopOffice(); // nothing half done stays behind
+    }
     dropHelper();
     forgetPassword();
   }
@@ -134,6 +148,7 @@ namespace viewer {
     m_info.reset();
     m_made.reset();
     m_insides = {};
+    m_words = Words::Yes;
     m_failed = m_making = m_again = false;
     m_host.window->openPopover(m_host.anchor(), kInner + 2.0F * pad(), height(), [this](float s) { return build(s); }, AppPopover::Side::Below,
                               [this, alive = std::weak_ptr<bool>(m_alive)](bool open) {
@@ -185,6 +200,7 @@ namespace viewer {
         m_info = std::move(info);
         askInside();
         remake();
+        askWords();
         rebuild();
       });
     });
@@ -270,7 +286,10 @@ namespace viewer {
 
   float SaveCopy::height() const {
     float h = pad() + line() + gap() + kTile + gap();
-    if (m_as == As::Pdf) {
+    if (office()) {
+      h += m_host.widths.size() > 1 ? Tokens::sizeControlM + gap() : 0.0F;
+      h += m_words != Words::Yes || m_failed ? Tokens::typeFootnote.line + gap() : 0.0F;
+    } else if (m_as == As::Pdf) {
       h += line() + gap();
       if (m_info && m_info->picture) {
         h += kCropHeight + gap() + Tokens::sizeControlS + gap();
@@ -300,7 +319,7 @@ namespace viewer {
 
     auto tiles = ui::row({.align = FlexAlign::Start, .gap = Tokens::spaceP8 * s, .width = width});
     const auto tile = [&](As as, const char* name, std::uint32_t rgb) {
-      const float w = (kInner - Tokens::spaceP8) / 2.0F * s;
+      const float w = (kInner - (kTiles - 1.0F) * Tokens::spaceP8) / kTiles * s;
       const bool on = m_as == as;
       const float radius = Style::scaledRadius(Tokens::radiusR12, s);
       auto both = ui::node({.width = w, .height = kTile * s});
@@ -311,10 +330,11 @@ namespace viewer {
       auto button = ui::button({.selected = on, .variant = ButtonVariant::Ghost, .customPalette = tilePalette(), .padding = 0.0F, .radius = radius,
                                 .width = w, .height = kTile * s, .onClick = [this, as] {
                                   m_as = as;
+                                  askWords();
                                   rebuild();
                                 }});
       auto inner = ui::column({.align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Tokens::spaceP8 * s, .width = w, .height = kTile * s});
-      inner->addChild(sheet(s, rgb, as == As::Pictures));
+      inner->addChild(sheet(s, rgb, as == As::Pictures, as == As::Excel));
       inner->addChild(ui::label({.text = i18n::tr(name), .fontSize = Tokens::typeFootnote.size * s,
                                  .fontWeight = on ? FontWeight::SemiBold : FontWeight::Normal,
                                  .color = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2), .maxLines = 1}));
@@ -326,10 +346,34 @@ namespace viewer {
       tiles->addChild(std::move(both));
     };
     tile(As::Pdf, "viewer.copy.pdf", 0xd4342c);
+    tile(As::Word, "viewer.copy.word", 0x2b579a);
+    tile(As::Excel, "viewer.copy.excel", 0x1e7145);
     tile(As::Pictures, "viewer.copy.pictures", 0x8a4bd0);
     panel->addChild(std::move(tiles));
 
-    if (m_as == As::Pdf) {
+    const auto pick = [&](std::vector<std::string> names, bool second, std::function<void(std::size_t)> picked) {
+      std::vector<ui::SegmentedOption> options;
+      for (std::string& name : names) {
+        options.push_back({.label = std::move(name)});
+      }
+      panel->addChild(ui::segmented({.options = std::move(options), .selectedIndex = second ? 1U : 0U, .scale = s, .equalSegmentWidths = true,
+                                     .width = width, .onChange = std::move(picked)}));
+    };
+    if (m_as != As::Pdf && m_host.widths.size() > 1) {
+      pick({i18n::tr("viewer.copy.all-pages", "count", m_host.widths.size()), i18n::tr("viewer.copy.this-page")}, !m_all, [this](std::size_t i) {
+        m_all = i == 0;
+        askWords();
+      });
+    }
+    if (office()) {
+      if (m_words != Words::Yes || m_failed) {
+        const bool one = !m_all || m_host.widths.size() == 1;
+        const char* about = m_failed ? "viewer.copy.failed" : m_words == Words::Some ? "viewer.copy.scans-some" : one ? "viewer.copy.scans-one" : "viewer.copy.scans-all";
+        panel->addChild(ui::label({.text = i18n::tr(about), .fontSize = Tokens::typeFootnote.size * s,
+                                   .color = colorSpecFromRole(m_failed ? ColorRole::DangerText : ColorRole::Label2), .height = Tokens::typeFootnote.line * s,
+                                   .maxWidth = width, .maxLines = 1, .ellipsize = TextEllipsize::End}));
+      }
+    } else if (m_as == As::Pdf) {
       auto size = ui::row({.align = FlexAlign::Center, .width = width, .height = line() * s});
       size->addChild(words(i18n::tr("viewer.copy.size"), ColorRole::Label1));
       size->addChild(ui::row({.flexGrow = 1.0F}));
@@ -435,18 +479,6 @@ namespace viewer {
                                    .color = colorSpecFromRole(ColorRole::Label2), .height = Tokens::typeFootnote.line * s, .maxLines = 1}));
       }
     } else {
-      const auto pick = [&](std::vector<std::string> names, bool second, std::function<void(std::size_t)> picked) {
-        std::vector<ui::SegmentedOption> options;
-        for (std::string& name : names) {
-          options.push_back({.label = std::move(name)});
-        }
-        panel->addChild(ui::segmented({.options = std::move(options), .selectedIndex = second ? 1U : 0U, .scale = s, .equalSegmentWidths = true,
-                                       .width = width, .onChange = std::move(picked)}));
-      };
-      if (m_host.widths.size() > 1) {
-        pick({i18n::tr("viewer.copy.all-pages", "count", m_host.widths.size()), i18n::tr("viewer.copy.this-page")}, !m_all,
-             [this](std::size_t i) { m_all = i == 0; });
-      }
       pick({i18n::tr("viewer.copy.of-pages"), i18n::tr("viewer.copy.inside")}, m_inside, [this](std::size_t i) {
         m_inside = i == 1;
         askInside();
@@ -509,7 +541,7 @@ namespace viewer {
       return;
     }
     const bool folder = m_as == As::Pictures && m_all && m_host.widths.size() > 1;
-    const std::string name = m_as == As::Pdf ? i18n::tr("viewer.copy.name", "name", stem) + ".pdf" : folder ? stem : stem + (m_photo ? ".jpg" : ".png");
+    const std::string name = office() ? stem + officeExtension(m_as == As::Excel) : m_as == As::Pdf ? i18n::tr("viewer.copy.name", "name", stem) + ".pdf" : folder ? stem : stem + (m_photo ? ".jpg" : ".png");
     choose(name, folder);
   }
 
@@ -528,6 +560,20 @@ namespace viewer {
                                    }
                                    if (m_as == As::Pictures) {
                                      m_inside ? writeInside(*path) : writePictures(*path);
+                                     return;
+                                   }
+                                   if (office()) {
+                                     const char* extension = officeExtension(m_as == As::Excel);
+                                     if (g_ascii_strcasecmp(path->extension().c_str(), extension) != 0) {
+                                       *path += extension;
+                                     }
+                                     writeOffice(*path, [this, path = *path](bool ok, std::vector<OfficePlace> places) {
+                                       ended(ok, path);
+                                       if (ok && !places.empty()) {
+                                         kLog.info("{} places to look at", places.size());
+                                         m_host.look(std::move(places));
+                                       }
+                                     });
                                      return;
                                    }
                                    if (g_ascii_strcasecmp(path->extension().c_str(), ".pdf") != 0) {
@@ -570,6 +616,89 @@ namespace viewer {
       });
     });
     forgetPassword();
+  }
+
+  void SaveCopy::askWords() {
+    if (!m_helper || !m_info || !office()) {
+      return;
+    }
+    const auto count = static_cast<std::uint32_t>(m_host.widths.size());
+    m_helper->request({.op = preview::op::CopyWords, .b = m_all ? 0U : static_cast<std::uint32_t>(m_host.page), .c = m_all ? count : 1U},
+                      [this, generation = m_generation](const preview::HelperReply& reply) {
+                        if (generation != m_generation || reply.msg.op != preview::op::CopyWorded) {
+                          return;
+                        }
+                        const Words was = std::exchange(m_words, reply.msg.b == 0 ? Words::Yes : reply.msg.b < reply.msg.a ? Words::Some : Words::None);
+                        if (was != m_words) {
+                          rebuild();
+                        }
+                      });
+  }
+
+  void SaveCopy::writeOffice(const std::filesystem::path& target, std::function<void(bool ok, std::vector<OfficePlace> places)> done) {
+    const auto file = m_helper && m_helper->alive() ? NewFile::at(target) : nullptr;
+    if (!file) {
+      done(false, {});
+      return;
+    }
+    m_writing = true;
+    m_noTables = false;
+    m_stop = [file, this] {
+      dropHelper();
+      m_writing = false;
+      NewFile::finish(file, false, [](bool) {});
+      m_host.toast({}, {}, {});
+    };
+    const std::string name = target.filename().string();
+    const std::function<void()> stop = [this, alive = std::weak_ptr<bool>(m_alive), generation = m_generation] {
+      if (!alive.expired() && generation == m_generation) {
+        stopOffice();
+      }
+    };
+    m_host.toast(i18n::tr("viewer.copy.saving", "name", name), i18n::tr("viewer.copy.stop"), stop);
+    if (const auto far = std::make_shared<preview::SharedFd>(memfd_create("viewer-far", MFD_CLOEXEC)); far->get() >= 0 && ftruncate(far->get(), 4) == 0) {
+      m_helper->request({.op = preview::op::CopyFar}, far->get(), [](const preview::HelperReply&) {});
+      m_progress.startRepeating(kTell, [this, far, name, stop, last = 0U]() mutable {
+        std::uint32_t now = 0;
+        if (pread(far->get(), &now, sizeof(now), 0) == sizeof(now) && now / 10 > last && now < 1000) {
+          last = now / 10;
+          m_host.toast(i18n::tr("viewer.copy.saving-far", "name", name, "part", last), i18n::tr("viewer.copy.stop"), stop);
+        }
+      });
+    }
+    const std::size_t pages = m_host.widths.size();
+    m_helper->request({.op = preview::op::CopyOffice, .a = m_as == As::Excel ? preview::kOfficeExcel : preview::kOfficeWord,
+                       .b = m_all ? 0U : static_cast<std::uint32_t>(m_host.page), .c = m_all ? static_cast<std::uint32_t>(pages) : 1U},
+                      file->fd(), [this, file, pages, done = std::move(done), generation = m_generation](const preview::HelperReply& reply) {
+                        if (generation != m_generation) {
+                          return; // stopped
+                        }
+                        m_progress.stop();
+                        m_stop = nullptr;
+                        std::optional<std::vector<OfficePlace>> places;
+                        if (reply.msg.op == preview::op::CopyOfficed && reply.msg.b == 0) {
+                          m_noTables = true;
+                        } else if (reply.msg.op == preview::op::CopyOfficed) {
+                          places = readOfficePlaces(reply.data != nullptr ? reply.data->bytes() : std::span<const std::uint8_t>{}, reply.msg.a, pages);
+                        } else {
+                          kLog.warn("no Office file: {}", reply.msg.op == preview::op::Error ? reply.msg.a : 0);
+                        }
+                        const bool made = places.has_value();
+                        NewFile::finish(file, made, [this, done, places = std::move(places), alive = std::weak_ptr<bool>(m_alive)](bool ok) mutable {
+                          if (!alive.expired()) {
+                            m_writing = false;
+                            done(ok, ok ? std::move(*places) : std::vector<OfficePlace>{});
+                          }
+                        });
+                      });
+  }
+
+  void SaveCopy::stopOffice() {
+    m_progress.stop();
+    if (const auto stop = std::exchange(m_stop, nullptr)) {
+      kLog.info("copy stopped");
+      stop();
+    }
   }
 
   void SaveCopy::writePictures(const std::filesystem::path& target) {
@@ -737,7 +866,7 @@ namespace viewer {
   void SaveCopy::ended(bool ok, const std::filesystem::path& shown) {
     kLog.info("copy {}", ok ? "saved" : "not saved");
     if (!ok) {
-      m_host.toast(i18n::tr("viewer.copy.not-saved"), {}, {});
+      m_host.toast(i18n::tr(std::exchange(m_noTables, false) ? "viewer.copy.no-tables" : "viewer.copy.not-saved"), {}, {});
       return;
     }
     m_host.toast(i18n::tr("viewer.copy.saved", "name", shown.filename().string()), i18n::tr("viewer.copy.show"), [shown] { showInFiles(shown); });
@@ -754,12 +883,20 @@ namespace viewer {
         std::filesystem::remove(old.path(), ec);
       }
     }
-    const std::filesystem::path path = freeName(folder / (m_host.path.stem().string() + ".pdf"));
+    const char* extension = office() ? officeExtension(m_as == As::Excel) : ".pdf";
+    const std::filesystem::path path = freeName(folder / (m_host.path.stem().string() + extension));
     DeferredCall::callLaterIfAlive(m_alive, [this, path, device] {
       m_host.window->closePopover();
-      writePdf(path, [this, path, device](bool ok) {
+      const auto write = [this, &path](Written done) {
+        if (office()) {
+          writeOffice(path, [done = std::move(done)](bool ok, const std::vector<OfficePlace>&) { done(ok); });
+        } else {
+          writePdf(path, std::move(done));
+        }
+      };
+      write([this, path, device](bool ok) {
         if (!ok) {
-          m_host.toast(i18n::tr("viewer.copy.not-saved"), {}, {});
+          m_host.toast(i18n::tr(std::exchange(m_noTables, false) ? "viewer.copy.no-tables" : "viewer.copy.not-saved"), {}, {});
           return;
         }
         if (device.empty()) {

@@ -163,6 +163,10 @@ namespace viewer {
       };
       if (wordOf(m_tool) != Word::Read) {
         add(buildToolBar(fit == 0));
+      } else if (m_unsure) {
+        auto tools = capsule(s);
+        addPlaceTools(*tools, fit == 0, s);
+        add(std::move(tools));
       } else if (m_comparison != nullptr && m_compareSide == 1) {
         auto tools = capsule(s);
         m_comparison->addTools(*tools, fit == 0, s);

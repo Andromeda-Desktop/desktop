@@ -217,6 +217,13 @@ pub const OP_COMPARE_OPEN: u32 = 64;
 pub const OP_COMPARE: u32 = 65;
 /// a = a pair of pages of `OP_COMPARED`: what else looks different on them. Reply `OP_COMPARE_LOOKED`.
 pub const OP_COMPARE_LOOK: u32 = 66;
+/// The document as an Office file. a = `OFFICE_WORD` or `OFFICE_EXCEL`, b = first page, c = pages; fd = the file to write.
+/// Reply `OP_COPY_OFFICED`.
+pub const OP_COPY_OFFICE: u32 = 80;
+/// fd = 4 bytes where the helper keeps how far such a file is, as u32 from 0 to 1000. Reply `OP_SAVED`.
+pub const OP_COPY_FAR: u32 = 81;
+/// Whether pages have words. b = first page, c = pages. Reply `OP_COPY_WORDED`.
+pub const OP_COPY_WORDS: u32 = 82;
 pub const PAPER_WHITE: u32 = 0;
 pub const PAPER_CREAM: u32 = 1;
 pub const PAPER_DARK: u32 = 2;
@@ -342,6 +349,11 @@ pub const OP_COMPARE_LOOKED: u32 = 0xa3;
 pub const OP_SCAN_MADE: u32 = 0xa4;
 /// a, b = width and height, c = bytes in a row, d = bytes of a pixel (1 gray, 3 red, green and blue); fd = the pixels.
 pub const OP_SCAN_PIXELS_REPLY: u32 = 0xa5;
+/// a = places to look at, b = pages, c = sheets of an Excel file; b = 0 when no table was found and nothing written. fd (a > 0) = per place u32 why (`office.rs`), u32 page, u32 last of the pages in a row
+/// that it stands for, and 4 f32 in points on the first (origin top left).
+pub const OP_COPY_OFFICED: u32 = 0xc0;
+/// a = pages looked at (not every one of a long document), b = those that are a picture without words.
+pub const OP_COPY_WORDED: u32 = 0xc1;
 pub const MAX_SIZES: u32 = 4096;
 /// a = ERR_*.
 pub const OP_ERROR: u32 = 0xff;
