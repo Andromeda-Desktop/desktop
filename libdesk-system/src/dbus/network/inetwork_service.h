@@ -61,6 +61,8 @@ public:
   ) {
     return false;
   }
+  // Whether a page on screen lists the networks, and so shows a failed join itself: then no notification says it.
+  virtual void setHeldByPage(bool /*held*/) {}
   // What a switch shows: the wish while a request is open, else the state.
   [[nodiscard]] virtual bool wirelessWanted() const { return state().wirelessEnabled; }
   [[nodiscard]] virtual bool vpnWanted(const VpnConnectionInfo& vpn) const { return vpn.active; }

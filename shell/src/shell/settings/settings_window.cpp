@@ -611,7 +611,7 @@ void SettingsWindow::open(std::string context, const std::string& activationToke
   m_surface = std::make_unique<ToplevelSurface>(*m_wayland);
   m_surface->setRenderContext(m_renderContext);
   m_surface->setPresenceChangedCallback([this](SurfacePresence presence) {
-    syncBluetoothPromptHolder();
+    syncPageHolds();
     // A window that is not drawn steps no animation, so the microphone check ends here.
     if (presence != SurfacePresence::Shown && m_soundPage.microphone != nullptr) {
       m_soundPage.stopMicrophone();
@@ -784,7 +784,7 @@ void SettingsWindow::onModelsChanged() {
 
 void SettingsWindow::destroyWindow() {
   const bool hadWindow = m_surface != nullptr;
-  syncBluetoothPromptHolder();
+  syncPageHolds();
   leavePrivacy();
   leaveSignIn();
   if (!m_newUser.busy) {

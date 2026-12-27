@@ -40,6 +40,7 @@ public:
   }
   void requestScan() override { current().requestScan(); }
   void checkInternet() override { current().checkInternet(); }
+  void setHeldByPage(bool held) override { current().setHeldByPage(held); }
   bool activateAccessPoint(const AccessPointInfo& ap) override { return current().activateAccessPoint(ap); }
   bool activateAccessPoint(const AccessPointInfo& ap, const std::string& psk) override {
     return current().activateAccessPoint(ap, psk);

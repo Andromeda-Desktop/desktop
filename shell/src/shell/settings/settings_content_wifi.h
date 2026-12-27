@@ -2,6 +2,7 @@
 
 #include "dbus/network/inetwork_service.h"
 #include "dbus/network/network_types.h"
+#include "shell/network/hotspot_view.h"
 #include "shell/network/wifi_share.h"
 
 #include <functional>
@@ -87,6 +88,11 @@ namespace settings {
     std::function<void()> openPortal;
     std::function<void()> openNetworkPage;
   };
+
+  using HotspotCopy = std::function<void(const std::string&)>;
+  // The hotspot's page as this window's cards: the switch, the join code with name and password, the devices on it.
+  [[nodiscard]] std::unique_ptr<Flex>
+  hotspotCards(const HotspotView& view, Renderer* renderer, float scale, const HotspotCopy& copy);
 
   // The Wi-Fi page: the network the computer is on, the networks around, other ways to connect; or one saved network.
   void addSettingsWifi(Flex& content, const SettingsWifiContext& ctx);
