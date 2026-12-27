@@ -2621,12 +2621,16 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
             if (fromBanner && m_banner.has_value() && m_banner->id != instPtr->pressedBanner) {
               return; // another banner took the card since the press
             }
-            const auto source = sheetSource(*instPtr, fromBanner ? Face::Banner : Face::Rest);
+            const auto source = sheetSource(*instPtr, Face::Rest);
             if (inLane(*instPtr)) {
               // The sheet opens beside the pill, where a hover card would lie.
               endHover(*instPtr);
             }
-            if (fromBanner && m_banner.has_value()) {
+            // A popup's tap never opens the notification panel.
+            if (fromBanner) {
+              if (!m_banner.has_value()) {
+                return;
+              }
               switch (m_banner->tap) {
               case Tap::Invoke: {
                 const std::string token = m_wayland->requestActivationToken(instPtr->surface->wlSurface());
@@ -2642,15 +2646,16 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               case Tap::App: {
                 const BannerItem ended = *m_banner;
                 endBanner();
-                if (m_openApp && (m_openApp(ended.desktopEntry) || m_openApp(ended.sentName))) {
-                  return;
+                if (m_openApp && !m_openApp(ended.desktopEntry)) {
+                  (void)m_openApp(ended.sentName);
                 }
-                break;
+                return;
               }
               }
+              return;
             }
             // A resting status opens its own page from its glyph; the rest of the pill keeps the calendar.
-            if (!fromBanner && instPtr->morph.shown() != Face::HoverMedia && compactActivity(*instPtr)
+            if (instPtr->morph.shown() != Face::HoverMedia && compactActivity(*instPtr)
                 && (inLane(*instPtr)
                     || (m_activity->compact == LiveActivity::Compact::Status
                         && hitsRestParts(instPtr->sceneRoot.get(), {instPtr->callGlyph}, d.sceneX, d.sceneY)))) {
@@ -2659,12 +2664,12 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               }
               return;
             }
-            if (!fromBanner && dropsDown(*instPtr) && instPtr->morph.shown() == Face::Rest && compactActivity(*instPtr)) {
+            if (dropsDown(*instPtr) && instPtr->morph.shown() == Face::Rest && compactActivity(*instPtr)) {
               openHover(*instPtr); // a press does not wait for the pointer to rest
               return;
             }
             const bool mediaFace = instPtr->morph.shown() == Face::HoverMedia;
-            if (!fromBanner && (mediaFace || (inLane(*instPtr) && instPtr->mediaGroup->visible()))) {
+            if (mediaFace || (inLane(*instPtr) && instPtr->mediaGroup->visible())) {
               const MprisService* mpris = m_mpris ? m_mpris() : nullptr;
               const auto player = mpris != nullptr ? mpris->activePlayer() : std::nullopt;
               if (player.has_value() && m_openPlayer) {
@@ -2673,9 +2678,9 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
                 return;
               }
             }
-            // A banner opens the notification history; the resting date pill opens the calendar, as the clock does.
+            // The resting date pill opens the calendar, as the clock does.
             if (m_open) {
-              m_open(instPtr->output, fromBanner ? "notification-center" : "calendar", source);
+              m_open(instPtr->output, "calendar", source);
             }
           },
       .onAxisHandler = [this, instPtr](const InputArea::PointerData& d) { return bannerScroll(*instPtr, d); },
