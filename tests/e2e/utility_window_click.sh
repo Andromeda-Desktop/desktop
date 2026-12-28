@@ -8,6 +8,7 @@ source "$(dirname "$0")/lib.sh"
 export POINTER=$ROOT/compositor/build-debug/tests/pointer-client ANDROMEDA_LOG_LEVEL=debug
 boot_headless 1
 install_wallpaper_app
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 printf '\n[desktop_icons]\nenabled = true\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 run "$ANDROMEDA" log-level debug > /dev/null
 
