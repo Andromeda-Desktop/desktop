@@ -24,12 +24,20 @@ enum class Unit : std::uint8_t {
 struct Threshold {
   float value = 1.0F / 256.0F;
   bool clamp01 = false;
+  // Something changes its place or size: with reduced motion the spring jumps (rulebook 7.8).
+  bool moves = false;
 
   constexpr Threshold() = default;
   constexpr Threshold(Unit unit) { // NOLINT(google-explicit-constructor): a Unit is a Threshold
     switch (unit) {
-    case Unit::Px: value = 0.5F; break;
-    case Unit::Scale: value = 0.002F; break;
+    case Unit::Px:
+      value = 0.5F;
+      moves = true;
+      break;
+    case Unit::Scale:
+      value = 0.002F;
+      moves = true;
+      break;
     case Unit::Progress: clamp01 = true; break;
     case Unit::Opacity: break;
     }
@@ -39,6 +47,13 @@ struct Threshold {
     Threshold t;
     t.value = 0.5F / (travelPx > 0.5F ? travelPx : 0.5F);
     t.clamp01 = true;
+    t.moves = true;
+    return t;
+  }
+  // Pixels after a finger let go: the only travel that still runs with reduced motion (rulebook 7.8).
+  [[nodiscard]] static constexpr Threshold release() {
+    Threshold t = Unit::Px;
+    t.moves = false;
     return t;
   }
 };
@@ -60,6 +75,7 @@ struct Animation {
   bool stepped = false;
   float threshold = 0.0F;
   bool clamp01 = false;
+  bool moves = false;
   // Stagger: the spring holds until this much time has passed.
   float delayMs = 0.0F;
   // Progress gate: runs once when the travel passes this fraction (0..1); negative = no gate.

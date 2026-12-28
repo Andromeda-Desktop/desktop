@@ -273,7 +273,7 @@ namespace {
             card->setTransformOrigin(card->width() * 0.5F, card->height() * 0.5F);
             card->setScale(1.0F - (1.0F - depth) * t);
           },
-          {}, rowPtr
+          {}, rowPtr, 0.0F, Unit::Scale
       );
     };
     row.setOnPress([pressCard, onPressExtra = std::move(onPressExtra)](float x, float y, bool pressed) {
@@ -1613,7 +1613,8 @@ void QuickPage::animateScale(Flex& card, float to) {
   Flex* target = &card;
   AnimationManager::Id& id = m_editMotion[target].scale;
   id = manager->drive(
-      id, card.scaleX(), to, springOf(Tokens::springSnap), [target](float v) { target->setScale(v); }, {}, target
+      id, card.scaleX(), to, springOf(Tokens::springSnap), [target](float v) { target->setScale(v); }, {}, target, 0.0F,
+      Unit::Scale
   );
 }
 
