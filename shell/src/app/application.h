@@ -71,14 +71,7 @@
 #include "shell/island/live_activity_island.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
-#include "shell/osd/audio_osd.h"
-#include "shell/osd/brightness_osd.h"
-#include "shell/osd/keyboard_backlight_osd.h"
-#include "shell/osd/keyboard_layout_osd.h"
-#include "shell/osd/lock_keys_osd.h"
-#include "shell/osd/media_osd.h"
 #include "shell/osd/osd_overlay.h"
-#include "shell/osd/privacy_osd.h"
 #include "shell/osd/screen_flash.h"
 #include "shell/osd/toast_overlay.h"
 #include "shell/osk/osk_panel.h"
@@ -117,6 +110,7 @@
 #include "wayland/text_input_service.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <future>
@@ -171,8 +165,6 @@ class LocationService;
 class WeatherService;
 class SystemHealthService;
 class SoftwareUpdateService;
-class PolkitPanel;
-class VpnPromptPanel;
 class EasyEffectsService;
 class INetworkService;
 class IwdSecretAgent;
@@ -297,7 +289,6 @@ private:
   void initPanelManager();
   void offerShellServices();
   void registerPanels();
-  void registerPromptPanels();
   void initPluginSurfaces();
   void initShellFocus();
   void initPanelCallbacks();
@@ -350,12 +341,9 @@ private:
   // logind's scheduled shutdown: an island live activity with Cancel, and banners at 5 and 1 minute (D3).
   void syncScheduledShutdown();
   Timer m_shutdownWarnTimer;
-  void syncAuthPanel();
   void openPromptPanel(const char* panelId);
   // To the features, unless a panel or a password prompt is still open.
   void tellScreenFree();
-  // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
-  void syncVpnPrompt();
   void openBluetoothPage();
   // The one opener of a message's target (docs/app-contracts.md §1).
   void openNoticeTarget(
@@ -556,9 +544,6 @@ private:
   std::unique_ptr<WallpaperBusService> m_wallpaperBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
-  // Owned by m_panelManager, each null until first opened.
-  PolkitPanel* m_polkitPanel = nullptr;
-  VpnPromptPanel* m_vpnPromptPanel = nullptr;
   SoftwareUpdateService* softwareUpdateService();
   void syncAppIdleInhibit();
   // To another person's session; asks first while an app of this one uses the microphone.
@@ -627,6 +612,10 @@ private:
   ThumbnailService m_thumbnailService;
   LiveActivities m_liveActivities; // before every surface that reads it
   UserSwitch m_userSwitch{[this](const std::string& login, const std::string& name) { switchUser(login, name); }};
+  PromptHost m_promptHost{
+      .open = [this](const char* panelId) { openPromptPanel(panelId); },
+      .screenFree = [this] { tellScreenFree(); },
+  };
   ShellServices m_shellServices;
   // Before the bar, the panels and the settings window, which hold references to what they own.
   std::vector<std::unique_ptr<shell_features::Feature>> m_features;
@@ -668,14 +657,8 @@ private:
   };
   WindowSwitcher m_windowSwitcher;
   PowerOverlay m_powerOverlay;
-  AudioOsd m_audioOsd;
   HdmiAudioSwitch m_hdmiAudioSwitch;
-  BrightnessOsd m_brightnessOsd;
-  KeyboardBacklightOsd m_keyboardBacklightOsd;
-  MediaOsd m_mediaOsd;
-  LockKeysOsd m_lockKeysOsd;
-  KeyboardLayoutOsd m_keyboardLayoutOsd;
-  PrivacyOsd m_privacyOsd;
+  std::chrono::steady_clock::time_point m_brightnessHoldUntil{};
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
   RecordingInterface m_recordingInterface;

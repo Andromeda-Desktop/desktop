@@ -11,6 +11,12 @@ struct UserSwitch {
   std::function<void(const std::string& login, const std::string& name)> to;
 };
 
+// Opens a password prompt in place of the open panel, and tells the features once no prompt or panel shows.
+struct PromptHost {
+  std::function<void(const char* panelId)> open;
+  std::function<void()> screenFree;
+};
+
 // What the shell's features share, found by type. The key needs no complete type, so a feature includes only the
 // services it uses, and a new service rebuilds none of the others.
 class ShellServices {

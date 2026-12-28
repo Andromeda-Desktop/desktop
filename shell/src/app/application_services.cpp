@@ -124,10 +124,8 @@
 #include "shell/control_center/control_center_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/lockscreen/lock_client.h"
-#include "shell/network/vpn_prompt_panel.h"
 #include "shell/osd/accessibility_osd.h"
 #include "shell/panel/plugin_panel.h"
-#include "shell/polkit/polkit_panel.h"
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_pages.h"
 #include "shell/tooltip/tooltip_manager.h"
@@ -388,21 +386,6 @@ bool Application::likelySupportsInSessionPolkit() const noexcept {
   return polkit_session::likelySupportsInSessionPolkitAgent(logind() != nullptr);
 }
 
-void Application::syncAuthPanel() {
-  const bool open = m_panelManager.isOpenPanel("polkit") && !m_panelManager.isClosing();
-  if (m_polkitModule->mode() == AuthDialogMode::Closed) {
-    if (open) {
-      m_panelManager.close();
-    }
-    syncVpnPrompt();
-    tellScreenFree();
-  } else if (!open) {
-    openPromptPanel("polkit");
-  } else {
-    m_panelManager.refresh();
-  }
-}
-
 void Application::tellScreenFree() {
   if (m_polkitModule->mode() != AuthDialogMode::Closed || m_panelManager.isOpen()) {
     return;
@@ -418,20 +401,6 @@ void Application::openPromptPanel(const char* panelId) {
   }
   wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
   m_panelManager.openPanel(panelId, PanelOpenRequest{.output = output});
-}
-
-void Application::syncVpnPrompt() {
-  NetworkSecretAgent* agent = networkSecretAgent();
-  const auto* request = agent != nullptr ? agent->pendingRequest() : nullptr;
-  if (m_panelManager.isOpenPanel(VpnPromptPanel::kPanelId)) {
-    // A window asks for one request only. Its close comes back here and opens the next one.
-    if (request == nullptr || request->id != m_vpnPromptPanel->shownRequest()) {
-      m_panelManager.close();
-    }
-  } else if (request != nullptr && m_polkitModule->mode() == AuthDialogMode::Closed) {
-    // An open administrator prompt goes first; syncAuthPanel comes back here when it closes.
-    openPromptPanel(VpnPromptPanel::kPanelId);
-  }
 }
 
 // The control center page that answers a pairing question.
@@ -933,7 +902,9 @@ void Application::initWaylandCallbacks() {
   m_compositorPlatform.setKeyboardLayoutChangeCallback([this] {
     m_bar.refresh();
     m_desktopWidgetsController.requestUpdate();
-    m_keyboardLayoutOsd.onLayoutChanged(m_compositorPlatform, m_configService.config());
+    for (const auto& feature : m_features) {
+      feature->keyboardLayoutChanged();
+    }
     if (m_lockScreen.isActive()) {
       m_lockScreen.onKeyboardLayoutChanged();
     }
@@ -1029,7 +1000,9 @@ void Application::initWaylandCallbacks() {
     m_lockKeysService.setChangeCallback(
         [this](const WaylandSeat::LockKeysState& previous, const WaylandSeat::LockKeysState& current) {
           const Config& config = m_configService.config();
-          m_lockKeysOsd.onLockKeysChanged(previous, current);
+          for (const auto& feature : m_features) {
+            feature->lockKeysChanged(previous, current);
+          }
           if (configHasLockKeysWidget(config)) {
             m_bar.refresh();
           }
@@ -1488,7 +1461,14 @@ void Application::addNetworkModule() {
                 m_panelManager.refreshPanel("control-center");
               },
           // Deferred: the agent calls from inside a bus method or from the prompt's own button.
-          .secretRequestChanged = [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { syncVpnPrompt(); }); },
+          .secretRequestChanged =
+              [this] {
+                DeferredCall::callLaterIfAlive(m_alive, [this] {
+                  for (const auto& feature : m_features) {
+                    feature->syncVpnPrompt();
+                  }
+                });
+              },
       }
   );
 }
@@ -1571,7 +1551,9 @@ void Application::startKeyboardBacklight() {
   try {
     m_keyboardBacklightService = std::make_unique<KeyboardBacklightService>(*m_systemBus);
     m_keyboardBacklightService->setChangeCallback([this] {
-      m_keyboardBacklightOsd.onBrightnessChanged(*m_keyboardBacklightService);
+      for (const auto& feature : m_features) {
+        feature->keyboardBacklightChanged();
+      }
     });
   } catch (const std::exception& e) {
     kLog.warn("keyboard backlight disabled: {}", e.what());
@@ -1630,8 +1612,10 @@ void Application::initBrightnessAndPipewire() {
       m_systemBus.get(), m_compositorPlatform, m_dirWatcher, m_configService, locationService(),
       BrightnessModule::Hooks{
           .changed =
-              [this](BrightnessService& service) {
-                m_brightnessOsd.onBrightnessChanged(service);
+              [this](BrightnessService& /*service*/) {
+                for (const auto& feature : m_features) {
+                  feature->brightnessChanged();
+                }
                 m_settingsWindow.onBrightnessChanged();
                 m_bar.refresh();
                 m_panelManager.refreshPanel("control-center");
@@ -1641,7 +1625,16 @@ void Application::initBrightnessAndPipewire() {
                 m_bar.refresh();
                 m_panelManager.refreshPanel("control-center");
               },
-          .suppressOsd = [this](std::chrono::milliseconds duration) { m_brightnessOsd.suppressFor(duration); },
+          .suppressOsd =
+              [this](std::chrono::milliseconds duration) {
+                if (m_features.empty()) {
+                  m_brightnessHoldUntil = std::max(m_brightnessHoldUntil, std::chrono::steady_clock::now() + duration);
+                  return;
+                }
+                for (const auto& feature : m_features) {
+                  feature->holdBrightnessDisplay(duration);
+                }
+              },
           .ambientKelvin = [this](int kelvin) { m_nightLightModule->service().setAmbientKelvin(kelvin); },
           .stepHeld = [this]() -> std::optional<bool> {
             if (m_systemHealthService == nullptr) {
@@ -1774,7 +1767,9 @@ void Application::initEarlySessionBusAndTray() {
     syncAppActivity();
     m_bar.refresh();
     m_trayMenu.onTrayChanged();
-    m_keyboardLayoutOsd.onTrayChanged(*m_trayService, m_configService.config(), true);
+    for (const auto& feature : m_features) {
+      feature->trayChanged();
+    }
   });
   m_trayService->setMenuToggleCallback(
       [this](const std::string& itemId, float contentScale, const TrayMenuAnchor& anchor) {
@@ -2066,7 +2061,6 @@ void Application::startMedia() {
       m_panelManager.refreshPanel("live");
       m_liveActivity.refresh();
       m_desktopWidgetsController.requestUpdate();
-      m_mediaOsd.onMprisChanged(*mpris());
       if (m_lockScreen.isActive()) {
         m_lockScreen.requestUpdate();
       }

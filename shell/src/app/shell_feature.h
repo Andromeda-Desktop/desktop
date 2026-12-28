@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -9,6 +11,7 @@ class PollSource;
 class SettingsControl;
 class ShellServices;
 struct KeyboardEvent;
+struct LockKeysState;
 struct PointerEvent;
 struct wl_surface;
 
@@ -42,6 +45,18 @@ namespace shell_features {
     virtual void screenFree() {}
     virtual void outputsChanged() {}
     virtual void mediaChanged() {}
+    virtual void audioChanged() {}
+    virtual void volumePreview(bool /*isInput*/, std::uint32_t /*id*/, float /*volume*/, bool /*muted*/) {}
+    virtual void brightnessChanged() {}
+    virtual void holdBrightnessDisplay(std::chrono::milliseconds /*duration*/) {}
+    virtual void brightnessBatch(bool /*begin*/) {}
+    virtual void keyboardBacklightChanged() {}
+    virtual void lockKeysChanged(const LockKeysState& /*previous*/, const LockKeysState& /*current*/) {}
+    virtual void keyboardLayoutChanged() {}
+    virtual void trayChanged() {}
+    virtual void clearPromptInput() {}
+    virtual void syncAuthPrompt() {}
+    virtual void syncVpnPrompt() {}
     virtual void softwareUpdatesChanged() {}
     virtual void clipboardChanged() {}
     // A plugin was turned on or off, or its settings or files changed.

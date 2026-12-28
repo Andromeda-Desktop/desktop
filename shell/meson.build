@@ -1107,6 +1107,8 @@ _shell_features = [
   'quick_capture',
   'tray_drawer',
   'display_mode',
+  'level_displays',
+  'prompts',
   'test_panel',
 ]
 if get_option('growth_test')

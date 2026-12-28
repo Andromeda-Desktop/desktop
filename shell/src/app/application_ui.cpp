@@ -111,14 +111,12 @@
 #include "shell/lockscreen/lock_client.h"
 #include "shell/lockscreen/lock_recovery.h"
 #include "shell/lockscreen/lock_surface.h"
-#include "shell/network/vpn_prompt_panel.h"
 #include "shell/hot_corners/hot_corners_settings.h"
 #include "shell/osd/osd_settings.h"
 #include "shell/osk/osk_overlay.h"
 #include "shell/osk/osk_settings.h"
 #include "desktop_icons/desktop_icons_settings.h"
 #include "shell/panel/plugin_panel.h"
-#include "shell/polkit/polkit_panel.h"
 #include "session/power_inhibitors.h"
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_provider.h"
@@ -853,6 +851,7 @@ void Application::initPanelManager() {
 void Application::offerShellServices() {
   m_shellServices.offer(m_accessibilityBus);
   m_shellServices.offer(m_activityWindow);
+  m_shellServices.offer(m_askpassBroker);
   m_shellServices.offer(m_asyncTextureCache);
   m_shellServices.offer(m_bar);
   m_shellServices.offer(m_calculator);
@@ -872,6 +871,8 @@ void Application::offerShellServices() {
   m_shellServices.offer(m_notificationManager);
   m_shellServices.offer(m_osdOverlay);
   m_shellServices.offer(m_panelManager);
+  m_shellServices.offer(*m_polkitModule);
+  m_shellServices.offer(m_promptHost);
   m_shellServices.offer(m_renderContext);
   m_shellServices.offer(m_rotationLock);
   m_shellServices.offer(m_screenTimeModule->service());
@@ -902,6 +903,7 @@ void Application::offerShellServices() {
   m_shellServices.offer<BrightnessService>([this] { return brightness(); });
   m_shellServices.offer<EasyEffectsService>([this] { return m_easyEffectsService.get(); });
   m_shellServices.offer<INetworkService>([this] { return network(); });
+  m_shellServices.offer<KeyboardBacklightService>([this] { return m_keyboardBacklightService.get(); });
   m_shellServices.offer<ModemManagerService>([this] { return m_modemManagerService.get(); });
   m_shellServices.offer<NetworkSecretAgent>([this] { return networkSecretAgent(); });
   m_shellServices.offer<NmHotspot>([this] { return m_hotspot.get(); });
@@ -909,6 +911,7 @@ void Application::offerShellServices() {
   m_shellServices.offer<PipeWireSpectrum>([this] { return m_pipewireSpectrum.get(); });
   m_shellServices.offer<QuickShareService>([this] { return m_quickShareService.get(); });
   m_shellServices.offer<LinkService>([this] { return m_linkService.get(); });
+  m_shellServices.offer<LockKeysService>([this] { return kLockKeysEnabled ? &m_lockKeysService : nullptr; });
   m_shellServices.offer<LogindService>([this] { return logind(); });
   m_shellServices.offer<MprisService>([this] { return mpris(); });
   m_shellServices.offer<PipeWireService>([this] { return pipewire(); });
@@ -916,6 +919,7 @@ void Application::offerShellServices() {
   m_shellServices.offer<ScreenRecorder>([this] { return m_screenRecorder.get(); });
   m_shellServices.offer<SessionBus>([this] { return m_bus.get(); });
   m_shellServices.offer<SoftwareUpdateService>([this] { return softwareUpdateService(); });
+  m_shellServices.offer<SoundPlayer>([this] { return m_soundPlayer.get(); });
   m_shellServices.offer<SystemBus>([this] { return m_systemBus.get(); });
   m_shellServices.offer<SystemMonitorService>([this] { return m_systemMonitor.get(); });
   m_shellServices.offer<UPowerService>([this] { return upower(); });
@@ -926,11 +930,17 @@ void Application::registerPanels() {
   offerShellServices();
   m_liveActivities.setRefresh([this] { syncLiveActivity(); });
   m_features = shell_features::makeAll(m_shellServices);
+  if (const auto now = std::chrono::steady_clock::now(); now < m_brightnessHoldUntil) {
+    const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(m_brightnessHoldUntil - now);
+    for (const auto& feature : m_features) {
+      feature->holdBrightnessDisplay(remaining);
+    }
+    m_brightnessHoldUntil = {};
+  }
   for (const auto& feature : m_features) {
     feature->registerPanels(m_panelManager);
   }
   startWaiting(*m_clipboardModule);
-  registerPromptPanels();
   initSafeMode();
 }
 
@@ -1010,25 +1020,6 @@ void Application::initPanelCallbacks() {
     }
     m_wallpaperAppWindow.toggle(output, token, m_panelManager.isOpen());
   }, [this] { m_wallpaperAppWindow.close(); }, [this] { return m_wallpaperAppWindow.isOpen(); });
-}
-
-void Application::registerPromptPanels() {
-  m_panelManager.registerPanel("polkit", [this] {
-    auto polkitPanel = std::make_unique<PolkitPanel>(
-        &m_configService, [this] { return m_polkitModule->agent(); }, &m_askpassBroker,
-        [this] { return m_polkitModule->mode(); }, [this](AuthDialogEvent event) { m_polkitModule->handle(event); }
-    );
-    m_polkitPanel = polkitPanel.get();
-    return polkitPanel;
-  });
-  m_panelManager.registerPanel(VpnPromptPanel::kPanelId, [this] {
-    auto vpnPromptPanel = std::make_unique<VpnPromptPanel>(
-        [this] { return networkSecretAgent(); },
-        [this] { DeferredCall::callLaterIfAlive(m_alive, [this] { syncVpnPrompt(); }); }
-    );
-    m_vpnPromptPanel = vpnPromptPanel.get();
-    return vpnPromptPanel;
-  });
 }
 
 // Dual boot: once per user, offer the Windows speaker tuning while only our basic tuning plays.
@@ -1274,8 +1265,6 @@ void Application::initNotificationAndOsd() {
       [](const ConfigChangeSet& change) { return change.changed<IdleSettings>() || change.changed<LockscreenConfig>(); },
       [this] { m_idleModule->syncPresenceSettings(); }, "presence"
   );
-  m_audioOsd.bindOverlay(m_osdOverlay);
-  m_audioOsd.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setSoundPlayer(m_soundPlayer.get());
   m_screenshotService.setLockedProbe([this] { return m_lockScreen.isActive(); });
   m_screenshotService.setPageScrollingChanged([this] { syncAppIdleInhibit(); });
@@ -1293,19 +1282,6 @@ void Application::initNotificationAndOsd() {
         .right = m_bar.rightReserved(output) + m_dock.rightReach(output),
     };
   });
-  m_brightnessOsd.bindOverlay(m_osdOverlay);
-  if (BrightnessService* service = brightness(); service != nullptr) {
-    m_brightnessOsd.primeFromService(*service);
-  }
-  m_keyboardBacklightOsd.bindOverlay(m_osdOverlay);
-  if constexpr (kLockKeysEnabled) {
-    m_lockKeysOsd.bindOverlay(m_osdOverlay);
-    m_lockKeysOsd.primeFromService(m_lockKeysService);
-  }
-  m_keyboardLayoutOsd.bindOverlay(m_osdOverlay);
-  m_keyboardLayoutOsd.prime(m_compositorPlatform);
-  m_mediaOsd.bindOverlay(m_osdOverlay);
-  m_privacyOsd.bindOverlay(m_osdOverlay);
   // Here the banners are up: a run that ended while the shell was not running is told and seen.
   m_focusModule->restoreTimer();
 }
@@ -1657,13 +1633,13 @@ void Application::initAudioCallbacks() {
       syncAppActivity();
       if (pipewire() != nullptr) {
         m_hdmiAudioSwitch.onAudioStateChanged(*pipewire(), audioSettings(m_configService.config()).autoSwitchHdmi);
-        m_audioOsd.onAudioStateChanged(*pipewire());
-        m_privacyOsd.onPrivacyStateChanged(*pipewire());
+        for (const auto& feature : m_features) {
+          feature->audioChanged();
+        }
       }
     });
     // The first sync can already have completed while the service was created, before this callback existed.
     m_hdmiAudioSwitch.onAudioStateChanged(*pipewire(), audioSettings(m_configService.config()).autoSwitchHdmi);
-    m_audioOsd.onAudioStateChanged(*pipewire());
     // Headphones out of the jack: the music stops instead of moving to the speakers (docs/system-health.md §12.2).
     pipewire()->setHeadphonesUnpluggedCallback([this] {
       if (mpris() != nullptr) {
@@ -1671,10 +1647,8 @@ void Application::initAudioCallbacks() {
       }
     });
     pipewire()->setVolumePreviewCallback([this](bool isInput, std::uint32_t id, float volume, bool muted) {
-      if (isInput) {
-        m_audioOsd.showInput(id, volume, muted);
-      } else {
-        m_audioOsd.showOutput(id, volume, muted);
+      for (const auto& feature : m_features) {
+        feature->volumePreview(isInput, id, volume, muted);
       }
     });
   }

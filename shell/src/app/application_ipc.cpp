@@ -42,7 +42,6 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/notification_center/notification_ipc.h"
-#include "shell/osd/osd_ipc.h"
 #include "shell/panel/panel.h"
 #include "shell/session/session_ipc.h"
 #include "system/app_launch_ipc.h"
@@ -157,10 +156,6 @@ void Application::registerFeatureCommands() {
 
   m_osdOverlay.registerIpc(m_ipcService);
   m_toastOverlay.registerIpc(m_ipcService);
-  registerLevelOsdIpc(
-      m_ipcService, m_audioOsd, m_brightnessOsd, m_keyboardBacklightOsd,
-      {.service = [this] { return pipewire(); }, .maxVolume = maxVolume}
-  );
   m_bar.registerIpc(m_ipcService);
   m_dock.registerIpc(m_ipcService);
   m_wallpaper.registerIpc(m_ipcService);
@@ -199,10 +194,9 @@ void Application::registerFeatureCommands() {
   }
   if (BrightnessService* service = brightness(); service != nullptr) {
     service->registerIpc(m_ipcService, [this](BrightnessService::BatchChangePhase phase) {
-      if (phase == BrightnessService::BatchChangePhase::Begin) {
-        m_brightnessOsd.beginBatch();
-      } else {
-        m_brightnessOsd.endBatch();
+      const bool begin = phase == BrightnessService::BatchChangePhase::Begin;
+      for (const auto& feature : m_features) {
+        feature->brightnessBatch(begin);
       }
     });
   }

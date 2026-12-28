@@ -109,7 +109,6 @@
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
 #include "shell/panel/plugin_panel.h"
-#include "shell/polkit/polkit_panel.h"
 #include "shell/safe_mode/safe_mode_panel.h"
 #include "shell/session/session_ipc.h"
 #include "shell/test/test_panel.h"
@@ -368,11 +367,16 @@ Application::Application()
           PolkitModule::Hooks{
               .clearInput =
                   [this] {
-                    if (m_polkitPanel != nullptr) {
-                      m_polkitPanel->clearInput();
+                    for (const auto& feature : m_features) {
+                      feature->clearPromptInput();
                     }
                   },
-              .syncPanel = [this] { syncAuthPanel(); },
+              .syncPanel =
+                  [this] {
+                    for (const auto& feature : m_features) {
+                      feature->syncAuthPrompt();
+                    }
+                  },
               .noSession =
                   [] {
                     notify::error(
