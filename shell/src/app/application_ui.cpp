@@ -274,10 +274,20 @@ void Application::initUi() {
   initUiRenderSurfacesAndSettings();
   initLockScreenAndSession();
   initInputDispatch();
-  initPanelManagerAndPanels();
+  initPanelManager();
+  registerPanels();
+  initPluginSurfaces();
+  initShellFocus();
+  initPanelCallbacks();
+  m_setupFeature.openOnFirstRun();
   initNotificationAndOsd();
   initBarDockAndLayout();
-  initWidgetControllersAndCallbacks();
+  initDockAndWidgetControllers();
+  initTextAndLanguage();
+  initClockTick();
+  initAudioCallbacks();
+  initHotCornersAndKeyboard();
+  initLiveAppearance();
   initSpeech();
   initPictureText();
   // Wiring is complete and outputs are enumerated; build every per-output layer
@@ -894,7 +904,7 @@ void Application::openNoticeTarget(
   );
 }
 
-void Application::initPanelManagerAndPanels() {
+void Application::initPanelManager() {
   // Panel manager must be before bar so widgets can access PanelManager::instance()
   m_panelManager.initialize(m_compositorPlatform, &m_configService, &m_renderContext);
   m_panelManager.setOpenSettingsWindowCallback([this](std::string context, std::string token) {
@@ -915,6 +925,9 @@ void Application::initPanelManagerAndPanels() {
       m_desktopWidgetsController.exitEdit();
     }
   });
+}
+
+void Application::registerClipboardAndShelf() {
   m_panelManager.registerPanel("clipboard", [this] {
     auto clipboardPanel = std::make_unique<ClipboardPanel>(&clipboardService(), &m_configService, &m_asyncTextureCache);
     clipboardPanel->setShowInFilesCallback(
@@ -965,6 +978,10 @@ void Application::initPanelManagerAndPanels() {
     m_shelfPanel = shelfPanel.get();
     return shelfPanel;
   });
+}
+
+void Application::registerPanels() {
+  registerClipboardAndShelf();
   m_panelManager.registerPanel("quick-capture", [this] {
     return std::make_unique<QuickCapturePanel>(m_notesModule->service(), m_configService);
   });
@@ -993,6 +1010,35 @@ void Application::initPanelManagerAndPanels() {
     return livePanel;
   });
   m_panelManager.registerPanel("phone", [this] { return std::make_unique<PhonePanel>(m_linkService.get()); });
+  registerControlCenterAndLauncher();
+  m_panelManager.registerPanel("notification-center", [this] {
+    return std::make_unique<NotificationCenterPanel>(
+        &m_notificationManager, &m_compositorPlatform, &m_configService, &clipboardService()
+    );
+  });
+  // Keep keybinds saved before the shortcut used the registered panel id.
+  m_panelManager.setPanelAlias("notifications", "notification-center", {});
+  m_panelManager.registerPanel("calendar", [this] {
+    return std::make_unique<CalendarPanel>(
+        &m_configService, &calendarService(), &m_compositorPlatform, &countdownService()
+    );
+  });
+  m_panelManager.registerPanel("timer", [this] {
+    return std::make_unique<TimerPanel>(m_configService, countdownService(), &calendarService());
+  });
+  m_panelManager.registerPanel("tray-drawer", [this] {
+    return std::make_unique<TrayDrawerPanel>(m_trayService.get(), &m_configService);
+  });
+  m_statsFeature.start();
+  registerPromptPanels();
+  m_setupFeature.registerPanels();
+  initSafeMode();
+#ifdef ANDROMEDA_GROWTH_TEST
+  registerGrowthFeatures(m_panelManager, m_configService);
+#endif
+}
+
+void Application::registerControlCenterAndLauncher() {
   const ControlCenterServices controlCenterServices{
       .notifications = &m_notificationManager,
       .audio = pipewire(),
@@ -1093,27 +1139,14 @@ void Application::initPanelManagerAndPanels() {
     m_launcherPanel = launcher.panel.get();
     m_panelManager.registerPanel("launcher", std::move(launcher.panel));
   }
-  m_panelManager.registerPanel("notification-center", [this] {
-    return std::make_unique<NotificationCenterPanel>(
-        &m_notificationManager, &m_compositorPlatform, &m_configService, &clipboardService()
-    );
-  });
-  // Keep keybinds saved before the shortcut used the registered panel id.
-  m_panelManager.setPanelAlias("notifications", "notification-center", {});
-  m_panelManager.registerPanel("calendar", [this] {
-    return std::make_unique<CalendarPanel>(
-        &m_configService, &calendarService(), &m_compositorPlatform, &countdownService()
-    );
-  });
-  m_panelManager.registerPanel("timer", [this] {
-    return std::make_unique<TimerPanel>(m_configService, countdownService(), &calendarService());
-  });
-  m_statsFeature.start();
   m_configService.addReloadCallback(
       // The launcher's providers answer the open query from any setting.
       [this](const ConfigChangeSet&) { return m_launcherPanel != nullptr && m_panelManager.isOpenPanel("launcher"); },
       [this] { m_launcherPanel->syncUsageOrderingState(); }, "launcher-usage"
   );
+}
+
+void Application::initPluginSurfaces() {
   reloadPluginLauncherProviders();
   reloadDmenuProviders();
   reloadPluginPanels();
@@ -1123,6 +1156,9 @@ void Application::initPanelManagerAndPanels() {
       [this](const ConfigChangeSet&) { return m_pluginLayerHost.hasInstances(); },
       [this] { m_pluginLayerHost.onConfigReload(); }, "plugin-layers"
   );
+}
+
+void Application::initShellFocus() {
   m_compositorPlatform.setOverviewChangeCallback([this] {
     m_bar.refresh();
     m_bar.scheduleHidingUpdate();
@@ -1143,6 +1179,9 @@ void Application::initPanelManagerAndPanels() {
   m_bar.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_dock.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
   m_liveActivity.setRowsChangedCallback([this] { m_shellFocus->rowsChanged(); });
+}
+
+void Application::initPanelCallbacks() {
   m_panelManager.setPanelOpenedCallback([this] {
     syncLiveActivity(); // the card and the island take turns with a ringing call
     m_shellFocus->panelOpened();
@@ -1186,9 +1225,9 @@ void Application::initPanelManagerAndPanels() {
     }
     m_wallpaperAppWindow.toggle(output, token, m_panelManager.isOpen());
   }, [this] { m_wallpaperAppWindow.close(); }, [this] { return m_wallpaperAppWindow.isOpen(); });
-  m_panelManager.registerPanel("tray-drawer", [this] {
-    return std::make_unique<TrayDrawerPanel>(m_trayService.get(), &m_configService);
-  });
+}
+
+void Application::registerPromptPanels() {
   m_panelManager.registerPanel("polkit", [this] {
     auto polkitPanel = std::make_unique<PolkitPanel>(
         &m_configService, [this] { return m_polkitModule->agent(); }, &m_askpassBroker,
@@ -1205,12 +1244,6 @@ void Application::initPanelManagerAndPanels() {
     m_vpnPromptPanel = vpnPromptPanel.get();
     return vpnPromptPanel;
   });
-  m_setupFeature.registerPanels();
-  initSafeMode();
-#ifdef ANDROMEDA_GROWTH_TEST
-  registerGrowthFeatures(m_panelManager, m_configService);
-#endif
-  m_setupFeature.openOnFirstRun();
 }
 
 // Dual boot: once per user, offer the Windows speaker tuning while only our basic tuning plays.
@@ -1718,9 +1751,7 @@ void Application::initBarDockAndLayout() {
   FileDialog::setPresenter(m_settingsWindow.fileDialogPresenter());
 }
 
-void Application::initWidgetControllersAndCallbacks() {
-  auto shouldRefreshControlCenter = [this] { return m_panelManager.isOpenPanel("control-center"); };
-
+void Application::initDockAndWidgetControllers() {
   m_dock.initialize(m_compositorPlatform, &m_configService, &m_renderContext, &m_notificationManager);
   const DesktopWidgetScriptDeps desktopWidgetScriptDeps{
       .scriptApi = &m_scriptApi,
@@ -1836,89 +1867,9 @@ void Application::initWidgetControllersAndCallbacks() {
   m_desktopWidgetsController.setOnExitEditCallback(restoreSettingsAfterWidgetEditor);
   m_lockscreenWidgetsController.setOnExitEditCallback(restoreSettingsAfterWidgetEditor);
   m_poll.iconTheme.setChangeCallback([this] { onIconThemeChanged(); });
+}
 
-  const auto shellFontFamily = [this] {
-    return system_font::resolveFamily(system_font::themeFamily(), m_systemFontFamily);
-  };
-  // Shared by the config reload and the system font watch, so both compare against the last applied values.
-  auto syncShellFont = std::make_shared<std::function<void()>>(
-      [this, shellFontFamily, lastShellFontFamily = shellFontFamily(),
-       lastTextScale = accessibilitySettings(m_configService.config()).textScale] mutable {
-        const std::string newShellFontFamily = shellFontFamily();
-        const float newTextScale = accessibilitySettings(m_configService.config()).textScale;
-        if (newShellFontFamily == lastShellFontFamily && newTextScale == lastTextScale) {
-          return;
-        }
-
-        lastShellFontFamily = newShellFontFamily;
-        lastTextScale = newTextScale;
-        m_renderContext.setTextFontFamily(newShellFontFamily);
-        m_renderContext.setTextScale(newTextScale);
-        m_bar.reload();
-        m_dock.requestLayout();
-        m_desktopIcons.sync(); // its grid follows the height of a name
-        m_desktopWidgetsController.requestLayout();
-        m_lockscreenWidgetsController.requestLayout();
-        m_panelManager.requestLayout();
-        m_lockScreen.onFontChanged();
-        ContextMenuPopup::relayoutOpen();
-        m_settingsWindow.onFontChanged();
-        m_colorPickerDialogPopup.requestLayout();
-        m_glyphPickerDialogPopup.requestLayout();
-        m_fileDialogPopup.requestLayout();
-        m_searchPickerDialogPopup.requestLayout();
-        m_greeterSync.scheduleAuto();
-      }
-  );
-  m_configService.addReloadCallback(
-      // The family comes from the theme's tokens, the text scale from accessibility.
-      [](const ConfigChangeSet& change) {
-        return change.changed<ThemeConfig>() || change.changed<AccessibilityConfig>();
-      },
-      [syncShellFont] { (*syncShellFont)(); }, "shell-font-family"
-  );
-  for (const auto& file : system_font::watchFiles()) {
-    m_fileWatcher.watch(
-        file,
-        [this, syncShellFont] {
-          m_systemFontFamily = system_font::readFamily();
-          (*syncShellFont)();
-        },
-        FileWatcher::WatchTrigger::WriteCompleted
-    );
-  }
-
-  bool lastRtl = i18n::Service::instance().rtl();
-  m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) {
-        return change.changed([](const Config& config) { return std::tie(config.shell.lang); });
-      },
-      [this, lastRtl] mutable {
-        const bool rtl = i18n::Service::instance().rtl();
-        if (rtl == lastRtl) {
-          return;
-        }
-
-        lastRtl = rtl;
-        Style::setRtl(rtl);
-        m_renderContext.setTextBaseDirection(rtl);
-        m_bar.requestLayout();
-        m_dock.requestLayout();
-        m_desktopWidgetsController.requestLayout();
-        m_lockscreenWidgetsController.requestLayout();
-        m_panelManager.requestLayout();
-        m_lockScreen.onFontChanged();
-        ContextMenuPopup::relayoutOpen();
-        m_settingsWindow.onFontChanged();
-        m_colorPickerDialogPopup.requestLayout();
-        m_glyphPickerDialogPopup.requestLayout();
-        m_fileDialogPopup.requestLayout();
-        m_searchPickerDialogPopup.requestLayout();
-        m_greeterSync.scheduleAuto();
-      },
-      "shell-language-direction"
-  );
-
+void Application::initClockTick() {
   m_timeService.setTickCallback([this] {
     m_liveActivity.onTimeTick();
     m_wallpaper.onSecondTick();
@@ -1935,7 +1886,10 @@ void Application::initWidgetControllersAndCallbacks() {
   });
   m_timeService.setPrecisionProvider([this] { return timePrecisionNeeded(); });
   m_timeService.setDeadlineProvider([this] { return m_wallpaper.nextAutomationDeadline(); });
+}
 
+void Application::initAudioCallbacks() {
+  auto shouldRefreshControlCenter = [this] { return m_panelManager.isOpenPanel("control-center"); };
   if (pipewire() != nullptr) {
     pipewire()->setChangeCallback([this, shouldRefreshControlCenter] {
       if (m_pipewireSpectrum != nullptr) {
@@ -1982,9 +1936,10 @@ void Application::initWidgetControllersAndCallbacks() {
       }
     });
   }
+}
 
-  // Wire the corner surface owners here alongside the dock. Surface creation and
-  // stacking order live entirely in reconcileOutputSurfaces(): the hot-corner
+void Application::initHotCornersAndKeyboard() {
+  // Surface creation and stacking order live entirely in reconcileOutputSurfaces(): the hot-corner
   // trigger zones are built after the bar and dock so they are never occluded by
   // shell chrome on their shared layer.
   m_hotCorners.initialize(m_wayland, &m_configService, &m_renderContext);
@@ -2018,66 +1973,6 @@ void Application::initWidgetControllersAndCallbacks() {
     m_onScreenKeyboard.onTextField(state.enabled ? std::optional(state.purpose) : std::nullopt);
   });
   m_wayland.setTextInputTappedCallback([this] { m_onScreenKeyboard.onTextFieldTapped(); });
-  m_liveAppearance.setOnExternalScheme([this](std::string_view scheme) {
-    m_configService.adoptThemeMode(scheme == "light" ? ThemeMode::Light : ThemeMode::Dark);
-  });
-  m_configService.setThemeModeDecidedCallback([this](bool adopted) {
-    m_liveAppearance.schemeDecided();
-    if (!adopted) {
-      m_themeService.onConfigReload(); // what it published while the choice waited did not count
-    }
-  });
-  m_liveAppearance.setOnBatch([this](const SettingsControl& compositor) {
-    if (m_bus != nullptr && m_largeText != nullptr) {
-      m_largeText->setPointerSize(compositor.value("input.cursor.size"));
-      m_largeText->setEnabled(m_bus->connection(), compositor.value("input.accessibility.large_text") == "true");
-    }
-    m_configService.seedScalesFromCompositor(
-        [&compositor](std::string_view key) { return compositor.value(key); },
-        [&compositor](std::string_view key) { return compositor.customized(key); }
-    );
-    m_configService.moveLegacyCompositorSettings(
-        [&compositor](std::string_view key) { return compositor.value(key); }, compositor.lastFailure(),
-        [this](const std::string& key, const std::string& value) { m_liveAppearance.set(key, value); }
-    );
-    m_configService.moveLegacyCompositorThemeKeys(
-        [&compositor](std::string_view key) { return compositor.value(key); },
-        [&compositor](std::string_view key) { return compositor.customized(key); },
-        [this](const std::string& key, const std::string& value) { m_liveAppearance.set(key, value); },
-        m_liveAppearance.paletteAccent()
-    );
-    if (m_settingsProvider != nullptr) {
-      m_settingsProvider->onCompositorSettings(compositor.lastFailure());
-    }
-  });
-  m_liveAppearance.initialize(m_wayland, [this](const LiveAppearance& appearance) {
-    kLog.info(
-        "live appearance: glass_tint={:.2f} glass_blur={:.2f} glass_lens={:.2f} window_glass_tint={:.2f} window_glass_blur={:.2f} reduce_transparency={} increase_contrast={} reduce_motion={} accent={}",
-        appearance.glass.tint, appearance.glass.blur, appearance.glass.lens, appearance.glass.windowTint,
-        appearance.glass.windowBlur, appearance.glass.reduceTransparency,
-        appearance.increaseContrast, appearance.reduceMotion, appearance.accent
-    );
-    Style::setGlass(appearance.glass, appearance.blurEnabled);
-    // Reduce Transparency turns the lock clock's depth off.
-    m_wallpaperDepthModule->sync();
-    if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft
-        || Style::windowButtonStyle() != appearance.titleBarStyle) {
-      Style::setWindowButtonsLeft(appearance.titleBarButtonsLeft);
-      Style::setWindowButtonStyle(appearance.titleBarStyle);
-      m_settingsWindow.onWindowButtonsChanged();
-    }
-    MainLoop::setDeveloperDiagnostics(appearance.developerDiagnostics);
-    applyLiveMotion(appearance);
-    m_themeService.setLiveAppearance(appearance.accent, appearance.increaseContrast);
-    m_appSettings.onAppearanceChanged(appearance);
-    syncToolkitTheme();
-    // Bar and dock re-apply their material fills on this signal; the other glass surfaces re-read them on reload.
-    paletteChanged().emit();
-    m_panelManager.onConfigReloaded();
-    m_osdOverlay.onConfigReload();
-    m_settingsWindow.onGlassChanged();
-    requestAllSurfacesRedraw();
-  });
 }
 
 TimeService::Precision Application::timePrecisionNeeded() const {

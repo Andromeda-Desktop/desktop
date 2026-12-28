@@ -287,7 +287,14 @@ private:
   void giveSettingsWindowResets();
   void initLockScreenAndSession();
   void initInputDispatch();
-  void initPanelManagerAndPanels();
+  void initPanelManager();
+  void registerPanels();
+  void registerClipboardAndShelf();
+  void registerControlCenterAndLauncher();
+  void registerPromptPanels();
+  void initPluginSurfaces();
+  void initShellFocus();
+  void initPanelCallbacks();
   // `userInput` is the user's own click or key press: an open Activity window then comes forward. A non-empty
   // `activationToken` is one already minted from that input; it replaces the request `userInput` makes.
   void openActivityWindow(const std::string& rowKey, bool userInput, std::string activationToken = {});
@@ -298,7 +305,15 @@ private:
   void leaveSafeMode();
   void offerWindowsSpeakerTuning();
   void initBarDockAndLayout();
-  void initWidgetControllersAndCallbacks();
+  void initDockAndWidgetControllers();
+  void initTextAndLanguage();
+  void layOutText(); // every surface but the bar, after the font, its size or the direction changed
+  void initClockTick();
+  void initAudioCallbacks();
+  void initHotCornersAndKeyboard();
+  void initLiveAppearance();
+  void onCompositorSettings(const SettingsControl& compositor);
+  void applyAppearance(const LiveAppearance& appearance);
   // Single source of truth for surface (re)creation order: (re)builds every
   // per-output layer surface bottom-to-top. Called once after initUi() wiring
   // and on every output change so first-run stacking matches hot reload.
