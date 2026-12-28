@@ -18,7 +18,7 @@ at() { date -u -d "$1" +%Y%m%dT%H%M%SZ; }
 printf 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//timer//EN\r\nBEGIN:VEVENT\r\nUID:review@local\r\nDTSTAMP:%s\r\nDTSTART:%s\r\nDTEND:%s\r\nSUMMARY:Review\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' \
   "$(at now)" "$(at "40 minutes")" "$(at "70 minutes")" > "$CAL/review.ics"
 export CONFIG=$RUNTIME/home/.config/andromeda/shell/config.toml
-printf '\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
+printf '\n[accessibility]\nui_scale = 1.0\n\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
   "$RUNTIME/calendars" >> "$CONFIG"
 
 HELPERS='
@@ -30,7 +30,7 @@ HELPERS='
   id() { msg timer-status | jq -r ".[] | select(.name == \"$1\") | .id"; }
   panel_is() { [[ $(msg panel-state) == "$1" ]]; }
   no_timers() { [[ $(msg timer-status | jq length) == 0 ]]; }
-  press() { "$POINTER" 1280 720 move "$1" "$2" pause 200 click 272 > /dev/null; }
+  click_at() { "$POINTER" 1280 720 move "$1" "$2" pause 200 click 272 > /dev/null; }
   away() { "$POINTER" 1280 720 move 640 400 > /dev/null; }
   # evdev: Space 57, Delete 111.
   key() { "$POINTER" 1280 720 keyboard-only tap "$1" > /dev/null; settle_shell; }
@@ -38,8 +38,8 @@ HELPERS='
   tail -f /dev/null | "$POINTER" 1280 720 keyboard-only mod none hold > /dev/null &
 '
 
-# The Andromeda bar: the pill after the clock is 728 to 888, its button 16 from the end.
-with_noctalia "$HELPERS"'
+# The Andromeda bar: the pill after the clock starts at 728 and is as wide as its words.
+BEFORE_NOCTALIA=start_a11y_bus with_noctalia "$HELPERS"'
   expect "Review\|" "an event at hand"
   msg timer-start 10 Tea > /dev/null
   expect "Tea\|(10:00|9:5[0-9])\|player-pause$" "a timer, over the event at hand"
@@ -56,18 +56,18 @@ with_noctalia "$HELPERS"'
   away; sleep 2; settle_shell; grim -g "320,0 640x48" "$OUT/two.png"
 
   # Its button pauses the one it names, which stays a moment; then the other is the next to end.
-  press 872 24
+  press Pause
   expect "Eggs\|[0-9:]+\|player-play$" "a pause of the first, still there"
   expect "Tea\|[0-9:]+\|player-pause$" "a pause of the first"
   msg timer-stop "$(id Eggs)" > /dev/null
-  press 872 24
+  press Pause
   expect "Tea\|[0-9:]+\|player-play$" "a pause"
   away; settle_shell; grim -g "320,0 640x48" "$OUT/paused.png"
-  press 872 24
+  press Resume
   expect "Tea\|[0-9:]+\|player-pause$" "it goes on"
 
   # The rest of the pill opens the card, and the keys work there.
-  press 790 24
+  click_at 745 24
   poll_for 5 panel_is timer || fail "the pill does not open the timer card: $(msg panel-state)"
   away; settle_shell; sleep 1; grim "$OUT/card.png"
   key 57
@@ -122,9 +122,9 @@ with_noctalia "$HELPERS"'
   y=$(( (720 + area) / 2 ))
   msg timer-start 10 Tea > /dev/null
   expect ",Tea\|(10:00|9:5[0-9]) left\|player-pause$" "a timer on the taskbar"
-  press 325 "$y"
+  click_at 325 "$y"
   expect ",Tea\|[0-9:]+ left\|player-play$" "a pause on the taskbar"
-  press 240 "$y"
+  click_at 240 "$y"
   poll_for 5 panel_is timer || fail "the place does not open the timer card: $(msg panel-state)"
   away; settle_shell; sleep 1; grim "$OUT/taskbar.png"
 '

@@ -38,6 +38,8 @@ hover_as_one = false
 enabled = false
 [weather]
 enabled = false
+[accessibility]
+ui_scale = 1.0
 CONFIG
 
 with_noctalia '
