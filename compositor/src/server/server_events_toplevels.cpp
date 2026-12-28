@@ -33,7 +33,6 @@
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/focus.h"
-#include "server/ipc.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
 #include "server/session_settings.h"

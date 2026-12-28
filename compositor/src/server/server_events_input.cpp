@@ -37,7 +37,6 @@
 #include "server/desktop_shell.h"
 #include "server/focus.h"
 #include "server/global_shortcut_service.h"
-#include "server/ipc.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
 #include "server/session_settings.h"
@@ -880,11 +879,7 @@ namespace andromeda {
 
   void Server::addKeyboard(wlr_input_device* device) { m_keyboards->add(device); }
 
-  void Server::keyboardLayoutChanged() {
-    if (m_ipc != nullptr) {
-      m_ipc->notifyKeyboardLayoutChanged();
-    }
-  }
+  void Server::keyboardLayoutChanged() { m_frontDoor->notify(FrontDoor::Notice::KeyboardLayout); }
 
   void Server::addPointer(wlr_input_device* device) {
     auto pointer = std::make_unique<PointerDevice>();

@@ -1,3 +1,4 @@
+#include "app/front_door.h"
 #include "cli/debug.h"
 #include "cli/ipc_client.h"
 #include "cli/update.h"
@@ -671,7 +672,7 @@ int main(int argc, char** argv) {
       }
     }
     raiseMainThreadPriority();
-    andromeda::Server server;
+    andromeda::Server server{andromeda::makeFrontDoor};
 
     // SIGINT and SIGTERM are handled on the event loop by the server itself.
     // Exited children are reaped by a SIGCHLD handler. Every fork in Server

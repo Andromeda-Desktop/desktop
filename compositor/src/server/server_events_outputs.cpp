@@ -40,7 +40,6 @@
 #include "server/desktop_settings_manager.h"
 #include "server/desktop_shell.h"
 #include "server/focus.h"
-#include "server/ipc.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
 #include "server/still_capture.h"
@@ -286,9 +285,7 @@ namespace andromeda {
         m_stillCapture->screenIdle();
       }
     }
-    if (m_ipc != nullptr) {
-      m_ipc->notifyConfiguredWork();
-    }
+    m_frontDoor->notify(FrontDoor::Notice::ConfiguredWork);
     updatePresenting();
     if (hadRuntimeEffect && !m_sessionState.stopping()) {
       m_effects.prepare(m_device.renderer());
@@ -1053,11 +1050,7 @@ namespace andromeda {
       };
     }
 
-    void queueSettled() override {
-      if (Ipc* ipc = m_server.ipc()) {
-        ipc->notifyConfiguredWork();
-      }
-    }
+    void queueSettled() override { m_server.m_frontDoor->notify(FrontDoor::Notice::ConfiguredWork); }
 
     static OutputApplyOrigin originOf(const OutputRequest* request) {
       if (request == nullptr) {

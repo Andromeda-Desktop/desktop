@@ -27,6 +27,7 @@
 #include "scene/popup_motion.h"
 #include "scene/scene_layers.h"
 #include "server/client_protocols.h"
+#include "server/front_door.h"
 #include "server/hang_watch.h"
 #include "server/xdg_session_state.h"
 #include "util/tracked.h"
@@ -244,7 +245,6 @@ namespace andromeda {
   class SnapFlyout;
   class TitleBarMotion;
   class SnapAssist;
-  class Ipc;
   class Provider;
   class SocketRecovery;
   class FocusPort;
@@ -252,13 +252,16 @@ namespace andromeda {
   enum class FocusReason : uint8_t;
   enum class KeyboardGrab : uint8_t;
 
+  class Server;
+  using FrontDoorFactory = std::unique_ptr<FrontDoor> (*)(Server& server);
+
   class Server final : private ModelEvents,
                        private ActivityPort,
                        private OutputPolicyPort,
                        private OverlayPort,
                        private ServerRequests {
   public:
-    Server();
+    explicit Server(FrontDoorFactory frontDoor);
     ~Server();
 
     Server(const Server&) = delete;
@@ -403,7 +406,6 @@ namespace andromeda {
     // A tap at a point of the pretend touchscreen, 0 to 1 on both axes; false without one.
     bool tapForTest(double x, double y);
 #endif
-    [[nodiscard]] Ipc* ipc() const { return m_ipc.get(); }
     [[nodiscard]] const ScreenCastCommand& screenCastCommand() const { return m_screenCastCommand; }
     void setScreenCastActive(bool active);
     void clearScreenCastTarget();
@@ -968,6 +970,8 @@ namespace andromeda {
     // Emptied at its teardown slot below; its storage lives on, as later steps (client destruction, wl_display_destroy)
     // still read it.
     Screens m_screens{m_ports};
+    // Outlives every other part: they send notices while they are torn down.
+    std::unique_ptr<FrontDoor> m_frontDoor;
     const bool m_nested;
     std::unique_ptr<FocusManager> m_focus;
     std::unique_ptr<Keybinds> m_keybinds;
@@ -1332,6 +1336,7 @@ namespace andromeda {
     void clearRegistry();
     void clearLayerSurfaces();
     void clearCloseSnapshots();
+    void closeControlSocket();
     void dropScratchpads();
     void destroyDisplay();
     void destroyWlrCore();
@@ -1397,14 +1402,14 @@ namespace andromeda {
     std::unique_ptr<ScreenCorners> m_screenCorners;
     TeardownStep m_stepCloseSnapshots{this, &Server::clearCloseSnapshots};
     std::unique_ptr<HintRect> m_insertHint;
-    std::unique_ptr<Ipc> m_ipc;
+    TeardownStep m_stepControlSocket{this, &Server::closeControlSocket};
     std::unique_ptr<Provider> m_provider;
     std::unique_ptr<ConfigWatcher> m_configWatcher;
     // The config files, and the color profiles they name.
     void watchFiles();
     // Reads a color profile again when another file took its name.
     void refreshColorProfiles();
-    // Destroyed first: ~Overview runs teardown(), which notifies m_ipc.
+    // Destroyed first: ~Overview runs teardown(), which sends notices to the control socket.
     std::unique_ptr<Overview> m_overview;
   };
 

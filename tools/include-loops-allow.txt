@@ -20,8 +20,3 @@ compositor-files 7
   view
   windows
   workspace
-compositor-files 4
-  actions
-  ipc
-  ipc_commands
-  server

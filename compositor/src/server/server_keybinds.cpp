@@ -14,7 +14,6 @@
 #include "overview/snap_flyout.h"
 #include "protocols/action_trail.h"
 #include "scene/quit_confirm.h"
-#include "server/actions.h"
 #include "server/focus_grab.h"
 #include "server/global_shortcut_service.h"
 #include "server/greeter_mode.h"

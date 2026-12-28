@@ -1286,6 +1286,7 @@ core_sources = files(
   'src/cli/update.cpp',
   'src/cli/debug.cpp',
   'src/server/event_pacer.cpp',
+  'src/app/front_door.cpp',
   'src/server/ipc.cpp',
   'src/server/socket_recovery.cpp',
   'src/server/ipc_commands.cpp',

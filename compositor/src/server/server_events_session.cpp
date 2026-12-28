@@ -41,7 +41,6 @@
 #include "server/desktop_shell.h"
 #include "server/focus.h"
 #include "server/global_shortcut_service.h"
-#include "server/ipc.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
 #include "server/sleep_watch.h"

@@ -51,8 +51,6 @@
 #include "server/desktop_shell.h"
 #include "server/event_pacer.h"
 #include "server/global_shortcut_service.h"
-#include "server/ipc.h"
-#include "server/ipc_commands.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
 #include "server/toplevel_thumbnail.h"
@@ -389,8 +387,8 @@ namespace andromeda {
       if (result.change.windowRules && m_appsBus != nullptr) {
         m_appsBus->windowRulesChanged();
       }
-      if ((result.change.colors || result.change.appearance) && m_ipc != nullptr) {
-        m_ipc->notifyThemeChanged();
+      if (result.change.colors || result.change.appearance) {
+        m_frontDoor->notify(FrontDoor::Notice::Theme);
       }
       const std::string changed = result.change.summary();
       const std::string effects = result.effects.summary();
@@ -1074,17 +1072,9 @@ namespace andromeda {
     }
   }
 
-  void Server::notifyOverviewChanged() {
-    if (m_ipc != nullptr) {
-      m_ipc->notifyOverviewChanged();
-    }
-  }
+  void Server::notifyOverviewChanged() { m_frontDoor->notify(FrontDoor::Notice::Overview); }
 
-  void Server::submapChanged() {
-    if (m_ipc != nullptr) {
-      m_ipc->notifySubmapChanged();
-    }
-  }
+  void Server::submapChanged() { m_frontDoor->notify(FrontDoor::Notice::Submap); }
 
   void Server::scheduleIpcWindowsEvent(bool sessionChanged) {
     if (sessionChanged) {
@@ -1136,7 +1126,7 @@ namespace andromeda {
     if (dir.empty()) {
       return;
     }
-    nlohmann::json windows = IpcCommands::windows(*this, "")["ok"];
+    nlohmann::json windows = m_frontDoor->windows();
     // Restore reads `placement`: the workspace by its live position or name, as ids count creations.
     std::map<std::string_view, const View*> byId;
     for (const auto& view : views()) {
@@ -1153,7 +1143,7 @@ namespace andromeda {
   }
 
   void Server::emitIpcWindowsEvent() {
-    m_ipc->notifyWindowsChanged();
+    m_frontDoor->notify(FrontDoor::Notice::Windows);
     m_provider->notifyChanged(Provider::Family::Windows);
   }
 
@@ -1167,7 +1157,7 @@ namespace andromeda {
   }
 
   void Server::emitIpcWorkspacesEvent() {
-    m_ipc->notifyWorkspacesChanged();
+    m_frontDoor->notify(FrontDoor::Notice::Workspaces);
     m_provider->notifyChanged(Provider::Family::Workspaces);
   }
 
@@ -1177,7 +1167,7 @@ namespace andromeda {
     }
   }
 
-  void Server::emitIpcLayersEvent() { m_ipc->notifyLayersChanged(); }
+  void Server::emitIpcLayersEvent() { m_frontDoor->notify(FrontDoor::Notice::Layers); }
 
   void Server::scheduleIpcOutputsEvent() {
     if (m_ipcOutputsPacer != nullptr) {
@@ -1186,38 +1176,20 @@ namespace andromeda {
   }
 
   void Server::emitIpcOutputsEvent() {
-    m_ipc->notifyOutputsChanged();
+    m_frontDoor->notify(FrontDoor::Notice::Outputs);
     m_provider->notifyChanged(Provider::Family::Outputs);
   }
 
   void Server::workspaceSlid(const WorkspaceGroup& group, double nowMsec) {
-    if (m_ipc != nullptr) {
-      m_ipc->notifyWorkspaceSlide(group, nowMsec);
-    }
+    m_frontDoor->notifyWorkspaceSlide(group, nowMsec);
   }
 
-  void Server::outputFrameEnded(const Output& output) {
-    if (m_ipc != nullptr) {
-      m_ipc->notifyOutputFrame(output);
-    }
-  }
+  void Server::outputFrameEnded(const Output& output) { m_frontDoor->notifyOutputFrame(output); }
 
-  void Server::configuredWorkEnded() {
-    if (m_ipc != nullptr) {
-      m_ipc->notifyConfiguredWork();
-    }
-  }
+  void Server::configuredWorkEnded() { m_frontDoor->notify(FrontDoor::Notice::ConfiguredWork); }
 
-  void Server::viewCommitted() {
-    if (m_ipc != nullptr) {
-      m_ipc->notifyViewCommitted();
-    }
-  }
+  void Server::viewCommitted() { m_frontDoor->notify(FrontDoor::Notice::ViewCommitted); }
 
-  void Server::settleInputCleared() {
-    if (m_ipc != nullptr) {
-      m_ipc->notifySettleInputCleared();
-    }
-  }
+  void Server::settleInputCleared() { m_frontDoor->notify(FrontDoor::Notice::SettleInputCleared); }
 
 } // namespace andromeda

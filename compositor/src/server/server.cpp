@@ -69,7 +69,6 @@
 #include "scene/ssd_frame.h"
 #include "scene/text_buffer.h"
 #include "scene/update_batch.h"
-#include "server/actions.h"
 #include "server/agent_session.h"
 #include "server/allocator.h"
 #include "server/app_menu.h"
@@ -89,8 +88,6 @@
 #include "server/focus_grab.h"
 #include "server/global_shortcut_service.h"
 #include "server/greeter_mode.h"
-#include "server/ipc.h"
-#include "server/ipc_commands.h"
 #include "server/server_events_internal.h"
 #include "server/shm_residency_barrier.h"
 #include "server/sleep_watch.h"
@@ -546,9 +543,7 @@ namespace andromeda {
     m_screenCastCommand.kind = command.kind;
     m_screenCastCommand.value = std::move(command.value);
     ++m_screenCastCommand.serial;
-    if (m_ipc != nullptr) {
-      m_ipc->notifyScreenCastChanged();
-    }
+    m_frontDoor->notify(FrontDoor::Notice::ScreenCast);
   }
 
   void Server::setScreenCastActive(bool active) {
@@ -811,13 +806,11 @@ namespace andromeda {
     hidePage(m_quitConfirm.get(), {QuitConfirm::Kind::InputEmulation});
   }
 
-  nlohmann::json Server::runAction(std::string_view action) { return IpcCommands::msg(*this, action); }
+  nlohmann::json Server::runAction(std::string_view action) { return m_frontDoor->runMessage(action); }
 
-  bool Server::hasActionHandler(KeybindAction action) const { return actionHandlerFor(action) != nullptr; }
+  bool Server::hasActionHandler(KeybindAction action) const { return m_frontDoor->hasAction(action); }
 
-  bool Server::runActionHandler(const Keybind& bind, std::string* error) {
-    return actionHandlerFor(bind.action)(*this, bind, error);
-  }
+  bool Server::runActionHandler(const Keybind& bind, std::string* error) { return m_frontDoor->runAction(bind, error); }
 
   bool Server::sessionActive() const { return m_device.session() == nullptr || m_device.session()->active; }
 
@@ -1013,9 +1006,7 @@ namespace andromeda {
     m_screenCastCommand.kind = ScreenCastCommandKind::FollowStop;
     m_screenCastCommand.value.clear();
     ++m_screenCastCommand.serial;
-    if (m_ipc != nullptr) {
-      m_ipc->notifyScreenCastChanged();
-    }
+    m_frontDoor->notify(FrontDoor::Notice::ScreenCast);
   }
 
   void Server::syncCaptureExclusion(wlr_surface* changed) {
@@ -1079,8 +1070,8 @@ namespace andromeda {
     }
   }
 
-  Server::Server()
-      : m_nested(nestedSession()), m_focus(std::make_unique<FocusManager>(m_policy)),
+  Server::Server(FrontDoorFactory frontDoor)
+      : m_frontDoor(frontDoor(*this)), m_nested(nestedSession()), m_focus(std::make_unique<FocusManager>(m_policy)),
         m_keybinds(std::make_unique<Keybinds>(m_policy, m_nested)),
         m_keyDispatch(std::make_unique<KeyDispatch>(m_policy)), m_keyboards(std::make_unique<Keyboards>(m_policy)),
         m_animationLoop(std::make_unique<AnimationLoop>()),
@@ -1860,6 +1851,8 @@ namespace andromeda {
 
   void Server::dropScratchpads() { m_windows.dropScratchpads(); }
 
+  void Server::closeControlSocket() { m_frontDoor->close(); }
+
   void Server::clearCloseSnapshots() {
     closeSnapshots().clear();
     m_popupReturns.clear();
@@ -2614,14 +2607,14 @@ namespace andromeda {
         wl_event_loop_add_timer(wl_display_get_event_loop(m_device.display()), onBackgroundRenderTimer, this);
     // The login screen exposes no control socket.
     if (!greeterMode()) {
-      m_ipc = std::make_unique<Ipc>(*this, m_socketName);
+      m_frontDoor->listen(m_socketName);
       m_provider = std::make_unique<Provider>(m_policy, m_socketName);
       if (const std::string runtimeDir = xdg::runtimeDir(); !runtimeDir.empty()) {
         m_socketRecovery = std::make_unique<SocketRecovery>(wl_display_get_event_loop(m_device.display()), runtimeDir);
         if (m_waylandLockIno != 0 || m_waylandSocketAdopted) {
           m_socketRecovery->watch(m_socketName, [this] { return recoverWaylandSocket(); });
         }
-        m_socketRecovery->watch("andromeda-" + m_socketName + ".sock", [this] { return m_ipc->rebind(); });
+        m_socketRecovery->watch("andromeda-" + m_socketName + ".sock", [this] { return m_frontDoor->rebind(); });
       }
       // A pointer or animation can change a snapshot every frame; subscribers hear about it at most once per 16 ms.
       constexpr int kIpcSnapshotIntervalMs = 16;
