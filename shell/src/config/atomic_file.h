@@ -40,7 +40,8 @@ public:
   enum class Write : std::uint8_t { Written, Failed, Refused };
   struct State {
     std::optional<std::string> text; // nullopt while there is no file
-    bool refused = false;            // a write was refused and no write landed or read took the file over since
+    // The newest text of a refused write; empty once a write landed or a read took the file over.
+    std::optional<std::string> refused;
   };
 
   // The main thread read `text` from the file with no write of it queued. Returns what stood until now.

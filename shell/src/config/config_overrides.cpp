@@ -1071,7 +1071,7 @@ std::optional<ConfigService::ThemeOverridesEdit> ConfigService::editThemeOverrid
   }
   const std::filesystem::path path = noctalia::theme::themeOverridesPath();
   // Read again for each write: a hand edit since the last load is kept, and a file that does not parse is refused.
-  auto text = noctalia::theme::readThemeOverridesText(path);
+  auto text = readThemeOverrides();
   if (!text) {
     m_lastMutationError = std::format("{}: {}", path.string(), text.error().message);
     return std::nullopt;
@@ -1149,22 +1149,57 @@ std::optional<ConfigService::ThemeOverridesEdit> ConfigService::editThemeOverrid
   static const toml::table kNone;
   const auto* oldValues = before["values"].as_table();
   const auto* newValues = next["values"].as_table();
+  auto changes = andromeda::config::changedValues(
+      oldValues != nullptr ? *oldValues : kNone, newValues != nullptr ? *newValues : kNone, kThemeOverridesRoot
+  );
   return ThemeOverridesEdit{
       .path = path,
-      .text = std::move(nextText),
-      .changes = andromeda::config::changedValues(
-          oldValues != nullptr ? *oldValues : kNone, newValues != nullptr ? *newValues : kNone, kThemeOverridesRoot
-      ),
+      .before = std::move(before),
+      .next = std::move(next),
+      .changes = std::move(changes),
       .changed = true,
   };
 }
 
 void ConfigService::writeThemeOverrides(ThemeOverridesEdit edit) {
+  // The file as last known, since a load after the check may have found an edit; only a refused write needs the disk.
+  std::expected<std::optional<std::string>, noctalia::theme::ThemeIssue> text;
+  if (!andromeda::pendingFileText(edit.path) && !m_themeOverridesFile->refused()) {
+    text = m_themeOverridesFile->held();
+  } else {
+    text = readThemeOverrides();
+  }
+  if (!text) {
+    kLog.warn("{}: the change made here is not saved: {}", edit.path.string(), text.error().message);
+    return;
+  }
+  toml::table table;
+  if (*text) {
+    try {
+      table = toml::parse(**text, edit.path.string());
+    } catch (const toml::parse_error& e) {
+      kLog.warn("{}: the change made here is not saved: {}", edit.path.string(), e.description());
+      return;
+    }
+  }
+  replayChanges(edit.before, edit.next, table);
   noteChanges(std::move(edit.changes));
-  writeTextFileAtomicAsync(
-      edit.path, std::move(edit.text), std::nullopt,
-      [this, alive = std::weak_ptr<int>(m_alive), path = edit.path](bool ok) {
-        if (!ok && !alive.expired()) {
+  std::ostringstream out;
+  out << toml::toml_formatter{table, toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings};
+  queueThemeOverrides(edit.path, out.str());
+}
+
+void ConfigService::queueThemeOverrides(const std::filesystem::path& path, std::string text) {
+  writeTextFileUnlessChangedAsync(
+      m_themeOverridesFile, path, std::move(text),
+      [this, alive = std::weak_ptr<int>(m_alive), path](GuardedFile::Write result) {
+        if (alive.expired()) {
+          return;
+        }
+        if (result == GuardedFile::Write::Refused) {
+          kLog.info("{} was changed by another program", path.string());
+          onWatchedChange(WatchReload::Config);
+        } else if (result == GuardedFile::Write::Failed) {
           notifySaveFailed(path);
           reloadAllSections(); // the tokens follow the file on disk again
         }
@@ -1172,16 +1207,47 @@ void ConfigService::writeThemeOverrides(ThemeOverridesEdit edit) {
   );
 }
 
+std::expected<std::optional<std::string>, noctalia::theme::ThemeIssue> ConfigService::readThemeOverrides() {
+  const std::filesystem::path path = noctalia::theme::themeOverridesPath();
+  const bool queued = andromeda::pendingFileText(path).has_value();
+  auto text = noctalia::theme::readThemeOverridesText(path);
+  // With a write queued the disk was not read; an unreadable file leaves a refusal for the next read.
+  if (queued || !text) {
+    return text;
+  }
+  const GuardedFile::State before = m_themeOverridesFile->seen(*text);
+  if (!before.refused) {
+    return text;
+  }
+  toml::table onto;
+  if (*text) {
+    try {
+      onto = toml::parse(**text, path.string());
+    } catch (const toml::parse_error& e) {
+      kLog.warn("{}: the change made here is not saved: {}", path.string(), e.description());
+      return text;
+    }
+  }
+  const toml::table theirs = onto;
+  if (!replayRefused(before, onto) || onto == theirs) {
+    return text;
+  }
+  std::ostringstream out;
+  out << toml::toml_formatter{onto, toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings};
+  std::string merged = out.str();
+  queueThemeOverrides(path, merged);
+  return std::optional(std::move(merged));
+}
+
 void ConfigService::loadThemeOverridesTable() {
   m_themeOverridesTable = toml::table{};
-  const std::filesystem::path path = noctalia::theme::themeOverridesPath();
-  auto text = noctalia::theme::readThemeOverridesText(path);
+  auto text = readThemeOverrides();
   m_themeOverridesText = text ? std::move(*text) : std::nullopt;
   if (!m_themeOverridesText) {
     return;
   }
   try {
-    m_themeOverridesTable = toml::parse(*m_themeOverridesText, path.string());
+    m_themeOverridesTable = toml::parse(*m_themeOverridesText, noctalia::theme::themeOverridesPath().string());
   } catch (const toml::parse_error&) {
     // DesktopTheme reports the error and keeps its last good copy.
   }

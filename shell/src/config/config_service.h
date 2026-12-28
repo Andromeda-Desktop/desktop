@@ -19,6 +19,7 @@
 #include <array>
 #include <cstdint>
 #include <deque>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -34,6 +35,9 @@
 #include <vector>
 
 class IpcService;
+namespace noctalia::theme {
+  struct ThemeIssue;
+}
 enum class ThemeMode : std::uint8_t;
 
 // The `reads` of a reload callback that needs every reload, also one that changed no value.
@@ -299,7 +303,8 @@ private:
   [[nodiscard]] std::size_t overridePreserveDepthForPath(const std::vector<std::string>& path) const;
   struct ThemeOverridesEdit {
     std::filesystem::path path;
-    std::string text;
+    toml::table before;
+    toml::table next;
     std::vector<andromeda::config::SettingChange> changes;
     bool changed = false;
   };
@@ -309,15 +314,24 @@ private:
       const std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>& sets,
       const std::vector<std::vector<std::string>>& clears
   );
-  // Queues editThemeOverrides' changed text; does not reload. A failed write reports and reloads from disk.
+  // Replays editThemeOverrides' change on the file as last known and queues it; does not reload.
   void writeThemeOverrides(ThemeOverridesEdit edit);
+  // A guarded write of theme-overrides.toml. A failed write reports and reloads from disk; a refused one reloads.
+  void queueThemeOverrides(const std::filesystem::path& path, std::string text);
+  // theme-overrides.toml's queued write, else the disk, where the change of a refused write is put on top first.
+  [[nodiscard]] std::expected<std::optional<std::string>, noctalia::theme::ThemeIssue> readThemeOverrides();
   void loadThemeOverridesTable();
   // Copies of overrides sections on their way to the disk: what runs once each landed.
   std::map<std::filesystem::path, std::function<void()>> m_overrideCopies;
   // A write of the overrides file landed, failed, or found an edit of another program.
   void overridesWritten(const std::filesystem::path& path, GuardedFile::Write result);
-  // Puts what turned `seen` into `unsaved`, a change whose write was refused, on top of the loaded overrides.
-  void replayUnsavedChanges(const std::optional<std::string>& seen, const toml::table& unsaved);
+  // Puts the change of a refused write on top of the loaded overrides.
+  void replayUnsavedChanges(const GuardedFile::State& before);
+  // Replays on `onto` what turned `base` into `ours`: tables merge key by key, and where both changed one value
+  // (an array too), ours stands.
+  static void replayChanges(const toml::table& base, const toml::table& ours, toml::table& onto);
+  // replayChanges for a refused write: `onto` is what the file holds now. False: a text of the shell does not parse.
+  [[nodiscard]] static bool replayRefused(const GuardedFile::State& before, toml::table& onto);
   bool m_overridesUnwritten = false;
   // What m_overridesTable changes in the persisted table.
   [[nodiscard]] std::vector<andromeda::config::SettingChange> overrideChanges() const;
@@ -381,6 +395,7 @@ private:
   toml::table m_overridesTable;
   std::optional<std::string> m_themeOverridesText; // theme-overrides.toml as of the last load
   toml::table m_themeOverridesTable;               // its parse, for hasOverride
+  std::shared_ptr<GuardedFile> m_themeOverridesFile = std::make_shared<GuardedFile>();
   [[nodiscard]] const std::optional<std::string>& themeOverridesInEffect() const; // none in safe mode
   std::vector<std::string> m_savedPlugins;
   toml::table m_persistedOverridesTable;
