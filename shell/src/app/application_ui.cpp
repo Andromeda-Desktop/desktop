@@ -1,13 +1,16 @@
 #include "app/main_loop.h"
 #include "app/modules/alarms_module.h"
+#include "app/modules/away_module.h"
 #include "app/modules/brightness_module.h"
 #include "app/modules/calendar_module.h"
 #include "app/modules/clipboard_module.h"
+#include "app/modules/focus_module.h"
 #include "app/modules/hooks_module.h"
 #include "app/modules/idle_module.h"
 #include "app/modules/location_module.h"
 #include "app/modules/polkit_module.h"
 #include "app/modules/session_module.h"
+#include "app/modules/wallpaper_depth_module.h"
 #include "dbus/andromeda/people_service.h"
 #include "app/modules/night_light_module.h"
 #include "app/modules/notes_module.h"
@@ -569,7 +572,7 @@ void Application::initLockScreenAndSession() {
         m_lockScreen.onConfigChanged();
         m_lockscreenWidgetsController.onLockStateChanged();
         m_greeterSync.onConfigReload();
-        syncLockScreenDoNotDisturb();
+        m_focusModule->syncLockScreenDoNotDisturb();
       },
       "lock-screen"
   );
@@ -593,7 +596,7 @@ void Application::initLockScreenAndSession() {
         m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, true);
         if (m_speech) m_speech->setLocked(true);
         m_hooksModule->service().fire(HookKind::SessionLocked);
-        syncLockScreenDoNotDisturb();
+        m_focusModule->syncLockScreenDoNotDisturb();
         if (logind() != nullptr) {
           logind()->setSessionLockedHint(true);
         }
@@ -614,7 +617,7 @@ void Application::initLockScreenAndSession() {
         m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, false);
         if (m_speech) m_speech->setLocked(false);
         m_hooksModule->service().fire(HookKind::SessionUnlocked);
-        syncLockScreenDoNotDisturb();
+        m_focusModule->syncLockScreenDoNotDisturb();
         notifyFailedUnlocks(m_lockScreen.takeRejectedWhileLocked());
         showSafeModeCard();
         m_lockBeforeSleep.onLockEnded();
@@ -622,7 +625,7 @@ void Application::initLockScreenAndSession() {
         // The bar skipped ticks while locked; refresh it now rather than at the next minute.
         DeferredCall::callLaterIfAlive(m_alive, [this] {
           m_timeService.forceTick();
-          showCameBack();
+          m_awayModule->showCameBack();
         });
         if (logind() != nullptr) {
           logind()->setSessionLockedHint(false);
@@ -1935,15 +1938,7 @@ void Application::initNotificationAndOsd() {
   const auto readsNotification = [](const ConfigChangeSet& change) { return change.changed<NotificationSettings>(); };
   applyDismissedHistory();
   m_configService.addReloadCallback(readsNotification, applyDismissedHistory, "notification-dismissed");
-  auto applyFocusTriggerConfig = [this] {
-    m_notificationManager.configureFocuses(
-        focus::focusesFromConfig(notificationSettings(m_configService.config()).focusFilters)
-    );
-    m_focusTriggers = focus::triggersFromConfig(notificationSettings(m_configService.config()).focusTriggers);
-    scheduleFocusUpdate();
-  };
-  applyFocusTriggerConfig();
-  m_configService.addReloadCallback(readsNotification, applyFocusTriggerConfig, "notification-focus");
+  startWaiting(*m_focusModule);
   applyHistoryRetention();
   m_configService.addReloadCallback(readsNotification, applyHistoryRetention, "notification-retention");
   applyNotificationFilterConfig();
@@ -2183,7 +2178,7 @@ void Application::initNotificationAndOsd() {
       [](const ConfigChangeSet& change) { return change.shell; }, [this] { m_bar.refresh(); }, "bar-shell-settings"
   );
   // Here the banners are up: a run that ended while the shell was not running is told and seen.
-  m_focusTimer.restore(m_configService.stateString("focus", "timer").value_or(""));
+  m_focusModule->restoreTimer();
 }
 
 void Application::initBarDockAndLayout() {
@@ -2445,7 +2440,7 @@ void Application::initWidgetControllersAndCallbacks() {
       .sysmon = m_systemMonitor.get(),
       .upower = upower(),
       .link = m_linkService.get(),
-      .focusTimer = &m_focusTimer,
+      .focusTimer = &m_focusModule->timer(),
       .scriptDeps = desktopWidgetScriptDeps,
   };
   const DesktopWidgetServices lockscreenWidgetServices{
@@ -2529,7 +2524,7 @@ void Application::initWidgetControllersAndCallbacks() {
   m_lockscreenWidgetsController.setLockEditorOpenChangedCallback([this](bool open) {
     m_liveActivity.setUnderEditor(open);
   });
-  initWallpaperDepth();
+  startWaiting(*m_wallpaperDepthModule);
   const auto restoreSettingsAfterWidgetEditor = [this] {
     DeferredCall::callLaterIfAlive(m_alive, [this] {
       if (!m_desktopWidgetsController.isEditing() && !m_lockscreenWidgetsController.isEditing()) {
@@ -2627,7 +2622,7 @@ void Application::initWidgetControllersAndCallbacks() {
     m_liveActivity.onTimeTick();
     m_wallpaper.onSecondTick();
     // The timer's own wake-up does not follow a clock that was moved.
-    m_focusTimer.apply(focus_timer::Sync{});
+    m_focusModule->timer().apply(focus_timer::Sync{});
     m_dock.onTimeTick();
     if (m_lockScreen.isActive()) {
       m_lockscreenWidgetsController.onSecondTick();
@@ -2645,7 +2640,7 @@ void Application::initWidgetControllersAndCallbacks() {
       if (m_pipewireSpectrum != nullptr) {
         m_pipewireSpectrum->handleAudioStateChanged();
       }
-      applyFocusTriggers();
+      m_focusModule->applyTriggers();
       m_bar.refresh();
       m_liveActivity.refresh();
       m_settingsWindow.onAudioChanged();
@@ -2763,7 +2758,7 @@ void Application::initWidgetControllersAndCallbacks() {
     );
     Style::setGlass(appearance.glass, appearance.blurEnabled);
     // Reduce Transparency turns the lock clock's depth off.
-    syncWallpaperDepth();
+    m_wallpaperDepthModule->sync();
     if (Style::windowButtonsLeft() != appearance.titleBarButtonsLeft
         || Style::windowButtonStyle() != appearance.titleBarStyle) {
       Style::setWindowButtonsLeft(appearance.titleBarButtonsLeft);

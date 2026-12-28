@@ -6,7 +6,9 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
+class ConfigService;
 class SystemBus;
 
 // power-profiles-daemon. The service is null when the daemon is missing.
@@ -41,9 +43,13 @@ public:
     UPowerService::ChangeCallback changed;
     // Runs when the [battery] section changed.
     std::function<void()> batteryChanged;
+    // The power source as applySourceProfile() read it.
+    std::function<void(bool onBattery)> onBattery;
+    // The charger was plugged or pulled.
+    std::function<void(const UPowerState&)> sourceSwitched;
   };
 
-  UPowerModule(SystemBus& bus, Hooks hooks);
+  UPowerModule(SystemBus& bus, ConfigService& config, const PowerProfilesModule& profiles, Hooks hooks);
 
   [[nodiscard]] std::string_view name() const override { return "upower"; }
   // The power source picks the active power profile as soon as UPower starts.
@@ -54,9 +60,14 @@ public:
   void reload(const Config& config) override;
 
   [[nodiscard]] UPowerService* service() const noexcept { return m_service.get(); }
+  // Gives the power source to what follows it, and holds its [battery] profile once per source.
+  void applySourceProfile();
 
 private:
   SystemBus& m_bus;
+  ConfigService& m_config;
+  const PowerProfilesModule& m_profiles;
   Hooks m_hooks;
   std::unique_ptr<UPowerService> m_service;
+  std::optional<bool> m_profileAppliedOnBattery;
 };

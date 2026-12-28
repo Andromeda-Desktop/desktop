@@ -1,5 +1,6 @@
 #include "app/main_loop.h"
 #include "alarm/alarm_service.h"
+#include "app/modules/away_module.h"
 #include "app/modules/brightness_module.h"
 #include "app/modules/idle_module.h"
 #include "app/modules/polkit_module.h"
@@ -1534,7 +1535,7 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
 }
 
 bool Application::timerHoldsSleep() const {
-  if (alarmService().needsAwake() || m_othersRingEnd.active()) {
+  if (alarmService().needsAwake() || m_awayModule->othersRinging()) {
     return true;
   }
   return (countdownService().keepsAwake() || alarmService().keepsAwake())
