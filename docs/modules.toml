@@ -33,9 +33,9 @@ docs = { meta = true }
 [shell]
 services = [
   "alarm", "alerts", "app_catalog", "auth", "bar", "calculator", "calendar", "cli", "clipboard", "compositors", "config", "core",
-  "countdown", "dbus", "dock", "hooks", "idle", "ipc", "lock_notice", "models", "net", "notes", "notification",
-  "picture_text", "pipewire", "scripting", "security", "session", "shelf", "speech", "system", "theme", "theme_files",
-  "time", "util", "wallpaper", "widgets",
+  "control_center", "countdown", "dbus", "desktop_icons", "dock", "hooks", "idle", "ipc", "lock_notice", "lockscreen",
+  "models", "net", "notes", "notification", "picture_text","pipewire", "scripting", "security", "session", "shelf",
+  "speech", "system", "theme", "theme_files", "time", "util", "wallpaper", "widgets",
 ]
 # UI and small models that several features share.
 chrome = ["shell", "shell/auth", "shell/focus", "shell/osk", "shell/panel", "shell/profile", "shell/surface", "shell/tooltip"]

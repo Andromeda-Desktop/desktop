@@ -14,6 +14,7 @@
 #include "design_tokens.h"
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_service.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "render/core/color.h"
 #include "render/core/image_encoder.h"
 #include "render/core/box_blur.h"
@@ -25,6 +26,7 @@
 #include "shell/auth/auth_layout.h"
 #include "shell/auth/clock_style.h"
 #include "shell/auth/greeting_style.h"
+#include "shell/osk/osk_settings.h"
 #include "ui/palette.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
@@ -550,7 +552,7 @@ namespace {
   // Each display gets the image its lock screen shows (LockScreen::wallpaperPathForOutput); a live lock wallpaper
   // (video, shader) cannot be shown by the greeter, which then keeps the desktop image.
   [[nodiscard]] std::unordered_map<std::string, std::string> outputWallpaperSources(const ConfigService& configService) {
-    const LockscreenConfig& lock = configService.config().lockscreen;
+    const LockscreenConfig& lock = lockscreenSettings(configService.config());
     std::unordered_map<std::string, std::string> outputs = configService.monitorWallpaperPaths();
     for (const auto& [connector, path] : lock.wallpaperOutputs) {
       outputs.try_emplace(connector);
@@ -1241,8 +1243,8 @@ namespace {
         .themeMode = std::string(resolvedThemeMode),
         .shell = c.shell,
         .wallpaper = c.wallpaper,
-        .lockscreen = c.lockscreen,
-        .onScreenKeyboard = c.onScreenKeyboard,
+        .lockscreen = lockscreenSettings(c),
+        .onScreenKeyboard = onScreenKeyboardSettings(c),
         .palette = ::palette,
         .pureBlack = c.theme.pureBlackDark,
         .language = std::string(i18n::Service::instance().language()),
@@ -1274,7 +1276,8 @@ namespace {
       s.outputTransforms = buildGreeterOutputTransforms(*platform);
       s.outputScales = buildGreeterOutputScales(*platform);
     }
-    if (const std::string& lock = c.lockscreen.wallpaper; !lock.empty() && LockScreen::liveWallpaperType(lock).empty()) {
+    if (const std::string& lock = lockscreenSettings(c).wallpaper;
+        !lock.empty() && LockScreen::liveWallpaperType(lock).empty()) {
       s.lockWallpaper = FileUtils::expandUserPath(lock).string();
     }
     for (const auto& [connector, path] : configService.monitorWallpaperPaths()) {

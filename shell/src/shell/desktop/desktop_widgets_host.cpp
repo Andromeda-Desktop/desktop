@@ -1,6 +1,7 @@
 #include "shell/desktop/desktop_widgets_host.h"
 #include "core/input/cursor_shape.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/log.h"
 #include "render/core/shared_texture_cache.h"
@@ -320,7 +321,7 @@ void DesktopWidgetsHost::createInstance(const DesktopWidgetState& state, const W
     return;
   }
 
-  const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   auto widget = m_factory->create(state.type, state.settings, desktop_widgets::widgetContentScale(baseUiScale));
   if (widget == nullptr) {
     return;
@@ -516,7 +517,7 @@ void DesktopWidgetsHost::prepareFrame(DesktopWidgetInstance& instance, bool need
 
   buildScene(instance);
 
-  const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   instance.widget->setContentScale(desktop_widgets::widgetContentScale(baseUiScale));
   instance.widget->setBox(instance.state.boxWidth, instance.state.boxHeight);
 

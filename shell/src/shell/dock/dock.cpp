@@ -3,6 +3,7 @@
 
 #include "bar/bar_settings.h"
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
@@ -450,7 +451,9 @@ bool Dock::initialize(
         return change.changed<DockSettings>()
             || change.changed<BarSettings>()
             || change.changed([](const Config& config) {
-                 return std::tie(config.shell.shadow, config.shell.cornerRadiusScale, config.accessibility.uiScale);
+                 return std::tie(
+                     config.shell.shadow, config.shell.cornerRadiusScale, accessibilitySettings(config).uiScale
+                 );
                })
             || outputsInPanel() != m_lastInPanel;
       },
@@ -482,7 +485,7 @@ bool Dock::initialize(
   m_lastShadow = m_config->config().shell.shadow;
   m_lastBarLayerStack = barLayerStackSignature(m_config->config());
   m_lastInPanel = outputsInPanel();
-  m_lastUiScale = m_config->config().accessibility.uiScale;
+  m_lastUiScale = accessibilitySettings(m_config->config()).uiScale;
   m_lastCornerRadiusScale = m_config->config().shell.cornerRadiusScale;
 
   if (!dockMayBeEnabled(cfg)) {
@@ -496,7 +499,7 @@ void Dock::reload() {
   kLog.info("reloading config");
   const auto& cfg = dockSettings(m_config->config());
   const auto barLayerStack = barLayerStackSignature(m_config->config());
-  const float uiScale = m_config->config().accessibility.uiScale;
+  const float uiScale = accessibilitySettings(m_config->config()).uiScale;
   const bool globalChange = m_config->config().shell.shadow != m_lastShadow || barLayerStack != m_lastBarLayerStack
       || uiScale != m_lastUiScale || m_config->config().shell.cornerRadiusScale != m_lastCornerRadiusScale;
   m_lastDockConfig = cfg;
@@ -522,7 +525,7 @@ void Dock::reload() {
     const auto output = std::ranges::find(outputs, instance->outputName, &WaylandOutput::name);
     Fate fate = Fate::DestroyNow;
     if (output != outputs.end()) {
-      const DockSettings resolved = dockForOutput(cfg, *output, m_config->config().accessibility.uiScale);
+      const DockSettings resolved = dockForOutput(cfg, *output, accessibilitySettings(m_config->config()).uiScale);
       DockSettings current = instance->config;
       current.iconSize = instance->restIconSize;
       if (!outputAllowed(*output) || globalChange || !shell::dock::dockSurfaceFieldsEqual(current, resolved)) {
@@ -1072,7 +1075,7 @@ bool Dock::outputAllowed(const WaylandOutput& output) const {
     return false;
   }
   const DockSettings cfg =
-      dockForOutput(dockSettings(m_config->config()), output, m_config->config().accessibility.uiScale);
+      dockForOutput(dockSettings(m_config->config()), output, accessibilitySettings(m_config->config()).uiScale);
   if (!cfg.enabled || shell::dock::panelHolding(m_config->config(), output, m_focusBars)) {
     return false;
   }
@@ -1202,7 +1205,7 @@ void Dock::createInstance(const WaylandOutput& output) {
   assertDockInitialized(m_platform, m_config, m_renderContext);
 
   const auto& baseConfig = dockSettings(m_config->config());
-  const DockSettings cfg = dockForOutput(baseConfig, output, m_config->config().accessibility.uiScale);
+  const DockSettings cfg = dockForOutput(baseConfig, output, accessibilitySettings(m_config->config()).uiScale);
   kLog.info(
       "creating dock on {} ({}) icon_size={} position={}", output.connectorName, output.description, cfg.iconSize,
       enumToKey(kDockEdges, cfg.position)
@@ -2397,6 +2400,6 @@ void Dock::updateItemPreview(shell::dock::DockInstance& dock, const std::string&
       .windows = std::move(windows),
       .icon = {.path = m_iconResolver.resolve(model->entry.icon, kIcon)},
       .describeApp = describe,
-      .contentScale = std::max(0.1F, m_config->config().accessibility.uiScale),
+      .contentScale = std::max(0.1F, accessibilitySettings(m_config->config()).uiScale),
   });
 }

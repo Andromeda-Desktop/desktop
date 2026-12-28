@@ -2,6 +2,7 @@
 #include "shell/row_clicks.h"
 #include "util/parse_number.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_scanner.h"
@@ -11,6 +12,7 @@
 #include "core/log.h"
 #include "core/input/cursor_shape.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "render/backend/render_backend.h"
 #include "render/core/color.h"
 #include "render/core/shared_texture_cache.h"
@@ -194,7 +196,7 @@ namespace {
     if (!profile.showLockscreenLoginPreview || config == nullptr) {
       return false;
     }
-    const std::string& custom = config->config().lockscreen.wallpaper;
+    const std::string& custom = lockscreenSettings(config->config()).wallpaper;
     if (custom.empty()) {
       return false;
     }
@@ -354,7 +356,7 @@ void DesktopWidgetsEditor::handleWidgetPress(const std::string& id) {
 bool DesktopWidgetsEditor::isOpen() const noexcept { return m_open; }
 
 float DesktopWidgetsEditor::widgetContentScale() const {
-  const float baseUiScale = m_config != nullptr ? m_config->config().accessibility.uiScale : 1.0F;
+  const float baseUiScale = m_config != nullptr ? accessibilitySettings(m_config->config()).uiScale : 1.0F;
   return desktop_widgets::widgetContentScale(baseUiScale);
 }
 
@@ -676,7 +678,7 @@ void DesktopWidgetsEditor::rebuildScene(OverlaySurface& surface) {
 
   if (lockscreenWallpaperDiffersFromDesktop(m_profile, m_config, surface.outputName)) {
     surface.wallpaperPreviewActive = true;
-    surface.wallpaperPreviewPath = m_config->config().lockscreen.wallpaper;
+    surface.wallpaperPreviewPath = lockscreenSettings(m_config->config()).wallpaper;
 
     auto wallpaper = std::make_unique<WallpaperNode>();
     surface.wallpaperPreview = wallpaper.get();

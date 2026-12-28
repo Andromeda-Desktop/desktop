@@ -1,6 +1,7 @@
 #include "shell/tray/tray_menu.h"
 
 #include "bar/bar_settings.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -84,7 +85,7 @@ namespace {
     std::optional<BarConfig> fallback;
     for (const auto& base : bars(config->config())) {
       BarConfig resolved = wlOutput != nullptr
-          ? barForOutput(base, *wlOutput, config->config().accessibility.uiScale)
+          ? barForOutput(base, *wlOutput, accessibilitySettings(config->config()).uiScale)
           : base;
       if (!resolved.enabled) {
         continue;

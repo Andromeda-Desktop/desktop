@@ -1,11 +1,14 @@
+#include "alerts/battery_settings.h"
 #include "bar/bar_widget_config.h"
 #include "shell/bar/widget_factory.h"
 #include "widgets/plugin_setting_specs.h"
 
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/log.h"
 #include "dock/dock_settings.h"
+#include "shell/osk/osk_settings.h"
 #include "shell/bar/widgets/active_window_widget.h"
 #include "shell/bar/widgets/active_window_widget_definition.h"
 #include "shell/bar/widgets/battery_widget.h"
@@ -124,7 +127,7 @@ namespace {
     if (output == nullptr) {
       return here;
     }
-    here.config = dockForOutput(dock, *output, config.accessibility.uiScale);
+    here.config = dockForOutput(dock, *output, accessibilitySettings(config).uiScale);
     for (const auto& override : dock.monitorOverrides) {
       if (!override.tableName.empty() && outputMatchesSelector(override.match, *output)) {
         here.table = override.tableName;
@@ -332,7 +335,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
       {"island_battery", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             auto options = batteryWidgetDefinition().resolve(
                 context.config, context.settingContext,
-                BatteryWidgetDefinitionContext{.batteryConfig = &f.m_config.battery, .upower = f.m_upower}
+                BatteryWidgetDefinitionContext{.batteryConfig = &batterySettings(f.m_config), .upower = f.m_upower}
             );
             // Concept C: the status island shows the battery as its percent only, without a symbol.
             options.displayMode = BatteryDisplayMode::None;
@@ -404,7 +407,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
             auto options = batteryWidgetDefinition().resolve(
                 context.config, context.settingContext,
                 BatteryWidgetDefinitionContext{
-                    .batteryConfig = &f.m_config.battery,
+                    .batteryConfig = &batterySettings(f.m_config),
                     .upower = f.m_upower,
                 }
             );
@@ -564,7 +567,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
       {"on_screen_keyboard", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             const auto state = [&config = f.m_config, &platform = f.m_platform] {
               return OnScreenKeyboardWidget::State{
-                  .enabled = config.onScreenKeyboard.enabled, .touchScreen = platform.hasTouchScreen()
+                  .enabled = onScreenKeyboardSettings(config).enabled, .touchScreen = platform.hasTouchScreen()
               };
             };
             return createWidget<OnScreenKeyboardWidget>(

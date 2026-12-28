@@ -3,6 +3,7 @@
 #include "compositors/andromeda/andromeda_games.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -207,7 +208,7 @@ void GameView::prepareFrame(bool needsUpdate, bool needsLayout) {
 }
 
 void GameView::build(float width, float height) {
-  const float s = m_services.config->config().accessibility.uiScale;
+  const float s = accessibilitySettings(m_services.config->config()).uiScale;
   m_part->reset();
   m_readings = {};
   m_margin = std::round(width * 0.022F);

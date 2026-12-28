@@ -1,5 +1,6 @@
 #include "theme/theme_service.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -219,7 +220,7 @@ namespace noctalia::theme {
     if (cfg.pureBlackDark) {
       applyPureBlackDark(resolved->generated);
     }
-    const bool highContrast = m_config.config().accessibility.highContrast || m_liveHighContrast;
+    const bool highContrast = accessibilitySettings(m_config.config()).highContrast || m_liveHighContrast;
     if (highContrast) {
       applyHighContrast(resolved->generated);
     }

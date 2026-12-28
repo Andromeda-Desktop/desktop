@@ -1,6 +1,15 @@
+#include "alerts/battery_settings_schema.h"
 #include "bar/bar_settings_schema.h"
 #include "capture/screenshot_settings_schema.h"
+#include "config/accessibility_settings_schema.h"
 #include "config/feature_settings.h"
+#include "control_center/control_center_settings_schema.h"
+#include "dbus/bluetooth/bluetooth_settings_schema.h"
+#include "lockscreen/lockscreen_settings_schema.h"
+#include "pipewire/audio_settings_schema.h"
+#include "security/storage_settings_schema.h"
+#include "system/system_settings_schema.h"
+#include "desktop_icons/desktop_icons_settings_schema.h"
 #include "dock/dock_settings_schema.h"
 #include "idle/idle_settings_schema.h"
 #include "launcher/launcher_settings_schema.h"
@@ -9,6 +18,9 @@
 #include "session/session_settings_schema.h"
 #include "shell/bar/bar_widget_feature.h"
 #include "shell/desktop/desktop_widget_features.h"
+#include "shell/hot_corners/hot_corners_settings_schema.h"
+#include "shell/osd/osd_settings_schema.h"
+#include "shell/osk/osk_settings_schema.h"
 #include "shell/switcher/window_switcher_settings_schema.h"
 #include "widgets/plugin_setting_specs.h"
 
@@ -24,9 +36,21 @@ namespace andromeda::config {
         &screenshotFeatureSettings(),
         &sessionFeatureSettings(),
         &idleFeatureSettings(),
+        &lockscreenFeatureSettings(),
         &notificationFeatureSettings(),
         &dockFeatureSettings(),
+        &desktopIconsFeatureSettings(),
+        &hotCornersFeatureSettings(),
+        &onScreenKeyboardFeatureSettings(),
+        &controlCenterFeatureSettings(),
+        &osdFeatureSettings(),
+        &systemFeatureSettings(),
+        &audioFeatureSettings(),
+        &batteryFeatureSettings(),
+        &bluetoothFeatureSettings(),
         &settings::barWidgetsFeature(),
+        &storageFeatureSettings(),
+        &accessibilityFeatureSettings(),
         &scripting::pluginsFeature(),
         &settings::pluginSettingsFeature(),
         &desktop_settings::desktopWidgetsFeature(),

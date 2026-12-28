@@ -5,6 +5,7 @@
 
 #include "shell/bar/bar_internal.h"
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -218,7 +219,8 @@ bool Bar::initialize(const BarServices& services) {
             || change.changed<settings::PluginSettings>()
             || change.changed([](const Config& config) {
                  return std::tie(
-                     config.shell.shadow, config.shell.timeFormat, config.shell.dateFormat, config.accessibility.uiScale
+                     config.shell.shadow, config.shell.timeFormat, config.shell.dateFormat,
+                     accessibilitySettings(config).uiScale
                  );
                });
       },
@@ -247,9 +249,9 @@ void Bar::onSecondTick() {
 
 BarConfig Bar::resolveBar(const BarConfig& base, const WaylandOutput& output) const {
   const Config& config = m_config->config();
-  BarConfig resolved = barForOutput(base, output, config.accessibility.uiScale);
+  BarConfig resolved = barForOutput(base, output, accessibilitySettings(config).uiScale);
   if (shell::dock::panelHolding(config, output, m_focusBars) == base.name) {
-    dock_panel::apply(resolved, dockForOutput(dockSettings(config), output, config.accessibility.uiScale));
+    dock_panel::apply(resolved, dockForOutput(dockSettings(config), output, accessibilitySettings(config).uiScale));
   }
   if (m_focusBars.has_value() && !std::ranges::contains(*m_focusBars, base.name)) {
     resolved.enabled = false;
@@ -766,7 +768,8 @@ std::optional<CenterIslandSpace> Bar::centerIslandSpace(wl_output* output) const
       .height = Tokens::spaceP32,
       .width = std::max(0.0F, static_cast<float>(it->logicalWidth) - kGap - kGap),
       .restless = true,
-      .scale = defaults.scale * (m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F),
+      .scale = defaults.scale
+          * (m_config != nullptr ? std::max(0.1F, accessibilitySettings(m_config->config()).uiScale) : 1.0F),
       .border = colorSpecFromRole(ColorRole::Stroke),
       .borderWidth = defaults.borderWidth,
   };

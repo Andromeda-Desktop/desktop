@@ -4,6 +4,7 @@
 #include "core/input/cursor_shape.h"
 
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/key_chord.h"
@@ -191,7 +192,9 @@ namespace {
     }
 
     const auto resolve = [wlOutput, configService](const BarConfig& bar) {
-      return wlOutput != nullptr ? barForOutput(bar, *wlOutput, configService->config().accessibility.uiScale) : bar;
+      return wlOutput != nullptr
+          ? barForOutput(bar, *wlOutput, accessibilitySettings(configService->config()).uiScale)
+          : bar;
     };
     const auto runtimeConfig = [&](std::string_view name) -> std::optional<BarConfig> {
       if (!barConfigProvider || output == nullptr) {
@@ -246,7 +249,9 @@ namespace {
 
     std::size_t count = 0;
     for (const auto& bar : bars(configService->config())) {
-      const BarConfig resolved = wlOutput != nullptr ? barForOutput(bar, *wlOutput, configService->config().accessibility.uiScale) : bar;
+      const BarConfig resolved = wlOutput != nullptr
+          ? barForOutput(bar, *wlOutput, accessibilitySettings(configService->config()).uiScale)
+          : bar;
       if (!resolved.enabled || resolved.position != position) {
         continue;
       }

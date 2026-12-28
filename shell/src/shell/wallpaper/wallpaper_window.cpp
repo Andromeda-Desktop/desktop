@@ -2,6 +2,7 @@
 #include "core/input/cursor_shape.h"
 
 #include "compositors/shell_wayland_connection.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/input/key_modifiers.h"
@@ -52,7 +53,7 @@ void WallpaperWindow::initialize(
 }
 
 float WallpaperWindow::uiScale() const {
-  return m_config != nullptr ? std::max(0.1F, m_config->config().accessibility.uiScale) : 1.0F;
+  return m_config != nullptr ? std::max(0.1F, accessibilitySettings(m_config->config()).uiScale) : 1.0F;
 }
 
 void WallpaperWindow::toggle(wl_output* output, const std::string& activationToken) {

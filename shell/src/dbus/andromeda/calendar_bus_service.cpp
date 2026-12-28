@@ -6,6 +6,7 @@
 #include "calendar/calendar_view.h"
 #include "calendar/local_events.h"
 #include "config/config_service.h"
+#include "control_center/control_center_settings.h"
 #include "core/deferred_call.h"
 #include "dbus/session_bus.h"
 #include "system/weather_service.h"
@@ -146,7 +147,7 @@ std::string CalendarBusService::dates(const std::string& from, const std::string
   const std::chrono::local_days end = std::min(dayFrom(to), first + std::chrono::days{800});
   json months = json::array();
   json days = json::array();
-  if (m_config.config().controlCenter.calendarTab.nepaliCalendar) {
+  if (controlCenterSettings(m_config.config()).calendarTab.nepaliCalendar) {
     for (int month = 0; month < 12; ++month) {
       months.push_back(bikram_sambat::monthName(month));
     }
@@ -166,7 +167,7 @@ std::string CalendarBusService::day(const std::string& date) const {
   using namespace std::chrono;
   const year_month_day ymd{dayFrom(date)};
   json out{{"nepali", ""}, {"weather", ""}};
-  if (m_config.config().controlCenter.calendarTab.nepaliCalendar) {
+  if (controlCenterSettings(m_config.config()).calendarTab.nepaliCalendar) {
     out["nepali"] = calendar_view::nepaliDateText(
         {.year = static_cast<int>(ymd.year()),
          .month = static_cast<int>(static_cast<unsigned>(ymd.month())) - 1,

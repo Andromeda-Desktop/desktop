@@ -717,4 +717,55 @@ namespace andromeda::config::schema {
     };
   }
 
+  // vector<Enum> <-> array of enum keys; pushes fallback if the parsed list is empty.
+  template <typename Struct, typename Enum, std::size_t N>
+  Field<Struct> enumArrayField(
+      std::vector<Enum> Struct::* member, std::string_view key, const EnumOption<Enum> (&options)[N],
+      std::optional<Enum> fallbackIfEmpty
+  ) {
+    const EnumOption<Enum>* opts = options;
+    return custom<Struct>(
+        key,
+        [member, key, opts,
+         fallbackIfEmpty](const toml::table& tbl, Struct& out, std::string_view parentPath, Diagnostics& diag) {
+          if (!tbl.contains(key)) {
+            return;
+          }
+          const auto* arr = tbl[key].as_array();
+          if (arr == nullptr) {
+            diag.warn(joinPath(parentPath, key), "expected an array of strings");
+            return;
+          }
+          (out.*member).clear();
+          std::size_t index = 0;
+          for (const auto& item : *arr) {
+            if (auto s = item.value<std::string>()) {
+              const std::string trimmed = StringUtils::trim(*s);
+              if (auto e = enumLookup(opts, N, trimmed)) {
+                (out.*member).push_back(*e);
+              } else {
+                diag.warn(joinPath(parentPath, key) + '[' + std::to_string(index) + ']', "unknown value \"" + *s + "\"");
+              }
+            } else {
+              diag.warn(joinPath(parentPath, key) + '[' + std::to_string(index) + ']', "expected a string");
+            }
+            ++index;
+          }
+          if ((out.*member).empty() && fallbackIfEmpty) {
+            (out.*member).push_back(*fallbackIfEmpty);
+          }
+        },
+        [member, key, opts](toml::table& tbl, const Struct& in) {
+          toml::array arr;
+          for (auto e : in.*member) {
+            const std::string_view k = enumKeyOf(opts, N, e);
+            if (!k.empty()) {
+              arr.push_back(std::string(k));
+            }
+          }
+          tbl.insert_or_assign(key, std::move(arr));
+        }
+    );
+  }
+
 } // namespace andromeda::config::schema

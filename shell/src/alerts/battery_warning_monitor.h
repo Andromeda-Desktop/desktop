@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/config_types.h"
+#include "alerts/battery_settings.h"
 
 #include <string>
 #include <string_view>

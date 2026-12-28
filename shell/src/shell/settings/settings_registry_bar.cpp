@@ -16,6 +16,7 @@
 #include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/color_spec_picker.h"
+#include "shell/osd/osd_settings_schema.h"
 #include "shell/wallpaper/wallpaper_paths.h"
 #include "system/sysmon_threshold_profile.h"
 #include "system/system_font.h"
@@ -58,7 +59,7 @@ namespace settings {
     const auto& env = ctx.env;
     auto& entries = ctx.entries;
 
-    auto osdRows = generateSchemaEntries(andromeda::config::schema::osdSchema(), cfg.osd, {"osd"}, &env);
+    auto osdRows = generateSchemaEntries(osdSettingsSchema(), osdSettings(cfg), {"osd"}, &env);
     appendRow(entries, osdRows, "enabled");
     const std::size_t osdGatedStart = entries.size();
     appendRow(entries, osdRows, "position");
@@ -66,8 +67,8 @@ namespace settings {
     for (std::size_t i = osdGatedStart; i < entries.size(); ++i) {
       SettingVisibility prev = std::move(entries[i].visibleWhen);
       entries[i].visibleWhen = prev
-          ? SettingVisibility{[prev = std::move(prev)](const Config& c) { return c.osd.enabled && prev(c); }}
-          : SettingVisibility{[](const Config& c) { return c.osd.enabled; }};
+          ? SettingVisibility{[prev = std::move(prev)](const Config& c) { return osdSettings(c).enabled && prev(c); }}
+          : SettingVisibility{[](const Config& c) { return osdSettings(c).enabled; }};
     }
   }
 

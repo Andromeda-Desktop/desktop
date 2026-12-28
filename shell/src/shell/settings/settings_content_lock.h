@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config/config_types.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "shell/settings/settings_registry.h"
 
 #include <string>

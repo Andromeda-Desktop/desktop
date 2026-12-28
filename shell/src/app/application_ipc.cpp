@@ -29,7 +29,9 @@
 #include "system/desktop_entry_launch.h"
 #include "wayland/surface.h"
 #include "compositors/compositor_detect.h"
+#include "alerts/battery_settings.h"
 #include "config/config_types.h"
+#include "pipewire/audio_settings.h"
 #include "core/build_info.h"
 #include "core/deferred_call.h"
 #include "core/files/resource_paths.h"
@@ -71,6 +73,7 @@
 #include "i18n/i18n_service.h"
 #include "ipc/ipc_arg_parse.h"
 #include "launcher/launcher_provider.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "notification/notifications.h"
 #include "pipewire/pipewire_poll_source.h"
 #include "pipewire/pipewire_service.h"
@@ -1201,8 +1204,9 @@ void Application::initIpc() {
     }
     float volume = sink != nullptr ? sink->volume : 0.0F;
     if (parts.size() == 1) {
-      const auto value =
-          noctalia::ipc::parseNormalizedOrPercent(parts[0], maxAudioVolume(m_configService.config().audio) * 100.0F);
+      const auto value = noctalia::ipc::parseNormalizedOrPercent(
+          parts[0], maxAudioVolume(audioSettings(m_configService.config())) * 100.0F
+      );
       if (!value.has_value()) {
         return "error: invalid volume value (use percent like 65 or 65%, or normalized like 0.65)\n";
       }
@@ -1225,8 +1229,9 @@ void Application::initIpc() {
     }
     float volume = source->volume;
     if (parts.size() == 1) {
-      const auto value =
-          noctalia::ipc::parseNormalizedOrPercent(parts[0], maxAudioVolume(m_configService.config().audio) * 100.0F);
+      const auto value = noctalia::ipc::parseNormalizedOrPercent(
+          parts[0], maxAudioVolume(audioSettings(m_configService.config())) * 100.0F
+      );
       if (!value.has_value()) {
         return "error: invalid mic volume value (use percent like 65 or 65%, or normalized like 0.65)\n";
       }
@@ -1354,7 +1359,7 @@ void Application::initIpc() {
     registerMprisIpc(m_ipcService, *mpris());
   }
   if (pipewire() != nullptr) {
-    pipewire()->registerIpc(m_ipcService, [this] { return maxAudioVolume(m_configService.config().audio); });
+    pipewire()->registerIpc(m_ipcService, [this] { return maxAudioVolume(audioSettings(m_configService.config())); });
   }
   if (m_easyEffectsService) {
     m_easyEffectsService->registerIpc(
@@ -1440,7 +1445,7 @@ void Application::syncScreenOffLock() {
   }
   m_screenOffLockTimer.start(ScreenOffLock::kDelay, [this] {
     m_screenOffLock.onDelayElapsed();
-    if (m_configService.shouldLockAfterScreenOff() && !m_lockScreen.isLockHeldOrQueued()) {
+    if (shouldLockAfterScreenOff(m_configService.config()) && !m_lockScreen.isLockHeldOrQueued()) {
       kLog.info("screens off: locking the session");
       (void)m_sessionActionRunner.lock();
     }
@@ -1467,7 +1472,7 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
   case IdleActionKind::Command:
     return runShellCommand(action.command);
   case IdleActionKind::Lock:
-    if (!m_configService.isLockScreenEnabled()) {
+    if (!isLockScreenEnabled(m_configService.config())) {
       return true;
     }
     return m_sessionActionRunner.lock();
@@ -1486,7 +1491,7 @@ bool Application::runIdleAction(const IdleActionRequest& action) {
     m_sessionActionRunner.requestSuspendWithoutLock(refused);
     return true;
   case IdleActionKind::LockAndSuspend:
-    if (!m_configService.isLockScreenEnabled()) {
+    if (!isLockScreenEnabled(m_configService.config())) {
       m_sessionActionRunner.requestSuspend(refused);
       return true;
     }
@@ -1510,7 +1515,7 @@ bool Application::timerHoldsSleep() const {
     return true;
   }
   return (m_countdownService.keepsAwake() || m_alarmService.keepsAwake())
-      && (upower() == nullptr || !runsOnLowBattery(m_configService.config().battery, upower()->state()));
+      && (upower() == nullptr || !runsOnLowBattery(batterySettings(m_configService.config()), upower()->state()));
 }
 
 void Application::lightScreenForAlarms() {

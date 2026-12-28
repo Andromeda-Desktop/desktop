@@ -31,6 +31,9 @@
 #include "dbus/andromeda/shell_service.h"
 #include "dbus/andromeda/software_update_service.h"
 #include "dbus/andromeda/system_health_service.h"
+#include "alerts/battery_settings.h"
+#include "pipewire/audio_settings.h"
+#include "security/storage_settings.h"
 #include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/idle/screensaver_poll_source.h"
@@ -85,6 +88,9 @@
 #include "app/launcher_hooks.h"
 #include "launcher/clipboard_provider.h"
 #include "launcher/web_search_provider.h"
+#include "config/accessibility_settings.h"
+#include "control_center/control_center_settings.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "net/url_open.h"
 #include "notification/notification_settings.h"
 #include "notification/notifications.h"
@@ -861,7 +867,7 @@ void Application::applyPowerSourceProfile() {
   if (powerProfiles() == nullptr) {
     return;
   }
-  const BatteryConfig& battery = m_configService.config().battery;
+  const BatteryConfig& battery = batterySettings(m_configService.config());
   const std::string& profile = onBattery ? battery.profileOnBattery : battery.profileOnAc;
   kLog.info("power source {}: holding profile {}", onBattery ? "battery" : "ac", profile.empty() ? "(none)" : profile);
   powerProfiles()->holdProfile(profile, onBattery ? "battery.profile_on_battery" : "battery.profile_on_ac");
@@ -900,7 +906,7 @@ void Application::syncClipboardService() {
 }
 
 void Application::syncStorageKeyProvider() {
-  const StorageConfig& storage = m_configService.config().storage;
+  const StorageConfig& storage = storageSettings(m_configService.config());
   const bool encryptedDataExists = m_clipboardService.hasEncryptedPersistence()
       || m_calendarService.hasEncryptedCache()
       || m_notificationManager.hasEncryptedHistory();
@@ -920,7 +926,8 @@ void Application::initServices() {
   });
   syncStorageKeyProvider();
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.storage; }, [this] { syncStorageKeyProvider(); }, "storage-key"
+      [](const ConfigChangeSet& change) { return change.changed<StorageConfig>(); },
+      [this] { syncStorageKeyProvider(); }, "storage-key"
   );
   m_secretStore.retryAvailabilityCheck();
   initStyleThemeAndWayland();
@@ -1017,7 +1024,7 @@ void Application::initStyleThemeAndWayland() {
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
         return change.changed([](const Config& config) {
-          return std::tie(config.shell.cornerRadiusScale, config.shell.borders, config.accessibility.uiScale);
+          return std::tie(config.shell.cornerRadiusScale, config.shell.borders, accessibilitySettings(config).uiScale);
         });
       },
       applyStyleConfig, "style"
@@ -1250,7 +1257,8 @@ void Application::initStyleThemeAndWayland() {
     m_settingsPortal->setAccent(accent.r, accent.g, accent.b);
     const auto publishAppSettings = [this] {
       const auto& config = m_configService.config();
-      m_settingsPortal->setScales(config.accessibility.uiScale, config.accessibility.textScale, config.shell.cornerRadiusScale);
+      const AccessibilityConfig& accessibility = accessibilitySettings(config);
+      m_settingsPortal->setScales(accessibility.uiScale, accessibility.textScale, config.shell.cornerRadiusScale);
       m_settingsPortal->setLanguage(config.shell.lang);
       m_settingsPortal->setClock(formatIs24Hour(config.shell.timeFormat));
       m_settingsPortal->setNoteReminders(config.notes.reminders);
@@ -1262,7 +1270,8 @@ void Application::initStyleThemeAndWayland() {
         [](const ConfigChangeSet& change) {
           return change.changed([](const Config& config) {
             return std::tie(
-                config.accessibility.uiScale, config.accessibility.textScale, config.shell.cornerRadiusScale,
+                accessibilitySettings(config).uiScale, accessibilitySettings(config).textScale,
+                config.shell.cornerRadiusScale,
                 config.shell.lang, config.shell.timeFormat, config.notes.reminders,
                 config.shell.pictureText.keepLineBreaks, config.shell.pictureText.selectInViewer
             );
@@ -1286,7 +1295,9 @@ void Application::initStyleThemeAndWayland() {
       [](const ConfigChangeSet& change) {
         return change.theme
             || change.location
-            || change.changed([](const Config& config) { return std::tie(config.accessibility.highContrast); });
+            || change.changed([](const Config& config) {
+                 return std::tie(accessibilitySettings(config).highContrast);
+               });
       },
       [this] { m_themeService.onConfigReload(); }, "theme"
   );
@@ -1417,7 +1428,9 @@ void Application::initWallpaperDepth() {
   m_configService.addReloadCallback(
       // Accessibility and theme decide reduced transparency.
       [](const ConfigChangeSet& change) {
-        return change.lockscreen || change.wallpaper || change.accessibility || change.theme;
+        return change.changed<LockscreenConfig>() || change.wallpaper
+            || change.changed<AccessibilityConfig>()
+            || change.theme;
       },
       [this] { syncWallpaperDepth(); }, "wallpaper-depth"
   );
@@ -1430,9 +1443,9 @@ void Application::syncWallpaperDepth() {
     return;
   }
   std::vector<std::string> paths;
-  const LockscreenConfig& lock = m_configService.config().lockscreen;
+  const LockscreenConfig& lock = lockscreenSettings(m_configService.config());
   const ClockLayout clock = clockStyleById(lock.clockStyle).layout;
-  if (m_configService.isLockScreenEnabled()
+  if (isLockScreenEnabled(m_configService.config())
       && lock.theme != "ryoku"
       && lock.clockMaterial == "glass"
       && clock != ClockLayout::Analog
@@ -1770,7 +1783,7 @@ void Application::initAuxServicesAndHooks() {
 
 LockBeforeSleep::Hooks Application::lockBeforeSleepHooks() {
   return {
-      .enabled = [this] { return m_configService.shouldLockBeforeSuspend(); },
+      .enabled = [this] { return shouldLockBeforeSuspend(m_configService.config()); },
       .lockReadyForSleep = [this] { return m_lockScreen.isReadyForSleep(); },
       .lockHeldOrQueued = [this] { return m_lockScreen.isLockHeldOrQueued(); },
       .lockTearingDown = [this] { return m_lockScreen.isTearingDown(); },
@@ -2033,7 +2046,9 @@ void Application::initSystemBusServices() {
                   m_batteryHookState.reset(initialPower);
                   m_prevBatteryPluggedForEvents =
                       initialPower.isPresent ? std::optional(initialPower.pluggedIn()) : std::nullopt;
-                  m_batteryWarningMonitor.evaluate(m_configService.config().battery, service, m_notificationManager);
+                  m_batteryWarningMonitor.evaluate(
+                      batterySettings(m_configService.config()), service, m_notificationManager
+                  );
                   applyPowerSourceProfile();
                   // The first snapshot lands after startup: show it and give Bluetooth its peripheral batteries.
                   if (bluetooth() != nullptr) {
@@ -2056,7 +2071,9 @@ void Application::initSystemBusServices() {
                   }
                   onUpowerStateChangedForHooks();
                   applyPowerSourceProfile();
-                  m_batteryWarningMonitor.evaluate(m_configService.config().battery, *upower(), m_notificationManager);
+                  m_batteryWarningMonitor.evaluate(
+                      batterySettings(m_configService.config()), *upower(), m_notificationManager
+                  );
                   sleepAfterTimers();
                   if (bluetooth() != nullptr) {
                     bluetooth()->refreshBatteryFromUPower();
@@ -2073,7 +2090,9 @@ void Application::initSystemBusServices() {
                 [this] {
                   m_profileAppliedOnBattery.reset();
                   applyPowerSourceProfile();
-                  m_batteryWarningMonitor.evaluate(m_configService.config().battery, *upower(), m_notificationManager);
+                  m_batteryWarningMonitor.evaluate(
+                      batterySettings(m_configService.config()), *upower(), m_notificationManager
+                  );
                   sleepAfterTimers();
                   m_bar.refresh();
                 },
@@ -2239,7 +2258,7 @@ void Application::startAudioServices() {
 }
 
 void Application::flashOnAlert() {
-  if (m_configService.config().accessibility.flashScreenOnAlerts) {
+  if (accessibilitySettings(m_configService.config()).flashScreenOnAlerts) {
     m_screenFlash.flash();
   }
 }
@@ -2327,7 +2346,7 @@ void Application::initBrightnessAndPipewire() {
         return;
       }
 
-      const auto& audio = m_configService.config().audio;
+      const auto& audio = audioSettings(m_configService.config());
       m_soundPlayer->setShellSoundsEnabled(audio.enableSounds);
       m_soundPlayer->setVolume(audio.soundVolume);
       m_soundPlayer->setTheme("freedesktop");
@@ -2339,7 +2358,7 @@ void Application::initBrightnessAndPipewire() {
     };
     applySoundConfig();
     m_configService.addReloadCallback(
-        [](const ConfigChangeSet& change) { return change.audio; }, applySoundConfig, "sound"
+        [](const ConfigChangeSet& change) { return change.changed<AudioConfig>(); }, applySoundConfig, "sound"
     );
   } catch (const std::exception& e) {
     kLog.warn("pipewire disabled: {}", e.what());
@@ -2515,7 +2534,7 @@ void Application::applyRuleDoNotDisturb() {
 void Application::endAutomaticFocus() {
   if (m_ruleDnd == RuleDnd::Held) {
     (void)m_notificationManager.startFocus("dnd", std::nullopt, "rule");
-  } else if (m_lockScreen.isActive() && m_configService.config().lockscreen.dnd) {
+  } else if (m_lockScreen.isActive() && lockscreenSettings(m_configService.config()).dnd) {
     (void)m_notificationManager.startFocus("dnd", std::nullopt, "lockscreen");
   } else {
     m_notificationManager.endFocus();
@@ -2659,7 +2678,7 @@ void Application::switchUser(const std::string& login, const std::string& name) 
 
 void Application::syncLockScreenDoNotDisturb() {
   const auto& active = m_notificationManager.focus().active();
-  if (m_lockScreen.isActive() && m_configService.config().lockscreen.dnd) {
+  if (m_lockScreen.isActive() && lockscreenSettings(m_configService.config()).dnd) {
     // A Do Not Disturb that is already on stays the user's own, so unlock leaves it on.
     m_notificationManager.setDoNotDisturb(true, "lockscreen");
   } else if (active.has_value() && active->startedBy == "lockscreen") {
@@ -2688,7 +2707,7 @@ void Application::syncPresenceSettings() {
   const bool bus = m_systemBus != nullptr;
   using Leave = PresenceWatch::Leave;
   Leave onLeave = idle.onLeave == "dim" ? Leave::Dim : idle.onLeave == "lock" ? Leave::Lock : Leave::Off;
-  if (onLeave == Leave::Lock && !m_configService.isLockScreenEnabled()) {
+  if (onLeave == Leave::Lock && !isLockScreenEnabled(m_configService.config())) {
     onLeave = Leave::Dim;
   }
   applyPresence(m_presenceWatch.setSettings({
@@ -2702,7 +2721,7 @@ void Application::applyPresence(const PresenceWatch::Effects& effects) {
   if (effects.dimChanged) {
     m_brightnessModule->applyIdleDim(BrightnessModule::IdleDimSource::Presence, m_presenceWatch.dimmed());
   }
-  if (effects.lock && m_configService.isLockScreenEnabled()) {
+  if (effects.lock && isLockScreenEnabled(m_configService.config())) {
     (void)m_sessionActionRunner.lock();
   }
   if (effects.wake) {
@@ -3012,7 +3031,7 @@ void Application::initSessionBusServices() {
   if (m_calendarBusService != nullptr) {
     m_configService.addReloadCallback(
         // The Nepali calendar switch is one of the control center's.
-        [](const ConfigChangeSet& change) { return change.controlCenter; },
+        [](const ConfigChangeSet& change) { return change.changed<ControlCenterConfig>(); },
         [this] { m_calendarBusService->changed(); }, "calendar-bus"
     );
     m_weatherService.addChangeCallback([this] { m_calendarBusService->changed(); });

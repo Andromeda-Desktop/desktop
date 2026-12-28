@@ -1,6 +1,7 @@
 #include "shell/dock/dock_context_menu.h"
 
 #include "compositors/compositor_platform.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -65,7 +66,7 @@ namespace shell::dock {
         kLog.warn("dock: no dock surface for the item menu");
         return nullptr;
       }
-      const float scale = std::max(0.1F, config.config().accessibility.uiScale);
+      const float scale = std::max(0.1F, accessibilitySettings(config.config()).uiScale);
 
       menu->menu = std::make_unique<ContextMenuPopup>(platform.wayland(), renderContext);
       menu->menu->setShadowConfig(config.config().shell.shadow);

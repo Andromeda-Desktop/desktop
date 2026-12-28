@@ -23,6 +23,8 @@
 #include "compositors/shell_wayland_connection.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
+#include "alerts/battery_settings.h"
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "config/legacy_home_move.h"
 #include "core/deferred_call.h"
@@ -47,6 +49,7 @@
 #include "i18n/i18n_service.h"
 #include "idle/away_watch.h"
 #include "ipc/pixel_stream_service.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "net/http_client.h"
 #include "render/core/shared_texture_cache.h"
 #include "render/gl_shared_context.h"
@@ -127,9 +130,9 @@ namespace {
         m_renderContext.setTextFontFamily(
             system_font::resolveFamily(system_font::themeFamily(), system_font::readFamily())
         );
-        m_renderContext.setTextScale(m_config.config().accessibility.textScale);
+        m_renderContext.setTextScale(accessibilitySettings(m_config.config()).textScale);
         if (m_logind != nullptr) {
-          m_logind->setSessionLockIntegrationEnabled(m_config.isLockScreenEnabled());
+          m_logind->setSessionLockIntegrationEnabled(isLockScreenEnabled(m_config.config()));
         }
         m_lock.onConfigChanged();
         if ((m_config.lastChange().features.changed<PluginsConfig>()
@@ -158,7 +161,7 @@ namespace {
       m_renderContext.setTextFontFamily(
           system_font::resolveFamily(system_font::themeFamily(), system_font::readFamily())
       );
-      m_renderContext.setTextScale(m_config.config().accessibility.textScale);
+      m_renderContext.setTextScale(accessibilitySettings(m_config.config()).textScale);
       Style::setRtl(i18n::Service::instance().rtl());
       m_renderContext.setTextBaseDirection(i18n::Service::instance().rtl());
       bindKeybinds();
@@ -438,7 +441,7 @@ namespace {
       if (m_logind == nullptr) {
         return;
       }
-      m_logind->setSessionLockIntegrationEnabled(m_config.isLockScreenEnabled());
+      m_logind->setSessionLockIntegrationEnabled(isLockScreenEnabled(m_config.config()));
       m_logind->setLockCallback([this] { (void)lock("logind"); });
       m_logind->setUnlockCallback([this] {
         if (m_lock.isActive()) {
@@ -522,7 +525,7 @@ namespace {
 
     void refreshStatus() {
       AuthColumn::Status status = authStatusFrom(
-          m_upower.get(), m_network.get(), m_config.config().battery.warningThreshold
+          m_upower.get(), m_network.get(), batterySettings(m_config.config()).warningThreshold
       );
       if (m_upower != nullptr && m_upower->state().isPresent) {
         const auto& battery = m_upower->state();
@@ -545,7 +548,7 @@ namespace {
       const bool relock = reason == "relock";
       // Somebody else gets the screen: locked even with the lock screen off in the config.
       const bool leaving = reason == "switch";
-      if (!relock && !leaving && !m_config.isLockScreenEnabled() && !m_lock.isLockHeldOrQueued()) {
+      if (!relock && !leaving && !isLockScreenEnabled(m_config.config()) && !m_lock.isLockHeldOrQueued()) {
         kLog.info("lock ({}) refused: the lock screen is off", reason);
         return false;
       }
@@ -696,7 +699,7 @@ namespace {
     bool m_sessionLocked = false;
     bool m_widgetsShown = false;
     LockBeforeSleep m_lockBeforeSleep{{
-        .enabled = [this] { return m_config.shouldLockBeforeSuspend(); },
+        .enabled = [this] { return shouldLockBeforeSuspend(m_config.config()); },
         .lockReadyForSleep = [this] { return m_lock.isReadyForSleep(); },
         .lockHeldOrQueued = [this] { return m_lock.isLockHeldOrQueued(); },
         .lockTearingDown = [this] { return m_lock.isTearingDown(); },

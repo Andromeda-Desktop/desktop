@@ -1,5 +1,6 @@
 #include "shell/quick_capture/quick_capture_panel.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
@@ -222,7 +223,7 @@ float QuickCapturePanel::preferredHeight() const {
 }
 
 float QuickCapturePanel::textLine(float line) const {
-  return scaled(line) * m_config.config().accessibility.textScale;
+  return scaled(line) * accessibilitySettings(m_config.config()).textScale;
 }
 
 float QuickCapturePanel::centerTopInset() const noexcept { return scaled(Tokens::componentQuickCaptureTop); }

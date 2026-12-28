@@ -8,6 +8,7 @@
 #include "core/shared_worker.h"
 #include "dbus/system_interactive_call.h"
 #include "i18n/i18n.h"
+#include "lockscreen/lockscreen_settings.h"
 #include "security/secret_store.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_privacy.h"
@@ -445,7 +446,7 @@ void SettingsWindow::addPrivacyContent(
       loadTrustedApps();
     }
   }
-  const auto& lock = m_config->config().lockscreen;
+  const auto& lock = lockscreenSettings(m_config->config());
   // A 250-byte root-readable file in /etc: no disk wait worth a worker.
   const std::optional<bool> faceAdmin = faceAdminState();
   BiometricEnrollment* enroll = m_enroll.get();

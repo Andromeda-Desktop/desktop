@@ -1,15 +1,18 @@
 #include "shell/settings/settings_registry_internal.h"
 #include "shell/desktop_layout/desktop_layout.h"
 #include "config/app_icon_settings.h"
+#include "config/accessibility_settings_schema.h"
 #include "config/config_service.h"
 #include "widgets/placed_widgets.h"
 
 #include "config/config_types.h"
+#include "control_center/control_center_settings_schema.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
 #include "core/files/directory_scanner.h"
 #include "core/log.h"
 #include "core/process/process.h"
+#include "desktop_icons/desktop_icons_settings_schema.h"
 #include "dock/dock_panel.h"
 #include "dock/dock_settings_schema.h"
 #include "i18n/i18n.h"
@@ -21,6 +24,8 @@
 #include "shell/control_center/control_center_panel.h"
 #include "shell/control_center/shortcut_registry.h"
 #include "shell/color_spec_picker.h"
+#include "shell/hot_corners/hot_corners_settings_schema.h"
+#include "shell/osk/osk_settings_schema.h"
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/settings_choices.h"
 #include "shell/wallpaper/wallpaper_paths.h"
@@ -133,7 +138,7 @@ namespace settings {
       entries.push_back(std::move(e));
     }
     auto accessibilityRows =
-        generateSchemaEntries(andromeda::config::schema::accessibilitySchema(), cfg.accessibility, {"accessibility"});
+        generateSchemaEntries(accessibilitySettingsSchema(), accessibilitySettings(cfg), {"accessibility"});
     appendRow(entries, accessibilityRows, "text_scale");
     appendRow(entries, accessibilityRows, "ui_scale");
     // On andromeda the compositor's appearance.increase_contrast row replaces this one.
@@ -164,7 +169,7 @@ namespace settings {
           PageLinkSetting{
               .id = "accessibility.text_size",
               .value = tr("settings.accessibility.percent", "value",
-                          std::to_string(std::lround(cfg.accessibility.textScale * 100.0F))),
+                          std::to_string(std::lround(accessibilitySettings(cfg).textScale * 100.0F))),
               .open = [openPage = env.openPage] { openPage("appearance", "accessibility.text_scale"); },
           },
           "accessibility assistive font text size larger"
@@ -674,7 +679,7 @@ namespace settings {
 
     // Control Center
     auto controlCenterRows =
-        generateSchemaEntries(andromeda::config::schema::controlCenterSchema(), cfg.controlCenter, {"control_center"});
+        generateSchemaEntries(controlCenterSettingsSchema(), controlCenterSettings(cfg), {"control_center"});
     appendGroup(entries, controlCenterRows, "layout");
     appendGroup(entries, controlCenterRows, "navigation");
     appendGroup(entries, controlCenterRows, "home");
@@ -693,25 +698,25 @@ namespace settings {
     );
     appendGroup(entries, desktopWidgetRows, "widgets");
     auto desktopIconRows =
-        generateSchemaEntries(andromeda::config::schema::desktopIconsSchema(), cfg.desktopIcons, {"desktop_icons"});
+        generateSchemaEntries(desktopIconsSettingsSchema(), desktopIconsSettings(cfg), {"desktop_icons"});
     appendGroup(entries, desktopIconRows, "icons");
     auto keyboardRows = generateSchemaEntries(
-        andromeda::config::schema::onScreenKeyboardSchema(), cfg.onScreenKeyboard, {"on_screen_keyboard"}
+        onScreenKeyboardSettingsSchema(), onScreenKeyboardSettings(cfg), {"on_screen_keyboard"}
     );
     const std::size_t firstKeyboardRow = entries.size();
     appendGroup(entries, keyboardRows, "on-screen-keyboard");
     // Off, the rows under the switch have nothing to change.
     for (std::size_t i = firstKeyboardRow + 1; i < entries.size(); ++i) {
-      entries[i].visibleWhen = [](const Config& conf) { return conf.onScreenKeyboard.enabled; };
+      entries[i].visibleWhen = [](const Config& conf) { return onScreenKeyboardSettings(conf).enabled; };
     }
 
     // On Andromeda the compositor owns hot corners; the shell's were moved to it (HotCorners::migrateToCompositor).
     if (env.compositorSettings == nullptr) {
-      auto hotCornerRows =
-          generateSchemaEntries(andromeda::config::schema::hotCornersSchema(), cfg.hotCorners, {"hot_corners"});
+      const HotCornersConfig& hotCorners = hotCornersSettings(cfg);
+      auto hotCornerRows = generateSchemaEntries(hotCornersSettingsSchema(), hotCorners, {"hot_corners"});
       appendRow(entries, hotCornerRows, "enabled");
       appendRow(entries, hotCornerRows, "delay_ms");
-      entries.back().visibleWhen = [](const Config& conf) { return conf.hotCorners.enabled; };
+      entries.back().visibleWhen = [](const Config& conf) { return hotCornersSettings(conf).enabled; };
 
       auto hotCornerActionSelect = [](const std::string& current) {
         return plainSelect(
@@ -730,7 +735,7 @@ namespace settings {
             SettingsSection::Windows, "hot-corners", tr(labelKey + ".label"), tr(labelKey + ".description"),
             {"hot_corners", key, "action"}, hotCornerActionSelect(currentAction), "hot corners " + key
         );
-        e.visibleWhen = [](const Config& conf) { return conf.hotCorners.enabled; };
+        e.visibleWhen = [](const Config& conf) { return hotCornersSettings(conf).enabled; };
         entries.push_back(std::move(e));
 
         SettingEntry c = makeEntry(
@@ -739,18 +744,19 @@ namespace settings {
             TextSetting{.value = currentCommand, .placeholder = "Run command..."}, "hot corners command execute " + key
         );
         c.visibleWhen = [key](const Config& conf) {
-          if (!conf.hotCorners.enabled) {
+          const HotCornersConfig& current = hotCornersSettings(conf);
+          if (!current.enabled) {
             return false;
           }
           const HotCornersConfig::Corner* corner = nullptr;
           if (key == "top_left") {
-            corner = &conf.hotCorners.topLeft;
+            corner = &current.topLeft;
           } else if (key == "top_right") {
-            corner = &conf.hotCorners.topRight;
+            corner = &current.topRight;
           } else if (key == "bottom_left") {
-            corner = &conf.hotCorners.bottomLeft;
+            corner = &current.bottomLeft;
           } else if (key == "bottom_right") {
-            corner = &conf.hotCorners.bottomRight;
+            corner = &current.bottomRight;
           }
           return corner != nullptr && corner->action == "command";
         };
@@ -758,20 +764,20 @@ namespace settings {
       };
 
       addCornerEntry(
-          "top_left", "settings.schema.desktop.hot-corners-top-left", cfg.hotCorners.topLeft.action,
-          cfg.hotCorners.topLeft.command
+          "top_left", "settings.schema.desktop.hot-corners-top-left", hotCorners.topLeft.action,
+          hotCorners.topLeft.command
       );
       addCornerEntry(
-          "top_right", "settings.schema.desktop.hot-corners-top-right", cfg.hotCorners.topRight.action,
-          cfg.hotCorners.topRight.command
+          "top_right", "settings.schema.desktop.hot-corners-top-right", hotCorners.topRight.action,
+          hotCorners.topRight.command
       );
       addCornerEntry(
-          "bottom_left", "settings.schema.desktop.hot-corners-bottom-left", cfg.hotCorners.bottomLeft.action,
-          cfg.hotCorners.bottomLeft.command
+          "bottom_left", "settings.schema.desktop.hot-corners-bottom-left", hotCorners.bottomLeft.action,
+          hotCorners.bottomLeft.command
       );
       addCornerEntry(
-          "bottom_right", "settings.schema.desktop.hot-corners-bottom-right", cfg.hotCorners.bottomRight.action,
-          cfg.hotCorners.bottomRight.command
+          "bottom_right", "settings.schema.desktop.hot-corners-bottom-right", hotCorners.bottomRight.action,
+          hotCorners.bottomRight.command
       );
     }
   }

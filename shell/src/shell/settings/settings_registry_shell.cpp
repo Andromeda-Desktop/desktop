@@ -11,6 +11,7 @@
 #include "core/process/process.h"
 #include "i18n/i18n.h"
 #include "launcher/panel_catalog.h"
+#include "lockscreen/lockscreen_settings_schema.h"
 #include "pipewire/sound_player.h"
 #include "bar/widget_gesture.h"
 #include "shell/bar/widget_gesture_defaults.h"
@@ -54,9 +55,9 @@ namespace settings {
     for (const auto* key : {"offline_mode", "password_style"}) {
       appendRow(entries, shellRows, key);
     }
-    const SettingVisibility lockscreenOn = [](const Config& c) { return c.lockscreen.enabled; };
-    auto lockscreenRows =
-        generateSchemaEntries(andromeda::config::schema::lockscreenSchema(), cfg.lockscreen, {"lockscreen"}, &env);
+    const SettingVisibility lockscreenOn = [](const Config& c) { return lockscreenSettings(c).enabled; };
+    const LockscreenConfig& lockscreen = lockscreenSettings(cfg);
+    auto lockscreenRows = generateSchemaEntries(lockscreenSettingsSchema(), lockscreen, {"lockscreen"}, &env);
     appendRow(entries, lockscreenRows, "enabled");
     const auto lockRow = [&](std::string_view key, const SettingVisibility& visibleWhen) {
       appendRow(entries, lockscreenRows, key);
@@ -67,17 +68,19 @@ namespace settings {
     }
     static constexpr std::array<double, 5> kGraceSeconds{0, 5, 15, 30, 60};
     entries.back().control = durationSelect(
-        kGraceSeconds, cfg.lockscreen.gracePeriodSeconds, 1, tr("settings.options.duration.immediately")
+        kGraceSeconds, lockscreen.gracePeriodSeconds, 1, tr("settings.options.duration.immediately")
     );
     for (const auto* key : {"fingerprint", "face"}) {
       lockRow(key, lockscreenOn);
     }
-    lockRow("face_on_request", [](const Config& c) { return c.lockscreen.enabled && c.lockscreen.face; });
+    lockRow("face_on_request", [](const Config& c) {
+      return lockscreenSettings(c).enabled && lockscreenSettings(c).face;
+    });
     lockRow("theme", lockscreenOn);
     {
       // Andromeda-only rows: Ryoku draws its own dial and ignores layout and clock options.
       const SettingVisibility andromedaOn = [](const Config& c) {
-        return c.lockscreen.enabled && c.lockscreen.theme == "andromeda";
+        return lockscreenSettings(c).enabled && lockscreenSettings(c).theme == "andromeda";
       };
       lockRow("layout", andromedaOn);
       for (const auto* key : {"clock_style", "notification_content", "owner_message"}) {
@@ -86,7 +89,8 @@ namespace settings {
       lockRow("logo", andromedaOn);
       lockRow("greeting", andromedaOn);
       const SettingVisibility greetingOn = [](const Config& c) {
-        return c.lockscreen.enabled && c.lockscreen.theme == "andromeda" && c.lockscreen.greeting;
+        const LockscreenConfig& lock = lockscreenSettings(c);
+        return lock.enabled && lock.theme == "andromeda" && lock.greeting;
       };
       for (const auto* key :
            {"greeting_text", "greeting_font", "greeting_animation", "greeting_after", "greeting_on_startup",
@@ -101,8 +105,8 @@ namespace settings {
       for (const auto& opt : kLockscreenTransitions) {
         transitions.options.push_back(SelectOption{std::string(opt.key), tr(opt.labelKey)});
       }
-      transitions.selectedValues.reserve(cfg.lockscreen.transitions.size());
-      for (const auto& transition : cfg.lockscreen.transitions) {
+      transitions.selectedValues.reserve(lockscreen.transitions.size());
+      for (const auto& transition : lockscreen.transitions) {
         transitions.selectedValues.emplace_back(enumToKey(kLockscreenTransitions, transition));
       }
       auto transitionEffects = makeEntry(
@@ -115,13 +119,13 @@ namespace settings {
     }
     {
       const SettingVisibility lockscreenWallpaperOn = [](const Config& c) {
-        return c.lockscreen.enabled;
+        return lockscreenSettings(c).enabled;
       };
       auto e = makeEntry(
           SettingsSection::Security, "lock-screen", tr("settings.schema.lockscreen.wallpaper.label"),
           tr("settings.schema.lockscreen.wallpaper.description"), {"lockscreen", "wallpaper"},
           TextSetting{
-              .value = cfg.lockscreen.wallpaper,
+              .value = lockscreen.wallpaper,
               .placeholder = tr("settings.schema.lockscreen.wallpaper.placeholder"),
               .browseMode = TextSettingBrowseMode::OpenFile,
               .browseFileExtensions = DirectoryScanner::imageExtensionFilter(true),

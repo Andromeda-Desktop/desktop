@@ -6,6 +6,7 @@
 #include "ipc/ipc_arg_parse.h"
 #include "ipc/ipc_service.h"
 #include "shell/announcer.h"
+#include "shell/osd/osd_settings.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -27,7 +28,7 @@ OsdContent customOsdContent(std::string icon, std::string value, std::optional<d
 
 void OsdOverlay::initialize(ConfigService* config) {
   m_config = config;
-  m_lastConfiguredEnabled = m_config == nullptr || m_config->config().osd.enabled;
+  m_lastConfiguredEnabled = m_config == nullptr || osdSettings(m_config->config()).enabled;
 }
 
 void OsdOverlay::registerIpc(IpcService& ipc) {
@@ -129,12 +130,12 @@ void OsdOverlay::registerIpc(IpcService& ipc) {
 }
 
 bool OsdOverlay::isEnabled() const noexcept {
-  const bool configuredEnabled = m_config == nullptr || m_config->config().osd.enabled;
+  const bool configuredEnabled = m_config == nullptr || osdSettings(m_config->config()).enabled;
   return m_runtimeEnabledOverride.value_or(configuredEnabled);
 }
 
 void OsdOverlay::onConfigReload() {
-  const bool configuredEnabled = m_config == nullptr || m_config->config().osd.enabled;
+  const bool configuredEnabled = m_config == nullptr || osdSettings(m_config->config()).enabled;
   if (configuredEnabled != m_lastConfiguredEnabled) {
     m_runtimeEnabledOverride.reset();
     m_lastConfiguredEnabled = configuredEnabled;

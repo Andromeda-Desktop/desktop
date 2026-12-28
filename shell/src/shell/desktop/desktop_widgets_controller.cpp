@@ -3,6 +3,7 @@
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
+#include "config/accessibility_settings.h"
 #include "config/config_service.h"
 #include "core/log.h"
 #include "ipc/ipc_service.h"
@@ -119,7 +120,7 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
           return !m_wallpaperMasks.empty()
               || change.wallpaper
               || change.calendar
-              || change.accessibility
+              || change.changed<AccessibilityConfig>()
               || change.changed<DesktopWidgetsConfig>()
               || change.changed<PluginsConfig>()
               || change.changed<settings::PluginSettings>();

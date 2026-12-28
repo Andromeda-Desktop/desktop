@@ -3,7 +3,11 @@
 #include "shell/settings/settings_registry_internal.h"
 #include "config/app_icon_settings.h"
 
+#include "alerts/battery_settings_schema.h"
 #include "config/config_types.h"
+#include "control_center/control_center_settings_schema.h"
+#include "dbus/bluetooth/bluetooth_settings_schema.h"
+#include "pipewire/audio_settings_schema.h"
 #include "config/schema/config_schema.h"
 #include "config/schema/ranges.h"
 #include "core/files/directory_scanner.h"
@@ -61,7 +65,7 @@ namespace settings {
     // System
     if (env.batteryAvailable) {
       if (env.systemBatteryAvailable) {
-        auto batteryRows = generateSchemaEntries(andromeda::config::schema::batterySchema(), cfg.battery, {"battery"});
+        auto batteryRows = generateSchemaEntries(batterySettingsSchema(), batterySettings(cfg), {"battery"});
         appendRow(entries, batteryRows, "warning_threshold");
         if (!env.powerProfiles.empty()) {
           for (const std::string_view key : {"profile_on_ac", "profile_on_battery"}) {
@@ -217,7 +221,7 @@ namespace settings {
     entries.back().visibleWhen = calendarOn;
     // Week numbers are a grid decoration, so they stay available when event syncing is off.
     auto calendarTabRows = generateSchemaEntries(
-        andromeda::config::schema::calendarTabRowsSchema(), cfg.controlCenter.calendarTab,
+        calendarTabRowsSchema(), controlCenterSettings(cfg).calendarTab,
         {"control_center", "calendar"}
     );
     appendGroup(entries, calendarTabRows, "general");
@@ -271,7 +275,7 @@ namespace settings {
       entries.push_back(std::move(e));
     }
 
-    auto audioRows = generateSchemaEntries(andromeda::config::schema::audioSchema(), cfg.audio, {"audio"});
+    auto audioRows = generateSchemaEntries(audioSettingsSchema(), audioSettings(cfg), {"audio"});
     for (const auto* key : {"enable_overdrive", "auto_switch_hdmi", "enable_sounds"}) {
       appendRow(entries, audioRows, key);
     }
@@ -282,8 +286,10 @@ namespace settings {
     for (std::size_t i = soundsGatedStart; i < entries.size(); ++i) {
       SettingVisibility prev = std::move(entries[i].visibleWhen);
       entries[i].visibleWhen = prev
-          ? SettingVisibility{[prev = std::move(prev)](const Config& c) { return c.audio.enableSounds && prev(c); }}
-          : SettingVisibility{[](const Config& c) { return c.audio.enableSounds; }};
+          ? SettingVisibility{[prev = std::move(prev)](const Config& c) {
+              return audioSettings(c).enableSounds && prev(c);
+            }}
+          : SettingVisibility{[](const Config& c) { return audioSettings(c).enableSounds; }};
     }
     auto brightnessRows =
         generateSchemaEntries(andromeda::config::schema::brightnessSchema(), cfg.brightness, {"brightness"}, &env);
@@ -300,8 +306,7 @@ namespace settings {
       slider.value = std::max(slider.value, slider.minValue);
       entries.back().visibleWhen = [](const Config& c) { return c.brightness.scheduled; };
     }
-    auto bluetoothRows =
-        generateSchemaEntries(andromeda::config::schema::bluetoothSchema(), cfg.bluetooth, {"bluetooth"});
+    auto bluetoothRows = generateSchemaEntries(bluetoothSettingsSchema(), bluetoothSettings(cfg), {"bluetooth"});
     appendGroup(entries, bluetoothRows, "bluetooth");
   }
 
