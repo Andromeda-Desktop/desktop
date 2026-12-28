@@ -65,7 +65,8 @@ namespace andromeda::config {
     constexpr int kStatsMigrationVersion = 38;
     // Step 29 again: files written on `next` have a higher number and never ran it.
     constexpr int kKeyboardOpenAgainMigrationVersion = 39;
-    constexpr int kLockEyeMigrationVersion = 40;
+    // 40 is the plain menu bar's step.
+    constexpr int kLockEyeMigrationVersion = 41;
 
     // Files written on `next` before these steps moved carry the old numbers: every step up to that one has run.
     constexpr std::array<std::pair<int, int>, 3> kNextNumbers{{
