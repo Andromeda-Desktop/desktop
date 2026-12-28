@@ -141,12 +141,7 @@
 #include "shell/session/power_inhibitors.h"
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_provider.h"
-#include "shell/settings/setup_words.h"
 #include "shell/settings/speaker_sound.h"
-#include "shell/setup/setup_folder.h"
-#include "shell/setup/setup_keep_prompt.h"
-#include "shell/setup/setup_steps.h"
-#include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/shelf/shelf.h"
 #include "shell/shelf/shelf_panel.h"
 #include "shell/test/test_panel.h"
@@ -1336,7 +1331,7 @@ void Application::initPanelManagerAndPanels() {
     m_bar.refresh();
     m_shellFocus->panelClosed();
     // Deferred: the panel that took this one's place is open by then.
-    DeferredCall::callLaterIfAlive(m_alive, [this] { returnSetupWizard(); });
+    DeferredCall::callLaterIfAlive(m_alive, [this] { m_setupFeature.comeBack(); });
   });
   m_panelManager.setWindowPanel("wallpaper", [this](bool toggle, wl_output* output, std::string token) {
     if (!toggle) {
@@ -1367,50 +1362,12 @@ void Application::initPanelManagerAndPanels() {
     m_vpnPromptPanel = vpnPromptPanel.get();
     return vpnPromptPanel;
   });
-  m_setupKeep = std::make_unique<setup::KeepPrompt>(m_dirWatcher, setup::KeepPrompt::Host{
-      .open = [this] { m_panelManager.openPanel("setup-keep", PanelOpenRequest{}); },
-      .close = [this] { m_panelManager.closePanelById("setup-keep"); },
-      .refresh = [this] { m_panelManager.refreshPanel("setup-keep"); },
-      .isOpen = [this] { return m_panelManager.isOpenPanel("setup-keep"); },
-      .kept =
-          [this](setup::StepList steps) {
-            m_setupSteps->kept(std::move(steps));
-            m_settingsWindow.onSetupAnswered(true);
-          },
-      .settled =
-          [this](bool kept) {
-            m_setupSteps->reread();
-            m_settingsWindow.onSetupAnswered(kept);
-          },
-      .title = setup::keepTitle,
-      .text = setup::keepText,
-      .error = setup::errorText,
-  });
-  m_panelManager.registerPanel("setup-keep", [this] { return m_setupKeep->makePanel(); }, PanelHosting::Persistent);
+  m_setupFeature.registerPanels();
   initSafeMode();
-  m_panelManager.registerPanel("setup-wizard", [this] {
-    auto setupWizard = std::make_unique<SetupWizardPanel>(
-        &m_configService, &m_wayland, m_linkService.get(), m_systemBus.get(),
-        [this] { return softwareUpdateService(); }
-    );
-    // Both are made later in initUi, before anything can open a panel.
-    setupWizard->setSetupFolder(*m_setupFolder);
-    setupWizard->setSetupSteps(*m_setupSteps);
-    m_setupWizard = setupWizard.get();
-    return setupWizard;
-  });
-  m_settingsWindow.setOnClosed([this] {
-    if (m_setupWizard != nullptr) {
-      m_setupWizard->onSettingsGone();
-    }
-  });
 #ifdef ANDROMEDA_GROWTH_TEST
   registerGrowthFeatures(m_panelManager, m_configService);
 #endif
-
-  if (SetupWizardPanel::isFirstRun(m_configService)) {
-    DeferredCall::callLater([] { PanelManager::instance().togglePanel("setup-wizard"); });
-  }
+  m_setupFeature.openOnFirstRun();
 }
 
 // Dual boot: once per user, offer the Windows speaker tuning while only our basic tuning plays.
@@ -1838,45 +1795,17 @@ void Application::initBarDockAndLayout() {
       },
       [this] { m_panelManager.onConfigReloaded(); }, "panels"
   );
-  m_setupFolder = std::make_unique<setup::Folder>(m_dirWatcher, m_fileWatcher, m_notificationManager);
-  m_setupFolder->start();
-  m_settingsWindow.setSetupFolder(*m_setupFolder);
+  m_setupFeature.start();
   // The settings files changed, also when no value did: an override was written, or an import, undo or restore swapped
   // the setup in use.
   m_configService.addReloadCallback(
       kEverySetting,
       [this] {
         m_settingsWindow.onConfigReloaded();
-        m_setupKeep->sync();
-        m_setupFolder->settingsChanged();
+        m_setupFeature.settingsChanged();
       },
       "settings-files"
   );
-  m_setupSteps = std::make_unique<setup::Steps>(
-      setup::Steps::Host{
-          .updates = [this] { return softwareUpdateService(); },
-          .bus = m_systemBus.get(),
-          .logind = [this] { return logind(); },
-          .shown =
-              [this] {
-                return m_settingsWindow.showsSetupSteps()
-                    || (m_setupWizard != nullptr && m_setupWizard->showsSetupSteps());
-              },
-          .changed =
-              [this] {
-                m_settingsWindow.onSetupStepsChanged();
-                if (m_setupWizard != nullptr) {
-                  m_setupWizard->onSetupStepsChanged();
-                }
-              },
-          .copy = [this](const std::string& text) { (void)clipboardService().copyText(text); },
-          .words = setup::stepsText,
-      },
-      m_notificationManager
-  );
-  m_settingsWindow.setSetupSteps(*m_setupSteps);
-  m_setupSteps->start();
-  DeferredCall::callLaterIfAlive(m_alive, [this] { m_setupKeep->sync(); });
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) { return change.shell; }, [this] { reloadDmenuProviders(); }, "dmenu-providers"
   );
@@ -2405,12 +2334,7 @@ SoftwareUpdateService* Application::softwareUpdateService() {
       m_softwareUpdateService->setChangeCallback([this] {
         m_settingsWindow.onSoftwareUpdateChanged();
         sessionGuard().onUpdateChanged();
-        if (m_setupWizard != nullptr) {
-          m_setupWizard->onSoftwareUpdateChanged();
-        }
-        if (m_setupSteps != nullptr) {
-          m_setupSteps->updatesChanged();
-        }
+        m_setupFeature.updatesChanged();
       });
     } catch (const std::exception& e) {
       kLog.warn("software update client disabled: {}", e.what());

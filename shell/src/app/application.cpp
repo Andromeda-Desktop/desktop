@@ -112,11 +112,7 @@
 #include "shell/panel/plugin_panel.h"
 #include "shell/polkit/polkit_panel.h"
 #include "shell/safe_mode/safe_mode_panel.h"
-#include "shell/setup/setup_folder.h"
-#include "shell/setup/setup_keep_prompt.h"
-#include "shell/setup/setup_steps.h"
 #include "shell/session/session_ipc.h"
-#include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/shelf/shelf.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
@@ -232,7 +228,7 @@ void Application::restoreShellHandoff() {
     return;
   }
   // An unfinished first start opens on its own; another panel would take its place.
-  if (SetupWizardPanel::isFirstRun(m_configService)) {
+  if (m_setupFeature.isFirstRun()) {
     return;
   }
   const std::string panel = handoff.value("panel", "");

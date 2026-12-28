@@ -19,6 +19,7 @@
 #include "app/plugin_api.h"
 #include "app/service_host.h"
 #include "app/session_lock.h"
+#include "app/setup_feature.h"
 #include "app/stats_feature.h"
 #include "app_catalog/desktop_entry.h"
 #include "calculator/calculator_service.h"
@@ -175,14 +176,8 @@ class LocationService;
 class WeatherService;
 class SystemHealthService;
 class SoftwareUpdateService;
-class SetupWizardPanel;
 class PolkitPanel;
 class VpnPromptPanel;
-namespace setup {
-  class Folder;
-  class KeepPrompt;
-  class Steps;
-}
 class EasyEffectsService;
 class INetworkService;
 class IwdSecretAgent;
@@ -334,9 +329,8 @@ private:
   void syncScheduledShutdown();
   Timer m_shutdownWarnTimer;
   void syncAuthPanel();
-  // Opens a password prompt; the setup wizard it replaces comes back when no prompt or other panel is open.
   void openPromptPanel(const char* panelId);
-  void returnSetupWizard();
+  [[nodiscard]] bool passwordAsked() const;
   // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
   void syncVpnPrompt();
   void openBluetoothPage();
@@ -544,8 +538,6 @@ private:
   std::unique_ptr<WallpaperBusService> m_wallpaperBusService;
   std::unique_ptr<SystemHealthService> m_systemHealthService;
   std::unique_ptr<SoftwareUpdateService> m_softwareUpdateService;
-  // Owned by m_panelManager, null until first opened; told when m_softwareUpdateService changes.
-  SetupWizardPanel* m_setupWizard = nullptr;
   // Owned by m_panelManager, each null until first opened.
   PolkitPanel* m_polkitPanel = nullptr;
   VpnPromptPanel* m_vpnPromptPanel = nullptr;
@@ -652,11 +644,22 @@ private:
   SessionActionRunner m_sessionActionRunner{m_compositorPlatform, sessionLockOf(m_lockScreen)};
   // Before m_panelManager: the polkit panel holds a pointer to it.
   AskpassBroker m_askpassBroker;
-  // Before m_panelManager: its "Keep this setup?" panel holds a reference to it.
-  std::unique_ptr<setup::KeepPrompt> m_setupKeep;
-  std::unique_ptr<setup::Folder> m_setupFolder;
-  // Before m_panelManager: the first start shows its state.
-  std::unique_ptr<setup::Steps> m_setupSteps;
+  // Before m_panelManager and m_settingsWindow, which show its state.
+  SetupFeature m_setupFeature{{
+      .config = m_configService,
+      .panels = m_panelManager,
+      .settingsWindow = m_settingsWindow,
+      .wayland = m_wayland,
+      .folders = m_dirWatcher,
+      .files = m_fileWatcher,
+      .notifications = m_notificationManager,
+      .systemBus = [this] { return m_systemBus.get(); },
+      .link = [this] { return m_linkService.get(); },
+      .logind = [this] { return logind(); },
+      .updates = [this] { return softwareUpdateService(); },
+      .copy = [this](const std::string& text) { (void)clipboardService().copyText(text); },
+      .passwordAsked = [this] { return passwordAsked(); },
+  }};
   // Before m_panelManager: the Shelf panel holds a reference to it. After m_dock, which it lets go of as it goes.
   std::unique_ptr<shelf::Shelf> m_shelf;
   PanelManager m_panelManager;

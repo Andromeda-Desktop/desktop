@@ -132,8 +132,6 @@
 #include "shell/polkit/polkit_panel.h"
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_pages.h"
-#include "shell/setup/setup_keep_prompt.h"
-#include "shell/setup_wizard/setup_wizard_panel.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/accessibility_follow.h"
@@ -641,7 +639,7 @@ void Application::syncAuthPanel() {
       m_panelManager.close();
     }
     syncVpnPrompt();
-    returnSetupWizard();
+    m_setupFeature.comeBack();
   } else if (!open) {
     openPromptPanel("polkit");
   } else {
@@ -649,18 +647,12 @@ void Application::syncAuthPanel() {
   }
 }
 
+bool Application::passwordAsked() const { return m_polkitModule->mode() != AuthDialogMode::Closed; }
+
 void Application::openPromptPanel(const char* panelId) {
-  if (m_setupWizard != nullptr && m_panelManager.isOpenPanel("setup-wizard") && !m_panelManager.isClosing()) {
-    m_setupWizard->onPromptShown();
-  }
+  m_setupFeature.promptOpens();
   wl_output* output = m_compositorPlatform.preferredInteractiveOutput(std::chrono::milliseconds(1200));
   m_panelManager.openPanel(panelId, PanelOpenRequest{.output = output});
-}
-
-void Application::returnSetupWizard() {
-  if (m_setupWizard != nullptr && m_polkitModule->mode() == AuthDialogMode::Closed && !m_panelManager.isOpen()) {
-    m_setupWizard->onPromptGone();
-  }
 }
 
 void Application::syncVpnPrompt() {
