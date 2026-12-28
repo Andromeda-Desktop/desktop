@@ -321,6 +321,26 @@ void ClipboardProvider::copyPaths(const LauncherResult& result) {
   });
 }
 
+void ClipboardProvider::openFile(const LauncherResult& result) {
+  withFilePaths(result, [this, id = result.id](const std::vector<std::filesystem::path>& paths) {
+    m_activationToken([this, id, path = paths.front(), alive = std::weak_ptr<int>(m_alive)](const std::string& token) {
+      if (!alive.expired() && net::openFile(path.string(), token) && m_onActivationDone) {
+        m_onActivationDone(id, false);
+      }
+    });
+    return false; // the launcher closes once the file opens
+  });
+}
+
+std::string ClipboardProvider::onlyFile(const LauncherResult& result) const {
+  const std::size_t index = indexOf(result);
+  if (index == static_cast<std::size_t>(-1) || !m_clipboard->history()[index].isFiles()) {
+    return {};
+  }
+  const auto files = ClipboardService::parseFilesPreview(m_clipboard->history()[index].textPreview);
+  return files.count == 1 && !files.paths.empty() ? std::string(files.paths.front()) : std::string();
+}
+
 void ClipboardProvider::reveal(const LauncherResult& result) {
   withFilePaths(result, [this](const std::vector<std::filesystem::path>& paths) {
     m_activationToken([this, path = paths.front(), alive = std::weak_ptr<int>(m_alive)](const std::string& token) {
@@ -360,6 +380,9 @@ std::vector<LauncherAction> ClipboardProvider::actions(const LauncherResult& res
                    .glyph = "cursor-text"});
   } else if (result.presentation == "clipboard-files") {
     out.push_back({.id = "reveal", .title = i18n::tr("launcher.actions.reveal"), .glyph = "folder-open"});
+    if (!onlyFile(result).empty()) {
+      out.push_back({.id = "open-file", .title = i18n::tr("launcher.clipboard.open"), .glyph = "external-link"});
+    }
     out.push_back({.id = "copy-paths", .title = i18n::tr("launcher.files.copy-path"), .glyph = "copy",
                    .key = LauncherActionKey::Copy});
   }
@@ -371,9 +394,13 @@ std::vector<LauncherAction> ClipboardProvider::actions(const LauncherResult& res
 }
 
 LauncherActionOutcome ClipboardProvider::runAction(const LauncherResult& result, std::string_view actionId) {
-  // These three read the payload first and finish through the activation done callback.
+  // These four read the payload first and finish through the activation done callback.
   if (actionId == "open-image") {
     openImage(result);
+    return LauncherActionOutcome::Stay;
+  }
+  if (actionId == "open-file") {
+    openFile(result);
     return LauncherActionOutcome::Stay;
   }
   if (actionId == "reveal") {
