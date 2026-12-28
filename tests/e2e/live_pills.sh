@@ -34,7 +34,8 @@ event() { # FILE START END SUMMARY
 }
 export -f event
 event past "2 days ago" "47 hours ago" Past
-printf '\n[bar.default]\ncenter = ["live_left", "clock_room", "live_ahead"]\n\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
+# The places below are for the size of 1.
+printf '\n[bar.default]\ncenter = ["live_left", "clock_room", "live_ahead"]\n\n[accessibility]\nui_scale = 1.0\n\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
   "$RUNTIME/calendars" >> "$H/.config/andromeda/shell/config.toml"
 
 with_noctalia '
@@ -43,7 +44,6 @@ with_noctalia '
   pills() { "$NOCTALIA" msg live-places | paste -sd "," -; }
   pills_are() { [[ $(pills) == "$1" ]]; }
   expect() { poll_for 12 pills_are "$1" || fail "$2: wanted $1, got $(pills)"; }
-  # While a banner lies over them both pills step back, so a wait can take as long as a banner.
   clock="560,8 160x32"
   expect "Plan||,Focus|25 min|" "an idle bar"
   settle_shell
@@ -118,12 +118,9 @@ with_noctalia '
   notify-send -t 8000 -a Bank "Your sign-in code" "Your verification code is 640218" > /dev/null &
   sleep 2
   copied() { [[ $(wl-paste -n) == 640218 ]]; }
-  # Its button: lower where the banner opens under the clock than where it takes the place of the clock.
-  for button in 139 99; do
-    "'"$POINTER"'" 1280 720 move 640 "$button" pause 200 click 272 > /dev/null
-    poll_for 1 copied && break
-  done
-  copied || fail "the banner did not copy its code"
+  # Its button, in the upper right corner under the bar.
+  "'"$POINTER"'" 1280 720 move 1060 148 pause 200 click 272 > /dev/null
+  poll_for 2 copied || fail "the banner did not copy its code"
   "'"$POINTER"'" 1280 720 move 900 300 > /dev/null
   expect "Photos||,Focus|25 min|" "after the code was copied from its banner"
 
