@@ -33,6 +33,6 @@ deps_rank_12	521	objects compiled after an edit of the header at this place amon
 deps_rank_13	499	objects compiled after an edit of the header at this place among the most included
 deps_rank_14	494	objects compiled after an edit of the header at this place among the most included
 deps_rank_15	487	objects compiled after an edit of the header at this place among the most included
-deps_config_types_h	456objects compiled after an edit of config/config_types.h
+deps_config_types_h	456	objects compiled after an edit of config/config_types.h
 deps_panel_h	50	objects compiled after an edit of shell/panel/panel.h
 deps_builders_h	314	objects compiled after an edit of ui/builders.h
