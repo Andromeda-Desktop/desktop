@@ -20,6 +20,7 @@ run "$ANDROMEDA" msg config-reload > /dev/null
 CONFIG=$RUNTIME/home/.config/andromeda/shell/config.toml
 cp "$CONFIG" "$RUNTIME/base.toml"
 export POINTER UNMAP
+export ANDROMEDA_LOG_LEVEL=debug # the bar says which island moves and which ink it takes
 
 cat > "$RUNTIME/checks.sh" <<'CHECKS'
 failed=0
@@ -114,9 +115,10 @@ if [[ $BAR == covered ]]; then
   ptr pause 2000
   grim "$OUT/ink-end.png"
   since "$from" "bar (island|ink)" > "$OUT/ink.txt"
-  cat "$OUT/ink.txt"
+  ink_lines() { cut -c 1-80 "$OUT/ink.txt" | paste -sd';'; }
   turns=$(grep -c "bar ink .* glides" "$OUT/ink.txt" || true)
-  (( turns == 0 )) || miss "the bar's ink turns on screen $turns times after it came back"
+  (( turns == 0 )) || miss "the bar's ink turns on screen $turns times after it came back: $(ink_lines)"
+  grep -q "bar ink .* at once" "$OUT/ink.txt" || miss "the bar does not take the ink of the window it came back over: $(ink_lines)"
 fi
 kill "${windows[@]}" 2> /dev/null || true
 (( failed == 0 ))
