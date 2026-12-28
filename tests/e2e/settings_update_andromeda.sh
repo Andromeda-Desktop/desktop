@@ -19,7 +19,6 @@ BEFORE_NOCTALIA='
   start_andromeda_system
   start_a11y_bus
 ' with_noctalia '
-  press() { python3 -I "$ROOT/tests/e2e/a11y_press.py" "$1" "$OUT/tree.txt"; settle_shell; }
   "$NOCTALIA" msg settings-open software-update > /dev/null
   wait_calls GetAll 1
   "$NOCTALIA" msg theme-mode-set dark > /dev/null
