@@ -44,5 +44,24 @@ int main() {
             {.key = "c", .progress = 0.1F},
             {.key = "d", .appId = "dev.andromeda.Files"}});
   TEST_CHECK(live.progressOf("dev.andromeda.Files") == 0.5F);
+
+  // The rank decides the order, not which feature came first; nobody's own text shows while someone else watches.
+  live.add(LiveRank::Transfer, [](std::vector<LiveActivity>& items, bool) {
+    items.push_back({.key = "one"});
+    items.push_back({.key = "two"});
+  });
+  live.addOne(LiveRank::Speech, "speech", true, [] {
+    return std::optional(LiveActivity{.key = "", .subtitle = "Dear Asha", .ownText = true});
+  });
+  live.addOne(LiveRank::CopiedText, "text", false, [] { return std::optional<LiveActivity>(); });
+  live.add(LiveRank::Call, [](std::vector<LiveActivity>& items, bool) { items.push_back({.key = "call"}); });
+  std::string order;
+  for (const LiveActivity& item : live.gather()) {
+    order += item.key + (item.card ? "* " : " ");
+  }
+  TEST_CHECK(order == "call speech* one two ");
+  TEST_CHECK(live.gather()[1].subtitle == "Dear Asha");
+  live.setWatched(true);
+  TEST_CHECK(live.gather()[1].subtitle.empty());
   return 0;
 }

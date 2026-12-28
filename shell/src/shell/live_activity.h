@@ -108,9 +108,55 @@ namespace live_activity {
 
 } // namespace live_activity
 
-// Everything running now, the most important first. The application fills it; every live surface reads it.
+// The place of each feature's activities among all, the most important first. What became of copied text answers the
+// user's last act; a script download rests behind speech.
+enum class LiveRank : std::uint8_t {
+  Call,
+  CopiedText,
+  Speech,
+  TextDownload,
+  Recording,
+  SessionEnd,
+  Timers,
+  PausedJobs,
+  Shutdown,
+  WaitingSession,
+  FileJobs,
+  StoreInstalls,
+  Transfer,
+  CameBack,
+};
+
+// Everything running now, the most important first. Each feature adds a source (app/live/live_sources.h); every live
+// surface reads the items.
 class LiveActivities {
 public:
+  // Appends what the feature runs now. `watched`: someone else sees the screen, so nothing personal is named.
+  using Source = std::function<void(std::vector<LiveActivity>& items, bool watched)>;
+
+  void add(LiveRank rank, Source source) { m_sources[rank] = std::move(source); }
+  // A feature that runs one thing at most. `card`: see LiveActivity::card.
+  void addOne(LiveRank rank, std::string key, bool card, std::function<std::optional<LiveActivity>()> source) {
+    add(rank, [key = std::move(key), card, source = std::move(source)](std::vector<LiveActivity>& items, bool watched) {
+      if (std::optional<LiveActivity> activity = source(); activity.has_value()) {
+        activity->key = key;
+        activity->card = card;
+        if (watched && activity->ownText) {
+          activity->subtitle.clear();
+        }
+        items.push_back(std::move(*activity));
+      }
+    });
+  }
+  // What every source runs now, by rank.
+  [[nodiscard]] std::vector<LiveActivity> gather() const {
+    std::vector<LiveActivity> items;
+    for (const auto& [rank, source] : m_sources) {
+      source(items, m_watched);
+    }
+    return items;
+  }
+
   void set(std::vector<LiveActivity> items) { m_items = std::move(items); }
   [[nodiscard]] const std::vector<LiveActivity>& items() const noexcept { return m_items; }
   [[nodiscard]] const LiveActivity* find(const std::string& key) const {
@@ -148,6 +194,7 @@ public:
   [[nodiscard]] bool watched() const noexcept { return m_watched; }
 
 private:
+  std::map<LiveRank, Source> m_sources;
   std::vector<LiveActivity> m_items;
   std::map<std::string, float> m_appProgress;
   bool m_watched = false;

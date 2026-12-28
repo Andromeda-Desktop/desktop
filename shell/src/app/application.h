@@ -364,6 +364,7 @@ private:
   // Re-drives the consumers that gave up before the provider appeared or its default collection unlocked.
   [[nodiscard]] security::SecretServiceConsumers secretServiceConsumers();
   void scheduleNotificationShellRefresh();
+  void addLiveSources();
   void syncLiveActivity();
   void initSpeech();
   void initPictureText();
@@ -545,9 +546,6 @@ private:
   BrightnessModule* m_brightnessModule = nullptr;
   NotesModule* m_notesModule = nullptr;
   scripting::PluginServiceHost m_pluginServiceHost{m_scriptApi, &m_httpClient, &clipboardService(), &m_fileWatcher};
-  // The timer just paused from the bar: it stays there a moment, so a second press goes on with it and not with the next.
-  std::uint32_t m_pausedInBar = 0;
-  Timer m_pausedInBarEnd;
   std::optional<IdleActionRequest> m_sleepAfterTimers;
   RefusedSleep m_refusedSleep;
   bool m_screenOnForAlarm = false;

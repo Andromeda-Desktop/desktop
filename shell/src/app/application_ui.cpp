@@ -346,6 +346,9 @@ void Application::initSpeech() {
       .openSettings = [this](const std::string& page) { m_panelManager.openSettingsWindow(page, true); },
       .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
   });
+  m_liveActivities.addOne(LiveRank::Speech, "speech", true, [this] {
+    return m_speech ? m_speech->activity() : std::nullopt;
+  });
   m_speech->setLocked(m_lockScreen.isActive());
   m_speech->onConfigReload();
   m_configService.addReloadCallback(
@@ -377,7 +380,13 @@ void Application::initPictureText() {
           .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
       }
   );
-  m_screenshotService.setTextReader(m_pictureText->client(), [this](PictureTextRead read) {
+  m_liveActivities.addOne(LiveRank::CopiedText, "picture-text", true, [this] {
+    return m_pictureText ? m_pictureText->notice() : std::nullopt;
+  });
+  m_liveActivities.addOne(LiveRank::TextDownload, "picture-text-download", false, [this] {
+    return m_pictureText ? m_pictureText->download() : std::nullopt;
+  });
+  m_screenshotService.setTextReader(m_pictureText->client(),[this](PictureTextRead read) {
     m_pictureText->copyTextResult(std::move(read));
   });
 }

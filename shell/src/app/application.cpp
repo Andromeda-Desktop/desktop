@@ -489,6 +489,7 @@ Application::Application()
           .triggerAction = [this](const std::string& action, wl_output* output) { triggerShellAction(action, output); },
           .layerForOutput = [this](wl_output* output) { return hotCornerLayerForOutput(output); },
       }) {
+  addLiveSources();
   m_notificationManager.loadPersistedHistory();
   notify::setInstance(&m_notificationManager);
 
