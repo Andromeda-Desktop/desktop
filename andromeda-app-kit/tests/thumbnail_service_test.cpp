@@ -1,12 +1,9 @@
 #include "render/core/texture_manager.h"
 #include "render/core/thumbnail_service.h"
 
-#include <algorithm>
-#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
-#include <optional>
 #include <poll.h>
 #include <print>
 #include <string>
@@ -200,75 +197,5 @@ int main() {
   expect(kept.uploadRevision() == before + 1, "an upload raises the revision once");
   turn(100);
   expect(wakes == 1, "an upload ahead of its wakeup still wakes the listeners: " + std::to_string(wakes));
-
-  // Videos wait for another process, all of them at once: a photo asked for meanwhile still shows.
-  Gate daemon;
-  FakeTextures askedTextures;
-  int asking = 0;
-  int mostAsking = 0;
-  std::vector<std::string> asked; // these four guarded by daemon.mutex
-  ThumbnailService shared(
-      [](const std::string& path, int) -> std::optional<thumbnail_pipeline::Pixels> {
-        if (path.starts_with("clip")) {
-          return std::nullopt;
-        }
-        return thumbnail_pipeline::Pixels{.rgba = {1, 2, 3, 255}, .width = 1, .height = 1};
-      },
-      2,
-      [&](const std::string& path, int) -> std::optional<thumbnail_pipeline::Pixels> {
-        std::unique_lock lock(daemon.mutex);
-        asked.push_back(path);
-        mostAsking = std::max(mostAsking, ++asking);
-        daemon.entered = true;
-        daemon.cv.notify_all();
-        daemon.cv.wait_for(lock, std::chrono::seconds(10), [&] { return daemon.open; });
-        --asking;
-        return path == "clip4" ? std::nullopt
-                               : std::optional(thumbnail_pipeline::Pixels{.rgba = {1, 2, 3, 255}, .width = 2, .height = 1});
-      }
-  );
-  const auto sharedUntil = [&](const auto& done) {
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-    while (!done() && std::chrono::steady_clock::now() < until) {
-      std::vector<pollfd> fds;
-      const std::size_t start = shared.addPollFds(fds);
-      ::poll(fds.data(), fds.size(), 100);
-      shared.dispatch(fds, start);
-      (void)shared.uploadPending(askedTextures);
-    }
-    return done();
-  };
-  for (const char* clip : {"clip1", "clip2", "clip3", "clip4", "clip5"}) {
-    (void)shared.acquire(clip);
-  }
-  {
-    std::unique_lock lock(daemon.mutex);
-    expect(daemon.cv.wait_for(lock, std::chrono::seconds(3), [&] { return daemon.entered; }), "a video goes to the outside work");
-  }
-  (void)shared.acquire("photo", ThumbnailService::kDefaultTargetPx, ThumbnailService::Priority::Now);
-  (void)shared.acquire("neighbour");
-  expect(sharedUntil([&] { return shared.peek("photo").id.value() != 0 && shared.peek("neighbour").id.value() != 0; }),
-         "photos show while every video waits for the outside work");
-  expect(shared.pending("clip1") && shared.pending("clip5"), "a video that waits is not a failed one");
-  shared.release("clip5"); // it scrolled away before its turn
-  (void)shared.acquire("clip6", ThumbnailService::kDefaultTargetPx, ThumbnailService::Priority::Now);
-  (void)shared.acquire("last");
-  (void)sharedUntil([&] { return shared.peek("last").id.value() != 0; });
-  {
-    std::scoped_lock lock(daemon.mutex);
-    daemon.open = true;
-  }
-  daemon.cv.notify_all();
-  expect(sharedUntil([&] {
-           return std::ranges::none_of(std::array{"clip1", "clip2", "clip3", "clip4", "clip6"},
-                                       [&](const char* clip) { return shared.pending(clip); });
-         }), "every video is answered once the outside work goes on");
-  expect(shared.peek("clip1").width == 2 && shared.peek("clip4").id.value() == 0, "an outside answer shows, a failed one does not");
-  {
-    std::scoped_lock lock(daemon.mutex);
-    expect(mostAsking == 1, "the outside work runs one request at a time: " + std::to_string(mostAsking));
-    expect(asked.size() == 5 && asked[1] == "clip6" && !std::ranges::contains(asked, "clip5"),
-           "the outside work takes a Now request next and none that was released");
-  }
   return g_failures == 0 ? 0 : 1;
 }

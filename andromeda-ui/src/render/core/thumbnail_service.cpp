@@ -54,19 +54,12 @@ void ThumbnailService::Subscription::disconnect() {
   disconnect();
 }
 
-ThumbnailService::ThumbnailService()
-    : ThumbnailService(
-          [](const std::string& path, int targetPx) {
-            return thumbnail_pipeline::resolve(path, targetPx, thumbnail_pipeline::generateHere);
-          },
-          0,
-          [](const std::string& path, int targetPx) {
-            return thumbnail_pipeline::resolve(path, targetPx, thumbnail_pipeline::generate);
-          }
-      ) {}
+ThumbnailService::ThumbnailService() : ThumbnailService(Resolver{}, 0) {}
 
-ThumbnailService::ThumbnailService(Resolver resolver, std::size_t workers, Resolver outside)
-    : m_resolver(std::move(resolver)), m_outsideResolver(std::move(outside)) {
+ThumbnailService::ThumbnailService(Resolver resolver, std::size_t workers)
+    : m_resolver(resolver ? std::move(resolver) : [](const std::string& path, int targetPx) {
+        return thumbnail_pipeline::resolve(path, targetPx, thumbnail_pipeline::generate);
+      }) {
   static std::once_flag pruned;
   std::call_once(pruned, [] { BlockingPool::instance().run([] { thumbnail_pipeline::pruneCache(); }); });
   if (!m_wake.valid()) {
@@ -76,8 +69,7 @@ ThumbnailService::ThumbnailService(Resolver resolver, std::size_t workers, Resol
   const unsigned hc = std::thread::hardware_concurrency();
   const std::size_t suggested = (hc == 0) ? kMinWorkers : std::max<std::size_t>(kMinWorkers, hc / 2);
   const std::size_t n = workers > 0 ? workers : std::clamp<std::size_t>(suggested, kMinWorkers, kMaxWorkers);
-  m_decodes.workers = std::make_unique<IdleWorkerSlots>(n, "dsk-thumb");
-  m_outside.workers = std::make_unique<IdleWorkerSlots>(1, "dsk-thumb-ask");
+  m_workers = std::make_unique<IdleWorkerSlots>(n, "dsk-thumb");
 }
 
 ThumbnailService::~ThumbnailService() {
@@ -91,11 +83,8 @@ ThumbnailService::~ThumbnailService() {
     std::scoped_lock lock(m_queueMutex);
     m_shutdown.store(true);
   }
-  for (Lane* lane : {&m_decodes, &m_outside}) {
-    lane->cv.notify_all();
-  }
-  m_decodes.workers->joinAll(); // first: a decode worker starts the outside one
-  m_outside.workers->joinAll();
+  m_queueCv.notify_all();
+  m_workers->joinAll();
 
   deleteAllTextures();
 
@@ -175,7 +164,7 @@ void ThumbnailService::prioritize(const std::string& path, int targetPx) {
   std::scoped_lock lock(m_queueMutex);
   // A second copy at the front; the worker runs whichever it meets first and skips the other (m_running).
   if (m_inFlight.contains(key) && !m_running.contains(key)) {
-    laneOf(key).prefetch.push_front({.key = key, .priority = Priority::Prefetch});
+    m_prefetchQueue.push_front(key);
   }
 }
 
@@ -228,8 +217,8 @@ void ThumbnailService::release(const std::string& path, int targetPx) {
   {
     // Queued: its queue copy goes stale and the worker skips it.
     std::scoped_lock lock(m_queueMutex);
-    if (!m_running.contains(key)) {
-      forget(key);
+    if (m_inFlight.contains(key) && !m_running.contains(key)) {
+      m_inFlight.erase(key);
     }
   }
   // A rebuild releases and acquires again in one loop turn: the texture and a running decode wait for dispatch.
@@ -256,7 +245,7 @@ void ThumbnailService::dropUnowned() {
     if (m_running.contains(key)) {
       m_canceled.insert(key);
     } else {
-      forget(key);
+      m_inFlight.erase(key);
     }
   }
   m_unowned.clear();
@@ -265,36 +254,30 @@ void ThumbnailService::dropUnowned() {
 void ThumbnailService::enqueueDecodeIfNeeded(const RequestKey& key, Priority priority) {
   std::scoped_lock lock(m_queueMutex);
   m_canceled.erase(key);
-  Lane& lane = laneOf(key);
   if (m_inFlight.contains(key)) {
-    if (m_running.contains(key) || priority == Priority::Prefetch
-        || (priority == Priority::Visible && lane.visibleQueued.contains(key))) {
+    if (priority == Priority::Now && !m_running.contains(key)) {
+      m_visibleQueued.insert(key);
+      m_jobQueue.push_front(key); // a second copy at the front; the worker skips the stale one
+      m_queueCv.notify_one();
       return;
     }
-    // A second copy, at the front for Now; the worker skips the stale one.
+    if (priority == Priority::Visible && !m_running.contains(key) && m_visibleQueued.insert(key).second) {
+      m_jobQueue.push_back(key); // promoted: the prefetch copy goes stale
+      m_queueCv.notify_one();
+    }
+    return;
   }
   m_inFlight.insert(key);
-  queueIn(lane, key, priority);
-}
-
-void ThumbnailService::queueIn(Lane& lane, const RequestKey& key, Priority priority) {
-  if (priority == Priority::Prefetch) {
-    lane.prefetch.push_back({.key = key, .priority = priority});
-  } else {
-    lane.visibleQueued.insert(key);
-    if (priority == Priority::Now) {
-      lane.visible.push_front({.key = key, .priority = priority});
-    } else {
-      lane.visible.push_back({.key = key, .priority = priority});
-    }
+  if (priority != Priority::Prefetch) {
+    m_visibleQueued.insert(key);
   }
-  lane.workers->spawn([this, &lane](std::size_t slot) { workerLoop(lane, slot); });
-  lane.cv.notify_one();
-}
-
-void ThumbnailService::forget(const RequestKey& key) {
-  m_inFlight.erase(key);
-  m_outsideKeys.erase(key);
+  if (priority == Priority::Now) {
+    m_jobQueue.push_front(key);
+  } else {
+    (priority == Priority::Visible ? m_jobQueue : m_prefetchQueue).push_back(key);
+  }
+  m_workers->spawn([this](std::size_t slot) { workerLoop(slot); });
+  m_queueCv.notify_one();
 }
 
 bool ThumbnailService::uploadPending(TextureManager& textures) {
@@ -330,7 +313,7 @@ bool ThumbnailService::uploadPending(TextureManager& textures) {
     bool rerun = false;
     {
       std::scoped_lock lock(m_queueMutex);
-      forget(job.key);
+      m_inFlight.erase(job.key);
       m_running.erase(job.key);
       rerun = m_rerun.erase(job.key) > 0;
       if (auto c = m_canceled.find(job.key); c != m_canceled.end()) {
@@ -504,55 +487,40 @@ void ThumbnailService::notifyReady(const RequestKey& key, TextureHandle handle) 
   }
 }
 
-void ThumbnailService::workerLoop(Lane& lane, std::size_t slot) {
-  const bool outside = &lane == &m_outside;
+void ThumbnailService::workerLoop(std::size_t slot) {
   while (true) {
-    Lane::Queued job;
+    RequestKey key;
     {
       std::unique_lock<std::mutex> lock(m_queueMutex);
-      if (!lane.cv.wait_for(lock, IdleWorkerSlots::kIdleExit, [this, &lane]() {
-            return m_shutdown.load() || !lane.visible.empty() || !lane.prefetch.empty();
+      if (!m_queueCv.wait_for(lock, IdleWorkerSlots::kIdleExit, [this]() {
+            return m_shutdown.load() || !m_jobQueue.empty() || !m_prefetchQueue.empty();
           })) {
-        lane.workers->exited(slot);
+        m_workers->exited(slot);
         return;
       }
       if (m_shutdown.load()) {
         return;
       }
-      // Copies of released, finished, moved or already started keys are stale: skip them.
+      // Copies of released, finished or already started keys are stale: skip them.
       bool found = false;
-      while (!found && (!lane.visible.empty() || !lane.prefetch.empty())) {
-        auto& queue = lane.visible.empty() ? lane.prefetch : lane.visible;
-        const bool visible = &queue == &lane.visible;
-        job = std::move(queue.front());
+      while (!found && (!m_jobQueue.empty() || !m_prefetchQueue.empty())) {
+        auto& queue = m_jobQueue.empty() ? m_prefetchQueue : m_jobQueue;
+        const bool visible = &queue == &m_jobQueue;
+        key = std::move(queue.front());
         queue.pop_front();
         if (visible) {
-          lane.visibleQueued.erase(job.key);
+          m_visibleQueued.erase(key);
         }
-        found = m_inFlight.contains(job.key) && &laneOf(job.key) == &lane && m_running.insert(job.key).second;
+        found = m_inFlight.contains(key) && m_running.insert(key).second;
       }
       if (!found) {
         continue;
       }
     }
 
-    auto pixels = (outside ? m_outsideResolver : m_resolver)(job.key.path, job.key.targetPx);
-    if (!pixels && !outside && m_outsideResolver) {
-      std::scoped_lock lock(m_queueMutex);
-      m_running.erase(job.key);
-      m_rerun.erase(job.key); // the outside run reads the file as it is then
-      if (m_canceled.erase(job.key) > 0) {
-        forget(job.key);
-      } else if (!m_shutdown.load()) {
-        m_outsideKeys.insert(job.key);
-        queueIn(m_outside, job.key, job.priority);
-      }
-      continue;
-    }
-
     DecodedJob result;
-    result.key = job.key;
-    if (pixels) {
+    result.key = key;
+    if (auto pixels = m_resolver(key.path, key.targetPx)) {
       result.rgba = std::move(pixels->rgba);
       result.width = pixels->width;
       result.height = pixels->height;

@@ -30,9 +30,6 @@ namespace thumbnail_pipeline {
   [[nodiscard]] std::optional<Pixels>
   generateWith(const std::string& path, int targetPx, const Thumbnailer& thumbnailer);
 
-  // The part of generateWith this process does itself; nullopt: the file needs the thumbnailer.
-  [[nodiscard]] std::optional<Pixels> generateHere(const std::string& path, int targetPx);
-
   // generateWith Thumbnailer1 (andromeda-thumbnailer, sandboxed), unless it failed on this version of the file.
   [[nodiscard]] std::optional<Pixels> generate(const std::string& path, int targetPx);
 
