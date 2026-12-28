@@ -72,20 +72,16 @@ namespace andromeda {
 
   void View::onAcceptClientMaximizeRequests(void* data) {
     auto* self = static_cast<View*>(data);
-    self->m_acceptClientMaximizeIdle = nullptr;
-    if (!self->mapped() || self->m_acceptClientMaximizeRequests) {
-      return;
-    }
+    std::optional<uint32_t> awaited;
     // Clients such as kitty restore maximize just after their first frame. Keep the gate closed until the client
     // acknowledges the configure that carries the opening layout.
     if (self->m_toplevel != nullptr) {
       const wlr_xdg_surface* surface = self->m_toplevel->base;
       if (surface->configure_idle != nullptr || !wl_list_empty(&surface->configure_list)) {
-        self->m_acceptClientMaximizeSerial = surface->scheduled_serial;
-        return;
+        awaited = surface->scheduled_serial;
       }
     }
-    self->m_acceptClientMaximizeRequests = true;
+    self->m_clientMaximize.dispatched(awaited);
   }
 
   void View::onRequestFullscreen(wl_listener* listener, void* /*data*/) {
@@ -170,14 +166,9 @@ namespace andromeda {
     if (scheduledFullscreen()) {
       // Fullscreen covers the change. The window keeps the screen's size, and only the box it returns to moves on.
       if (maximized && !wasMaximized) {
-        m_maximizeRestore =
-            m_fullscreenRestoreBox ? std::optional<FloatRestore>{*m_fullscreenRestoreBox} : std::nullopt;
-        m_floatingMaximizedBox = floatingMaximizedBox(maximizedUsableArea());
-        m_fullscreenRestoreBox = m_floatingMaximizedBox;
+        m_floatReturn.maximizeUnderFullscreen(floatingMaximizedBox(maximizedUsableArea()));
       } else if (!maximized && wasMaximized) {
-        const std::optional<FloatRestore> restore = std::exchange(m_maximizeRestore, std::nullopt);
-        const wlr_box* box = restore ? std::get_if<wlr_box>(&*restore) : nullptr;
-        m_fullscreenRestoreBox = box != nullptr ? std::optional{*box} : std::nullopt;
+        m_floatReturn.unmaximizeUnderFullscreen();
       }
       setMaximizedState(maximized);
       updateForeignState();
@@ -191,18 +182,19 @@ namespace andromeda {
       // strand the float at output size with no way back.
       const auto [restoreWidth, restoreHeight] = floatingSize();
       clearFloatingSizeRequest();
-      m_maximizeRestore = restoreWidth > 0 && restoreHeight > 0
-          ? std::optional<FloatRestore>{wlr_box{
-                .x = layoutTargetX(),
-                .y = layoutTargetY(),
-                .width = restoreWidth,
-                .height = restoreHeight,
-            }}
-          : std::nullopt;
+      m_floatReturn.setMaximize(
+          restoreWidth > 0 && restoreHeight > 0 ? std::optional<FloatRestore>{wlr_box{
+                                                      .x = layoutTargetX(),
+                                                      .y = layoutTargetY(),
+                                                      .width = restoreWidth,
+                                                      .height = restoreHeight,
+                                                  }}
+                                                : std::nullopt
+      );
 
       placeFloatingMaximized(floatingMaximizedBox(maximizedUsableArea()), animateFloating);
-    } else if (!maximized && wasMaximized && m_maximizeRestore) {
-      restoreFloat(*std::exchange(m_maximizeRestore, std::nullopt), animateFloating);
+    } else if (!maximized && wasMaximized && m_floatReturn.maximize()) {
+      restoreFloat(*m_floatReturn.takeMaximize(), animateFloating);
     } else if (maximized) {
       // Maximize and maximize-to-edges fill different boxes, so a float switching between them is refit.
       placeFloatingMaximized(floatingMaximizedBox(maximizedUsableArea()), false);
@@ -218,7 +210,7 @@ namespace andromeda {
     if (box.width <= 0 || box.height <= 0) {
       return;
     }
-    m_floatingMaximizedBox = box;
+    m_floatReturn.placeMaximized(box);
     configureSize(box.width, box.height);
     if (animate) {
       beginResizeAnimation(box.width, box.height);
@@ -237,11 +229,7 @@ namespace andromeda {
       return;
     }
     const wlr_box box = floatingMaximizedBox(maximizedUsableArea());
-    const bool moved = box.x != m_floatingMaximizedBox.x
-        || box.y != m_floatingMaximizedBox.y
-        || box.width != m_floatingMaximizedBox.width
-        || box.height != m_floatingMaximizedBox.height;
-    if (moved) {
+    if (!m_floatReturn.maximizedAt(box)) {
       placeFloatingMaximized(box, false);
       syncFloatingSurfaceClip();
     }
@@ -263,15 +251,15 @@ namespace andromeda {
         // content already matches the maximized layout target.
         handleCommit(true);
       } else if (requestedMaximized()) {
-        m_consumeRestoredMaximizeRequest = true;
+        m_clientMaximize.holdRestore();
       }
       return;
     }
-    if (!m_acceptClientMaximizeRequests) {
+    if (!m_clientMaximize.open()) {
       // A mapped request before the opening gate is itself the restore re-assert.
       // Consume it here so no later request inherits the suppression.
       if (!honorsRestoredMaximize() && requestedMaximized()) {
-        m_consumeRestoredMaximizeRequest = false;
+        m_clientMaximize.dropRestore();
       }
       return;
     }
@@ -279,22 +267,22 @@ namespace andromeda {
     // and would otherwise undo the is_alone default_maximize flash.
     if (m_aloneEffectsActive
         && (m_aloneAction == AloneAction::Maximize || m_aloneAction == AloneAction::MaximizeToEdges)) {
-      m_consumeRestoredMaximizeRequest = false;
+      m_clientMaximize.dropRestore();
       if (requestedMaximized() != scheduledMaximized()) {
         setMaximizedState(scheduledMaximized());
       }
       return;
     }
-    if (m_consumeRestoredMaximizeRequest && requestedMaximized()) {
+    if (m_clientMaximize.restoreHeld() && requestedMaximized()) {
       // Drop the opening restore re-assert without granting the client maximize ownership. If the compositor (alone
       // rule, etc.) already maximized, stay there; otherwise re-ack the unmaximized configure.
-      m_consumeRestoredMaximizeRequest = false;
+      m_clientMaximize.dropRestore();
       if (!scheduledMaximized()) {
         setMaximizedState(false);
       }
       return;
     }
-    m_consumeRestoredMaximizeRequest = false;
+    m_clientMaximize.dropRestore();
     setMaximizedLikeClientRequest(requestedMaximized());
     // Arrange now, so the new size joins the queued state configure instead of following it as a second one.
     if (m_workspace != nullptr) {
@@ -560,7 +548,7 @@ namespace andromeda {
     cancelSizeAnimation();
     const bool wasEdges = maximizedToEdges();
     transitionPlacement({.event = PlacementEvent::DropMaximize});
-    m_maximizeRestore.reset();
+    m_floatReturn.setMaximize(std::nullopt);
     setMaximizedState(false);
     if (wasEdges) {
       showDecorations(!scheduledFullscreen());
@@ -721,8 +709,7 @@ namespace andromeda {
     const int shownY = layoutY();
     const bool keepMaximized = scheduledMaximized() && !scheduledFullscreen() && !currentFullscreen();
     const bool keepMaximizedToEdges = keepMaximized && maximizedToEdges();
-    const wlr_box* restoreBox =
-        keepMaximized && !wasTiled && m_maximizeRestore ? std::get_if<wlr_box>(&*m_maximizeRestore) : nullptr;
+    const wlr_box* restoreBox = keepMaximized && !wasTiled ? m_floatReturn.maximizeBox() : nullptr;
     const std::optional<wlr_box> floatingRestore = restoreBox != nullptr ? std::optional{*restoreBox} : std::nullopt;
     if (floatingRestore
         && m_savedExtent.empty()
@@ -763,7 +750,7 @@ namespace andromeda {
           m_floating.rememberSize(floatingRestore->width, floatingRestore->height);
           m_floating.rememberPositionFraction({.x = floatingRestore->x, .y = floatingRestore->y}, floatingUsableArea());
         }
-        m_maximizeRestore.reset();
+        m_floatReturn.setMaximize(std::nullopt);
       } else {
         // The client can still be committing its maximized tile. Record the floating target explicitly so maximize
         // captures the restore size before the client acknowledges the ordinary-size configure.
@@ -861,14 +848,14 @@ namespace andromeda {
   void View::floatForLayout() {
     if (tiled()) {
       const bool fullscreen = scheduledFullscreen() || currentFullscreen();
-      const std::optional<wlr_box> restore = m_fullscreenRestoreBox;
+      const std::optional<wlr_box> restore = m_floatReturn.fullscreen();
       toggleFloating(false);
       if (fullscreen) {
         setFullscreen(true);
         // The internal tiled fullscreen exit discards this box. The layout transition must preserve the floating
         // episode that started before fullscreen, rather than capture the fullscreen client buffer on re-entry.
         if (restore) {
-          m_fullscreenRestoreBox = restore;
+          m_floatReturn.setFullscreen(restore);
         }
       }
     }
@@ -1133,14 +1120,16 @@ namespace andromeda {
     if (fullscreen && !tiled() && !scheduledFullscreen() && !currentFullscreen()) {
       // A requested resize or move may still be awaiting its client buffer or animation. Restore its target geometry.
       const auto [width, height] = floatingSize();
-      m_fullscreenRestoreBox = width > 0 && height > 0
-          ? std::optional(wlr_box{.x = layoutTargetX(), .y = layoutTargetY(), .width = width, .height = height})
-          : std::nullopt;
+      m_floatReturn.setFullscreen(
+          width > 0 && height > 0
+              ? std::optional(wlr_box{.x = layoutTargetX(), .y = layoutTargetY(), .width = width, .height = height})
+              : std::nullopt
+      );
     }
-    if (!fullscreen && !tiled() && !m_fullscreenRestoreBox && !scheduledMaximized() && !attached()) {
-      m_fullscreenRestoreBox = defaultFloatingBox();
+    if (!fullscreen && !tiled() && !m_floatReturn.fullscreen() && !scheduledMaximized() && !attached()) {
+      m_floatReturn.setFullscreen(defaultFloatingBox());
     }
-    const bool restoreFloating = !fullscreen && !tiled() && m_fullscreenRestoreBox;
+    const bool restoreFloating = !fullscreen && !tiled() && m_floatReturn.fullscreen();
     // Any leave-fullscreen invalidates a pending float-toggle restore: the
     // float path re-sets it right after its own setFullscreen(false).
     if (!fullscreen) {
@@ -1197,12 +1186,12 @@ namespace andromeda {
         raiseToTop();
       }
       if (restoreFloating) {
-        const wlr_box restore = *std::exchange(m_fullscreenRestoreBox, std::nullopt);
+        const wlr_box restore = *m_floatReturn.takeFullscreen();
         requestFloatingSize(restore.width, restore.height);
         beginResizeAnimation(restore.width, restore.height, true);
         animateTo(restore.x, restore.y);
       } else if (tiled()) {
-        m_fullscreenRestoreBox.reset();
+        m_floatReturn.setFullscreen(std::nullopt);
       }
     }
     m_decoration.setBordersEnabled(!fullscreen);
@@ -1264,27 +1253,9 @@ namespace andromeda {
     }
     refreshStateRuleEffects();
   }
+
   void View::remapRestoreBoxes(const wlr_box& previousArea, const wlr_box& targetArea) {
-    if (previousArea.width <= 0
-        || previousArea.height <= 0
-        || targetArea.width <= 0
-        || targetArea.height <= 0) {
-      return;
-    }
-    const auto remap = [&](wlr_box& box) {
-      const double xFraction = static_cast<double>(box.x - previousArea.x) / previousArea.width;
-      const double yFraction = static_cast<double>(box.y - previousArea.y) / previousArea.height;
-      const int newX = targetArea.x + static_cast<int>(std::lround(xFraction * targetArea.width));
-      const int newY = targetArea.y + static_cast<int>(std::lround(yFraction * targetArea.height));
-      box.x = std::clamp(newX, targetArea.x, targetArea.x + std::max(0, targetArea.width - box.width));
-      box.y = std::clamp(newY, targetArea.y, targetArea.y + std::max(0, targetArea.height - box.height));
-    };
-    if (wlr_box* box = m_maximizeRestore ? std::get_if<wlr_box>(&*m_maximizeRestore) : nullptr; box != nullptr) {
-      remap(*box);
-    }
-    if (m_fullscreenRestoreBox) {
-      remap(*m_fullscreenRestoreBox);
-    }
+    m_floatReturn.remap(previousArea, targetArea);
   }
 
 } // namespace andromeda

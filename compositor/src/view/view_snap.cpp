@@ -62,18 +62,18 @@ namespace andromeda {
     }
     if (!snapSpot()) {
       const auto [width, height] = floatingSize();
-      FloatRestore restore = m_maximizeRestore.value_or(
+      FloatRestore restore = m_floatReturn.maximize().value_or(
           wlr_box{.x = layoutTargetX(), .y = layoutTargetY(), .width = width, .height = height}
       );
       if (wlr_box* box = std::get_if<wlr_box>(&restore); box != nullptr && restoreOrigin) {
         box->x = restoreOrigin->x;
         box->y = restoreOrigin->y;
       }
-      m_snapRestore = width > 0 && height > 0 ? std::optional(restore) : std::nullopt;
+      m_floatReturn.setSnap(width > 0 && height > 0 ? std::optional(restore) : std::nullopt);
     }
     dropMaximizedForResize();
     transitionPlacement({.event = PlacementEvent::Snap, .spot = spot});
-    m_snappedBox = *box;
+    m_floatReturn.placeSnapped(*box);
     requestFloatingSize(box->width, box->height);
     beginResizeAnimation(box->width, box->height);
     animateTo(box->x, box->y);
@@ -87,15 +87,14 @@ namespace andromeda {
       m_model.ports.events->windowsChanged();
     }
     transitionPlacement({.event = PlacementEvent::Unsnap});
-    m_snapRestore.reset();
-    m_snappedBox = {};
+    m_floatReturn.clearSnap();
   }
 
   void View::unsnap(bool animate) {
     if (!snapSpot() || !canSnap()) {
       return;
     }
-    const std::optional<FloatRestore> restore = m_snapRestore;
+    const std::optional<FloatRestore> restore = m_floatReturn.snap();
     clearSnapState();
     dropMaximizedForResize();
     if (!restore) {
@@ -114,13 +113,10 @@ namespace andromeda {
       unsnap();
       return;
     }
-    if (box->x == m_snappedBox.x
-        && box->y == m_snappedBox.y
-        && box->width == m_snappedBox.width
-        && box->height == m_snappedBox.height) {
+    if (m_floatReturn.snappedAt(*box)) {
       return;
     }
-    m_snappedBox = *box;
+    m_floatReturn.placeSnapped(*box);
     requestFloatingSize(box->width, box->height);
     setPosition(box->x, box->y);
     syncFloatingSurfaceClip();

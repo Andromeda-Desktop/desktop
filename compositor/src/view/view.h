@@ -11,6 +11,7 @@
 #include "scene/ssd_frame_geometry.h"
 #include "util/tracked.h"
 #include "view/chrome_attachment.h"
+#include "view/client_maximize_gate.h"
 #include "view/commit_look.h"
 #include "view/configure_state.h"
 #include "view/decoration.h"
@@ -20,6 +21,7 @@
 #include "view/effects.h"
 #include "view/first_map_launch_receipt.h"
 #include "view/float_defaults.h"
+#include "view/float_return.h"
 #include "view/floating.h"
 #include "view/frame_limit.h"
 #include "view/launch_origin.h"
@@ -79,12 +81,6 @@ namespace andromeda {
   struct SizeHints;
   struct ToplevelThumbnailSource;
   struct XwaylandRegion;
-
-  // A float that opened maximized has no box from before: it returns to the size its client picks, placed as a new
-  // float.
-  struct ClientSizedRestore {};
-  // What a float returns to when it leaves maximize or a snap.
-  using FloatRestore = std::variant<wlr_box, ClientSizedRestore>;
 
   class View : public SceneNode, public Animatable, public Trackable {
   public:
@@ -1339,18 +1335,10 @@ namespace andromeda {
     // The raw pre-map set_parent request. wlroots discards an unmapped target,
     // but its presence still determines the window's opening layout policy.
     bool m_openingParentRequested = false;
-    // Saved client state commonly requests maximization while the surface is
-    // opening. Layout policy owns that transition; later requests are valid.
-    bool m_acceptClientMaximizeRequests = false;
-    // With honor_restored_maximize off, suppress a restored maximize re-assert
-    // only through the first root commit after the opening gate.
-    bool m_consumeRestoredMaximizeRequest = false;
+    ClientMaximizeGate m_clientMaximize;
     bool m_openingTile = false;
     bool m_openingSplitTile = false;
-    wl_event_source* m_acceptClientMaximizeIdle = nullptr;
     wl_event_source* m_effectSelectionIdle = nullptr;
-    // Configure serial whose acknowledgement opens the gate when one was outstanding after the map dispatch.
-    std::optional<uint32_t> m_acceptClientMaximizeSerial;
     // False until the first setPosition/animateTo places the node; the initial
     // placement snaps (avoids animating from the default (0,0) world origin).
     bool m_positioned = false;
@@ -1432,9 +1420,6 @@ namespace andromeda {
     uint64_t m_restoreTransition = 0;
     // Changed only through transitionPlacement.
     Placement m_placement;
-    std::optional<FloatRestore> m_snapRestore;
-    wlr_box m_snappedBox{};
-    std::optional<wlr_box> m_fullscreenRestoreBox;
     // The toplevel's fullscreen state as of its last commit, so the commit that leaves fullscreen can be detected.
     bool m_committedFullscreen = false;
     CommitLook m_commitLook;
@@ -1481,11 +1466,9 @@ namespace andromeda {
     float m_overviewOpacity = 1.0F;
     AnimatedValue m_peekFade{1.0};
     std::vector<std::unique_ptr<ViewSurfaceWatch>> m_viewSurfaceWatches;
-    std::optional<FloatRestore> m_maximizeRestore;
+    FloatReturn m_floatReturn;
     // Set by a ClientSizedRestore and cleared by the next size request: the client's answer places the float.
     bool m_placeWhenClientSized = false;
-    // The box a maximized float was last placed in, so a refit acts only when its settings moved it.
-    wlr_box m_floatingMaximizedBox{};
     FloatingGeometry m_floating;
     FloatDefaults m_floatDefaults;
     SavedExtent m_savedExtent;

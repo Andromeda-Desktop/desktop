@@ -317,10 +317,6 @@ namespace andromeda {
       wl_event_source_remove(m_effectSelectionIdle);
       m_effectSelectionIdle = nullptr;
     }
-    if (m_acceptClientMaximizeIdle != nullptr) {
-      wl_event_source_remove(m_acceptClientMaximizeIdle);
-      m_acceptClientMaximizeIdle = nullptr;
-    }
     m_model.animation.remove(*this);
     m_effects.detach();
     clearViewSurfaceWatches();

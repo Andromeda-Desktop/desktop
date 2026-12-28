@@ -368,19 +368,13 @@ namespace andromeda {
     m_effects.resetSlots();
     m_openingFloatingSize.reset();
     m_presentedTiledBox = {};
-    m_acceptClientMaximizeRequests = honorsRestoredMaximize();
     // Firefox often re-assert session maximize after map. With honor off, consume that one request so
     // it cannot override alone/default opening policy; later maximize requests stay valid.
-    if (honorsRestoredMaximize()) {
-      m_consumeRestoredMaximizeRequest = false;
-    } else if (requestedMaximized()) {
-      m_consumeRestoredMaximizeRequest = true;
-    }
-    m_acceptClientMaximizeIdle =
-        wl_event_loop_add_idle(wl_display_get_event_loop(m_model.device.display()), onAcceptClientMaximizeRequests, this);
-    if (m_acceptClientMaximizeIdle == nullptr) {
+    if (!m_clientMaximize.begin(
+            honorsRestoredMaximize(), requestedMaximized(), wl_display_get_event_loop(m_model.device.display()),
+            onAcceptClientMaximizeRequests, this
+        )) {
       kLog.error("failed to register opening maximize idle source");
-      m_acceptClientMaximizeRequests = true;
     }
     m_model.ports.pointer->windowOpened(*this);
     m_model.ports.events->windowsChanged();
@@ -846,7 +840,7 @@ namespace andromeda {
         && wlr_box_contains_point(&m_presentedBox, pointerPosition->x, pointerPosition->y);
 
     setUrgent(false);
-    m_fullscreenRestoreBox.reset();
+    m_floatReturn.setFullscreen(std::nullopt);
     clearSnapState();
     m_xCompositorFullscreen = false;
     const bool wasPinned = placedPinned();
@@ -934,13 +928,7 @@ namespace andromeda {
     }
     m_openingParentRequested = false;
     m_launch.dropToken();
-    m_acceptClientMaximizeRequests = false;
-    m_consumeRestoredMaximizeRequest = false;
-    m_acceptClientMaximizeSerial.reset();
-    if (m_acceptClientMaximizeIdle != nullptr) {
-      wl_event_source_remove(m_acceptClientMaximizeIdle);
-      m_acceptClientMaximizeIdle = nullptr;
-    }
+    m_clientMaximize.reset();
     m_presence = {};
     m_model.ports.activity->updateIdleInhibit();
     if (m_workspace != nullptr && m_workspace->group() != nullptr) {
@@ -1003,7 +991,7 @@ namespace andromeda {
     m_lastAloneDelta = {};
     m_aloneSavedWidthFrac.reset();
     m_aloneOpeningSeed = AloneSeed::None;
-    m_maximizeRestore.reset();
+    m_floatReturn.setMaximize(std::nullopt);
     clearFloatingSizeRequest();
     m_floatDefaults.clear();
     m_savedExtent.clear();
@@ -1338,7 +1326,7 @@ namespace andromeda {
               : floatingMaximizedBox(usable, target != nullptr ? &target->layoutConfig() : nullptr, titleBar);
           configureSize(box.width, box.height);
           setMaximizedState(true);
-          m_maximizeRestore = ClientSizedRestore{};
+          m_floatReturn.setMaximize(ClientSizedRestore{});
         } else {
           const auto [width, height] = ruleFloatingSize(rule, usable);
           requestFloatingSize(width, height);
@@ -1399,14 +1387,8 @@ namespace andromeda {
       }
     }
     m_committedFullscreen = currentFullscreen();
-    if (mapped() && m_acceptClientMaximizeSerial && configureSettled(*m_acceptClientMaximizeSerial)) {
-      m_acceptClientMaximizeSerial.reset();
-      m_acceptClientMaximizeRequests = true;
-    }
-    // The first root commit after the opening gate settles the restore sequence.
-    // A later maximize request is client intent and must not be consumed.
-    if (mapped() && m_acceptClientMaximizeRequests) {
-      m_consumeRestoredMaximizeRequest = false;
+    if (mapped()) {
+      m_clientMaximize.committed([this](uint32_t serial) { return configureSettled(serial); });
     }
     // Parent trees can move the window without a setScenePosition; keep the X server's idea of it current.
     if (mapped() && m_xsurface != nullptr) {

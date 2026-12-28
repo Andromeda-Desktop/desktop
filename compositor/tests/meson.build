@@ -185,6 +185,8 @@ unit_tests = [
   ['ssd-frame-geometry', ['unit/ssd_frame_geometry.cpp'], []],
   ['floating', ['unit/floating.cpp'], []],
   ['launch-origin', ['unit/launch_origin.cpp'], []],
+  ['client-maximize-gate', ['unit/client_maximize_gate.cpp'], []],
+  ['float-return', ['unit/float_return.cpp'], []],
   ['snap', ['unit/snap.cpp'], []],
   ['drag-physics', ['unit/drag_physics.cpp'], []],
   ['preset-cycle', ['unit/preset_cycle.cpp'], []],
