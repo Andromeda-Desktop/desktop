@@ -1,5 +1,6 @@
 // The auto-hide slide moves the dock panel, with its shadow, off its surface toward the anchored edge, while the
 // hidden hover strip stays on that screen edge (docs/architecture-v2.md §7).
+#include "bar/hiding_bar_region.h"
 #include "config/config_types.h"
 #include "dock/dock_geometry.h"
 #include "tests/test_check.h"
@@ -8,6 +9,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 
 namespace {
 
@@ -131,9 +133,72 @@ namespace {
     );
   }
 
+  // Beside a bar on its edge that hides too, the dock rests past the bar, and the pointer that is pushed against the
+  // screen's edge brings it and finds the bar or the dock at every step from there to the pill.
+  void checkDockPastHidingBar(DockEdge edge, std::string_view barEdge) {
+    constexpr std::int32_t kBarDepth = 40; // a gap of 8 and an island of 32
+    constexpr float kLength = 1920.0F;
+    DockSettings cfg;
+    cfg.position = edge;
+    const ShellConfig::ShadowConfig shadow;
+    const bool vertical = shell::dock::isVerticalEdge(edge);
+    const auto gapOnScreen = [&](std::int32_t depth) {
+      DockSurfaceGeometry surface = shell::dock::computeSurfaceGeometry(cfg, shadow, 5, false, 1920, 1080);
+      shell::dock::standPastBars(surface, cfg, depth);
+      const auto w = static_cast<float>(surface.surfaceW);
+      const auto h = static_cast<float>(surface.surfaceH);
+      const DockPanelGeometry panel = shell::dock::computePanelGeometry(cfg, shadow, w, h, depth);
+      const Rect pill{panel.panelX, panel.panelY, panel.panelX + panel.panelW, panel.panelY + panel.panelH};
+      return gapToEdge(pill, edge, w, h) + static_cast<float>(edgeMargin(surface, edge));
+    };
+    for (const auto hide : {shell::ChromeHiding::Never, shell::ChromeHiding::WhenCovered, shell::ChromeHiding::Always}) {
+      cfg.hide = hide;
+      TEST_CHECK(std::abs(gapOnScreen(kBarDepth) - gapOnScreen(0) - static_cast<float>(kBarDepth)) < 0.5F);
+    }
+
+    DockSurfaceGeometry surface = shell::dock::computeSurfaceGeometry(cfg, shadow, 5, false, 1920, 1080);
+    shell::dock::standPastBars(surface, cfg, kBarDepth);
+    TEST_CHECK(edgeMargin(surface, edge) == 0);
+    const auto w = static_cast<float>(surface.surfaceW);
+    const auto h = static_cast<float>(surface.surfaceH);
+    const auto strip = shell::dock::computeInputRegion(
+        cfg, {}, static_cast<int>(surface.surfaceW), static_cast<int>(surface.surfaceH), true, false
+    );
+    const InputRect& s = strip.front();
+    const Rect stripRect{
+        static_cast<float>(s.x), static_cast<float>(s.y), static_cast<float>(s.x + s.width),
+        static_cast<float>(s.y + s.height)
+    };
+    TEST_CHECK(gapToEdge(stripRect, edge, w, h) == 0.0F);
+
+    // The bar's surface is above the dock's and has room for its shadow, 24 here, which is the dock's to take.
+    constexpr int kBarSurface = kBarDepth + 24;
+    const shell::ChromeRect island = edge == DockEdge::Bottom ? shell::ChromeRect{0, 24, kLength, 32}
+        : edge == DockEdge::Top                               ? shell::ChromeRect{0, 8, kLength, 32}
+        : edge == DockEdge::Left                              ? shell::ChromeRect{8, 0, 32, kLength}
+                                                              : shell::ChromeRect{24, 0, 32, kLength};
+    const int surfW = vertical ? kBarSurface : 1920;
+    const int surfH = vertical ? 1920 : kBarSurface;
+    for (const bool open : {true, false}) {
+      const InputRect r = hidingBarPieceRegion(barEdge, island, open, 100, 200, surfW, surfH);
+      TEST_CHECK((vertical ? r.y : r.x) == 100 && (vertical ? r.height : r.width) == 200);
+      TEST_CHECK((vertical ? r.width : r.height) == (open ? kBarDepth : kHiddenBarStrip));
+      TEST_CHECK(
+          edge == DockEdge::Bottom ? r.y + r.height == surfH
+          : edge == DockEdge::Top  ? r.y == 0
+          : edge == DockEdge::Left ? r.x == 0
+                                   : r.x + r.width == surfW
+      );
+    }
+  }
+
 } // namespace
 
 int main() {
+  checkDockPastHidingBar(DockEdge::Bottom, "bottom");
+  checkDockPastHidingBar(DockEdge::Top, "top");
+  checkDockPastHidingBar(DockEdge::Left, "left");
+  checkDockPastHidingBar(DockEdge::Right, "right");
   constexpr DockEdge kEdges[] = {DockEdge::Bottom, DockEdge::Top, DockEdge::Left, DockEdge::Right};
   for (const DockEdge edge : kEdges) {
     for (const std::int32_t iconSize : {24, 48, 96}) {

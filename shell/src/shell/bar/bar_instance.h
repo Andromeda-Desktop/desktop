@@ -124,8 +124,9 @@ struct BarInstance {
     AnimationManager::Id anim = 0;
   };
   std::array<HidingPiece, 3> pieces{};
-  // The short look after a workspace change.
-  bool peeking = false;
+  shell::ChromeLook look;
+  // The surface of the clock in the center of this bar while the pointer is on it (LiveActivityIsland).
+  wl_surface* pointerClock = nullptr;
   // Hidden by the bar-hide command or by a full-screen overlay until shown again.
   bool forcedHidden = false;
   // The keyboard is in this bar.
