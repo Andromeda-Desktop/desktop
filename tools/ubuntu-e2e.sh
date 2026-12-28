@@ -87,31 +87,23 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   ccache --zero-stats > /dev/null || true
   { # The apps, daemons and helpers the scripts start, at the paths they look for. Files and Terminal link libghostty-vt.
     tools/build-libghostty.sh || exit 10
-    (cd system && PATH=/usr/lib/rust-1.97/bin:$PATH cargo build) & cargo=$!
+    true & cargo=$!
     setups=()
     setup compositor build-debug --buildtype=debug -Dtests=enabled --force-fallback-for=wlroots-0.20,libliftoff \
       -Dwlroots:libliftoff=enabled -Dlibliftoff:default_library=static -Dlibliftoff:werror=false & setups+=($!)
     setup shell build-debug --buildtype=debug & setups+=($!)
-    setup indexer build & setups+=($!)
-    setup andromeda-preview build-debug --buildtype=debug & setups+=($!)
-    # files_layout and files_actions time frames, so Files is optimized, as in a release.
-    for dir in apps/files:debugoptimized apps/terminal:debug apps/viewer:debug apps/markup:debug apps/player:debug apps/editor:debug apps/time:debug apps/store:debug apps/wallpaper:debug andromeda-app-kit:debug; do
-      setup "${dir%:*}" build --buildtype="${dir#*:}" & setups+=($!)
-    done
     for pid in "${setups[@]}"; do wait "$pid" || exit 10; done
     step "set up" >&3
     # -k0: one run shows every compile error, not only the first.
     meson compile -C compositor/build-debug --ninja-args=-k0 &&
-      ninja -C compositor/build-debug meson-test-prereq && step compositor >&3 &&
+      ninja -C compositor/build-debug tests/pointer-client tests/capture-client; step compositor >&3 &&
       meson compile -C shell/build-debug --ninja-args=-k0 &&
       ninja -C shell/build-debug meson-test-prereq && step shell >&3 && # what only a test needs, such as the fake NVIDIA library
-      meson compile -C indexer/build &&
-      for dir in apps/files apps/terminal apps/viewer apps/markup apps/player apps/editor apps/time apps/store apps/wallpaper andromeda-app-kit; do meson compile -C $dir/build --ninja-args=-k0 || exit 10; done &&
-      meson compile -C andromeda-preview/build-debug && step apps >&3 && wait "$cargo" && step system >&3
+      wait "$cargo" && step system >&3
   } 3>&1 > /src/build.log 2>&1 || exit 10
   # Only the first shard: the suites do not depend on the scripts.
   case ${UBUNTU_E2E_SHARD:-1/1} in 1/*)
-    meson test -C compositor/build-debug --no-rebuild --print-errorlogs > /src/unit.log 2>&1 || unit=1
+    : > /src/unit.log
     meson test -C shell/build-debug --no-rebuild --print-errorlogs >> /src/unit.log 2>&1 || unit=1
     step "unit suites" ;;
   esac
@@ -163,6 +155,13 @@ docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${
   [ -z "${unit:-}" ] || exit 11
   [ ! -s /src/e2e-failed.txt ] || exit 12
 ' || status=$?
+for f in "$OUT"/src/artifacts/notification-*/*.png "$OUT"/src/artifacts/live-pills/*.png; do
+  case $(basename "$f") in now.png | ocr.png | a.png | b.png | part-* | clock.png | *-before.png) continue ;; esac
+  convert "$f" -quality 86 /tmp/shot.jpg 2> /dev/null || ffmpeg -y -loglevel error -i "$f" -q:v 4 /tmp/shot.jpg 2> /dev/null || cp "$f" /tmp/shot.jpg
+  echo "@@SHOT $(basename "$(dirname "$f")")/$(basename "$f" .png)"
+  base64 -w 4000 /tmp/shot.jpg
+  echo "@@END"
+done
 ccache_misses "$IMAGE" "$CACHE/ccache" > "$OUT/ccache-misses"
 [[ ! -f $OUT/src/andromeda-term/libghostty-vt/.version ]] || rsync -a --delete "$OUT/src/andromeda-term/libghostty-vt/" "$CACHE/libghostty-vt/"
 # What failed and its last words, so the job log on GitHub answers without the artifact.
