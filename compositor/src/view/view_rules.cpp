@@ -2,13 +2,16 @@
 #include "config/frame_limits.h"
 #include "config/resolve.h"
 #include "config/store.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
 #include "core/render_device.h"
-#include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/activity_port.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/output_policy_port.h"
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
@@ -70,7 +73,7 @@ namespace andromeda {
     WindowRuleState state = ruleState();
     state.alone = alone;
     return resolveWindowRules(
-        config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, state, m_server->uptimeMs()
+        config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, state, m_model.animation.uptimeMs()
     );
   }
 
@@ -372,7 +375,7 @@ namespace andromeda {
     // change to the workspace's tiled set.
     const ResolvedWindowRule rule = resolveWindowRules(
         config(), m_initialRulesAppId, m_initialRulesTitle, m_initialRulesXdgTag, m_initialRulesContentType,
-        m_initialRuleState, m_server->uptimeMs()
+        m_initialRuleState, m_model.animation.uptimeMs()
     );
     // An attached dialog's placement is its parent's, so the placement rules have nothing to act on.
     if (attached()) {
@@ -442,7 +445,7 @@ namespace andromeda {
             }
           }
           if (wasActivated) {
-            m_server->focusPort().focusView(this, FocusReason::Startup);
+            m_model.ports.focus->focusView(this, FocusReason::Startup);
           }
         }
       }
@@ -533,7 +536,7 @@ namespace andromeda {
             && rule.defaultFocused.value_or(false)
             && scratchpadManager->summon(*scratchpadTarget, targetOutput, this)
             && wasActivated) {
-          m_server->focusPort().focusView(this, FocusReason::Startup);
+          m_model.ports.focus->focusView(this, FocusReason::Startup);
         }
       }
     }
@@ -679,7 +682,7 @@ namespace andromeda {
         .alone = isAloneInLayout(),
         .onlyWindow = isOnlyWindowOnWorkspace(),
         .dialog = shellParent() != nullptr,
-        .castTarget = m_server->viewCaptured(*this),
+        .castTarget = m_model.ports.activity->viewCaptured(*this),
         .layout = m_workspace != nullptr ? std::optional{m_workspace->layoutMode()} : std::nullopt,
     };
   }
@@ -701,7 +704,9 @@ namespace andromeda {
       return m_rules;
     }
 
-    m_rules = resolveWindowRules(config(), ruleAppId, ruleTitle, m_xdgTag, m_contentType, state, m_server->uptimeMs());
+    m_rules = resolveWindowRules(
+        config(), ruleAppId, ruleTitle, m_xdgTag, m_contentType, state, m_model.animation.uptimeMs()
+    );
     m_rulesGeneration = generation;
     m_rulesState = state;
     m_rulesAppId = ruleAppId;
@@ -714,7 +719,7 @@ namespace andromeda {
   void View::refreshEffectSelection() {
     applyDynamicRules();
     scheduleFrame();
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
   }
 
   void View::onEffectSelectionIdle(void* data) {
@@ -723,21 +728,21 @@ namespace andromeda {
     if (view->mapped()) {
       view->refreshEffectSelection();
     }
-    view->m_server->modelEvents().settleInputCleared();
+    view->m_model.ports.events->settleInputCleared();
   }
 
   void View::applyDynamicRules(const ResolvedWindowRule* resolved) {
-    const bool frame = m_server->handlingOutputFrame();
+    const bool frame = m_model.animation.handlingOutputFrame();
     if (!frame && m_effectSelectionIdle != nullptr) {
       wl_event_source_remove(m_effectSelectionIdle);
       m_effectSelectionIdle = nullptr;
-      m_server->modelEvents().settleInputCleared();
+      m_model.ports.events->settleInputCleared();
     }
     const ResolvedWindowRule& rule = resolved != nullptr ? *resolved : resolvedRules();
     m_appliedRuleState = ruleState();
     if (const bool allowed = rule.allowShortcutsInhibit.value_or(true); allowed != m_allowShortcutsInhibit) {
       m_allowShortcutsInhibit = allowed;
-      m_server->refreshKeyboardShortcutsInhibitors();
+      m_model.ports.events->refreshKeyboardShortcutsInhibitors();
     }
     const std::optional<TitleBarMode> titleBarMode = rule.titleBar;
     if (m_titleBarMode != titleBarMode) {
@@ -780,7 +785,7 @@ namespace andromeda {
       }
       if (mapped() && before != std::tuple(slot.name, slot.pool, slot.source(), slot.suppressed)) {
         scheduleFrame();
-        m_server->modelEvents().windowsChanged();
+        m_model.ports.events->windowsChanged();
       }
     };
     resolve(EffectKind::Border, config().effects.border, rule.borderEffect);
@@ -794,7 +799,7 @@ namespace andromeda {
     }
     if (paddingChanged || oldRadius != m_decoration.cornerRadius()) {
       // Overview cards lay their rings out from the padding and radius too.
-      if (OverviewPort& overview = m_server->overviewPort(); overview.active()) {
+      if (OverviewPort& overview = *m_model.ports.overview; overview.active()) {
         overview.onViewPresentationChanged(this);
         scheduleFrame();
       }
@@ -822,11 +827,11 @@ namespace andromeda {
     }
     if (const bool backgroundRender = rule.backgroundRender.value_or(false); backgroundRender != m_backgroundRender) {
       m_backgroundRender = backgroundRender;
-      m_server->scheduleSuspensionSync();
+      m_model.ports.activity->scheduleSuspensionSync();
     }
     if (const qos::Rule qosRule = rule.qos.value_or(qos::Rule::Normal); qosRule != m_qosRule) {
       m_qosRule = qosRule;
-      m_server->scheduleQos();
+      m_model.ports.activity->scheduleQos();
     }
     m_presentation.setFullscreenOpaque(fullscreenOpaque());
     syncOverBlack();
@@ -839,7 +844,7 @@ namespace andromeda {
     if (mapped()) {
       // Static effects and frozen clocks may never trigger another animation tick.
       syncAnimationEffects();
-      m_server->refreshOutputPolicies();
+      m_model.ports.outputPolicy->refreshOutputPolicies();
     }
   }
 } // namespace andromeda

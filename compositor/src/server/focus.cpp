@@ -234,6 +234,10 @@ namespace andromeda {
     }
   }
 
+  wlr_surface* FocusManager::focusedSurface() const { return seat()->keyboard_state.focused_surface; }
+
+  wlr_seat* FocusManager::seat() const { return m_server.seat()->wlr(); }
+
   LayerSurface* FocusManager::exclusiveKeyboardLayer() const {
     for (const auto& entry : m_server.layerSurfaces()) {
       if (entry->exclusiveKeyboard()) {

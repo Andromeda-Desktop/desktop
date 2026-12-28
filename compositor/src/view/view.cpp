@@ -1,5 +1,4 @@
 #include "view/view.h"
-#include "view/snap_assist.h"
 
 #include "config/config.h"
 #include "config/resolve.h"
@@ -7,12 +6,14 @@
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
-#include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/activity_port.h"
 #include "model/color_port.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/overlay_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "model/xwayland_port.h"
@@ -22,7 +23,6 @@
 #include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
-#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
 #include "server/toplevel_thumbnail.h"
@@ -199,7 +199,7 @@ namespace andromeda {
     // reveal the wallpaper, another window, or compositor effects.
     m_captureScene = wlr_scene_create();
     if (m_captureScene != nullptr) {
-      if (!m_server->colorPort().registerScene(m_captureScene)) {
+      if (!m_model.ports.color->registerScene(m_captureScene)) {
         kLog.error("failed to register window capture color resolver");
         wlr_scene_node_destroy(&m_captureScene->tree.node);
         m_captureScene = nullptr;
@@ -215,7 +215,7 @@ namespace andromeda {
     }
     if (m_xsurface != nullptr) {
       // Until the first configure places it, the window is drawn at the scale of the output its X position is on.
-      applyXwaylandScale(m_server->xwaylandPort().ordinaryRegionAtX(m_xsurface->x, m_xsurface->y).scale);
+      applyXwaylandScale(m_model.ports.xwayland->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y).scale);
     }
     notifyOutputScale();
 
@@ -274,7 +274,7 @@ namespace andromeda {
       m_setDecorations.notify = onSetDecorations;
       wl_signal_add(&m_xsurface->events.set_decorations, &m_setDecorations);
       m_xShapeChanged.notify = onXwaylandShapeChanged;
-      wl_signal_add(m_server->xwaylandPort().shapeChanged(), &m_xShapeChanged);
+      wl_signal_add(m_model.ports.xwayland->shapeChanged(), &m_xShapeChanged);
       syncXwaylandShape();
     }
 
@@ -409,8 +409,8 @@ namespace andromeda {
     }
     if (walk.secure != m_captureBlocked) {
       m_captureBlocked = walk.secure;
-      m_server->modelEvents().windowsChanged(false);
-      m_server->scheduleSuspensionSync();
+      m_model.ports.events->windowsChanged(false);
+      m_model.ports.activity->scheduleSuspensionSync();
     }
     const bool hidden = walk.secure || m_model.session.locked();
     wlr_scene_node* child = nullptr;
@@ -501,7 +501,7 @@ namespace andromeda {
         m_workspace != nullptr && m_workspace->group() != nullptr ? m_workspace->group()->output() : nullptr;
     if (m_workspace != nullptr) {
       Workspace* previous = m_workspace;
-      if (PointerPort& pointer = m_server->pointerPort();
+      if (PointerPort& pointer = *m_model.ports.pointer;
           pointer.isResizingView(this) && pointer.isResizingWorkspace(previous)) {
         // The resize works on the columns this window is about to leave.
         pointer.resetMode();
@@ -577,7 +577,7 @@ namespace andromeda {
       }
     }
     if (mapped()) {
-      m_server->modelEvents().windowsChanged();
+      m_model.ports.events->windowsChanged();
       syncMinimizeEligibility();
       if (previousOutput != nullptr) {
         previousOutput->updateVrr();
@@ -589,7 +589,7 @@ namespace andromeda {
         output->updateHdr();
       }
     }
-    m_server->overviewPort().onViewWorkspaceChanged(this);
+    m_model.ports.overview->onViewWorkspaceChanged(this);
   }
 
   bool View::attachToAvailableWorkspace(const ResolvedWindowRule& rule, LayoutAttachOrigin origin) {
@@ -747,7 +747,7 @@ namespace andromeda {
       return;
     }
     // The IPC window listing reports visibility.
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
     if (active) {
       enterForeignOutput();
     } else {
@@ -762,7 +762,7 @@ namespace andromeda {
       setBorderFocused(false);
     }
     // Inside a map commit the scene has no buffer for the surface yet; the idle sync reads the settled scene.
-    m_server->scheduleSuspensionSync();
+    m_model.ports.activity->scheduleSuspensionSync();
     if (Output* output = currentOutput()) {
       output->updateHdr();
     }
@@ -774,8 +774,8 @@ namespace andromeda {
     }
     m_tabHidden = hidden;
     syncShown();
-    m_server->overviewPort().onViewPresentationChanged(this);
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.overview->onViewPresentationChanged(this);
+    m_model.ports.events->windowsChanged();
   }
 
   void View::setNodeEnabled(bool placeShows) {
@@ -816,15 +816,13 @@ namespace andromeda {
     wlr_scene_node_set_enabled(&m_sceneTree->node, shown);
     m_decoration.setShadowEnabled(shown);
     if (changed) {
-      m_server->updateIdleInhibit();
+      m_model.ports.activity->updateIdleInhibit();
     }
     // A peeked window that closes, minimizes or leaves the shown workspace must not leave the others faded out.
     if (changed && !shown) {
-      if (DesktopShell* shell = m_server->desktopShell()) {
-        shell->viewHidden(this);
-      }
+      m_model.ports.overlay->viewHidden(this);
     }
-    m_server->scheduleSuspensionSync();
+    m_model.ports.activity->scheduleSuspensionSync();
   }
 
   void View::raiseToTop() {
@@ -833,10 +831,8 @@ namespace andromeda {
       root = parent;
     }
     // A snap group comes up together, under the window that was raised.
-    if (SnapAssist* assist = m_server->snapAssist(); assist != nullptr) {
-      for (View* mate : assist->groupMates(root)) {
-        mate->raiseTransientTree();
-      }
+    for (View* mate : m_model.ports.overlay->snapGroupMates(root)) {
+      mate->raiseTransientTree();
     }
     root->raiseTransientTree();
     if (Workspace* home = workspace()) {
@@ -916,7 +912,7 @@ namespace andromeda {
   }
 
   void View::syncTransientSceneParent() {
-    if (!mapped() || m_workspace == nullptr || placedPinned() || m_server->pointerPort().isDraggingView(this)) {
+    if (!mapped() || m_workspace == nullptr || placedPinned() || m_model.ports.pointer->isDraggingView(this)) {
       return;
     }
 
@@ -1019,11 +1015,11 @@ namespace andromeda {
       return;
     }
 
-    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_seat* seat = m_model.ports.focus->seat();
     wlr_surface* surface = rootSurface();
     // Always clear other views first: the previous seat surface may be a layer, so
     // deactivating only that surface can leave another window's focus border on.
-    m_server->focusPort().deactivateViews(this);
+    m_model.ports.focus->deactivateViews(this);
     static std::uint64_t lastFocusSerial = 0;
     m_focusSerial = ++lastFocusSerial;
 
@@ -1057,7 +1053,7 @@ namespace andromeda {
     if (seat->drag == nullptr && wlr_seat_keyboard_has_grab(seat)) {
       wlr_seat_keyboard_end_grab(seat);
     }
-    m_server->focusPort().enterKeyboard(surface, KeyboardGrab::Respect);
+    m_model.ports.focus->enterKeyboard(surface, KeyboardGrab::Respect);
   }
 
   void View::scheduleFrame() {
@@ -1091,7 +1087,7 @@ namespace andromeda {
     View* self = wl_container_of(listener, self, m_configure);
     self->transitionConfigure(ConfigureEvent::Sent);
     if (self->suspended()) {
-      self->m_server->armBackgroundFrameTimer();
+      self->m_model.ports.activity->armBackgroundFrameTimer();
     }
   }
 
@@ -1261,7 +1257,7 @@ namespace andromeda {
       return;
     }
     m_xdgTag = std::string(tag);
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
     if (mapped()) {
       applyDynamicRules();
     }
@@ -1272,6 +1268,6 @@ namespace andromeda {
       return;
     }
     m_iconName = std::string(name);
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
   }
 } // namespace andromeda

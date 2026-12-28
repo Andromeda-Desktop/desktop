@@ -1,5 +1,7 @@
 #pragma once
 
+#include "model/model_ports.h"
+
 namespace andromeda {
 
   class AnimationLoop;
@@ -9,7 +11,6 @@ namespace andromeda {
   class Screens;
   class SessionState;
   class Windows;
-  struct ModelPorts;
 
   // What windows, screens, workspaces and layer surfaces stand on: one reference per owner. It holds no state and has no
   // function, so nothing can be decided here. Every owner in it outlives the last window and output.

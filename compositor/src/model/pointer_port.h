@@ -4,6 +4,8 @@
 #include <optional>
 
 struct wlr_seat_client;
+struct wlr_surface;
+struct wlr_xdg_toplevel;
 
 namespace andromeda {
 
@@ -38,6 +40,12 @@ namespace andromeda {
     [[nodiscard]] virtual bool isResizingWorkspace(const Workspace* workspace) const = 0;
     // The window a data drag carries, or null.
     [[nodiscard]] virtual View* toplevelDragView() const = 0;
+    // The surface clients see the pointer on, or null.
+    [[nodiscard]] virtual wlr_surface* pointedSurface() const = 0;
+    // A data drag carries `toplevel`, mapped or not.
+    [[nodiscard]] virtual bool dataDragCarries(const wlr_xdg_toplevel* toplevel) const = 0;
+    virtual void viewMapped(View* view, bool tileOnDrop) = 0;
+    virtual void viewUnmapped(View* view) = 0;
     // True when the grab holds `view` or layout state of its workspace, so unmapping `view` must end the grab. A grab
     // on another window and workspace (a floating resize, a move elsewhere) goes on.
     [[nodiscard]] virtual bool grabDependsOn(const View* view) const = 0;

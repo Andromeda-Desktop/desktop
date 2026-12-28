@@ -1,6 +1,7 @@
 #include "config/config.h"
 #include "config/resolve.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
 #include "model/pointer_port.h"
 #include "server/server.h"
 #include "view/size_hints.h"
@@ -78,13 +79,13 @@ namespace andromeda {
     beginResizeAnimation(box->width, box->height);
     animateTo(box->x, box->y);
     syncSsdFrame();
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
     return true;
   }
 
   void View::clearSnapState() {
     if (snapSpot()) {
-      m_server->modelEvents().windowsChanged();
+      m_model.ports.events->windowsChanged();
     }
     transitionPlacement({.event = PlacementEvent::Unsnap});
     m_snapRestore.reset();
@@ -106,7 +107,7 @@ namespace andromeda {
   }
 
   void View::refitFloatingSnapped() {
-    if (!snapSpot() || !canSnap() || scheduledMaximized() || m_server->pointerPort().isDraggingView(this)) {
+    if (!snapSpot() || !canSnap() || scheduledMaximized() || m_model.ports.pointer->isDraggingView(this)) {
       return;
     }
     const auto box = floatingSnappedBox(*snapSpot(), floatingUsableArea());

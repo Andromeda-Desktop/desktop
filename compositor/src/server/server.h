@@ -13,9 +13,12 @@
 #include "input/modifier_tap.h"
 #include "input/shortcuts_inhibit.h"
 #include "input/surface_layouts.h"
+#include "model/activity_port.h"
 #include "model/model_context.h"
 #include "model/model_events.h"
 #include "model/model_ports.h"
+#include "model/output_policy_port.h"
+#include "model/overlay_port.h"
 #include "output/auto_rotate.h"
 #include "output/connector_hdr_state.h"
 #include "output/enable_overrides.h"
@@ -258,7 +261,7 @@ namespace andromeda {
   enum class FocusReason : uint8_t;
   enum class KeyboardGrab : uint8_t;
 
-  class Server final : private ModelEvents {
+  class Server final : private ModelEvents, private ActivityPort, private OutputPolicyPort, private OverlayPort {
   public:
     Server();
     ~Server();
@@ -313,19 +316,19 @@ namespace andromeda {
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
     [[nodiscard]] bool keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const;
     [[nodiscard]] wlr_backend* backend() const { return m_backend; }
-    [[nodiscard]] ContentType surfaceContentType(wlr_surface* surface) const;
+    [[nodiscard]] ContentType surfaceContentType(wlr_surface* surface) const override;
     // The security-context metadata for a restricted client, or null for a
     // client on the ordinary socket.
     [[nodiscard]] const wlr_security_context_v1_state* clientSecurityContext(const wl_client* client) const;
     [[nodiscard]] wlr_export_dmabuf_manager_v1* exportDmabufManager() const { return m_exportDmabufManager; }
     // True while a live cursor session is attached to a capture source of this output.
-    [[nodiscard]] bool hasCopyCaptureFor(const wlr_output* output) const;
+    [[nodiscard]] bool hasCopyCaptureFor(const wlr_output* output) const override;
     // Sends AppsBus `Presenting` when it changes: a non-shell capture session or a mirrored output exists.
-    void updatePresenting();
+    void updatePresenting() override;
     // The game that fills a screen, or null; null while the session is locked.
     [[nodiscard]] View* fullscreenGame() const;
     // Sends AppsBus `Game` and has the QoS tiers follow when fullscreenGame() changes.
-    void updateGame();
+    void updateGame() override;
     [[nodiscard]] wlr_tearing_control_manager_v1* tearingControlManager() const { return m_tearingControlManager; }
     [[nodiscard]] ColorManager* colorManager() const { return m_colorManager.get(); }
     [[nodiscard]] ColorPort& colorPort() const { return *m_ports.color; }
@@ -337,22 +340,20 @@ namespace andromeda {
     // The overview as windows, screens and workspaces reach it: noOverview() while none exists.
     [[nodiscard]] OverviewPort& overviewPort() const { return *m_ports.overview; }
     void setOverviewPort(OverviewPort& port) { m_ports.overview = &port; }
-    [[nodiscard]] ConfigBanner* configBanner() const { return m_configBanner.get(); }
     [[nodiscard]] ShellNotice* shellNotice() const { return m_shellNotice.get(); }
     [[nodiscard]] FpsOverlay* fpsOverlay() const { return m_fpsOverlay.get(); }
     [[nodiscard]] QuitConfirm* quitConfirm() const { return m_quitConfirm.get(); }
     [[nodiscard]] SnapFlyout* snapFlyout() const { return m_snapFlyout.get(); }
     [[nodiscard]] SnapAssist* snapAssist() const { return m_snapAssist.get(); }
     // Closes the Snap Layouts flyout and ends snap assist: on lock, workspace switch, overview open, output removal.
-    void dismissSnapChrome();
+    void dismissSnapChrome() override;
     // Shows the Snap Layouts flyout for `view`: at the window's top centre, or at (x, y) when given (layout coordinates).
     void openSnapLayouts(View& view, bool keyboard, std::optional<std::pair<int, int>> at = std::nullopt);
     [[nodiscard]] StillCapture* stillCapture() const { return m_stillCapture.get(); }
     [[nodiscard]] StillPort& stillPort() const { return *m_ports.still; }
     void setStillPort(StillPort& port) { m_ports.still = &port; }
     // Brings the screen corners in line with [screen_corners] and the output layout.
-    void syncScreenCorners();
-    [[nodiscard]] ScreenCorners* screenCorners() const { return m_screenCorners.get(); }
+    void syncScreenCorners() override;
     [[nodiscard]] wlr_output_layout* outputLayout() const { return m_screens.layout(); }
     [[nodiscard]] InputMethodRelay* inputMethodRelay() const { return m_inputMethodRelay.get(); }
     [[nodiscard]] KeyboardLift* keyboardLift() const { return m_keyboardLift.get(); }
@@ -373,26 +374,21 @@ namespace andromeda {
     void reconcileEffectSelections();
     [[nodiscard]] EffectSlotActionResult
     applyEffectAction(EffectSlot& slot, EffectKind kind, EffectSlotAction action, std::string_view argument);
-    // Nested callbacks can change focus/rules while rendering. Such changes
-    // defer effect selection to the owning view's idle callback.
-    [[nodiscard]] bool handlingOutputFrame() const { return m_outputFrameDepth != 0; }
-    void beginOutputFrame() { ++m_outputFrameDepth; }
-    void endOutputFrame() { --m_outputFrameDepth; }
 
     [[nodiscard]] AnimationLoop& animationLoop() const { return *m_animationLoop; }
     [[nodiscard]] CloseSnapshots& closeSnapshots() const { return m_windows.closeSnapshots(); }
     [[nodiscard]] OutputConfigurator& outputConfigurator() const { return *m_outputConfigurator; }
     // The frame's animation work: one pass of the loop in one scene update, then the finished pictures go. Reports
     // whether anything is still animating.
-    bool tickAnimations(double nowMsec);
+    bool tickAnimations(double nowMsec) override;
     // No animation is running, no workspace has an arrange waiting for the next frame, no output waits for a program
     // to draw a part again, and every mapped window has committed its latest configure.
     [[nodiscard]] bool settled() const;
     // Counts configured-state requests: an IPC reply waits for the configured work its request started.
-    void noteConfiguredRequest() { ++m_configuredCount; }
+    void noteConfiguredRequest() override { ++m_configuredCount; }
     [[nodiscard]] uint64_t configuredRequests() const { return m_configuredCount; }
     [[nodiscard]] bool configuredWorkPending() const;
-    [[nodiscard]] const std::optional<OutputMode>& pendingOutputMode() const { return m_pendingOutputMode; }
+    [[nodiscard]] const std::optional<OutputMode>& pendingOutputMode() const override { return m_pendingOutputMode; }
 #ifdef ANDROMEDA_TEST_IPC
     // Freeze, move and resume the animation clock, and schedule a frame on every output. Moving is false when the
     // clock is not frozen.
@@ -447,11 +443,10 @@ namespace andromeda {
     void dismissConfirmation();
     [[nodiscard]] HintRect& insertHint();
     void hideInsertHint();
-    [[nodiscard]] uint64_t uptimeMs() const;
     [[nodiscard]] SessionLock* sessionLock() const { return m_sessionLock.get(); }
     [[nodiscard]] LockPort& lockPort() const { return *m_ports.lock; }
     void setLockPort(LockPort& port) { m_ports.lock = &port; }
-    ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
+    ConnectorHdrState& connectorHdrState() override { return m_connectorHdrState; }
     // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
     [[nodiscard]] bool lockPending() const;
     [[nodiscard]] const std::string& activeSubmap() const {
@@ -506,18 +501,18 @@ namespace andromeda {
     // frame (see Output::flushDirty). Schedules a frame on every output, so recording is always enough.
     void markDirty(Dirty what);
     // Hand the pending set to the flush and clear it.
-    [[nodiscard]] Dirty takeDirty() {
+    [[nodiscard]] Dirty takeDirty() override {
       const Dirty pending = m_dirty;
       m_dirty = Dirty::None;
       return pending;
     }
-    void relayoutBanner();
+    void relayoutBanner() override;
     // The shell shows the diagnostics when one is bound; the compositor banner only when none is.
     void showConfigDiagnostics();
     // The config-reload action: reads the settings again, and ends a plain start (config/plain_start.h).
     void reloadUserConfig();
-    void relayoutQuitConfirm();
-    void spawn(const char* command, const char* description = nullptr, bool withActivationToken = false);
+    void relayoutQuitConfirm() override;
+    void spawn(const char* command, const char* description = nullptr, bool withActivationToken = false) override;
     void completeIpcLaunch(std::string_view tokenName, pid_t pid);
     // The shell named this live token for a user action (dsk_shell_v1 name_token): QoS keeps the app it names thawed,
     // as for an input-backed token.
@@ -526,27 +521,27 @@ namespace andromeda {
     // Re-evaluate application idle inhibitors after a surface's presentation
     // visibility changes.
     // `dying` is an inhibitor inside its destroy signal: wlroots unlinks it only after the signal.
-    void updateIdleInhibit(const wlr_idle_inhibitor_v1* dying = nullptr);
+    void updateIdleInhibit(const wlr_idle_inhibitor_v1* dying = nullptr) override;
     // A layer surface mapped: the shell drew its first frame, so libinput may start.
-    void layerSurfaceMapped();
+    void layerSurfaceMapped() override;
     // Re-derive every toplevel's suspended state once the current dispatch settles, so a transition that hides and
     // shows a window within one dispatch never reaches the client.
-    void scheduleSuspensionSync();
+    void scheduleSuspensionSync() override;
     // An input of the app QoS tiers changed (docs/qos.md §2).
-    void scheduleQos();
+    void scheduleQos() override;
     // The user starts to reach hidden apps: frozen apps thaw until every hold ends (docs/qos.md §3).
-    void holdQosThawIntent(bool held);
+    void holdQosThawIntent(bool held) override;
     // True while an overview card or a toplevel capture draws `view`'s content off the shared scene.
-    [[nodiscard]] bool viewDrawnOffscreen(const View& view) const;
+    [[nodiscard]] bool viewDrawnOffscreen(const View& view) const override;
     // True while a live image-copy session reads `view`'s toplevel capture source.
-    [[nodiscard]] bool viewCaptured(const View& view) const;
+    [[nodiscard]] bool viewCaptured(const View& view) const override;
     // True while a live image-copy session reads `source`.
     [[nodiscard]] bool sourceCaptured(const wlr_ext_image_capture_source_v1* source) const;
     // True while a client waits to read `output`'s next committed buffer: an image-copy session on the output, or a
     // pending screencopy or export-dmabuf frame.
-    [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const;
+    [[nodiscard]] bool outputCaptureListening(const wlr_output* output) const override;
     // A capture waits to take the output's next buffer itself, past the renderer that would read its capture copy.
-    [[nodiscard]] bool outputExportPending(const wlr_output* output) const;
+    [[nodiscard]] bool outputExportPending(const wlr_output* output) const override;
     // Lock the next group on one physical keyboard, then synchronize matching
     // named layouts across the remaining keyboards.
     bool cycleKeyboardLayout();
@@ -619,7 +614,7 @@ namespace andromeda {
     [[nodiscard]] bool keyboardShortcutsInhibited() const;
     bool toggleKeyboardShortcutsInhibit();
     // Reconcile existing client inhibitors after a window's rule or the user's override changes.
-    void refreshKeyboardShortcutsInhibitors();
+    void refreshKeyboardShortcutsInhibitors() override;
     bool handleWheelBind(WheelDirection direction, uint32_t modifiers);
     // Null when no bind matched or its action declined. A throttled bind still
     // returns its chord so the caller can consume the press.
@@ -645,15 +640,15 @@ namespace andromeda {
     void otherInputUsed();
     void arrangeLayers(wlr_output* output);
     // Re-evaluate each output's policy after keyboard focus or a dynamic window rule changes.
-    void refreshOutputPolicies();
+    void refreshOutputPolicies() override;
     // Syncs every view and layer presence from the settled scene; only the idle that scheduleSuspensionSync adds calls it.
     void syncSuspendedViews();
     [[nodiscard]] Presence layerPresence(const LayerSurface& layer) const;
     // Presence of the mapped view or layer surface that owns surface (root, subsurface or popup); nullopt for none or
     // while a presence sync is pending.
-    [[nodiscard]] std::optional<Presence> surfacePresence(wlr_surface* surface) const;
+    [[nodiscard]] std::optional<Presence> surfacePresence(wlr_surface* surface) const override;
     // Arms the 10 Hz frame-callback tick while a hidden view needs callbacks (see kBackgroundFrameIntervalMs).
-    void armBackgroundFrameTimer();
+    void armBackgroundFrameTimer() override;
     // Match every output's configured `mirror` to a connected source, starting or stopping mirrors as needed.
     void applyConfiguredMirrors();
     // Start or, with a null source, stop a mirror at runtime; windows on the target move to the source, and the change
@@ -662,7 +657,7 @@ namespace andromeda {
     [[nodiscard]] DesktopOutputManager* desktopOutputManager() const { return m_desktopOutputManager.get(); }
     [[nodiscard]] bool isSessionShell(const wl_client* client);
     // Marks the scene trees of the surfaces dsk_surface_v1 leaves out of captures; `changed` may have lost its mark.
-    void syncCaptureExclusion(wlr_surface* changed = nullptr);
+    void syncCaptureExclusion(wlr_surface* changed = nullptr) override;
     [[nodiscard]] DesktopShell* desktopShell() const { return m_desktopShell.get(); }
     [[nodiscard]] const BackgroundEffectManager* backgroundEffects() const { return m_backgroundEffects.get(); }
     [[nodiscard]] DskSurfaceManager* dskSurfaces() const { return m_dskSurfaces.get(); }
@@ -680,12 +675,12 @@ namespace andromeda {
     [[nodiscard]] Output* outputFromWlr(wlr_output* output) const { return m_screens.fromWlr(output); }
     [[nodiscard]] Output* outputAt(double lx, double ly) const { return m_screens.at(lx, ly); }
     [[nodiscard]] Output* outputFromName(const std::string& name) const { return m_screens.fromName(name); }
-    void updateOutputManagerConfig();
+    void updateOutputManagerConfig() override;
     // Change logical desktop membership through the same atomic transaction as
     // wlr-output-management. Unlike DPMS, this displaces and restores views.
     bool setOutputEnabled(Output& output, bool enabled);
     // True while a closed lid holds this built-in panel off the desktop.
-    [[nodiscard]] bool lidHoldsOff(const Output& output);
+    [[nodiscard]] bool lidHoldsOff(const Output& output) override;
     // The panel is off only because of the hold, so opening the lid brings it back: what Settings shows as lid_hold.
     [[nodiscard]] bool lidHoldShown(const Output& output);
     // What Settings shows as rotation: "" for a display that cannot turn by itself, "ready" for one that would, "on"
@@ -712,16 +707,16 @@ namespace andromeda {
     std::string createHeadlessOutput(const std::string& name, std::optional<OutputMode> mode, std::string* error);
     bool destroyOutput(const std::string& name, std::string* error);
 
-    void removeOutput(Output* output);
+    void removeOutput(Output* output) override;
     // Sends closed to every layer surface on `output`, for an output leaving the desktop for good or to mirror.
-    void closeLayerSurfaces(wlr_output* output);
+    void closeLayerSurfaces(wlr_output* output) override;
     void rememberKeyboardInputSource(Keyboard& keyboard);
     // The keyboard synthetic keys run through; null when the seat has none.
     [[nodiscard]] Keyboard* syntheticKeyboard() const;
     void refreshKeyboardLeds();
     [[nodiscard]] bool syncingKeyboardLocks() const;
     void removeKeyboard(Keyboard* keyboard);
-    void removeView(View* view);
+    void removeView(View* view) override;
     void removeLayerSurface(LayerSurface* layerSurface, wlr_output* output);
     void removeSessionLock(SessionLock* lock);
     void activateSessionLock(SessionLock* lock);
@@ -734,7 +729,7 @@ namespace andromeda {
     void darkenForSleep(bool dark);
     void reopenSecondaryCards();
     // An output's configured-state run finished: a sleep may wait for its power-off.
-    void noteOutputSettled();
+    void noteOutputSettled() override;
     void unlockSession();
     [[nodiscard]] bool sessionUnlockAllowed() const { return m_sessionState.unlockAllowed(); }
     // Continuations such as releases and repeats still reset the idle timer, but only a new press or motion may wake
@@ -758,13 +753,12 @@ namespace andromeda {
     void showPopupReturn(std::unique_ptr<PopupReturn> picture);
     // Ends the pictures a new popup in `host` at `box` covers; the motion of the last one, for the popup to go on with.
     [[nodiscard]] std::optional<GrowMotion> takePopupReturn(const wlr_scene_tree* host, const wlr_box& box);
-    // A box local to a layer surface in layout coordinates; nullopt for an empty box or a surface that is no layer.
-    [[nodiscard]] std::optional<wlr_box> layerBoxToLayout(wlr_surface* surface, const wlr_box& box) const;
 
     // Busy cursor of a pending launch (rulebook §10): ends when the window maps, or after 5 s.
     // Returns the launch icon's box when the launch had icon feedback (rulebook P15: the window grows from it).
     // windowAppId names the window in the launch-time log when the launch had no app id hint.
-    std::optional<wlr_box> endLaunchBusy(const std::optional<std::string>& token, std::string_view windowAppId = {});
+    std::optional<wlr_box>
+    endLaunchBusy(const std::optional<std::string>& token, std::string_view windowAppId = {}) override;
 
   private:
     friend class DesktopShell;
@@ -995,6 +989,15 @@ namespace andromeda {
     void configuredWorkEnded() override;
     void viewCommitted() override;
     void settleInputCleared() override;
+    void showScreenCorners(const wlr_output* output, bool shown) override;
+    [[nodiscard]] std::string_view tearingBlocker() const override;
+    void outputPresented(wlr_output* output, const wlr_output_event_present& event) override;
+    [[nodiscard]] const wlr_surface* keyboardSurface() const override;
+    [[nodiscard]] std::vector<View*> snapGroupMates(const View* view) override;
+    void viewUnmapped(const View* view) override;
+    void viewHidden(const View* view) override;
+    void showWindowMenu(const View& view, double lx, double ly) override;
+    void outputFrozen() override;
     void handleWorkspaceCommit(void* data);
     [[nodiscard]] Workspace* workspaceFromHandle(wlr_ext_workspace_handle_v1* handle) const;
     // The live state of every output, for the layout of the connected set; nullopt when two share a saved name.
@@ -1005,7 +1008,7 @@ namespace andromeda {
     void scheduleDisplayLayoutRestore();
     static void onDisplayLayoutRestoreIdle(void* data);
     void restoreDisplayLayout();
-    [[nodiscard]] bool initialOutputEnabled(const Output& output);
+    [[nodiscard]] bool initialOutputEnabled(const Output& output) override;
     // On the desktop by config and session choices, ignoring the lid.
     [[nodiscard]] bool policyOutputEnabled(const Output& output);
     void rememberOutputEnableOverride(const Output& output, bool enabled);
@@ -1109,7 +1112,6 @@ namespace andromeda {
     EffectRegistry m_effects;
     EffectSelection m_effectSelection;
     EffectSlot m_cursorEffectSlot;
-    unsigned m_outputFrameDepth = 0;
     wlr_xdg_shell* m_xdgShell = nullptr;
     wlr_xdg_toplevel_tag_manager_v1* m_xdgToplevelTagManager = nullptr;
     wlr_xdg_decoration_manager_v1* m_xdgDecorationManager = nullptr;
@@ -1146,7 +1148,9 @@ namespace andromeda {
 
   public:
     void failNextConfiguredCommit() { m_failNextConfiguredCommit = true; }
-    [[nodiscard]] bool takeConfiguredCommitFailure() { return std::exchange(m_failNextConfiguredCommit, false); }
+    [[nodiscard]] bool takeConfiguredCommitFailure() override {
+      return std::exchange(m_failNextConfiguredCommit, false);
+    }
 
   private:
     // The one place the session activity changes; returns false for a transition nextActivity rejects.
@@ -1172,7 +1176,6 @@ namespace andromeda {
     trail::Repeats m_actionRepeats;
     std::unique_ptr<GlobalShortcutService> m_globalShortcutService;
     std::vector<std::string> m_activeSubmaps;
-    std::chrono::steady_clock::time_point m_startTime;
 
     std::unique_ptr<GreeterChild> m_greeterChild; // greeter mode only
     ScreenCastCommand m_screenCastCommand;
@@ -1314,11 +1317,11 @@ namespace andromeda {
 
   public:
     // Applies a pending pre-crash placement for `appId`; `consume` drops it once the view maps (docs/resilience.md §5).
-    void applyRestorePlacement(std::string_view appId, ResolvedWindowRule& rule, bool consume);
+    void applyRestorePlacement(std::string_view appId, ResolvedWindowRule& rule, bool consume) override;
     // Applies the placement xdg_session_v1.restore_toplevel asked for `toplevel`; `consume` drops it once it maps.
-    void applyXdgSessionPlacement(wlr_xdg_toplevel* toplevel, ResolvedWindowRule& rule, bool consume);
+    void applyXdgSessionPlacement(wlr_xdg_toplevel* toplevel, ResolvedWindowRule& rule, bool consume) override;
     // Records where the session window of `toplevel` is before it unmaps.
-    void xdgSessionWindowUnmapping(wlr_xdg_toplevel* toplevel);
+    void xdgSessionWindowUnmapping(wlr_xdg_toplevel* toplevel) override;
     // Writes session.json and the xdg session store at most once a second (docs/resilience.md §5).
     void scheduleSessionSave();
 

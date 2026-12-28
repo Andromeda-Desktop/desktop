@@ -1,9 +1,10 @@
 #include "config/config.h"
 #include "config/resolve.h"
 #include "core/log.h"
-#include "input/seat.h"
+#include "layer/layer_surface.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
@@ -28,7 +29,7 @@ namespace andromeda {
     if (m_foreign != nullptr) {
       wlr_foreign_toplevel_handle_v1_set_activated(m_foreign, activated);
     }
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
   }
 
   void View::updateForeignIdentity(bool titleOnly) {
@@ -43,7 +44,7 @@ namespace andromeda {
       };
       wlr_ext_foreign_toplevel_handle_v1_update_state(m_extForeign, &state);
     }
-    m_server->modelEvents().windowsChanged(!titleOnly);
+    m_model.ports.events->windowsChanged(!titleOnly);
   }
 
   void View::updateForeignState() {
@@ -173,15 +174,15 @@ namespace andromeda {
         workspace != nullptr && !workspace->active()
     );
     // A click on the dock, a bar or their popups activated the window: the pointer is already where the user wants it.
-    wlr_surface* pointed = m_server->seat()->wlr()->pointer_state.focused_surface;
+    wlr_surface* pointed = m_model.ports.pointer->pointedSurface();
     const bool fromShellClick = pointed != nullptr
         && (wlr_layer_surface_v1_try_from_wlr_surface(wlr_surface_get_root_surface(pointed)) != nullptr
             || wlr_xdg_popup_try_from_wlr_surface(wlr_surface_get_root_surface(pointed)) != nullptr);
-    m_server->focusPort().focusView(this, FocusReason::ForeignActivation);
+    m_model.ports.focus->focusView(this, FocusReason::ForeignActivation);
     const auto& pointer = config().input.cursor;
     const bool follows = workspace != nullptr ? pointer.followsFocusIn(workspace->layoutMode()) : pointer.followsFocus;
-    if (follows && !fromShellClick && !m_server->overviewPort().active()) {
-      m_server->pointerPort().warpToView(*this);
+    if (follows && !fromShellClick && !m_model.ports.overview->active()) {
+      m_model.ports.pointer->warpToView(*this);
     }
   }
 
@@ -201,7 +202,7 @@ namespace andromeda {
 
   void View::handleForeignRectangle(void* data) {
     const auto* event = static_cast<wlr_foreign_toplevel_handle_v1_set_rectangle_event*>(data);
-    m_dockIconBox = m_server->layerBoxToLayout(event->surface, {event->x, event->y, event->width, event->height});
+    m_dockIconBox = LayerSurface::boxToLayout(event->surface, {event->x, event->y, event->width, event->height});
   }
 
   void View::handleForeignDestroy() {

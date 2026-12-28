@@ -1096,8 +1096,11 @@ namespace andromeda {
             .ports = m_ports,
         },
         m_effects(*this) {
+    m_ports.activity = this;
     m_ports.focus = m_focus.get();
     m_ports.events = this;
+    m_ports.outputPolicy = this;
+    m_ports.overlay = this;
     m_nested = nestedSession();
 
     m_device.setDisplay(wl_display_create());
@@ -1269,7 +1272,7 @@ namespace andromeda {
       for (const auto& view : views()) {
         const char* id = view->extForeignIdentifier();
         if (id != nullptr && identifier == id) {
-          view->setDockIconBox(layerBoxToLayout(surface, box));
+          view->setDockIconBox(LayerSurface::boxToLayout(surface, box));
           return;
         }
       }
@@ -2190,11 +2193,11 @@ namespace andromeda {
         m_restorePlacements.push_back({.appId = appId->get<std::string>(), .placement = std::move(*placement)});
       }
     }
-    m_restorePlacementDeadlineMs = uptimeMs() + 120000;
+    m_restorePlacementDeadlineMs = m_animationLoop->uptimeMs() + 120000;
   }
 
   void Server::applyRestorePlacement(std::string_view appId, ResolvedWindowRule& rule, bool consume) {
-    if (m_restorePlacements.empty() || uptimeMs() > m_restorePlacementDeadlineMs) {
+    if (m_restorePlacements.empty() || m_animationLoop->uptimeMs() > m_restorePlacementDeadlineMs) {
       m_restorePlacements.clear();
       return;
     }
@@ -2672,7 +2675,7 @@ namespace andromeda {
       reconcileLidState();
     }
 
-    m_startTime = std::chrono::steady_clock::now();
+    m_animationLoop->markStarted();
     m_startupRulesTimer = wl_event_loop_add_timer(loop, onStartupRulesTimer, this);
     if (m_startupRulesTimer != nullptr) {
       wl_event_source_timer_update(m_startupRulesTimer, kStartupRuleDurationMs);
@@ -3413,11 +3416,6 @@ namespace andromeda {
     return true;
   }
 
-  uint64_t Server::uptimeMs() const {
-    const auto diff = std::chrono::steady_clock::now() - m_startTime;
-    return std::chrono::duration_cast<std::chrono::milliseconds>(diff).count();
-  }
-
   void Server::dismissSnapChrome() {
     if (m_snapFlyout != nullptr && m_snapFlyout->active()) {
       m_snapFlyout->close(false);
@@ -3425,6 +3423,65 @@ namespace andromeda {
     if (m_snapAssist != nullptr) {
       m_snapAssist->end(false);
     }
+  }
+
+  std::vector<View*> Server::snapGroupMates(const View* view) {
+    return m_snapAssist != nullptr ? m_snapAssist->groupMates(view) : std::vector<View*>{};
+  }
+
+  void Server::viewUnmapped(const View* view) {
+    // The flyout's view reference clears later in the unmap; left open it would keep the sheet and its keys with no
+    // window.
+    if (m_snapFlyout != nullptr && m_snapFlyout->active() && m_snapFlyout->view() == view) {
+      m_snapFlyout->close(false);
+    }
+  }
+
+  void Server::viewHidden(const View* view) {
+    if (m_desktopShell != nullptr) {
+      m_desktopShell->viewHidden(view);
+    }
+  }
+
+  void Server::showWindowMenu(const View& view, double lx, double ly) {
+    if (m_desktopShell != nullptr) {
+      m_desktopShell->showWindowMenu(view, lx, ly);
+    }
+  }
+
+  void Server::outputFrozen() {
+    if (m_desktopShell != nullptr) {
+      m_desktopShell->outputFrozen();
+    }
+  }
+
+  void Server::outputPresented(wlr_output* output, const wlr_output_event_present& event) {
+    if (m_fpsOverlay != nullptr && m_fpsOverlay->visible()) {
+      m_fpsOverlay->onPresent(output, event);
+    }
+  }
+
+  const wlr_surface* Server::keyboardSurface() const {
+    return m_keyboardLift != nullptr ? m_keyboardLift->surface() : nullptr;
+  }
+
+  void Server::showScreenCorners(const wlr_output* output, bool shown) {
+    if (m_screenCorners != nullptr) {
+      m_screenCorners->setShown(output, shown);
+    }
+  }
+
+  std::string_view Server::tearingBlocker() const {
+    if (m_configBanner != nullptr && m_configBanner->visible()) {
+      return "configuration banner visible";
+    }
+    if (m_shellNotice != nullptr && m_shellNotice->visible()) {
+      return "missing shell notice visible";
+    }
+    if (m_quitConfirm != nullptr && m_quitConfirm->visible()) {
+      return "quit confirmation visible";
+    }
+    return {};
   }
 
   void Server::openSnapLayouts(View& view, bool keyboard, std::optional<std::pair<int, int>> at) {

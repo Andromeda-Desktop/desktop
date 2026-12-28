@@ -748,6 +748,16 @@ namespace andromeda {
     return std::holds_alternative<ScrollDragGrab>(m_grab);
   }
 
+  wlr_surface* Cursor::pointedSurface() const { return m_server->seat()->wlr()->pointer_state.focused_surface; }
+
+  bool Cursor::dataDragCarries(const wlr_xdg_toplevel* toplevel) const {
+    return m_server->seat()->toplevelDrags().attached(toplevel);
+  }
+
+  void Cursor::viewMapped(View* view, bool tileOnDrop) { m_server->seat()->toplevelDrags().mapped(view, tileOnDrop); }
+
+  void Cursor::viewUnmapped(View* view) { m_server->seat()->toplevelDrags().unmapped(view); }
+
   bool Cursor::isDraggingView(const View* view) const {
     if (view == nullptr) {
       return false;

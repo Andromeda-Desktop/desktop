@@ -1,11 +1,12 @@
 #include "core/log.h"
 #include "core/session_state.h"
 #include "input/input_settings.h"
-#include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/overlay_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
@@ -13,11 +14,9 @@
 #include "scene/effect_registry.h"
 #include "scene/scene_layers.h"
 #include "scene/surface_blur.h"
-#include "server/desktop_shell.h"
 #include "server/server.h"
 #include "server/session_settings.h"
 #include "view/view.h"
-#include "view/snap_assist.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
 }
@@ -105,24 +104,24 @@ namespace andromeda {
       return;
     }
     if (m_toplevel == nullptr) {
-      m_server->pointerPort().beginClientMove(this, nullptr, 0);
+      m_model.ports.pointer->beginClientMove(this, nullptr, 0);
       return;
     }
     auto* event = static_cast<wlr_xdg_toplevel_move_event*>(data);
-    m_server->pointerPort().beginClientMove(this, event->seat, event->serial);
+    m_model.ports.pointer->beginClientMove(this, event->seat, event->serial);
   }
 
   void View::handleRequestResize(void* data) {
     if (m_toplevel == nullptr) {
-      m_server->pointerPort().beginClientResize(this, nullptr, 0, static_cast<wlr_xwayland_resize_event*>(data)->edges);
+      m_model.ports.pointer->beginClientResize(this, nullptr, 0, static_cast<wlr_xwayland_resize_event*>(data)->edges);
       return;
     }
     auto* event = static_cast<wlr_xdg_toplevel_resize_event*>(data);
-    m_server->pointerPort().beginClientResize(this, event->seat, event->serial, event->edges);
+    m_model.ports.pointer->beginClientResize(this, event->seat, event->serial, event->edges);
   }
 
   void View::leaveGrab() {
-    if (PointerPort& pointer = m_server->pointerPort(); pointer.isDraggingView(this) || pointer.isResizingView(this)) {
+    if (PointerPort& pointer = *m_model.ports.pointer; pointer.isDraggingView(this) || pointer.isResizingView(this)) {
       pointer.resetMode();
     }
   }
@@ -235,7 +234,7 @@ namespace andromeda {
     if (tiled() || !mapped() || !floatingMaximized() || m_workspace == nullptr || scheduledFullscreen()) {
       return;
     }
-    if (m_server->pointerPort().isDraggingView(this)) {
+    if (m_model.ports.pointer->isDraggingView(this)) {
       return;
     }
     const wlr_box box = floatingMaximizedBox(maximizedUsableArea());
@@ -320,12 +319,11 @@ namespace andromeda {
   // A right-click on a header the app draws itself: xdg-shell gives the point from the window's top-left corner.
   void View::handleRequestWindowMenu(void* data) {
     const auto* event = static_cast<wlr_xdg_toplevel_show_window_menu_event*>(data);
-    DesktopShell* shell = m_server->desktopShell();
-    if (!mapped() || shell == nullptr || m_model.session.locked() || event->seat->seat != m_server->seat()->wlr()) {
+    if (!mapped() || m_model.session.locked() || event->seat->seat != m_model.ports.focus->seat()) {
       return;
     }
     const wlr_box box = committedContentBox();
-    shell->showWindowMenu(
+    m_model.ports.overlay->showWindowMenu(
         *this, layoutX() + std::clamp(event->x, 0, std::max(0, box.width - 1)),
         layoutY() + std::clamp(event->y, 0, std::max(0, box.height - 1))
     );
@@ -342,8 +340,8 @@ namespace andromeda {
     if (!minimizable()
         || scheduledFullscreen()
         || currentFullscreen()
-        || m_server->pointerPort().isDraggingView(this)
-        || m_server->pointerPort().isResizingView(this)) {
+        || m_model.ports.pointer->isDraggingView(this)
+        || m_model.ports.pointer->isResizingView(this)) {
       return false;
     }
     setMinimized(true);
@@ -354,7 +352,7 @@ namespace andromeda {
     if (m_minimized == minimized) {
       return;
     }
-    const View* keyboardView = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
+    const View* keyboardView = View::fromSurface(m_model.ports.focus->focusedSurface());
     const bool heldKeyboard = keyboardView != nullptr && keyboardView->placementRoot() == this;
     if (minimized) {
       minimizeIntoDock();
@@ -367,9 +365,9 @@ namespace andromeda {
     m_hiddenTile.reset();
     if (minimized) {
       m_minimizeSerial = ++gNextMinimizeSerial;
-    } else if (SnapAssist* assist = m_server->snapAssist(); assist != nullptr) {
+    } else {
       // Restoring one window of a snap group restores the group.
-      for (View* mate : assist->groupMates(this)) {
+      for (View* mate : m_model.ports.overlay->snapGroupMates(this)) {
         mate->setMinimized(false);
       }
     }
@@ -383,9 +381,9 @@ namespace andromeda {
     if (m_xsurface != nullptr) {
       wlr_xwayland_surface_set_minimized(m_xsurface, minimized);
     }
-    m_server->overviewPort().onViewPresentationChanged(this);
-    m_server->modelEvents().windowsChanged();
-    m_server->pointerPort().invalidateHoverFocus();
+    m_model.ports.overview->onViewPresentationChanged(this);
+    m_model.ports.events->windowsChanged();
+    m_model.ports.pointer->invalidateHoverFocus();
     if (!minimized || m_workspace == nullptr) {
       return;
     }
@@ -393,7 +391,7 @@ namespace andromeda {
     if (workspace->focusedView() == this) {
       if (View* replacement = workspace->focusReplacementForRemoval(this)) {
         if (workspace->active() && !m_model.session.locked()) {
-          m_server->focusPort().focusView(replacement, FocusReason::Directional);
+          m_model.ports.focus->focusView(replacement, FocusReason::Directional);
         } else {
           workspace->setFocusedView(replacement);
         }
@@ -410,12 +408,12 @@ namespace andromeda {
     }
     if (heldKeyboard) {
       // Nothing else on the workspace took the keyboard, so clear it rather than leave it on a hidden window.
-      keyboardView = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
+      keyboardView = View::fromSurface(m_model.ports.focus->focusedSurface());
       if (keyboardView != nullptr && keyboardView->placementRoot() == this) {
-        m_server->focusPort().refocus(workspace->group() != nullptr ? workspace->group()->output() : nullptr);
+        m_model.ports.focus->refocus(workspace->group() != nullptr ? workspace->group()->output() : nullptr);
       }
     }
-    m_server->pointerPort().refocusAfterSceneChange();
+    m_model.ports.pointer->refocusAfterSceneChange();
   }
 
   void View::syncMinimizeEligibility() {
@@ -655,7 +653,7 @@ namespace andromeda {
 
   void View::handleSetParent() {
     if (m_xsurface != nullptr) {
-      m_server->focusPort().xwaylandHintsChanged(this);
+      m_model.ports.focus->xwaylandHintsChanged(this);
     }
     if (mapped()) {
       reconcileAttachment();
@@ -672,7 +670,7 @@ namespace andromeda {
       raiseToTop();
     }
     // The IPC window listing reports the parent.
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
   }
 
   void View::recordOpeningParentRequest(bool parentRequested) {
@@ -801,7 +799,7 @@ namespace andromeda {
   }
 
   void View::applyPinnedState() {
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
     restorePinnedSceneParent();
     if (m_workspace != nullptr) {
       m_workspace->syncViewPresentation(this);
@@ -809,7 +807,7 @@ namespace andromeda {
         m_workspace->group()->output()->requestFrame();
       }
     }
-    m_server->overviewPort().onViewPinnedChanged(this);
+    m_model.ports.overview->onViewPinnedChanged(this);
   }
 
   void View::togglePinned() { setPinned(!placedPinned(), true); }
@@ -830,7 +828,7 @@ namespace andromeda {
       transitionPlacement({.event = fromTile ? PlacementEvent::PinTile : PlacementEvent::Pin});
       applyPinnedState();
       if (focus) {
-        m_server->focusPort().focusView(this, FocusReason::Startup);
+        m_model.ports.focus->focusView(this, FocusReason::Startup);
       }
       refreshStateRuleEffects();
       // A float pins without touching the layout, so the occupancy questions need a pass of their own.
@@ -842,10 +840,10 @@ namespace andromeda {
 
     const bool restoreTiled = restoresTiledOnUnpin();
     transitionPlacement({.event = PlacementEvent::Unpin});
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
     if (restoreTiled) {
       setFloating(false, focus);
-      m_server->overviewPort().onViewPinnedChanged(this);
+      m_model.ports.overview->onViewPinnedChanged(this);
       return;
     }
     if (m_workspace != nullptr) {
@@ -855,7 +853,7 @@ namespace andromeda {
       m_workspace->syncViewPresentation(this);
     }
     setNodeEnabled(m_onActiveWorkspace);
-    m_server->overviewPort().onViewPinnedChanged(this);
+    m_model.ports.overview->onViewPinnedChanged(this);
     refreshStateRuleEffects();
     if (m_workspace != nullptr) {
       m_workspace->markArrange();
@@ -915,7 +913,7 @@ namespace andromeda {
     if (!floating && m_minimized) {
       setMinimized(false);
     }
-    if (m_server->pointerPort().isResizingView(this)) {
+    if (m_model.ports.pointer->isResizingView(this)) {
       leaveGrab();
     }
     if (!floating) {
@@ -1054,10 +1052,10 @@ namespace andromeda {
       // Keep the focus ring when floating a tiled window.
       showDecorations(true);
       if (focus) {
-        m_server->focusPort().focusView(this, FocusReason::Startup);
+        m_model.ports.focus->focusView(this, FocusReason::Startup);
       }
       updateForeignState();
-      m_server->overviewPort().onViewFloatingChanged(this);
+      m_model.ports.overview->onViewFloatingChanged(this);
       refreshStateRuleEffects();
       return;
     }
@@ -1095,7 +1093,7 @@ namespace andromeda {
     applyCornerRadius();
     updateShadow();
     if (focus) {
-      m_server->focusPort().focusView(this, FocusReason::Startup);
+      m_model.ports.focus->focusView(this, FocusReason::Startup);
     }
     // setFullscreen(true) is not re-run on this path, so its scroll snap does not happen; without it the strip can rest
     // showing the neighbor column beside a viewport-wide fullscreen column.
@@ -1124,9 +1122,9 @@ namespace andromeda {
     }
     updateForeignState();
     if (unpinning) {
-      m_server->overviewPort().onViewPinnedChanged(this);
+      m_model.ports.overview->onViewPinnedChanged(this);
     } else {
-      m_server->overviewPort().onViewFloatingChanged(this);
+      m_model.ports.overview->onViewFloatingChanged(this);
     }
     refreshStateRuleEffects();
   }
@@ -1268,20 +1266,20 @@ namespace andromeda {
       }
     }
     if (unpinning) {
-      m_server->overviewPort().onViewPinnedChanged(this);
+      m_model.ports.overview->onViewPinnedChanged(this);
     }
     if (fullscreen && mapped() && m_onActiveWorkspace) {
-      LayerSurface* layer = LayerSurface::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
+      LayerSurface* layer = LayerSurface::fromSurface(m_model.ports.focus->focusedSurface());
       if (layer != nullptr && layer->output() == currentOutput() && !layer->acceptsKeyboard()) {
-        m_server->focusPort().focusView(this, FocusReason::Startup);
+        m_model.ports.focus->focusView(this, FocusReason::Startup);
       }
     }
     if (refreshHoverFocus) {
       // A client-side fullscreen exit, such as leaving a browser video, bypasses the compositor action that normally
       // invalidates hover focus. The restored scene may put another tile beneath a stationary pointer, so its next
       // eligible motion must re-run focus selection even without crossing a border.
-      m_server->pointerPort().invalidateHoverFocus();
-      m_server->pointerPort().refocusAfterSceneChange();
+      m_model.ports.pointer->invalidateHoverFocus();
+      m_model.ports.pointer->refocusAfterSceneChange();
     }
     refreshStateRuleEffects();
   }

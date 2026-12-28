@@ -1,12 +1,13 @@
 #include "output/screen_freeze.h"
 
 #include "core/log.h"
+#include "model/model_context.h"
+#include "model/overlay_port.h"
 #include "model/still_port.h"
 #include "output/held_frame.h"
 #include "output/output.h"
 #include "scene/appearance_settings.h"
 #include "server/color_description.h"
-#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
 #include "wlr.h"
@@ -67,8 +68,8 @@ namespace andromeda {
 
   void ScreenFreeze::abandon() {
     const bool unanswered = themeFreezeUnanswered(std::exchange(m_phase, FreezePhase::Idle));
-    if (unanswered && m_server.desktopShell() != nullptr) {
-      m_server.desktopShell()->outputFrozen();
+    if (unanswered) {
+      m_server.model().ports.overlay->outputFrozen();
     }
   }
 
@@ -94,11 +95,11 @@ namespace andromeda {
     if (*next != Idle) {
       wlr_output_schedule_frame(m_output.wlr());
     }
-    if (themeFreezeUnanswered(from) && !themeFreezeUnanswered(*next) && m_server.desktopShell() != nullptr) {
-      m_server.desktopShell()->outputFrozen();
+    if (themeFreezeUnanswered(from) && !themeFreezeUnanswered(*next)) {
+      m_server.model().ports.overlay->outputFrozen();
     }
     if (*next == Idle) {
-      m_server.stillPort().screenIdle();
+      m_server.model().ports.still->screenIdle();
     }
     return true;
   }
@@ -231,7 +232,7 @@ namespace andromeda {
   int ScreenFreeze::onTimer(void* data) {
     auto* self = static_cast<ScreenFreeze*>(data);
     if (stillCapturingPhase(self->m_phase)) {
-      self->m_server.stillPort().captureFailed(self->m_output);
+      self->m_server.model().ports.still->captureFailed(self->m_output);
       return 0;
     }
     if (themeCapturingPhase(self->m_phase)) {

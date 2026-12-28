@@ -1,9 +1,10 @@
 #include "core/tracy.h"
 #include "design_tokens.h"
-#include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/layout_mode.h"
 #include "layout/scrolling.h"
+#include "model/model_context.h"
+#include "model/model_events.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
@@ -146,7 +147,7 @@ namespace andromeda {
     if (previousHeight != titleBarHeight()) {
       if (m_workspace != nullptr)
         m_workspace->markArrange();
-      m_server->modelEvents().windowsChanged();
+      m_model.ports.events->windowsChanged();
     }
     if ((titleBarHeight() > 0 || !tiled()) && m_ssdFrame == nullptr) {
       m_ssdFrame = std::make_unique<SsdFrame>(chromeParent(), TabLabelCache::shared(), m_sceneTree);
@@ -166,7 +167,7 @@ namespace andromeda {
     m_ssdFrame->setFocusLevel(static_cast<float>(m_focusLevel.current()));
     m_ssdFrame->setAlphas(chromeAlpha(), m_fadeAlpha * overlayOpacity());
     m_ssdFrame->setBlurOptions(blurOptions());
-    m_ssdFrame->setBlurLive(m_server->pointerPort().isDraggingView(this));
+    m_ssdFrame->setBlurLive(m_model.ports.pointer->isDraggingView(this));
     const wlr_box content =
         m_presentedBox.width > 0 && m_presentedBox.height > 0 ? m_presentedBox : committedContentBox();
     layoutChromeAttachment(content.width, content.height);
@@ -205,7 +206,7 @@ namespace andromeda {
 
     const auto& animation = animationSettings();
     const double focusLevel = focused ? 1.0 : 0.0;
-    const OverviewPort& overview = m_server->overviewPort();
+    const OverviewPort& overview = *m_model.ports.overview;
     const bool visible = shown() || (overview.active() && m_workspace != nullptr);
     // A window with no title bar, tab bar or dimming shadow looks the same at every level: its frames would be wasted.
     const bool levelShows = titleBarHeight() > 0 || m_chromeAttachment != nullptr || m_decoration.focusLevelShows();
@@ -287,7 +288,7 @@ namespace andromeda {
     }
     m_urgent = urgent;
     announceUrgency();
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
   }
 
   bool View::wantsAttention() const {

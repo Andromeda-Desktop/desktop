@@ -1,4 +1,3 @@
-#include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/layout_settings.h"
 #include "layout/scrolling.h"
@@ -85,7 +84,7 @@ namespace andromeda {
   }
 
   wlr_box View::openingUsableArea(Output* targetOutput, bool floats) const {
-    const PointerPosition pointer = m_server->pointerPort().position().value_or(PointerPosition{});
+    const PointerPosition pointer = m_model.ports.pointer->position().value_or(PointerPosition{});
     if (targetOutput == nullptr) {
       return m_model.screens.usableAreaAt(pointer.x, pointer.y, floats);
     }
@@ -120,7 +119,7 @@ namespace andromeda {
     if (tiled() || !mapped() || attached() || scheduledFullscreen() || scheduledMaximized() || sizeGrabActive()) {
       return std::nullopt;
     }
-    if (m_server->pointerPort().isDraggingView(this)) {
+    if (m_model.ports.pointer->isDraggingView(this)) {
       return std::nullopt;
     }
     const wlr_box usable = floatingUsableArea();
@@ -169,7 +168,7 @@ namespace andromeda {
     if (attached()
         || snapSpot()
         || sizeGrabActive()
-        || m_server->pointerPort().isDraggingView(this)
+        || m_model.ports.pointer->isDraggingView(this)
         || before.width <= 0
         || before.height <= 0
         || usable.width <= 0
@@ -432,7 +431,7 @@ namespace andromeda {
     if (position) {
       m_floating.rememberPositionFraction(*origin, usable);
     } else if (passiveXwaylandUtility()) {
-      const XwaylandRegion region = m_server->xwaylandPort().ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
+      const XwaylandRegion region = m_model.ports.xwayland->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
       setPosition(region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
       return;
     } else if (const View* parent = transientParent()) {
@@ -504,7 +503,7 @@ namespace andromeda {
   void View::sendFloatingSize(int width, int height) {
     const wlr_box content = committedContentBox();
     const wlr_surface* surface = rootSurface();
-    const bool pointerResize = !tiled() && m_server->pointerPort().isResizingView(this);
+    const bool pointerResize = !tiled() && m_model.ports.pointer->isResizingView(this);
     m_xwaylandResizeConfigurePending = pointerResize && m_xsurface != nullptr;
     const uint32_t serial = configureSize(width, height);
     m_floating.recordSizeRequest(width, height, serial);
@@ -814,8 +813,7 @@ namespace andromeda {
     const auto own = std::exchange(m_ownFloatSize, ClientSize{.width = geo.width, .height = geo.height});
     const auto openingSize = m_openingFloatingSize;
     m_openingFloatingSize.reset();
-    const bool placeNew =
-        std::exchange(m_placeWhenClientSized, false) && !m_server->pointerPort().isDraggingView(this);
+    const bool placeNew = std::exchange(m_placeWhenClientSized, false) && !m_model.ports.pointer->isDraggingView(this);
     if ((requested && (geo.width != (*requested)[0] || geo.height != (*requested)[1]))
         || (openingSize && (geo.width != (*openingSize)[0] || geo.height != (*openingSize)[1]))) {
       beginResizeAnimation(geo.width, geo.height);

@@ -32,6 +32,7 @@ struct fx_effect_shader;
 
 namespace andromeda {
 
+  class ActivityPort;
   class DwindleLayout;
   class MasterStackLayout;
   class Output;
@@ -599,15 +600,15 @@ namespace andromeda {
     // A workspace slide shows the neighbours' windows: frozen apps thaw while one runs.
     class ThawHold {
     public:
-      explicit ThawHold(Server* server);
-      ThawHold(ThawHold&& other) noexcept : m_server(std::exchange(other.m_server, nullptr)) {}
+      explicit ThawHold(ActivityPort* activity);
+      ThawHold(ThawHold&& other) noexcept : m_activity(std::exchange(other.m_activity, nullptr)) {}
       ThawHold& operator=(ThawHold&&) = delete;
       ThawHold(const ThawHold&) = delete;
       ThawHold& operator=(const ThawHold&) = delete;
       ~ThawHold();
 
     private:
-      Server* m_server = nullptr;
+      ActivityPort* m_activity = nullptr;
     };
     void beginReveal(Slide& slide);
     static void unbindReveal(Slide& slide, Workspace* workspace);

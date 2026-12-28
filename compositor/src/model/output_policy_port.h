@@ -1,0 +1,45 @@
+#pragma once
+
+#include <optional>
+
+struct wlr_output;
+
+namespace andromeda {
+
+  class ConnectorHdrState;
+  class Output;
+  struct OutputMode;
+
+  // What an output asks of the rules over all screens and tells them. Server implements it.
+  class OutputPolicyPort {
+  public:
+    OutputPolicyPort(const OutputPolicyPort&) = delete;
+    OutputPolicyPort& operator=(const OutputPolicyPort&) = delete;
+
+    // Publishes the live state of every output to the clients that manage them.
+    virtual void updateOutputManagerConfig() = 0;
+    // Re-evaluate each output's policy after keyboard focus or a dynamic window rule changes.
+    virtual void refreshOutputPolicies() = 0;
+    // Sends closed to every layer surface on `output`, for an output leaving the desktop for good or to mirror.
+    virtual void closeLayerSurfaces(wlr_output* output) = 0;
+    virtual void removeOutput(Output* output) = 0;
+    // True while a closed lid holds this built-in panel off the desktop.
+    [[nodiscard]] virtual bool lidHoldsOff(const Output& output) = 0;
+    [[nodiscard]] virtual bool initialOutputEnabled(const Output& output) = 0;
+    // The mode a headless output asked for while it is created.
+    [[nodiscard]] virtual const std::optional<OutputMode>& pendingOutputMode() const = 0;
+    [[nodiscard]] virtual ConnectorHdrState& connectorHdrState() = 0;
+
+    // Counts configured-state requests: an IPC reply waits for the configured work its request started.
+    virtual void noteConfiguredRequest() = 0;
+    // An output's configured-state run finished: a sleep may wait for its power-off.
+    virtual void noteOutputSettled() = 0;
+    // A test asked the next configured commit to fail; the answer clears the request.
+    [[nodiscard]] virtual bool takeConfiguredCommitFailure() = 0;
+
+  protected:
+    OutputPolicyPort() = default;
+    ~OutputPolicyPort() = default;
+  };
+
+} // namespace andromeda

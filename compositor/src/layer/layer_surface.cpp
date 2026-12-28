@@ -20,9 +20,11 @@ extern "C" {
 #include "core/dirty.h"
 #include "core/log.h"
 #include "core/session_state.h"
-#include "input/seat.h"
+#include "model/activity_port.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/output_policy_port.h"
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "output/screens.h"
@@ -319,6 +321,17 @@ namespace andromeda {
 
   } // namespace
 
+  std::optional<wlr_box> LayerSurface::boxToLayout(wlr_surface* surface, const wlr_box& box) {
+    const LayerSurface* layer = surface != nullptr ? LayerSurface::fromSurface(surface) : nullptr;
+    if (layer == nullptr || layer->scene() == nullptr || box.width <= 0 || box.height <= 0) {
+      return std::nullopt;
+    }
+    int x = 0;
+    int y = 0;
+    wlr_scene_node_coords(&layer->scene()->tree->node, &x, &y);
+    return wlr_box{x + box.x, y + box.y, box.width, box.height};
+  }
+
   LayerSurface* LayerSurface::fromSurface(wlr_surface* surface) {
     wlr_surface* walk = surface;
     while (walk != nullptr) {
@@ -387,7 +400,8 @@ namespace andromeda {
     m_sceneDestroy.notify = onSceneDestroy;
     wl_signal_add(&m_scene->tree->node.events.destroy, &m_sceneDestroy);
 
-    m_rule = resolveLayerRules(config(), ruleText(m_layerSurface->namespace_), layerOf(layer), m_server->uptimeMs());
+    m_rule =
+        resolveLayerRules(config(), ruleText(m_layerSurface->namespace_), layerOf(layer), m_model.animation.uptimeMs());
     m_scene->tree->node.data = sceneNodeData(this);
     m_layerSurface->data = this;
 
@@ -805,7 +819,7 @@ namespace andromeda {
   }
 
   bool LayerSurface::hasKeyboardFocus() const {
-    return m_layerSurface != nullptr && fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface) == this;
+    return m_layerSurface != nullptr && fromSurface(m_model.ports.focus->focusedSurface()) == this;
   }
 
   LayerSurface::Stacking LayerSurface::stacking() const {
@@ -899,7 +913,7 @@ namespace andromeda {
       return;
     }
 
-    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_seat* seat = m_model.ports.focus->seat();
     wlr_surface* surface = m_layerSurface->surface;
     // The last window stays activated under a layer: panels and overlays do not change which window is active.
     if (seat->keyboard_state.focused_surface == surface) {
@@ -911,24 +925,24 @@ namespace andromeda {
     wlr_seat_keyboard_end_grab(seat);
 
     // Give the layer seat keyboard focus so clients (e.g. Noctalia) receive Escape.
-    m_server->focusPort().layerTakesSeat();
-    m_server->focusPort().enterKeyboard(surface, KeyboardGrab::Respect);
-    m_server->refreshOutputPolicies();
+    m_model.ports.focus->layerTakesSeat();
+    m_model.ports.focus->enterKeyboard(surface, KeyboardGrab::Respect);
+    m_model.ports.outputPolicy->refreshOutputPolicies();
   }
 
   void LayerSurface::focusForPopupGrab() {
     if (m_model.session.locked() || !acceptsKeyboard() || hasKeyboardFocus()) {
       return;
     }
-    if (const LayerSurface* exclusive = m_server->focusPort().exclusiveKeyboardLayer();
+    if (const LayerSurface* exclusive = m_model.ports.focus->exclusiveKeyboardLayer();
         exclusive != nullptr && exclusive != this) {
       return;
     }
 
     // focus() would end the popup's keyboard grab, and wlroots answers that by dismissing the popup. Enter past it.
-    m_server->focusPort().layerTakesSeat();
-    m_server->focusPort().enterKeyboard(m_layerSurface->surface, KeyboardGrab::Bypass);
-    m_server->refreshOutputPolicies();
+    m_model.ports.focus->layerTakesSeat();
+    m_model.ports.focus->enterKeyboard(m_layerSurface->surface, KeyboardGrab::Bypass);
+    m_model.ports.outputPolicy->refreshOutputPolicies();
   }
 
   SurfaceBlurOptions LayerSurface::blurOptions() const {
@@ -1736,14 +1750,16 @@ namespace andromeda {
 
   void LayerSurface::applyConfig() {
     m_rule = resolveLayerRules(
-        config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer), m_server->uptimeMs()
+        config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer),
+        m_model.animation.uptimeMs()
     );
     updateBlur();
   }
 
   void LayerSurface::refreshStartupRuleEffects() {
     m_rule = resolveLayerRules(
-        config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer), m_server->uptimeMs()
+        config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer),
+        m_model.animation.uptimeMs()
     );
     if (m_mapped) {
       updateBlur();
@@ -1783,9 +1799,9 @@ namespace andromeda {
   void LayerSurface::handleMap() {
     m_mapped = true;
     syncPopupTree();
-    m_server->layerSurfaceMapped();
-    m_server->modelEvents().layersChanged();
-    m_server->updateIdleInhibit();
+    m_model.ports.events->layerSurfaceMapped();
+    m_model.ports.events->layersChanged();
+    m_model.ports.activity->updateIdleInhibit();
     if (Output* out = output()) {
       out->markDirty(Dirty::LayerArrange);
       if (m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
@@ -1827,8 +1843,8 @@ namespace andromeda {
     const bool hadFocus = hasKeyboardFocus();
     m_mapped = false;
     syncPopupTree();
-    m_server->modelEvents().layersChanged();
-    m_server->updateIdleInhibit();
+    m_model.ports.events->layersChanged();
+    m_model.ports.activity->updateIdleInhibit();
     m_blur.hide();
     m_glassMask.hide();
     for (SurfaceBlur& blur : m_shapeBlurs) {
@@ -1854,7 +1870,7 @@ namespace andromeda {
     }
     notifyDesktopStack();
     if (hadFocus) {
-      m_server->focusPort().refocus();
+      m_model.ports.focus->refocus();
     }
   }
 
@@ -1863,7 +1879,7 @@ namespace andromeda {
     if (layer != ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND && layer != ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
       return;
     }
-    m_server->overviewPort().onDesktopLayerChanged(output());
+    m_model.ports.overview->onDesktopLayerChanged(output());
   }
 
   void LayerSurface::handleCommit() {
@@ -1894,7 +1910,8 @@ namespace andromeda {
 
     if ((m_layerSurface->current.committed & WLR_LAYER_SURFACE_V1_STATE_LAYER) != 0) {
       m_rule = resolveLayerRules(
-          config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer), m_server->uptimeMs()
+          config(), ruleText(m_layerSurface->namespace_), layerOf(m_layerSurface->current.layer),
+          m_model.animation.uptimeMs()
       );
       updateBlur();
       reparentToLayer(output(), m_layerSurface->current.layer);
@@ -1907,7 +1924,7 @@ namespace andromeda {
       if (exclusiveKeyboard()) {
         focus();
       } else if (hasKeyboardFocus() && !acceptsKeyboard()) {
-        m_server->focusPort().refocus();
+        m_model.ports.focus->refocus();
       }
     }
 

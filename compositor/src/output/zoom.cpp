@@ -227,7 +227,7 @@ namespace andromeda {
         || state.buffer == nullptr) {
       return std::nullopt;
     }
-    m_server.magnifierPort().settle(m_output);
+    m_server.model().ports.magnifier->settle(m_output);
     updateScreen();
     const int width = output->swapchain->width;
     const int height = output->swapchain->height;

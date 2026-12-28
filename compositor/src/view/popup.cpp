@@ -3,6 +3,8 @@
 #include "core/animation_loop.h"
 #include "dsk-surface-v1-protocol.h"
 #include "layer/layer_surface.h"
+#include "model/activity_port.h"
+#include "model/model_context.h"
 #include "output/output.h"
 #include "scene/node.h"
 #include "server/server.h"
@@ -450,7 +452,8 @@ namespace andromeda {
   void Popup::handleMap() {
     m_mapping = !m_ownClient;
     // A popup misses every presence change of its owner while unmapped.
-    if (const std::optional<Presence> presence = m_server->surfacePresence(m_popup->base->surface);
+    if (const std::optional<Presence> presence =
+            m_server->model().ports.activity->surfacePresence(m_popup->base->surface);
         presence && m_server->dskSurfaces() != nullptr) {
       m_server->dskSurfaces()->sendPresenceTree(m_popup->base->surface, *presence);
     }

@@ -8,15 +8,20 @@
 #include "core/scanout_keeper.h"
 #include "core/session_state.h"
 #include "core/tracy.h"
-#include "input/keyboard_lift.h"
-#include "input/seat.h"
 #include "layer/layer_surface.h"
+#include "model/activity_port.h"
 #include "model/color_port.h"
+#include "model/focus_port.h"
 #include "model/lock_port.h"
 #include "model/magnifier_port.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/output_policy_port.h"
+#include "model/overlay_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
+#include "model/still_port.h"
+#include "output/connector_hdr_state.h"
 #include "output/cursor_plane_pace.h"
 #include "output/format_sequence.h"
 #include "output/frame_schedule.h"
@@ -33,22 +38,15 @@
 #include "output/zoom.h"
 #include "protocols/async_file_writer.h"
 #include "qos/holds.h"
-#include "scene/config_banner.h"
-#include "scene/fps_overlay.h"
 #include "scene/glass_panel.h"
 #include "scene/node.h"
-#include "scene/quit_confirm.h"
 #include "scene/scene_layers.h"
-#include "scene/screen_corners.h"
-#include "scene/shell_notice.h"
 #include "server/desktop_output_manager.h"
-#include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/fifo.h"
 #include "server/greeter_mode.h"
 #include "server/server.h"
 #include "view/popup.h"
-#include "view/snap_flyout.h"
 #include "view/view.h"
 #include "view/windows.h"
 #include "wlr.h"
@@ -131,9 +129,9 @@ namespace andromeda {
     }
 
     struct OutputFrameScope {
-      explicit OutputFrameScope(Server& owner) : server(owner) { server.beginOutputFrame(); }
-      ~OutputFrameScope() { server.endOutputFrame(); }
-      Server& server;
+      explicit OutputFrameScope(AnimationLoop& owner) : animation(owner) { animation.beginOutputFrame(); }
+      ~OutputFrameScope() { animation.endOutputFrame(); }
+      AnimationLoop& animation;
     };
 
     wlr_box
@@ -284,8 +282,8 @@ namespace andromeda {
     m_settleTimer = wl_event_loop_add_timer(wl_display_get_event_loop(m_model.device.display()), onSettleTimer, this);
 
     applyCursorConfig();
-    m_createdMode = m_server->pendingOutputMode();
-    m_desktopEnabled = m_server->initialOutputEnabled(*this);
+    m_createdMode = m_model.ports.outputPolicy->pendingOutputMode();
+    m_desktopEnabled = m_model.ports.outputPolicy->initialOutputEnabled(*this);
     // Do not advertise a logical output whose initial backend enable failed.
     // Keeping it disabled lets a later output-enable action retry the commit.
     (void)applyConfiguredState({.desktopEnabled = false, .dpmsOff = m_dpmsOff});
@@ -397,7 +395,7 @@ namespace andromeda {
       wlr_scene_output_set_screen_effect(m_sceneOutput, nullptr, nullptr);
       registry.removeInstance(this);
     }
-    const PointerPort& pointer = m_server->pointerPort();
+    const PointerPort& pointer = *m_model.ports.pointer;
     if (const auto position = pointer.position(); cursorPreset != nullptr && position) {
       const auto [lx, ly] = *position;
       const bool here = m_model.screens.at(lx, ly) == this;
@@ -477,7 +475,7 @@ namespace andromeda {
   }
 
   bool Output::hdrRequested() const {
-    if (wlr_surface* surface = m_server->seat()->wlr()->keyboard_state.focused_surface) {
+    if (wlr_surface* surface = m_model.ports.focus->focusedSurface()) {
       if (View* view = View::fromSurface(surface); view != nullptr && view->mapped() && view->currentOutput() == this) {
         if (const std::optional<HdrMode> mode = view->resolvedRules().hdr) {
           const bool fullscreen = view->layoutFullscreen() || view->currentFullscreen();
@@ -496,7 +494,7 @@ namespace andromeda {
       return false;
     }
     HdrMode mode = hdrMode();
-    if (wlr_surface* surface = m_server->seat()->wlr()->keyboard_state.focused_surface) {
+    if (wlr_surface* surface = m_model.ports.focus->focusedSurface()) {
       if (View* view = View::fromSurface(surface); view != nullptr && view->mapped() && view->currentOutput() == this) {
         mode = view->resolvedRules().hdr.value_or(mode);
       }
@@ -578,7 +576,7 @@ namespace andromeda {
     m_runtimeSdrWhite = nits;
     kLog.info("output '{}': live SDR white {} cd/m2", m_output->name, nits);
     updateSceneSdrWhite();
-    m_server->colorPort().updatePreferredDescriptions();
+    m_model.ports.color->updatePreferredDescriptions();
     wlr_output_schedule_frame(m_output);
   }
 
@@ -766,7 +764,7 @@ namespace andromeda {
     // wlroots fails a nonblocking commit while a page flip is pending, and the live-mode fallback would then force a
     // modeset (a black blink). An apply that keeps a lit output lit runs at the next frame event instead.
     const bool flipPending = m_output->enabled && m_output->frame_pending && configuredPowered();
-    m_server->noteConfiguredRequest();
+    m_model.ports.outputPolicy->noteConfiguredRequest();
     std::optional<ConfiguredWait> wait;
     if (origin == ConfiguredOrigin::Request && m_handlingFrame) {
       // A request from inside the frame handler runs at the next frame event of this enabled output.
@@ -817,7 +815,7 @@ namespace andromeda {
     }
     const std::optional<ConfiguredRun> run = m_configuredCommit.takeRenderReady();
     if (runConfiguredState(*run, ConfiguredOrigin::Request) == CommitResult::Applied) {
-      m_server->updateOutputManagerConfig();
+      m_model.ports.outputPolicy->updateOutputManagerConfig();
     }
   }
 
@@ -859,10 +857,10 @@ namespace andromeda {
     }
     // The lock focuses only active outputs: tell it once the commit settled the connector's enabled state.
     if (run.stageGeometry && finished.result != CommitResult::Pending) {
-      m_server->lockPort().handleOutputStateChanged(*this);
+      m_model.ports.lock->handleOutputStateChanged(*this);
     }
-    m_server->modelEvents().configuredWorkEnded();
-    m_server->noteOutputSettled();
+    m_model.ports.events->configuredWorkEnded();
+    m_model.ports.outputPolicy->noteOutputSettled();
     return finished.result;
   }
 
@@ -890,7 +888,7 @@ namespace andromeda {
     }
 
     const bool hdrWasActive =
-        hdrActive() || m_server->connectorHdrState().mayHoldHdr(m_output->backend, m_output->name);
+        hdrActive() || m_model.ports.outputPolicy->connectorHdrState().mayHoldHdr(m_output->backend, m_output->name);
     const bool hdrRequested = this->hdrRequested();
 
     // Stage geometry.
@@ -1202,7 +1200,7 @@ namespace andromeda {
     wlr_output_state_finish(&state);
     m_hdrTransition.recordCommit(enabled, hdrRequested, anyCommitted);
     if (anyCommitted) {
-      m_server->connectorHdrState().recordCommit(
+      m_model.ports.outputPolicy->connectorHdrState().recordCommit(
           m_output->backend, m_output->name, imageDescriptionCommitted, hdrActive()
       );
     }
@@ -1213,7 +1211,7 @@ namespace andromeda {
       // A failed candidate may have prepared the scene for the requested
       // transfer function. Keep the renderer aligned with the live output.
       updateSceneSdrWhite();
-      m_server->colorPort().updatePreferredDescriptions();
+      m_model.ports.color->updatePreferredDescriptions();
       if (commitBusy) {
         return CommitOutcome::Busy;
       }
@@ -1268,7 +1266,7 @@ namespace andromeda {
       setBitDepthFallbackReason(pendingSdr10Fail);
     }
     updateSceneSdrWhite();
-    m_server->updateIdleInhibit();
+    m_model.ports.activity->updateIdleInhibit();
     if (enabled) {
       kLog.info(
           "output '{}': applied mode={}x{}@{}mHz scale={} transform={}", m_output->name, m_output->width,
@@ -1277,7 +1275,7 @@ namespace andromeda {
       // An apply deferred past a pending page flip lands after the reload told every surface its scale.
       if (m_output->scale != data.previousScale) {
         m_model.windows.refreshScales();
-        m_server->syncScreenCorners();
+        m_model.ports.overlay->syncScreenCorners();
       }
     } else if (!desktopEnabled() && m_mirrorSource == nullptr) {
       const OutputRule* rule = findOutputRule(config(), identity());
@@ -1295,7 +1293,7 @@ namespace andromeda {
     if (data.stageGeometry) {
       updateHdrAvailability(hdrRejected);
     }
-    m_server->colorPort().updatePreferredDescriptions();
+    m_model.ports.color->updatePreferredDescriptions();
     return CommitOutcome::Ok;
   }
 
@@ -1402,7 +1400,8 @@ namespace andromeda {
     if (submitted) {
       SceneCommit observation(*this, submit.state);
       errno = 0;
-      committed = !m_server->takeConfiguredCommitFailure() && wlr_output_commit_state(m_output, &submit.state);
+      committed = !m_model.ports.outputPolicy->takeConfiguredCommitFailure()
+          && wlr_output_commit_state(m_output, &submit.state);
       busy = !committed && errno == EBUSY;
     }
     if (submit.secureMask != nullptr) {
@@ -1421,14 +1420,14 @@ namespace andromeda {
       if (recoveringFromFailedCommit && !m_tearingRecovery.regularCommitPending()) {
         m_tearingFallbackReason = "recovered with regular page flip";
       }
-      m_server->lockPort().handleOutputCommit(*this, m_output->commit_seq);
+      m_model.ports.lock->handleOutputCommit(*this, m_output->commit_seq);
     }
     std::string_view failure;
     const CommitOutcome outcome = finishConfiguredState(submit.finish, submit.state, committed, busy, failure);
     wlr_output_lock_software_cursors(m_output, false);
     const CommitResult result = finishConfiguredRun(submit.run, outcome, failure);
     if (result == CommitResult::Applied) {
-      m_server->updateOutputManagerConfig();
+      m_model.ports.outputPolicy->updateOutputManagerConfig();
       // An output that comes up gets its workspace group with this commit: windows displaced from it return now.
       m_model.displaced.scheduleRestore();
     }
@@ -1444,7 +1443,7 @@ namespace andromeda {
     const bool dirty = m_frameState == FrameState::SubmittingDirty;
     m_frameState = FrameState::Idle;
     if (submit.origin == ConfiguredOrigin::MirrorFrame) {
-      m_server->modelEvents().outputFrameEnded(*this);
+      m_model.ports.events->outputFrameEnded(*this);
     }
     // A run queued meanwhile follows a request at once (a disabled output draws no frame), a mirror frame at the next.
     const ConfiguredWait next =
@@ -1471,7 +1470,7 @@ namespace andromeda {
   }
 
   View* Output::focusedView() const {
-    wlr_surface* surface = m_server->seat()->wlr()->keyboard_state.focused_surface;
+    wlr_surface* surface = m_model.ports.focus->focusedSurface();
     View* view = surface != nullptr ? View::fromSurface(surface) : nullptr;
     return view != nullptr && view->mapped() && view->currentOutput() == this ? view : nullptr;
   }
@@ -1539,7 +1538,7 @@ namespace andromeda {
         || (!view->layoutFullscreen() && !view->currentFullscreen())) {
       return false;
     }
-    return m_server->colorPort().surfaceTreeHdrDescription(view->rootSurface()) != nullptr;
+    return m_model.ports.color->surfaceTreeHdrDescription(view->rootSurface()) != nullptr;
   }
 
   View* Output::findAutoHdrCandidate() const {
@@ -1585,8 +1584,8 @@ namespace andromeda {
     if (m_hdrTransition.pending(m_output->enabled, hdrRequested())) {
       scheduleFullFrame();
     }
-    m_server->colorPort().updatePreferredDescriptions();
-    m_server->updateGame();
+    m_model.ports.color->updatePreferredDescriptions();
+    m_model.ports.activity->updateGame();
   }
 
   void Output::onViewRemoved(const View* view) {
@@ -1596,7 +1595,7 @@ namespace andromeda {
     if (m_hdrTransition.pending(m_output->enabled, hdrRequested())) {
       scheduleFullFrame();
     }
-    m_server->colorPort().updatePreferredDescriptions();
+    m_model.ports.color->updatePreferredDescriptions();
   }
 
   void Output::updateVrr() {
@@ -1709,7 +1708,7 @@ namespace andromeda {
     const bool previousDesktopEnabled = m_desktopEnabled;
     const bool previousDpmsOff = m_dpmsOff;
     // A reload keeps a panel the lid holds off where it is.
-    m_desktopEnabled = configuredEnabled() && !m_server->lidHoldsOff(*this);
+    m_desktopEnabled = configuredEnabled() && !m_model.ports.outputPolicy->lidHoldsOff(*this);
     if (m_desktopEnabled != previousDesktopEnabled) {
       // Logical disablement subsumes DPMS. A later logical enable must power
       // the connector on instead of reviving it in a stale DPMS-off state.
@@ -1743,14 +1742,14 @@ namespace andromeda {
       // A held frame lives in layout space: off the layout it would cover another output.
       dropHeldFrame();
       // As for a mirror: a hidden exclusive layer would keep keyboard focus from every window.
-      m_server->closeLayerSurfaces(m_output);
+      m_model.ports.outputPolicy->closeLayerSurfaces(m_output);
     }
     applyOutputEffects();
     markDirty(Dirty::LayerArrange | Dirty::Banner);
     if (m_model.session.locked()) {
       m_model.layers.updateLockBlank();
     }
-    m_server->lockPort().handleOutputStateChanged(*this);
+    m_model.ports.lock->handleOutputStateChanged(*this);
     wlr_output_schedule_frame(m_output);
     return true;
   }
@@ -1780,7 +1779,7 @@ namespace andromeda {
       // A held frame lives in layout space: off the layout it would cover another output.
       dropHeldFrame();
       // As for a mirror: a hidden exclusive layer would keep keyboard focus from every window.
-      m_server->closeLayerSurfaces(m_output);
+      m_model.ports.outputPolicy->closeLayerSurfaces(m_output);
     }
     applyOutputEffects();
     handleExternalConfigChange();
@@ -1792,7 +1791,7 @@ namespace andromeda {
       m_configuredCommit.noFlipComes();
       resumeConfiguredRun();
     }
-    m_server->lockPort().handleOutputStateChanged(*this);
+    m_model.ports.lock->handleOutputStateChanged(*this);
   }
 
   bool Output::setPowered(bool powered) {
@@ -1856,8 +1855,8 @@ namespace andromeda {
       wlr_output_schedule_frame(m_output);
       m_model.displaced.scheduleRestore();
     }
-    m_server->scheduleSuspensionSync();
-    m_server->updateOutputManagerConfig();
+    m_model.ports.activity->scheduleSuspensionSync();
+    m_model.ports.outputPolicy->updateOutputManagerConfig();
     return true;
   }
 
@@ -1890,7 +1889,7 @@ namespace andromeda {
       m_cursorPlaneFrames = kUnlockedFrames;
     } else if (m_cursorPlaneFrames && --*m_cursorPlaneFrames == 0) {
       m_cursorPlaneFrames.reset();
-      m_server->pointerPort().restorePlane();
+      m_model.ports.pointer->restorePlane();
     }
     m_hadCursorPlane = m_output->hardware_cursor != nullptr;
   }
@@ -1946,7 +1945,7 @@ namespace andromeda {
     // Only an output whose capture source carries a live cursor-metadata
     // session is paced. The session bookkeeping and the source mapping live
     // in Server; screencopy and export-dmabuf never register there.
-    return m_server->hasCopyCaptureFor(m_output);
+    return m_model.ports.activity->hasCopyCaptureFor(m_output);
   }
 
   void Output::applyCursorConfig() {
@@ -1967,7 +1966,7 @@ namespace andromeda {
     // Mode changes can drop the DRM gamma LUT; re-apply on the next frame.
     m_gammaDirty = true;
     updateHdrAvailability();
-    m_server->colorPort().updatePreferredDescriptions();
+    m_model.ports.color->updatePreferredDescriptions();
     markDirty(Dirty::LayerArrange);
     wlr_output_schedule_frame(m_output);
   }
@@ -2239,8 +2238,7 @@ namespace andromeda {
         const wlr_box before = *usableArea;
         wlr_scene_layer_surface_v1_configure(layerSurface->scene(), fullArea, usableArea);
         // A zone at the bottom edge leaves the area's top where it was.
-        const KeyboardLift* keyboard = m_server->keyboardLift();
-        if (keyboard != nullptr && surface->surface == keyboard->surface() && usableArea->y == before.y) {
+        if (surface->surface == m_model.ports.overlay->keyboardSurface() && usableArea->y == before.y) {
           m_keyboardZone += before.height - usableArea->height;
         }
       }
@@ -2328,8 +2326,8 @@ namespace andromeda {
     }
 
     // Layer geometry and the usable area settle here.
-    m_server->modelEvents().layersChanged();
-    m_server->modelEvents().outputsChanged();
+    m_model.ports.events->layersChanged();
+    m_model.ports.events->outputsChanged();
     const wlr_box layoutUsableArea = this->usableArea();
     // Arrangement runs on every layer commit; only a changed usable area re-lays the workspace, so a commit that changes
     // nothing cannot replace a pending animated arrange (a window opening in the same frame) with an instant one.
@@ -2553,7 +2551,7 @@ namespace andromeda {
 
   void Output::refreshPointerOnHitChange() {
     const uint64_t serial = wlr_scene_hit_serial(m_model.layers.scene());
-    if (serial != m_pointerSceneSerial && m_server->pointerPort().refreshPointerContents(this)) {
+    if (serial != m_pointerSceneSerial && m_model.ports.pointer->refreshPointerContents(this)) {
       m_pointerSceneSerial = serial;
     }
   }
@@ -2581,7 +2579,7 @@ namespace andromeda {
         soonest(view->pollBackdrop());
       }
     }
-    soonest(m_server->lockPort().pollBackdrops(*this));
+    soonest(m_model.ports.lock->pollBackdrops(*this));
     if (recheckMs > 0) {
       pollBackdropsIn(recheckMs);
     }
@@ -2962,9 +2960,9 @@ namespace andromeda {
       return false;
     }
     return stillCapturingPhase(m_freeze->phase())
-        || m_server->outputCaptureListening(m_output)
+        || m_model.ports.activity->outputCaptureListening(m_output)
         || std::ranges::any_of(m_model.screens.all(), [this](const auto& output) {
-             return output->m_mirrorSource == this && m_server->outputCaptureListening(output->m_output);
+             return output->m_mirrorSource == this && m_model.ports.activity->outputCaptureListening(output->m_output);
            });
   }
 
@@ -2972,7 +2970,7 @@ namespace andromeda {
     const bool wanted = captureExclusionWanted();
     if (wanted) {
       // A surface may have got its scene tree since it asked.
-      m_server->syncCaptureExclusion();
+      m_model.ports.activity->syncCaptureExclusion();
     }
     return wanted;
   }
@@ -2982,7 +2980,7 @@ namespace andromeda {
   }
 
   wlr_buffer* Output::redactedCaptureFrame(wlr_buffer* frame, const ZoomFrame* zoom) {
-    if (!m_server->outputCaptureListening(m_output)) {
+    if (!m_model.ports.activity->outputCaptureListening(m_output)) {
       return nullptr;
     }
     // Locked: no capture sees the desktop or the lock surface; running captures get black frames until unlock.
@@ -3009,8 +3007,9 @@ namespace andromeda {
       }
       const std::vector<wlr_box> boxes = secureShown ? secureFrameBoxes(*dsk, nullptr) : std::vector<wlr_box>{};
       // The renderer reads a frame's capture copy for every other capture; an exported buffer needs it drawn.
-      const bool drawCopy = excluding && m_exclusion == WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN
-          && m_server->outputExportPending(m_output);
+      const bool drawCopy = excluding
+          && m_exclusion == WLR_SCENE_CAPTURE_EXCLUSION_HIDDEN
+          && m_model.ports.activity->outputExportPending(m_output);
       return boxes.empty() && !drawCopy ? unredacted() : redactFrame(plain != nullptr ? plain : frame, boxes);
     }
     Output& source = *m_mirrorSource;
@@ -3118,7 +3117,7 @@ namespace andromeda {
         );
       }
     }
-    self->m_server->modelEvents().outputsChanged();
+    self->m_model.ports.events->outputsChanged();
     return 0;
   }
 
@@ -3181,7 +3180,7 @@ namespace andromeda {
       // Mode changes can drop the DRM gamma LUT; re-apply on the next frame.
       m_gammaDirty = true;
       updateHdrAvailability();
-      m_server->colorPort().updatePreferredDescriptions();
+      m_model.ports.color->updatePreferredDescriptions();
     }
     wlr_output_state_finish(&state);
     m_mirrorDirty = true;
@@ -3189,7 +3188,7 @@ namespace andromeda {
     if (m_model.session.locked()) {
       m_model.layers.updateLockBlank();
     }
-    m_server->lockPort().handleOutputStateChanged(*this);
+    m_model.ports.lock->handleOutputStateChanged(*this);
     wlr_output_schedule_frame(m_output);
   }
 
@@ -3247,7 +3246,7 @@ namespace andromeda {
     ANDROMEDA_ZONE("Output::flushDirty");
     // Server-wide chrome is recorded on the Server and flushed by whichever
     // output frames first; each of these is idempotent and cheap.
-    Dirty pending = m_dirty | m_server->takeDirty();
+    Dirty pending = m_dirty | m_model.ports.overlay->takeDirty();
     m_dirty = Dirty::None;
     // Order matters: exclusive zones define the usable area, the layout fills
     // it, and the chrome sits over the result.
@@ -3261,16 +3260,16 @@ namespace andromeda {
     }
     if (has(pending, Dirty::Layout) && m_workspaceGroup != nullptr) {
       m_workspaceGroup->flushArrange();
-      m_server->pointerPort().resumeSceneRefocus();
+      m_model.ports.pointer->resumeSceneRefocus();
     }
     if (has(pending, Dirty::Banner)) {
-      m_server->relayoutBanner();
+      m_model.ports.overlay->relayoutBanner();
     }
     if (has(pending, Dirty::Backdrop)) {
       m_model.layers.updateBackdrop();
     }
     if (has(pending, Dirty::QuitConfirm)) {
-      m_server->relayoutQuitConfirm();
+      m_model.ports.overlay->relayoutQuitConfirm();
     }
   }
 
@@ -3302,7 +3301,7 @@ namespace andromeda {
       return;
     }
     advanceHeldFrame(HeldFrameEvent::GreeterShown);
-    const OutputFrameScope frameScope(*m_server);
+    const OutputFrameScope frameScope(m_model.animation);
     // A disarm is a timerfd_settime syscall: only when armed.
     if (m_frameRetryArmed) {
       wl_event_source_timer_update(m_frameRetryTimer, 0);
@@ -3315,7 +3314,7 @@ namespace andromeda {
     m_handlingFrame = true;
 
     restoreCursorPlane();
-    m_server->pointerPort().flushMotion();
+    m_model.ports.pointer->flushMotion();
     flushDirty();
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
@@ -3364,8 +3363,8 @@ namespace andromeda {
     const double sampleMsec = m_model.animation.frameClockMsec(static_cast<double>(sampleNs) / 1e6);
     stepHeldFrame(sampleMsec);
     m_freeze->stepTheme(sampleMsec);
-    m_server->tickAnimations(sampleMsec);
-    m_server->overviewPort().drawDeckFrame(this);
+    m_model.ports.events->tickAnimations(sampleMsec);
+    m_model.ports.overview->drawDeckFrame(this);
     if (stampEffectTime && m_outputEffectsTimed) {
       applyOutputEffects();
     }
@@ -3374,10 +3373,12 @@ namespace andromeda {
       m_workspaceGroup->refreshReveal();
     }
 
-    if (ScreenCorners* corners = m_server->screenCorners(); corners != nullptr && config().screenCorners.enabled) {
+    if (config().screenCorners.enabled) {
       // Over a fullscreen window the corners would keep its buffer off direct scanout.
-      const bool overviewActive = m_server->overviewPort().active();
-      corners->setShown(m_output, m_model.session.locked() || overviewActive || fullscreenViewShowing() == nullptr);
+      const bool overviewActive = m_model.ports.overview->active();
+      m_model.ports.overlay->showScreenCorners(
+          m_output, m_model.session.locked() || overviewActive || fullscreenViewShowing() == nullptr
+      );
     }
 
     // A direct-scanned fullscreen client may stop submitting as soon as it loses focus. On VRR outputs that can leave
@@ -3393,7 +3394,7 @@ namespace andromeda {
     }
 
     // Keep preferred color descriptions current as output membership and policy change.
-    m_server->colorPort().updatePreferredDescriptions();
+    m_model.ports.color->updatePreferredDescriptions();
 
     const int externalLocks = externalRenderLocks();
     const bool captureActive = externalLocks > 0;
@@ -3412,18 +3413,12 @@ namespace andromeda {
     } else if (m_model.session.locked()) {
       tearingFrameEligible = false;
       m_tearingFallbackReason = "session locked";
-    } else if (m_server->overviewPort().active()) {
+    } else if (m_model.ports.overview->active()) {
       tearingFrameEligible = false;
       m_tearingFallbackReason = "overview active";
-    } else if (m_server->configBanner() != nullptr && m_server->configBanner()->visible()) {
+    } else if (const std::string_view blocker = m_model.ports.overlay->tearingBlocker(); !blocker.empty()) {
       tearingFrameEligible = false;
-      m_tearingFallbackReason = "configuration banner visible";
-    } else if (m_server->shellNotice() != nullptr && m_server->shellNotice()->visible()) {
-      tearingFrameEligible = false;
-      m_tearingFallbackReason = "missing shell notice visible";
-    } else if (m_server->quitConfirm() != nullptr && m_server->quitConfirm()->visible()) {
-      tearingFrameEligible = false;
-      m_tearingFallbackReason = "quit confirmation visible";
+      m_tearingFallbackReason = blocker;
     } else if (animationsActive) {
       tearingFrameEligible = false;
       m_tearingFallbackReason = "output animation active";
@@ -3452,7 +3447,7 @@ namespace andromeda {
           return;
         }
         if (result == CommitResult::Applied) {
-          m_server->updateOutputManagerConfig();
+          m_model.ports.outputPolicy->updateOutputManagerConfig();
         }
       } else if ((m_mirrorDirty || m_output->needs_frame) && m_mirrorSource->m_lastFrame != nullptr) {
         // needs_frame: a capture that missed the last mirror commit asks for that frame again.
@@ -3476,7 +3471,7 @@ namespace andromeda {
         return;
       }
       m_handlingFrame = false;
-      m_server->modelEvents().outputFrameEnded(*this);
+      m_model.ports.events->outputFrameEnded(*this);
       if (const std::optional<RequestedMode> mode = m_configuredCommit.endFrame()) {
         applyMode(mode->width, mode->height, mode->refreshMHz);
       }
@@ -3526,7 +3521,7 @@ namespace andromeda {
         if (effectFrame) {
           ++m_effectFrames;
         }
-        m_server->updateOutputManagerConfig();
+        m_model.ports.outputPolicy->updateOutputManagerConfig();
       }
     }
     if (!hdrTransitionPending && (sceneChanged || m_gammaDirty || m_vrrPending)) {
@@ -3578,13 +3573,13 @@ namespace andromeda {
       frame.showsStill = stillPhase(m_freeze->phase()) && !stillCapturingPhase(m_freeze->phase());
       // Before the deferral: the still's window and pointer pictures draw now.
       if (stillCapturingPhase(m_freeze->phase())) {
-        frame.still = m_server->stillPort().prepare(*this);
+        frame.still = m_model.ports.still->prepare(*this);
         if (frame.still != nullptr) {
           sceneOptions.still = frame.still->frame.get();
           sceneOptions.still_written = &frame.still->written;
           if (const DskSurfaceManager* dsk = m_server->dskSurfaces();
               !sceneOptions.hide_capture_excluded && dsk != nullptr && !dsk->captureExcluded().empty()) {
-            m_server->syncCaptureExclusion();
+            m_model.ports.activity->syncCaptureExclusion();
             sceneOptions.hide_capture_excluded = true;
           }
         }
@@ -3668,7 +3663,7 @@ namespace andromeda {
       armFrameRetry(kFrameRetryDelayMs);
     }
     m_handlingFrame = false;
-    m_server->modelEvents().outputFrameEnded(*this);
+    m_model.ports.events->outputFrameEnded(*this);
     const bool dirty = m_frameState == FrameState::SubmittingDirty;
     m_frameState = FrameState::Idle;
     wlr_output_state_finish(&state);
@@ -3803,7 +3798,7 @@ namespace andromeda {
           if (commitOk) {
             kLog.info("output '{}': VRR {}", m_output->name, *vrrChange ? "enabled" : "disabled");
             m_vrrRejected.reset();
-            m_server->updateOutputManagerConfig();
+            m_model.ports.outputPolicy->updateOutputManagerConfig();
           } else {
             m_vrrPending = true;
           }
@@ -3819,7 +3814,7 @@ namespace andromeda {
             m_freeze->frameCommitted(zoom != nullptr ? zoom->plain.get() : state.buffer);
           }
           if (frame.still != nullptr && frame.still->written) {
-            m_server->stillPort().taken(*this, std::move(frame.still));
+            m_model.ports.still->taken(*this, std::move(frame.still));
           }
           m_lastCommitTearing = commitTearing;
           m_trackingPresentation = true;
@@ -3833,7 +3828,7 @@ namespace andromeda {
           ) {
             m_tearingFallbackReason = "recovered with regular page flip";
           }
-          m_server->lockPort().handleOutputCommit(*this, m_output->commit_seq);
+          m_model.ports.lock->handleOutputCommit(*this, m_output->commit_seq);
         } else if (commitTearing) {
           m_tearingTest.reset();
           m_tearingFallbackReason = "async page flip commit failed";
@@ -3889,7 +3884,7 @@ namespace andromeda {
     }
     m_handlingFrame = false;
 
-    m_server->modelEvents().outputFrameEnded(*this);
+    m_model.ports.events->outputFrameEnded(*this);
 
     // After the commit, so an update a barrier held is latched no earlier than the next frame.
     if (FifoManager* fifo = m_server->fifoManager()) {
@@ -3944,8 +3939,8 @@ namespace andromeda {
       markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop);
       m_gammaDirty = true;
       updateHdrAvailability();
-      m_server->colorPort().updatePreferredDescriptions();
-      m_server->lockPort().handleOutputStateChanged(*this);
+      m_model.ports.color->updatePreferredDescriptions();
+      m_model.ports.lock->handleOutputStateChanged(*this);
     }
     wlr_output_schedule_frame(m_output);
   }
@@ -3996,10 +3991,8 @@ namespace andromeda {
       clock_gettime(CLOCK_MONOTONIC, &handled);
       m_lastPresentHandledNs = static_cast<uint64_t>(handled.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(handled.tv_nsec);
     }
-    m_server->lockPort().handleOutputPresent(*this, event->commit_seq, event->presented);
-    if (FpsOverlay* overlay = m_server->fpsOverlay(); overlay != nullptr && overlay->visible()) {
-      overlay->onPresent(m_output, *event);
-    }
+    m_model.ports.lock->handleOutputPresent(*this, event->commit_seq, event->presented);
+    m_model.ports.overlay->outputPresented(m_output, *event);
     if (!m_trackingPresentation || event->commit_seq != m_trackedPresentationCommitSeq) {
       return;
     }
@@ -4033,7 +4026,7 @@ namespace andromeda {
       wlr_scene_node_destroy(&m_optimizedBlur->node);
     }
     m_optimizedBlur = nullptr;
-    m_server->removeOutput(this);
+    m_model.ports.outputPolicy->removeOutput(this);
   }
 
   bool Output::onDesktop() const { return m_desktopEnabled && m_output->enabled; }
@@ -4047,7 +4040,7 @@ namespace andromeda {
     }
     m_mirrorSource = source;
     m_mirrorDirty = true;
-    m_server->updatePresenting();
+    m_model.ports.activity->updatePresenting();
     if (source != nullptr) {
       source->attachMirrorTarget();
       kLog.info("output '{}': mirroring '{}'", m_output->name, source->m_output->name);
@@ -4072,13 +4065,13 @@ namespace andromeda {
     // Hidden layer surfaces would keep keyboard focus they were given as exclusive. Closed once off the layout, so
     // focus falls back to an output still on the desktop.
     if (source != nullptr) {
-      m_server->closeLayerSurfaces(m_output);
+      m_model.ports.outputPolicy->closeLayerSurfaces(m_output);
     }
-    m_server->updateOutputManagerConfig();
+    m_model.ports.outputPolicy->updateOutputManagerConfig();
     if (DesktopOutputManager* manager = m_server->desktopOutputManager()) {
       manager->broadcast(*this);
     }
-    m_server->magnifierPort().outputsChanged();
+    m_model.ports.magnifier->outputsChanged();
   }
 
   void Output::dropMirrorSource() {
@@ -4117,7 +4110,7 @@ namespace andromeda {
     constexpr uint32_t kGeometry = WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE
         | WLR_OUTPUT_STATE_TRANSFORM;
     if ((state.committed & kGeometry) != 0) {
-      self->m_server->stillPort().outputsChanged();
+      self->m_model.ports.still->outputsChanged();
     }
     const bool unsettled =
         (self->m_optimizedBlur != nullptr && wlr_scene_optimized_blur_unsettled(self->m_optimizedBlur))
@@ -4188,7 +4181,7 @@ namespace andromeda {
       if (output->m_mirrorSource == this) {
         output->m_mirrorDirty = true;
         wlr_output_schedule_frame(output->m_output);
-        captured = captured || m_server->outputCaptureListening(output->m_output);
+        captured = captured || m_model.ports.activity->outputCaptureListening(output->m_output);
       }
     }
     if (const DskSurfaceManager* dsk = m_server->dskSurfaces(); captured && dsk != nullptr && dsk->anySecure()) {

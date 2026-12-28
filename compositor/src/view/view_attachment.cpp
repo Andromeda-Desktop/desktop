@@ -1,8 +1,8 @@
 #include "config/config.h"
 #include "core/color.h"
-#include "input/seat.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "scene/scene_layers.h"
@@ -129,7 +129,7 @@ namespace andromeda {
   }
 
   void View::attach(View* parent) {
-    const View* focused = fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
+    const View* focused = fromSurface(m_model.ports.focus->focusedSurface());
     const bool takesInput = focused != nullptr
         && (focused->placementRoot() == parent->placementRoot() || focused->placementRoot() == placementRoot());
     if (m_attachedTo != nullptr) {
@@ -174,7 +174,7 @@ namespace andromeda {
     parent->retargetModalShade();
     notifyOutputScale();
     enterForeignOutput();
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
     syncMinimizeEligibility();
     // The application waits on a modal dialog, so the window it attaches to shows.
     if (View* root = placementRoot(); root->minimized()) {
@@ -184,9 +184,9 @@ namespace andromeda {
       output->updateVrr();
       output->updateHdr();
     }
-    m_server->overviewPort().onViewAttachmentsChanged(parent);
+    m_model.ports.overview->onViewAttachmentsChanged(parent);
     if (takesInput) {
-      m_server->focusPort().focusView(placementRoot(), FocusReason::Directional);
+      m_model.ports.focus->focusView(placementRoot(), FocusReason::Directional);
     }
   }
 
@@ -203,7 +203,7 @@ namespace andromeda {
     setPosition(x, y);
     parent->layoutAttachments();
     parent->retargetModalShade();
-    m_server->overviewPort().onViewAttachmentsChanged(parent);
+    m_model.ports.overview->onViewAttachmentsChanged(parent);
     return parent;
   }
 
@@ -211,7 +211,7 @@ namespace andromeda {
     if (m_attachedTo == nullptr) {
       return;
     }
-    const bool heldInput = fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface) == this;
+    const bool heldInput = fromSurface(m_model.ports.focus->focusedSurface()) == this;
     View* root = placementRoot();
     unlinkAttachment();
     ScratchpadManager* scratchpad = m_model.windows.scratchpads();
@@ -235,7 +235,7 @@ namespace andromeda {
     syncOwnedPresentation();
     raiseToTop();
     if (heldInput) {
-      m_server->focusPort().focusView(this, FocusReason::Directional);
+      m_model.ports.focus->focusView(this, FocusReason::Directional);
     }
     syncMinimizeEligibility();
   }

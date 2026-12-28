@@ -182,6 +182,10 @@ namespace andromeda {
     [[nodiscard]] bool isResizingView(const View* view) const override;
     [[nodiscard]] bool isResizingWorkspace(const Workspace* workspace) const override;
     [[nodiscard]] View* toplevelDragView() const override { return m_toplevelDrag ? grabbedView() : nullptr; }
+    [[nodiscard]] wlr_surface* pointedSurface() const override;
+    [[nodiscard]] bool dataDragCarries(const wlr_xdg_toplevel* toplevel) const override;
+    void viewMapped(View* view, bool tileOnDrop) override;
+    void viewUnmapped(View* view) override;
     [[nodiscard]] bool grabDependsOn(const View* view) const override;
     void beginClientMove(View* view, wlr_seat_client* seatClient, uint32_t serial) override;
     void beginClientResize(View* view, wlr_seat_client* seatClient, uint32_t serial, uint32_t edges) override;

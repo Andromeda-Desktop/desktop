@@ -36,6 +36,8 @@ namespace andromeda {
     void layerTakesSeat() override;
     void xwaylandHintsChanged(View* view) override;
     void enterKeyboard(wlr_surface* surface, KeyboardGrab grab) override;
+    [[nodiscard]] wlr_surface* focusedSurface() const override;
+    [[nodiscard]] wlr_seat* seat() const override;
     [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const override;
     View* viewAt(double lx, double ly, wlr_surface** surface, double* sx, double* sy, LayerSurface** layer) override;
 

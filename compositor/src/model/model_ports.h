@@ -2,11 +2,14 @@
 
 namespace andromeda {
 
+  class ActivityPort;
   class ColorPort;
   class FocusPort;
   class LockPort;
   class MagnifierPort;
   class ModelEvents;
+  class OutputPolicyPort;
+  class OverlayPort;
   class OverviewPort;
   class PointerPort;
   class StillPort;
@@ -19,9 +22,12 @@ namespace andromeda {
     ModelPorts(const ModelPorts&) = delete;
     ModelPorts& operator=(const ModelPorts&) = delete;
 
-    // Server sets these two before anything of the model exists, and they outlive all of it.
+    // Server sets these before anything of the model exists, and they outlive all of it.
+    ActivityPort* activity = nullptr;
     FocusPort* focus = nullptr;
     ModelEvents* events = nullptr;
+    OutputPolicyPort* outputPolicy = nullptr;
+    OverlayPort* overlay = nullptr;
 
     OverviewPort* overview;
     PointerPort* pointer;

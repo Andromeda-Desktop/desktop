@@ -1,15 +1,17 @@
 #include "config/config.h"
 #include "config/resolve.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "core/tracy.h"
-#include "input/seat.h"
-#include "input/toplevel_drag.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/activity_port.h"
 #include "model/focus_port.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
+#include "model/overlay_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "model/xwayland_port.h"
@@ -31,7 +33,6 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 }
 #include "view/size_hints.h"
-#include "view/snap_flyout.h"
 #include "view/view_internal.h"
 #include "view/windows.h"
 // clang-format off
@@ -145,7 +146,7 @@ namespace andromeda {
     watch->view = this;
     watch->surface = surface;
     watch->subsurface = attachment;
-    watch->contentType = m_server->surfaceContentType(surface);
+    watch->contentType = m_model.ports.activity->surfaceContentType(surface);
     watch->commit.notify = onViewSurfaceCommit;
     wl_signal_add(&surface->events.commit, &watch->commit);
     watch->newSubsurface.notify = onViewSurfaceNewSubsurface;
@@ -256,9 +257,9 @@ namespace andromeda {
     }
         self->transitionConfigure(ConfigureEvent::Commit);
     if (self->m_presence.presence != Presence::Shown) {
-      self->m_server->armBackgroundFrameTimer();
+      self->m_model.ports.activity->armBackgroundFrameTimer();
     }
-    self->m_server->modelEvents().viewCommitted();
+    self->m_model.ports.events->viewCommitted();
   }
 
   void View::onViewSurfaceCommit(wl_listener* listener, void* /*data*/) {
@@ -333,8 +334,8 @@ namespace andromeda {
   void View::applyOpeningRestore(ResolvedWindowRule& rule, OpeningRestorePhase phase) {
     const auto consume = openingRestoreConsumption(m_guardedOpening, phase);
     if (consume.has_value()) {
-      m_server->applyRestorePlacement(appId() != nullptr ? appId() : "", rule, *consume);
-      m_server->applyXdgSessionPlacement(m_toplevel, rule, *consume);
+      m_model.ports.events->applyRestorePlacement(appId() != nullptr ? appId() : "", rule, *consume);
+      m_model.ports.events->applyXdgSessionPlacement(m_toplevel, rule, *consume);
     }
   }
 
@@ -343,7 +344,7 @@ namespace andromeda {
     const bool guardedOpening = firstMap && m_guardedOpening;
     auto receipt = std::exchange(m_launchReceipt, std::nullopt);
     if (firstMap) {
-      m_launchIconBox = m_server->endLaunchBusy(m_launchBusyToken, appId() != nullptr ? appId() : "?");
+      m_launchIconBox = m_model.ports.events->endLaunchBusy(m_launchBusyToken, appId() != nullptr ? appId() : "?");
       m_launchBusyToken.reset();
     }
     m_hasEverMapped = true;
@@ -353,10 +354,10 @@ namespace andromeda {
     syncContentType(rootSurface());
     if (m_xsurface != nullptr) {
       if ((appId() != nullptr && isGameLauncher(appId())) || game()) {
-        m_server->xwaylandPort().noteGameWindow();
+        m_model.ports.xwayland->noteGameWindow();
       }
-      if (m_server->xwaylandPort().gamesOnly()) {
-        const wlr_box screen = m_server->xwaylandPort().regionAtX(m_xsurface->x, m_xsurface->y).x;
+      if (m_model.ports.xwayland->gamesOnly()) {
+        const wlr_box screen = m_model.ports.xwayland->regionAtX(m_xsurface->x, m_xsurface->y).x;
         m_xCoversOutput = m_xsurface->width == screen.width && m_xsurface->height == screen.height;
       }
       // X11 has no initial-commit handshake: send the opening configure now. The first buffer is presented through
@@ -381,10 +382,10 @@ namespace andromeda {
       kLog.error("failed to register opening maximize idle source");
       m_acceptClientMaximizeRequests = true;
     }
-    m_server->pointerPort().windowOpened(*this);
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.pointer->windowOpened(*this);
+    m_model.ports.events->windowsChanged();
     // The workspace listing counts mapped windows.
-    m_server->modelEvents().workspacesChanged();
+    m_model.ports.events->workspacesChanged();
     transitionPlacement({.event = PlacementEvent::Map, .flag = looksTiled()});
     const wlr_box& mapGeo = geometryBox();
     m_presentation.setSize(mapGeo.width, mapGeo.height);
@@ -397,7 +398,7 @@ namespace andromeda {
     m_initialRuleState.alone = false;
     ResolvedWindowRule rule = resolveWindowRules(
         config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, m_initialRuleState,
-        m_server->uptimeMs()
+        m_model.animation.uptimeMs()
     );
     applyOpeningRestore(rule, OpeningRestorePhase::Map);
     m_initialRules = rule;
@@ -439,7 +440,7 @@ namespace andromeda {
       transitionPlacement({.event = PlacementEvent::Map, .flag = !*rule.defaultFloating});
     }
     const bool restoreTiled = tiled();
-    const bool draggedToplevel = m_server->seat()->toplevelDrags().attached(m_toplevel);
+    const bool draggedToplevel = m_model.ports.pointer->dataDragCarries(m_toplevel);
     // A passive utility belongs at its client's position over its parent, whatever app-wide rule tiles the client.
     if (draggedToplevel || passiveXwaylandUtility()) {
       transitionPlacement({.event = PlacementEvent::Map});
@@ -573,7 +574,7 @@ namespace andromeda {
     const bool launchOriginLost = firstMap && m_launchPlacementPending && m_launchWorkspace != nullptr
         && m_launchWorkspace->workspace == nullptr;
     const View* incumbent = launchOriginLost && !assignedScratchpad && !openingParented()
-        ? View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface)
+        ? View::fromSurface(m_model.ports.focus->focusedSurface())
         : nullptr;
     const bool keepIncumbentFocus = incumbent != nullptr && incumbent != this && incumbent->shown();
     const bool launchPlacementSilent = keepIncumbentFocus
@@ -621,7 +622,9 @@ namespace andromeda {
         && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_model.session.activityTicket()));
     if (guardedOriginCurrent && !m_model.session.locked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
         && !launchPlacementSilent && !dialogElsewhere) {
-      m_server->focusPort().focusView(this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup);
+      m_model.ports.focus->focusView(
+          this, focusOnMap == MapFocus::Activation ? FocusReason::XdgActivation : FocusReason::Startup
+      );
     } else if (dialogElsewhere || trusted || deferredActivation == DeferredActivationKind::Untrusted) {
       if (dialogElsewhere && focusOnMap != MapFocus::Background && acceptsKeyboardFocus()) {
         openedOn->setFocusedView(placementRoot());
@@ -726,8 +729,8 @@ namespace andromeda {
       }
     }
 
-    m_server->overviewPort().onViewMapped(this);
-    m_server->updateIdleInhibit();
+    m_model.ports.overview->onViewMapped(this);
+    m_model.ports.activity->updateIdleInhibit();
     if (Output* output = currentOutput()) {
       output->updateHdr();
     }
@@ -741,13 +744,13 @@ namespace andromeda {
     applyDynamicRules();
     syncMinimizeEligibility();
     if (draggedToplevel) {
-      m_server->seat()->toplevelDrags().mapped(this, restoreTiled && !assignedScratchpad);
+      m_model.ports.pointer->viewMapped(this, restoreTiled && !assignedScratchpad);
     }
     if (receipt) {
       if (const auto reply = receipt->reply.lock()) {
         // Report the actual final role and destination, not the configure
         // or activation request. A lock or rule override is not an ACK.
-        const auto* focused = m_server->seat()->wlr()->keyboard_state.focused_surface;
+        const auto* focused = m_model.ports.focus->focusedSurface();
         const auto* output = currentOutput();
         const auto sessionTicket = m_model.session.activityTicket();
         const bool accepted = receipt->receipt.consume(
@@ -782,8 +785,8 @@ namespace andromeda {
   void View::handleUnmap(bool animateClose) {
     // Closing a window makes a dozen scene changes; each would walk every other window.
     const SceneUpdateBatch batch(m_model.layers.scene());
-    m_server->xdgSessionWindowUnmapping(m_toplevel);
-    m_server->seat()->toplevelDrags().unmapped(this);
+    m_model.ports.events->xdgSessionWindowUnmapping(m_toplevel);
+    m_model.ports.pointer->viewUnmapped(this);
     if (m_effectSelectionIdle != nullptr) {
       wl_event_source_remove(m_effectSelectionIdle);
       m_effectSelectionIdle = nullptr;
@@ -791,24 +794,24 @@ namespace andromeda {
     // Attachments leave before anything below hides or tears down this window's frame, which holds them.
     releaseAttachments();
     if (attached()) {
-      const bool heldInput = View::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface) == this;
+      const bool heldInput = View::fromSurface(m_model.ports.focus->focusedSurface()) == this;
       View* root = placementRoot();
       unlinkAttachment();
       if (heldInput) {
-        m_server->focusPort().focusView(root, FocusReason::Directional);
+        m_model.ports.focus->focusView(root, FocusReason::Directional);
       }
     }
     Workspace* closingWorkspace = m_workspace;
-    PointerPort& pointer = m_server->pointerPort();
+    PointerPort& pointer = *m_model.ports.pointer;
     const std::optional<PointerPosition> pointerPosition = pointer.position();
-    wlr_seat* seat = m_server->seat()->wlr();
+    wlr_seat* seat = m_model.ports.focus->seat();
     View* pointerView = nullptr;
     if (pointerPosition) {
       wlr_surface* pointerSurface = nullptr;
       double pointerSx = 0.0;
       double pointerSy = 0.0;
       LayerSurface* pointerLayer = nullptr;
-      pointerView = m_server->focusPort().viewAt(
+      pointerView = m_model.ports.focus->viewAt(
           pointerPosition->x, pointerPosition->y, &pointerSurface, &pointerSx, &pointerSy, &pointerLayer
       );
       if (pointerLayer != nullptr) {
@@ -822,8 +825,8 @@ namespace andromeda {
         && !shellParentRequested()
         && config().input.focus.followsMouseEnabled()
         && !m_model.session.locked()
-        && m_server->focusPort().exclusiveKeyboardLayer() == nullptr
-        && !m_server->overviewPort().active()
+        && m_model.ports.focus->exclusiveKeyboardLayer() == nullptr
+        && !m_model.ports.overview->active()
         && pointerPosition
         && pointer.isPassthrough()
         && seat->drag == nullptr
@@ -847,11 +850,8 @@ namespace andromeda {
     if (m_model.windows.scratchpads() != nullptr) {
       m_model.windows.scratchpads()->remove(this);
     }
-    m_server->overviewPort().onViewUnmapped(this, animateClose);
-    // The flyout's view reference clears below; left open it would keep the sheet and its keys with no window.
-    if (SnapFlyout* flyout = m_server->snapFlyout(); flyout != nullptr && flyout->active() && flyout->view() == this) {
-      flyout->close(false);
-    }
+    m_model.ports.overview->onViewUnmapped(this, animateClose);
+    m_model.ports.overlay->viewUnmapped(this);
     // Replacement focus can hide the closing tab. Capture while its current visibility still decides eligibility.
     const CloseSnapshotId snapshot = animateClose ? beginCloseAnimation() : kInvalidCloseSnapshot;
     // After the close capture, so a minimized window closes unseen. The live node is not re-enabled: a remap shows the
@@ -872,7 +872,7 @@ namespace andromeda {
         // The layout judges the pair once this column is gone, so the reveal this unblocks may only fit the survivor.
         m_workspace->noteRemovalOfFocusedColumn(m_workspace->layout().columnOf(this));
         if (m_workspace->active() && !m_model.session.locked()) {
-          m_server->focusPort().focusView(replacement, FocusReason::Directional);
+          m_model.ports.focus->focusView(replacement, FocusReason::Directional);
         } else {
           m_workspace->setFocusedView(replacement);
         }
@@ -932,7 +932,7 @@ namespace andromeda {
       m_acceptClientMaximizeIdle = nullptr;
     }
     m_presence = {};
-    m_server->updateIdleInhibit();
+    m_model.ports.activity->updateIdleInhibit();
     if (m_workspace != nullptr && m_workspace->group() != nullptr) {
       Output* output = m_workspace->group()->output();
       output->updateVrr();
@@ -941,8 +941,8 @@ namespace andromeda {
         scratchpad->syncStacking(output);
       }
     }
-    m_server->modelEvents().windowsChanged();
-    m_server->modelEvents().workspacesChanged();
+    m_model.ports.events->windowsChanged();
+    m_model.ports.events->workspacesChanged();
     m_positioned = false;
     m_presentedTiledBox = {};
     if (m_workspace != nullptr) {
@@ -956,7 +956,7 @@ namespace andromeda {
         m_workspace->flushArrange();
         View* replacement = tiledViewAtLayoutPoint(*m_workspace, pointerPosition->x, pointerPosition->y);
         if (replacement != nullptr && m_workspace->focusedView() != replacement) {
-          m_server->focusPort().focusView(replacement, FocusReason::PointerHover);
+          m_model.ports.focus->focusView(replacement, FocusReason::PointerHover);
         }
       }
     }
@@ -1013,7 +1013,7 @@ namespace andromeda {
         return watch->surface == committedSurface;
       });
       if (committed != m_viewSurfaceWatches.end()) {
-        (*committed)->contentType = m_server->surfaceContentType(committedSurface);
+        (*committed)->contentType = m_model.ports.activity->surfaceContentType(committedSurface);
       }
     }
 
@@ -1043,17 +1043,17 @@ namespace andromeda {
       return;
     }
     m_contentType = next;
-    m_server->modelEvents().windowsChanged();
+    m_model.ports.events->windowsChanged();
     if (mapped()) {
       if (!m_initialContentTypeRulesSettled && next != ContentType::None) {
         m_initialContentTypeRulesSettled = true;
         m_initialRulesContentType = next;
         applyWindowRules();
-        m_server->updateGame();
+        m_model.ports.activity->updateGame();
         return;
       }
       applyDynamicRules();
-      m_server->updateGame();
+      m_model.ports.activity->updateGame();
     }
   }
 
@@ -1070,7 +1070,7 @@ namespace andromeda {
         // The scene's own commit handler put a centred fullscreen surface back at the corner.
         || m_presentation.offsetX() != 0
         || m_presentation.offsetY() != 0
-        || m_server->pointerPort().isResizingWorkspace(m_workspace);
+        || m_model.ports.pointer->isResizingWorkspace(m_workspace);
   }
 
   CommitLook::Role View::committedRole() const {
@@ -1089,7 +1089,7 @@ namespace andromeda {
         .shapeGlass = shapeGlassState() != nullptr,
         .alpha = alpha != nullptr ? alpha->multiplier : 1.0,
         .blur = effects != nullptr ? effects->blurRegion(surface) : nullptr,
-        .shape = m_xsurface != nullptr ? m_server->xwaylandPort().surfaceShape(surface) : nullptr,
+        .shape = m_xsurface != nullptr ? m_model.ports.xwayland->surfaceShape(surface) : nullptr,
     };
   }
 
@@ -1117,7 +1117,8 @@ namespace andromeda {
       openingState.floating = !looksTiled();
       openingState.alone = false;
       ResolvedWindowRule rule = resolveWindowRules(
-          config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, openingState, m_server->uptimeMs()
+          config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, openingState,
+          m_model.animation.uptimeMs()
       );
       applyOpeningRestore(rule, OpeningRestorePhase::Configure);
       ScratchpadManager* scratchpadManager = m_model.windows.scratchpads();
@@ -1134,14 +1135,14 @@ namespace andromeda {
           && scratchpadManager != nullptr
           && scratchpadManager->hasScratchpad(openingScratchpad);
       const bool passiveUtility = passiveXwaylandUtility();
-      bool wantTiled = !m_server->seat()->toplevelDrags().attached(m_toplevel)
+      bool wantTiled = !m_model.ports.pointer->dataDragCarries(m_toplevel)
           && !passiveUtility
           && !openingInScratchpad
           && !rule.defaultPinned.value_or(false)
           && (rule.defaultFloating ? !*rule.defaultFloating : looksTiled());
       if (passiveUtility) {
         // The opening configure carries the frame's position, so start it where the client put the window.
-        const XwaylandRegion region = m_server->xwaylandPort().ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
+        const XwaylandRegion region = m_model.ports.xwayland->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
         setPosition(region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
       }
 
@@ -1352,7 +1353,7 @@ namespace andromeda {
     commitFloatingSize();
     (void)settleTiledSizeRequest();
     if (m_workspace != nullptr
-        && m_server->pointerPort().isResizingWorkspace(m_workspace)
+        && m_model.ports.pointer->isResizingWorkspace(m_workspace)
         && !tiledSizeRequestInFlight()) {
       m_workspace->requestSlotSize(this);
     }
@@ -1387,7 +1388,7 @@ namespace andromeda {
     }
     // The commit that leaves fullscreen uncovers top-layer surfaces, so an exclusive one takes the seat back.
     if (m_committedFullscreen && !currentFullscreen() && mapped()) {
-      if (LayerSurface* layer = m_server->focusPort().exclusiveKeyboardLayer()) {
+      if (LayerSurface* layer = m_model.ports.focus->exclusiveKeyboardLayer()) {
         layer->focus();
       }
     }
@@ -1415,7 +1416,7 @@ namespace andromeda {
     if (content.width != m_ipcContentSize.width || content.height != m_ipcContentSize.height) {
       m_ipcContentSize = {.width = content.width, .height = content.height};
       if (mapped()) {
-        m_server->modelEvents().windowsChanged();
+        m_model.ports.events->windowsChanged();
       }
     }
   }
@@ -1462,6 +1463,6 @@ namespace andromeda {
     } else {
       m_xsurface->data = nullptr;
     }
-    m_server->removeView(this);
+    m_model.ports.events->removeView(this);
   }
 } // namespace andromeda

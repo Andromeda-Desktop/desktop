@@ -4,11 +4,12 @@
 #include "core/log.h"
 #include "core/session_state.h"
 #include "design_tokens.h"
-#include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/activity_port.h"
 #include "model/color_port.h"
 #include "model/model_context.h"
+#include "model/model_events.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "model/xwayland_port.h"
@@ -154,7 +155,7 @@ namespace andromeda {
   bool View::shapeCoversSurface() const {
     wlr_surface* surface = rootSurface();
     if (m_xsurface != nullptr) {
-      if (const pixman_region32_t* shape = m_server->xwaylandPort().surfaceShape(surface)) {
+      if (const pixman_region32_t* shape = m_model.ports.xwayland->surfaceShape(surface)) {
         const pixman_box32_t bounds{0, 0, surface->current.width, surface->current.height};
         return pixman_region32_contains_rectangle(shape, &bounds) == PIXMAN_REGION_IN;
       }
@@ -488,7 +489,7 @@ namespace andromeda {
   void View::applyPresentedSize() {
     // A dragged window is out of the layout's hands, so it derives its own
     // presentation instead of going through the workspace below.
-    if (PointerPort& pointer = m_server->pointerPort(); pointer.isDraggingView(this)) {
+    if (PointerPort& pointer = *m_model.ports.pointer; pointer.isDraggingView(this)) {
       pointer.followGrabbedSize();
       return;
     }
@@ -505,7 +506,7 @@ namespace andromeda {
   }
 
   void View::syncOwnedPresentation() {
-    if (m_server->pointerPort().isDraggingView(this)) {
+    if (m_model.ports.pointer->isDraggingView(this)) {
       applyDragPresentation();
       return;
     }
@@ -566,12 +567,10 @@ namespace andromeda {
     finishSizeAnimation();
   }
 
-  bool View::sizeGrabActive() const {
-    return m_server->pointerPort().isDraggingView(this) || sizeGrabTracksPointer();
-  }
+  bool View::sizeGrabActive() const { return m_model.ports.pointer->isDraggingView(this) || sizeGrabTracksPointer(); }
 
   bool View::sizeGrabTracksPointer() const {
-    const PointerPort& pointer = m_server->pointerPort();
+    const PointerPort& pointer = *m_model.ports.pointer;
     return (pointer.isResizingView(this) || pointer.isResizingWorkspace(m_workspace)) && !tiledResizeWaitsForClient();
   }
 
@@ -747,7 +746,7 @@ namespace andromeda {
   }
 
   void View::beginResizeAnimation(int width, int height, bool allowFullscreen) {
-    const bool presentedInOverview = m_server->overviewPort().active() && m_workspace != nullptr;
+    const bool presentedInOverview = m_model.ports.overview->active() && m_workspace != nullptr;
     const ScratchpadManager* scratchpad = m_model.windows.scratchpads();
     const bool presentedInScratchpad = scratchpad != nullptr && scratchpad->contains(this);
     if (!mapped()
@@ -793,7 +792,7 @@ namespace andromeda {
         && shown()
         && !attached()
         && (layoutFullscreen() || (floating() && !maximizedToEdges() && !floatingMaximized()))
-        && !m_server->pointerPort().isDraggingView(this);
+        && !m_model.ports.pointer->isDraggingView(this);
   }
 
   void View::setLift(int pixels) {
@@ -830,7 +829,7 @@ namespace andromeda {
       return;
     }
     syncOwnedPresentation();
-    m_server->overviewPort().onViewPresentationChanged(this);
+    m_model.ports.overview->onViewPresentationChanged(this);
   }
 
   void View::dropLift() {
@@ -857,7 +856,7 @@ namespace andromeda {
     m_posY.snap(y);
     m_positioned = true;
     if (mapped() && !tiled() && changed) {
-      m_server->modelEvents().windowsChanged();
+      m_model.ports.events->windowsChanged();
     }
   }
 
@@ -880,7 +879,7 @@ namespace andromeda {
     }
     placePresentedBox(box);
     applyPresentedSize();
-    if (OverviewPort& overview = m_server->overviewPort(); overview.active()) {
+    if (OverviewPort& overview = *m_model.ports.overview; overview.active()) {
       releaseHeldFrame();
       overview.onViewPresentationChanged(this);
     }
@@ -980,7 +979,7 @@ namespace andromeda {
     m_layoutMotion = false;
     releaseHeldFrame();
     if (std::exchange(m_arriving, false)) {
-      m_server->scheduleSuspensionSync();
+      m_model.ports.activity->scheduleSuspensionSync();
     }
   }
 
@@ -1181,7 +1180,7 @@ namespace andromeda {
         || presentationSuppressed()
         || !m_onActiveWorkspace
         || tiledOpeningActive()
-        || m_server->overviewPort().active()) {
+        || m_model.ports.overview->active()) {
       releaseHeldFrame();
       return;
     }
@@ -1342,18 +1341,18 @@ namespace andromeda {
     }
     const bool changed = layoutX() != x || layoutY() != y;
     setScenePosition(x, y);
-    if (mapped() && (!tiled() || m_server->pointerPort().toplevelDragView() == this) && changed) {
-      m_server->modelEvents().windowsChanged();
+    if (mapped() && (!tiled() || m_model.ports.pointer->toplevelDragView() == this) && changed) {
+      m_model.ports.events->windowsChanged();
     }
   }
 
   void View::animateTo(int x, int y) {
     if (mapped() && !tiled() && (layoutTargetX() != x || layoutTargetY() != y)) {
-      m_server->modelEvents().windowsChanged();
+      m_model.ports.events->windowsChanged();
     }
     // First placement snaps: the node starts at the default (0,0) world origin, so animating would fly the window
     // across the layout on open. The fade-in covers the appear instead.
-    const bool presentedInOverview = m_server->overviewPort().active() && m_workspace != nullptr;
+    const bool presentedInOverview = m_model.ports.overview->active() && m_workspace != nullptr;
     if (!mapped() || (!m_onActiveWorkspace && !presentedInOverview) || !m_positioned) {
       setPosition(x, y);
       return;
@@ -1504,7 +1503,7 @@ namespace andromeda {
 
     // Disable sibling size animations during a tiled resize, so they do not
     // trail the pointer while clients acknowledge successive configures.
-    const PointerPort& pointer = m_server->pointerPort();
+    const PointerPort& pointer = *m_model.ports.pointer;
     if (pointer.isResizingWorkspace(m_workspace) && !tiledResizeWaitsForClient() && sizeAnimating()) {
       cancelSizeAnimation();
     }
@@ -1521,7 +1520,7 @@ namespace andromeda {
       // Clips are derived from the node's current position; refresh them as the
       // node moves or partial-visibility trims land displaced.
       syncOwnedPresentation();
-      m_server->overviewPort().onViewPresentationChanged(this);
+      m_model.ports.overview->onViewPresentationChanged(this);
       active = m_posX.animating() || m_posY.animating();
     }
 
@@ -1534,7 +1533,7 @@ namespace andromeda {
 
     if (m_presentation.tick(nowMsec)) {
       applyPresentedSize();
-      m_server->overviewPort().onViewPresentationChanged(this);
+      m_model.ports.overview->onViewPresentationChanged(this);
       if (sizeAnimating()) {
         active = true;
       } else if (!pointer.isDraggingView(this)) {
@@ -1550,7 +1549,7 @@ namespace andromeda {
           && effectRegistry().animationEffect(m_inScratchpad ? AnimationEvent::Scratchpad : AnimationEvent::WindowsIn)
               != nullptr;
       setFadeAlpha(openingAlpha(nowMsec));
-      m_server->overviewPort().onViewPresentationChanged(this);
+      m_model.ports.overview->onViewPresentationChanged(this);
       // A fresh tiled opener owns its final slot while the fade runs. After a later admission, an already positioned
       // opener can instead receive intermediate logical boxes from windows_move. Popin/zoom applies its inset to either
       // box, and a custom shader stays composed over the lifecycle presentation.
@@ -1591,7 +1590,7 @@ namespace andromeda {
     if (m_focusLevel.tick(nowMsec)) {
       static_cast<void>(m_focusLevel.finishSpringTail(255.0));
       applyFocusLevel();
-      m_server->overviewPort().onViewPresentationChanged(this);
+      m_model.ports.overview->onViewPresentationChanged(this);
       active = active || m_focusLevel.animating();
     }
     if (m_peekFade.tick(nowMsec)) {
@@ -1736,7 +1735,7 @@ namespace andromeda {
         || !m_onActiveWorkspace
         || (!held && (!animation.enabled || !animation.windowsOut.enabled))
         || m_model.session.locked()
-        || m_server->overviewPort().active()) {
+        || m_model.ports.overview->active()) {
       return kInvalidCloseSnapshot;
     }
     return captureSnapshot(held);
@@ -1747,7 +1746,7 @@ namespace andromeda {
         || presentationSuppressed()
         || !m_onActiveWorkspace
         || m_model.session.locked()
-        || m_server->overviewPort().active()) {
+        || m_model.ports.overview->active()) {
       return kInvalidCloseSnapshot;
     }
     return captureSnapshot(true);
@@ -1800,7 +1799,7 @@ namespace andromeda {
     };
     CopyCtx ctx{
         content,
-        &m_server->colorPort(),
+        &*m_model.ports.color,
         m_server->dskSurfaces(),
         m_contentTree->node.x,
         m_contentTree->node.y,
@@ -1972,7 +1971,7 @@ namespace andromeda {
     if (layoutFullscreen()
         || currentFullscreen()
         || tiledOpeningActive()
-        || m_server->pointerPort().isDraggingView(this)) {
+        || m_model.ports.pointer->isDraggingView(this)) {
       return false;
     }
     return m_layoutMotion

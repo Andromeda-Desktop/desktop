@@ -1,5 +1,6 @@
 #include "config/config.h"
 #include "config/resolve.h"
+#include "core/animation_loop.h"
 #include "core/log.h"
 #include "output/identity.h"
 #include "output/output.h"
@@ -16,7 +17,7 @@ namespace andromeda {
   } // namespace
 
   EffectHoldCounts Server::effectHoldCounts(const EffectPool& pool, const EffectSlot* excluded) const {
-    assert(!handlingOutputFrame());
+    assert(!m_animationLoop->handlingOutputFrame());
     std::vector<const EffectSlot*> slots;
     if (pool.kind == EffectKind::Border || pool.kind == EffectKind::Window) {
       for (const auto& view : views()) {

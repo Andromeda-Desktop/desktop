@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+struct wlr_seat;
 struct wlr_surface;
 
 namespace andromeda {
@@ -60,6 +61,10 @@ namespace andromeda {
     // Sends the keyboard to `surface` without choosing a window.
     virtual void enterKeyboard(wlr_surface* surface, KeyboardGrab grab) = 0;
 
+    // The surface clients see the keyboard on, or null.
+    [[nodiscard]] virtual wlr_surface* focusedSurface() const = 0;
+    // For a surface that takes the keyboard: it ends or keeps the seat's grabs itself.
+    [[nodiscard]] virtual wlr_seat* seat() const = 0;
     // The layer surface holding exclusive keyboard focus, if any. While one
     // exists it owns the seat and views only get chrome, not the keyboard.
     [[nodiscard]] virtual LayerSurface* exclusiveKeyboardLayer() const = 0;

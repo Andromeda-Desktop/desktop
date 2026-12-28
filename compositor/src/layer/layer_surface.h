@@ -45,6 +45,8 @@ namespace andromeda {
   public:
     // Resolve a layer owner through subsurfaces and nested XDG popups.
     [[nodiscard]] static LayerSurface* fromSurface(wlr_surface* surface);
+    // A box local to a layer surface in layout coordinates; nullopt for an empty box or a surface that is no layer.
+    [[nodiscard]] static std::optional<wlr_box> boxToLayout(wlr_surface* surface, const wlr_box& box);
 
     LayerSurface(Server& server, wlr_layer_surface_v1* layerSurface);
     ~LayerSurface();
