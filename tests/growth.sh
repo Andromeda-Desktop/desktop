@@ -163,8 +163,8 @@ zero() {
   median=$(sed -n 2p <<< "$sorted")
   spread=$(($(sed -n 3p <<< "$sorted") - $(sed -n 1p <<< "$sorted")))
   [[ $1 != *_private ]] || ((spread >= NOISE_BYTES)) || spread=$NOISE_BYTES
-  # The bar repaints every 4 s: a window catches 4 or 5 of them, by when it begins.
-  [[ $1 != frames ]] || ((spread >= 1)) || spread=1
+  # The bar's stats repaint every 4 s when a number changed: 0 to 5 in a window, which says nothing about the panels.
+  [[ $1 != frames ]] || ((median + spread >= 5)) || spread=$((5 - median))
 }
 failed=0
 check() { # COUNT KIND WHAT VALUE LIMIT
