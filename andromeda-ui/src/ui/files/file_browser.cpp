@@ -784,15 +784,18 @@ namespace {
     }
 
     void setCollapsed(bool collapsed) {
-      if (search == nullptr || *search == nullptr || collapsed == m_collapsed) {
+      if (search == nullptr || *search == nullptr) {
         return;
       }
-      m_collapsed = collapsed;
       Flex* capsule = *search;
-      // An open search takes the width the header leaves it, never one of its own (syncSearchMode).
+      // The only place that sets these. An open search takes the width the header leaves it, never one of its own.
       const bool open = searchMode && searchMode();
       capsule->setMinWidth(collapsed ? iconWidth : open ? 0.0F : searchMin);
       capsule->setMaxWidth(collapsed ? iconWidth : open ? 0.0F : searchMax);
+      if (collapsed == m_collapsed) {
+        return;
+      }
+      m_collapsed = collapsed;
       capsule->setPadding(0.0F, collapsed ? 0.0F : searchPadding);
       capsule->setJustify(collapsed ? FlexJustify::Center : FlexJustify::Start);
       if (searchField != nullptr && *searchField != nullptr) {
@@ -1207,10 +1210,7 @@ void FileBrowser::syncSearchMode() {
     m_ui->searchField->setFontWeight(m_filter.empty() ? FontWeight::Normal : FontWeight::Medium);
   }
   if (Flex* search = m_ui->search; search != nullptr) {
-    const float s = m_ui->scale;
-    search->setMinWidth(on ? 0.0F : Tokens::componentFilesSearchWidthMin * s);
-    search->setMaxWidth(on ? 0.0F : Tokens::componentFilesSearchWidth * s);
-    search->markLayoutDirty();
+    search->markLayoutDirty(); // HeaderAccessory gives it its width
   }
   if (!changed) {
     return;

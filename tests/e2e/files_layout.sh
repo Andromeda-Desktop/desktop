@@ -3,8 +3,8 @@
 # panel mode (2880x1800@120, scale 1.5), in the icons, list and Gallery views and with Get Info open. Shots go to
 # $OUT/<view>-<width>.png for the side-by-side review. Fails when:
 #   - the window does not reach a width (resize not applied),
-#   - a header part (title, tools, search, More, window buttons) overlaps another at any width, or once Ctrl+F opened the
-#     search there,
+#   - a header part (title, tools, search, More, window buttons) overlaps another at any width, once Ctrl+F opened the
+#     search there, or once a folder opened there,
 #   - a frame callback takes more than 50 ms after the first frame (main-thread stall).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-layout}
@@ -119,6 +119,19 @@ for w in 480 640 800 480; do
   m=$(mark)
   run wtype -s 200 -k Escape
   wait_log "$m" "search mode off" || fail "Escape did not close the search at $w"
+done
+# A folder that opens leaves the header as it was: the search stays folded where its circle is all that fits.
+for w in 1440 1024 800 640 480; do
+  width "$w"
+  for dir in "$HOME_DIR/A folder with a rather long name for ellipsis" "$HOME_DIR"; do
+    m=$(mark)
+    action go "[<'file://${dir// /%20}'>]"
+    wait_log "$m" "location $dir\$" || fail "$dir did not open at $w"
+    shoot "$([[ $dir == "$HOME_DIR" ]] && echo back || echo long-name)" "$w"
+    header_logged "$m" "the folder opened at $w"
+    bad=$(header_overlap "$m")
+    [[ -z $bad ]] || fail "at $w, after $dir opened, the header has $bad"
+  done
 done
 action edit.select-all
 shoot selected 480 # the command bar at the narrowest width: icons with tooltips
