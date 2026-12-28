@@ -164,7 +164,6 @@ void Application::registerFeatureCommands() {
   m_lockscreenWidgetsController.registerIpc(m_ipcService);
   m_windowSwitcher.registerIpc(m_ipcService);
   m_powerOverlay.registerIpc(m_ipcService);
-  m_windowMenu.registerIpc(m_ipcService);
   greeter::registerIpc(
       m_ipcService, m_configService, [this] { return m_themeService.resolvedShellMode(); }, &m_compositorPlatform,
       [this] { return logind() != nullptr; }

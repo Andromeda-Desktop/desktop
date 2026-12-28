@@ -111,7 +111,6 @@
 #include "shell/lockscreen/lock_client.h"
 #include "shell/lockscreen/lock_recovery.h"
 #include "shell/lockscreen/lock_surface.h"
-#include "shell/hot_corners/hot_corners_settings.h"
 #include "shell/osd/osd_settings.h"
 #include "shell/osk/osk_overlay.h"
 #include "shell/osk/osk_settings.h"
@@ -120,7 +119,6 @@
 #include "session/power_inhibitors.h"
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_provider.h"
-#include "shell/settings/speaker_sound.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/app_open.h"
 #include "system/brightness_service.h"
@@ -405,7 +403,9 @@ void Application::initLockScreenAndSession() {
         m_hooksModule->service().fire(HookKind::SessionUnlocked);
         m_focusModule->syncLockScreenDoNotDisturb();
         notifyFailedUnlocks(m_lockScreen.takeRejectedWhileLocked());
-        showSafeModeCard();
+        for (const auto& feature : m_features) {
+          feature->afterUnlock();
+        }
         m_lockBeforeSleep.onLockEnded();
         requestAllSurfacesRedraw();
         // The bar skipped ticks while locked; refresh it now rather than at the next minute.
@@ -591,7 +591,7 @@ void Application::initInputDispatch() {
     if (m_trayMenu.onPointerEvent(event)) {
       return;
     }
-    if (m_windowMenu.onPointerEvent(event)) {
+    if (std::ranges::any_of(m_features, [&event](const auto& feature) { return feature->menuPointer(event); })) {
       return;
     }
     if (m_settingsWindow.onPointerEvent(event))
@@ -606,7 +606,9 @@ void Application::initInputDispatch() {
       return;
     if (m_panelManager.onPointerEvent(event))
       return;
-    (void)m_hotCorners.onPointerEvent(event);
+    for (const auto& feature : m_features) {
+      feature->cornerPointer(event);
+    }
   });
 
   // The lock client died, or the compositor restarted into the lock (docs/resilience.md §4): lock again at once.
@@ -867,6 +869,7 @@ void Application::offerShellServices() {
   m_shellServices.offer(m_liveActivities);
   m_shellServices.offer(m_liveActivity);
   m_shellServices.offer(m_liveAppearance);
+  m_shellServices.offer(m_lockScreen);
   m_shellServices.offer(m_nightLightModule->service());
   m_shellServices.offer(m_notificationManager);
   m_shellServices.offer(m_osdOverlay);
@@ -880,6 +883,8 @@ void Application::offerShellServices() {
   m_shellServices.offer(m_scriptApi);
   m_shellServices.offer(m_sessionActionRunner);
   m_shellServices.offer(m_settingsWindow);
+  m_shellServices.offer(m_shellRestart);
+  m_shellServices.offer(m_speakerTuning);
   m_shellServices.offer(m_themeService);
   m_shellServices.offer(m_thumbnailService);
   m_shellServices.offer(m_toastOverlay);
@@ -887,6 +892,7 @@ void Application::offerShellServices() {
   m_shellServices.offer(m_virtualKeyboardService);
   m_shellServices.offer(m_wallpaper);
   m_shellServices.offer(m_wayland);
+  m_shellServices.offer(m_windowSwitcher);
   m_shellServices.offer(calendarService());
   m_shellServices.offer(clipboardService());
   m_shellServices.offer(countdownService());
@@ -924,6 +930,7 @@ void Application::offerShellServices() {
   m_shellServices.offer<SystemMonitorService>([this] { return m_systemMonitor.get(); });
   m_shellServices.offer<UPowerService>([this] { return upower(); });
   m_shellServices.offer<TrayService>([this] { return m_trayService.get(); });
+  m_shellServices.offer<WindowRulesService>([this] { return m_windowRules.get(); });
 }
 
 void Application::registerPanels() {
@@ -941,7 +948,6 @@ void Application::registerPanels() {
     feature->registerPanels(m_panelManager);
   }
   startWaiting(*m_clipboardModule);
-  initSafeMode();
 }
 
 void Application::initPluginSurfaces() {
@@ -1020,42 +1026,6 @@ void Application::initPanelCallbacks() {
     }
     m_wallpaperAppWindow.toggle(output, token, m_panelManager.isOpen());
   }, [this] { m_wallpaperAppWindow.close(); }, [this] { return m_wallpaperAppWindow.isOpen(); });
-}
-
-// Dual boot: once per user, offer the Windows speaker tuning while only our basic tuning plays.
-void Application::offerWindowsSpeakerTuning() {
-  if (m_configService.stateBool("sound", "windows_tuning_offered").value_or(false)) {
-    return;
-  }
-  const NoticeCode use = [this](std::uint32_t, const std::string&) {
-    m_speakerTuning.importWindows([this](bool ok, const std::string& err) {
-      m_notificationManager.addInternal(
-          {.appName = i18n::tr("settings.sound.speaker-sound"),
-           .summary = i18n::tr(ok ? "notifications.internal.speaker-tuning-done" : settings::speakerImportErrorKey(err)),
-           .target = NoticeTarget::SettingsPage{"sound"}}
-      );
-    });
-  };
-  m_speakerTuning.read([this, use](const std::optional<settings::SpeakerStatus>& status) {
-    if (!status || !status->speakers || !status->windows || !status->basic()) {
-      return;
-    }
-    (void)m_configService.setStateBool("sound", "windows_tuning_offered", true);
-    const std::uint32_t id = m_notificationManager.addInternal(
-        {.appName = i18n::tr("settings.sound.speaker-sound"),
-         .summary = i18n::tr("notifications.internal.speaker-tuning-title"),
-         .body = i18n::tr("notifications.internal.speaker-tuning-body"),
-         .target = NoticeTarget::SettingsPage{"sound"},
-         .buttons = {
-             {"use", i18n::tr("settings.sound.use-tuning"), use},
-             {"later", i18n::tr("notifications.internal.speaker-tuning-later"),
-              NoticeCode([](std::uint32_t, const std::string&) {})},
-         },
-         .timeout = 0,
-         .persistInHistory = true}
-    );
-    kLog.info("offered the Windows speaker tuning (notification #{})", id);
-  });
 }
 
 void Application::initNotificationAndOsd() {
@@ -1292,11 +1262,8 @@ void Application::initBarDockAndLayout() {
     return TrayMenuSettings{.drawer = options.drawerMode, .pinned = std::move(options.pinnedItems)};
   });
   m_trayMenu.setClosedCallback([this] { m_bar.reevaluateAutoHideAfterPopup(); });
-  m_windowMenu.initialize(m_compositorPlatform, &m_configService, &m_renderContext);
   if (m_bus != nullptr && compositors::isAndromeda()) {
     m_windowRules = std::make_unique<WindowRulesService>(*m_bus);
-    m_windowMenu.setRules(m_windowRules.get());
-    m_windowMenu.setOpenRule([this](const std::string& appId) { m_settingsWindow.open("window-rule:" + appId); });
     m_settingsWindow.setWindowRules(m_windowRules.get());
   }
 
@@ -1417,13 +1384,6 @@ void Application::initBarDockAndLayout() {
   // It shows every setting.
   m_configService.addReloadCallback(
       kEverySetting, [this] { m_settingsWindow.onConfigReloaded(); }, "settings-files"
-  );
-  m_configService.addReloadCallback(
-      // The corners sit on the layer of the bar in that place.
-      [](const ConfigChangeSet& change) {
-        return change.changed<HotCornersConfig>() || change.changed<BarSettings>() || change.changed<DockSettings>();
-      },
-      [this] { m_hotCorners.onConfigReload(); }, "hot-corners"
   );
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
@@ -1662,10 +1622,7 @@ void Application::initAudioCallbacks() {
 }
 
 void Application::initHotCornersAndKeyboard() {
-  // Surface creation and stacking order live entirely in reconcileOutputSurfaces(): the hot-corner
-  // trigger zones are built after the bar and dock so they are never occluded by
-  // shell chrome on their shared layer.
-  m_hotCorners.initialize(m_wayland, &m_configService, &m_renderContext);
+  // Surface creation and stacking order live in reconcileOutputSurfaces().
   m_onScreenKeyboard.initialize(
       m_wayland, m_configService, m_renderContext, m_virtualKeyboardService,
       {

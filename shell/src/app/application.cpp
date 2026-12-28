@@ -485,12 +485,7 @@ Application::Application()
                     m_desktopWidgetsController.onDepthMasksChanged();
                   },
           }
-      )),
-      m_hotCorners({
-          .runCommand = [this](const std::string& command) { (void)runShellCommand(command); },
-          .triggerAction = [this](const std::string& action, wl_output* output) { triggerShellAction(action, output); },
-          .layerForOutput = [this](wl_output* output) { return hotCornerLayerForOutput(output); },
-      }) {
+      )) {
   addLiveSources();
   m_notificationManager.loadPersistedHistory();
   notify::setInstance(&m_notificationManager);
@@ -703,8 +698,6 @@ void Application::run(const std::function<void()>& startupReadyCallback) {
   runStartupPhase("allocator_trim", [] { trimAllocator(); });
 
   m_polkitInitTimer.start(std::chrono::milliseconds(1000), [this] { startWaiting(*m_polkitModule); });
-  // After login settles: the notification island has no surface during startup and drops banners.
-  m_speakerOfferTimer.start(std::chrono::seconds(10), [this] { offerWindowsSpeakerTuning(); });
   // After the first frame and the bar settle, before the launcher's icon prefetch at 3 s.
   m_panelPrewarmTimer.start(std::chrono::seconds(2), [this] {
     m_panelManager.prewarmPanels({"launcher", "control-center"});

@@ -67,7 +67,6 @@
 #include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop_layer/desktop_widgets_controller.h"
 #include "shell/dock/dock.h"
-#include "shell/hot_corners/hot_corners.h"
 #include "shell/island/live_activity_island.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
@@ -88,7 +87,6 @@
 #include "shell/tray/tray_menu.h"
 #include "shell/wallpaper/wallpaper.h"
 #include "shell/wallpaper/wallpaper_app_window.h"
-#include "shell/window_menu/window_menu.h"
 #include "system/accessibility_bus.h"
 #include "system/activity_actions.h"
 #include "system/activity_monitor.h"
@@ -223,10 +221,6 @@ public:
   static constexpr int kDisplayLostExitCode = 75;
 
   bool runShellCommand(const std::string& command);
-  void triggerShellAction(const std::string& action, wl_output* output = nullptr);
-  // Highest layer-shell layer occupied by any bar on the given output. Hot
-  // corners place their trigger surfaces on this layer.
-  [[nodiscard]] LayerShellLayer hotCornerLayerForOutput(wl_output* output) const noexcept;
 
 private:
   // Sends a key to the consumer that owns the keyboard-focused surface; false when none owns it.
@@ -296,11 +290,6 @@ private:
   // `activationToken` is one already minted from that input; it replaces the request `userInput` makes.
   void openActivityWindow(const std::string& rowKey, bool userInput, std::string activationToken = {});
   void initNotificationAndOsd();
-  // Safe mode (app/safe_mode.h): its card, and the way back.
-  void initSafeMode();
-  void showSafeModeCard(); // once per shell, not over the lock screen
-  void leaveSafeMode();
-  void offerWindowsSpeakerTuning();
   void initBarDockAndLayout();
   void initDockAndWidgetControllers();
   void initTextAndLanguage();
@@ -616,6 +605,11 @@ private:
       .open = [this](const char* panelId) { openPromptPanel(panelId); },
       .screenFree = [this] { tellScreenFree(); },
   };
+  ShellRestart m_shellRestart{[] {
+    // The unit starts the shell again after this code too, only a moment later.
+    s_displayLost = true;
+    s_shutdownRequested = true;
+  }};
   ShellServices m_shellServices;
   // Before the bar, the panels and the settings window, which hold references to what they own.
   std::vector<std::unique_ptr<shell_features::Feature>> m_features;
@@ -664,10 +658,8 @@ private:
   RecordingInterface m_recordingInterface;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
-  HotCorners m_hotCorners;
   OskPanel m_onScreenKeyboard;
   TrayMenu m_trayMenu;
-  WindowMenu m_windowMenu;
   Wallpaper m_wallpaper;
   settings::SpeakerTuning m_speakerTuning;
   SettingsWindow m_settingsWindow;
@@ -699,16 +691,11 @@ private:
   DesktopEntryWatch m_desktopEntryWatch{m_dirWatcher};
 
   Timer m_polkitInitTimer;
-  Timer m_speakerOfferTimer;
   CompositorNotices m_compositorNotices{m_notificationManager, [this] { reloadCompositorConfig(); }};
   Timer m_panelPrewarmTimer;
   Timer m_handoffTimer;
   Timer m_serviceReadyFallbackTimer;
   Timer m_serviceStableTimer;
-  Timer m_safeModeCardTimer;
-  bool m_safeModeCardDue = false;
-  bool m_safeModeCardShown = false;
-  std::vector<std::string> m_safeModePlugins; // on when safe mode started: what the card lists
   GreeterSync m_greeterSync{
       m_configService, m_themeService, m_compositorPlatform,
       GreeterSync::Hooks{

@@ -416,7 +416,6 @@ _noctalia_source_paths = [
   'src/app/launcher_feature.cpp',
   'src/app/greeter_sync.cpp',
   'src/app/application_looks.cpp',
-  'src/app/application_safe_mode.cpp',
   'src/app/application_settings_window.cpp',
   'src/app/lock_app.cpp',
   'src/app/frozen_end.cpp',
@@ -1109,6 +1108,10 @@ _shell_features = [
   'display_mode',
   'level_displays',
   'prompts',
+  'safe_mode',
+  'hot_corners',
+  'window_menu',
+  'speaker_offer',
   'test_panel',
 ]
 if get_option('growth_test')

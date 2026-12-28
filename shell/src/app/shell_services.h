@@ -17,6 +17,11 @@ struct PromptHost {
   std::function<void()> screenFree;
 };
 
+// Ends this shell so that the unit starts it again.
+struct ShellRestart {
+  std::function<void()> now;
+};
+
 // What the shell's features share, found by type. The key needs no complete type, so a feature includes only the
 // services it uses, and a new service rebuilds none of the others.
 class ShellServices {

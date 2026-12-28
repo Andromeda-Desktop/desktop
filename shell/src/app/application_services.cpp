@@ -842,7 +842,6 @@ void Application::reconcileOutputSurfaces() {
   m_desktopWidgetsController.onOutputChange();
   m_desktopIcons.sync();
   m_lockscreenWidgetsController.onOutputChange();
-  m_hotCorners.onOutputChange();
   m_onScreenKeyboard.onOutputChange();
   m_lockScreen.onOutputChange();
   m_wallpaperDepthModule->sync();
@@ -2130,22 +2129,6 @@ void Application::startTrayService() {
     m_trayService->start();
   } catch (const std::exception& e) {
     kLog.warn("tray watcher disabled: {}", e.what());
-  }
-}
-
-LayerShellLayer Application::hotCornerLayerForOutput(wl_output* output) const noexcept {
-  return m_bar.highestLayerForOutput(output);
-}
-
-void Application::triggerShellAction(const std::string& action, wl_output* output) {
-  if (action == "launcher") {
-    m_panelManager.togglePanel("launcher", PanelOpenRequest{.output = output});
-  } else if (action == "control_center") {
-    m_panelManager.togglePanel("control-center", PanelOpenRequest{.output = output});
-  } else if (action == "overview") {
-    (void)m_compositorPlatform.toggleOverview();
-  } else if (action == "window_switcher") {
-    m_windowSwitcher.show(output);
   }
 }
 

@@ -34,9 +34,15 @@ namespace shell_features {
     virtual void registerIpc(IpcService& /*ipc*/) {}
     // Whether it took the event. Never called while the screen is locked.
     virtual bool pointer(const PointerEvent& /*event*/) { return false; }
+    // Like pointer(), between the tray menu and the settings window.
+    virtual bool menuPointer(const PointerEvent& /*event*/) { return false; }
+    // Like pointer(), after every surface; never swallows the event.
+    virtual void cornerPointer(const PointerEvent& /*event*/) {}
     // Whether `focus`, the surface with the keyboard, is its own; it has handled the key then.
     virtual bool key(wl_surface* /*focus*/, const KeyboardEvent& /*event*/) { return false; }
     virtual void setLocked(bool /*locked*/) {}
+    // After the unlock hooks and failed-unlock notice ran.
+    virtual void afterUnlock() {}
     // Its panel opens by itself when the shell starts, so no other panel does.
     [[nodiscard]] virtual bool opensAtStart() const { return false; }
     // A password prompt opens in the place of the open panel.
