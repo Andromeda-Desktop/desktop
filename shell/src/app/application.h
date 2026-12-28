@@ -6,6 +6,7 @@
 #include "alerts/battery_warning_monitor.h"
 #include "app/app_poll_sources.h"
 #include "app/bluetooth_pairing_notice.h"
+#include "app/compositor_notices.h"
 #include "app/greeter_sync.h"
 #include "app/lock_before_sleep.h"
 #include "app/modules/bluetooth_module.h"
@@ -303,6 +304,12 @@ private:
   // and on every output change so first-run stacking matches hot reload.
   void reconcileOutputSurfaces();
   void initIpc();
+  // The parts of initIpc().
+  void startPromptPrograms();
+  void registerFeatureCommands();
+  void registerStateCommands();
+  void registerActivityCommands();
+  void reloadCompositorConfig();
   void writeShellHandoff() const;
   void restoreShellHandoff();
   // (Re)register plugin-backed launcher providers from the enabled plugin set.
@@ -461,9 +468,6 @@ private:
   NotificationManager m_notificationManager;
   // What the desktop's quick buttons act on: the Quick Settings services.
   ShortcutServices m_desktopShortcuts;
-  std::optional<std::uint32_t> m_configNotice; // the notice for the compositor's configuration problems
-  std::string m_configNoticeText; // the problem list that notice shows
-  std::optional<std::uint32_t> m_plainStartNotice; // while the compositor runs plain after crashes
   std::unique_ptr<SessionBus> m_bus;
   std::unique_ptr<SystemBus> m_systemBus;
   // Declared before m_services: PipeWireService points to it and must be destroyed first.
@@ -725,7 +729,7 @@ private:
 
   Timer m_polkitInitTimer;
   Timer m_speakerOfferTimer;
-  Timer m_plainStartTimer;
+  CompositorNotices m_compositorNotices{m_notificationManager, [this] { reloadCompositorConfig(); }};
   Timer m_panelPrewarmTimer;
   Timer m_handoffTimer;
   Timer m_serviceReadyFallbackTimer;
