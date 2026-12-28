@@ -89,9 +89,11 @@
 #include "launcher/clipboard_provider.h"
 #include "launcher/web_search_provider.h"
 #include "config/accessibility_settings.h"
+#include "config/theme_settings.h"
 #include "control_center/control_center_settings.h"
 #include "lockscreen/lockscreen_settings.h"
 #include "net/url_open.h"
+#include "notes/notes_settings.h"
 #include "notification/notification_settings.h"
 #include "notification/notifications.h"
 #include "pipewire/pipewire_poll_source.h"
@@ -137,6 +139,7 @@
 #include "system/distro_info.h"
 #include "system/easyeffects_service.h"
 #include "system/keyboard_backlight_service.h"
+#include "system/location_settings.h"
 #include "system/system_monitor_service.h"
 #include "theme/accent_pick.h"
 #include "theme/toolkit_theme_files.h"
@@ -684,11 +687,11 @@ void Application::openBluetoothPage() {
 }
 
 void Application::syncToolkitTheme() {
-  if (m_configService.config().theme.toolkitThemes) {
+  if (themeSettings(m_configService.config()).toolkitThemes) {
     const auto& toolkit = m_themeService.toolkitColors();
     toolkit_theme::write(
         m_themeService.resolvedMode(), toolkit.accent, toolkit.accentText, toolkit.onAccent,
-        m_configService.config().theme.pureBlackDark
+        themeSettings(m_configService.config()).pureBlackDark
     );
     syncGSettingsColorScheme(m_bus.get(), m_themeService.resolvedMode());
   } else {
@@ -831,7 +834,7 @@ void Application::initServices() {
 }
 
 void Application::refreshWallpaperAccent(bool forSettingsRow) {
-  const bool fromWallpaper = m_configService.config().theme.accentSource == AccentSource::Wallpaper;
+  const bool fromWallpaper = themeSettings(m_configService.config()).accentSource == AccentSource::Wallpaper;
   if (!forSettingsRow) {
     m_liveAppearance.setAccentOrigin(
         fromWallpaper ? LiveAppearanceSync::AccentOrigin::Wallpaper : LiveAppearanceSync::AccentOrigin::Palette,
@@ -860,7 +863,8 @@ void Application::refreshWallpaperAccent(bool forSettingsRow) {
         }
         m_wallpaperAccent = std::move(accent);
         kLog.info("wallpaper accent: {} from {}", m_wallpaperAccent.empty() ? "none" : m_wallpaperAccent, path);
-        if (!m_wallpaperAccent.empty() && m_configService.config().theme.accentSource == AccentSource::Wallpaper) {
+        if (!m_wallpaperAccent.empty()
+            && themeSettings(m_configService.config()).accentSource == AccentSource::Wallpaper) {
           m_liveAppearance.setAccentOrigin(LiveAppearanceSync::AccentOrigin::Wallpaper, m_wallpaperAccent);
         }
         m_settingsWindow.onExternalOptionsChanged();
@@ -1077,17 +1081,18 @@ void Application::initStyleThemeAndWayland() {
     }
     m_liveAppearance.publish(
         m_themeService.resolvedShellMode(),
-        shellThemeMode(m_configService.config().theme) == ThemeMode::Auto ? LiveAppearanceSync::SchemeOrigin::Derived
-                                                                           : LiveAppearanceSync::SchemeOrigin::Chosen,
+        shellThemeMode(themeSettings(m_configService.config())) == ThemeMode::Auto
+            ? LiveAppearanceSync::SchemeOrigin::Derived
+            : LiveAppearanceSync::SchemeOrigin::Chosen,
         primary != shellTokens.end() ? formatRgbHex(rgbHex(primary->second)) : "",
-        m_configService.config().theme.pureBlackDark
+        themeSettings(m_configService.config()).pureBlackDark
     );
-    if (m_configService.config().theme.toolkitThemes) {
+    if (themeSettings(m_configService.config()).toolkitThemes) {
       syncGSettingsColorScheme(m_bus.get(), resolvedMode);
     }
     if (m_settingsPortal != nullptr) {
       m_settingsPortal->setDark(resolvedMode != "light");
-      m_settingsPortal->setPureBlack(m_configService.config().theme.pureBlackDark);
+      m_settingsPortal->setPureBlack(themeSettings(m_configService.config()).pureBlackDark);
       const Color accent = m_themeService.toolkitColors().accent;
       m_settingsPortal->setAccent(accent.r, accent.g, accent.b);
       m_settingsPortal->publish();
@@ -1128,7 +1133,7 @@ void Application::initStyleThemeAndWayland() {
   m_themeService.apply();
   if (m_settingsPortal != nullptr) {
     m_settingsPortal->setDark(!m_themeService.isLightMode());
-    m_settingsPortal->setPureBlack(m_configService.config().theme.pureBlackDark);
+    m_settingsPortal->setPureBlack(themeSettings(m_configService.config()).pureBlackDark);
     const Color accent = m_themeService.toolkitColors().accent;
     m_settingsPortal->setAccent(accent.r, accent.g, accent.b);
     const auto publishAppSettings = [this] {
@@ -1137,7 +1142,7 @@ void Application::initStyleThemeAndWayland() {
       m_settingsPortal->setScales(accessibility.uiScale, accessibility.textScale, config.shell.cornerRadiusScale);
       m_settingsPortal->setLanguage(config.shell.lang);
       m_settingsPortal->setClock(formatIs24Hour(config.shell.timeFormat));
-      m_settingsPortal->setNoteReminders(config.notes.reminders);
+      m_settingsPortal->setNoteReminders(notesSettings(config).reminders);
       m_settingsPortal->setPictureText(config.shell.pictureText.keepLineBreaks, config.shell.pictureText.selectInViewer);
       m_settingsPortal->publish();
     };
@@ -1147,9 +1152,9 @@ void Application::initStyleThemeAndWayland() {
           return change.changed([](const Config& config) {
             return std::tie(
                 accessibilitySettings(config).uiScale, accessibilitySettings(config).textScale,
-                config.shell.cornerRadiusScale,
-                config.shell.lang, config.shell.timeFormat, config.notes.reminders,
-                config.shell.pictureText.keepLineBreaks, config.shell.pictureText.selectInViewer
+                config.shell.cornerRadiusScale, config.shell.lang, config.shell.timeFormat,
+                notesSettings(config).reminders, config.shell.pictureText.keepLineBreaks,
+                config.shell.pictureText.selectInViewer
             );
           });
         },
@@ -1160,7 +1165,7 @@ void Application::initStyleThemeAndWayland() {
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
         return change.changed([](const Config& config) {
-          return std::tie(config.theme.toolkitThemes, config.theme.pureBlackDark);
+          return std::tie(themeSettings(config).toolkitThemes, themeSettings(config).pureBlackDark);
         });
       },
       [this] { syncToolkitTheme(); }, "toolkit-themes"
@@ -1169,8 +1174,8 @@ void Application::initStyleThemeAndWayland() {
   syncScriptApiShellTimeFormats();
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
-        return change.theme
-            || change.location
+        return change.changed<ThemeConfig>()
+            || change.changed<LocationConfig>()
             || change.changed([](const Config& config) {
                  return std::tie(accessibilitySettings(config).highContrast);
                });
@@ -1179,11 +1184,15 @@ void Application::initStyleThemeAndWayland() {
   );
   m_configService.addReloadCallback(
       // The directory follows the light or dark mode too.
-      [](const ConfigChangeSet& change) { return change.wallpaper || change.theme || change.location; },
+      [](const ConfigChangeSet& change) {
+        return change.wallpaper || change.changed<ThemeConfig>() || change.changed<LocationConfig>();
+      },
       syncScriptApiWallpaperDirectory, "wallpaper-directory"
   );
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.wallpaper || change.theme || change.location; },
+      [](const ConfigChangeSet& change) {
+        return change.wallpaper || change.changed<ThemeConfig>() || change.changed<LocationConfig>();
+      },
       [this] { refreshWallpaperBus(); }, "wallpaper-bus"
   );
   m_configService.addReloadCallback(
@@ -1310,9 +1319,10 @@ void Application::initWallpaperDepth() {
   m_configService.addReloadCallback(
       // Accessibility and theme decide reduced transparency.
       [](const ConfigChangeSet& change) {
-        return change.changed<LockscreenConfig>() || change.wallpaper
+        return change.changed<LockscreenConfig>()
+            || change.wallpaper
             || change.changed<AccessibilityConfig>()
-            || change.theme;
+            || change.changed<ThemeConfig>();
       },
       [this] { syncWallpaperDepth(); }, "wallpaper-depth"
   );
@@ -1602,7 +1612,7 @@ void Application::initAuxServicesAndHooks() {
   // Register all wallpaper consumers in the single-callback slot.
   refreshWallpaperAccent();
   m_configService.addReloadCallback(
-      [](const ConfigChangeSet& change) { return change.theme; }, [this] { refreshWallpaperAccent(); },
+      [](const ConfigChangeSet& change) { return change.changed<ThemeConfig>(); }, [this] { refreshWallpaperAccent(); },
       "wallpaper-accent"
   );
   m_configService.setWallpaperChangeCallback([this] {

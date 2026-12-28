@@ -1,6 +1,6 @@
 #include "system/day_night_schedule.h"
 
-#include "config/config_types.h"
+#include "system/location_settings.h"
 #include "time/clock_text.h"
 
 #include <algorithm>

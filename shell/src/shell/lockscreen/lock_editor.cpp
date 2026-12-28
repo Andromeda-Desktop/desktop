@@ -7,6 +7,7 @@
 #include "auth/pam_authenticator.h"
 #include "config/accessibility_settings.h"
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "core/blocking_pool.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -865,7 +866,7 @@ void LockEditor::setFocus(const Focus& focus) {
 }
 
 void LockEditor::loadWallpaperItems() {
-  const ThemeMode configured = shellThemeMode(m_config->config().theme);
+  const ThemeMode configured = shellThemeMode(themeSettings(m_config->config()));
   const std::string directory = wallpaper::resolveGlobalWallpaperDirectory(
       m_config->config().wallpaper, wallpaper::effectiveThemeMode(configured, configured == ThemeMode::Light)
   );

@@ -112,13 +112,6 @@ std::string colorSpecToConfigString(const ColorSpec& spec) {
   return colorToConfigString(color);
 }
 
-std::optional<HookKind> hookKindFromKey(std::string_view key) { return enumFromKey(kHookKinds, key); }
-
-std::string_view hookKindKey(HookKind kind) {
-  const std::string_view key = enumToKey(kHookKinds, kind);
-  return key.empty() ? "unknown" : key;
-}
-
 bool outputMatchesSelector(const std::string& match, const WaylandOutput& output) {
   // Exact connector name match.
   if (!output.connectorName.empty() && match == output.connectorName) {

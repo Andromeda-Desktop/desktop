@@ -5,6 +5,7 @@
 
 #include "bar/bar_overrides.h"
 #include "bar/bar_widget_config.h"
+#include "calendar/calendar_settings.h"
 #include "capture/screenshot_settings.h"
 #include "config/config_service.h"
 #include "config/config_types.h"
@@ -46,8 +47,9 @@ namespace {
   }
 
   const CalendarConfig::Account* findAccount(const Config& config, std::string_view id) {
-    const auto it = std::ranges::find(config.calendar.accounts, id, &CalendarConfig::Account::id);
-    return it == config.calendar.accounts.end() ? nullptr : &*it;
+    const auto& accounts = calendarSettings(config).accounts;
+    const auto it = std::ranges::find(accounts, id, &CalendarConfig::Account::id);
+    return it == accounts.end() ? nullptr : &*it;
   }
 
   const DockMonitorOverride* findDockMonitorOverride(const Config& config, std::string_view tableName) {

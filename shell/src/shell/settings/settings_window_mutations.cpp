@@ -12,7 +12,9 @@
 #include "shell/settings/quick_setting.h"
 #include "shell/settings/settings_window.h"
 #include "shell/settings/settings_window_setup.h"
+#include "system/brightness_settings.h"
 #include "system/day_night_schedule.h"
+#include "system/location_settings.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -67,11 +69,16 @@ void SettingsWindow::warnOnUnusableSchedule(const std::vector<std::string>& path
     return;
   }
   const Config& cfg = m_config->config();
-  const LocationConfig& location = cfg.location;
+  const LocationConfig& location = locationSettings(cfg);
   if (isCustomSchedulePath(path) && location.customSchedule && !day_night_schedule::hasUsableCustomTimes(location)) {
     showTransientStatus(i18n::tr("settings.errors.custom-schedule-times"), true);
-  } else if (path == std::vector<std::string>{"brightness", "scheduled"} && cfg.brightness.scheduled
-             && !location.customSchedule && !location.autoLocate && location.address.empty()) {
+  } else if (
+      path == std::vector<std::string>{"brightness", "scheduled"}
+      && brightnessSettings(cfg).scheduled
+      && !location.customSchedule
+      && !location.autoLocate
+      && location.address.empty()
+  ) {
     showTransientStatus(i18n::tr("settings.errors.brightness-schedule-location"), true);
   }
 }

@@ -5,6 +5,7 @@
 
 #include "config/config_migrations.h"
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
@@ -93,7 +94,8 @@ int main() {
   ConfigService config;
   TEST_CHECK(dockSettings(config.config()).iconSize == static_cast<int>(builtInIcon));
   config.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
-    return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+    const ThemeConfig& settings = themeSettings(c);
+    return desktopTheme.sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
   });
 
   TEST_CHECK(Tokens::componentDockIcon == 64.0F);
@@ -150,7 +152,8 @@ int main() {
   {
     ConfigService migrating;
     migrating.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
-      return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+      const ThemeConfig& settings = themeSettings(c);
+      return desktopTheme.sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
     });
     TEST_CHECK(Tokens::fontFamily == "Kept");
     migrating.moveLegacyThemeKeys();
@@ -171,7 +174,8 @@ int main() {
   {
     ConfigService migrating;
     migrating.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
-      return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+      const ThemeConfig& settings = themeSettings(c);
+      return desktopTheme.sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
     });
     migrating.moveLegacyThemeKeys();
     TEST_CHECK(Tokens::fontFamily == "system");
@@ -215,7 +219,8 @@ int main() {
   const auto migrate = [&] {
     ConfigService migrating;
     migrating.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
-      return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+      const ThemeConfig& settings = themeSettings(c);
+      return desktopTheme.sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
     });
     sent.clear();
     migrating.moveLegacyCompositorThemeKeys(value, customized, set, "#c0ffee");
@@ -265,14 +270,15 @@ int main() {
   const auto migrateAccent = [&](std::string_view source, const std::string& accent) {
     ConfigService migrating;
     migrating.setTokenSource([&](const Config& c, const std::optional<std::string>& text) {
-      return desktopTheme.sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+      const ThemeConfig& settings = themeSettings(c);
+      return desktopTheme.sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
     });
     TEST_CHECK(migrating.setOverride({"theme", "accent_source"}, std::string(source)));
     compositor = {{"appearance.accent", {accent}}};
     sent.clear();
     migrating.moveLegacyCompositorThemeKeys(value, customized, set, "#c0ffee");
     TEST_CHECK(sent == std::vector<std::string>{"appearance.accent="});
-    const std::pair after{migrating.config().theme.accentSource, tokenRgb(Tokens::schemeLight.accent)};
+    const std::pair after{themeSettings(migrating.config()).accentSource, tokenRgb(Tokens::schemeLight.accent)};
     TEST_CHECK(migrating.clearOverrides({{"theme", "accent_source"}}, nullptr));
     return after;
   };

@@ -513,17 +513,9 @@ void ConfigService::fireReloadCallbacks() {
     };
     add(m_lastChange.wallpaper, "wallpaper");
     add(m_lastChange.shell, "shell");
-    add(m_lastChange.weather, "weather");
-    add(m_lastChange.calendar, "calendar");
-    add(m_lastChange.notes, "notes");
-    add(m_lastChange.brightness, "brightness");
-    add(m_lastChange.nightlight, "nightlight");
-    add(m_lastChange.location, "location");
     for (const std::string_view key : m_lastChange.features.changedKeys()) {
       add(true, key);
     }
-    add(m_lastChange.hooks, "hooks");
-    add(m_lastChange.theme, "theme");
     kLog.info("reload: changed sections = [{}]", changed.empty() ? "none" : changed);
   }
 
@@ -1388,13 +1380,11 @@ void ConfigService::parseConfigTable(
   andromeda::config::resolveFeatures(config, tbl, schemaDiag);
 
   if (logSummary) {
-    std::size_t hookKindsUsed = 0;
-    for (const auto& cmds : config.hooks.commands) {
-      if (!cmds.empty()) {
-        ++hookKindsUsed;
+    for (const andromeda::config::FeatureSettings* feature : andromeda::config::featureSettings()) {
+      if (feature->loadSummary != nullptr) {
+        kLog.info("{}", feature->loadSummary(config));
       }
     }
-    kLog.info("hooks kinds with commands={}", hookKindsUsed);
   }
 
   if (logSchemaDiagnostics) {

@@ -2,6 +2,7 @@
 #include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "dbus/mpris/mpris_service.h"
+#include "hooks/hook_settings.h"
 #include "hooks/legacy_env.h"
 #include "i18n/i18n.h"
 #include "protocols/xdg_dirs.h"
@@ -79,15 +80,17 @@ void SettingsWindow::addAutomationContent(float scale) {
       *m_contentContainer,
       settings::SettingsAutomationContext{
           .scale = scale,
-          .hooks = &m_config->config().hooks,
-          .openRule = [this](std::optional<std::size_t> hook,
-                             std::optional<std::size_t> command) { openHookRuleEditor(hook, command); },
+          .hooks = &hooksSettings(m_config->config()),
+          .openRule = [this](
+                          std::optional<std::size_t> hook, std::optional<std::size_t> command
+                      ) { openHookRuleEditor(hook, command); },
           .setEnabled =
               [this](std::size_t hook, std::string command, bool enabled) {
                 if (m_config == nullptr) {
                   return;
                 }
-                auto disabled = m_config->config().hooks.disabled[static_cast<std::size_t>(kHookKinds[hook].value)];
+                auto disabled =
+                    hooksSettings(m_config->config()).disabled[static_cast<std::size_t>(kHookKinds[hook].value)];
                 std::erase(disabled, command);
                 if (!enabled) {
                   disabled.push_back(std::move(command));
@@ -111,10 +114,10 @@ void SettingsWindow::openHookRuleEditor(std::optional<std::size_t> hookIndex, st
   }
 
   const auto commandsOf = [this](std::size_t hook) {
-    return m_config->config().hooks.commands[static_cast<std::size_t>(kHookKinds[hook].value)];
+    return hooksSettings(m_config->config()).commands[static_cast<std::size_t>(kHookKinds[hook].value)];
   };
   const auto disabledOf = [this](std::size_t hook) {
-    return m_config->config().hooks.disabled[static_cast<std::size_t>(kHookKinds[hook].value)];
+    return hooksSettings(m_config->config()).disabled[static_cast<std::size_t>(kHookKinds[hook].value)];
   };
   const auto hookPath = [](std::size_t hook) {
     return std::vector<std::string>{"hooks", std::string(kHookKinds[hook].key)};

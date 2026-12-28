@@ -14,7 +14,7 @@ CalendarModule::CalendarModule(
     : m_hooks(std::move(hooks)), m_service(config, http, secretStore, storageKeys, dirs, &notifications),
       m_reminders(config, notifications) {}
 
-bool CalendarModule::reads(const ConfigChangeSet& change) const { return change.calendar; }
+bool CalendarModule::reads(const ConfigChangeSet& change) const { return change.changed<CalendarConfig>(); }
 
 void CalendarModule::start(const Config& /*config*/) {
   // Registered before initialize() so the first sync is not missed.

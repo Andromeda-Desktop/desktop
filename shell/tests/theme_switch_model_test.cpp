@@ -5,6 +5,7 @@
 
 #include "config/config_migrations.h"
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "core/deferred_call.h"
 #include "core/files/directory_watcher.h"
 #include "core/files/file_watcher.h"
@@ -151,7 +152,8 @@ namespace {
       theme = std::make_unique<noctalia::theme::DesktopTheme>(files);
       config = std::make_unique<ConfigService>(&dirs);
       config->setTokenSource([this](const Config& c, const std::optional<std::string>& text) {
-        return theme->sync(c.theme.desktopTheme, c.theme.accentSource == AccentSource::Custom, text);
+        const ThemeConfig& settings = themeSettings(c);
+        return theme->sync(settings.desktopTheme, settings.accentSource == AccentSource::Custom, text);
       });
       theme->setChangeCallback([this] { config->reloadAllSections(); });
       config->forceReload();
@@ -213,7 +215,7 @@ namespace {
     if (c.wallpaper.fillMode != (o.fill ? kFills[*o.fill].first : builtIn.fill)) {
       return "config fill_mode differs";
     }
-    if (c.theme.mode != (o.mode ? kModes[*o.mode].first : builtIn.mode)) {
+    if (themeSettings(c).mode != (o.mode ? kModes[*o.mode].first : builtIn.mode)) {
       return "config theme mode differs";
     }
     if (Tokens::componentWindowRadius != (o.windowCorner ? static_cast<float>(*o.windowCorner) : builtIn.windowCorner)) {
@@ -251,7 +253,7 @@ int main() {
       .dockIcon = Tokens::componentDockIcon,
       .dockCorner = Tokens::componentDockRadius,
       .fill = Config{}.wallpaper.fillMode,
-      .mode = Config{}.theme.mode,
+      .mode = themeSettings(Config{}).mode,
   };
   const std::string s4Root(ConfigService::kThemeOverridesRoot);
 

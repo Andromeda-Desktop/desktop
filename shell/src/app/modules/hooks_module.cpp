@@ -11,7 +11,7 @@
 
 HooksModule::HooksModule(Hooks hooks) : m_hooks(std::move(hooks)) {}
 
-bool HooksModule::reads(const ConfigChangeSet& change) const { return change.hooks; }
+bool HooksModule::reads(const ConfigChangeSet& change) const { return change.changed<HooksConfig>(); }
 
 void HooksModule::start(const Config& config) {
   m_service.setCommandRunner(m_hooks.run);
@@ -30,7 +30,7 @@ void HooksModule::start(const Config& config) {
       FileUtils::expandXdgBaseDir("$XDG_CONFIG_HOME/andromeda/hooks")
   );
   m_service.setAsyncCommandRunner(HookManager::shellCommandRunner());
-  m_service.reload(config.hooks);
+  m_service.reload(hooksSettings(config));
 }
 
-void HooksModule::reload(const Config& config) { m_service.reload(config.hooks); }
+void HooksModule::reload(const Config& config) { m_service.reload(hooksSettings(config)); }

@@ -2,6 +2,7 @@
 
 #include "config/config_service.h"
 #include "config/config_types.h"
+#include "config/theme_settings.h"
 #include "util/file_utils.h"
 #include "wallpaper/wallpaper_paths.h"
 #include "wayland/wayland_connection.h"
@@ -88,7 +89,7 @@ wallpaper::ReplacedSelection wallpaper::replacedSelection(
       .connector = std::string(connector),
       .picked = std::string(picked),
       .path = selectionWallpaper(config, connector),
-      .themeMode = config.config().theme.mode,
+      .themeMode = themeSettings(config.config()).mode,
   };
   if (connector.empty()) {
     for (auto& name : displayConnectors(outputs)) {

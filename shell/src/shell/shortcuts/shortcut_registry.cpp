@@ -6,6 +6,7 @@
 #include "compositors/compositor_platform.h"
 #include "compositors/rotation_lock.h"
 #include "config/config_service.h"
+#include "config/theme_settings.h"
 #include "dbus/bluetooth/bluetooth_service.h"
 #include "dbus/mpris/mpris_service.h"
 #include "dbus/network/inetwork_service.h"
@@ -26,6 +27,8 @@
 #include "shell/keyboard_layout_label.h"
 #include "shell/panel/panel_manager.h"
 #include "system/gamma_service.h"
+#include "system/night_light_settings.h"
+#include "system/weather_settings.h"
 #include "system/rfkill_helper.h"
 #include "system/weather_service.h"
 #include "theme/theme_service.h"
@@ -320,10 +323,10 @@ namespace {
     std::string_view iconOn() const override { return "room-light"; }
     std::string_view iconOff() const override { return "room-light"; }
     bool isToggle() const override { return true; }
-    bool active() const override { return m_config != nullptr && m_config->config().nightlight.adaptive; }
+    bool active() const override { return m_config != nullptr && nightLightSettings(m_config->config()).adaptive; }
     void onClick() override {
       if (m_config != nullptr) {
-        m_config->setOverride({"nightlight", "adaptive"}, !m_config->config().nightlight.adaptive);
+        m_config->setOverride({"nightlight", "adaptive"}, !nightLightSettings(m_config->config()).adaptive);
       }
     }
 
@@ -846,7 +849,7 @@ namespace {
       builtinShortcut<WeatherShortcut, &ShortcutServices::weather>({
           .type = "weather",
           .labelKey = "control-center.shortcuts.weather",
-          .isAvailable = [](const Config& config) { return config.weather.enabled; },
+          .isAvailable = [](const Config& config) { return weatherSettings(config).enabled; },
       }),
       builtinShortcut<SystemShortcut>({
           .type = "system",

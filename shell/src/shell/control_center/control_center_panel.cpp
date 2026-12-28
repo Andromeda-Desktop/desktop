@@ -19,6 +19,7 @@
 #include "system/dependency_service.h"
 #include "system/easyeffects_service.h"
 #include "system/screen_time_service.h"
+#include "system/weather_settings.h"
 #include "ui/builders.h"
 #include "ui/controls/roving_list_nav.h"
 #include "ui/controls/scroll_view.h"
@@ -729,7 +730,7 @@ void ControlCenterPanel::onClose() {
 }
 
 bool ControlCenterPanel::isTabFeatureAvailable(TabId tab) const {
-  return tab != TabId::Weather || m_config == nullptr || m_config->config().weather.enabled;
+  return tab != TabId::Weather || m_config == nullptr || weatherSettings(m_config->config()).enabled;
 }
 
 std::vector<ControlCenterPanel::LauncherTabEntry> ControlCenterPanel::visibleTabsForLauncher() const {

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "core/latest_request.h"
-#include "config/config_types.h"
 #include "dbus/name_owner_watch.h"
+#include "system/location_settings.h"
 
 #include <sdbus-c++/IProxy.h>
 

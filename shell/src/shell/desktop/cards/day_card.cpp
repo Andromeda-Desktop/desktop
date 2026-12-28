@@ -1,5 +1,6 @@
 #include "shell/desktop/cards/day_card.h"
 
+#include "calendar/calendar_settings.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
 #include "shell/desktop/cards/card_color.h"
@@ -140,7 +141,7 @@ namespace desktop_cards {
     const std::string& format = m_config->config().shell.timeFormat;
     input.hour24 = format.empty() || formatIs24Hour(format);
     input.enabled = m_calendar->enabled();
-    for (const CalendarConfig::Account& account : m_config->config().calendar.accounts) {
+    for (const CalendarConfig::Account& account : calendarSettings(m_config->config()).accounts) {
       const CalendarService::AccountStatus status = m_calendar->accountStatus(account);
       DayAccount known{.failed = false, .lastSynced = status.lastSynced, .reason = {}};
       if (status.failure.has_value() && *status.failure != calendar::SyncFailure::Cancelled) {

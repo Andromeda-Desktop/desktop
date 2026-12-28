@@ -3,6 +3,7 @@
 #include "config/app_icon_settings.h"
 #include "config/accessibility_settings_schema.h"
 #include "config/config_service.h"
+#include "config/theme_settings_schema.h"
 #include "widgets/placed_widgets.h"
 
 #include "config/config_types.h"
@@ -61,7 +62,7 @@ namespace settings {
     auto& shellRows = ctx.shellRows;
 
     // Appearance
-    auto themeRows = generateSchemaEntries(andromeda::config::schema::themeSchema(), cfg.theme, {"theme"});
+    auto themeRows = generateSchemaEntries(themeSettingsSchema(), themeSettings(cfg), {"theme"});
     shellRows = generateSchemaEntries(andromeda::config::schema::shellSchema(), cfg.shell, {"shell"}, &env);
     for (const auto* key : {"mode", "shell_mode", "source"}) {
       appendRow(entries, themeRows, key);
@@ -205,7 +206,7 @@ namespace settings {
           {"pink", 0xc4307a},
       }};
       const std::string swatchKey = "settings.schema.andromeda.appearance-accent.swatches.";
-      const AccentSource source = cfg.theme.accentSource;
+      const AccentSource source = themeSettings(cfg).accentSource;
       SelectOption theme{.value = "theme", .label = tr(swatchKey + "theme")};
       if (Color color; tryParseHexColor(env.themeAccent, color)) {
         theme.preview.swatches.push_back(fixedColorSpec(color));

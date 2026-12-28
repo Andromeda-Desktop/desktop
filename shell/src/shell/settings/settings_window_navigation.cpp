@@ -4,6 +4,7 @@
 #include "config/config_types.h"
 #include "dbus/andromeda/system_health_service.h"
 #include "dbus/logind/power_config_service.h"
+#include "hooks/hook_settings.h"
 #include "i18n/i18n.h"
 #include "shell/settings/android_model.h"
 #include "shell/settings/settings_content_problems.h"
@@ -172,7 +173,7 @@ bool SettingsWindow::addPartRow(const settings::SettingsPart& part, Flex*& card,
     }
   } else if (part.id == "automation" && m_config != nullptr) {
     std::size_t rules = 0;
-    for (const auto& commands : m_config->config().hooks.commands) {
+    for (const auto& commands : hooksSettings(m_config->config()).commands) {
       rules += commands.size();
     }
     value = rules == 0 ? i18n::tr("settings.window.none")
