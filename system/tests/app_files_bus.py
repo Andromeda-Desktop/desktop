@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Downloaded Debian packages and AppImages through andromeda-store and andromeda-update-helper, over a private bus, with
-the real apt and dpkg and a small repository of its own: what a file is, what an install would do, an install with what it
-needs, a dismissed password, a cancelled download, a script that fails, a removal that leaves nothing. polkit, logind and
-systemd-run are stand-ins.
+"""Downloaded Debian packages, AppImages and Android apps through andromeda-store and andromeda-update-helper, over a
+private bus, with the real apt and dpkg and a small repository of its own: what a file is, what an install would do, an
+install with what it needs, a dismissed password, a cancelled download, a script that fails, a removal that leaves nothing.
+polkit, logind, systemd-run and droiduin are stand-ins; with DROIDUIN set to the real one, it is asked about the APKs in the
+folder APKS.
 
 It changes the packages of the machine, so run it as root in a container only:
   ANDROMEDA_IN_CONTAINER=1 dbus-run-session -- python3 system/tests/app_files_bus.py apt|other [folder of the binaries]
-"other": a system without apt. Needs mksquashfs."""
+"other": a system without apt. Needs mksquashfs. "android" in their place: only the Android apps, which change nothing of
+the machine, so anywhere and as anybody."""
 import http.server
 import io
 import os
@@ -17,14 +19,15 @@ import tarfile
 import tempfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 from gi.repository import Gio, GLib
 
 ROOT = Path(__file__).resolve().parent.parent
-APT = sys.argv[1] == "apt"
+APT, ANDROID = sys.argv[1] == "apt", sys.argv[1] == "android"
 BIN = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "target/debug"
-if os.environ.get("ANDROMEDA_IN_CONTAINER") != "1" or os.geteuid() != 0:
+if not ANDROID and (os.environ.get("ANDROMEDA_IN_CONTAINER") != "1" or os.geteuid() != 0):
     sys.exit("run it as root in a container, with ANDROMEDA_IN_CONTAINER=1")
 STORE, PATH = "org.andromeda.Store1", "/org/andromeda/Store1"
 FILLER = 3_000_000
@@ -106,6 +109,100 @@ def appimage(file, version, old_runtime=True, name="Fine Paint"):
     header += (1).to_bytes(2, "little") + bytes(2)
     runtime = bytes(header) + word
     (files / file).write_bytes(runtime + bytes(end - len(runtime)) + squash.read_bytes())
+    return files / file
+
+
+# Stands in for droiduin, as its docs/install-window.md tells: an app's manifest here is what it would say about the app.
+RUNNER = r"""#!/usr/bin/env python3
+import json, os, sys, time, zipfile
+from pathlib import Path
+
+home = Path(os.environ["FL_ANDROID"])
+data = Path(os.environ["XDG_DATA_HOME"])
+apps = json.loads((home / "apps").read_text()) if (home / "apps").exists() else {}
+command, *args = sys.argv[1:]
+with (home / "calls").open("a") as calls:
+    calls.write(" ".join([command, *(a if a.startswith("--") or "/" not in a else Path(a).name for a in args)]) + "\n")
+
+
+def leave(why):
+    sys.exit(f"W/droiduin: something else\ndroiduin: {why}")
+
+
+def entry(package):
+    return data / "applications" / f"droiduin-{package}.desktop"
+
+
+def read(file):
+    file = Path(file)
+    bundle = file.suffix in (".apks", ".apkm", ".xapk")
+    with zipfile.ZipFile(file) as archive:
+        if bundle != ("base.apk" in archive.namelist()):
+            leave(f"{file}: a bundle by its name only")
+        inner = archive.open("base.apk") if bundle else file
+        with zipfile.ZipFile(inner) as app:
+            text = app.read("AndroidManifest.xml").decode()
+    return text, dict(line.split(" ", 1) for line in text.splitlines())
+
+
+if command == "inspect":
+    text, about = read(args[-1])
+    if "unreadable" in about:
+        leave(f"{args[-1]}: {about['unreadable']}")
+    if here := apps.get(about["package"]):
+        text += f"installed-version-code {here['code']}\ninstalled-version-name {here['version']}\n"
+        if here["maker"] != about.get("maker"):
+            text += "signers-differ yes\n"
+    if "picture" in about:
+        Path(args[1]).write_bytes(bytes.fromhex(about["picture"]))
+        text += f"icon {args[1]}\n"
+    print(text, end="")
+elif command == "install":
+    text, about = read(args[-1])
+    here = apps.get(about["package"])
+    if "fails" in about:
+        leave(f"{args[-1]}: {about['fails']}")
+    if about.get("signature", "").startswith("broken") and "--as-unsigned" not in args:
+        leave("signatures don't verify")
+    if here and here["maker"] != about.get("maker") and "--replace-signers" not in args:
+        leave("other signers")
+    while (home / "wait").exists():
+        time.sleep(0.02)
+    apps[about["package"]] = {"version": about["version-name"], "code": about["version-code"], "name": about["label"],
+                              "maker": about.get("maker")}
+    if about["launchable"] == "yes":
+        entry(about["package"]).parent.mkdir(parents=True, exist_ok=True)
+        entry(about["package"]).write_text(f"[Desktop Entry]\nType=Application\nName={about['label']}\nExec=true\n")
+        icon = data / "icons/hicolor/192x192/apps" / f"droiduin-{about['package']}.png"
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        icon.write_bytes(b"icon")
+elif command == "uninstall":
+    apps.pop(args[-1])
+    entry(args[-1]).unlink(missing_ok=True)
+elif command == "list":
+    for package, app in apps.items():
+        print(f"{package}\t{app['version']} ({app['code']})\t{app['name']}")
+elif command == "settings":
+    print(json.dumps({"apps": [{"package": p, "app_bytes": 5000, "data_bytes": 700} for p in apps]}))
+if command in ("install", "uninstall"):
+    (home / "apps").write_text(json.dumps(apps))
+"""
+
+
+def apk(file, version="1.0", code=10, bundle=False, **about):
+    about = {"package": "org.test.fine_notes", "version-code": code, "version-name": version, "label": "Fine Notes",
+             "launchable": "yes", "native-code": "none", "maker": "ada"} | {k.replace("_", "-"): v for k, v in about.items()}
+    inner = io.BytesIO()
+    with zipfile.ZipFile(inner, "w") as archive:
+        archive.writestr("classes.dex", os.urandom(1000))
+        archive.writestr("AndroidManifest.xml", "".join(f"{key} {value}\n" for key, value in about.items()))
+    if bundle:
+        with zipfile.ZipFile(files / file, "w") as archive:
+            archive.writestr("info.json", "{}")
+            archive.writestr("base.apk", inner.getvalue())
+            archive.writestr("split_config.en.apk", b"")
+    else:
+        (files / file).write_bytes(inner.getvalue())
     return files / file
 
 
@@ -220,6 +317,9 @@ shift
 ("$@"; eval "$after") > /dev/null 2>&1 &
 """)
 (stubs / "systemctl").write_text("#!/bin/sh\nexit 3\n")
+android = tmp / "android"
+android.mkdir()
+runner = android / "droiduin"
 for stub in stubs.iterdir():
     stub.chmod(0o755)
 
@@ -230,7 +330,7 @@ env = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDR
            HOME=str(home), ANDROMEDA_STORE_FILES=str(state / "files"), ANDROMEDA_APP_FILE=str(BIN / "andromeda-app-file"),
            XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"), PATH=f"{stubs}:{os.environ['PATH']}",
            ANDROMEDA_STORE_REPO_FILE=str(tmp / "no-flathub"), RUST_LOG="debug", FL_LOG=str(started), FL_SLEEP="1", LANG="C.UTF-8",
-           no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
+           ANDROMEDA_ANDROID_RUNNER=str(runner), FL_ANDROID=str(android), no_proxy="127.0.0.1", NO_PROXY="127.0.0.1")
 ctx = GLib.MainContext.default()
 daemons = [subprocess.Popen([str(BIN / name)], env=env, stderr=log.open("a"))
            for name in ("andromeda-update-helper", "andromeda-store") if APT or name == "andromeda-store"]
@@ -451,6 +551,101 @@ def test_appimages():
     call("InstallFile", "(ssas)", str(part), look["stamp"], [], error="broken")
 
 
+def test_android():
+    def asked():
+        return (android / "calls").read_text().splitlines()
+
+    id_, launch = "apk/org.test.fine_notes", "droiduin-org.test.fine_notes"
+    file = apk("Fine-Notes-1.0-android.apk", picture=PNG.hex())
+    look = call("LookInside", "(s)", str(file))
+    check("without droiduin an Android app says what is missing", (look["kind"], look["fits"], look["name"])
+          == ("apk", "runner", "Fine Notes") and "here" not in look, look)
+    call("InstallFile", "(ssas)", str(file), look["stamp"], [], error="runner: ")
+    check("and none is among your apps", id_ not in yours())
+
+    runner.write_text(RUNNER)
+    runner.chmod(0o755)
+    quick, look = call("LookAt", "(s)", str(file)), call("LookInside", "(s)", str(file))
+    check("an Android app is known at once", (quick["kind"], quick["fits"]) == ("apk", ""), quick)
+    check("it tells its name, version and icon", (look["name"], look["version"], look["package"], look["fits"], look["accept"])
+          == ("Fine Notes", "1.0", "org.test.fine_notes", "", []) and Path(look["icon"]).read_bytes() == PNG, look)
+    check("looking installs nothing", {line.split()[0] for line in asked()} <= {"inspect", "list", "settings"}, asked())
+
+    prompted = len(prompts)
+    install(file, look=look)
+    mine = yours()[id_]
+    check("it is installed without a password and stands among your apps", len(prompts) == prompted and mine["mine"]
+          and (mine["name"], mine["version"], mine["source"], mine["launch"], mine["bytes"], mine["permissions"])
+          == ("Fine Notes", "1.0", "file", launch, 5000, []) and Path(mine["icon"]).exists(), mine)
+    check("its own files are counted", call("OwnFiles", "(as)", [id_, "org.x.Y"]) == [700, 0])
+
+    look = call("LookInside", "(s)", str(file))
+    check("the same version says so", (look["here"], look["relation"], look["here-id"], look["here-launch"])
+          == ("1.0", "same", id_, launch), look)
+    newer = apk("notes (1)", "1.1", 11, bundle=True)
+    look = call("LookInside", "(s)", str(newer))
+    check("one in parts is known under any name", (look["kind"], look["fits"], look["relation"]) == ("apk", "", "newer"), look)
+    (android / "wait").touch()
+    number = call("InstallFile", "(ssas)", str(newer), look["stamp"], [])
+    until("droiduin works", lambda: asked()[-1] == "install app.apks")
+    call("Cancel", "(u)", number, error="cannot be stopped")
+    (android / "wait").unlink()
+    ended(number, "done")
+    check("and is an update", yours()[id_]["version"] == "1.1")
+    look = call("LookInside", "(s)", str(file))
+    check("an older one says so", (look["here"], look["relation"]) == ("1.1", "older"), look)
+
+    other = apk("other.apk", "2.0", 20, maker="eve", signature="broken base.apk: no digest")
+    look = call("LookInside", "(s)", str(other))
+    check("a changed file and another maker are questions", look["accept"] == ["unsigned", "other-maker"]
+          and look["signature"] == "broken" and look["other-maker"], look)
+    check("and it does not go in without their answers", install(other, ["unsigned"], "failed")[6] == "conflict"
+          and yours()[id_]["version"] == "1.1")
+    install(other)
+    check("with them droiduin is told", "install --as-unsigned --replace-signers app.apk" in asked(), asked()[-4:])
+    look = call("LookInside", "(s)", str(apk("nobody.apk", "3.0", 30, maker="eve", signature="unsigned")))
+    check("one that nobody signed is a warning only", (look["signature"], look["accept"]) == ("none", []), look)
+
+    look = call("LookInside", "(s)", str(apk("phone.apk", package="org.test.phone", native_code="needs-arm-translation",
+                                             refused="only for arm64-v8a")))
+    check("an app only for phones says so", (look["fits"], look["why"]) == ("phone", "only for arm64-v8a"), look)
+    call("InstallFile", "(ssas)", str(files / "phone.apk"), look["stamp"], [], error="phone: ")
+    look = call("LookInside", "(s)", str(apk("odd.apk", unreadable="no base APK")))
+    check("what droiduin can't read has its reason", (look["fits"], look["why"], look["name"]) == ("refused", "no base APK", "odd"), look)
+    row = install(apk("fails.apk", package="org.test.fails", fails="no space left"), how="failed")
+    check("a failure has droiduin's reason", (row[6], row[7]) == ("android", "no space left"), row)
+
+    part = files / "part.apk"
+    part.write_bytes(file.read_bytes()[:600])
+    look = call("LookInside", "(s)", str(part))
+    check("half a download is no app", look["kind"] == "apk" and look["cut"], look)
+    with zipfile.ZipFile(files / "photos.apk", "w") as archive:
+        archive.writestr("a.jpg", b"")
+    check("an archive under an app's name is no app", call("LookInside", "(s)", str(files / "photos.apk"))["kind"] == "other")
+
+    waiting = call("RemoveSoon", "(asbu)", [id_], False, 30)[0]
+    call("Cancel", "(u)", waiting)
+    check("a removal can be taken back", job(waiting)[3] == "cancelled" and id_ in yours())
+    ended(call("Remove", "(sb)", id_, False), "done")
+    check("a removal keeps its files", "uninstall --keep-data org.test.fine_notes" in asked() and id_ not in yours())
+    install(file)
+    ended(call("Remove", "(sb)", id_, True), "done")
+    check("unless they are to go too", "uninstall org.test.fine_notes" in asked())
+    call("Remove", "(sb)", "apk/../../x", False, error="is not installed")
+
+
+def test_real_droiduin():
+    runner.unlink()
+    runner.symlink_to(os.environ["DROIDUIN"])
+    for file in sorted(Path(os.environ["APKS"]).rglob("*.apk")):
+        look = call("LookInside", "(s)", str(file))
+        check(f"droiduin knows {file.name}: {look['name']} {look['version']}, {look['package']}", look["fits"] == ""
+              and (not look["icon"] or Path(look["icon"]).read_bytes().startswith(b"\x89PNG")), look)
+    half = files / "half.apk"
+    half.write_bytes(file.read_bytes()[: file.stat().st_size // 2])
+    check("half of it is no app", call("LookInside", "(s)", str(half))["cut"])
+
+
 try:
     until("the store", lambda: Gio.DBusConnection.call_sync(
         bus, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
@@ -464,11 +659,15 @@ try:
     call("LookInside", "(s)", "relative", error="gone: ")
     if APT:
         test_debs()
-    else:
+    elif not ANDROID:
         look = call("LookInside", "(s)", str(notes("1.0", "notes.deb")))
         check("a Debian package is for other systems", look["fits"] == "distribution" and look["name"] == "Fine Notes", look)
         call("InstallFile", "(ssas)", str(files / "notes.deb"), look["stamp"], [], error="distribution: ")
-    test_appimages()
+    if not ANDROID:
+        test_appimages()
+    test_android()
+    if "DROIDUIN" in os.environ:
+        test_real_droiduin()
     print("PASS")
 finally:
     for daemon in daemons:

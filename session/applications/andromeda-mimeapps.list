@@ -81,3 +81,7 @@ application/vnd.debian.binary-package=dev.andromeda.AppStore.desktop
 application/x-deb=dev.andromeda.AppStore.desktop
 application/vnd.appimage=dev.andromeda.AppStore.desktop
 application/x-iso9660-appimage=dev.andromeda.AppStore.desktop
+application/vnd.android.package-archive=dev.andromeda.AppStore.desktop
+application/x-apkm=dev.andromeda.AppStore.desktop
+application/x-apks=dev.andromeda.AppStore.desktop
+application/x-xapk=dev.andromeda.AppStore.desktop

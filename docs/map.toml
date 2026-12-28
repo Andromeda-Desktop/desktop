@@ -1518,13 +1518,13 @@ build = "system"
 notes = "Apps from other places: packages.rs (apt and pacman, through UpdateHelper1.Apps) and snap.rs (snapd). Which package is which app is in the andromeda-packages crate, which the helper reads too, so it takes an app's id and never a package's name. Apps tried for a day: trials.rs, woken every hour by andromeda-store-trials.timer while there is one."
 
 [[feature]]
-name = "Store1: downloaded .deb and AppImage files"
-keywords = ["deb", "appimage", "app file", "downloaded app", "install file", "open once", "double-click install"]
+name = "Store1: downloaded .deb, AppImage and Android files"
+keywords = ["deb", "appimage", "apk", "xapk", "android app file", "app file", "downloaded app", "install file", "open once", "double-click install"]
 module = "system"
-entry = ["system/crates/andromeda-store/src/service/from_file.rs", "system/crates/andromeda-store/src/appimages.rs", "system/crates/andromeda-store/src/debs.rs", "system/crates/andromeda-app-file/src", "system/crates/andromeda-update-helper/src/transaction_apt_file.rs"]
+entry = ["system/crates/andromeda-store/src/service/from_file.rs", "system/crates/andromeda-store/src/appimages.rs", "system/crates/andromeda-store/src/debs.rs", "system/crates/andromeda-store/src/android.rs", "system/crates/andromeda-app-file/src", "system/crates/andromeda-update-helper/src/transaction_apt_file.rs"]
 test = "system/tests/app_files_bus.py"
 build = "system"
-notes = "andromeda-app-file reads a file nobody trusts yet: no network, no files but its input, nothing in it runs. An AppImage is unpacked into ~/.local/share/andromeda/apps, so it needs no FUSE. A package goes through UpdateHelper1.Apps.InstallFile, which undoes everything when it fails and keeps a record, so that a removal takes what came along. The test changes the packages of its machine: containers only."
+notes = "andromeda-app-file reads a file nobody trusts yet: no network, no files but its input, nothing in it runs. An AppImage is unpacked into ~/.local/share/andromeda/apps, so it needs no FUSE. A package goes through UpdateHelper1.Apps.InstallFile, which undoes everything when it fails and keeps a record, so that a removal takes what came along. An Android app is droiduin's to read, install and remove (docs/install-window.md in Andromeda-Desktop/droiduin); the sandboxed reader only tells it from other ZIP files. The test changes the packages of its machine: containers only."
 
 [[feature]]
 name = "UpdateHelper1.Apps (installs and removes one app of the distribution)"
@@ -1920,7 +1920,7 @@ module = "shell"
 entry = ["apps/store/src", "apps/store/meson.build", "system/crates/andromeda-store/src/shelves.rs"]
 test = "tests/e2e/store_window.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (andromeda-services store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); ratings, reviews and download counts: store_reviews.cpp over opinions.rs, asked only after a yes on an app's page and never for a list (test: tests/e2e/store_reviews.sh); the window for a downloaded .deb or AppImage: file_window.cpp (test: tests/e2e/store_files.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
+notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (andromeda-services store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); ratings, reviews and download counts: store_reviews.cpp over opinions.rs, asked only after a yes on an app's page and never for a list (test: tests/e2e/store_reviews.sh); the window for a downloaded .deb, AppImage or Android app: file_window.cpp (test: tests/e2e/store_files.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
 
 [[feature]]
 name = "apps: Notes"

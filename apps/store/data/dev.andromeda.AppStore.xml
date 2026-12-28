@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Android apps in parts, packed into one file. shared-mime-info has no types for them, so without this they would open as
+     any other ZIP file. The same types as droiduin's own, which need not be here. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-apkm">
+    <comment>Android app</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.apkm"/>
+  </mime-type>
+  <mime-type type="application/x-apks">
+    <comment>Android app</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.apks"/>
+  </mime-type>
+  <mime-type type="application/x-xapk">
+    <comment>Android app</comment>
+    <sub-class-of type="application/zip"/>
+    <generic-icon name="package-x-generic"/>
+    <glob pattern="*.xapk"/>
+  </mime-type>
+</mime-info>

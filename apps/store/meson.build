@@ -44,6 +44,7 @@ executable('andromeda-app-store', 'src/main.cpp',
 )
 
 install_data('data/dev.andromeda.AppStore.desktop', install_dir: get_option('datadir') / 'applications')
+install_data('data/dev.andromeda.AppStore.xml', install_dir: get_option('datadir') / 'mime' / 'packages')
 install_data('translations/en.json', install_dir: get_option('datadir') / 'andromeda' / 'translations' / 'store')
 configure_file(
   input: 'data/dev.andromeda.AppStore.service.in',

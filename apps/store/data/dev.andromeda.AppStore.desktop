@@ -8,6 +8,6 @@ Icon=dev.andromeda.AppStore
 Terminal=false
 Categories=System;PackageManager;
 Keywords=apps;install;software;flathub;flatpak;download;store;
-MimeType=x-scheme-handler/appstream;application/vnd.debian.binary-package;application/x-deb;application/vnd.appimage;application/x-iso9660-appimage;
+MimeType=x-scheme-handler/appstream;application/vnd.debian.binary-package;application/x-deb;application/vnd.appimage;application/x-iso9660-appimage;application/vnd.android.package-archive;application/x-apkm;application/x-apks;application/x-xapk;
 StartupNotify=true
 StartupWMClass=dev.andromeda.AppStore
