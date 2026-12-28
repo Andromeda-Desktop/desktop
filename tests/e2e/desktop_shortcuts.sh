@@ -32,6 +32,9 @@ Icon=text-x-generic
 DESKTOP
 cat >> "$H/.config/andromeda/shell/config.toml" <<'CONFIG'
 
+[accessibility]
+ui_scale = 1.0
+
 [desktop_icons]
 enabled = true
 CONFIG
@@ -101,7 +104,7 @@ with_noctalia '
   echo "PASS launcher file dragged to the desktop"
 
   # 3. Ctrl+Shift+N: a new folder, name field open; typing renames it.
-  "$POINTER" 1280 720 move $((DX + 600)) $((DY + 600)) click 272 > /dev/null
+  "$POINTER" 1280 720 move $((DX + 600)) $((DY + 500)) click 272 > /dev/null
   "$POINTER" 1280 720 keyboard-only mod control+shift tap 49 mod none > /dev/null
   wait_for "Ctrl+Shift+N made no folder" logged "$OUT/noctalia.log" "desktop new [Uu]ntitled [Ff]older"
   settle_shell
