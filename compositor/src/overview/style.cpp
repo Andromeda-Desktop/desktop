@@ -134,6 +134,15 @@ namespace andromeda::ov {
       return cut == Insets{} ? std::nullopt : std::optional<Insets>{cut};
     }
 
+    // What of a window at `r` lies outside `area`.
+    std::optional<Insets> areaClip(const Rect& r, const Rect& area) {
+      const Insets cut{
+          std::max(0.0, area.y - r.y), std::max(0.0, r.x + r.w - area.x - area.w),
+          std::max(0.0, r.y + r.h - area.y - area.h), std::max(0.0, area.x - r.x)
+      };
+      return cut == Insets{} ? std::nullopt : std::optional<Insets>{cut};
+    }
+
     // A member wholly off the output has nothing left after outputClip, so it is not drawn.
     double memberOpacity(const Member& m, const Input& in) {
       const bool onOutput =
@@ -383,13 +392,14 @@ namespace andromeda::ov {
     }
 
     // Every workspace and the + in equal tiles, in the column count that makes them widest; a short last row is centred.
+    // A tile shows the work area, not the output, so a tiled window fills it.
     Placement placeGrid(const Input& in) {
       Placement out;
       const size_t n = in.workspaces.size();
       const size_t count = n + 1;
       const double gap = kGridGap * in.ui;
       const double name = kGridName * in.ui;
-      const double ratio = in.height / in.width;
+      const double ratio = in.usable.h / in.usable.w;
       const double availW = std::max(1.0, in.usable.w - 2 * kGridMargin * in.ui);
       const double top = topFilterY(in) + (kTaskViewTop - kTopFilterY) * in.ui;
       const double availH = std::max(1.0, in.usable.y + in.usable.h - kGridBottom * in.ui - top);
@@ -426,7 +436,14 @@ namespace andromeda::ov {
           out.cards.push_back({i, tile, CardKind::Frame});
         }
       }
-      placeIntoCards(out, in);
+      for (const Card& card : out.cards) {
+        const Fit fit = gridFit(in, card.rect);
+        for (const Member& m : in.workspaces[card.workspace].members) {
+          WindowPlace w = win(m.id, card.workspace, mapRect(m.desk, fit), memberOpacity(m, in));
+          w.clip = areaClip(m.desk, in.usable);
+          out.windows.push_back(w);
+        }
+      }
       out.filter = Point{(in.width - kFilterWidth * in.ui) / 2, topFilterY(in)};
       return out;
     }
@@ -508,11 +525,16 @@ namespace andromeda::ov {
     return {};
   }
 
+  Fit gridFit(const Input& input, const Rect& tile) {
+    const double s = tile.w / input.usable.w;
+    return {s, tile.x - input.usable.x * s, tile.y - input.usable.y * s};
+  }
+
   Rect gridEnlarged(const Input& input, const Rect& tile) {
     const double side = kGridBigMargin * input.ui;
     const double bottom = kGridBigBottom * input.ui;
     const Rect& area = input.usable;
-    // The tile keeps the output's aspect, so on a short work area the height is the limit.
+    // The tile keeps the work area's aspect, so on a short one the height is the limit.
     const double zoom = std::min({
         kGridBigShare * input.width / tile.w, (area.w - 2 * side) / tile.w,
         (area.h - side - bottom) / tile.h

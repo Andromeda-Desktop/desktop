@@ -567,14 +567,14 @@ ANDROMEDA_TEST(gridShowsEveryDesktopWithoutOverlap) {
       }
       tiles.push_back(*p.plus);
       for (size_t a = 0; a < tiles.size(); ++a) {
-        CHECK(tiles[a].w > 1 && std::abs(tiles[a].w / tiles[a].h - w / h) < 1e-6);
+        CHECK(tiles[a].w > 1 && std::abs(tiles[a].w / tiles[a].h - in.usable.w / in.usable.h) < 1e-6);
         CHECK(inside(tiles[a], in.usable));
         for (size_t b = a + 1; b < tiles.size(); ++b) {
           CHECK(!overlap(tiles[a], tiles[b]));
         }
         const Rect big = gridEnlarged(in, tiles[a]);
         CHECK(big.w > tiles[a].w && inside(big, in.usable));
-        CHECK(std::abs(big.w / big.h - w / h) < 1e-6);
+        CHECK(std::abs(big.w / big.h - in.usable.w / in.usable.h) < 1e-6);
       }
     }
   }
@@ -585,6 +585,19 @@ ANDROMEDA_TEST(gridPutsOneDesktopBesideThePlus) {
   in.workspaces.resize(1);
   const Placement p = place(Style::Grid, in);
   CHECK(p.plus->y == p.cards[0].rect.y && p.plus->x > p.cards[0].rect.x);
+}
+
+// A window as large as the work area covers its whole tile: no wallpaper shows where the bar is.
+ANDROMEDA_TEST(gridTileIsFilledByAWorkAreaWindow) {
+  Input in = sample(Arrangement::Tiled, 2);
+  in.workspaces[0].members.resize(1);
+  in.workspaces[0].members[0].desk = in.usable;
+  const Placement p = place(Style::Grid, in);
+  const WindowPlace* w = findWindow(p, in.workspaces[0].members[0].id);
+  CHECK(w != nullptr && !w->clip.has_value());
+  const Rect& tile = p.cards[0].rect;
+  CHECK(std::abs(w->rect.x - tile.x) < 1e-6 && std::abs(w->rect.y - tile.y) < 1e-6);
+  CHECK(std::abs(w->rect.w - tile.w) < 1e-6 && std::abs(w->rect.h - tile.h) < 1e-6);
 }
 
 // The chosen desktop moves only its ring: no tile and no window follows the row.

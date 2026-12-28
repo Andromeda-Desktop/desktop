@@ -604,7 +604,8 @@ namespace andromeda {
     // Lays out one mirrored background: its fill, then its desktop mirrors scaled by `z` into `full`.
     void layoutMirrored(
         const OutputState& state, const WorkspaceBackground& background, const wlr_box& full, double z,
-        int backgroundRadius, const std::array<float, 4>& fill, float mirrorAlpha, bool fillOver
+        int backgroundRadius, const std::array<float, 4>& fill, float mirrorAlpha, bool fillOver,
+        const std::optional<ov::Point>& workArea = std::nullopt
     );
     // Fades the card toward the level its search match asks for.
     void driveCardFilter(Card& card);

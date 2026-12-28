@@ -161,6 +161,9 @@ namespace andromeda {
         if (card.workspace == index && state->placedInput.width > 0) {
           const bool enlarged = state->placedStyle == ov::Style::Grid && state->gridTarget == workspace;
           const ov::Rect rect = enlarged ? ov::gridEnlarged(state->placedInput, card.rect) : card.rect;
+          if (state->placedStyle == ov::Style::Grid) {
+            return std::max(0.01, ov::gridFit(state->placedInput, rect).s);
+          }
           return std::max(0.01, rect.w / state->placedInput.width);
         }
       }
@@ -698,7 +701,7 @@ namespace andromeda {
       // A thumb stays in its slot and grows on the appear scale's spring, as other desktops' windows do, while it fades:
       // riding the zoom made it slide in from the frame.
       ov::Rect rect = card.kind == ov::CardKind::Thumb || appears ? slot
-          : travelRect(grid ? output : ov::cardDeskRect(in, card, row), slot);
+          : travelRect(grid ? in.usable : ov::cardDeskRect(in, card, row), slot);
       if (card.kind == ov::CardKind::Thumb || appears) {
         const double grown = (m_appearScale.current() - kAppearScaleIn) / (1.0 - kAppearScaleIn) * reveal;
         const double s = Tokens::motionOverviewPieceScale + (1.0 - Tokens::motionOverviewPieceScale) * grown;
@@ -707,9 +710,12 @@ namespace andromeda {
       const wlr_box box = layoutBox(rect, outputBox);
       state.workspaceViews[card.workspace] = {
           .box = box,
-          .fit =
-              {static_cast<double>(box.width) / outputBox.width, static_cast<double>(box.x),
-               static_cast<double>(box.y)},
+          .fit = grid ? ov::gridFit(
+                            in, {static_cast<double>(box.x), static_cast<double>(box.y), static_cast<double>(box.width),
+                                 static_cast<double>(box.height)}
+                        )
+                      : ov::Fit{static_cast<double>(box.width) / outputBox.width, static_cast<double>(box.x),
+                                static_cast<double>(box.y)},
           .kind = card.kind,
           .shown = true,
           .opacity = workspace != nullptr ? reflowOpacity({.owner = workspace}) : 1.0F,
@@ -748,7 +754,8 @@ namespace andromeda {
       layoutMirrored(
           state, background, full, z, backgroundRadius,
           view.opacity < 1.0F ? tint(workspaceFill, alpha) : (thumb ? thumbColor : backgroundColor),
-          (thumb ? thumbAlpha : 1.0F) * view.opacity, false
+          (thumb ? thumbAlpha : 1.0F) * view.opacity, false,
+          grid ? std::optional(ov::Point{in.usable.x, in.usable.y}) : std::nullopt
       );
     }
     // Spaces: the current workspace's frame grows from the screen with the zoom; its wallpaper stays opaque so the
@@ -895,7 +902,8 @@ namespace andromeda {
 
   void Overview::layoutMirrored(
       const OutputState& state, const WorkspaceBackground& background, const wlr_box& full, double z,
-      int backgroundRadius, const std::array<float, 4>& fill, float mirrorAlpha, bool fillOver
+      int backgroundRadius, const std::array<float, 4>& fill, float mirrorAlpha, bool fillOver,
+      const std::optional<ov::Point>& workArea
   ) {
     const wlr_box& outputBox = state.outputBox;
     const auto spansOutput = [&outputBox](const wlr_box& box) {
@@ -928,12 +936,15 @@ namespace andromeda {
       }
       wlr_scene_buffer_set_opacity(mirror->buffer, mirrorAlpha);
       wlr_scene_buffer_set_tint(mirror->buffer, mirrorTint.data());
+      // The wallpaper of a work-area card takes the card's own box: cut off at the bar it would lose its round corners.
+      const bool fills = workArea.has_value() && spansOutput(box);
+      const ov::Point origin = workArea.value_or(ov::Point{});
       wlr_scene_node_set_position(
-          &mirror->buffer->node, full.x + static_cast<int>(std::lround(box.x * z)),
-          full.y + static_cast<int>(std::lround(box.y * z))
+          &mirror->buffer->node, fills ? full.x : full.x + static_cast<int>(std::lround((box.x - origin.x) * z)),
+          fills ? full.y : full.y + static_cast<int>(std::lround((box.y - origin.y) * z))
       );
-      const int destWidth = std::max(1, static_cast<int>(std::lround(box.width * z)));
-      const int destHeight = std::max(1, static_cast<int>(std::lround(box.height * z)));
+      const int destWidth = fills ? std::max(1, full.width) : std::max(1, static_cast<int>(std::lround(box.width * z)));
+      const int destHeight = fills ? std::max(1, full.height) : std::max(1, static_cast<int>(std::lround(box.height * z)));
       wlr_scene_buffer_set_dest_size(mirror->buffer, destWidth, destHeight);
       // Lets the scene skip the background beneath a wallpaper that declares itself opaque.
       setScaledOpaqueRegion(

@@ -163,6 +163,8 @@ namespace andromeda::ov {
   pickDeckCard(const DeckCard& card, double width, double height, double radius, double x, double y);
 
   [[nodiscard]] Placement place(Style style, const Input& input);
+  // Grid: maps the output onto a tile, which shows the work area.
+  [[nodiscard]] Fit gridFit(const Input& input, const Rect& tile);
   // Grid: the rect the workspace in `tile` enlarges to, centred on the tile and kept inside the work area.
   [[nodiscard]] Rect gridEnlarged(const Input& input, const Rect& tile);
   // Grid: the desktop an arrow key goes to from `from`: `dx` the previous or next one, `dy` the nearest one in the row
