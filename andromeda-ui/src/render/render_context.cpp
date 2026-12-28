@@ -70,7 +70,6 @@ namespace {
   constexpr float kPartialDamageSlack = 1.0F;
   constexpr auto kGpuCacheIdleExpiry = std::chrono::seconds(15);
   constexpr auto kCacheExpirySlack = std::chrono::seconds(1);
-  constexpr std::chrono::milliseconds kDriverCacheLifetime{2000};
 
 } // namespace
 
@@ -433,13 +432,9 @@ bool RenderContext::makeCurrentNoSurface() {
 }
 
 void RenderContext::forgetLastTarget() {
-  const auto forget = [this] {
-    if (makeCurrentNoSurface()) {
-      m_backend->forgetLastTarget();
-    }
-  };
-  forget();
-  m_driverCacheTimer.start(kDriverCacheLifetime, forget);
+  if (makeCurrentNoSurface()) {
+    m_backend->forgetLastTarget();
+  }
 }
 
 void RenderContext::makeCurrentIfGlReady() {
