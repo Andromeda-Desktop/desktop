@@ -1,0 +1,30 @@
+# One run, from its own branch, which is deleted afterwards: builds the model that pkg/depth-model/PKGBUILD pins and
+# publishes it as the release depth-model-v1.
+name: publish-depth-model
+on:
+  push:
+    branches: [publish-depth-model]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m venv venv
+          venv/bin/pip install --quiet onnxruntime==1.32.0 onnx==1.24.0
+          file=depth-anything-v2-small-q7.onnx
+          curl -fsSL -o model.onnx https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx
+          venv/bin/python pkg/depth-model/quantize.py model.onnx "$file"
+          echo "$(source pkg/depth-model/PKGBUILD && echo "${sha256sums[0]}")  $file" | sha256sum --check
+          cat > notes.md <<'N'
+          The wallpaper depth model that `andromeda-depth-model` installs. The package checks it against the sha256 in `pkg/depth-model/PKGBUILD`.
+
+          [Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small) by the Depth Anything team, [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), from the ONNX export [onnx-community/depth-anything-v2-small](https://huggingface.co/onnx-community/depth-anything-v2-small), revision `4472b7362082ad9968fee890ca0f1e5aca36b93d`. Changed by Andromeda: the weights are quantized to 7 bits (`pkg/depth-model/quantize.py`).
+          N
+          gh release create depth-model-v1 "$file" --latest=false --target main --title "Depth model v1" --notes-file notes.md
