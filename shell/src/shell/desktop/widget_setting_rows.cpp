@@ -97,8 +97,8 @@ namespace desktop_settings {
         node.setAccessible({.role = AccessibleRole::Button, .name = name, .actionName = "press"});
         return;
       }
-      if ((dynamic_cast<Toggle*>(&node) != nullptr || dynamic_cast<Slider*>(&node) != nullptr)
-          && node.accessibleState().name.empty()) {
+      const Accessible* accessible = node.accessible();
+      if (accessible != nullptr && accessibleRoleNeedsName(accessible->role) && accessibleName(*accessible).empty()) {
         node.accessibleState().name = name;
       }
       for (const auto& child : node.children()) {
@@ -151,10 +151,12 @@ namespace desktop_settings {
         double value, double minVal, double maxVal, double step, bool integerValue, const SettingRowContext& ctx,
         const std::string& key
     ) {
+      // Whole steps read as whole numbers.
+      const bool whole = integerValue || (step >= 1.0 && std::floor(step) == step);
       Input* valueInputPtr = nullptr;
       auto valueInput = ui::input({
           .out = &valueInputPtr,
-          .value = settings::formatSliderValue(value, integerValue),
+          .value = settings::formatSliderValue(value, whole),
           .fontSize = Style::fontSizeCaption * ctx.scale,
           .controlHeight = Style::controlHeight * ctx.scale,
           .horizontalPadding = Style::spaceXs * ctx.scale,
@@ -179,15 +181,15 @@ namespace desktop_settings {
       const auto apply = [change = ctx.change, integerValue, key](double val) {
         return integerValue ? change(key, static_cast<std::int64_t>(std::llround(val))) : change(key, val);
       };
-      sliderPtr->setOnValueChanged([sliderPtr, valueInputPtr, integerValue, apply](double val) {
+      sliderPtr->setOnValueChanged([sliderPtr, valueInputPtr, whole, apply](double val) {
         valueInputPtr->setInvalid(false);
-        valueInputPtr->setValue(settings::formatSliderValue(val, integerValue));
+        valueInputPtr->setValue(settings::formatSliderValue(val, whole));
         if (const auto kept = apply(val); kept.has_value() && *kept != val) {
           sliderPtr->setValue(*kept);
         }
       });
 
-      const auto commitInputText = [sliderPtr, valueInputPtr, minVal, maxVal, integerValue, apply,
+      const auto commitInputText = [sliderPtr, valueInputPtr, minVal, maxVal, whole, apply,
                                     settle = settleOf(ctx, key)](const std::string& text) {
         const auto parsed = settings::parseDoubleInput(text);
         if (!parsed.has_value() || *parsed < minVal || *parsed > maxVal) {
@@ -195,11 +197,11 @@ namespace desktop_settings {
           return;
         }
         valueInputPtr->setInvalid(false);
-        if (text == settings::formatSliderValue(sliderPtr->value(), integerValue)) {
+        if (text == settings::formatSliderValue(sliderPtr->value(), whole)) {
           return;
         }
         sliderPtr->setValue(*parsed);
-        valueInputPtr->setValue(settings::formatSliderValue(sliderPtr->value(), integerValue));
+        valueInputPtr->setValue(settings::formatSliderValue(sliderPtr->value(), whole));
         (void)apply(sliderPtr->value());
         settle();
       };
@@ -568,6 +570,8 @@ namespace desktop_settings {
           .glyph = selectFolder ? "folder" : "file-text",
           .glyphSize = Style::fontSizeBody * ctx.scale,
           .variant = ButtonVariant::Default,
+          .tooltip = selectFolder ? i18n::tr("settings.controls.path-browse.folder-title")
+                                  : i18n::tr("settings.controls.path-browse.file-title"),
           .minWidth = Style::controlHeight * ctx.scale,
           .minHeight = Style::controlHeight * ctx.scale,
           .paddingV = Style::spaceXs * ctx.scale,
