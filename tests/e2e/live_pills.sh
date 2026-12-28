@@ -34,7 +34,7 @@ event() { # FILE START END SUMMARY
 }
 export -f event
 event past "2 days ago" "47 hours ago" Past
-printf '\n[bar.default]\ncenter = ["live_left", "clock_room", "live_ahead"]\n\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
+printf '\n[accessibility]\nui_scale = 1.0\n\n[bar.default]\ncenter = ["live_left", "clock_room", "live_ahead"]\n\n[weather]\nenabled = false\n\n[calendar]\nenabled = true\n\n[calendar.account.local]\ntype = "vdir"\npath = "%s"\n' \
   "$RUNTIME/calendars" >> "$H/.config/andromeda/shell/config.toml"
 
 with_noctalia '
@@ -82,8 +82,8 @@ with_noctalia '
   stable_grim -g "320,0 640x48" "$OUT/busy.png"
   cmp -s "$OUT/clock-idle.png" "$OUT/clock-busy.png" || echo "note: the clock changed (a new minute?)"
 
-  # Its button: 16 from the end of the pill.
-  "'"$POINTER"'" 1280 720 move 872 24 pause 200 click 272 > /dev/null
+  # Its button: 16 from the end of the pill, which is as wide as its words.
+  "'"$POINTER"'" 1280 720 move 829 24 pause 200 click 272 > /dev/null
   poll_for 5 grep -qx resume "$OUT/a.txt" || fail "the pill did not press the button of its job"
   "'"$POINTER"'" 1280 720 move 900 300 > /dev/null
   expect "Photos||,Focus|25 min|" "after the job ended"
