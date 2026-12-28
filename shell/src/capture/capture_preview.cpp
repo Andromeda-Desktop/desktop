@@ -71,7 +71,7 @@ namespace capture_preview {
     void closeFront(State& state, bool pointer, bool focus, TimeMs now, Effects& effects) {
       const CardId id = state.cards.front().id;
       if (state.cards.size() == 1) {
-        state.mode = Closing{.id = id, .pointer = pointer, .focus = focus};
+        state.mode = Closing{.id = id, .automatic = false, .pointer = pointer, .focus = focus};
         effects.emplace_back(BeginClose{id});
         return;
       }
@@ -81,6 +81,22 @@ namespace capture_preview {
         state.mode = Held{.pointer = pointer, .focus = focus, .menu = false};
       } else {
         setRest(state, now);
+      }
+    }
+
+    // The stack's time is up and a card failed: that one comes forward and stays; the rest is done.
+    void keepFailures(State& state, bool pointer, bool focus, Effects& effects) {
+      std::erase_if(state.cards, [&](const Card& card) {
+        if (staysUntilClosed(card)) {
+          return false;
+        }
+        effects.emplace_back(ReleaseCard{card.id});
+        return true;
+      });
+      if (pointer || focus) {
+        state.mode = Held{.pointer = pointer, .focus = focus, .menu = false};
+      } else {
+        state.mode = Resting{};
       }
     }
 
@@ -150,7 +166,7 @@ namespace capture_preview {
       effects.emplace_back(DropFullPicture{event.id});
     }
 
-    void on(State& state, const Failed& event, Effects&) {
+    void on(State& state, const Failed& event, Effects& effects) {
       Card* card = findCard(state, event.id);
       if (card == nullptr) {
         return;
@@ -168,6 +184,12 @@ namespace capture_preview {
         }
         card->file = FileFailed{.reason = event.reason};
         break;
+      }
+      if (const auto* closing = std::get_if<Closing>(&state.mode);
+          closing != nullptr && closing->automatic && staysUntilClosed(*card)) {
+        effects.emplace_back(EndClose{});
+        keepFailures(state, closing->pointer, closing->focus, effects);
+        return;
       }
       if (std::holds_alternative<Resting>(state.mode) && !state.cards.empty() && state.cards.front().id == event.id
           && staysUntilClosed(state.cards.front())) {
@@ -369,19 +391,11 @@ namespace capture_preview {
       }
       if (std::ranges::none_of(state.cards, staysUntilClosed)) {
         const CardId id = state.cards.front().id;
-        state.mode = Closing{.id = id};
+        state.mode = Closing{.id = id, .automatic = true};
         effects.emplace_back(BeginClose{id});
         return;
       }
-      // A failure behind the front card comes forward and stays; the rest is done.
-      std::erase_if(state.cards, [&](const Card& card) {
-        if (staysUntilClosed(card)) {
-          return false;
-        }
-        effects.emplace_back(ReleaseCard{card.id});
-        return true;
-      });
-      setRest(state, event.now);
+      keepFailures(state, false, false, effects);
     }
 
     void on(State& state, const Locked&, Effects& effects) { releaseAllCards(state, effects); }
