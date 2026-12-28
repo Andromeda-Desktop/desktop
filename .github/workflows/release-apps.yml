@@ -24,6 +24,7 @@ on:
       tag: { type: string, required: true }
       ref: { type: string, required: false }
       publish: { type: boolean, default: false }
+      pipeline: { type: boolean, default: true }
       app: { type: string, required: true }
       version: { type: string, required: true }
       units: { type: string, required: true }
@@ -163,7 +164,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
-        run: tools/repo-publish.sh arch repo pkg
+          PIPELINE: ${{ inputs.pipeline }}
+        run: |
+          # In release.yml its gate merges the apps with the core of the same run; alone, an app that needs that core fails.
+          if [[ $PIPELINE == true ]]; then
+            mkdir repo-out
+            # upload-artifact rejects ':' in a path: the epoch in the file name becomes '.', as release assets name it.
+            for package in pkg/*.pkg.tar.zst; do name=$(basename "$package"); cp "$package" "repo-out/${name//:/.}"; done
+          else
+            tools/repo-publish.sh arch repo pkg
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arch
@@ -214,6 +224,7 @@ jobs:
           RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
           BASE: ${{ matrix.base }}
           UNITS: ${{ inputs.units || needs.version.outputs.units }}
+          PIPELINE: ${{ inputs.pipeline }}
         run: |
           sudo apt-get install -y -qq dpkg-dev apt-utils > /dev/null
           if [[ $BASE == testing ]]; then target=debian; else target=repo; fi
@@ -225,7 +236,8 @@ jobs:
             cp "$out/andromeda-${unit}_"*.deb debs/
             [[ $unit != libdesk ]] || cp "$out/andromeda-kit_"*.deb debs/
           done
-          tools/repo-publish.sh apt "$target" debs
+          # In release.yml its gate merges the apps with the core of the same run; alone, an app that needs that core fails.
+          if [[ $PIPELINE == true ]]; then mv debs repo-out; else tools/repo-publish.sh apt "$target" debs; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deb-${{ matrix.base }}
