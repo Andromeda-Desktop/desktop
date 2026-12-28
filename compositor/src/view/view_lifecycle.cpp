@@ -411,20 +411,27 @@ namespace andromeda {
     m_namedScrollingColumnName = rule.defaultScrollingColumn;
     m_namedScrollingColumnOrder = rule.defaultScrollingColumnOrder;
     m_ruleColumnDisplay = rule.defaultColumnDisplay;
-    const bool launchRuleOverride = m_launchPlacementPending
+    const bool launchRuleOverride = m_launch.pending()
         && (rule.defaultOutput.has_value() || rule.defaultWorkspace.has_value() || rule.defaultScratchpad.has_value());
     if (guardedOpening) {
       const auto sessionTicket = m_model.session.activityTicket();
-      const auto* destination = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
+      const auto* destination = m_launch.workspace();
       const bool hasFullscreen = destination != nullptr
           && std::ranges::any_of(destination->allViews(), [this](const View* other) {
                return other != this && other->layoutFullscreen();
              });
-      if (!receipt || !receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), sessionTicket)
-          || !m_launchPlacementPending || destination == nullptr || launchRuleOverride
-          || openingParented() || requestedFullscreen() || scheduledFullscreen()
-          || rule.defaultPinned.value_or(false) || rule.defaultFullscreen.value_or(false)
-          || destination->floatingLayerRaised() || hasFullscreen) {
+      if (!receipt
+          || !receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), sessionTicket)
+          || !m_launch.pending()
+          || destination == nullptr
+          || launchRuleOverride
+          || openingParented()
+          || requestedFullscreen()
+          || scheduledFullscreen()
+          || rule.defaultPinned.value_or(false)
+          || rule.defaultFullscreen.value_or(false)
+          || destination->floatingLayerRaised()
+          || hasFullscreen) {
         // A rejected holding root must not run opening-rule side effects
         // (scratchpad summon, fullscreen changes or normal startup focus).
         // The client closes this suppressed root after the terminal refusal.
@@ -459,7 +466,7 @@ namespace andromeda {
     reconcileAttachment();
     const bool placed = !attached();
     if (placed) {
-      Workspace* launchWorkspace = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
+      Workspace* launchWorkspace = m_launch.workspace();
       if (!launchRuleOverride
           && m_workspace == nullptr
           && launchWorkspace != nullptr
@@ -508,9 +515,9 @@ namespace andromeda {
     bool assignedLaunchScratchpad = false;
     if (placed
         && !assignedScratchpad
-        && m_launchPlacementPending
+        && m_launch.pending()
         && !launchRuleOverride
-        && !m_launchScratchpad.empty()
+        && !m_launch.scratchpad().empty()
         && !rule.defaultPinned.value_or(false)) {
       if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         Workspace* restoreWorkspace = m_workspace;
@@ -518,7 +525,7 @@ namespace andromeda {
             ? restoreWorkspace->group()->output()
             : currentOutput();
         assignedLaunchScratchpad = scratchpad->assignAutomatic(
-            this, m_launchScratchpad, restoreOutput,
+            this, m_launch.scratchpad(), restoreOutput,
             ScratchpadManager::AutomaticAdmission{
                 .restoreOutput = restoreOutput,
                 .restoreWorkspace = restoreWorkspace,
@@ -560,10 +567,10 @@ namespace andromeda {
       setFadeAlpha(m_fadeAlpha);
     }
 
-    const bool launchPlacementUsed = m_launchPlacementPending
+    const bool launchPlacementUsed = m_launch.pending()
         && !launchRuleOverride
         && (assignedLaunchScratchpad
-            || (!assignedScratchpad && m_workspace != nullptr && m_workspace->id() == m_launchWorkspaceId));
+            || (!assignedScratchpad && m_workspace != nullptr && m_workspace->id() == m_launch.workspaceId()));
     Output* preferredOutput = m_model.screens.fromWlr(m_model.screens.preferred());
     Workspace* preferredWorkspace = preferredOutput != nullptr && preferredOutput->workspaceGroup() != nullptr
         ? preferredOutput->workspaceGroup()->active()
@@ -571,8 +578,7 @@ namespace andromeda {
     // Removing an output invalidates its pending launch reservations. A late
     // root still gets ordinary fallback placement, but it must not displace
     // a visible window that already holds the seat on the surviving desktop.
-    const bool launchOriginLost = firstMap && m_launchPlacementPending && m_launchWorkspace != nullptr
-        && m_launchWorkspace->workspace == nullptr;
+    const bool launchOriginLost = firstMap && m_launch.workspaceLost();
     const View* incumbent = launchOriginLost && !assignedScratchpad && !openingParented()
         ? View::fromSurface(m_model.ports.focus->focusedSurface())
         : nullptr;
@@ -582,7 +588,7 @@ namespace andromeda {
             && (assignedLaunchScratchpad ? m_model.windows.scratchpads()->activeOn(preferredOutput)
                         != m_model.windows.scratchpads()->nameFor(this)
                                          : m_workspace != preferredWorkspace));
-    if (m_launchPlacementPending) {
+    if (m_launch.pending()) {
       clearLaunchPlacement(!launchPlacementUsed, !launchPlacementUsed);
     }
 
@@ -618,8 +624,12 @@ namespace andromeda {
         && openedOn->group() != nullptr
         && openedOn->group()->active() != openedOn;
     const bool guardedOriginCurrent = !guardedOpening
-        || (receipt && launchPlacementUsed && placed && !assignedScratchpad && !pinned()
-        && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_model.session.activityTicket()));
+        || (receipt
+            && launchPlacementUsed
+            && placed
+            && !assignedScratchpad
+            && !pinned()
+            && receipt->receipt.validOrigin(FirstMapReceipt::Clock::now(), m_model.session.activityTicket()));
     if (guardedOriginCurrent && !m_model.session.locked() && focusOnMap != MapFocus::Background && !hiddenScratchpad
         && !launchPlacementSilent && !dialogElsewhere) {
       m_model.ports.focus->focusView(
@@ -757,8 +767,8 @@ namespace andromeda {
             {
                 .firstMap = firstMap,
                 .usedOrdinaryLaunchOrigin = launchPlacementUsed && placed && !assignedScratchpad && !pinned(),
-                .visibleAndFocused = onActiveWorkspace() && focused == rootSurface()
-                    && output != nullptr && output->wlr()->enabled,
+                .visibleAndFocused =
+                    onActiveWorkspace() && focused == rootSurface() && output != nullptr && output->wlr()->enabled,
                 .sessionUnlocked = !m_model.session.locked(),
                 .sessionTicket = sessionTicket,
                 .workspace = workspace(),
@@ -923,7 +933,7 @@ namespace andromeda {
       m_model.effects.prepare(m_model.device.renderer());
     }
     m_openingParentRequested = false;
-    m_launchToken.reset();
+    m_launch.dropToken();
     m_acceptClientMaximizeRequests = false;
     m_consumeRestoredMaximizeRequest = false;
     m_acceptClientMaximizeSerial.reset();
@@ -1117,14 +1127,14 @@ namespace andromeda {
       );
       applyOpeningRestore(rule, OpeningRestorePhase::Configure);
       ScratchpadManager* scratchpadManager = m_model.windows.scratchpads();
-      const bool launchRuleOverride = m_launchPlacementPending
+      const bool launchRuleOverride = m_launch.pending()
           && (rule.defaultOutput.has_value()
               || rule.defaultWorkspace.has_value()
               || rule.defaultScratchpad.has_value());
       const std::string_view openingScratchpad = rule.defaultScratchpad
           ? std::string_view(*rule.defaultScratchpad)
-          : (m_launchPlacementPending && !launchRuleOverride && !rule.defaultPinned.value_or(false)
-                 ? std::string_view(m_launchScratchpad)
+          : (m_launch.pending() && !launchRuleOverride && !rule.defaultPinned.value_or(false)
+                 ? std::string_view(m_launch.scratchpad())
                  : std::string_view{});
       const bool openingInScratchpad = !openingScratchpad.empty()
           && scratchpadManager != nullptr
@@ -1143,7 +1153,7 @@ namespace andromeda {
 
       // Resolve the workspace this view will attach to, so the output and layout that will actually arrange it are the
       // ones that size the first configure.
-      Workspace* launchWorkspace = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
+      Workspace* launchWorkspace = m_launch.workspace();
       Output* fullscreenOutput = requestedFullscreenOutput();
       Workspace* target = launchRuleOverride
           ? nullptr

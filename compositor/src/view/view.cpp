@@ -608,32 +608,18 @@ namespace andromeda {
       std::string_view token, std::shared_ptr<WorkspaceLaunchAnchor> workspace, uint32_t timeoutMsec,
       std::string_view scratchpad
   ) {
-    Workspace* target = workspace != nullptr ? workspace->workspace : nullptr;
-    if (token.empty()
-        || target == nullptr
-        || mapped()
-        || m_hasEverMapped
-        || m_launchPlacementPending
-        || m_launchToken.has_value()) {
+    const Workspace* target = workspace != nullptr ? workspace->workspace : nullptr;
+    if (target == nullptr || mapped() || m_hasEverMapped) {
       return false;
     }
-    wl_event_source* timer = nullptr;
-    if (timeoutMsec > 0) {
-      timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_model.device.display()), onLaunchPlacementTimeout, this);
-      if (timer == nullptr || wl_event_source_timer_update(timer, static_cast<int>(timeoutMsec)) < 0) {
-        if (timer != nullptr) {
-          wl_event_source_remove(timer);
-        }
-        return false;
-      }
-    }
-    m_launchWorkspace = std::move(workspace);
-    m_launchScratchpad = scratchpad;
-    m_launchToken = token;
-    m_launchWorkspaceId = target->id();
-    m_launchPlacementPending = true;
-    m_launchPlacementTimer = timer;
-    return true;
+    return m_launch.begin(
+        {.token = token,
+         .anchor = std::move(workspace),
+         .workspaceId = target->id(),
+         .scratchpad = scratchpad,
+         .timeoutMsec = timeoutMsec},
+        wl_display_get_event_loop(m_model.device.display()), onLaunchPlacementTimeout, this
+    );
   }
 
   bool View::watchVerifiedLaunchPlacement(
@@ -642,13 +628,8 @@ namespace andromeda {
     if (m_toplevel == nullptr
         || mapped()
         || m_hasEverMapped
-        || !m_launchPlacementPending
-        || m_launchToken
         || m_launchReceipt
-        || m_launchWorkspace == nullptr
-        || !origin.workspace
-        || origin.workspace != m_launchWorkspace->workspace
-        || !m_launchScratchpad.empty()
+        || !m_launch.awaitsOnlyMapOn(origin.workspace.get())
         || m_model.session.locked()
         || origin.sessionTicket != m_model.session.activityTicket()
         || !reply
@@ -660,19 +641,15 @@ namespace andromeda {
   }
 
   bool View::consumeLaunchActivation(std::string_view token) {
-    if (!m_launchToken || *m_launchToken != token) {
+    if (!m_launch.holdsToken(token)) {
       return false;
     }
-    if (m_hasEverMapped && !mapped()) {
-      m_launchToken.reset();
-      return false;
-    }
-    m_launchToken.reset();
-    return true;
+    m_launch.dropToken();
+    return !m_hasEverMapped || mapped();
   }
 
   bool View::cancelLaunchOrigin(std::string_view token) {
-    if (!m_launchToken || *m_launchToken != token) {
+    if (!m_launch.holdsToken(token)) {
       return false;
     }
     clearLaunchPlacement(true, true);
@@ -680,24 +657,16 @@ namespace andromeda {
   }
 
   void View::clearLaunchPlacement(bool reconcile, bool clearToken) {
-    Workspace* workspace = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
-    WorkspaceGroup* group = workspace != nullptr ? workspace->group() : nullptr;
-    if (m_launchPlacementTimer != nullptr) {
-      wl_event_source_remove(m_launchPlacementTimer);
-      m_launchPlacementTimer = nullptr;
-    }
-    m_launchWorkspace.reset();
-    m_launchScratchpad.clear();
-    m_launchPlacementPending = false;
-    m_launchWorkspaceId.clear();
-    if (auto watch = std::exchange(m_launchReceipt, std::nullopt)) {
+    const Workspace* reserved = m_launch.clear();
+    if (const auto watch = std::exchange(m_launchReceipt, std::nullopt)) {
       if (const auto reply = watch->reply.lock()) {
         reply->publish(false, m_model.session.activityTicket());
       }
     }
     if (clearToken) {
-      m_launchToken.reset();
+      m_launch.dropToken();
     }
+    WorkspaceGroup* group = reserved != nullptr ? reserved->group() : nullptr;
     if (reconcile && group != nullptr && !m_model.session.stopping()) {
       group->reconcileDynamic();
     }
@@ -705,7 +674,7 @@ namespace andromeda {
 
   void View::detachWorkspace() {
     m_workspace = nullptr;
-    if (!m_hasEverMapped && m_launchPlacementPending) {
+    if (!m_hasEverMapped && m_launch.pending()) {
       clearLaunchPlacement(true, true);
     }
     m_openingScale = 1.0;

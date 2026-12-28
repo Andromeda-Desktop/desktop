@@ -22,6 +22,7 @@
 #include "view/float_defaults.h"
 #include "view/floating.h"
 #include "view/frame_limit.h"
+#include "view/launch_origin.h"
 #include "view/placement_state.h"
 #include "view/presence.h"
 #include "view/presentation.h"
@@ -1325,19 +1326,14 @@ namespace andromeda {
     ConfigureState m_configureState = ConfigureState::Unmapped;
     bool m_placeShows = false;
     bool m_hasEverMapped = false;
-    bool m_launchPlacementPending = false;
-    std::shared_ptr<WorkspaceLaunchAnchor> m_launchWorkspace;
-    std::string m_launchScratchpad;
-    std::optional<std::string> m_launchToken;
-    // The launch this view ends on its first map; activation and token destroy clear m_launchToken before map.
-    std::optional<std::string> m_launchBusyToken;
-    std::string m_launchWorkspaceId;
-    wl_event_source* m_launchPlacementTimer = nullptr;
+    LaunchOrigin m_launch;
     struct LaunchReceiptWatch {
       FirstMapReceipt receipt;
       std::weak_ptr<FirstMapPlacementReply> reply;
     };
     std::optional<LaunchReceiptWatch> m_launchReceipt;
+    // The launch this view ends on its first map; activation and token destroy drop its token before map.
+    std::optional<std::string> m_launchBusyToken;
     // Sticky for the exact fresh document root: it is not a crash/session recovery on later remaps either.
     bool m_guardedOpening = false;
     // The raw pre-map set_parent request. wlroots discards an unmapped target,

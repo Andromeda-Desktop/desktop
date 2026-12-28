@@ -5,6 +5,7 @@
 #include "layout/layout_motion.h"
 #include "protocols/latest_request.h"
 #include "util/tracked.h"
+#include "view/launch_origin.h"
 #include "workspace/displaced_workspace.h"
 #include "workspace/slide_mode.h"
 #include "workspace/tab_presenter.h"
@@ -43,13 +44,6 @@ namespace andromeda {
   class Screens;
   class WorkspaceGroup;
   struct ModelContext;
-
-  // Launch tokens keep this indirection alive while a window is pending. The
-  // workspace clears the pointer before destruction, so token expiry and
-  // output removal never leave a dangling placement target.
-  struct WorkspaceLaunchAnchor {
-    Workspace* workspace = nullptr;
-  };
 
   enum class LayoutAttachOrigin {
     ExistingView,

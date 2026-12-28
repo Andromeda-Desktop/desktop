@@ -1030,6 +1030,7 @@ pure_sources = files(
   'src/view/effects_rules.cpp',
   'src/view/floating.cpp',
   'src/view/float_defaults.cpp',
+  'src/view/launch_origin.cpp',
   'src/view/game_identity.cpp',
   'src/view/snap.cpp',
   'src/overview/snap_assist.cpp',

@@ -184,6 +184,7 @@ unit_tests = [
   ['effect-draw', ['unit/effect_draw.cpp'], []],
   ['ssd-frame-geometry', ['unit/ssd_frame_geometry.cpp'], []],
   ['floating', ['unit/floating.cpp'], []],
+  ['launch-origin', ['unit/launch_origin.cpp'], []],
   ['snap', ['unit/snap.cpp'], []],
   ['drag-physics', ['unit/drag_physics.cpp'], []],
   ['preset-cycle', ['unit/preset_cycle.cpp'], []],
