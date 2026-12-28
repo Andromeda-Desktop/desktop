@@ -245,6 +245,9 @@ while IFS= read -r row || [[ -n $row ]]; do
       echo "FAIL $shown: no limit yet, run --update"
       failed=1
     fi
+  elif [[ ! ${limit#<=} =~ ^[0-9]+$ ]]; then
+    echo "FAIL $name: '$limit' is not a limit; columns are separated by tabs"
+    failed=1
   elif ((value > ${limit#<=})); then
     echo "FAIL $shown, limit $limit: $why"
     failed=1

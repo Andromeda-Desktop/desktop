@@ -35,4 +35,4 @@ deps_rank_14	489	objects compiled after an edit of the header at this place amon
 deps_rank_15	484	objects compiled after an edit of the header at this place among the most included
 deps_config_types_h	453	objects compiled after an edit of config/config_types.h
 deps_panel_h	50	objects compiled after an edit of shell/panel/panel.h
-deps_builders_h	314objects compiled after an edit of ui/builders.h
+deps_builders_h	314	objects compiled after an edit of ui/builders.h
