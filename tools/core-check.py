@@ -30,12 +30,17 @@ RULES = {
                        ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                         "compositor/src/workspace/"), CPP,
                        r"#\s*include \"overview/|\boverview\(\)", ("compositor/src/view/snap_assist.cpp",)),
-    "model-pointer": ("windows, screens, workspaces and layer surfaces reach the pointer through model/pointer_port.h; "
-                      "the magnifier follows the pointer itself",
+    "model-pointer": ("windows, screens, workspaces and layer surfaces reach the pointer through model/pointer_port.h",
                       ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                        "compositor/src/workspace/"), CPP,
-                      r"#\s*include \"input/cursor(?:_internal)?\.h\"|\bcursor\(\)",
-                      ("compositor/src/output/magnifier.cpp",)),
+                      r"#\s*include \"input/cursor(?:_internal)?\.h\"|\bcursor\(\)", ()),
+    "model-small": ("windows and screens reach Xwayland, the session lock, still capture, colour management and the "
+                    "magnifier through their ports in model/",
+                    ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                     "compositor/src/workspace/"), CPP,
+                    r"#\s*include \"(?:xwayland/|lock/|server/still_capture\.h|server/color_manager\.h|"
+                    r"input/magnifier\.h)|(?:->|\.)(?:sessionLock|stillCapture|colorManager|magnifier)\(\)|"
+                    r"\b(?:m_server|server|server\(\))(?:->|\.)xwayland\(\)", ()),
     "model-focus": ("windows, workspaces and layer surfaces move keyboard focus through model/focus_port.h",
                     ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                      "compositor/src/workspace/"), CPP,

@@ -5,7 +5,7 @@
 #include "input/eis.h"
 #include "input/hover_clicker.h"
 #include "input/input_capture_geometry.h"
-#include "output/magnifier.h"
+#include "input/magnifier.h"
 #include "output/output.h"
 #include "server/server.h"
 #include "wlr.h"

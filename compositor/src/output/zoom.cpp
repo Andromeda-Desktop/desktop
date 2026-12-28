@@ -5,7 +5,7 @@
 #include "core/color.h"
 #include "core/log.h"
 #include "design_tokens.h"
-#include "output/magnifier.h"
+#include "model/magnifier_port.h"
 #include "output/output.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
@@ -227,7 +227,7 @@ namespace andromeda {
         || state.buffer == nullptr) {
       return std::nullopt;
     }
-    m_server.magnifier().settle(m_output);
+    m_server.magnifierPort().settle(m_output);
     updateScreen();
     const int width = output->swapchain->width;
     const int height = output->swapchain->height;

@@ -167,8 +167,6 @@ namespace andromeda {
     }
   } // namespace
 
-  void WlrBufferUnlock::operator()(wlr_buffer* buffer) const { wlr_buffer_unlock(buffer); }
-
   // One buffer of a still on its way into shared memory.
   struct StillCapture::ShmCopy {
     ShmCopy() = default;
@@ -225,7 +223,7 @@ namespace andromeda {
     wl_event_source* overlayTimer = nullptr;
   };
 
-  StillCapture::StillCapture(Server& server) : m_server(server) {}
+  StillCapture::StillCapture(Server& server) : m_server(server) { m_server.setStillPort(*this); }
 
   StillCapture::~StillCapture() {
     if (std::unique_ptr<Still> still = std::move(m_still)) {
@@ -234,6 +232,7 @@ namespace andromeda {
     for (wl_resource* resource : m_resources) {
       wl_resource_set_user_data(resource, nullptr);
     }
+    m_server.setStillPort(noStill());
   }
 
   void StillCapture::create(wl_client* client, uint32_t id, bool pointer, bool sharedMemory) {

@@ -8,14 +8,15 @@
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/color_port.h"
 #include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
+#include "model/xwayland_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
-#include "server/color_manager.h"
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
@@ -34,7 +35,6 @@ extern "C" {
 // clang-format on
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda {
   namespace {
@@ -192,8 +192,7 @@ namespace andromeda {
     // reveal the wallpaper, another window, or compositor effects.
     m_captureScene = wlr_scene_create();
     if (m_captureScene != nullptr) {
-      if (ColorManager* colorManager = m_server->colorManager();
-          colorManager != nullptr && !colorManager->registerScene(m_captureScene)) {
+      if (!m_server->colorPort().registerScene(m_captureScene)) {
         kLog.error("failed to register window capture color resolver");
         wlr_scene_node_destroy(&m_captureScene->tree.node);
         m_captureScene = nullptr;
@@ -209,7 +208,7 @@ namespace andromeda {
     }
     if (m_xsurface != nullptr) {
       // Until the first configure places it, the window is drawn at the scale of the output its X position is on.
-      applyXwaylandScale(m_server->xwayland()->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y).scale);
+      applyXwaylandScale(m_server->xwaylandPort().ordinaryRegionAtX(m_xsurface->x, m_xsurface->y).scale);
     }
     notifyOutputScale();
 
@@ -268,7 +267,7 @@ namespace andromeda {
       m_setDecorations.notify = onSetDecorations;
       wl_signal_add(&m_xsurface->events.set_decorations, &m_setDecorations);
       m_xShapeChanged.notify = onXwaylandShapeChanged;
-      wl_signal_add(m_server->xwayland()->shapeChanged(), &m_xShapeChanged);
+      wl_signal_add(m_server->xwaylandPort().shapeChanged(), &m_xShapeChanged);
       syncXwaylandShape();
     }
 

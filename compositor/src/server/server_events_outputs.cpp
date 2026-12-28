@@ -12,6 +12,7 @@
 #include "input/input_capture.h"
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
+#include "input/magnifier.h"
 #include "input/orientation_watch.h"
 #include "input/seat.h"
 #include "input/system_keymap.h"
@@ -19,12 +20,12 @@
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
 #include "lock/session_lock.h"
+#include "model/color_port.h"
 #include "output/auto_rotate.h"
 #include "output/display_layouts.h"
 #include "output/display_store.h"
 #include "output/identity.h"
 #include "output/lid_hold.h"
-#include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/output.h"
 #include "output/output_configurator.h"
@@ -1720,7 +1721,7 @@ namespace andromeda {
         m_server.updateLockBlank();
       }
       m_server.updateIdleInhibit();
-      m_server.updateColorPreferences();
+      m_server.colorPort().updatePreferredDescriptions();
       m_server.refocus();
       m_server.refreshSurfaceScales();
 

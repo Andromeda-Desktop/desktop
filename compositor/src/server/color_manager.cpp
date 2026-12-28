@@ -1138,8 +1138,10 @@ namespace andromeda {
     std::unordered_map<wlr_scene*, std::unique_ptr<ManagedScene>> scenes;
   };
 
-  ColorManager::ColorManager(Server& server) : m_impl(std::make_unique<Impl>(server)) {}
-  ColorManager::~ColorManager() = default;
+  ColorManager::ColorManager(Server& server) : m_server(server), m_impl(std::make_unique<Impl>(server)) {
+    m_server.setColorPort(*this);
+  }
+  ColorManager::~ColorManager() { m_server.setColorPort(noColor()); }
 
   bool ColorManager::valid() const { return m_impl->global != nullptr; }
   wl_global* ColorManager::global() const { return m_impl->global; }
@@ -1155,6 +1157,25 @@ namespace andromeda {
     return found != m_impl->surfaces.end()
         && found->second->current.set
         && colorDescriptionRequestsHdrOutput(found->second->current.description);
+  }
+
+  const wlr_image_description_v1_data* ColorManager::surfaceTreeHdrDescription(wlr_surface* surface) const {
+    struct Context {
+      const ColorManager* manager;
+      const wlr_image_description_v1_data* description = nullptr;
+    } context{.manager = this};
+
+    wlr_surface_for_each_surface(
+        surface,
+        [](wlr_surface* candidate, int, int, void* data) {
+          auto* context = static_cast<Context*>(data);
+          if (context->description == nullptr && context->manager->surfaceRequiresHdrOutput(candidate)) {
+            context->description = context->manager->surfaceDescription(candidate);
+          }
+        },
+        &context
+    );
+    return context.description;
   }
 
   bool ColorManager::registerScene(wlr_scene* scene) { return m_impl->registerScene(scene); }

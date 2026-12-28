@@ -30,7 +30,6 @@ extern "C" {
 // clang-format on
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda {
   int View::titleBarHeight() const {

@@ -9,6 +9,7 @@
 #include "model/focus_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
+#include "model/xwayland_port.h"
 #include "output/output.h"
 #include "scene/effect_registry.h"
 #include "scene/ssd_frame.h"
@@ -35,7 +36,6 @@ extern "C" {
 // clang-format on
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda {
   namespace {
@@ -346,10 +346,10 @@ namespace andromeda {
     syncContentType(rootSurface());
     if (m_xsurface != nullptr) {
       if ((appId() != nullptr && isGameLauncher(appId())) || game()) {
-        m_server->xwayland()->noteGameWindow();
+        m_server->xwaylandPort().noteGameWindow();
       }
-      if (m_server->xwayland()->gamesOnly()) {
-        const wlr_box screen = m_server->xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y).x;
+      if (m_server->xwaylandPort().gamesOnly()) {
+        const wlr_box screen = m_server->xwaylandPort().regionAtX(m_xsurface->x, m_xsurface->y).x;
         m_xCoversOutput = m_xsurface->width == screen.width && m_xsurface->height == screen.height;
       }
       // X11 has no initial-commit handshake: send the opening configure now. The first buffer is presented through
@@ -1082,7 +1082,7 @@ namespace andromeda {
         .shapeGlass = shapeGlassState() != nullptr,
         .alpha = alpha != nullptr ? alpha->multiplier : 1.0,
         .blur = effects != nullptr ? effects->blurRegion(surface) : nullptr,
-        .shape = m_xsurface != nullptr ? m_server->xwayland()->surfaceShape(surface) : nullptr,
+        .shape = m_xsurface != nullptr ? m_server->xwaylandPort().surfaceShape(surface) : nullptr,
     };
   }
 
@@ -1134,7 +1134,7 @@ namespace andromeda {
           && (rule.defaultFloating ? !*rule.defaultFloating : looksTiled());
       if (passiveUtility) {
         // The opening configure carries the frame's position, so start it where the client put the window.
-        const XwaylandRegion region = m_server->xwayland()->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
+        const XwaylandRegion region = m_server->xwaylandPort().ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
         setPosition(region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
       }
 

@@ -9,7 +9,9 @@
 #include "input/keyboard_lift.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
-#include "lock/session_lock.h"
+#include "model/color_port.h"
+#include "model/lock_port.h"
+#include "model/magnifier_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/cursor_plane_pace.h"
@@ -19,7 +21,6 @@
 #include "output/hdr_format.h"
 #include "output/hdr_metadata.h"
 #include "output/identity.h"
-#include "output/magnifier.h"
 #include "output/mirror.h"
 #include "output/mode_selection.h"
 #include "output/rendered_state_commit.h"
@@ -35,14 +36,12 @@
 #include "scene/quit_confirm.h"
 #include "scene/screen_corners.h"
 #include "scene/shell_notice.h"
-#include "server/color_manager.h"
 #include "server/desktop_output_manager.h"
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/fifo.h"
 #include "server/greeter_mode.h"
 #include "server/server.h"
-#include "server/still_capture.h"
 #include "view/popup.h"
 #include "view/snap_flyout.h"
 #include "view/view.h"
@@ -572,7 +571,7 @@ namespace andromeda {
     m_runtimeSdrWhite = nits;
     kLog.info("output '{}': live SDR white {} cd/m2", m_output->name, nits);
     updateSceneSdrWhite();
-    m_server->updateColorPreferences();
+    m_server->colorPort().updatePreferredDescriptions();
     wlr_output_schedule_frame(m_output);
   }
 
@@ -853,9 +852,7 @@ namespace andromeda {
     }
     // The lock focuses only active outputs: tell it once the commit settled the connector's enabled state.
     if (run.stageGeometry && finished.result != CommitResult::Pending) {
-      if (SessionLock* lock = m_server->sessionLock()) {
-        lock->handleOutputStateChanged(*this);
-      }
+      m_server->lockPort().handleOutputStateChanged(*this);
     }
     m_server->modelEvents().configuredWorkEnded();
     m_server->noteOutputSettled();
@@ -1209,7 +1206,7 @@ namespace andromeda {
       // A failed candidate may have prepared the scene for the requested
       // transfer function. Keep the renderer aligned with the live output.
       updateSceneSdrWhite();
-      m_server->updateColorPreferences();
+      m_server->colorPort().updatePreferredDescriptions();
       if (commitBusy) {
         return CommitOutcome::Busy;
       }
@@ -1291,7 +1288,7 @@ namespace andromeda {
     if (data.stageGeometry) {
       updateHdrAvailability(hdrRejected);
     }
-    m_server->updateColorPreferences();
+    m_server->colorPort().updatePreferredDescriptions();
     return CommitOutcome::Ok;
   }
 
@@ -1417,9 +1414,7 @@ namespace andromeda {
       if (recoveringFromFailedCommit && !m_tearingRecovery.regularCommitPending()) {
         m_tearingFallbackReason = "recovered with regular page flip";
       }
-      if (SessionLock* lock = m_server->sessionLock()) {
-        lock->handleOutputCommit(*this, m_output->commit_seq);
-      }
+      m_server->lockPort().handleOutputCommit(*this, m_output->commit_seq);
     }
     std::string_view failure;
     const CommitOutcome outcome = finishConfiguredState(submit.finish, submit.state, committed, busy, failure);
@@ -1537,7 +1532,7 @@ namespace andromeda {
         || (!view->layoutFullscreen() && !view->currentFullscreen())) {
       return false;
     }
-    return m_server->surfaceTreeHdrDescription(view->rootSurface()) != nullptr;
+    return m_server->colorPort().surfaceTreeHdrDescription(view->rootSurface()) != nullptr;
   }
 
   View* Output::findAutoHdrCandidate() const {
@@ -1583,7 +1578,7 @@ namespace andromeda {
     if (m_hdrTransition.pending(m_output->enabled, hdrRequested())) {
       scheduleFullFrame();
     }
-    m_server->updateColorPreferences();
+    m_server->colorPort().updatePreferredDescriptions();
     m_server->updateGame();
   }
 
@@ -1594,7 +1589,7 @@ namespace andromeda {
     if (m_hdrTransition.pending(m_output->enabled, hdrRequested())) {
       scheduleFullFrame();
     }
-    m_server->updateColorPreferences();
+    m_server->colorPort().updatePreferredDescriptions();
   }
 
   void Output::updateVrr() {
@@ -1748,9 +1743,7 @@ namespace andromeda {
     if (m_server->sessionLocked()) {
       m_server->updateLockBlank();
     }
-    if (SessionLock* lock = m_server->sessionLock()) {
-      lock->handleOutputStateChanged(*this);
-    }
+    m_server->lockPort().handleOutputStateChanged(*this);
     wlr_output_schedule_frame(m_output);
     return true;
   }
@@ -1792,9 +1785,7 @@ namespace andromeda {
       m_configuredCommit.noFlipComes();
       resumeConfiguredRun();
     }
-    if (SessionLock* lock = m_server->sessionLock()) {
-      lock->handleOutputStateChanged(*this);
-    }
+    m_server->lockPort().handleOutputStateChanged(*this);
   }
 
   bool Output::setPowered(bool powered) {
@@ -1969,7 +1960,7 @@ namespace andromeda {
     // Mode changes can drop the DRM gamma LUT; re-apply on the next frame.
     m_gammaDirty = true;
     updateHdrAvailability();
-    m_server->updateColorPreferences();
+    m_server->colorPort().updatePreferredDescriptions();
     markDirty(Dirty::LayerArrange);
     wlr_output_schedule_frame(m_output);
   }
@@ -2583,13 +2574,7 @@ namespace andromeda {
         soonest(view->pollBackdrop());
       }
     }
-    if (SessionLock* lock = m_server->sessionLock()) {
-      for (const auto& surface : lock->surfaces()) {
-        if (surface->animatesOn(this)) {
-          soonest(surface->pollBackdrop());
-        }
-      }
-    }
+    soonest(m_server->lockPort().pollBackdrops(*this));
     if (recheckMs > 0) {
       pollBackdropsIn(recheckMs);
     }
@@ -3188,7 +3173,7 @@ namespace andromeda {
       // Mode changes can drop the DRM gamma LUT; re-apply on the next frame.
       m_gammaDirty = true;
       updateHdrAvailability();
-      m_server->updateColorPreferences();
+      m_server->colorPort().updatePreferredDescriptions();
     }
     wlr_output_state_finish(&state);
     m_mirrorDirty = true;
@@ -3196,9 +3181,7 @@ namespace andromeda {
     if (m_server->sessionLocked()) {
       m_server->updateLockBlank();
     }
-    if (SessionLock* lock = m_server->sessionLock()) {
-      lock->handleOutputStateChanged(*this);
-    }
+    m_server->lockPort().handleOutputStateChanged(*this);
     wlr_output_schedule_frame(m_output);
   }
 
@@ -3402,9 +3385,7 @@ namespace andromeda {
     }
 
     // Keep preferred color descriptions current as output membership and policy change.
-    if (ColorManager* colorManager = m_server->colorManager()) {
-      colorManager->updatePreferredDescriptions();
-    }
+    m_server->colorPort().updatePreferredDescriptions();
 
     const int externalLocks = externalRenderLocks();
     const bool captureActive = externalLocks > 0;
@@ -3589,7 +3570,7 @@ namespace andromeda {
       frame.showsStill = stillPhase(m_freeze->phase()) && !stillCapturingPhase(m_freeze->phase());
       // Before the deferral: the still's window and pointer pictures draw now.
       if (stillCapturingPhase(m_freeze->phase())) {
-        frame.still = m_server->stillCapture()->prepare(*this);
+        frame.still = m_server->stillPort().prepare(*this);
         if (frame.still != nullptr) {
           sceneOptions.still = frame.still->frame.get();
           sceneOptions.still_written = &frame.still->written;
@@ -3830,7 +3811,7 @@ namespace andromeda {
             m_freeze->frameCommitted(zoom != nullptr ? zoom->plain.get() : state.buffer);
           }
           if (frame.still != nullptr && frame.still->written) {
-            m_server->stillCapture()->taken(*this, std::move(frame.still));
+            m_server->stillPort().taken(*this, std::move(frame.still));
           }
           m_lastCommitTearing = commitTearing;
           m_trackingPresentation = true;
@@ -3844,9 +3825,7 @@ namespace andromeda {
           ) {
             m_tearingFallbackReason = "recovered with regular page flip";
           }
-          if (SessionLock* lock = m_server->sessionLock()) {
-            lock->handleOutputCommit(*this, m_output->commit_seq);
-          }
+          m_server->lockPort().handleOutputCommit(*this, m_output->commit_seq);
         } else if (commitTearing) {
           m_tearingTest.reset();
           m_tearingFallbackReason = "async page flip commit failed";
@@ -3957,10 +3936,8 @@ namespace andromeda {
       markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop);
       m_gammaDirty = true;
       updateHdrAvailability();
-      m_server->updateColorPreferences();
-      if (SessionLock* lock = m_server->sessionLock()) {
-        lock->handleOutputStateChanged(*this);
-      }
+      m_server->colorPort().updatePreferredDescriptions();
+      m_server->lockPort().handleOutputStateChanged(*this);
     }
     wlr_output_schedule_frame(m_output);
   }
@@ -4011,9 +3988,7 @@ namespace andromeda {
       clock_gettime(CLOCK_MONOTONIC, &handled);
       m_lastPresentHandledNs = static_cast<uint64_t>(handled.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(handled.tv_nsec);
     }
-    if (SessionLock* lock = m_server->sessionLock()) {
-      lock->handleOutputPresent(*this, event->commit_seq, event->presented);
-    }
+    m_server->lockPort().handleOutputPresent(*this, event->commit_seq, event->presented);
     if (FpsOverlay* overlay = m_server->fpsOverlay(); overlay != nullptr && overlay->visible()) {
       overlay->onPresent(m_output, *event);
     }
@@ -4095,7 +4070,7 @@ namespace andromeda {
     if (DesktopOutputManager* manager = m_server->desktopOutputManager()) {
       manager->broadcast(*this);
     }
-    m_server->magnifier().outputsChanged();
+    m_server->magnifierPort().outputsChanged();
   }
 
   void Output::dropMirrorSource() {
@@ -4133,8 +4108,8 @@ namespace andromeda {
     self->m_lastCommit = std::chrono::steady_clock::now();
     constexpr uint32_t kGeometry = WLR_OUTPUT_STATE_ENABLED | WLR_OUTPUT_STATE_MODE | WLR_OUTPUT_STATE_SCALE
         | WLR_OUTPUT_STATE_TRANSFORM;
-    if ((state.committed & kGeometry) != 0 && self->m_server->stillCapture() != nullptr) {
-      self->m_server->stillCapture()->outputsChanged();
+    if ((state.committed & kGeometry) != 0) {
+      self->m_server->stillPort().outputsChanged();
     }
     const bool unsettled =
         (self->m_optimizedBlur != nullptr && wlr_scene_optimized_blur_unsettled(self->m_optimizedBlur))

@@ -109,7 +109,7 @@ namespace andromeda {
     }
     // A view or unmanaged window answers for itself once it exists.
     if (self->m_view == nullptr && self->m_unmanaged == nullptr) {
-      grantConfigureRequest(self->m_xsurface, event);
+      self->m_owner.grantConfigureRequest(self->m_xsurface, event);
     }
   }
 

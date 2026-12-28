@@ -41,6 +41,7 @@
 #include "input/keyboard.h"
 #include "input/keyboard_leds.h"
 #include "input/large_text_reader.h"
+#include "input/magnifier.h"
 #include "input/screen_reader.h"
 #include "input/orientation_watch.h"
 #include "input/seat.h"
@@ -52,7 +53,6 @@
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/display_layouts.h"
-#include "output/magnifier.h"
 #include "output/output.h"
 #include "output/output_configurator.h"
 #include "output/stall_probe.h"
@@ -1084,8 +1084,10 @@ namespace andromeda {
   }
 
   Server::Server()
-      : m_overviewPort(&noOverview()), m_pointerPort(&noPointer()), m_focus(std::make_unique<FocusManager>(*this)),
-        m_animationLoop(std::make_unique<AnimationLoop>()), m_effects(*this) {
+      : m_overviewPort(&noOverview()), m_pointerPort(&noPointer()), m_xwaylandPort(&noXwayland()),
+        m_lockPort(&noLock()), m_stillPort(&noStill()), m_colorPort(&noColor()), m_magnifierPort(&noMagnifier()),
+        m_focus(std::make_unique<FocusManager>(*this)), m_animationLoop(std::make_unique<AnimationLoop>()),
+        m_effects(*this) {
     m_nested = nestedSession();
 
     m_display = wl_display_create();
@@ -2047,54 +2049,12 @@ namespace andromeda {
     return true;
   }
 
-  const wlr_image_description_v1_data* Server::surfaceImageDescription(wlr_surface* surface) const {
-    if (m_colorManager != nullptr) {
-      if (const wlr_image_description_v1_data* description = m_colorManager->surfaceDescription(surface)) {
-        return description;
-      }
-    }
-    return nullptr;
-  }
-
-  const wlr_image_description_v1_data* Server::surfaceTreeHdrDescription(wlr_surface* surface) const {
-    struct Context {
-      const Server* server;
-      const wlr_image_description_v1_data* description = nullptr;
-    } context{.server = this};
-
-    wlr_surface_for_each_surface(
-        surface,
-        [](wlr_surface* candidate, int, int, void* data) {
-          auto* context = static_cast<Context*>(data);
-          if (context->description != nullptr) {
-            return;
-          }
-          const wlr_image_description_v1_data* description = context->server->surfaceImageDescription(candidate);
-          if (description == nullptr) {
-            return;
-          }
-          const ColorManager* colorManager = context->server->colorManager();
-          if (colorManager != nullptr && colorManager->surfaceRequiresHdrOutput(candidate)) {
-            context->description = description;
-          }
-        },
-        &context
-    );
-    return context.description;
-  }
-
   void Server::applyBlurData() {
     const AppearanceSettings::Blur& blur = config().appearance.blur;
     // Glass shows the backdrop's own light: no noise, brightness or contrast change.
     wlr_scene_set_blur_data(
         m_scene, blur.passes, blur.radius, 0.0F, 1.0F, 1.0F, static_cast<float>(blur.saturation)
     );
-  }
-
-  void Server::updateColorPreferences() {
-    if (m_colorManager != nullptr) {
-      m_colorManager->updatePreferredDescriptions();
-    }
   }
 
   namespace {

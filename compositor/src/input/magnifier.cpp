@@ -1,4 +1,4 @@
-#include "output/magnifier.h"
+#include "input/magnifier.h"
 
 #include "input/input_settings.h"
 #include "input/cursor.h"
@@ -19,6 +19,10 @@ namespace andromeda {
   namespace {
     constexpr double kLargeTextLevel = 2.5;
   } // namespace
+
+  Magnifier::Magnifier(Server& server) : m_server(server) { m_server.setMagnifierPort(*this); }
+
+  Magnifier::~Magnifier() { m_server.setMagnifierPort(noMagnifier()); }
 
   void Magnifier::setLargeText(bool lens) {
     if (lens == m_largeText) {

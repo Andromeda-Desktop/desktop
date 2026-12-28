@@ -1,6 +1,7 @@
 #include "output/screen_freeze.h"
 
 #include "core/log.h"
+#include "model/still_port.h"
 #include "output/held_frame.h"
 #include "output/output.h"
 #include "scene/appearance_settings.h"
@@ -8,7 +9,6 @@
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
-#include "server/still_capture.h"
 #include "wlr.h"
 
 #include <cmath>
@@ -97,8 +97,8 @@ namespace andromeda {
     if (themeFreezeUnanswered(from) && !themeFreezeUnanswered(*next) && m_server.desktopShell() != nullptr) {
       m_server.desktopShell()->outputFrozen();
     }
-    if (*next == Idle && m_server.stillCapture() != nullptr) {
-      m_server.stillCapture()->screenIdle();
+    if (*next == Idle) {
+      m_server.stillPort().screenIdle();
     }
     return true;
   }
@@ -231,7 +231,7 @@ namespace andromeda {
   int ScreenFreeze::onTimer(void* data) {
     auto* self = static_cast<ScreenFreeze*>(data);
     if (stillCapturingPhase(self->m_phase)) {
-      self->m_server.stillCapture()->captureFailed(self->m_output);
+      self->m_server.stillPort().captureFailed(self->m_output);
       return 0;
     }
     if (themeCapturingPhase(self->m_phase)) {

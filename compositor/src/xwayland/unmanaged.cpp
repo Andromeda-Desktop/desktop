@@ -230,7 +230,7 @@ namespace andromeda {
   void XwaylandUnmanaged::handleSetGeometry() { syncPosition(); }
 
   void XwaylandUnmanaged::syncPosition() {
-    XwaylandRegion region = m_server.xwayland()->outputs().regionAtX(m_xsurface->x, m_xsurface->y);
+    XwaylandRegion region = m_server.xwayland()->regionAtX(m_xsurface->x, m_xsurface->y);
     int x = region.toLayoutX(m_xsurface->x);
     int y = region.toLayoutY(m_xsurface->y);
     if (m_server.xwayland()->gamesOnly()) {
@@ -258,7 +258,7 @@ namespace andromeda {
   }
 
   void XwaylandUnmanaged::handleRequestConfigure(const wlr_xwayland_surface_configure_event* event) {
-    grantConfigureRequest(m_xsurface, event);
+    m_server.xwayland()->grantConfigureRequest(m_xsurface, event);
     // The configure setter already updates X geometry, so ConfigureNotify may report no further change.
     syncPosition();
   }

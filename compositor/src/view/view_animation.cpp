@@ -6,8 +6,10 @@
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/color_port.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
+#include "model/xwayland_port.h"
 #include "output/output.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
@@ -16,7 +18,6 @@
 #include "scene/effect_registry.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
-#include "server/color_manager.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
 #include "view/close_snapshots.h"
@@ -33,7 +34,6 @@ extern "C" {
 // clang-format on
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda {
   namespace {
@@ -149,7 +149,7 @@ namespace andromeda {
   bool View::shapeCoversSurface() const {
     wlr_surface* surface = rootSurface();
     if (m_xsurface != nullptr) {
-      if (const pixman_region32_t* shape = m_server->xwayland()->surfaceShape(surface)) {
+      if (const pixman_region32_t* shape = m_server->xwaylandPort().surfaceShape(surface)) {
         const pixman_box32_t bounds{0, 0, surface->current.width, surface->current.height};
         return pixman_region32_contains_rectangle(shape, &bounds) == PIXMAN_REGION_IN;
       }
@@ -1782,7 +1782,7 @@ namespace andromeda {
     // Copy client surfaces. Chrome snapshots already own their label buffers.
     struct CopyCtx {
       wlr_scene_tree* snap;
-      ColorManager* colorManager;
+      const ColorPort* color;
       DskSurfaceManager* dsk;
       int rootX;
       int rootY;
@@ -1795,7 +1795,7 @@ namespace andromeda {
     };
     CopyCtx ctx{
         content,
-        m_server->colorManager(),
+        &m_server->colorPort(),
         m_server->dskSurfaces(),
         m_contentTree->node.x,
         m_contentTree->node.y,
@@ -1849,9 +1849,7 @@ namespace andromeda {
           wlr_scene_buffer_set_opacity(copy, src->opacity);
           wlr_scene_node_set_clip_region(&copy->node, wlr_scene_node_get_clip_region(&src->node));
           wlr_scene_buffer_copy_color(copy, src);
-          if (c->colorManager != nullptr) {
-            c->colorManager->applySurfaceDescriptionToBuffer(sceneSurface->surface, copy);
-          }
+          c->color->applySurfaceDescriptionToBuffer(sceneSurface->surface, copy);
           if (c->dsk != nullptr && c->dsk->secureTree(sceneSurface->surface)) {
             c->dsk->markSecureCopy(copy);
           }

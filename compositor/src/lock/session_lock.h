@@ -2,6 +2,7 @@
 
 #include "core/animation.h"
 #include "lock/presentation_deadline.h"
+#include "model/lock_port.h"
 #include "scene/node.h"
 #include "scene/glass_mask.h"
 #include "scene/surface_blur.h"
@@ -83,7 +84,7 @@ namespace andromeda {
     GlassMask m_glassMask;
   };
 
-  class SessionLock {
+  class SessionLock final : public LockPort {
   public:
     SessionLock(Server& server, wlr_session_lock_v1* lock);
     ~SessionLock();
@@ -99,9 +100,10 @@ namespace andromeda {
 
     void start();
     void removeSurface(LockSurface* surface);
-    void handleOutputCommit(Output& output, uint32_t commitSeq);
-    void handleOutputPresent(Output& output, uint32_t commitSeq, bool presented);
-    void handleOutputStateChanged(Output& output);
+    void handleOutputCommit(Output& output, uint32_t commitSeq) override;
+    void handleOutputPresent(Output& output, uint32_t commitSeq, bool presented) override;
+    void handleOutputStateChanged(Output& output) override;
+    [[nodiscard]] int pollBackdrops(const Output& output) override;
     void outputsChanged();
     void forgetOutput(wlr_output* output);
 

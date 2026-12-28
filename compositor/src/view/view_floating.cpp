@@ -3,6 +3,7 @@
 #include "layout/layout_settings.h"
 #include "layout/scrolling.h"
 #include "model/pointer_port.h"
+#include "model/xwayland_port.h"
 #include "output/output.h"
 #include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
@@ -22,7 +23,6 @@ extern "C" {
 // clang-format on
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 namespace andromeda {
   wlr_box View::floatingUsableArea() const { return homeArea(true); }
@@ -429,7 +429,7 @@ namespace andromeda {
     if (position) {
       m_floating.rememberPositionFraction(*origin, usable);
     } else if (passiveXwaylandUtility()) {
-      const XwaylandRegion region = m_server->xwayland()->ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
+      const XwaylandRegion region = m_server->xwaylandPort().ordinaryRegionAtX(m_xsurface->x, m_xsurface->y);
       setPosition(region.toLayoutX(m_xsurface->x), region.toLayoutY(m_xsurface->y));
       return;
     } else if (const View* parent = transientParent()) {

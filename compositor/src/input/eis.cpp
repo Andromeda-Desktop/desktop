@@ -448,7 +448,7 @@ namespace andromeda {
             // Regions use Xwayland coordinates when it runs (X clients), else layout coordinates.
             wlr_box area = box;
             if (Xwayland* xwayland = server.xwayland(); xwayland != nullptr) {
-              const auto mapped = xwayland->outputs().region(output->output, box.x, box.y);
+              const auto mapped = xwayland->region(output->output, box.x, box.y);
               area = {.x = mapped.x.x, .y = mapped.x.y, .width = mapped.x.width, .height = mapped.x.height};
             }
             eis_region* region = eis_device_new_region(device->handle);
@@ -598,7 +598,7 @@ namespace andromeda {
           const wlr_cursor* cursor = server.cursor()->wlr();
           const Output* under = server.outputAt(cursor->x, cursor->y);
           wlr_output* output = under != nullptr ? under->wlr() : nullptr;
-          const auto mapped = xwayland->pointerRegion(xwayland->outputs().region(output, cursor->x, cursor->y));
+          const auto mapped = xwayland->pointerRegion(xwayland->region(output, cursor->x, cursor->y));
           dx /= mapped.scale;
           dy /= mapped.scale;
         }
@@ -630,7 +630,7 @@ namespace andromeda {
         double logicalX = x;
         double logicalY = y;
         if (Xwayland* xwayland = server.xwayland(); xwayland != nullptr) {
-          const auto mapped = xwayland->pointerRegion(xwayland->outputs().regionAtX(x, y));
+          const auto mapped = xwayland->pointerRegion(xwayland->regionAtX(x, y));
           logicalX = mapped.layout.x + (x - mapped.x.x) / mapped.scale;
           logicalY = mapped.layout.y + (y - mapped.x.y) / mapped.scale;
         }

@@ -308,11 +308,13 @@ namespace andromeda {
     wl_signal_add(&m_lock->events.unlock, &m_unlock);
     m_destroy.notify = onDestroy;
     wl_signal_add(&m_lock->events.destroy, &m_destroy);
+    m_server->setLockPort(*this);
 
     kLog.info("session lock requested");
   }
 
   SessionLock::~SessionLock() {
+    m_server->setLockPort(noLock());
     m_presentationDeadline.cancelBackup();
     if (m_deadline != nullptr) {
       wl_event_source_remove(m_deadline);
@@ -354,6 +356,19 @@ namespace andromeda {
     if (m_phase != Phase::WaitingForSurfaces) {
       focusMappedSurface();
     }
+  }
+
+  int SessionLock::pollBackdrops(const Output& output) {
+    int soonestMs = 0;
+    for (const auto& surface : m_surfaces) {
+      if (!surface->animatesOn(&output)) {
+        continue;
+      }
+      if (const int ms = surface->pollBackdrop(); ms > 0 && (soonestMs == 0 || ms < soonestMs)) {
+        soonestMs = ms;
+      }
+    }
+    return soonestMs;
   }
 
   void SessionLock::handleOutputCommit(Output& output, uint32_t commitSeq) {

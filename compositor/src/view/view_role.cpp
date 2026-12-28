@@ -1,6 +1,7 @@
 #include "core/log.h"
 #include "model/focus_port.h"
 #include "model/overview_port.h"
+#include "model/xwayland_port.h"
 #include "output/output.h"
 #include "protocols/ipc_channel.h"
 #include "scene/surface_shape.h"
@@ -12,7 +13,6 @@
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
-#include "xwayland/xwayland.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -85,12 +85,12 @@ namespace andromeda {
       // marked the surface minimized. Reassert NormalState on activation so the client can complete its restore.
       wlr_xwayland_surface_set_minimized(m_xsurface, false);
     }
-    m_server->xwayland()->activateSurface(m_xsurface, activated);
+    m_server->xwaylandPort().activateSurface(m_xsurface, activated);
   }
 
   void View::reclaimXwaylandFocus() {
     if (m_xsurface != nullptr) {
-      m_server->xwayland()->activateSurface(m_xsurface, true);
+      m_server->xwaylandPort().activateSurface(m_xsurface, true);
     }
   }
 
@@ -228,7 +228,7 @@ namespace andromeda {
     // wlroots keeps one ping in flight per client and drops the rest, so a ping per input event costs nothing more.
     if (m_toplevel != nullptr) {
       wlr_xdg_surface_ping(m_toplevel->base);
-    } else if (m_xsurface != nullptr && m_server->xwayland()->supportsPing(m_xsurface)) {
+    } else if (m_xsurface != nullptr && m_server->xwaylandPort().supportsPing(m_xsurface)) {
       wlr_xwayland_surface_ping(m_xsurface);
     }
   }
@@ -253,8 +253,7 @@ namespace andromeda {
 
   std::expected<void, std::string> View::killClient() {
     if (m_xsurface != nullptr) {
-      Xwayland* xwayland = m_server->xwayland();
-      if (xwayland == nullptr || !xwayland->killClient(m_xsurface)) {
+      if (!m_server->xwaylandPort().killClient(m_xsurface)) {
         return std::unexpected("failed to kill X11 client");
       }
       return {};
@@ -494,7 +493,7 @@ namespace andromeda {
       return;
     }
     m_xwaylandResizeConfigurePending = false;
-    m_xNativeGame = m_server->xwayland()->gamesOnly() && (scheduledFullscreen() || m_xCoversOutput) && game();
+    m_xNativeGame = m_server->xwaylandPort().gamesOnly() && (scheduledFullscreen() || m_xCoversOutput) && game();
     const XwaylandRegion region = xwaylandRegion();
     applyXwaylandScale(region.scale);
     // The frame's position is its place in layout coordinates: a workspace slide moves the workspace tree around it
@@ -547,10 +546,10 @@ namespace andromeda {
 
   XwaylandRegion View::xwaylandRegion() const {
     const Output* output = currentOutput();
-    const Xwayland* xwayland = m_server->xwayland();
+    const XwaylandPort& xwayland = m_server->xwaylandPort();
     const XwaylandRegion region =
-        xwayland->outputs().region(output != nullptr ? output->wlr() : nullptr, layoutX(), layoutY());
-    return xwayland->gamesOnly() && !m_xNativeGame ? region.atLayoutSize() : region;
+        xwayland.region(output != nullptr ? output->wlr() : nullptr, layoutX(), layoutY());
+    return xwayland.gamesOnly() && !m_xNativeGame ? region.atLayoutSize() : region;
   }
 
   void View::applyXwaylandScale(double scale) {
@@ -570,7 +569,7 @@ namespace andromeda {
       return;
     }
     wlr_surface* surface = m_xsurface->surface;
-    const pixman_region32_t* shape = m_server->xwayland()->surfaceShape(surface);
+    const pixman_region32_t* shape = m_server->xwaylandPort().surfaceShape(surface);
     applySurfaceTreeShape(&m_contentTree->node, surface, shape);
     if (m_captureScene != nullptr) {
       applySurfaceTreeShape(&m_captureScene->tree.node, surface, shape);
@@ -619,7 +618,7 @@ namespace andromeda {
   void View::handleXwaylandRequestConfigure(const wlr_xwayland_surface_configure_event* event) {
     if (!mapped()) {
       // Before map the client owns its geometry; the opening configure at map replaces it.
-      grantConfigureRequest(m_xsurface, event);
+      m_server->xwaylandPort().grantConfigureRequest(m_xsurface, event);
       return;
     }
     // A request may name one axis only; the other keeps the configured size.
@@ -627,11 +626,11 @@ namespace andromeda {
     const bool heightRequested = (event->mask & XCB_CONFIG_WINDOW_HEIGHT) != 0;
     const int width = widthRequested ? event->width : m_xConfigured.width;
     const int height = heightRequested ? event->height : m_xConfigured.height;
-    if ((widthRequested || heightRequested) && m_server->xwayland()->gamesOnly()) {
+    if ((widthRequested || heightRequested) && m_server->xwaylandPort().gamesOnly()) {
       // A borderless game asks for the size of the display instead of for fullscreen.
       const Output* output = currentOutput();
       const wlr_box screen =
-          m_server->xwayland()->outputs().region(output != nullptr ? output->wlr() : nullptr, layoutX(), layoutY()).x;
+          m_server->xwaylandPort().region(output != nullptr ? output->wlr() : nullptr, layoutX(), layoutY()).x;
       m_xCoversOutput = width == screen.width && height == screen.height;
       m_xNativeGame = (scheduledFullscreen() || m_xCoversOutput) && game();
       applyXwaylandScale(xwaylandRegion().scale); // the size below is read at this scale

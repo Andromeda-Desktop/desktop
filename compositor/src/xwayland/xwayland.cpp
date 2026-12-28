@@ -59,7 +59,9 @@ namespace andromeda {
     }
   } // namespace
 
-  void grantConfigureRequest(wlr_xwayland_surface* xsurface, const wlr_xwayland_surface_configure_event* event) {
+  void Xwayland::grantConfigureRequest(
+      wlr_xwayland_surface* xsurface, const wlr_xwayland_surface_configure_event* event
+  ) {
     const uint16_t mask = event->mask;
     wlr_xwayland_surface_configure(
         xsurface, (mask & XCB_CONFIG_WINDOW_X) != 0 ? event->x : xsurface->x,
@@ -99,6 +101,7 @@ namespace andromeda {
         wl_event_loop_add_timer(wl_display_get_event_loop(server.display()), onSelectionRefreshTimer, this);
     m_keyboardFocusChange.notify = onKeyboardFocusChange;
     wl_signal_add(&server.seat()->wlr()->keyboard_state.events.focus_change, &m_keyboardFocusChange);
+    m_server.setXwaylandPort(*this);
     kLog.info("Xwayland listening on DISPLAY={}", m_wlr->display_name);
   }
 
@@ -119,6 +122,7 @@ namespace andromeda {
     }
     // Windows only detach here; the server deletes views before destroying this.
     m_windows.clear();
+    m_server.setXwaylandPort(noXwayland());
     m_wlr->user_event_handler = nullptr;
     m_wlr->data = nullptr;
     m_shapes.reset();

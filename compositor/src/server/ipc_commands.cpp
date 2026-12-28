@@ -19,6 +19,7 @@
 #include "qos/holds.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_selection.h"
+#include "server/color_manager.h"
 #include "server/desktop_shell.h"
 #include "server/focus.h"
 #include "server/global_shortcut_service.h"
@@ -1474,9 +1475,9 @@ namespace andromeda {
         continue;
       }
       wlr_surface* surface = view->rootSurface();
-      const wlr_image_description_v1_data* description = server.surfaceTreeHdrDescription(surface);
-      if (description == nullptr) {
-        description = server.surfaceImageDescription(surface);
+      const wlr_image_description_v1_data* description = server.colorPort().surfaceTreeHdrDescription(surface);
+      if (const ColorManager* colorManager = server.colorManager(); description == nullptr && colorManager != nullptr) {
+        description = colorManager->surfaceDescription(surface);
       }
       nlohmann::json entry = {
           {"id", view->extForeignIdentifier() != nullptr ? view->extForeignIdentifier() : ""},

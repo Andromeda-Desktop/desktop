@@ -53,7 +53,6 @@ struct wlr_compositor;
 struct wlr_content_type_manager_v1;
 struct wlr_data_control_manager_v1;
 struct wlr_ext_data_control_manager_v1;
-struct wlr_image_description_v1_data;
 struct wlr_ext_foreign_toplevel_handle_v1;
 struct wlr_ext_foreign_toplevel_list_v1;
 struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1;
@@ -224,6 +223,11 @@ namespace andromeda {
   class Overview;
   class OverviewPort;
   class PointerPort;
+  class XwaylandPort;
+  class LockPort;
+  class StillPort;
+  class ColorPort;
+  class MagnifierPort;
   class Seat;
   class SessionLock;
   class StillCapture;
@@ -273,6 +277,8 @@ namespace andromeda {
     [[nodiscard]] wlr_compositor* compositor() const { return m_compositor; }
     // Null when general.xwayland is off or the Xwayland server could not be created.
     [[nodiscard]] Xwayland* xwayland() const { return m_xwayland.get(); }
+    [[nodiscard]] XwaylandPort& xwaylandPort() const { return *m_xwaylandPort; }
+    void setXwaylandPort(XwaylandPort& port) { m_xwaylandPort = &port; }
     // The keymap compiled from `names`, shared by every keyboard that resolves to the same names: each keyboard device
     // otherwise compiles and keeps its own copy. Returns a new reference the caller unrefs, or null on failure.
     xkb_keymap* compileKeymap(const XkbNames& names);
@@ -285,6 +291,8 @@ namespace andromeda {
     [[nodiscard]] LargeTextReader* largeText() const { return m_largeText.get(); }
     [[nodiscard]] ScreenReader* screenReader() const { return m_screenReader.get(); }
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
+    [[nodiscard]] MagnifierPort& magnifierPort() const { return *m_magnifierPort; }
+    void setMagnifierPort(MagnifierPort& port) { m_magnifierPort = &port; }
     [[nodiscard]] AssistPointer& assistPointer();
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
     [[nodiscard]] bool keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const;
@@ -308,9 +316,8 @@ namespace andromeda {
     void updateGame();
     [[nodiscard]] wlr_tearing_control_manager_v1* tearingControlManager() const { return m_tearingControlManager; }
     [[nodiscard]] ColorManager* colorManager() const { return m_colorManager.get(); }
-    [[nodiscard]] const wlr_image_description_v1_data* surfaceImageDescription(wlr_surface* surface) const;
-    [[nodiscard]] const wlr_image_description_v1_data* surfaceTreeHdrDescription(wlr_surface* surface) const;
-    void updateColorPreferences();
+    [[nodiscard]] ColorPort& colorPort() const { return *m_colorPort; }
+    void setColorPort(ColorPort& port) { m_colorPort = &port; }
     // The blur recipe of appearance.blur; Liquid glass drops the frost's dimming and grain.
     void applyBlurData();
     [[nodiscard]] wlr_scene_tree* xdgTree() const { return m_xdgTree; }
@@ -358,6 +365,8 @@ namespace andromeda {
     // Above everything: the held pictures of a capture still and its overlay (output/screen_freeze.h).
     [[nodiscard]] wlr_scene_tree* stillTree() const { return m_stillTree; }
     [[nodiscard]] StillCapture* stillCapture() const { return m_stillCapture.get(); }
+    [[nodiscard]] StillPort& stillPort() const { return *m_stillPort; }
+    void setStillPort(StillPort& port) { m_stillPort = &port; }
     // Puts the screen corners back above a tree that was just raised to the top.
     void raiseScreenCorners();
     // Brings the screen corners in line with [screen_corners] and the output layout.
@@ -461,6 +470,8 @@ namespace andromeda {
     void hideInsertHint();
     [[nodiscard]] uint64_t uptimeMs() const;
     [[nodiscard]] SessionLock* sessionLock() const { return m_sessionLock.get(); }
+    [[nodiscard]] LockPort& lockPort() const { return *m_lockPort; }
+    void setLockPort(LockPort& port) { m_lockPort = &port; }
     ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
     [[nodiscard]] bool sessionLocked() const { return locked(m_activity); }
     [[nodiscard]] ActivationContext activationContext() const { return {m_activationLockEpoch.ticket().id, !sessionLocked()}; }
@@ -1130,6 +1141,11 @@ namespace andromeda {
     // The ports come first, so every output and window can still ask while it dies.
     OverviewPort* m_overviewPort;
     PointerPort* m_pointerPort;
+    XwaylandPort* m_xwaylandPort;
+    LockPort* m_lockPort;
+    StillPort* m_stillPort;
+    ColorPort* m_colorPort;
+    MagnifierPort* m_magnifierPort;
     std::unique_ptr<FocusManager> m_focus;
     wl_display* m_display = nullptr;
     wl_protocol_logger* m_protocolLogger = nullptr;

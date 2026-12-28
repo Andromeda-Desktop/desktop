@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model/magnifier_port.h"
 #include "output/zoom_view.h"
 #include "wlr.h"
 
@@ -17,15 +18,16 @@ namespace andromeda {
   enum class ZoomTarget : uint8_t { Caret, Focus };
 
   // The screen magnifier: it owns the settings, the key steps that change them, and which output each cause goes to.
-  class Magnifier {
+  class Magnifier final : public MagnifierPort {
   public:
-    explicit Magnifier(Server& server) : m_server(server) {}
+    explicit Magnifier(Server& server);
+    ~Magnifier();
     Magnifier(const Magnifier&) = delete;
     Magnifier& operator=(const Magnifier&) = delete;
 
     // Takes the configured settings: at startup and after a reload that changed them.
     void configure();
-    void outputsChanged() { apply(); }
+    void outputsChanged() override { apply(); }
 
     // The key bindings; the settings keep what they set.
     void step(int direction);
@@ -46,8 +48,7 @@ namespace andromeda {
     }
     // The caret or focused control of the focused window as assistive technology reports it, window-local.
     void reported(ZoomTarget target, const wlr_box& rect);
-    // Before `output` draws a magnified frame: a window that moves under its caret takes the view along.
-    void settle(const Output& output);
+    void settle(const Output& output) override;
     // Turns what a finger or pen points at on the screen into the content shown there.
     void contentAt(double& lx, double& ly) const;
 
