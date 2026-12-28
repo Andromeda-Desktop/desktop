@@ -12,6 +12,8 @@ export ANDROMEDA_PREVIEW_HELPER=${ANDROMEDA_PREVIEW_HELPER:-$ROOT/apps/files/bui
 # tesseract's threads wait for each other in busy loops: on a loaded machine with four CPUs a screenshot took it over
 # 100 seconds, and half a second with one thread.
 export OMP_THREAD_LIMIT=1
+# A runner without a language reads text as ASCII, and wtype refuses to type anything else.
+[[ $(locale charmap 2> /dev/null) == UTF-8 ]] || export LC_ALL=C.UTF-8
 RUNTIME=$(mktemp -d /tmp/dsk.XXXX)
 source "$ROOT/tests/headless.sh"
 trap rm_runtime EXIT
