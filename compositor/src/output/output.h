@@ -286,9 +286,9 @@ namespace andromeda {
     };
     // Observe only the scene state submitted by this attempt. Commit events also cover successful child commits
     // when a grouped output transaction later fails on another backend.
-    // What made a frame a client buffer alone on the primary plane: the scene's layout and the kind of buffer.
+    // What made a frame a client buffer alone on the primary plane: the layout on this output and the kind of buffer.
     struct PlainScanout {
-      uint64_t sceneSerial = 0;
+      uint64_t layoutSerial = 0;
       uint32_t format = 0;
       uint64_t modifier = 0;
       int width = 0;

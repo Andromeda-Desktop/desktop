@@ -3281,6 +3281,43 @@ static bool test_glass_beside_window(struct fixture* fixture) {
   return true;
 }
 
+// An output's layout serial follows what is visible on that output only.
+static bool test_output_layout_serial(struct fixture* fixture) {
+  static const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1};
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  struct wlr_buffer* first = painted_buffer(fixture, red);
+  struct wlr_buffer* second = painted_buffer(fixture, green);
+  bool ok = check(output != NULL && first != NULL && second != NULL, "buffers paint");
+  if (ok) {
+    struct wlr_scene_buffer* window = wlr_scene_buffer_create(&scene->tree, first);
+    struct wlr_scene_tree* hidden = wlr_scene_tree_create(&scene->tree);
+    wlr_scene_node_set_enabled(&hidden->node, false);
+    const uint64_t shown = wlr_scene_output_layout_serial(output);
+    wlr_scene_buffer_set_buffer_with_damage(window, second, NULL);
+    ok = check(wlr_scene_output_layout_serial(output) == shown, "new content leaves the layout serial");
+    struct wlr_scene_buffer* other = wlr_scene_buffer_create(hidden, first);
+    wlr_scene_node_set_position(&other->node, 3, 0);
+    ok = check(wlr_scene_output_layout_serial(output) == shown, "a window in a hidden tree leaves the layout serial") && ok;
+    wlr_scene_node_set_position(&other->node, 100000, 0);
+    wlr_scene_node_set_enabled(&hidden->node, true);
+    ok = check(wlr_scene_output_layout_serial(output) == shown, "a window outside the output leaves its layout serial") && ok;
+    wlr_scene_node_set_position(&other->node, 3, 0);
+    const uint64_t entered = wlr_scene_output_layout_serial(output);
+    ok = check(entered != shown, "a window that enters the output changes its layout serial") && ok;
+    wlr_scene_node_set_enabled(&hidden->node, false);
+    ok = check(wlr_scene_output_layout_serial(output) != entered, "a window that hides changes the layout serial") && ok;
+  }
+  wlr_scene_node_destroy(&scene->tree.node);
+  if (first != NULL) {
+    wlr_buffer_drop(first);
+  }
+  if (second != NULL) {
+    wlr_buffer_drop(second);
+  }
+  return ok;
+}
+
 // What lies at a point stays the same through new content of the same size, and changes with a move.
 static bool test_scene_hit_serial(struct fixture* fixture) {
   static const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1};
@@ -6814,6 +6851,7 @@ int main(int argc, char* argv[]) {
     ok = test_glass_beside_window(&fixture);
   } else if (strcmp(argv[1], "scene-hit-serial") == 0) {
     ok = test_scene_hit_serial(&fixture);
+    ok = test_output_layout_serial(&fixture) && ok;
   } else if (strcmp(argv[1], "blur-strength-model") == 0) {
     ok = test_blur_strength_model(&fixture);
   } else if (strcmp(argv[1], "blur-covered-node") == 0) {

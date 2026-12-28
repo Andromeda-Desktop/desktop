@@ -2442,8 +2442,8 @@ namespace andromeda {
         || m_mirrorSource != nullptr || m_hdrTransition.pending(m_output->enabled, hdrRequested())
         || m_model.animation.activeFor(this) || externalRenderLocks() > 0 || tearingRequested()
         || !outputFrameAllowed(m_model.session.stopping(), m_model.device.session());
-    // A scene that changed its layout since the scanned-out frame, or a buffer of another kind, may need drawing: that
-    // frame cannot wait.
+    // A layout that changed on this output since the scanned-out frame, or a buffer of another kind, may need drawing:
+    // that frame cannot wait. A change nobody sees here waits: its own commit would take the refresh from the client.
     const wlr_scene_buffer* scanned = wlr_scene_output_direct_scanout_buffer(m_sceneOutput);
     const bool samePlainScanout = m_plainScanout.has_value() && m_plainScanout == plainScanoutOf(scanned);
     armLateLatch(m_lateLatch.holdUntil(nowNs, busy || !samePlainScanout ? 0 : m_lastPresentNs));
@@ -2783,7 +2783,7 @@ namespace andromeda {
       return std::nullopt;
     }
     return PlainScanout{
-        .sceneSerial = wlr_scene_hit_serial(m_model.layers.scene()),
+        .layoutSerial = wlr_scene_output_layout_serial(m_sceneOutput),
         .format = dmabuf.format,
         .modifier = dmabuf.modifier,
         .width = dmabuf.width,

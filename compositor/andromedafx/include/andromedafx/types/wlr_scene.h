@@ -594,6 +594,7 @@ struct wlr_scene_output {
     // buffer's pixels. NULL when both are the same.
     pixman_region32_t scanout_damage;
     const struct wlr_buffer* scanout_damage_buffer;
+    uint64_t layout_serial; // wlr_scene_output_layout_serial
     float sdr_white_level;
     bool color_transform_dirty;
     bool direct_scanout_enabled;
@@ -823,6 +824,11 @@ struct wlr_scene* wlr_scene_create(void);
  * buffer commit leaves it.
  */
 uint64_t wlr_scene_hit_serial(const struct wlr_scene* scene);
+/**
+ * Changes when something visible on this output moves, resizes, restacks, shows, hides or changes its look; new content
+ * of the same size, a disabled node and a change on another output leave it.
+ */
+uint64_t wlr_scene_output_layout_serial(const struct wlr_scene_output* scene_output);
 
 // Sets the color painted where no node covers an output. Defaults to opaque
 // black. Fully damages every output.
