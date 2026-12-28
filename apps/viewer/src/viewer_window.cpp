@@ -147,6 +147,23 @@ namespace viewer {
       return rects;
     }
 
+    // The boxes and the text of an answer to Select; empty without any.
+    void readSelect(const preview::HelperReply& reply, std::vector<RectF>& rects, std::string& text) {
+      rects.clear();
+      text.clear();
+      const std::size_t count = reply.msg.b;
+      const std::size_t length = reply.msg.a;
+      const auto bytes = reply.data != nullptr ? reply.data->bytes() : std::span<const std::uint8_t>{};
+      if (reply.msg.op == preview::op::SelectReply && !bytes.empty() && count * sizeof(RectF) + length <= bytes.size()) {
+        rects = readRects(bytes.data(), count);
+        text.assign(reinterpret_cast<const char*>(bytes.data()) + count * sizeof(RectF), length);
+      }
+    }
+
+    bool samePoint(const std::optional<annot::Point>& a, const std::optional<annot::Point>& b) {
+      return a.has_value() == b.has_value() && (!a || (a->x == b->x && a->y == b->y));
+    }
+
     // One line of the hit's text: whitespace runs collapse, and a hit far into the line starts the text near it.
     std::string snippetAround(const std::string& line, const std::string& query) {
       std::string text;
@@ -1131,6 +1148,16 @@ namespace viewer {
       for (RectF& r : m_selection->rects) {
         turn(m_selection->page, r);
       }
+      for (auto& [page, part] : m_selection->more) {
+        for (RectF& r : part.rects) {
+          turn(page, r);
+        }
+        for (std::optional<annot::Point>* end : {&part.from, &part.to}) {
+          if (*end) {
+            turnPoint(page, **end);
+          }
+        }
+      }
     }
     for (PendingInk& ink : m_pendingInk) {
       for (annot::Point& p : ink.stroke) {
@@ -1301,6 +1328,7 @@ namespace viewer {
     if (m_scroll != nullptr) {
       m_scrollOffset = m_scroll->scrollOffset();
     }
+    followDrag();
     saveViewState();
     requestVisiblePages();
     refreshLabels();
@@ -1802,6 +1830,11 @@ namespace viewer {
         mark(r, ColorRole::Accent, 0.35F);
       }
     }
+    if (const Selection::Part* part = m_selection ? m_selection->partOn(i) : nullptr) {
+      for (const RectF& r : part->rects) {
+        mark(r, ColorRole::Accent, 0.35F);
+      }
+    }
     markReadPage(*layer, i);
     if (hiding() || m_tool == Tool::Link || m_linking) {
       drawHide(*layer, i);
@@ -2102,9 +2135,35 @@ namespace viewer {
     }
   }
 
+  void ViewerWindow::Selection::join() {
+    text.clear();
+    const auto add = [this](const std::string& part) {
+      if (!part.empty()) {
+        text += text.empty() || text.ends_with('\n') ? "" : "\n";
+        text += part;
+      }
+    };
+    const auto after = more.lower_bound(page);
+    for (auto it = more.begin(); it != after; ++it) {
+      add(it->second.text);
+    }
+    add(own);
+    for (auto it = after; it != more.end(); ++it) {
+      add(it->second.text);
+    }
+  }
+
   void ViewerWindow::beginSelect(std::size_t page, float x, float y) {
-    m_selection = Selection{.page = page, .x0 = x, .y0 = y, .x1 = x, .y1 = y};
+    const auto before = std::exchange(m_selection, Selection{.page = page, .x0 = x, .y0 = y, .x1 = x, .y1 = y});
     m_selecting = true;
+    if (before) {
+      for (const auto& [other, part] : before->more) {
+        fillMarks(other);
+      }
+      if (before->page != page) {
+        fillMarks(before->page);
+      }
+    }
   }
 
   void ViewerWindow::updateSelect(float x, float y) {
@@ -2116,8 +2175,165 @@ namespace viewer {
     requestSelect();
   }
 
+  void ViewerWindow::dragSelect(float x, float y) {
+    if (!m_selection) {
+      return;
+    }
+    Selection& s = *m_selection;
+    const DocumentModel::PagePoint at = m_model.nearestPage({.page = s.page, .x = x, .y = y});
+    const int over = at.page > s.page ? 1 : at.page < s.page ? -1 : 0;
+    std::vector<std::size_t> left;
+    std::erase_if(s.more, [&](const auto& entry) {
+      const bool goes = entry.first < std::min(s.page, at.page) || entry.first > std::max(s.page, at.page);
+      if (goes) {
+        left.push_back(entry.first);
+      }
+      return goes;
+    });
+    for (std::size_t page = std::min(s.page, at.page); page <= std::max(s.page, at.page); ++page) {
+      if (page == s.page) {
+        continue;
+      }
+      std::optional<annot::Point> from;
+      std::optional<annot::Point> to;
+      if (page == at.page) {
+        (over > 0 ? to : from) = annot::Point{at.x, at.y};
+      }
+      Selection::Part& part = s.more[page];
+      if (!samePoint(part.from, from) || !samePoint(part.to, to)) {
+        part.known = false;
+      }
+      part.from = from;
+      part.to = to;
+    }
+    if (!left.empty()) {
+      s.join();
+      for (const std::size_t page : left) {
+        fillMarks(page);
+      }
+      m_window.invalidate();
+    }
+    s.x1 = x;
+    s.y1 = y;
+    // Once the drag is on another page its own one stays as it is.
+    if (std::exchange(s.over, over) != over || over == 0) {
+      requestSelect();
+    } else if (!m_selectPending) {
+      selectNext();
+    }
+  }
+
+  std::vector<std::uint8_t> ViewerWindow::dragPayload(std::size_t page, const std::optional<annot::Point>& from,
+                                                      const std::optional<annot::Point>& to) const {
+    // Over or under all lines is the start and the end of the text for the helper.
+    constexpr float kFar = 1e5F;
+    const annot::Point a = from ? toFile(page, *from) : annot::Point{0.0F, -kFar};
+    const annot::Point b = to ? toFile(page, *to) : annot::Point{fileSize(page).width, kFar};
+    // Not as a box: where the drag began and where it is are not its left and right corner.
+    const float v[4] = {a.x, a.y, b.x, b.y};
+    std::vector<std::uint8_t> out(sizeof(v));
+    std::memcpy(out.data(), v, sizeof(v));
+    return out;
+  }
+
+  void ViewerWindow::selectNext() {
+    if (m_selectDirty) {
+      requestSelect();
+    } else if (requestPart()) {
+      return;
+    } else if (m_hideDrag) {
+      hideSettle();
+    } else if (m_markOnSelect && !m_selecting && m_selection) {
+      m_markOnSelect = false;
+      markSelection(markKind(m_tool));
+    }
+  }
+
+  bool ViewerWindow::requestPart() {
+    if (!m_selection) {
+      return false;
+    }
+    for (auto& entry : m_selection->more) {
+      const std::size_t page = entry.first;
+      Selection::Part& part = entry.second;
+      if (part.known) {
+        continue;
+      }
+      if (readsText(page)) {
+        part.known = true;
+        selectReadPart(page, part);
+        continue;
+      }
+      if (!m_helper) {
+        return false;
+      }
+      m_selectPending = true;
+      m_helper->request({.op = preview::op::Select, .a = static_cast<std::uint32_t>(page), .b = m_selection->unit},
+                        dragPayload(page, part.from, part.to),
+                        [this, page, from = part.from, to = part.to, generation = m_generation](const preview::HelperReply& reply) {
+                          if (generation != m_generation) {
+                            return;
+                          }
+                          m_selectPending = false;
+                          if (Selection::Part* got = m_selection ? m_selection->partOn(page) : nullptr) {
+                            readSelect(reply, got->rects, got->text);
+                            for (RectF& r : got->rects) {
+                              r = fromFile(page, r);
+                            }
+                            got->known = samePoint(got->from, from) && samePoint(got->to, to);
+                            m_selection->join();
+                            fillMarks(page);
+                            m_window.invalidate();
+                          }
+                          selectNext();
+                        });
+      return true;
+    }
+    return false;
+  }
+
+  bool ViewerWindow::dragSelects() const {
+    return m_selecting || m_hideDrag || (m_tool == Tool::Edit && m_edit && m_edit->selecting());
+  }
+
+  void ViewerWindow::dragMoved(float sceneX, float sceneY) {
+    if (!m_drag || m_scroll == nullptr) {
+      return;
+    }
+    m_drag->sceneX = sceneX;
+    m_drag->sceneY = sceneY;
+    if (dragSelects() && m_window.input().pointerCaptured()) {
+      m_scroll->dragSelect(m_dragEdge, sceneX, sceneY, m_drag->pressY, barSpace());
+    } else {
+      m_dragEdge.reset();
+    }
+  }
+
+  // The view moved under a pointer that may be still.
+  void ViewerWindow::followDrag() {
+    if (!m_drag || !dragSelects() || m_drag->page >= m_markLayers.size() || m_markLayers[m_drag->page] == nullptr) {
+      return;
+    }
+    float x = 0.0F;
+    float y = 0.0F;
+    (void)Node::mapFromScene(m_markLayers[m_drag->page], m_drag->sceneX, m_drag->sceneY, x, y);
+    x /= m_model.zoom();
+    y /= m_model.zoom();
+    if (m_tool == Tool::Edit && m_edit) {
+      m_edit->motion(m_drag->page, {x, y});
+    } else {
+      onPageMotion(x, y, false);
+    }
+  }
+
+  void ViewerWindow::endDrag() {
+    m_drag.reset();
+    m_dragEdge.reset();
+  }
+
   void ViewerWindow::requestSelect() {
     if (m_selection && readsText(m_selection->page)) {
+      m_selectDirty = false;
       selectRead();
       return;
     }
@@ -2132,42 +2348,30 @@ namespace viewer {
     m_selectPending = true;
     m_selectDirty = false;
     const Selection& s = *m_selection;
+    const annot::Point press{s.x0, s.y0};
+    const auto from = s.whole || s.over < 0 ? std::nullopt : std::optional(press);
+    const auto to = s.whole || s.over > 0 ? std::nullopt : std::optional(s.over < 0 ? press : annot::Point{s.x1, s.y1});
     m_helper->request(
         {.op = preview::op::Select, .a = static_cast<std::uint32_t>(s.page), .b = s.unit},
-        areaPayload(toFile(s.page, {s.x0, s.y0, s.x1, s.y1})),
+        dragPayload(s.page, from, to),
         [this, page = s.page, generation = m_generation](const preview::HelperReply& reply) {
           if (generation != m_generation) {
             return;
           }
           m_selectPending = false;
           if (m_selection && !readsText(m_selection->page) && reply.msg.op == preview::op::SelectReply) {
-            const std::size_t count = reply.msg.b;
-            const std::size_t length = reply.msg.a;
-            const auto bytes = reply.data != nullptr ? reply.data->bytes() : std::span<const std::uint8_t>{};
-            if (count * sizeof(RectF) + length <= bytes.size()) {
-              m_selection->rects = readRects(bytes.data(), count);
-              for (RectF& r : m_selection->rects) {
-                r = fromFile(page, r);
-              }
-              m_selection->text.assign(reinterpret_cast<const char*>(bytes.data()) + count * sizeof(RectF), length);
-            } else {
-              m_selection->rects.clear();
-              m_selection->text.clear();
+            readSelect(reply, m_selection->rects, m_selection->own);
+            for (RectF& r : m_selection->rects) {
+              r = fromFile(page, r);
             }
+            m_selection->join();
             fillMarks(m_selection->page);
             m_window.invalidate();
           }
           if (m_hideDrag && m_hideDrag->kind == HideDrag::Kind::Unknown) {
             hideSettle();
           }
-          if (m_selectDirty) {
-            requestSelect();
-          } else if (m_hideDrag) {
-            hideSettle();
-          } else if (m_markOnSelect && !m_selecting && m_selection) {
-            m_markOnSelect = false;
-            markSelection(markKind(m_tool));
-          }
+          selectNext();
         }
     );
   }
@@ -2300,7 +2504,7 @@ namespace viewer {
     const RectF box = m_model.pageBox(page);
     const float zoom = m_model.zoom();
     m_selecting = false;
-    m_selection = Selection{.page = page, .x1 = (box.x1 - box.x0) / zoom, .y1 = (box.y1 - box.y0) / zoom};
+    m_selection = Selection{.page = page, .x1 = (box.x1 - box.x0) / zoom, .y1 = (box.y1 - box.y0) / zoom, .whole = true};
     requestSelect();
   }
 
@@ -3436,6 +3640,8 @@ namespace viewer {
       }
       sheet->setOnPress([this, i, zoom, sheetArea](const InputArea::PointerData& d) {
         if (d.button == BTN_LEFT) {
+          m_dragEdge.reset();
+          m_drag = d.pressed ? std::optional(PageDrag{.page = i, .sceneX = d.sceneX, .sceneY = d.sceneY, .pressY = d.sceneY}) : std::nullopt;
           onPagePress(i, d.localX / zoom, d.localY / zoom, d.pressed, d.time);
         } else if (d.button == BTN_MIDDLE && m_scroll != nullptr && m_hscroll != nullptr) {
           m_pan = d.pressed ? std::optional<Pan>(Pan{.x = d.sceneX, .y = d.sceneY, .top = m_scroll->scrollOffset(),
@@ -3445,12 +3651,14 @@ namespace viewer {
                                                 : ::CursorShape::Text);
         }
       });
+      sheet->setOnCancel([this] { endDrag(); });
       sheet->setOnMotion([this, i, zoom, sheetArea](const InputArea::PointerData& d) {
         if (m_pan && m_scroll != nullptr && m_hscroll != nullptr) {
           m_hscroll->setScrollOffset(m_pan->left - (d.sceneX - m_pan->x));
           m_scroll->setScrollOffset(m_pan->top - (d.sceneY - m_pan->y));
           return;
         }
+        dragMoved(d.sceneX, d.sceneY);
         const bool onLink = (m_tool == Tool::Select || m_tool == Tool::Link) && !m_selecting && linkAt(i, d.localX / zoom, d.localY / zoom) != nullptr;
         const Mark* mark = m_tool == Tool::Select && !m_selecting ? markAt(i, d.localX / zoom, d.localY / zoom) : nullptr;
         const bool onNote = mark != nullptr && mark->kind == preview::kAnnotNote;
@@ -3495,7 +3703,10 @@ namespace viewer {
       }
       ++it;
     }
-    hscroll->setOnScrollChanged([this](float offset) { m_hOffset = offset; });
+    hscroll->setOnScrollChanged([this](float offset) {
+      m_hOffset = offset;
+      followDrag();
+    });
     hscroll->requestScrollToOffset(m_hOffset);
     m_hscroll = hscroll.get();
     m_column = column;
@@ -4051,7 +4262,7 @@ namespace viewer {
           return;
         }
         m_markOnSelect = m_tool != Tool::Select;
-        updateSelect(x, y);
+        dragSelect(x, y);
       }
       break;
     case Tool::Note:
@@ -4128,7 +4339,7 @@ namespace viewer {
     } else if (m_tool == Tool::Hide || m_tool == Tool::Link) {
       hideMotion(x, y);
     } else if (m_selecting) {
-      updateSelect(x, y);
+      dragSelect(x, y);
     }
   }
 

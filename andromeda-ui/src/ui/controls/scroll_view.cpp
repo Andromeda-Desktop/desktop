@@ -169,15 +169,37 @@ void ScrollView::dragHover(DragHover& token, float sceneX, float sceneY) {
     if (token && *token == this) token.reset();
     return;
   }
+  const float band = std::min(Tokens::spaceP32 * m_contentScale, height() * 0.5F);
+  const float near = std::max(0.0F, band - y);
+  const float far = std::max(0.0F, y - (height() - band));
+  edgeScroll(token, band > 0.0F ? 1600.0F * m_contentScale * (far - near) / band : 0.0F);
+}
+
+void ScrollView::dragSelect(DragHover& token, float sceneX, float sceneY, float pressY, float below) {
+  if (animationManager() == nullptr || !scrollable()) {
+    if (token && *token == this) token.reset();
+    return;
+  }
+  float x = 0.0F;
+  float y = 0.0F;
+  (void)Node::mapFromScene(this, sceneX, sceneY, x, y);
+  const float end = std::max(0.0F, height() - below);
+  const float band = std::min(Tokens::spaceP24 * m_contentScale, end * 0.25F);
+  constexpr float kSlop = 4.0F; // the hand is never quite still in a click
+  const float near = sceneY < pressY - kSlop ? std::max(0.0F, band - y) : 0.0F;
+  const float far = sceneY > pressY + kSlop ? std::max(0.0F, y - (end - band)) : 0.0F;
+  // Slow enough at the edge to stop at a line; a screen's edge may leave no room to go past it.
+  constexpr float kEdgeSpeed = 300.0F;
+  constexpr float kMostBands = 4.0F;
+  edgeScroll(token, band > 0.0F ? kEdgeSpeed * m_contentScale * std::clamp((far - near) / band, -kMostBands, kMostBands) : 0.0F);
+}
+
+void ScrollView::edgeScroll(DragHover& token, float speed) {
   if (!token) token = std::make_shared<const ScrollView*>(this);
   *token = this;
   m_pointerScroll = false;
   m_hoverToken = token;
-  const float band = std::min(Tokens::spaceP32 * m_contentScale, height() * 0.5F);
-  if (band <= 0.0F) return;
-  const float near = std::max(0.0F, band - y);
-  const float far = std::max(0.0F, y - (height() - band));
-  m_hoverSpeed = 1600.0F * m_contentScale * (far - near) / band;
+  m_hoverSpeed = speed;
   if (m_hoverAnim || m_hoverSpeed == 0.0F) return;
   m_scroll.stop();
   constexpr float duration = 3600000.0F;
