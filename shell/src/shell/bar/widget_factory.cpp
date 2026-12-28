@@ -261,7 +261,7 @@ std::unique_ptr<Widget> WidgetFactory::create(
           }},
       {"island_app", [](const WidgetFactory& f, const BuiltinWidgetContext& context) {
             auto options = activeWindowWidgetDefinition().resolve(context.config, context.settingContext);
-            options.iconSize = static_cast<int>(Tokens::componentIslandIcon);
+            options.iconSize = static_cast<int>(Tokens::componentBarIcon);
             options.minWidth = 0;
             // The app's island ends at 200: beside the longest one the live pill left of the clock still has its room.
             options.maxWidth = std::min(options.maxWidth, static_cast<int>(kAppIslandMax - 2.0F * Tokens::componentIslandEndInset));

@@ -357,7 +357,7 @@ namespace andromeda {
         m_layerSurface->output->name, m_layerSurface->pending.exclusive_zone
     );
 
-    m_scene = wlr_scene_layer_surface_v1_create(out->layerTree(layer), m_layerSurface);
+    m_scene = wlr_scene_layer_surface_v1_create(homeTree(*out, layer), m_layerSurface);
     if (m_scene == nullptr) {
       kLog.error("failed to create scene layer surface");
       wlr_layer_surface_v1_destroy(m_layerSurface);
@@ -559,9 +559,7 @@ namespace andromeda {
     // The ring lies inside the clip, as the client's border lies inside its sheet.
     const BorderRing ring = makeBorderRing(clip->width - 2 * kWidth, clip->height - 2 * kWidth, radius, kWidth, 0);
     applyBorderGeometry(m_stroke, ring, kWidth, 0);
-    wlr_scene_node_set_position(
-        &m_stroke->node, tree->node.x + clip->x + kWidth + ring.box.x, tree->node.y + clip->y + kWidth + ring.box.y
-    );
+    wlr_scene_node_set_position(&m_stroke->node, clip->x + kWidth + ring.box.x, clip->y + kWidth + ring.box.y);
     wlr_scene_node_place_above(&m_stroke->node, &tree->node);
     wlr_scene_node_set_enabled(&m_stroke->node, true);
   }
@@ -600,16 +598,19 @@ namespace andromeda {
     const auto translate = shownTranslate(motion, scale);
     const double width = m_layerSurface->surface->current.width;
     const double height = m_layerSurface->surface->current.height;
-    // Scale about the surface center. The scene takes surface units per scene unit, the inverse of the shown size.
-    // Input follows: wlr_scene_node_at reports surface-local coordinates through the same scale.
-    wlr_scene_subsurface_tree_set_scale(&tree->node, 1.0 / scale);
-    wlr_scene_node_set_position(
-        &tree->node, static_cast<int>(std::lround(translate[0] + width * (1.0 - scale) / 2.0)),
-        static_cast<int>(std::lround(translate[1] + height * (1.0 - scale) / 2.0))
-    );
+    // Scale about the surface center, then the content cover, which only the buffers take: the clip, glass, stroke,
+    // fills and shadows below stay where the surface is. The scene takes surface units per scene unit, the inverse of
+    // the shown size. Input follows: wlr_scene_node_at reports surface-local coordinates through the same scale.
+    const auto& clip = motion.value(Property::Clip);
+    const CoverTransform cover = contentCoverTransform(clip, state->contentCover);
+    const int baseX = static_cast<int>(std::lround(translate[0] + width * (1.0 - scale) / 2.0));
+    const int baseY = static_cast<int>(std::lround(translate[1] + height * (1.0 - scale) / 2.0));
+    const int coverX = static_cast<int>(std::lround(cover.x * scale));
+    const int coverY = static_cast<int>(std::lround(cover.y * scale));
+    wlr_scene_subsurface_tree_set_scale(&tree->node, 1.0 / (scale * cover.scale));
+    wlr_scene_node_set_position(&tree->node, baseX + coverX, baseY + coverY);
 
     // The protocol's clip is in surface-local px; the tree clip and corner box are in scene units.
-    const auto& clip = motion.value(Property::Clip);
     const wlr_box clipBox{
         static_cast<int>(std::lround(clip[0] * scale)), static_cast<int>(std::lround(clip[1] * scale)),
         static_cast<int>(std::lround(clip[2] * scale)), static_cast<int>(std::lround(clip[3] * scale))
@@ -621,11 +622,13 @@ namespace andromeda {
     const bool stroked = clipped && motion.value(Property::Stroke)[3] > 0.0 && clipBox.width > 2 && clipBox.height > 2;
     const wlr_box fillBox =
         stroked ? wlr_box{clipBox.x + 1, clipBox.y + 1, clipBox.width - 2, clipBox.height - 2} : clipBox;
-    wlr_scene_tree_set_clip(tree, clipped ? &fillBox : nullptr);
+    // The same box from the moved tree.
+    const wlr_box treeBox{fillBox.x - coverX, fillBox.y - coverY, fillBox.width, fillBox.height};
+    wlr_scene_tree_set_clip(tree, clipped ? &treeBox : nullptr);
     struct Corners {
       int radius;
       const wlr_box* box;
-    } corners{stroked ? std::max(radius - 1, 0) : radius, clipped ? &fillBox : nullptr};
+    } corners{stroked ? std::max(radius - 1, 0) : radius, clipped ? &treeBox : nullptr};
     wlr_scene_node_for_each_buffer(
         &tree->node,
         [](wlr_scene_buffer* buffer, int /*sx*/, int /*sy*/, void* data) {
@@ -635,7 +638,8 @@ namespace andromeda {
         },
         &corners
     );
-    applyStroke(tree, clipped ? &clipBox : nullptr, radius);
+    const wlr_box ringBox{baseX + clipBox.x, baseY + clipBox.y, clipBox.width, clipBox.height};
+    applyStroke(tree, clipped ? &ringBox : nullptr, radius);
 
     updateBlur();
     const double surfaceOpacity = std::clamp(motion.value(Property::Opacity)[0], 0.0, 1.0);
@@ -649,7 +653,7 @@ namespace andromeda {
         m_shapeShadows.push_back(std::make_unique<SurfaceShadow>());
       }
       drawDskShapeShadow(
-          *m_shapeShadows[shadowCount++], *shapeMotion, m_scene->tree, tree->node.x, tree->node.y, scale,
+          *m_shapeShadows[shadowCount++], *shapeMotion, m_scene->tree, baseX, baseY, scale,
           static_cast<float>(surfaceOpacity * shapeOpacity(*state, *shapeMotion)), m_backdropLuminance
       );
     }
@@ -682,7 +686,7 @@ namespace andromeda {
       wlr_scene_rect_set_size(rect, px(c[2]), px(c[3]));
       wlr_scene_rect_set_color(rect, color);
       wlr_scene_rect_set_corner_radius(rect, px(shapeMotion->value(Property::Radius)[0]));
-      wlr_scene_node_set_position(&rect->node, tree->node.x + px(c[0]), tree->node.y + px(c[1]));
+      wlr_scene_node_set_position(&rect->node, baseX + px(c[0]), baseY + px(c[1]));
       wlr_scene_node_place_below(&rect->node, &tree->node);
       wlr_scene_node_set_enabled(&rect->node, true);
     }
@@ -703,9 +707,7 @@ namespace andromeda {
     const wlr_box shape = clipped ? clipBox
                                   : wlr_box{0, 0, static_cast<int>(std::lround(width * scale)),
                                             static_cast<int>(std::lround(height * scale))};
-    m_shadow.update(
-        m_scene->tree, shape.width, shape.height, 0, corners.radius, 0, tree->node.x + shape.x, tree->node.y + shape.y
-    );
+    m_shadow.update(m_scene->tree, shape.width, shape.height, 0, corners.radius, 0, baseX + shape.x, baseY + shape.y);
   }
 
   void LayerSurface::beginCloseAnimation(wlr_scene_tree* tree) {
@@ -717,7 +719,7 @@ namespace andromeda {
     }
 
     const uint32_t layer = m_layerSurface->current.layer;
-    wlr_scene_tree* parentTree = tree == m_popupTree ? out->layerPopupTree(layer) : out->layerTree(layer);
+    wlr_scene_tree* parentTree = tree == m_popupTree ? out->layerPopupTree(layer) : homeTree(*out, layer);
     wlr_scene_tree* snap = wlr_scene_tree_create(parentTree);
     if (snap == nullptr) {
       return;
@@ -808,11 +810,16 @@ namespace andromeda {
       return Stacking::Normal;
     }
     const std::string name = currentLayerNamespace(ns);
-    if (name == "andromeda-screenshot-region" || name == "andromeda-screen-flash") {
+    if (name == "andromeda-screenshot-region" || name == "andromeda-screen-flash" || name == "andromeda-widget-edit") {
       return Stacking::Cover;
     }
     return name.starts_with("andromeda-bar-") || std::ranges::find(kStatus, name) != kStatus.end() ? Stacking::Status
                                                                                                     : Stacking::Normal;
+  }
+
+  wlr_scene_tree* LayerSurface::homeTree(const Output& out, uint32_t layer) const {
+    return layer == ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM && stacking() == Stacking::Cover ? out.desktopCoverTree()
+                                                                                      : out.layerTree(layer);
   }
 
   void LayerSurface::raiseUnder(RaisedStack& raised) {
@@ -835,7 +842,7 @@ namespace andromeda {
       return;
     }
     wlr_scene_node_reparent(&m_popupTree->node, out->layerPopupTree(layer));
-    wlr_scene_node_reparent(&m_scene->tree->node, out->layerTree(layer));
+    wlr_scene_node_reparent(&m_scene->tree->node, homeTree(*out, layer));
     m_server->raiseStatusSurfaces();
   }
 

@@ -9,7 +9,6 @@
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
 #include "system/day_night_schedule.h"
 
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -36,6 +35,16 @@ namespace noctalia::theme {
 struct WallpaperChange {
   std::string path;
   std::string connector;
+};
+
+// What one output shows, for what is drawn over the wallpaper.
+struct ShownWallpaper {
+  // The still picture drawn now; empty during a change, for a colour and where another program draws the wallpaper.
+  std::string picture;
+  WallpaperFillMode fillMode = WallpaperFillMode::Crop;
+  WallpaperSpanParams span{};
+  // The drawn or incoming picture as the output shows it; empty when unknown.
+  LumaGrid luma;
 };
 
 class Wallpaper {
@@ -77,10 +86,10 @@ public:
   [[nodiscard]] TextureHandle currentTexture() const;
   [[nodiscard]] std::string currentPath() const;
 
-  // Emits whenever the displayed wallpaper (path/texture) changes, including
-  // automation rotation and transition completion. Lets consumers pre-warm
-  // previews while their UI is closed.
+  // Emits whenever what an output shows changes, at the start and the end of a change, including
+  // automation rotation. Lets consumers pre-warm previews while their UI is closed.
   [[nodiscard]] Signal<>& changed() noexcept { return m_changed; }
+  [[nodiscard]] ShownWallpaper shownOn(const std::string& connector) const;
 
 private:
   enum class PickWallpaper {
@@ -133,14 +142,15 @@ private:
       const Color& color
   );
   void onImageChanged(WallpaperInstance& instance);
-  [[nodiscard]] SharedTextureCache::Lease leaseImage(WallpaperInstance& instance, const std::string& path);
-  void releaseIdleSource(WallpaperInstance& instance);
-  void copySource(WallpaperInstance& instance, const std::array<std::int64_t, 5>& id);
+  // Lets the shown picture's texture go while the surface does not draw.
+  void parkSource(WallpaperInstance& instance);
+  // Asks for a parked texture again. finishReturn() goes on from there, or failReturn().
   void returnSource(WallpaperInstance& instance);
-  void leaseReleasedSource(WallpaperInstance& instance, bool fromCopy);
-  void failReturn(WallpaperInstance& instance);
-  void abandonReturn(WallpaperInstance& instance);
   void finishReturn(WallpaperInstance& instance);
+  void failReturn(WallpaperInstance& instance);
+  void startReturnDeadline(WallpaperInstance& instance);
+  // Gives the shown picture up for the change that waits for it.
+  void loseSource(WallpaperInstance& instance);
   static void cancelLoading(WallpaperInstance& instance);
   static void releaseFirstFrame(WallpaperInstance& instance);
   [[nodiscard]] TextureCoverage textureCoverage(const WallpaperInstance& instance) const;
@@ -164,6 +174,7 @@ private:
   ConfigService* m_config = nullptr;
   std::string m_focusPath;
   [[nodiscard]] std::string shownPath(const std::string& connector) const;
+  [[nodiscard]] Color fillColorOf(const WallpaperInstance& instance) const;
   RenderContext* m_renderContext = nullptr;
   SharedTextureCache* m_textureCache = nullptr;
   noctalia::theme::ThemeService* m_themeService = nullptr;

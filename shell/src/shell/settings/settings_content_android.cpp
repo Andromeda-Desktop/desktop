@@ -912,17 +912,14 @@ namespace settings {
 
   } // namespace android_page
 
-  std::unique_ptr<Flex> androidEntry(const SettingsAndroidContext& ctx) {
-    const auto count = ctx.model->runner().apps.size();
-    std::string value;
-    if (ctx.model->state() == AndroidModel::State::Ready) {
-      value = count == 0 ? text("none")
-          : count == 1   ? text("one-app")
-                         : text("some-apps", "count", std::to_string(count));
+  std::string androidValue(const AndroidModel& model) {
+    if (model.state() != AndroidModel::State::Ready) {
+      return {};
     }
-    return openLine("device-mobile", text("title"), std::move(value), ctx.scale, [open = ctx.openDetail] {
-      open(android_page::mainDetail());
-    });
+    const auto count = model.runner().apps.size();
+    return count == 0 ? text("none")
+        : count == 1  ? text("one-app")
+                      : text("some-apps", "count", std::to_string(count));
   }
 
   std::unique_ptr<Node> androidTitleIcon(const SettingsAndroidContext& ctx) {

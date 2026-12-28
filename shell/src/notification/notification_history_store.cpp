@@ -498,6 +498,12 @@ namespace {
     if (n.group.has_value()) {
       j["group"] = *n.group;
     }
+    if (!n.target.nothing()) {
+      j["target"] = notice_target::toJson(n.target);
+    }
+    for (const auto& [action, target] : n.buttonTargets) {
+      j["button_targets"].push_back({{"key", action}, {"target", notice_target::toJson(target)}});
+    }
     j["received_wall_ms"] = wallToMillis(n.receivedWallClock);
     j["expiry_wall_ms"] = wallToMillis(n.expiryWallClock);
     return j;
@@ -537,6 +543,16 @@ namespace {
     }
     if (j.contains("group") && j["group"].is_string()) {
       n.group = j["group"].get<std::string>();
+    }
+    if (j.contains("target")) {
+      n.target = notice_target::fromJson(j["target"]);
+    }
+    if (j.contains("button_targets") && j["button_targets"].is_array()) {
+      for (const auto& button : j["button_targets"]) {
+        if (button.is_object() && button.contains("target")) {
+          n.buttonTargets.emplace_back(button.value("key", std::string()), notice_target::fromJson(button["target"]));
+        }
+      }
     }
     const int64_t rw = j.value("received_wall_ms", int64_t{0});
     if (rw > 0) {

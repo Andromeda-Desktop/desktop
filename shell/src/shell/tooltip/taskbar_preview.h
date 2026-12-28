@@ -5,6 +5,7 @@
 #include "render/animation/animation_manager.h"
 #include "core/timer_manager.h"
 #include "render/scene/input_dispatcher.h"
+#include "shell/dock/drag_hold.h"
 #include "system/icon_resolver.h"
 #include "ui/controls/lens_track.h"
 #include "ui/popup_chrome.h"
@@ -25,6 +26,7 @@ class Node;
 class PopupSurface;
 class RenderContext;
 class ToplevelThumbnailCapture;
+struct DragPoint;
 struct PointerEvent;
 struct PopupSurfaceConfig;
 struct ScreencopyImage;
@@ -36,7 +38,7 @@ struct zwlr_layer_surface_v1;
 // of the app, each a header (app icon, title, close on hover) over a snapshot that refreshes while the popover is open.
 // A click on a card focuses that window. The popover takes no grab, so the pointer moves freely between it and the bar.
 // While the pointer rests on a card, the compositor peeks: that card's windows show alone over the desktop until the
-// pointer leaves the popover.
+// pointer leaves the popover. A drag that rests on a card brings its window up instead, for a drop inside it.
 class TaskbarPreview {
 public:
   struct Request {
@@ -71,6 +73,10 @@ public:
   [[nodiscard]] const std::string& key() const noexcept { return m_request.key; }
   [[nodiscard]] const std::vector<ToplevelInfo>& windows() const noexcept { return m_request.windows; }
   [[nodiscard]] bool pointerInside() const noexcept { return m_pointerInside; }
+  // Takes the cards of closed windows away and keeps the others up; without any left the popover closes.
+  void dropClosedWindows();
+  // Called once the popover begins to close.
+  void setOnClosed(std::function<void()> callback) { m_onClosed = std::move(callback); }
   // Called when the pointer leaves the popover.
   void setOnPointerLeave(std::function<void()> callback) { m_onPointerLeave = std::move(callback); }
   // Routes a pointer event to the popover; returns whether it was consumed.
@@ -94,6 +100,12 @@ private:
   [[nodiscard]] bool hasGroup() const noexcept { return !m_group.empty(); }
   [[nodiscard]] std::size_t slotCount() const noexcept { return m_cards.size() - m_group.size() + (hasGroup() ? 1 : 0); }
   [[nodiscard]] float slotX(std::size_t slot) const;
+  // The window a press on the card in `slot` goes to.
+  [[nodiscard]] const ToplevelInfo& slotWindow(std::size_t slot) const;
+  void activateSlot(std::size_t slot);
+  // A drag from any app over the popover; null when it left.
+  void dragOver(const DragPoint* at);
+  void pointerLeft();
   void build();
   void captureNext();
   [[nodiscard]] bool handleLive(const ext_foreign_toplevel_handle_v1* handle) const;
@@ -131,6 +143,13 @@ private:
   Request m_request;
   std::vector<Card> m_cards;
   bool m_swapPending = false;
+  float m_pointerX = 0.0F;
+  float m_pointerY = 0.0F;
+  std::function<void()> m_onClosed;
+  // The window of each slot as drawn: while the cards of another button load, m_cards is ahead of the scene.
+  std::vector<ToplevelInfo> m_shown;
+  shell::dock::DragHold m_dragHold;
+  bool m_dragInside = false;
   Timer m_swapTimer;
   std::size_t m_nextCapture = 0;
   std::size_t m_hovered = 0;

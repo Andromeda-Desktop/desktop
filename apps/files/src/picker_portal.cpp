@@ -198,8 +198,9 @@ PickerPortal::PickerPortal(SessionBus& bus, RequestHandler onRequest, CloseHandl
               .implementedAs(handler(Request::Kind::SaveFiles))
       )
       .forInterface(kInterface);
-  m_bus.connection().requestName(kBusName);
 }
+
+void PickerPortal::claim() { m_bus.connection().requestName(kBusName); }
 
 PickerPortal::~PickerPortal() {
   for (auto& [id, pending] : m_pending) {

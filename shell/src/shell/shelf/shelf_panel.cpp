@@ -1,5 +1,6 @@
 #include "shell/shelf/shelf_panel.h"
 
+#include "capture/recording_folder.h"
 #include "compositors/andromeda/andromeda_runtime.h"
 #include "config/config_service.h"
 #include "core/blocking_pool.h"
@@ -46,6 +47,8 @@ namespace shelf {
     constexpr auto kMaxPreviews = 16U;
     constexpr int kPixels = 128;
     constexpr Time kJustNowSeconds = 120;
+    // Longer than the 200 ms the file index waits after a change, so its answer has the new file.
+    constexpr auto kFolderSettle = std::chrono::milliseconds(400);
     constexpr std::string_view kExpandedContext = "browse";
     constexpr std::string_view kCompactContext = "compact";
     constexpr auto kPlaceNames =
@@ -909,6 +912,7 @@ namespace shelf {
       syncBrowseChrome();
       select(context == "downloads" ? Tab::Downloads : Tab::Recent);
     }
+    watchFolders();
     m_pending = m_thumbnails.subscribePendingUpload([this] {
       if (m_open) PanelManager::instance().requestUpdateOnly();
     });
@@ -949,6 +953,8 @@ namespace shelf {
       m_browseBounds.reset();
     }
     invalidateSearch();
+    m_settle.stop();
+    for (const auto id : std::exchange(m_watches, {})) m_dirs->unwatch(id);
     m_hover.reset();
     m_pending.disconnect();
     if (auto* dnd = m_wayland.dragAndDrop(); dnd && m_target) dnd->clearTarget(m_target);
@@ -1182,6 +1188,34 @@ namespace shelf {
         });
   }
 
+  void ShelfPanel::watchFolders() {
+    if (m_dirs == nullptr) return;
+    std::vector<std::filesystem::path> folders{
+        folder(Tab::Downloads, {}), folder(Tab::Screenshots, m_config.config().shell.screenshot.directory), recording::folder()
+    };
+    std::ranges::sort(folders);
+    const auto same = std::ranges::unique(folders);
+    folders.erase(same.begin(), same.end());
+    for (const auto& dir : folders) {
+      const auto id = m_dirs->watch(dir, [this](DirectoryWatcher::Event event, const std::string&, const std::string&) {
+        // A download changes its file many times a second; only a name that comes or goes, or a finished write, counts.
+        if (event != DirectoryWatcher::Event::Changed) m_settle.start(kFolderSettle, [this] { listChanged(); });
+      }, DirectoryWatcher::Follow::Path);
+      if (id >= 0) m_watches.push_back(id);
+    }
+  }
+
+  void ShelfPanel::listChanged() {
+    // Browse follows its folder by itself, and results of the index stand until the next search.
+    if (!m_open || m_browseView || m_searchIndexed) return;
+    const auto* dnd = m_wayland.dragAndDrop();
+    if (m_press || (dnd != nullptr && dnd->dragging())) {
+      m_settle.start(kFolderSettle, [this] { listChanged(); });
+      return;
+    }
+    requestList();
+  }
+
   void ShelfPanel::display(Listing result, bool refresh) {
     // A warm list can already have keyboard focus when the worker returns the fresh ordering.
     std::optional<std::size_t> selected;
@@ -1209,7 +1243,7 @@ namespace shelf {
                           scaled(Tokens::typeFootnote.line + Tokens::spaceP8));
     }
     m_grid->notifyDataChanged();
-    if (!selected) m_grid->scrollView().setScrollOffset(0);
+    if (!selected && !(refresh && m_inTray)) m_grid->scrollView().setScrollOffset(0);
     if (!m_inTray) choose(false, selected.value_or(0), false);
   }
 

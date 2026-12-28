@@ -17,7 +17,8 @@ namespace {
 } // namespace
 
 void SettingsWindow::addSoftwareUpdateContent(float scale) {
-  if (m_buildPart != "software-update") {
+  const bool options = m_buildPart == "update-options";
+  if (m_buildPart != "software-update" && !options) {
     return;
   }
   SoftwareUpdateService* service = m_softwareUpdateProvider ? m_softwareUpdateProvider() : nullptr;
@@ -37,7 +38,7 @@ void SettingsWindow::addSoftwareUpdateContent(float scale) {
   settings::addSoftwareUpdate(
       *m_contentContainer, scale, service, detail, m_softwareUpdateDetails,
       m_hookFailuresProvider ? m_hookFailuresProvider() : std::vector<std::pair<std::string, std::string>>{},
-      checkDaily,
+      checkDaily, options,
       settings::SoftwareUpdateActions{
           .check = [service] { service->checkNow(); },
           .markNewsRead = [service] { service->markNewsRead(); },

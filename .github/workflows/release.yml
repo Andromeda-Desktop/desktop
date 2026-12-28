@@ -168,7 +168,9 @@ jobs:
       - name: Tag releases
         run: |
           for unit in libdesk files terminal player viewer calculator editor time store notes markup wallpaper; do
-            tools/release-publish.sh "$unit-v$LIBDESK" "$unit" "$LIBDESK" artifacts/arch/andromeda-"$unit"-git-*.pkg.tar.zst
+            packages=(artifacts/arch/andromeda-"$unit"-git-*.pkg.tar.zst)
+            [[ $unit != libdesk ]] || packages+=(artifacts/arch/andromeda-kit-git-*.pkg.tar.zst)
+            tools/release-publish.sh "$unit-v$LIBDESK" "$unit" "$LIBDESK" "${packages[@]}"
           done
           # Every app's debug files, one asset per distro.
           tools/release-publish.sh "libdesk-v$LIBDESK" libdesk "$LIBDESK" artifacts/symbols-apps-*/*

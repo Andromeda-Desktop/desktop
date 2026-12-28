@@ -6,8 +6,6 @@
 #include "i18n/i18n.h"
 #include "notes/notes_service.h"
 #include "notification/notification_manager.h"
-#include "app_catalog/desktop_entry.h"
-#include "system/desktop_entry_launch.h"
 #include "time/time_format.h"
 
 #include <algorithm>
@@ -22,7 +20,6 @@ namespace {
   constexpr std::string_view kStateOwner = "note_reminders";
   constexpr std::string_view kUntilKey = "reminded_until";
   constexpr std::string_view kNotesApp = "dev.andromeda.Notes";
-  constexpr std::size_t kMaxTrackedSummaries = 8;
 
   using note_reminders::Instant;
   using note_reminders::Reminder;
@@ -51,23 +48,19 @@ namespace {
     );
   }
 
-  NotificationRequest request() {
-    NotificationRequest out;
+  ShellNotice noteNotice(std::string summary) {
     // One name for every note notification, so a notification filter can target them.
-    out.appName = i18n::tr("notifications.internal.notes");
-    out.urgency = Urgency::Normal; // Urgency::Low is excluded from history unconditionally
-    out.origin = NotificationOrigin::Internal;
-    out.dndPolicy = NotificationDndPolicy::Respect;
-    out.persistInHistory = true;
-    out.icon = std::string("andromeda-glyph:notes");
-    return out;
+    return {
+        .appName = i18n::tr("notifications.internal.notes"),
+        .summary = std::move(summary),
+        .target = NoticeTarget::App{std::string(kNotesApp)},
+        .persistInHistory = true,
+        .icon = "andromeda-glyph:notes",
+    };
   }
 
-  void openNotes(std::string action, std::vector<std::string> arguments, const std::string& activationToken) {
-    (void)desktop_entry_launch::launchAction(
-        DesktopAction{.id = std::move(action)}, kNotesApp, {}, false,
-        {.activationToken = activationToken, .dbusActivatable = true, .actionArguments = std::move(arguments)}
-    );
+  NoticeTarget notesAction(std::string action, std::vector<std::string> arguments) {
+    return NoticeTarget::AppAction{std::string(kNotesApp), std::move(action), std::move(arguments)};
   }
 
 } // namespace
@@ -79,10 +72,6 @@ NoteReminderMonitor::NoteReminderMonitor(
 
 void NoteReminderMonitor::initialize() {
   m_notes.addChangeCallback([this](const std::vector<desk::notes::TimedLine>& appeared) { onNotesChanged(appeared); });
-  m_notifications.addInternalActionCallback([this](
-                                                std::uint32_t id, const std::string& actionKey,
-                                                const std::string& activationToken, const std::string& /*sender*/
-                                            ) { onAction(id, actionKey, activationToken); });
   apply();
 }
 
@@ -187,45 +176,35 @@ std::uint32_t NoteReminderMonitor::notify(const Reminder& line) {
     return 0;
   }
   const std::string time = timeText(line.at, *in, m_configService.config().shell);
-  NotificationRequest out = request();
-  out.summary = line.words.empty() ? line.title : line.words;
+  ShellNotice out = noteNotice(line.words.empty() ? line.title : line.words);
   out.body = line.words.empty()
       ? time
       : i18n::tr("notifications.internal.note-reminder-body", "title", line.title, "time", time);
   out.timeout = 0; // until dismissed
-  out.actions = {"default", i18n::tr("notifications.internal.note-reminder-open")};
+  out.target = notesAction("open-note", {line.path.string(), std::to_string(line.line.index), line.line.content});
+  const auto button = [this](const char* key, const char* label) {
+    return NoticeButton{key, i18n::tr(label), [this, key](std::uint32_t id, const std::string&) { onAction(id, key); }};
+  };
   if (line.check) {
-    out.actions.insert(out.actions.end(), {"done", i18n::tr("notifications.internal.note-reminder-done")});
+    out.buttons.push_back(button("done", "notifications.internal.note-reminder-done"));
   }
-  out.actions.insert(out.actions.end(), {"later", i18n::tr("notifications.internal.note-reminder-later")});
-  return m_notifications.addOrReplace(std::move(out));
+  out.buttons.push_back(button("later", "notifications.internal.note-reminder-later"));
+  return m_notifications.addInternal(std::move(out));
 }
 
 void NoteReminderMonitor::summary(std::size_t more) {
-  NotificationRequest out = request();
-  out.summary = i18n::trp("notifications.internal.note-reminder-more", static_cast<long>(more));
+  ShellNotice out = noteNotice(i18n::trp("notifications.internal.note-reminder-more", static_cast<long>(more)));
   out.timeout = 0;
-  out.actions = {"default", i18n::tr("notifications.internal.note-reminder-open")};
-  if (const std::uint32_t id = m_notifications.addOrReplace(std::move(out)); id != 0) {
-    m_summaries.push_back(id);
-    if (m_summaries.size() > kMaxTrackedSummaries) {
-      m_summaries.erase(m_summaries.begin());
-    }
-  }
+  out.target = notesAction("today", {});
+  (void)m_notifications.addInternal(std::move(out));
 }
 
-void NoteReminderMonitor::onAction(std::uint32_t id, const std::string& key, const std::string& activationToken) {
-  if (key == "default" && std::erase(m_summaries, id) > 0) {
-    openNotes("today", {}, activationToken);
-    return;
-  }
+void NoteReminderMonitor::onAction(std::uint32_t id, const std::string& key) {
   const auto line = m_engine != nullptr ? m_engine->take(id) : std::nullopt;
   if (!line) {
     return;
   }
-  if (key == "default") {
-    openNotes("open-note", {line->path.string(), std::to_string(line->line.index), line->line.content}, activationToken);
-  } else if (key == "done") {
+  if (key == "done") {
     change(*line, desk::notes::CheckLine{line->line, true});
   } else if (key == "later") {
     const std::chrono::time_zone* in = zone();
@@ -260,8 +239,7 @@ void NoteReminderMonitor::change(const Reminder& line, desk::notes::LineEdit edi
 }
 
 void NoteReminderMonitor::say(const Reminder& line, std::string_view key) {
-  NotificationRequest out = request();
-  out.summary = line.words.empty() ? line.title : line.words;
+  ShellNotice out = noteNotice(line.words.empty() ? line.title : line.words);
   out.body = i18n::tr(key);
-  (void)m_notifications.addOrReplace(std::move(out));
+  (void)m_notifications.addInternal(std::move(out));
 }

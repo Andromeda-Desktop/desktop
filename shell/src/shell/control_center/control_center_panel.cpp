@@ -534,7 +534,7 @@ void ControlCenterPanel::placeHop(const SheetHop::Frame& frame) {
   } else {
     hop.quickAt = restPlace(quick);
     hop.pageFace.leave(frame.travel);
-    hop.tiles.enter(frame.travel, Tokens::motionContentGate);
+    hop.tiles.enter(frame.travel, Tokens::motionPanelContentGate);
     hop.tileFace.enter(frame.travel, Tokens::motionReturnFaceGate);
   }
 

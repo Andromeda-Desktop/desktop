@@ -8,8 +8,7 @@
 
 class NotificationManager;
 
-// Brings a Bluetooth pairing question on screen when it comes while the Bluetooth page, the one place that answers it,
-// is not open. A pairing the user started opens the page. One that comes from outside must not take the keyboard, so it
+// Brings a Bluetooth pairing question on screen when no page that answers it is on screen. A pairing the user started opens the page. One that comes from outside must not take the keyboard, so it
 // is a notification whose button opens the page.
 class BluetoothPairingNotice {
 public:
@@ -29,5 +28,6 @@ private:
   NotificationManager& m_notifications;
   Hooks m_hooks;
   std::uint64_t m_request = 0;
+  bool m_heldByPage = false;
   std::uint32_t m_notification = 0;
 };

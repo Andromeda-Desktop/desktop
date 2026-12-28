@@ -64,6 +64,7 @@ int main() {
       bus, [&](std::uint64_t id, const PickerPortal::Request& r) { requests.emplace_back(id, r); },
       [&](std::uint64_t id) { closed.push_back(id); }
   );
+  portal.claim();
 
   // The portal answers only the frontend, so the client owns its name.
   auto client = sdbus::createSessionBusConnection(sdbus::ServiceName{busname::kPortalFrontend});

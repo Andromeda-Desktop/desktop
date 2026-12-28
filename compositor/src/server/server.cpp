@@ -1326,6 +1326,7 @@ namespace andromeda {
     m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND] = wlr_scene_tree_create(&m_scene->tree);
     m_shellLayerTrees[ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM] = wlr_scene_tree_create(&m_scene->tree);
     m_blurCacheTree = wlr_scene_tree_create(&m_scene->tree);
+    m_desktopCoverTree = wlr_scene_tree_create(&m_scene->tree);
     // Blurs that sample the cache sit above it: the cache redraws at its own place in the frame.
     m_overviewBlurTree = wlr_scene_tree_create(&m_scene->tree);
     wlr_scene_node_set_enabled(&m_overviewBlurTree->node, false);

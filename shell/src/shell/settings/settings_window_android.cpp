@@ -6,7 +6,6 @@
 #include "shell/settings/android_model.h"
 #include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_android.h"
-#include "shell/settings/settings_page_columns.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_window.h"
 #include "app_catalog/desktop_entry.h"
@@ -30,7 +29,7 @@ namespace {
 } // namespace
 
 bool SettingsWindow::androidShown() const {
-  return isOpen() && m_searchQuery.empty() && (page::owns(m_detail) || (m_detail.empty() && pageHasPart("services")));
+  return isOpen() && m_searchQuery.empty() && (page::owns(m_detail) || (m_detail.empty() && pageHasPart("android")));
 }
 
 AndroidModel& SettingsWindow::androidModel() {
@@ -148,16 +147,8 @@ settings::SettingsAndroidContext SettingsWindow::androidContext(float scale) {
   };
 }
 
-std::unique_ptr<Flex> SettingsWindow::androidEntry(float scale) {
-  if (!AndroidModel::available()) {
-    return nullptr;
-  }
-  androidModel().show();
-  return settings::androidEntry(androidContext(scale));
-}
-
 void SettingsWindow::addAndroidContent(float scale) {
-  if (m_buildPart != "services" || !page::owns(m_detail) || m_config == nullptr) {
+  if (m_buildPart != "android" || !page::owns(m_detail) || m_config == nullptr) {
     return;
   }
   androidModel().show();

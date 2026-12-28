@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a component include loop in shell, compositor or libdesk-ui forms, grows or merges.
+"""Fail when a component include loop in shell, compositor or andromeda-ui forms, grows or merges.
 
 Today's loops and their members are in tools/include-loops-allow.txt; loops may only shrink.
 --update rewrites the list after a loop shrank; it refuses when any loop grew or formed.
@@ -17,7 +17,7 @@ ALLOW = ROOT / "tools/include-loops-allow.txt"
 TREES = (
     ("shell", "shell/src", "app", ("shell",)),
     ("compositor", "compositor/src", "(root)", ()),
-    ("libdesk-ui", "libdesk-ui/src", "(root)", ()),
+    ("andromeda-ui", "andromeda-ui/src", "(root)", ()),
 )
 
 Loops = dict[str, list[frozenset[str]]]

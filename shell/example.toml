@@ -5,7 +5,7 @@
 # ── Shell ─────────────────────────────────────────────────────────────────────
 
 [accessibility]
-ui_scale              = 1.0
+ui_scale              = 1.1
 high_contrast         = false
 flash_screen_on_alerts = false       # a bell or an alert sound flashes the screen once
 live_captions         = false        # text of what plays or what the microphone hears, at the bottom of the screen

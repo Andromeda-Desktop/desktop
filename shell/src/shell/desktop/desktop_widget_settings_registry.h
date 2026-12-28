@@ -17,6 +17,8 @@ namespace desktop_settings {
   struct DesktopWidgetTypeSpec {
     std::string_view type;
     std::string_view labelKey;
+    // Off for a type only the desktop's cards draw: the old editor cannot show one, so it does not add it.
+    bool offered = true;
   };
 
   // One pickable widget type for the editor: built-in types (label translated)

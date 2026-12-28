@@ -82,7 +82,7 @@ void KeyboardLayoutWidget::create() {
         ui::glyph({
             .out = &m_glyph,
             .glyph = m_glyphName,
-            .glyphSize = Style::baseGlyphSize * m_contentScale,
+            .glyphSize = Tokens::componentBarIcon * m_contentScale,
             .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
         })
     );
@@ -129,7 +129,7 @@ void KeyboardLayoutWidget::doLayout(Renderer& renderer, float containerWidth, fl
           *m_image, renderer, m_customImage, m_contentScale, widgetIconColorOr(colorSpecFromRole(ColorRole::Label1))
       );
     } else {
-      m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+      m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
       m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
       m_glyph->measure(renderer);
     }

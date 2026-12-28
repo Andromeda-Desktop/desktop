@@ -15,7 +15,7 @@ Input, host events, worker results                 Scene changes beneath glass
              │                                                 │
       existing app or shell loop                     compositor scene damage
              │                                                 │
-      libdesk-ui Surface                            visible blur consumers
+      andromeda-ui Surface                            visible blur consumers
       frame work → retained scene                    ↓ intersect and expand
       → bounded uploads → damaged pixels ──commit──→ source repair → composite
              │                                                 │
@@ -36,7 +36,7 @@ Input, host events, worker results                 Scene changes beneath glass
 
 ## 1. Work on the path to the next frame
 
-**Entry points.** `libdesk-app/src/app/app_loop.cpp:189–192`, `shell/src/app/main_loop.cpp:622–635`, `shell/src/greeter/greeter_host.cpp:520–521` and Cocoa live resize in `libdesk-ui/src/cocoa/cocoa_surface.mm:627–630` reach the same Surface drains. Anchor accounting in `libdesk-ui/src/platform/surface.cpp:1524–1554`. Keep the shell's existing work between drains. A nested resize or a second poll wake in the same frame must not replenish the allowance. An app-only implementation would miss the shell and greeter.
+**Entry points.** `andromeda-app-kit/src/app/app_loop.cpp:189–192`, `shell/src/app/main_loop.cpp:622–635`, `shell/src/greeter/greeter_host.cpp:520–521` and Cocoa live resize in `andromeda-ui/src/cocoa/cocoa_surface.mm:627–630` reach the same Surface drains. Anchor accounting in `andromeda-ui/src/platform/surface.cpp:1524–1554`. Keep the shell's existing work between drains. A nested resize or a second poll wake in the same frame must not replenish the allowance. An app-only implementation would miss the shell and greeter.
 
 **Begin before result dispatch.** Charge input and callback time already spent. Group due surfaces by their actual target time, using the earliest due deadline on a shared thread. After submitting that group, recompute remaining time for later groups. One blocked output must not pace an unrelated display. When timing is unavailable use the measured refresh interval as an estimate, never a permanent 60 Hz timer.
 
@@ -73,7 +73,7 @@ Follow `SurfacePresence`. Shown allows ticks. Occluded, hidden and off suspend d
 
 ### Start with the actual mixed-material window
 
-Editor selects GlassSidebar at `apps/editor/src/editor.cpp:41`. Terminal supports all four window material choices. At `libdesk-app/src/app/app_window.cpp:1512–1531` every eligible non-solid window currently tessellates the outer rounded area before comparing rectangles. At 1021–1028 only fully solid windows without transparent content or an owned scene advertise opaque interiors. These are conservative requests. The compositor may already cull part of them. Measure the remaining work before claiming savings.
+Editor selects GlassSidebar at `apps/editor/src/editor.cpp:41`. Terminal supports all four window material choices. At `andromeda-app-kit/src/app/app_window.cpp:1512–1531` every eligible non-solid window currently tessellates the outer rounded area before comparing rectangles. At 1021–1028 only fully solid windows without transparent content or an owned scene advertise opaque interiors. These are conservative requests. The compositor may already cull part of them. Measure the remaining work before claiming savings.
 
 **Keep shape and work coverage distinct.** `compositor/src/view/view_chrome.cpp:309–341` translates the client region, `decoration.cpp:200–217` applies window policy, and `scene/surface_blur.cpp:246–323` derives the liquid rim from that region before subtracting occlusion. Simply changing the region to a sidebar rectangle could draw a new rim down the middle of the window. Preserve the original silhouette and use proven opacity to reduce work behind it. Reuse the existing occlusion path where possible.
 
@@ -113,7 +113,7 @@ Share filtered work only for compatible source depth, output, transform, color s
 
 ### Protect the fast paths already shipping
 
-- **Material.** `protocol/glass_material.cpp:57–106` and `libdesk-ui/src/ui/style.cpp:101–125` own the mapping. Liquid bends the blurred backdrop. The current material sets the separate sharp lens weight to zero, including when the lens slider changes refraction. Clear maps to Frosted on app windows via `windowSettings`. Keep older protocol compatibility. Measure actual lens copies before prioritizing that code.
+- **Material.** `protocol/glass_material.cpp:57–106` and `andromeda-ui/src/ui/style.cpp:101–125` own the mapping. Liquid bends the blurred backdrop. The current material sets the separate sharp lens weight to zero, including when the lens slider changes refraction. Clear maps to Frosted on app windows via `windowSettings`. Keep older protocol compatibility. Measure actual lens copies before prioritizing that code.
 - **Renderer.** `fx_pass.c:2087–2100,3620–3715,3817–3845` already splits eligible interiors from rims, shares blur, reuses filtered strength levels and fuses the final upsample where legal. Keep exact paths for rotations, merged shapes, flares and special clips. First measure how often each path runs and why it falls back. Avoid another cache, forced downscaling or extra full-output textures without an observed benefit.
 - **Density.** `backdrop_probe.c:13–36,419–421` already batches 4 × 2 samples, uses fences and takes the second extreme. Retain its cadence, deadband and motion. The older material rulebook describes worst-spot sampling and a universal contrast floor. The later glass-density deviation and current code differ. Preserve current behavior and check readability across bright, dark and mixed backgrounds. Do not claim an unmeasured contrast floor.
 - **Client ink.** `surface.cpp:403–428` quantizes lift in 1/32 steps. `render/scene/node.cpp:595–620` visits inheriting children and dirties the root. Measure visited nodes and damage while moving video sits behind a sidebar. If significant, propagate changes only to dependent paint, preserving nested overrides, inherited colors on reparent, and the existing surface-wide density value. No text shaping or relayout for a color-only update.

@@ -66,6 +66,7 @@ namespace {
   constexpr std::int32_t kActionSupportReport = 1;
   constexpr std::int32_t kActionExportConfig = 2;
   constexpr std::int32_t kActionResetPage = 3;
+  constexpr std::int32_t kActionToggleSidebar = 4;
   constexpr std::string_view kCalendarDiscoveryOwner = "calendar_discovery";
 
   std::string calendarCredentialError(CalendarService::CredentialOperationResult result) {
@@ -246,6 +247,16 @@ void SettingsWindow::openActionsMenu() {
         }
         requestResetPageConfirmation();
         break;
+      case kActionToggleSidebar:
+        if (m_actionsMenuPopup != nullptr) {
+          m_actionsMenuPopup->close();
+        }
+        // The rebuild takes the menu's button away: not under the menu's own callback.
+        DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+          m_sidebarHidden = !m_sidebarHidden;
+          requestSceneRebuild();
+        });
+        break;
       default:
         break;
       }
@@ -256,6 +267,15 @@ void SettingsWindow::openActionsMenu() {
   }
 
   std::vector<ContextMenuControlEntry> entries;
+  if (static_cast<float>(m_surface->width()) / uiScale() >= settings::metrics::kSidebarBreak) {
+    entries.push_back(
+        {.id = kActionToggleSidebar,
+         .label = i18n::tr(m_sidebarHidden ? "settings.window.show-sidebar" : "settings.window.hide-sidebar"),
+         .enabled = true,
+         .separator = false,
+         .hasSubmenu = false}
+    );
+  }
   entries.push_back(
       {.id = kActionSupportReport,
        .label = i18n::tr("settings.window.support-report"),
@@ -888,7 +908,32 @@ void SettingsWindow::openNotificationFilterEntryEditor(std::size_t index) {
   );
 }
 
-void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accountId) {
+void SettingsWindow::openNewCalendarAccountEditor() {
+  if (m_config == nullptr) {
+    return;
+  }
+  const std::vector<std::string> enabled{"calendar", "enabled"};
+  std::function<void()> restore;
+  if (!m_config->config().calendar.enabled) {
+    restore = [this, enabled, overridden = m_config->hasOverride(enabled),
+               accounts = m_config->config().calendar.accounts.size()] {
+      if (m_config == nullptr || m_config->config().calendar.accounts.size() > accounts) {
+        return;
+      }
+      if (overridden) {
+        setSettingOverride(enabled, false);
+      } else {
+        clearSettingOverride(enabled);
+      }
+    };
+    setSettingOverride(enabled, true);
+  }
+  openCalendarAccountEditor(std::nullopt, std::move(restore));
+}
+
+void SettingsWindow::openCalendarAccountEditor(
+    std::optional<std::string> accountId, std::function<void()> onClosed
+) {
   if (m_wayland == nullptr
       || m_renderContext == nullptr
       || m_surface == nullptr
@@ -1618,6 +1663,7 @@ void SettingsWindow::openCalendarAccountEditor(std::optional<std::string> accoun
           .sheetTitle = title,
           .removeAction = removeAccount,
           .populateSheetBody = std::move(populateSheetBody),
+          .onClosed = std::move(onClosed),
       }
   );
 }

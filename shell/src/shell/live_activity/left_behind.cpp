@@ -2,12 +2,14 @@
 
 #include "core/blocking_pool.h"
 #include "dbus/mpris/mpris_service.h"
+#include "launcher/files_provider.h"
 #include "notification/notification.h"
 #include "notification/notification_manager.h"
 #include "notification/verification_code.h"
 #include "shell/live_activity/center_pick.h"
 #include "shelf/listing.h"
 
+#include <algorithm>
 #include <glib.h>
 #include <system_error>
 #include <utility>
@@ -127,14 +129,15 @@ void LeftBehind::readRecent() {
   BlockingPool::instance().run<std::optional<File>>(
       m_alive,
       []() -> std::optional<File> {
-        const shelf::Listing recent = shelf::list(shelf::Tab::Recent, {}, {});
-        if (recent.paths.empty()) {
+        const auto recent = FilesProvider::recentEntries();
+        std::error_code ec;
+        const auto last = std::ranges::find_if(*recent, [&ec](const auto& entry) {
+          return shelf::validPath(entry.second) && std::filesystem::is_regular_file(entry.second, ec);
+        });
+        if (last == recent->end()) {
           return std::nullopt;
         }
-        return File{
-            .path = recent.paths.front(),
-            .at = Clock::from_time_t(static_cast<std::time_t>(recent.days.empty() ? 0 : recent.days.front())),
-        };
+        return File{.path = last->second, .at = Clock::from_time_t(static_cast<std::time_t>(last->first))};
       },
       [this](std::optional<File> file) {
         const bool same = file.has_value() == m_file.has_value() && (!file.has_value() || file->path == m_file->path);

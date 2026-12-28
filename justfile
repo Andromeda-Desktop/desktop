@@ -149,7 +149,7 @@ modules:
 shell-layers *flags:
     @tools/shell-layers.py {{flags}}
 
-# Include loops: fails when a loop in shell, compositor or libdesk-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
+# Include loops: fails when a loop in shell, compositor or andromeda-ui grows or forms; --update tightens tools/include-loops-allow.txt; --print shows cheapest cuts.
 include-loops *flags:
     @tools/include-loops.py {{flags}}
 
@@ -169,7 +169,7 @@ counts *args:
 translations *codes:
     @shell/tools/i18n-check.py --languages {{codes}}
 
-# Cross-builds and links the portable libdesk-app and libdesk-ui for arm64 macOS: fails when Linux-only code leaves the platform layer.
+# Cross-builds and links the portable andromeda-app-kit and andromeda-ui for arm64 macOS: fails when Linux-only code leaves the platform layer.
 macos-check:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -177,27 +177,27 @@ macos-check:
     [ -f "$cross" ] || tools/macos/deps.py
     sdk=$(grep -m1 -o "'-isysroot', '[^']*" "$cross" | cut -d"'" -f4)
     [ -d "$sdk" ] || { echo "macos-check: no Darwin SDK at $sdk; run 'xtool sdk' (needs Xcode.xip)" >&2; exit 1; }
-    [ -f libdesk-app/build-macos/build.ninja ] || tools/build.sh meson setup libdesk-app/build-macos libdesk-app --cross-file "$cross" -Dplatform=macos
-    tools/build.sh ninja -C libdesk-app/build-macos
-    tools/macos/link-check.sh libdesk-app/build-macos
+    [ -f andromeda-app-kit/build-macos/build.ninja ] || tools/build.sh meson setup andromeda-app-kit/build-macos andromeda-app-kit --cross-file "$cross" -Dplatform=macos
+    tools/build.sh ninja -C andromeda-app-kit/build-macos
+    tools/macos/link-check.sh andromeda-app-kit/build-macos
     tools/build-libghostty.sh macos
     [ -f apps/terminal/build-macos/build.ninja ] || tools/build.sh meson setup apps/terminal/build-macos apps/terminal --cross-file "$cross" -Dplatform=macos --buildtype=release
     tools/build.sh ninja -C apps/terminal/build-macos
-    tools/macos/link-check.sh apps/terminal/build-macos andromeda-terminal libdesk-term/libghostty-vt/prefix-macos/lib/libghostty-vt.dylib
+    tools/macos/link-check.sh apps/terminal/build-macos andromeda-terminal andromeda-term/libghostty-vt/prefix-macos/lib/libghostty-vt.dylib
     for crate in ptyd agentd; do cargo check -q --locked --target aarch64-apple-darwin --tests --manifest-path apps/terminal/$crate/Cargo.toml --target-dir /var/tmp/andromeda-macos-cargo; done
 
-# Cross-builds the libdesk-ui event loop core and its tests for x86_64 Windows (llvm-mingw): fails when portable loop code
+# Cross-builds the andromeda-ui event loop core and its tests for x86_64 Windows (llvm-mingw): fails when portable loop code
 # calls a POSIX-only API. The tests run on Windows CI (.github/workflows/check-windows.yml).
 win-check:
     #!/usr/bin/env bash
     set -euo pipefail
     cross=$HOME/.cache/andromeda-win/cross.ini
     tools/win/deps.sh
-    dir=/var/tmp/andromeda-win32/libdesk-ui
+    dir=/var/tmp/andromeda-win32/andromeda-ui
     # A new toolchain pin writes a new cross file, which only a fresh setup picks up.
     if ! cmp -s "$cross" $dir/cross.ini.used; then
       rm -rf $dir
-      tools/build.sh meson setup $dir libdesk-ui --cross-file "$cross" -Dplatform=win32
+      tools/build.sh meson setup $dir andromeda-ui --cross-file "$cross" -Dplatform=win32
       cp "$cross" $dir/cross.ini.used
     fi
     tools/build.sh ninja -C $dir
@@ -249,7 +249,7 @@ design-reference:
 # Live shell loop: the user session runs shell/build-f7/andromeda-shell; each new build-f7 binary (mold link) restarts the shell and captures the screen to /tmp/andromeda-live/last.png.
 dev-live:
     tools/build.sh meson configure shell/build-f7 -Dcpp_link_args=-fuse-ld=mold -Dc_link_args=-fuse-ld=mold -Dbackend_max_links=1
-    tools/f7.sh andromeda-shell subprojects/libdesk-system/noctalia-calc.so
+    tools/f7.sh andromeda-shell subprojects/andromeda-services/noctalia-calc.so
     mkdir -p ~/.config/systemd/user/andromeda-shell.service.d /tmp/andromeda-live
     printf '[Service]\nEnvironment=ANDROMEDA_DEV_TOKENS=%s/protocol/design-tokens.toml\nExecStart=\nExecStart=%s/shell/build-f7/andromeda-shell\n' "$PWD" "$PWD" > ~/.config/systemd/user/andromeda-shell.service.d/dev-live.conf
     # The compositor grants the shell globals only to installed binaries: trust the repo from the next login (dev-comp does it too).
@@ -287,7 +287,7 @@ dev-comp-off:
 dev-nested:
     tests/dev-nested.sh
 
-# Rulebook lint: no float size literal, no duration easing in shell and libdesk-ui; only new violations fail. `just design-lint --update` rewrites the baseline.
+# Rulebook lint: no float size literal, no duration easing in shell and andromeda-ui; only new violations fail. `just design-lint --update` rewrites the baseline.
 design-lint *args:
     python3 docs/design/design_lint.py {{args}}
 

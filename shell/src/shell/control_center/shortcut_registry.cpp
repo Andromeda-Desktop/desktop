@@ -45,6 +45,17 @@ namespace {
 
   // ── Toggle shortcuts ────────────────────────────────────────────────────────
 
+  // Why a Wi-Fi radio cannot be used now; empty when it can.
+  std::string wifiRadioReason() {
+    if (!hasRfkillRadio(RfkillDeviceType::Wlan)) {
+      return i18n::tr("control-center.shortcuts.unavailable.no-wifi");
+    }
+    if (areAllRadiosSoftBlocked()) {
+      return i18n::tr("control-center.shortcuts.unavailable.airplane");
+    }
+    return {};
+  }
+
   class WifiShortcut final : public Shortcut {
   public:
     explicit WifiShortcut(INetworkService* svc) : m_svc(svc) {}
@@ -68,10 +79,16 @@ namespace {
       return network_display::wifiGlyphForState(m_svc->state());
     }
     bool isToggle() const override { return true; }
-    bool active() const override { return m_svc != nullptr && m_svc->state().wirelessEnabled; }
+    bool active() const override { return m_svc != nullptr && m_svc->wirelessWanted(); }
+    std::string unavailableReason() const override {
+      if (m_svc == nullptr || !m_svc->available()) {
+        return i18n::tr("control-center.shortcuts.unavailable.no-network");
+      }
+      return wifiRadioReason();
+    }
     void onClick() override {
       if (m_svc != nullptr) {
-        m_svc->setWirelessEnabled(!m_svc->state().wirelessEnabled);
+        m_svc->setWirelessEnabled(!m_svc->wirelessWanted());
       }
     }
     void onRightClick() override { openTab("detail-wifi"); }
@@ -100,9 +117,12 @@ namespace {
     std::string_view iconOff() const override { return "access-point-off"; }
     bool isToggle() const override { return true; }
     bool active() const override { return m_hotspot != nullptr && m_hotspot->active(); }
+    std::string unavailableReason() const override {
+      return m_hotspot == nullptr ? i18n::tr("control-center.shortcuts.unavailable.no-network") : wifiRadioReason();
+    }
     void onClick() override {
       if (m_hotspot != nullptr) {
-        (void)m_hotspot->setEnabled(!m_hotspot->active());
+        m_hotspot->setEnabled(!m_hotspot->active());
       }
     }
 
@@ -127,6 +147,9 @@ namespace {
     std::string_view iconOff() const override { return "device-mobile"; }
     bool isToggle() const override { return true; }
     bool enabled() const override { return connected() != nullptr; }
+    std::string unavailableReason() const override {
+      return enabled() ? std::string() : i18n::tr("control-center.shortcuts.unavailable.no-phone");
+    }
     bool active() const override {
       const LinkDevice* phone = connected();
       return phone != nullptr && m_link->phoneRinging(phone->id);
@@ -164,6 +187,9 @@ namespace {
     std::string_view iconOff() const override { return "video"; }
     bool isToggle() const override { return true; }
     bool active() const override { return m_recorder != nullptr && m_recorder->active(); }
+    std::string unavailableReason() const override {
+      return m_recorder == nullptr ? i18n::tr("control-center.shortcuts.unavailable.not-supported") : std::string();
+    }
     void onClick() override {
       if (m_recorder != nullptr) {
         (void)m_recorder->toggle();
@@ -182,10 +208,16 @@ namespace {
     std::string_view iconOn() const override { return "bluetooth"; }
     std::string_view iconOff() const override { return "bluetooth-off"; }
     bool isToggle() const override { return true; }
-    bool active() const override { return m_svc != nullptr && m_svc->state().powered; }
+    bool active() const override { return m_svc != nullptr && m_svc->powerWanted(); }
+    std::string unavailableReason() const override {
+      if (m_svc == nullptr || !m_svc->state().adapterPresent) {
+        return i18n::tr("control-center.shortcuts.unavailable.no-bluetooth");
+      }
+      return areAllRadiosSoftBlocked() ? i18n::tr("control-center.shortcuts.unavailable.airplane") : std::string();
+    }
     void onClick() override {
       if (m_svc != nullptr) {
-        m_svc->setPowered(!m_svc->state().powered);
+        m_svc->setPowered(!m_svc->powerWanted());
       }
     }
     void onRightClick() override { openTab("detail-bluetooth"); }
@@ -200,6 +232,9 @@ namespace {
     std::string_view id() const override { return "nightlight"; }
     std::string defaultLabel() const override { return i18n::tr("control-center.shortcuts.nightlight"); }
     bool enabled() const override { return m_platform != nullptr && m_platform->hasGammaControl(); }
+    std::string unavailableReason() const override {
+      return enabled() ? std::string() : i18n::tr("control-center.shortcuts.unavailable.no-gamma");
+    }
     std::string displayLabel() const override {
       if (m_svc == nullptr) {
         return defaultLabel();
@@ -254,6 +289,17 @@ namespace {
     std::string_view iconOff() const override { return "bell"; }
     bool isToggle() const override { return true; }
     bool active() const override { return m_svc != nullptr && m_svc->doNotDisturb(); }
+    // The symbol of the Focus that is on, else Do Not Disturb's moon.
+    std::string displayIcon() const override {
+      if (m_svc != nullptr) {
+        const auto& active = m_svc->focus().active();
+        const focus::Focus* on = active.has_value() ? m_svc->focus().find(active->focusId) : nullptr;
+        if (on != nullptr && !on->glyph.empty()) {
+          return on->glyph;
+        }
+      }
+      return "moon";
+    }
     void onClick() override {
       if (m_svc != nullptr) {
         (void)m_svc->toggleFocus();
@@ -356,6 +402,9 @@ namespace {
     bool isToggle() const override { return true; }
     bool active() const override { return m_svc != nullptr && m_svc->lidKeepAwake(); }
     bool enabled() const override { return m_svc != nullptr && m_svc->lidAvailable(); }
+    std::string unavailableReason() const override {
+      return enabled() ? std::string() : i18n::tr("control-center.shortcuts.unavailable.no-lid");
+    }
     void onClick() override {
       if (enabled()) {
         m_svc->toggleLidKeepAwake();
@@ -401,6 +450,11 @@ namespace {
       const AudioNode* sink = m_svc->defaultSink();
       return sink != nullptr && sink->muted;
     }
+    std::string unavailableReason() const override {
+      return m_svc != nullptr && m_svc->defaultSink() != nullptr
+          ? std::string()
+          : i18n::tr("control-center.shortcuts.unavailable.no-sound-output");
+    }
     void onClick() override {
       if (m_svc != nullptr) {
         if (const AudioNode* sink = m_svc->defaultSink(); sink != nullptr) {
@@ -428,6 +482,11 @@ namespace {
       }
       const AudioNode* source = m_svc->defaultSource();
       return source != nullptr && source->muted;
+    }
+    std::string unavailableReason() const override {
+      return m_svc != nullptr && m_svc->defaultSource() != nullptr
+          ? std::string()
+          : i18n::tr("control-center.shortcuts.unavailable.no-microphone");
     }
     void onClick() override {
       if (m_svc != nullptr) {
@@ -460,6 +519,11 @@ namespace {
     bool isToggle() const override { return true; }
     bool active() const override {
       return m_svc != nullptr && !m_svc->activeProfile().empty() && m_svc->activeProfile() != "balanced";
+    }
+    std::string unavailableReason() const override {
+      return m_svc != nullptr && !m_svc->activeProfile().empty()
+          ? std::string()
+          : i18n::tr("control-center.shortcuts.unavailable.no-power-profiles");
     }
     void onClick() override { cycle(1); }
     void onRightClick() override { cycle(-1); }
@@ -563,6 +627,11 @@ namespace {
       const auto active = m_svc->activePlayer();
       return active.has_value() && active->playbackStatus == PlaybackStatus::Playing;
     }
+    std::string unavailableReason() const override {
+      return m_svc != nullptr && m_svc->activePlayer().has_value()
+          ? std::string()
+          : i18n::tr("control-center.shortcuts.unavailable.nothing-playing");
+    }
     void onClick() override {
       if (m_svc != nullptr) {
         (void)m_svc->playPauseActive();
@@ -650,11 +719,13 @@ namespace {
     std::string_view iconOff() const override { return "shield"; }
     bool isToggle() const override { return true; }
     bool enabled() const override { return m_svc != nullptr && !m_svc->vpnConnections().empty(); }
+    std::string unavailableReason() const override {
+      return enabled() ? std::string() : i18n::tr("control-center.shortcuts.unavailable.no-vpn");
+    }
     bool active() const override {
-      return m_svc != nullptr
-          && (m_svc->state().vpn == VpnState::Up
-              || m_svc->state().vpn == VpnState::Activating
-              || std::ranges::any_of(m_svc->vpnConnections(), &VpnConnectionInfo::active));
+      return m_svc != nullptr && std::ranges::any_of(m_svc->vpnConnections(), [this](const VpnConnectionInfo& vpn) {
+        return m_svc->vpnWanted(vpn);
+      });
     }
     void onClick() override {
       if (!enabled()) {
@@ -662,9 +733,9 @@ namespace {
       }
       // The list changes with each reply, so walk a copy.
       const std::vector<VpnConnectionInfo> all = m_svc->vpnConnections();
-      if (std::ranges::any_of(all, &VpnConnectionInfo::active)) {
+      if (active()) {
         for (const VpnConnectionInfo& vpn : all) {
-          if (vpn.active) {
+          if (m_svc->vpnWanted(vpn)) {
             (void)m_svc->deactivateVpnConnection(vpn);
           }
         }

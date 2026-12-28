@@ -209,7 +209,39 @@ void ActivityActions::setFrozen(const SystemdUnit& unit, bool frozen, Reply repl
   }
 }
 
-void ActivityActions::setLimits(const SystemdUnit& unit, std::uint64_t cpuQuotaPerSecUsec, std::uint64_t memoryHighBytes, Reply reply) {
+ActivityActions::Limits ActivityActions::limits(const std::string& unit, const Limits& actual) const {
+  const auto it = m_limits.find(unit);
+  return it != m_limits.end() ? it->second.value(actual) : actual;
+}
+
+void ActivityActions::observeLimits(const std::string& unit, const Limits& actual) {
+  if (const auto it = m_limits.find(unit); it != m_limits.end()) {
+    it->second.observe(actual);
+  }
+}
+
+void ActivityActions::setLimits(const SystemdUnit& unit, const Limits& wanted, Reply reply) {
+  const auto ticket = m_limits.try_emplace(unit.name).first->second.request(wanted);
+  sendLimits(
+      unit, wanted,
+      [this, alive = std::weak_ptr<int>(m_alive), name = unit.name, ticket,
+       reply = std::move(reply)](ActivityActionResult result) {
+        if (!alive.expired()) {
+          auto& limits = m_limits.at(name);
+          if (result.ok) {
+            limits.accepted(ticket);
+          } else {
+            limits.end(ticket);
+          }
+        }
+        reply(std::move(result));
+      }
+  );
+}
+
+void ActivityActions::sendLimits(const SystemdUnit& unit, const Limits& wanted, Reply reply) {
+  const std::uint64_t cpuQuotaPerSecUsec = wanted.cpuQuotaPerSecUsec;
+  const std::uint64_t memoryHighBytes = wanted.memoryHighBytes;
   if (unit.systemManager) {
     callSystemInteractive(
         m_interactiveBus, "SetUnitProperties",

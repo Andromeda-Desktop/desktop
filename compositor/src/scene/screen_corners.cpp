@@ -15,7 +15,7 @@
 
 namespace {
 
-  // The corner curve is a superellipse |x|^4 + |y|^4 = r^4, the shape of libdesk-ui's ScreenCornerNode.
+  // The corner curve is a superellipse |x|^4 + |y|^4 = r^4, the shape of andromeda-ui's ScreenCornerNode.
   constexpr double kExponent = 4.0;
 
   struct CornerSlot {

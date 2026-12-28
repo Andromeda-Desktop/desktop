@@ -481,9 +481,13 @@ void CalendarService::notifyGoogleConnectFailure(const std::string& body) const 
     return;
   }
   m_notifications->addInternal(
-      i18n::tr("notifications.internal.calendar"),
-      i18n::tr("notifications.internal.calendar-google-connect-failed-title"), body, Urgency::Critical,
-      kDefaultNotificationTimeout * 2, std::string("andromeda-glyph:calendar-x")
+      {.appName = i18n::tr("notifications.internal.calendar"),
+       .summary = i18n::tr("notifications.internal.calendar-google-connect-failed-title"),
+       .body = body,
+       .target = NoticeTarget::SettingsPage{"date-time"},
+       .urgency = Urgency::Critical,
+       .timeout = kDefaultNotificationTimeout * 2,
+       .icon = "andromeda-glyph:calendar-x"}
   );
 }
 
@@ -493,9 +497,12 @@ void CalendarService::notifyGoogleCredentialLocked() const {
     return;
   }
   m_notifications->addInternal(
-      i18n::tr("notifications.internal.calendar"), i18n::tr("notifications.internal.calendar-credential-locked-title"),
-      i18n::tr("notifications.internal.calendar-credential-locked-body"), Urgency::Normal,
-      kDefaultNotificationTimeout * 2, std::string("andromeda-glyph:key")
+      {.appName = i18n::tr("notifications.internal.calendar"),
+       .summary = i18n::tr("notifications.internal.calendar-credential-locked-title"),
+       .body = i18n::tr("notifications.internal.calendar-credential-locked-body"),
+       .target = NoticeTarget::SettingsPage{"date-time"},
+       .timeout = kDefaultNotificationTimeout * 2,
+       .icon = "andromeda-glyph:key"}
   );
 }
 

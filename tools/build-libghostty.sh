@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the pinned libghostty-vt into libdesk-term/libghostty-vt/prefix. It needs zig 0.17: without it
+# Build the pinned libghostty-vt into andromeda-term/libghostty-vt/prefix. It needs zig 0.17: without it
 # on PATH (Ubuntu ships none), the pinned zig tarball is fetched. `macos` cross-builds aarch64-macos into prefix-macos.
 set -euo pipefail
 VER=1.0.1
@@ -11,9 +11,9 @@ DEPS_SHA=91a4e10960a52bf5bf4b15aa2a2cddaff8a89d6cd903d3055bda4fd17de3356d
 ZIG_VER=0.17.1
 ZIG_SHA=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-OUT=$ROOT/libdesk-term/libghostty-vt
+OUT=$ROOT/andromeda-term/libghostty-vt
 # Our changes to the pinned source, applied in name order; their hash is part of the build stamp.
-PATCHES=("$ROOT"/libdesk-term/libghostty-patches/*.patch)
+PATCHES=("$ROOT"/andromeda-term/libghostty-patches/*.patch)
 PATCH_SUM=$(cat "${PATCHES[@]}" | sha256sum | cut -c1-12)
 PREFIX=$OUT/prefix
 STAMP=$OUT/.version

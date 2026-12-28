@@ -108,14 +108,6 @@ void AlarmService::initialize(Hooks hooks) {
     const auto shown = std::ranges::find(m_shown, notification, [](const auto& entry) { return entry.second; });
     return shown == m_shown.end() ? std::nullopt : std::optional(shown->first);
   };
-  m_notifications.addInternalActionCallback([this, alarmOf](
-                                                std::uint32_t id, const std::string& action,
-                                                const std::string& /*token*/, const std::string& /*sender*/
-                                            ) {
-    if (const auto alarm = alarmOf(id); alarm.has_value()) {
-      (void)(action == kSnooze ? snooze(*alarm) : stop(*alarm));
-    }
-  });
   // Closed without a button is an answer too: the user saw it. One that ran out (a notification rule cuts its time) is
   // not.
   m_notifications.addCloseObserver([this,
@@ -352,26 +344,33 @@ std::string AlarmService::timeText(milliseconds at) const {
 }
 
 void AlarmService::show(const alarms::Alarm& alarm) {
-  NotificationRequest request;
-  request.appName = i18n::tr("alarm.title");
-  request.summary = alarm.name.empty() ? i18n::tr("alarm.title") : alarm.name;
-  request.body = timeText(alarm.rings);
-  request.origin = NotificationOrigin::Internal;
-  // The user set it for this moment, so it shows in a Focus and over a full screen window.
-  request.dndPolicy = NotificationDndPolicy::Bypass;
-  request.category = std::string(kAlarmCategory);
-  request.timeout = 0;
-  request.suppressSound = true;
-  // In the notification center too, so one the pop-up left (another came over it) can still be answered.
-  request.persistInHistory = true;
-  request.icon = std::string("andromeda-glyph:alarm");
-  request.actions = {std::string(kStop), i18n::tr("alarm.stop")};
+  std::vector<NoticeButton> buttons{
+      {std::string(kStop), i18n::tr("alarm.stop"),
+       [this, alarmId = alarm.id](std::uint32_t, const std::string&) { (void)stop(alarmId); }},
+  };
   if (alarm.snooze > 0) {
-    request.actions.emplace_back(kSnooze);
-    request.actions.push_back(i18n::tr("alarm.snooze", "count", alarm.snooze));
+    buttons.push_back(
+        {std::string(kSnooze), i18n::tr("alarm.snooze", "count", alarm.snooze),
+         [this, alarmId = alarm.id](std::uint32_t, const std::string&) { (void)snooze(alarmId); }}
+    );
   }
   hide(alarm.id);
-  if (const std::uint32_t id = m_notifications.addOrReplace(std::move(request)); id != 0) {
+  const std::uint32_t id = m_notifications.addInternal(
+      {.appName = i18n::tr("alarm.title"),
+       .summary = alarm.name.empty() ? i18n::tr("alarm.title") : alarm.name,
+       .body = timeText(alarm.rings),
+       .target = NoticeTarget::App{"dev.andromeda.Time"},
+       .buttons = std::move(buttons),
+       .timeout = 0,
+       // The user set it for this moment, so it shows in a Focus and over a full screen window.
+       .dndPolicy = NotificationDndPolicy::Bypass,
+       // In the notification center too, so one the pop-up left (another came over it) can still be answered.
+       .persistInHistory = true,
+       .suppressSound = true,
+       .icon = "andromeda-glyph:alarm",
+       .category = std::string(kAlarmCategory)}
+  );
+  if (id != 0) {
     m_shown[alarm.id] = id;
   }
 }
@@ -397,17 +396,17 @@ void AlarmService::showMissed(const alarms::Missed& missed, Reason reason) {
   case Reason::Other:
     break;
   }
-  NotificationRequest request;
-  request.appName = i18n::tr("alarm.title");
-  request.summary = missed.name.empty()
-      ? i18n::tr("alarm.missed.title", "time", timeText(missed.at))
-      : i18n::tr("alarm.missed.title-named", "name", missed.name, "time", timeText(missed.at));
-  request.body = i18n::tr(why);
-  request.origin = NotificationOrigin::Internal;
-  request.suppressSound = true;
-  request.persistInHistory = true;
-  request.icon = std::string("andromeda-glyph:alarm-off");
-  (void)m_notifications.addOrReplace(std::move(request));
+  (void)m_notifications.addInternal(
+      {.appName = i18n::tr("alarm.title"),
+       .summary = missed.name.empty()
+           ? i18n::tr("alarm.missed.title", "time", timeText(missed.at))
+           : i18n::tr("alarm.missed.title-named", "name", missed.name, "time", timeText(missed.at)),
+       .body = i18n::tr(why),
+       .target = NoticeTarget::App{"dev.andromeda.Time"},
+       .persistInHistory = true,
+       .suppressSound = true,
+       .icon = "andromeda-glyph:alarm-off"}
+  );
 }
 
 void AlarmService::hide(std::uint32_t id) {

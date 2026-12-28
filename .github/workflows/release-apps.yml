@@ -172,7 +172,9 @@ jobs:
           for unit in $UNITS; do
             tag=$unit-v$ANDROMEDA_VERSION
             rm -rf out && mkdir out
-            for package in pkg/andromeda-"$unit"-git-*.pkg.tar.zst; do name=$(basename "$package"); cp "$package" "out/${name//:/.}"; done
+            packages=(pkg/andromeda-"$unit"-git-*.pkg.tar.zst)
+            [[ $unit != libdesk ]] || packages+=(pkg/andromeda-kit-git-*.pkg.tar.zst)
+            for package in "${packages[@]}"; do name=$(basename "$package"); cp "$package" "out/${name//:/.}"; done
             tools/release-publish.sh "$tag" "$unit" "$ANDROMEDA_VERSION" out/*
           done
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber symbols/*
@@ -236,7 +238,10 @@ jobs:
           shopt -s nullglob
           out=$HOME/.cache/andromeda-ubuntu/deb-$BASE
           # The debs of the other packages are empty in an app build.
-          for unit in $UNITS; do cp "$out/andromeda-${unit}_"*.deb debs/; done
+          for unit in $UNITS; do
+            cp "$out/andromeda-${unit}_"*.deb debs/
+            [[ $unit != libdesk ]] || cp "$out/andromeda-kit_"*.deb debs/
+          done
           tools/repo-publish.sh apt "$target" debs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

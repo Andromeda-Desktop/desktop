@@ -247,6 +247,10 @@ void DesktopWidgetsEditor::setExitRequestedCallback(std::function<void()> callba
   m_exitRequestedCallback = std::move(callback);
 }
 
+void DesktopWidgetsEditor::setSettleCallback(std::function<void(std::vector<DesktopWidgetState>&)> callback) {
+  m_settleCallback = std::move(callback);
+}
+
 void DesktopWidgetsEditor::open(const DesktopWidgetsEditorSnapshot& snapshot) {
   m_snapshot = snapshot;
   if (m_profile.showLockscreenLoginPreview && m_wayland != nullptr) {
@@ -1697,7 +1701,7 @@ void DesktopWidgetsEditor::bringSelectedWidgetToFront() {
 }
 
 void DesktopWidgetsEditor::flipSelectedWidgetHorizontal() {
-  if (m_selectedWidgetIds.empty()) {
+  if (!m_profile.rotatesAndFlips || m_selectedWidgetIds.empty()) {
     return;
   }
   for (const std::string& id : m_selectedWidgetIds) {
@@ -1712,7 +1716,7 @@ void DesktopWidgetsEditor::flipSelectedWidgetHorizontal() {
 }
 
 void DesktopWidgetsEditor::flipSelectedWidgetVertical() {
-  if (m_selectedWidgetIds.empty()) {
+  if (!m_profile.rotatesAndFlips || m_selectedWidgetIds.empty()) {
     return;
   }
   for (const std::string& id : m_selectedWidgetIds) {
@@ -2029,6 +2033,9 @@ void DesktopWidgetsEditor::startDrag(
     return;
   }
   if (lockscreen_login_box::isLoginBoxWidget(*state) && mode != DragMode::Move && mode != DragMode::Scale) {
+    return;
+  }
+  if (mode == DragMode::Rotate && !m_profile.rotatesAndFlips) {
     return;
   }
 
@@ -2411,6 +2418,12 @@ void DesktopWidgetsEditor::finishDrag() {
   }
 
   m_drag = {};
+
+  if (m_settleCallback && (mode == DragMode::Move || mode == DragMode::Scale)) {
+    m_settleCallback(m_snapshot.widgets);
+    requestLayout();
+    return;
+  }
 
   if (mode == DragMode::Scale && !widgetId.empty()) {
     if (m_renderContext != nullptr) {

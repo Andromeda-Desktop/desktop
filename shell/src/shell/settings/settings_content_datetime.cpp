@@ -4,6 +4,7 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
@@ -16,7 +17,9 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <ctime>
 #include <format>
 #include <fstream>
@@ -28,7 +31,42 @@ namespace settings {
 
   namespace {
 
+    std::string zoneName() {
+      try {
+        return std::string(std::chrono::current_zone()->name());
+      } catch (const std::exception&) {
+        return {};
+      }
+    }
+
+  } // namespace
+
+  std::string zoneCity() {
+    std::string name = zoneName();
+    name = name.substr(name.rfind('/') + 1);
+    std::ranges::replace(name, '_', ' ');
+    return name;
+  }
+
+  namespace {
+
     using namespace page_rows;
+
+    // "Kathmandu, UTC+5:45": the place and how far it is from UTC now, since a short code names several zones.
+    std::string zonePlace(std::time_t when) {
+      std::tm tm{};
+      localtime_r(&when, &tm);
+      const long minutes = std::labs(tm.tm_gmtoff) / 60;
+      std::string offset = "UTC";
+      if (minutes != 0) {
+        offset += std::format("{}{}", tm.tm_gmtoff < 0 ? '-' : '+', minutes / 60);
+        if (minutes % 60 != 0) {
+          offset += std::format(":{:02}", minutes % 60);
+        }
+      }
+      const std::string city = zoneCity();
+      return city.empty() || city == offset ? offset : city + ", " + offset;
+    }
 
     constexpr float kSelectWidth = 240.0F;
     constexpr float kInputWidth = kSelectWidth * 0.7F;
@@ -99,33 +137,44 @@ namespace settings {
       });
     }
 
-    // The time as it runs.
+    // The time as it runs, large, with the day and the zone's short name beside it.
     class LiveClock final : public Flex {
     public:
       LiveClock(std::string timeFormat, std::function<void()> changed, float scale)
           : m_timeFormat(std::move(timeFormat)), m_changed(std::move(changed)) {
-        setDirection(FlexDirection::Vertical);
-        setAlign(FlexAlign::Start);
-        setGap(Tokens::spaceP2 * scale);
+        setDirection(FlexDirection::Horizontal);
+        setAlign(FlexAlign::Center);
+        setGap(Tokens::spaceP24 * scale);
         addChild(
             ui::label({
                 .out = &m_time,
                 .text = {},
-                .fontSize = Tokens::typeTitle2.size * scale,
+                .fontSize = 48.0F * scale,
                 .fontWeight = FontWeight::SemiBold,
                 .color = colorSpecFromRole(ColorRole::Label1),
                 .maxLines = 1,
             })
         );
-        addChild(
+        auto day = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * scale});
+        day->addChild(
             ui::label({
                 .out = &m_date,
                 .text = {},
-                .fontSize = Style::fontSizeCaption * scale,
+                .fontSize = Tokens::typeTitle3.size * scale,
+                .color = colorSpecFromRole(ColorRole::Label1),
+                .maxLines = 1,
+            })
+        );
+        day->addChild(
+            ui::label({
+                .out = &m_zone,
+                .text = {},
+                .fontSize = Style::fontSizeBody * scale,
                 .color = colorSpecFromRole(ColorRole::Label2),
                 .maxLines = 1,
             })
         );
+        addChild(std::move(day));
         (void)show();
         m_timer.startRepeating(std::chrono::seconds(1), [this] {
           if (show() && m_changed) {
@@ -138,13 +187,15 @@ namespace settings {
       // True when it reads differently now.
       bool show() {
         const std::time_t now = std::time(nullptr);
+        tzset(); // localtime_r alone keeps the zone it first read
         std::string time = formatLocal(m_timeFormat.c_str(), now);
         if (time == m_shown) {
           return false;
         }
         m_shown = std::move(time);
         m_time->setText(m_shown);
-        m_date->setText(formatLocal("%A %e %B %Y", now));
+        m_date->setText(formatLocal("%A, %e %B %Y", now));
+        m_zone->setText(zonePlace(now));
         return true;
       }
 
@@ -153,120 +204,117 @@ namespace settings {
       std::function<void()> m_changed;
       Label* m_time = nullptr;
       Label* m_date = nullptr;
+      Label* m_zone = nullptr;
       Timer m_timer;
     };
 
     constexpr auto kClock24 = "%H:%M";
     constexpr auto kClock12 = "%I:%M %p";
 
-    std::unique_ptr<Flex> switchLine(std::string title, bool on, float scale, std::function<void(bool)> change) {
-      return pieces::line(
-          {}, std::move(title), ui::toggle({.checked = on, .scale = scale, .onChange = std::move(change)}), scale
+    std::unique_ptr<Flex> switchRow(std::string title, bool on, float scale, std::function<void(bool)> change) {
+      return group::row(
+          std::move(title), ui::toggle({.checked = on, .scale = scale, .onChange = std::move(change)}), scale
       );
     }
 
-    void addTime(Flex& content, const SettingsDateTimeContext& ctx) {
+    // The clock as it will show with its two ways to write it, then the zone.
+    void addTime(Flex& content, const SettingsDateTimeContext& ctx, const RowPieces& rows) {
       const float scale = ctx.scale;
       const bool long24 = ctx.config == nullptr || formatIs24Hour(ctx.config->shell.timeFormat);
-      auto now = pieces::pairs(scale);
-      auto clock =
-          pieces::line({}, {}, std::make_unique<LiveClock>(long24 ? kClock24 : kClock12, ctx.relayout, scale), scale);
-      clock->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
-      now->addChild(std::move(clock));
+      auto now = group::card(scale);
+      auto face = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP16 * scale, .fillWidth = true});
+      face->setPadding(Tokens::spaceP16 * scale, 0.0F);
+      face->addChild(std::make_unique<LiveClock>(long24 ? kClock24 : kClock12, ctx.relayout, scale));
+      face->addChild(ui::row({.flexGrow = 1.0F}));
+      if (ctx.config != nullptr && ctx.setOverride) {
+        face->addChild(
+            ui::segmented({
+                .options =
+                    std::vector<ui::SegmentedOption>{
+                        {.label = i18n::tr("settings.datetime.hour-12")},
+                        {.label = i18n::tr("settings.datetime.hour-24")},
+                    },
+                .selectedIndex = long24 ? std::size_t{1} : std::size_t{0},
+                .scale = scale,
+                .equalSegmentWidths = true,
+                .onChange = [set = ctx.setOverride, format = ctx.config->shell.timeFormat](
+                                std::size_t index
+                            ) { set({"shell", "time_format"}, formatWithHourCycle(format, index == 1)); },
+            })
+        );
+      }
+      rows.add(*now, std::move(face), {rows.row("shell.time_format")});
+      content.addChild(std::move(now));
+
       if (ctx.timedate == nullptr || !ctx.timedate->ready()) {
-        content.addChild(std::move(now));
         content.addChild(pieces::note(i18n::tr("settings.datetime.unavailable"), scale));
         return;
       }
       const TimeDateService& td = *ctx.timedate;
-      // The current zone always shows, also before ListTimezones answers or when it lacks the zone.
-      std::vector<std::string> zones = td.timezones();
-      auto zoneIt = std::ranges::find(zones, td.timezone());
-      if (zoneIt == zones.end() && !td.timezone().empty()) {
-        zones.insert(zones.begin(), td.timezone());
-        zoneIt = zones.begin();
-      }
-      now->addChild(
-          pieces::titled(
-              i18n::tr("settings.datetime.timezone"),
-              select(
-                  zones, zoneIt != zones.end() ? std::optional<std::size_t>(zoneIt - zones.begin()) : std::nullopt,
-                  scale, [set = ctx.setTimezone, zones](std::size_t index) { set(zones[index]); }
-              ),
-              scale
-          )
-      );
-      content.addChild(std::move(now));
-
-      auto how = pieces::pairs(scale);
-      how->addChild(switchLine(i18n::tr("settings.datetime.automatic"), td.ntp(), scale, ctx.setNtp));
+      auto how = group::card(scale);
+      how->addChild(switchRow(i18n::tr("settings.datetime.automatic"), td.ntp(), scale, ctx.setNtp));
       if (!td.ntp()) {
         const std::int64_t usec =
             td.timeUsec() > 0 ? td.timeUsec() : static_cast<std::int64_t>(std::time(nullptr)) * 1'000'000;
-        how->addChild(
-            pieces::line(
-                {}, i18n::tr("settings.datetime.set-time"),
-                ui::input({
-                    .value = formatUtc(usec),
-                    .placeholder = std::string("YYYY-MM-DD HH:MM:SS"),
-                    .fontSize = Style::fontSizeBody * scale,
-                    .controlHeight = Style::controlHeight * scale,
-                    .width = kInputWidth * scale,
-                    .onSubmit = [set = ctx.setTimeText](const std::string& text) { set(text); },
-                }),
-                scale
-            )
-        );
+        how->addChild(group::row(
+            i18n::tr("settings.datetime.set-time"),
+            ui::input({
+                .value = formatUtc(usec),
+                .placeholder = std::string("YYYY-MM-DD HH:MM:SS"),
+                .fontSize = Style::fontSizeBody * scale,
+                .controlHeight = Style::controlHeight * scale,
+                .width = kInputWidth * scale,
+                .onSubmit = [set = ctx.setTimeText](const std::string& text) { set(text); },
+            }),
+            scale
+        ));
       }
+      // The current zone always shows, also before the time service answers or when its list lacks the zone.
+      std::vector<std::string> zones = td.timezones();
+      const std::string zone = td.timezone().empty() ? zoneName() : td.timezone();
+      auto zoneIt = std::ranges::find(zones, zone);
+      if (zoneIt == zones.end() && !zone.empty()) {
+        zones.insert(zones.begin(), zone);
+        zoneIt = zones.begin();
+      }
+      how->addChild(group::row(
+          i18n::tr("settings.datetime.timezone"),
+          select(
+              zones, zoneIt != zones.end() ? std::optional<std::size_t>(zoneIt - zones.begin()) : std::nullopt, scale,
+              [set = ctx.setTimezone, zones](std::size_t index) { set(zones[index]); }
+          ),
+          scale
+      ));
+      group::rule(*how, scale);
       content.addChild(std::move(how));
       if (!td.lastError().empty()) {
         content.addChild(pieces::note(td.lastError(), scale, ColorRole::DangerText));
       }
     }
 
-    void addFormats(Flex& content, const SettingsDateTimeContext& ctx, const RowPieces& rows) {
+    // How the date is written, what the calendar shows and reminds of: what "More" by the accounts holds.
+    void addCalendarMore(Flex& card, const SettingsDateTimeContext& ctx, const RowPieces& rows) {
       const float scale = ctx.scale;
-      const ShellConfig& shell = ctx.config->shell;
+      const Config& cfg = *ctx.config;
+      const auto writes = [set = ctx.setOverride](std::vector<std::string> path) {
+        return [set, path = std::move(path)](bool on) { set(path, on); };
+      };
       const std::time_t now = std::time(nullptr);
-      content.addChild(pieces::heading(i18n::tr("settings.datetime.formats"), scale));
-      auto formatPieces = pieces::pairs(scale);
-      rows.add(
-          *formatPieces,
-          pieces::titled(
-              i18n::tr("settings.datetime.clock"),
-              ui::segmented({
-                  .options =
-                      std::vector<ui::SegmentedOption>{
-                          {.label = formatLocal(kClock24, now)},
-                          {.label = formatLocal(kClock12, now)},
-                      },
-                  .selectedIndex = formatIs24Hour(shell.timeFormat) ? std::size_t{0} : std::size_t{1},
-                  .scale = scale,
-                  .equalSegmentWidths = true,
-                  .onChange = [set = ctx.setOverride, format = shell.timeFormat](
-                                  std::size_t index
-                              ) { set({"shell", "time_format"}, formatWithHourCycle(format, index == 0)); },
-              }),
-              scale
-          ),
-          {rows.row("shell.time_format")}
-      );
-
       std::vector<std::string> formats(kDatePresets.begin(), kDatePresets.end());
       std::vector<std::string> labels;
       for (const auto& format : formats) {
         labels.push_back(formatLocal(format.c_str(), now));
       }
-      auto current = std::ranges::find(formats, shell.dateFormat);
+      auto current = std::ranges::find(formats, cfg.shell.dateFormat);
       if (current == formats.end()) {
-        formats.push_back(shell.dateFormat);
-        labels.push_back(formatLocal(shell.dateFormat.c_str(), now));
+        formats.push_back(cfg.shell.dateFormat);
+        labels.push_back(formatLocal(cfg.shell.dateFormat.c_str(), now));
         current = formats.end() - 1;
       }
       const auto selected = static_cast<std::size_t>(current - formats.begin());
       rows.add(
-          *formatPieces,
-          pieces::titled(
+          card,
+          group::row(
               i18n::tr("settings.datetime.bar-date"),
               select(
                   std::move(labels), selected, scale,
@@ -276,132 +324,127 @@ namespace settings {
           ),
           {rows.row("shell.date_format")}
       );
-      content.addChild(std::move(formatPieces));
-    }
-
-    void addCalendar(Flex& content, const SettingsDateTimeContext& ctx, const RowPieces& rows) {
-      const float scale = ctx.scale;
-      const Config& cfg = *ctx.config;
-      const auto writes = [set = ctx.setOverride](std::vector<std::string> path) {
-        return [set, path = std::move(path)](bool on) { set(path, on); };
-      };
-      content.addChild(pieces::heading(i18n::tr("settings.datetime.calendar"), scale));
-      auto shows = pieces::pairs(scale);
-      auto weekday = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-      weekday->addChild(makeLabel(firstWeekday(), Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label2)));
-      weekday->addChild(chevronButton(i18n::tr("settings.datetime.first-weekday"), scale, ctx.openRegion));
-      shows->addChild(pieces::line({}, i18n::tr("settings.datetime.first-weekday"), std::move(weekday), scale));
+      card.addChild(group::link(i18n::tr("settings.datetime.first-weekday"), firstWeekday(), scale, ctx.openRegion));
       rows.add(
-          *shows,
-          switchLine(
+          card,
+          switchRow(
               i18n::tr("settings.datetime.week-numbers"), cfg.controlCenter.calendarTab.showWeekNumbers, scale,
               writes({"control_center", "calendar", "show_week_numbers"})
           ),
           {rows.row("control_center.calendar.show_week_numbers")}
       );
-      shows->addChild(switchLine(
+      card.addChild(switchRow(
           i18n::tr("settings.datetime.nepali-calendar"), cfg.controlCenter.calendarTab.nepaliCalendar, scale,
           writes({"control_center", "calendar", "nepali_calendar"})
       ));
+      if (cfg.calendar.enabled) {
+        rows.add(
+            card,
+            switchRow(
+                i18n::tr("settings.datetime.events"), cfg.calendar.enabled, scale, writes({"calendar", "enabled"})
+            ),
+            {rows.row("calendar.enabled")}
+        );
+        card.addChild(switchRow(
+            i18n::tr("settings.datetime.show-events"), cfg.controlCenter.calendarTab.showEventsCard, scale,
+            writes({"control_center", "calendar", "show_events_card"})
+        ));
+        rows.control(card, rows.row("calendar.dedupe_events"), i18n::tr("settings.datetime.merge-events"));
+        rows.add(
+            card,
+            switchRow(
+                i18n::tr("settings.datetime.reminders"), cfg.calendar.reminders.enabled, scale,
+                writes({"calendar", "reminders", "enabled"})
+            ),
+            {rows.row("calendar.reminders.enabled")}
+        );
+        rows.control(
+            card, rows.row("calendar.reminders.default_lead_minutes"), i18n::tr("settings.datetime.remind-before")
+        );
+      }
       rows.add(
-          *shows,
-          switchLine(
-              i18n::tr("settings.datetime.events"), cfg.calendar.enabled, scale, writes({"calendar", "enabled"})
-          ),
-          {rows.row("calendar.enabled")}
-      );
-      rows.add(
-          *shows,
-          switchLine(
+          card,
+          switchRow(
               i18n::tr("settings.datetime.note-reminders"), cfg.notes.reminders, scale, writes({"notes", "reminders"})
           ),
           {rows.row("notes.reminders")}
       );
-      content.addChild(std::move(shows));
-      if (!cfg.calendar.enabled) {
-        return;
+      if (const SettingEntry* rtc = rows.row("datetime.local_rtc"); rtc != nullptr) {
+        rows.control(card, rtc, rtc->title);
       }
-
-      std::unique_ptr<Node> add;
-      if (ctx.addAccount) {
-        add = plainButton(i18n::tr("settings.datetime.add-account"), ButtonVariant::Default, scale, ctx.addAccount);
-      }
-      content.addChild(pieces::heading(i18n::tr("settings.datetime.accounts"), scale, std::move(add)));
-      auto accounts = pieces::pairs(scale);
-      for (const auto& account : ctx.accounts) {
-        accounts->addChild(
-            pieces::app(
-                symbol("calendar", Tokens::spaceP20 * scale, ColorRole::Label2), account.name,
-                chevronButton(account.name, scale, account.open),
-                ui::label({
-                    .text = account.status,
-                    .fontSize = Style::fontSizeCaption * scale,
-                    .color = colorSpecFromRole(ColorRole::Label2),
-                    .maxLines = 1,
-                    .ellipsize = TextEllipsize::End,
-                }),
-                scale
-            )
-        );
-      }
-      if (accounts->children().empty()) {
-        content.addChild(pieces::note(i18n::tr("settings.datetime.no-accounts"), scale));
-      } else {
-        content.addChild(std::move(accounts));
-      }
-
-      // Where the events are kept, when that needs a hand.
-      rows.buttons(content, SettingsSection::Calendar);
-
-      content.addChild(pieces::heading(i18n::tr("settings.datetime.events"), scale));
-      auto events = pieces::pairs(scale);
-      events->addChild(switchLine(
-          i18n::tr("settings.datetime.show-events"), cfg.controlCenter.calendarTab.showEventsCard, scale,
-          writes({"control_center", "calendar", "show_events_card"})
-      ));
-      rows.line(*events, rows.row("calendar.dedupe_events"), i18n::tr("settings.datetime.merge-events"));
-      rows.add(
-          *events,
-          switchLine(
-              i18n::tr("settings.datetime.reminders"), cfg.calendar.reminders.enabled, scale,
-              writes({"calendar", "reminders", "enabled"})
-          ),
-          {rows.row("calendar.reminders.enabled")}
-      );
-      rows.line(
-          *events, rows.row("calendar.reminders.default_lead_minutes"), i18n::tr("settings.datetime.remind-before")
-      );
-      content.addChild(std::move(events));
     }
 
-    void addWeather(Flex& content, const SettingsDateTimeContext& ctx, const RowPieces& rows) {
-      const SettingEntry* on = rows.row("weather.enabled");
-      if (on == nullptr) {
-        return;
+    void addCalendar(Flex& content, const SettingsDateTimeContext& ctx, const RowPieces& rows) {
+      const float scale = ctx.scale;
+      const Config& cfg = *ctx.config;
+      const bool more = rows.opened(
+          ctx.parts, "calendar-more",
+          {rows.row("shell.date_format"), rows.row("control_center.calendar.show_week_numbers"),
+           rows.row("calendar.dedupe_events"), rows.row("calendar.reminders.enabled"),
+           rows.row("calendar.reminders.default_lead_minutes"), rows.row("notes.reminders"),
+           rows.row("datetime.local_rtc")}
+      );
+      Flex& card = group::add(
+          content, i18n::tr("settings.datetime.accounts"), scale,
+          rows.more(ctx.parts, "calendar-more", i18n::tr("settings.datetime.calendar"))
+      );
+      if (cfg.calendar.enabled) {
+        for (const auto& account : ctx.accounts) {
+          auto row = group::link(account.name, account.status, scale, account.open);
+          lead(*row, "calendar", scale);
+          card.addChild(std::move(row));
+        }
+        if (ctx.addAccount) {
+          card.addChild(group::row(
+              i18n::tr("settings.datetime.add-account"),
+              iconButton("plus", i18n::tr("settings.datetime.add-account"), scale, ctx.addAccount), scale
+          ));
+        }
+      } else {
+        rows.add(
+            card,
+            switchRow(
+                i18n::tr("settings.datetime.events"), false, scale,
+                [set = ctx.setOverride](bool on) { set({"calendar", "enabled"}, on); }
+            ),
+            {rows.row("calendar.enabled")}
+        );
       }
-      content.addChild(pieces::heading(on->title, ctx.scale));
-      auto weather = pieces::pairs(ctx.scale);
-      rows.line(*weather, on, i18n::tr("settings.datetime.show-weather"));
-      rows.line(*weather, rows.row("weather.unit"), i18n::tr("settings.datetime.weather-unit"));
-      content.addChild(std::move(weather));
-      content.addChild(pieces::note(i18n::tr("settings.datetime.weather-note"), ctx.scale));
+      if (more) {
+        addCalendarMore(card, ctx, rows);
+      }
+      group::rule(card, scale);
+      // Where the events are kept, when that needs a hand.
+      rows.buttons(content, SettingsSection::Calendar);
     }
 
   } // namespace
 
   void addSettingsDateTime(Flex& content, const SettingsDateTimeContext& ctx) {
     const RowPieces rows(*ctx.factory, ctx.rows);
-    addTime(content, ctx);
+    addTime(content, ctx, rows);
     if (ctx.config != nullptr && ctx.setOverride) {
-      addFormats(content, ctx, rows);
       addCalendar(content, ctx, rows);
-      addWeather(content, ctx, rows);
     }
-    if (const SettingEntry* rtc = rows.row("datetime.local_rtc"); rtc != nullptr) {
-      content.addChild(pieces::heading(i18n::tr("settings.datetime.other-system"), ctx.scale));
-      rows.line(content, rtc, rtc->title);
-      content.addChild(pieces::note(i18n::tr("settings.datetime.local-rtc-description"), ctx.scale));
+  }
+
+  void addSettingsWeather(
+      Flex& content, SettingsControlFactory& factory, std::vector<const SettingEntry*> entries,
+      const std::function<void()>& openPrivacy
+  ) {
+    const RowPieces rows(factory, std::move(entries));
+    const SettingEntry* on = rows.row("weather.enabled");
+    if (on == nullptr) {
+      return;
     }
+    const float scale = rows.scale();
+    Flex& card = group::add(content, on->title, scale);
+    rows.control(card, on, i18n::tr("settings.datetime.show-weather"));
+    rows.control(card, rows.row("weather.unit"), i18n::tr("settings.datetime.weather-unit"));
+    card.addChild(group::link(
+        i18n::tr("settings.datetime.weather-where"), i18n::tr("settings.pages.privacy"), scale, openPrivacy
+    ));
+    group::rule(card, scale);
   }
 
 } // namespace settings

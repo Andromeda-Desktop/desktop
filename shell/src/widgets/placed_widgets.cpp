@@ -9,6 +9,7 @@
 #include "scripting/plugin_manager.h"
 #include "scripting/plugin_registry.h"
 #include "time/time_format.h"
+#include "widgets/desktop_widget_form.h"
 
 #include <algorithm>
 #include <array>
@@ -24,18 +25,7 @@ namespace widgets {
 
     constexpr Logger kLog("config");
 
-    DesktopWidgetState readPlacedWidget(std::string_view id, const toml::table& widgetTable, const PlacedKind& kind) {
-      DesktopWidgetState widget;
-      widget.id = std::string(id);
-      if (auto explicitId = widgetTable["id"].value<std::string>()) {
-        widget.id = *explicitId;
-      }
-      if (auto type = widgetTable["type"].value<std::string>()) {
-        widget.type = *type;
-      }
-      if (auto output = widgetTable["output"].value<std::string>()) {
-        widget.outputName = *output;
-      }
+    void readPlacement(const toml::table& widgetTable, std::string_view /*context*/, DesktopWidgetState& widget) {
       if (auto cx = schema::finiteDouble(widgetTable["cx"])) {
         widget.cx = static_cast<float>(*cx);
       }
@@ -63,6 +53,25 @@ namespace widgets {
       if (auto flipY = widgetTable["flip_y"].value<bool>()) {
         widget.flipY = *flipY;
       }
+    }
+
+    void readPlacement(const toml::table& widgetTable, std::string_view context, GridWidgetState& widget) {
+      widget.spot = readDesktopSpot(widgetTable, context);
+    }
+
+    template <typename Widget>
+    Widget readPlacedWidget(std::string_view id, const toml::table& widgetTable, const PlacedKind& kind) {
+      Widget widget;
+      widget.id = std::string(id);
+      if (auto explicitId = widgetTable["id"].value<std::string>()) {
+        widget.id = *explicitId;
+      }
+      if (auto type = widgetTable["type"].value<std::string>()) {
+        widget.type = *type;
+      }
+      if (auto output = widgetTable["output"].value<std::string>()) {
+        widget.outputName = *output;
+      }
       if (auto enabled = widgetTable["enabled"].value<bool>()) {
         widget.enabled = *enabled;
       }
@@ -73,10 +82,9 @@ namespace widgets {
           }
         }
       }
-      settings::checkColorSettings(
-          kind.schemaOf(widget.type, nullptr), widget.settings,
-          std::string(kind.section) + ".widget." + widget.id + ".settings."
-      );
+      const std::string context = std::string(kind.section) + ".widget." + widget.id;
+      settings::checkColorSettings(kind.schemaOf(widget.type, nullptr), widget.settings, context + ".settings.");
+      readPlacement(widgetTable, context, widget);
       return widget;
     }
 
@@ -160,12 +168,31 @@ namespace widgets {
       return keys;
     }
 
-    // Compares numbers by value: 1 and 1.0 are the same setting.
-    bool samePlacedWidget(const DesktopWidgetState& a, const DesktopWidgetState& b) {
-      return a.id == b.id
-          && a.type == b.type
-          && a.outputName == b.outputName
-          && a.cx == b.cx
+    bool isWidgetKey(std::string_view key, const PlacedKind& kind) {
+      return placedWidgetKeys().contains(std::string(key))
+          || (kind.gridVersion != 0 && std::ranges::contains(kGridSpotKeys, key));
+    }
+
+    // The grid keys of a widget; the parser reads a wrong one as 0, or as the small size.
+    void validateGridSpot(const toml::table& widget, const std::string& base, schema::Diagnostics& diag) {
+      for (const std::string_view key : kGridSpotKeys) {
+        const toml::node* node = widget.get(key);
+        if (node == nullptr) {
+          continue;
+        }
+        if (key == "size") {
+          const auto name = node->value<std::string_view>();
+          if (!name || !widgetSizeFromName(*name)) {
+            diag.warn(schema::joinPath(base, key), "unknown widget size");
+          }
+        } else if (!node->is_integer()) {
+          schema::warnWrongType(diag, schema::joinPath(base, key), *node, "an integer");
+        }
+      }
+    }
+
+    bool samePlacement(const DesktopWidgetState& a, const DesktopWidgetState& b) {
+      return a.cx == b.cx
           && a.cy == b.cy
           && a.placementWidth == b.placementWidth
           && a.placementHeight == b.placementHeight
@@ -173,16 +200,22 @@ namespace widgets {
           && a.boxHeight == b.boxHeight
           && a.rotationRad == b.rotationRad
           && a.flipX == b.flipX
-          && a.flipY == b.flipY
+          && a.flipY == b.flipY;
+    }
+
+    bool samePlacement(const GridWidgetState& a, const GridWidgetState& b) { return a.spot == b.spot; }
+
+    // Compares numbers by value: 1 and 1.0 are the same setting.
+    template <typename Widget> bool samePlacedWidget(const Widget& a, const Widget& b) {
+      return a.id == b.id
+          && a.type == b.type
+          && a.outputName == b.outputName
+          && samePlacement(a, b)
           && a.enabled == b.enabled
           && andromeda::config::storedSettingsEqual(a.settings, b.settings);
     }
 
-    // `full`: with the keys that a widget at its defaults may leave out.
-    toml::table placedWidgetTable(const DesktopWidgetState& widget, bool full) {
-      toml::table table;
-      table.insert_or_assign("type", widget.type);
-      table.insert_or_assign("output", widget.outputName);
+    void insertPlacement(toml::table& table, const DesktopWidgetState& widget) {
       table.insert_or_assign("cx", static_cast<double>(widget.cx));
       table.insert_or_assign("cy", static_cast<double>(widget.cy));
       table.insert_or_assign("placement_width", static_cast<double>(widget.placementWidth));
@@ -196,6 +229,16 @@ namespace widgets {
       if (widget.flipY) {
         table.insert_or_assign("flip_y", true);
       }
+    }
+
+    void insertPlacement(toml::table& table, const GridWidgetState& widget) { writeDesktopSpot(table, widget.spot); }
+
+    // `full`: with the keys that a widget at its defaults may leave out.
+    template <typename Widget> toml::table placedWidgetTable(const Widget& widget, bool full) {
+      toml::table table;
+      table.insert_or_assign("type", widget.type);
+      table.insert_or_assign("output", widget.outputName);
+      insertPlacement(table, widget);
       if (full || !widget.enabled) {
         table.insert_or_assign("enabled", widget.enabled);
       }
@@ -217,8 +260,9 @@ namespace widgets {
       return table;
     }
 
+    template <typename Widget>
     void writePlacement(
-        toml::table& section, const DesktopWidgetsGridState& grid, const std::vector<DesktopWidgetState>& widgets
+        toml::table& section, const DesktopWidgetsGridState& grid, const std::vector<Widget>& widgets
     ) {
       section.insert_or_assign("grid", gridTable(grid));
       toml::table widgetTable;
@@ -267,9 +311,10 @@ namespace widgets {
 
   } // namespace
 
+  template <typename Widget>
   void detail::readPlacedWidgets(
       const toml::table& section, const PlacedKind& kind, bool& enabled, std::int32_t& schemaVersion,
-      DesktopWidgetsGridState& grid, std::vector<DesktopWidgetState>& widgets
+      DesktopWidgetsGridState& grid, std::vector<Widget>& widgets
   ) {
     if (auto v = section["enabled"].value<bool>()) {
       enabled = *v;
@@ -292,16 +337,16 @@ namespace widgets {
     if (widgetsTable == nullptr) {
       return;
     }
-    std::vector<DesktopWidgetState> parsedWidgets;
+    std::vector<Widget> parsedWidgets;
     parsedWidgets.reserve(widgetsTable->size());
     for (const auto& [idNode, widgetNode] : *widgetsTable) {
       const auto* widgetTable = widgetNode.as_table();
       if (widgetTable == nullptr) {
         continue;
       }
-      DesktopWidgetState widget;
+      Widget widget;
       try {
-        widget = readPlacedWidget(idNode.str(), *widgetTable, kind);
+        widget = readPlacedWidget<Widget>(idNode.str(), *widgetTable, kind);
       } catch (const std::exception& e) {
         kLog.warn("{}.widget.{}: {}", kind.section, idNode.str(), e.what());
         continue;
@@ -351,6 +396,9 @@ namespace widgets {
     }
     const std::string prefix(kind.section);
     validateSectionTypes(*section, prefix, diag);
+    if (kind.gridVersion != 0 && (*section)["schema_version"].value_or(std::int64_t{0}) > kind.gridVersion) {
+      diag.warn(prefix + ".schema_version", "made by a newer version: the widget layout is read-only");
+    }
     static const std::unordered_set<std::string> kTopLevel = {
         "enabled", "schema_version", "grid", "widget", "widget_order"
     };
@@ -377,10 +425,6 @@ namespace widgets {
     if (widgets == nullptr) {
       return;
     }
-    static const std::unordered_set<std::string> kWidgetKeys = {
-        "id",        "type",       "output",   "cx",     "cy",     "placement_width", "placement_height",
-        "box_width", "box_height", "rotation", "flip_x", "flip_y", "enabled",         "settings",
-    };
     for (const auto& [id, node] : *widgets) {
       const auto* tbl = node.as_table();
       if (tbl == nullptr) {
@@ -390,9 +434,12 @@ namespace widgets {
       const std::string base = prefix + ".widget." + idStr;
       for (const auto& [key, value] : *tbl) {
         (void)value;
-        if (!kWidgetKeys.contains(std::string(key.str()))) {
+        if (!isWidgetKey(key.str(), kind)) {
           diag.warn(base + "." + std::string(key.str()), "unknown setting");
         }
+      }
+      if (kind.gridVersion != 0) {
+        validateGridSpot(*tbl, base, diag);
       }
       const std::string type = (*tbl)["type"].value<std::string>().value_or("");
       auto& pluginRegistry =
@@ -423,16 +470,17 @@ namespace widgets {
     }
   }
 
+  template <typename Widget>
   bool restorePlacedWidget(
-      std::vector<DesktopWidgetState>& candidate, const std::vector<DesktopWidgetState>& active,
+      std::vector<Widget>& candidate, const std::vector<Widget>& active,
       const PlacedKind& kind, std::string_view ownerPath
   ) {
     const auto id = andromeda::config::componentOwnerId(ownerPath, std::string(kind.section) + ".widget.");
     if (!id.has_value()) {
       return false;
     }
-    const auto candidateWidget = std::ranges::find(candidate, *id, &DesktopWidgetState::id);
-    const auto activeWidget = std::ranges::find(active, *id, &DesktopWidgetState::id);
+    const auto candidateWidget = std::ranges::find(candidate, *id, &Widget::id);
+    const auto activeWidget = std::ranges::find(active, *id, &Widget::id);
     if (activeWidget != active.end()) {
       if (candidateWidget != candidate.end()) {
         *candidateWidget = *activeWidget;
@@ -445,13 +493,15 @@ namespace widgets {
     return true;
   }
 
-  bool detail::samePlacedWidgets(const std::vector<DesktopWidgetState>& a, const std::vector<DesktopWidgetState>& b) {
-    return std::ranges::equal(a, b, samePlacedWidget);
+  template <typename Widget>
+  bool detail::samePlacedWidgets(const std::vector<Widget>& a, const std::vector<Widget>& b) {
+    return std::ranges::equal(a, b, samePlacedWidget<Widget>);
   }
 
+  template <typename Widget>
   toml::table detail::writePlacedSection(
       bool enabled, std::int32_t schemaVersion, const DesktopWidgetsGridState& grid,
-      const std::vector<DesktopWidgetState>& widgets
+      const std::vector<Widget>& widgets
   ) {
     toml::table table;
     table.insert_or_assign("enabled", enabled);
@@ -473,8 +523,8 @@ namespace widgets {
     return table;
   }
 
-  bool detail::knowsPlacedPath(const std::vector<std::string>& path, bool knowsWidgetPaths) {
-    if (!knowsWidgetPaths) {
+  bool detail::knowsPlacedPath(const std::vector<std::string>& path, const PlacedKind& kind) {
+    if (!kind.knowsWidgetPaths) {
       return false;
     }
     if (path.size() == 2 && path[1] == "widget_order") {
@@ -486,20 +536,50 @@ namespace widgets {
     if (path.size() <= 3) {
       return true;
     }
-    if (!placedWidgetKeys().contains(path[3])) {
+    if (!isWidgetKey(path[3], kind)) {
       return false;
     }
     return path.size() == 4 || path[3] == "settings";
   }
 
-  void detail::listPlacedPaths(std::string_view section, std::vector<std::string>& paths) {
-    paths.push_back(schema::joinPath(section, "widget_order"));
+  void detail::listPlacedPaths(const PlacedKind& kind, std::vector<std::string>& paths) {
+    const std::string widget = schema::joinPath(kind.section, "widget.<id>");
+    paths.push_back(schema::joinPath(kind.section, "widget_order"));
     for (const std::string& key : placedWidgetKeys()) {
       if (key != "settings") {
-        paths.push_back(schema::joinPath(schema::joinPath(section, "widget.<id>"), key));
+        paths.push_back(schema::joinPath(widget, key));
+      }
+    }
+    if (kind.gridVersion != 0) {
+      for (const std::string_view key : kGridSpotKeys) {
+        paths.push_back(schema::joinPath(widget, key));
       }
     }
   }
+
+  template bool restorePlacedWidget(
+      std::vector<DesktopWidgetState>&, const std::vector<DesktopWidgetState>&, const PlacedKind&, std::string_view
+  );
+  template bool restorePlacedWidget(
+      std::vector<GridWidgetState>&, const std::vector<GridWidgetState>&, const PlacedKind&, std::string_view
+  );
+  template void detail::readPlacedWidgets(
+      const toml::table&, const PlacedKind&, bool&, std::int32_t&, DesktopWidgetsGridState&,
+      std::vector<DesktopWidgetState>&
+  );
+  template void detail::readPlacedWidgets(
+      const toml::table&, const PlacedKind&, bool&, std::int32_t&, DesktopWidgetsGridState&,
+      std::vector<GridWidgetState>&
+  );
+  template bool
+  detail::samePlacedWidgets(const std::vector<DesktopWidgetState>&, const std::vector<DesktopWidgetState>&);
+  template bool detail::samePlacedWidgets(const std::vector<GridWidgetState>&, const std::vector<GridWidgetState>&);
+  template toml::table detail::writePlacedSection(
+      bool, std::int32_t, const DesktopWidgetsGridState&, const std::vector<DesktopWidgetState>&
+  );
+  template toml::table detail::writePlacedSection(
+      bool, std::int32_t, const DesktopWidgetsGridState&, const std::vector<GridWidgetState>&
+  );
 
   namespace {
     const schema::Schema<DesktopWidgetsGridState>& desktopWidgetsGridSchema() {
@@ -541,11 +621,37 @@ namespace widgets {
     return s;
   }
 
+  namespace {
+    // Widgets placed freely, from before the grid.
+    bool holdsOldLayout(const toml::table& section) {
+      const toml::table* widgets = section["widget"].as_table();
+      return widgets != nullptr
+          && !widgets->empty()
+          && section["schema_version"].value_or(std::int64_t{2}) < kDesktopWidgetsSchemaVersion;
+    }
+  } // namespace
+
+  bool desktopWidgetsInOverrides(const ConfigService& config) {
+    return config.hasOverride({"desktop_widgets", "widget"}) || config.hasOverride({"desktop_widgets", "widget_order"});
+  }
+
   bool setDesktopWidgetsState(ConfigService& config, const DesktopWidgetsConfig& state) {
     return config.editOverrides(
-        [state](OverrideDraft& draft) {
+        [&config, state](OverrideDraft& draft) {
+          // A layout from a newer release holds forms this one does not know: it is never overwritten.
+          if (config.config().features.get<DesktopWidgetsConfig>().schemaVersion > kDesktopWidgetsSchemaVersion) {
+            return false;
+          }
           const toml::node* node = draft.find({"desktop_widgets"});
           const toml::table* held = node != nullptr ? node->as_table() : nullptr;
+          if (held != nullptr
+              && holdsOldLayout(*held)
+              && config.copyOverrideSection("desktop_widgets", "desktop-widgets-v2.toml", [&config, state] {
+                   setDesktopWidgetsState(config, state);
+                 })) {
+            draft.postpone();
+            return true;
+          }
           toml::table section = held != nullptr ? *held : toml::table{};
           section.insert_or_assign("schema_version", static_cast<std::int64_t>(state.schemaVersion));
           writePlacement(section, state.grid, state.widgets);

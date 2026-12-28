@@ -84,7 +84,7 @@ namespace {
     const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
     std::vector<std::filesystem::path> paths;
     if (!ec) {
-      paths.emplace_back(exe.parent_path() / "subprojects/libdesk-system/noctalia-calc.so");
+      paths.emplace_back(exe.parent_path() / "subprojects/andromeda-services/noctalia-calc.so");
     }
     paths.emplace_back(std::filesystem::path(NOCTALIA_INSTALL_PREFIX) / NOCTALIA_INSTALL_LIBDIR / "noctalia/noctalia-calc.so");
     return paths;

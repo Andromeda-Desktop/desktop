@@ -101,7 +101,8 @@ label = "Suspend then hibernate now"
     std::string body;
   };
   std::vector<Notice> notices;
-  service_notice::setSink([&](service_notice::Level level, std::string app, std::string title, std::string body) {
+  service_notice::setSink([&](service_notice::Level level, std::string app, std::string title, std::string body,
+                              NoticeTarget) {
     notices.push_back({level, std::move(app), std::move(title), std::move(body)});
   });
   auto check = [&](const char* action, const char* verb, const char* can, Mode mode, bool dispatch,

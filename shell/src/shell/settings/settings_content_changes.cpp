@@ -1,8 +1,10 @@
 #include "shell/settings/settings_content_changes.h"
 
 #include "compositors/settings_writes.h"
+#include "shell/settings/settings_group.h"
 #include "config/config_service.h"
 #include "i18n/i18n.h"
+#include "render/scene/input_area.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_content_gestures.h"
 #include "shell/settings/settings_page_rows.h"
@@ -394,55 +396,65 @@ namespace settings {
   }
 
   void addSettingsChanges(Flex& content, const SettingsChangesContext& ctx) {
-    if (ctx.records.empty()) {
-      page_rows::addEmptyState(
-          content, "history", i18n::tr("settings.changes.empty"), ctx.scale, i18n::tr("settings.changes.empty-hint")
-      );
-      return;
+    if (ctx.undone != nullptr && ctx.putBack) {
+      auto card = group::card(ctx.scale);
+      card->addChild(group::row(
+          i18n::tr("settings.changes.just-undone", "setting", describeChange(*ctx.undone, ctx.registry, ctx.defaults).title),
+          group::button(i18n::tr("settings.changes.put-back"), ButtonVariant::Default, ctx.scale, ctx.putBack),
+          ctx.scale
+      ));
+      content.addChild(std::move(card));
     }
-
+    // A value written as the one it already had by default moved nothing the person sees.
+    std::vector<ChangeText> texts(ctx.records.size());
     std::vector<Day> days;
+    std::size_t listed = 0;
     for (std::size_t i = ctx.records.size(); i-- > 0;) {
+      texts[i] = describeChange(ctx.records[i], ctx.registry, ctx.defaults);
+      if (!texts[i].before.empty() && texts[i].before == texts[i].after && texts[i].others == 0) {
+        continue;
+      }
+      ++listed;
       std::string caption = dayCaption(static_cast<std::time_t>(ctx.records[i].time), ctx.now);
       if (days.empty() || days.back().caption != caption) {
         days.push_back({.caption = std::move(caption)});
       }
       days.back().records.push_back(i);
     }
+    if (days.empty()) {
+      page_rows::addEmptyState(
+          content, "history", i18n::tr("settings.changes.empty"), ctx.scale, i18n::tr("settings.changes.empty-hint")
+      );
+      return;
+    }
 
     for (const Day& day : days) {
       std::unique_ptr<Node> undoDay;
       if (day.records.size() > 1) {
-        auto side = ui::row({.align = FlexAlign::Center, .flexGrow = 1.0F});
-        side->addChild(ui::spacer());
-        side->addChild(
-            page_rows::plainButton(
-                i18n::tr("settings.changes.undo-day"), ButtonVariant::Ghost, ctx.scale,
-                [undo = ctx.undo, records = day.records] { undo(records); }
-            )
+        undoDay = group::button(
+            i18n::tr("settings.changes.undo-day"), ButtonVariant::Ghost, ctx.scale,
+            [undo = ctx.undo, records = day.records] { undo(records); }
         );
-        undoDay = std::move(side);
       }
-      Flex* card = page_rows::addSection(content, day.caption, std::move(undoDay), ctx.scale);
+      Flex& card = group::add(content, day.caption, ctx.scale, std::move(undoDay));
       for (const std::size_t index : day.records) {
         const ChangeRecord& record = ctx.records[index];
-        const ChangeText text = describeChange(record, ctx.registry, ctx.defaults);
+        const ChangeText& text = texts[index];
         const SettingsPage* page = settingsPageFromId(text.page);
         std::string place = page != nullptr ? i18n::tr(settingsPageLabelKey(*page)) : std::string{};
         if (text.others > 0) {
           const std::string more = i18n::trp("settings.changes.others", static_cast<long>(text.others));
           place = place.empty() ? more : i18n::tr("settings.changes.place-and-others", "page", place, "others", more);
         }
-        Flex* row = page_rows::addTwoLineRow(
-            *card, page != nullptr ? page->glyph : "adjustments-horizontal", text.title, place, ctx.scale
-        );
+        const std::string when = clockText(static_cast<std::time_t>(record.time));
+        place = place.empty() ? when : place + " · " + when;
+        Flex* row = page_rows::addTwoLineRow(card, {}, text.title, std::move(place), ctx.scale);
+        row->setRadius(Style::scaledRadiusMd(ctx.scale));
         if (!text.before.empty()) {
           row->addChild(page_rows::valueText(text.before, ctx.scale));
-          row->addChild(
-              page_rows::symbol(
-                  Style::rtl() ? "arrow-left" : "arrow-right", Tokens::sizeSymbolInline * ctx.scale, ColorRole::Label3
-              )
-          );
+          row->addChild(page_rows::symbol(
+              Style::rtl() ? "chevron-left" : "chevron-right", Tokens::sizeSymbolInline * ctx.scale, ColorRole::Label3
+          ));
         }
         if (!text.after.empty()) {
           row->addChild(
@@ -454,14 +466,28 @@ namespace settings {
               })
           );
         }
-        row->addChild(page_rows::valueText(clockText(static_cast<std::time_t>(record.time)), ctx.scale));
-        row->addChild(
-            page_rows::plainButton(
-                i18n::tr("settings.changes.undo"), ButtonVariant::Default, ctx.scale,
-                [undo = ctx.undo, index] { undo({index}); }
-            )
-        );
+        Node* undo = row->addChild(group::button(
+            i18n::tr("settings.changes.undo"), ButtonVariant::Default, ctx.scale,
+            [undo = ctx.undo, index] { undo({index}); }
+        ));
+        // A press anywhere else goes to the setting's page, never to Undo.
+        undo->setZIndex(2);
+        row->setCover(ui::inputArea({.onClick = [open = ctx.openPage, id = text.page](const InputArea::PointerData&) {
+          if (open && !id.empty()) {
+            open(id);
+          }
+        }}));
       }
+      group::rule(card, ctx.scale);
+    }
+
+    if (ctx.undoAll) {
+      auto end = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .fillWidth = true});
+      end->addChild(group::button(
+          i18n::tr("settings.changes.undo-all"), ButtonVariant::Default, ctx.scale,
+          [ask = ctx.undoAll, count = listed] { ask(count); }
+      ));
+      content.addChild(std::move(end));
     }
   }
 

@@ -39,7 +39,7 @@ void LauncherWidget::create() {
         ui::glyph({
             .out = &m_glyph,
             .glyph = m_barGlyphId,
-            .glyphSize = Style::baseGlyphSize * m_contentScale,
+            .glyphSize = Tokens::componentBarIcon * m_contentScale,
             .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
         })
     );
@@ -68,13 +68,13 @@ void LauncherWidget::doLayout(Renderer& renderer, float /*containerWidth*/, floa
   }
 
   if (m_image != nullptr) {
-    // The image draws at baseGlyphSize x scale: icon_size rescales it.
-    const float scale = m_iconSize > 0 ? m_contentScale * static_cast<float>(m_iconSize) / Style::baseGlyphSize
+    // The image draws at the bar's icon size x scale: icon_size rescales it.
+    const float scale = m_iconSize > 0 ? m_contentScale * static_cast<float>(m_iconSize) / Tokens::componentBarIcon
                                        : m_contentScale;
     widget_custom_image::sync(*m_image, renderer, m_customImage, scale, widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
     fitCell(*node, *m_image);
   } else if (m_glyph != nullptr) {
-    m_glyph->setGlyphSize((m_iconSize > 0 ? static_cast<float>(m_iconSize) : Style::baseGlyphSize) * m_contentScale);
+    m_glyph->setGlyphSize((m_iconSize > 0 ? static_cast<float>(m_iconSize) : Tokens::componentBarIcon) * m_contentScale);
     m_glyph->setColor(widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)));
     m_glyph->measure(renderer);
     if (m_label != nullptr) {

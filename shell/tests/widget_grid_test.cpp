@@ -1,4 +1,4 @@
-#include "shell/desktop/widget_grid.h"
+#include "widgets/widget_grid.h"
 #include "tests/test_check.h"
 
 #include <algorithm>
@@ -22,6 +22,7 @@ namespace {
 
   using desktop_widgets::GridItem;
   using desktop_widgets::GridPlace;
+  using desktop_widgets::GridSpan;
   using desktop_widgets::GridSpec;
   using desktop_widgets::WidgetBox;
   using desktop_widgets::WidgetSize;
@@ -111,7 +112,13 @@ namespace {
       return makeGrid(columns, rows, kScales[static_cast<std::size_t>(roll(0, 3))]);
     }
 
-    WidgetSize randomSize() { return kSizes[static_cast<std::size_t>(roll(0, 3))]; }
+    // A named size, or a footprint of its own as a clock has.
+    GridSpan randomSize() {
+      if (roll(0, 2) == 0) {
+        return {roll(1, 6), roll(1, 3)};
+      }
+      return kSizes[static_cast<std::size_t>(roll(0, 3))];
+    }
 
     GridPlace randomPlace() {
       const int column = roll(-1, 12);
@@ -127,7 +134,7 @@ namespace {
     }
 
     void place() {
-      const WidgetSize size = randomSize();
+      const GridSpan size = randomSize();
       const auto free = desktop_widgets::nearestFree(m_spec, m_layout.shown, size, randomPlace());
       if (!free) {
         return;
@@ -151,7 +158,7 @@ namespace {
 
     void resizeOne() {
       const std::string id = randomId();
-      const WidgetSize size = randomSize();
+      const GridSpan size = randomSize();
       const Layout before = m_layout;
       if (!desktop_widgets::resize(m_spec, m_layout.shown, id, size)) {
         SEED_CHECK(m_layout == before);
@@ -217,6 +224,23 @@ namespace {
 
     TEST_CHECK((desktop_widgets::placeAt(spec, -500.0F, 9000.0F, WidgetSize::Small) == GridPlace{0, 2, 0}));
     TEST_CHECK((desktop_widgets::placeAt(spec, 9000.0F, -500.0F, WidgetSize::Large) == GridPlace{3, 0, 0}));
+  }
+
+  void checkSpans() {
+    const GridSpec spec = makeGrid(6, 3, 1.0F);
+    const WidgetBox wide = desktop_widgets::boxOf(spec, {1, 0, 0}, {3, 2});
+    TEST_CHECK(wide.x == 200.0F && wide.y == 24.0F && wide.width == 512.0F && wide.height == 336.0F);
+    TEST_CHECK(desktop_widgets::namedSize({1, 1}) == WidgetSize::Small);
+    TEST_CHECK(desktop_widgets::namedSize({2, 1}) == WidgetSize::Medium);
+    TEST_CHECK(desktop_widgets::namedSize({2, 2}) == WidgetSize::Large);
+    TEST_CHECK(desktop_widgets::namedSize(WidgetSize::Mini) == WidgetSize::Mini);
+    TEST_CHECK(!desktop_widgets::namedSize({3, 1}));
+    // A footprint takes every cell it covers.
+    const std::vector<GridItem> items{{"clock", {4, 2}, {0, 0, 0}}};
+    TEST_CHECK(!desktop_widgets::fits(spec, items, {"small", WidgetSize::Small, {3, 1, 0}}));
+    TEST_CHECK(desktop_widgets::fits(spec, items, {"small", WidgetSize::Small, {4, 1, 0}}));
+    TEST_CHECK((desktop_widgets::placeAt(spec, 9000.0F, 9000.0F, {4, 2}) == GridPlace{2, 1, 0}));
+    TEST_CHECK(!desktop_widgets::nearestFree(spec, {}, {7, 1}, {}));
   }
 
   void checkQuarters() {
@@ -305,6 +329,7 @@ namespace {
 
 int main() {
   checkGeometry();
+  checkSpans();
   checkQuarters();
   checkTies();
   checkFullGrid();

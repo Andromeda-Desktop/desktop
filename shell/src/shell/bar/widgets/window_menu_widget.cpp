@@ -152,7 +152,7 @@ void WindowMenuWidget::create() {
     area->addChild(ui::glyph({
         .out = &m_arrow,
         .glyph = m_barPosition == "bottom" ? "chevron-up" : "chevron-down",
-        .glyphSize = Tokens::sizeSymbol * m_contentScale,
+        .glyphSize = Tokens::componentBarIcon * m_contentScale,
     }));
     area->setVisible(false);
     area->setParticipatesInLayout(false);

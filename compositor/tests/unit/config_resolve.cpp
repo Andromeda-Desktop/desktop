@@ -641,6 +641,22 @@ ANDROMEDA_TEST(notesOnTopWindowOpensPinnedUnlessAUserRuleSaysOtherwise) {
   CHECK(!pinned("dev.andromeda.Notes", "on-top"));
 }
 
+ANDROMEDA_TEST(theSettingsWindowOpensFloatingUnlessAUserRuleSaysOtherwise) {
+  Config config;
+  const auto floating = [&config] {
+    return andromeda::resolveWindowRules(
+               config, "dev.andromeda.Settings", std::nullopt, std::nullopt, ContentType::None, {}, 0
+    )
+        .defaultFloating;
+  };
+  CHECK(floating() == true);
+  WindowRule tiled;
+  tiled.appIdPatterns.add("^dev.andromeda.Settings$");
+  tiled.defaultFloating = false;
+  config.windowRules.push_back(std::move(tiled));
+  CHECK(floating() == false);
+}
+
 ANDROMEDA_TEST(shellRulesWrittenWithTheOldNamesStillApply) {
   Config config;
   LayerRule bar;

@@ -8,7 +8,7 @@ project('andromeda-viewer', ['c', 'cpp'],
   ],
 )
 
-# Viewer (docs/apps.md §4, .agent/DESIGN-viewer.md): a libdesk-app client. PDFs decode in andromeda-preview's
+# Viewer (docs/apps.md §4, .agent/DESIGN-viewer.md): a andromeda-app-kit client. PDFs decode in andromeda-preview's
 # sandboxed helper; images through glycin, as in Quick Look.
 cpp = meson.get_compiler('cpp')
 if cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
@@ -77,7 +77,7 @@ test('signature', executable('signature_test', 'tests/signature_test.cpp', 'src/
 
 _gnutls = dependency('gnutls', version: '>=3.7')
 
-_desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
+_desk_app_sp = subproject('andromeda-app-kit', default_options: ['shared_app_lib=true'])
 _preview_sp = subproject('andromeda-preview')
 _preview_dep = _preview_sp.get_variable('preview_client_dep')
 
@@ -96,7 +96,7 @@ test('page_text', executable('page_text_test', 'tests/page_text_test.cpp', 'src/
   dependencies: _desk_app_sp.get_variable('desk_app_shared_dep').partial_dependency(compile_args: true, includes: true),
   cpp_args: _warnings))
 
-# With the Nepali calendar of libdesk-ui.
+# With the Nepali calendar of andromeda-ui.
 test('page_lines', executable('page_lines_test', 'tests/page_lines_test.cpp', 'src/page_lines.cpp',
   include_directories: include_directories('src'), dependencies: _desk_app_sp.get_variable('desk_app_shared_dep'),
   cpp_args: _warnings))

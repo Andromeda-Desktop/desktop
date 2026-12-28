@@ -27,7 +27,6 @@ class ClipboardService;
 class CompositorPlatform;
 class ConfigService;
 class IpcService;
-class FileManager1;
 class NotificationManager;
 class RenderContext;
 class SessionBus;
@@ -240,11 +239,6 @@ private:
   RenderContextSource m_renderContextSource;
   OpenSettingsEntry m_openSettingsEntry;
   ClipboardService* m_clipboard = nullptr;
-  std::unique_ptr<FileManager1> m_fileManager;
-  // Saved files by the id of their live "Screenshot saved" notification.
-  std::unordered_map<uint32_t, std::filesystem::path> m_savedNotifications;
-  // Opens the mark-up window again, by the id of the notification that offers it.
-  std::unordered_map<uint32_t, std::function<void()>> m_unfinished;
   // Before the overlay that shows what it finds. Null when no text can be read.
   std::unique_ptr<capture::ScreenText> m_text;
   std::unique_ptr<capture::CaptureOverlay> m_overlay;

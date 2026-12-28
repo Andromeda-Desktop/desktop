@@ -1,6 +1,6 @@
 #pragma once
 
-// D-Bus names every binary shares (C13): the compositor, libdesk-system, the shell and apps compile this header.
+// D-Bus names every binary shares (C13): the compositor, andromeda-services, the shell and apps compile this header.
 namespace busname {
 
   // The system daemon (system/crates/andromeda-system).

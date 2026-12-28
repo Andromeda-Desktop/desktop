@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_registry.h"
@@ -200,6 +201,7 @@ namespace settings {
     void addRow(Flex& body, const SettingsShortcutsContext& ctx, const Row& row) {
       const float scale = ctx.scale;
       auto line = page_rows::row(scale);
+      line->setMinHeight(metrics::kGroupRowHeight * scale);
       if (row.entry != nullptr && ctx.appIcon) {
         if (auto icon = ctx.appIcon(*row.entry, Tokens::sizeSymbolL * scale); icon != nullptr) {
           line->addChild(std::move(icon));
@@ -297,8 +299,11 @@ namespace settings {
     void addAddForm(Flex& pane, const SettingsShortcutsContext& ctx, const std::vector<Row>& rows) {
       const float scale = ctx.scale;
       ShortcutDraft* draft = &ctx.draft;
-      Flex* card = page_rows::addCard(pane, scale);
-      auto form = ui::column({.align = FlexAlign::Stretch, .gap = Style::spaceSm * scale, .padding = Style::spaceMd * scale, .fillWidth = true});
+      Flex* card = static_cast<Flex*>(pane.addChild(group::card(scale)));
+      // The card gives the room at the sides.
+      auto form = ui::column(
+          {.align = FlexAlign::Stretch, .gap = Style::spaceSm * scale, .paddingV = Style::spaceMd * scale, .fillWidth = true}
+      );
 
       const bool custom = draft->category == "custom";
       if (custom) {
@@ -467,7 +472,11 @@ namespace settings {
     const std::vector<Row> rows = collectRows(ctx);
 
     const RowPieces page(*ctx.factory, ctx.rows);
-    page.line(content, page.row("andromeda.general.mod_key"), i18n::tr("settings.shortcuts.main-key"));
+    if (const auto* mainKey = page.row("andromeda.general.mod_key"); mainKey != nullptr) {
+      auto keys = group::card(scale);
+      page.control(*keys, mainKey, i18n::tr("settings.shortcuts.main-key"));
+      content.addChild(std::move(keys));
+    }
 
     auto pane = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP12 * scale, .fillWidth = true});
     auto top = ui::row({.align = FlexAlign::Center, .gap = Style::spaceSm * scale, .fillWidth = true});
@@ -526,12 +535,13 @@ namespace settings {
       pane->addChild(makeLabel(text, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Label3)));
     }
     if (!shown.empty() || (browsing && !draft->adding)) {
-      Flex* card = page_rows::addCard(*pane, scale);
+      Flex* card = static_cast<Flex*>(pane->addChild(group::card(scale)));
       for (const Row* row : shown) {
         addRow(*card, ctx, *row);
       }
       if (browsing && !draft->adding) {
         auto add = page_rows::row(scale);
+        add->setMinHeight(metrics::kGroupRowHeight * scale);
         add->addChild(page_rows::plainButton(
             i18n::tr("settings.shortcuts.add-row"), ButtonVariant::Ghost, scale,
             [draft, rebuild = ctx.requestRebuild]() {
@@ -541,7 +551,7 @@ namespace settings {
         ));
         card->addChild(std::move(add));
       }
-      addSettingsRowSeparators(*card, scale);
+      group::rule(*card, scale);
     }
     if (browsing && draft->adding) {
       addAddForm(*pane, ctx, rows);

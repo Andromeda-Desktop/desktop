@@ -51,8 +51,8 @@ def replay(original, source, app):
         path.write_bytes(plistlib.dumps(info))
 
     shutil.copytree(original, app, symlinks=True, ignore=skip)
-    shutil.copytree(source / "libdesk-ui/assets", res / "assets", ignore=recipe["TOOLKIT_IGNORE"])
-    shutil.copytree(source / "libdesk-term/data/shell-integration", res / "shell-integration")
+    shutil.copytree(source / "andromeda-ui/assets", res / "assets", ignore=recipe["TOOLKIT_IGNORE"])
+    shutil.copytree(source / "andromeda-term/data/shell-integration", res / "shell-integration")
     shutil.copytree(source / "apps/terminal/themes", res / "themes")
     shutil.copy2(source / "tools/macos/fonts.conf", res / "fonts/fonts.conf")
     (res / "translations/terminal").mkdir(parents=True)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shell/settings/settings_content.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "wallpaper/wallpaper_selection.h"
 
 #include <functional>
@@ -36,10 +37,11 @@ namespace settings {
     SettingsControlFactory* factory = nullptr;
     Renderer* renderer = nullptr;
     std::string wallpaper;
+    OpenPart parts;
   };
 
-  // The Wallpaper page: the pictures, how one fills the screen and changes, the icons on the desktop, then the rare
-  // ones.
+  // The Wallpaper page: the picture in use with what is done to it, the pictures to choose from, then the row that opens
+  // the desktop's icons and widgets.
   void addSettingsWallpaper(Flex& content, const SettingsContentContext& ctx, WallpaperPickerContext picker);
 
 } // namespace settings

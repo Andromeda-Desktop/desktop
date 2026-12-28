@@ -1,8 +1,11 @@
+#include "config/config_service.h"
 #include "core/shared_worker.h"
 #include "dbus/system_bus.h"
 #include "i18n/i18n.h"
+#include "shell/settings/settings_content_datetime.h"
 #include "shell/settings/settings_content_language.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_pages.h"
 #include "shell/settings/settings_window.h"
 
 void SettingsWindow::addLanguageContent(
@@ -52,7 +55,19 @@ void SettingsWindow::addLanguageContent(
                 }
               },
           .openKeyboard = [this] { navigateTo("keyboard"); },
+          .parts = openParts(),
       }
+  );
+  // The weather's rows belong to the date and time part.
+  std::vector<const settings::SettingEntry*> weather;
+  for (const auto& entry : m_settingsRegistry) {
+    if (settings::settingsPartForEntry(entry).id == "date-time"
+        && (!entry.visibleWhen || (m_config != nullptr && entry.visibleWhen(m_config->config())))) {
+      weather.push_back(&entry);
+    }
+  }
+  settings::addSettingsWeather(
+      *m_contentContainer, factory, std::move(weather), [this] { navigateTo("privacy"); }
   );
 }
 

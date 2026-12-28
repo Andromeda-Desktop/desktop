@@ -51,6 +51,13 @@ namespace compositors::andromeda {
     [[nodiscard]] const std::optional<Game>& current() const noexcept { return m_current; }
     [[nodiscard]] const std::optional<Frames>& frames() const noexcept { return m_frames; }
 
+    struct Held {
+      std::string title;
+      double limit = 0.0;
+    };
+    // The frame limit the compositor holds the current game to, asked now; nothing without a game or a limit.
+    [[nodiscard]] std::optional<Held> held();
+
     // Counted. While watched, frames() is read once a second.
     void watch();
     void unwatch();

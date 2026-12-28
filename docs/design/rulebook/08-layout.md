@@ -31,14 +31,16 @@
   (user, 2026-12-24).
 - **Stats (every layout):** the computer's numbers, always in the bar: up to three plain values without names, in the
   user's order, by default processor load, memory in use and processor temperature ("12%", "24G", "54°"). Before each stands
-  its symbol, 14 high on whole pixels: a chip, a memory bar, a graphics card or a thermometer that fills up to the real
-  level, and at least 2, so a low level still shows; the network's arrows do not fill, for its speed has no top. The sign
+  its symbol from the symbol set, 16 square: a chip, a stack for memory, a graphics card, a thermometer, a pair of arrows for
+  the network. A symbol says what the number is and never fills up (user, 2026-12-27). The sign
   behind the digits is small, in label_2. A temperature turns to the warning colour from 95° and back under 90°; nothing
   else changes colour. Their names are in the tooltip. The first symbol stands 9 from the start and the last value 9 from
   the end, whatever they say, 8 apart at their usual width; that width comes from the widest usual value of each, so the pill never moves while they change. A value
   this computer cannot read is left out; one that stops for a while (a graphics card asleep) says "–". A press opens the
-  card with the processor, the graphics and the memory over the last three minutes, the busiest app and the way to
-  Activity; a right-click picks the values, three at most, and a fourth waits until one is off (user, 2026-12-25). While a
+  card: the processor's temperature large with a word for it (Cool under 60°, Warm under 80°, Hot from there) and the power
+  drawn on battery, how busy the last minute was as one line, the processor, the graphics and the memory as three small
+  pieces with a level each, the power mode, the three apps that use the most, and the way to Activity (user, 2026-12-27);
+  a right-click picks the values, three at most, and a fourth waits until one is off (user, 2026-12-25). While a
   game is open the pill shows a set of its own, by default the frame rate after a gamepad and the graphics temperature
   (the processor's where the graphics have no sensor); the values fade out and the others in, and back when it closes. They
   are read every 4 s, every 10 s on battery, and not at all under a fullscreen window. They stand before the clock in
@@ -94,15 +96,21 @@
 - **File jobs in a bar:** a copy or move shows from whichever app started it. When it waits for an answer, its place names
   the file and says "Asks you": the shell never answers for that app. While the screen is shared or recorded no file is
   named (user, 2026-12-24).
-- **Window content:** page padding 24; content column max 640 for forms (a Settings page of pieces is not one); beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
-- **Settings** (user, 2026-12-24: "the same design our all app uses", "not everything needs to be list"): the first
-  screen shows every page at once in five columns under a picture each; a taller window gives its rows and gaps more
-  air, never an empty foot. A page stands in one card r 16 inset 8 on the glass, beside a sidebar (w 240) that names
-  every page and never moves; the first screen leads to it with a plain fade. The page is at most 960 wide and starts one page
-  padding right of its card's edge. Its settings are pieces, not one list: a choice is a row of pictures (80 x 50), an
-  amount a slider, an on or off thing one small piece, two to four side by side, 16 apart; lists are for devices and
-  other things people add. The common settings come first, the rare ones further down the same page under More. Pages
-  still made of rows keep their cards: one column up to 720, two once the window gives each at least 480.
+- **Window content:** page padding 24; content column max 640 for forms (a Settings page is not one); beside a sidebar it starts one page padding right of the sidebar and spare width stays at the far end (user, 2026-11-19: a centred column left an empty band at the sidebar); without a sidebar it is centred; group gap 24.
+- **Settings** (user, 2026-12-27): one sheet of window glass, sidebar and page alike, with no card behind the page; a
+  0.5 stroke line stands between them. It opens as its own floating window, 1160 x 864 or what the screen has room for, in
+  every window layout; a window rule of the user wins. The first screen shows every page at once in five columns under a
+  picture each, every name with its symbol; a taller window gives its rows and gaps more air, never an empty foot.
+  - Sidebar w 320, p 16: the search field (h 40, capsule), the user's picture and name (h 56, opens Users and password),
+    then every page (rows h 34, r 10, symbol 16, 14 apart; groups 8 apart). A short window makes the rows lower before
+    it scrolls. The sidebar never moves.
+  - A page is one column, at most 840 wide, centred in the room beside the sidebar; never two columns of settings, however
+    wide the window is. Its title is title-1. Rows (h 52, name first, control at the end, hairlines between) stand in
+    groups on fill_1, r 14, 24 apart, with a quiet name over each group and its rare settings behind "More" at the end
+    of that line. A choice of looks is a row of pictures, at most four side by side.
+  - What belongs together is one page: Desktop layout holds the four layouts, then the bar, the dock and the windows with
+    their common settings; each one's More opens the rest. Battery starts with the level, the time left, the power modes
+    and five figures, then the level over time, then the apps that used it.
 - **App windows** follow §9.17: flush columns for places, items and page.
 - **Document apps** (Viewer, Terminal, Files), until their redesign to §9.17, share one chrome: glass window, sidebar (w 240) on the glass, content
   in a card r 16 inset 8 under one 40 caption. The chrome above the content is one band; no title bar repeats the

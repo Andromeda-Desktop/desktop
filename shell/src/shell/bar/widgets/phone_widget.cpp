@@ -22,7 +22,7 @@ void PhoneWidget::create() {
       ui::glyph({
           .out = &m_glyph,
           .glyph = "device-mobile",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
       })
   );
@@ -93,7 +93,7 @@ void PhoneWidget::syncState(Renderer& renderer) {
   }
 
   m_glyph->setGlyph(phone::glyph(*phone, status));
-  m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+  m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
   m_glyph->setColor(
       widgetIconColorOr(colorSpecFromRole(phone->connected ? ColorRole::Label1 : ColorRole::Label2))
   );

@@ -33,6 +33,7 @@
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
+#include "wayland/drag_and_drop.h"
 #include "wayland/surface.h"
 #include "wayland/wayland_seat.h"
 #include "compositors/wayland_toplevels.h"
@@ -515,28 +516,7 @@ std::string TaskbarWidget::describeDock() const {
 
 float TaskbarWidget::endRoom() const noexcept { return isDock() ? 2.0F * std::round(kDockEnds * m_contentScale) : 0.0F; }
 
-void TaskbarWidget::showDropOn(std::optional<std::pair<float, float>> at) {
-  bool changed = false;
-  for (const TaskTile& tile : m_taskTiles) {
-    if (tile.hoverBox == nullptr || tile.area == nullptr) {
-      continue;
-    }
-    float left = 0.0F;
-    float top = 0.0F;
-    Node::absolutePosition(tile.area, left, top);
-    const bool over = at.has_value() && at->first >= left && at->first < left + tile.area->width();
-    if (over != tile.hoverBox->visible()) {
-      tile.hoverBox->setFill(colorSpecFromRole(ColorRole::Fill2));
-      tile.hoverBox->setVisible(over);
-      changed = true;
-    }
-  }
-  if (changed) {
-    requestRedraw();
-  }
-}
-
-std::optional<DesktopEntry> TaskbarWidget::appTakingFilesAt(float x, float y) const {
+const TaskbarWidget::TaskTile* TaskbarWidget::tileAt(float x, float y) const {
   for (const TaskTile& tile : m_taskTiles) {
     if (tile.area == nullptr || tile.taskIndex >= m_tasks.size()) {
       continue;
@@ -545,11 +525,77 @@ std::optional<DesktopEntry> TaskbarWidget::appTakingFilesAt(float x, float y) co
     float top = 0.0F;
     Node::absolutePosition(tile.area, left, top);
     if (x >= left && x < left + tile.area->width() && y >= top && y < top + tile.area->height()) {
-      auto entry = desktopEntryForTask(m_tasks[tile.taskIndex]);
-      return entry.has_value() && shell::dock::takesFiles(*entry) ? std::move(entry) : std::nullopt;
+      return &tile;
     }
   }
-  return std::nullopt;
+  return nullptr;
+}
+
+// Names a tile across rebuilds of the strip.
+std::string TaskbarWidget::placeName(const TaskTile& tile, const TaskModel& task) {
+  return std::format("{}|{}|{}", task.idLower, task.workspaceKey, tile.wholeApp ? 0 : task.handleKey);
+}
+
+void TaskbarWidget::dragOver(const DragPoint* at, wl_surface* surface) {
+  const TaskTile* over = at != nullptr ? tileAt(at->x, at->y) : nullptr;
+  // An app that is not open starts for files only: a tab or a piece of text on its way past should not start one.
+  if (over != nullptr && !m_tasks[over->taskIndex].running && !std::ranges::contains(at->mimes, uri::kUriListMime)) {
+    over = nullptr;
+  }
+  bool changed = false;
+  for (const TaskTile& tile : m_taskTiles) {
+    if (tile.hoverBox != nullptr && (&tile == over) != tile.hoverBox->visible()) {
+      tile.hoverBox->setFill(colorSpecFromRole(ColorRole::Fill2));
+      tile.hoverBox->setVisible(&tile == over);
+      changed = true;
+    }
+  }
+  if (changed) {
+    requestRedraw();
+  }
+  if (m_preview != nullptr && m_preview->isOpen()) {
+    if (over != nullptr && m_preview->key() == previewKey(m_tasks[over->taskIndex])) {
+      m_previewCloseTimer.stop();
+    } else if (!m_previewCloseTimer.active()) {
+      closePreviewSoon();
+    }
+  }
+  if (over == nullptr) {
+    m_dragHold.end();
+    return;
+  }
+  const TaskModel& task = m_tasks[over->taskIndex];
+  const std::string place = placeName(*over, task);
+  m_dragHold.over(
+      place, task.running ? shell::dock::kHoldRaise : shell::dock::kHoldStart,
+      [this, place, surface] { openHeldTile(place, surface); }
+  );
+}
+
+void TaskbarWidget::openHeldTile(const std::string& place, wl_surface* surface) {
+  const auto tile = std::ranges::find_if(m_taskTiles, [&](const TaskTile& t) {
+    return t.area != nullptr && t.taskIndex < m_tasks.size() && placeName(t, m_tasks[t.taskIndex]) == place;
+  });
+  if (tile == m_taskTiles.end()) {
+    return;
+  }
+  const TaskModel& task = m_tasks[tile->taskIndex];
+  if (!tile->wholeApp) {
+    activateTaskModel(task);
+    return;
+  }
+  const std::size_t windows = windowsForTask(task).size();
+  if (windows > 1) {
+    openTaskPreview({.index = tile->taskIndex, .generation = m_taskVersion}, popupAnchor(*tile->area, m_barPosition), surface);
+  } else if (windows == 1 || !task.running) {
+    activateOrLaunchPinned(task, false, surface);
+  }
+}
+
+std::optional<DesktopEntry> TaskbarWidget::appTakingFilesAt(float x, float y) const {
+  const TaskTile* tile = tileAt(x, y);
+  auto entry = tile != nullptr ? desktopEntryForTask(m_tasks[tile->taskIndex]) : std::nullopt;
+  return entry.has_value() && shell::dock::takesFiles(*entry) ? std::move(entry) : std::nullopt;
 }
 
 bool TaskbarWidget::openWithFiles(const DesktopEntry& entry, const std::string& uriList) {
@@ -645,12 +691,7 @@ void TaskbarWidget::hoverTaskPreview(TaskRef ref, InputArea& area, bool entered)
   }
   if (!entered) {
     m_previewOpenTimer.stop();
-    // R6: the popover stays 300 ms after the pointer leaves, so it can travel from the button onto it.
-    m_previewCloseTimer.start(std::chrono::milliseconds(300), [this] {
-      if (m_preview != nullptr && !m_preview->pointerInside()) {
-        m_preview->close();
-      }
-    });
+    closePreviewSoon();
     return;
   }
   m_previewCloseTimer.stop();
@@ -663,7 +704,20 @@ void TaskbarWidget::hoverTaskPreview(TaskRef ref, InputArea& area, bool entered)
   }
 }
 
-void TaskbarWidget::openTaskPreview(TaskRef ref, PopupAnchorRect anchor) {
+// R6: the popover stays 300 ms after the pointer leaves, so it can travel from the button onto it.
+void TaskbarWidget::closePreviewSoon() {
+  m_previewCloseTimer.start(std::chrono::milliseconds(300), [this] {
+    if (m_preview != nullptr && !m_preview->pointerInside()) {
+      m_preview->close();
+    }
+  });
+}
+
+std::string TaskbarWidget::previewKey(const TaskModel& task) const {
+  return task.appId + "|" + task.idLower + "|" + (m_groupByWorkspace ? task.workspaceKey : "");
+}
+
+void TaskbarWidget::openTaskPreview(TaskRef ref, PopupAnchorRect anchor, wl_surface* surface) {
   const TaskModel* task = resolveTask(m_tasks, ref, m_taskVersion);
   auto* renderContext = PanelManager::instance().renderContext();
   if (task == nullptr || !task->running || renderContext == nullptr) {
@@ -674,26 +728,20 @@ void TaskbarWidget::openTaskPreview(TaskRef ref, PopupAnchorRect anchor) {
       || (m_appMenu != nullptr && m_appMenu->holdsAnchor())) {
     return;
   }
-  const std::string key = task->appId + "|" + task->idLower + "|" + (m_groupByWorkspace ? task->workspaceKey : "");
+  const std::string key = previewKey(*task);
   auto windows = windowsForTask(*task);
   // An open preview of the same app is kept unless its windows changed (one opened or closed meanwhile).
   if (m_preview != nullptr && m_preview->isOpen() && m_preview->key() == key
       && std::ranges::equal(m_preview->windows(), windows, {}, &ToplevelInfo::identifier, &ToplevelInfo::identifier)) {
     return;
   }
-  auto* layerSurface = m_platform.layerSurfaceFor(m_platform.lastPointerSurface());
+  auto* layerSurface = m_platform.layerSurfaceFor(surface != nullptr ? surface : m_platform.lastPointerSurface());
   if (layerSurface == nullptr) {
     return;
   }
   if (m_preview == nullptr) {
     m_preview = std::make_unique<TaskbarPreview>(m_platform, m_configService, *renderContext);
-    m_preview->setOnPointerLeave([this] {
-      m_previewCloseTimer.start(std::chrono::milliseconds(300), [this] {
-        if (m_preview != nullptr && !m_preview->pointerInside()) {
-          m_preview->close();
-        }
-      });
-    });
+    m_preview->setOnPointerLeave([this] { closePreviewSoon(); });
   }
   m_preview->open({
       .parent = layerSurface,
@@ -1635,7 +1683,8 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     return;
   }
   const float effectiveIconScale =
-      m_groupByWorkspace && m_workspaceGroupContent != WorkspaceGroupContent::Icons ? 1.0F : m_configOptions.iconScale;
+      m_groupByWorkspace && m_workspaceGroupContent != WorkspaceGroupContent::Icons ? taskbarBarIconScale()
+                                                                                    : m_configOptions.iconScale;
   float iconSize = std::round(Style::baseGlyphSize * effectiveIconScale * m_contentScale);
   float tilePadding = Style::spaceXs * 0.35F * m_contentScale;
   float tileSize = std::round(iconSize + tilePadding * 2.0F);
@@ -2228,6 +2277,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     m_taskTiles.push_back({
         .taskIndex = taskRef.index,
         .area = area.get(),
+        .wholeApp = task.pinned || isDock() || !tooltipCandidates.empty() || task.instanceCount > 1,
         .titleLabel = titleLabelPtr,
         .activeIndicator = indicatorPtr,
         .activeCell = activeCellPtr,
@@ -3724,6 +3774,9 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
 
   auto visible = scopeWindowActions() ? visibleTaskWindows(nextTasks) : VisibleTaskWindows{};
   if (m_visibleTaskWindows != visible) {
+    if (m_preview != nullptr) {
+      m_preview->dropClosedWindows();
+    }
     // A popup opened before a workspace change must not keep offering old targets; other windows changing leave it open.
     if (m_preview != nullptr && m_preview->isOpen()
         && std::ranges::any_of(m_preview->windows(), [&](const ToplevelInfo& window) {

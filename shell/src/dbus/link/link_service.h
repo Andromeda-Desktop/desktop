@@ -2,6 +2,7 @@
 
 #include "notification/focus.h"
 #include "core/latest_request.h"
+#include "core/requested.h"
 #include "core/timer_manager.h"
 #include "dbus/link/link_commands.h"
 #include "dbus/link/link_phone_state.h"
@@ -236,6 +237,12 @@ public:
   [[nodiscard]] const std::optional<LinkPairingOutcome>& outcome() const noexcept { return m_outcome; }
   // The user paused the phone here: it stays paired but is refused until connect().
   [[nodiscard]] bool paused(const std::string& deviceId) const { return m_paused.contains(deviceId); }
+  // What the phone's switch shows: on or off as last pressed while the daemon answers, else whether it is not paused.
+  [[nodiscard]] bool connectionWanted(const std::string& deviceId) const {
+    const auto it = m_connectionWishes.find(deviceId);
+    const bool on = !paused(deviceId);
+    return it != m_connectionWishes.end() ? it->second.value(on) : on;
+  }
   // connect() ran and the phone has not dialed back yet; the phone retries within 30 s.
   [[nodiscard]] bool connecting(const std::string& deviceId) const;
   // `done` gets whether the daemon accepted the call.
@@ -282,7 +289,7 @@ private:
   void detach();
   void notify();
   void onReceived(const std::string& deviceId, const std::string& kind, const std::string& text);
-  void onAction(std::uint32_t id, const std::string& action, const std::string& activationToken);
+  void answerHotspot(std::uint32_t notification, const std::string& deviceId, bool allow, bool always);
   void onOffered(
       const std::string& transferId, const std::string& deviceId,
       const std::vector<std::pair<std::string, std::uint64_t>>& files
@@ -304,11 +311,6 @@ private:
   void stopRinging();
   [[nodiscard]] std::string deviceName(const std::string& deviceId) const override;
 
-  struct ReceivedShare {
-    bool link = false;
-    std::string text;
-  };
-
   struct Transfer {
     std::string deviceId;
     bool incoming = false;
@@ -322,25 +324,18 @@ private:
     std::uint64_t progressSerial = 0;
   };
 
-  // What a transfer notification's actions act on: the transfer, or the files it delivered.
-  struct TransferAction {
-    std::string transferId;
-    std::vector<std::string> paths;
-  };
-
   NameOwnerWatch m_linkOwner;
   std::unique_ptr<sdbus::IProxy> m_link;
   NotificationManager& m_notifications;
   ClipboardService& m_clipboard;
-  // Received shares by the id of the notification that offers them, until it closes.
-  std::unordered_map<std::uint32_t, ReceivedShare> m_received;
   std::unordered_map<std::string, Transfer> m_transfers;
   std::uint64_t m_progressVersion = 0;
   ChangeCallback m_activityCallback;
   SharingCallback m_sharingCallback;
-  std::unordered_map<std::uint32_t, TransferAction> m_transferActions;
   std::vector<std::string> m_autoAccept;
   std::set<std::string> m_paused;
+  std::map<std::string, Requested<bool>> m_connectionWishes; // by device id
+  Requested<bool>& connectionWish(const std::string& deviceId);
   std::map<std::string, std::chrono::steady_clock::time_point> m_connectDeadline;
   struct PhotoList {
     LinkPhotosState state = LinkPhotosState::Unknown;
@@ -381,7 +376,6 @@ private:
   std::uint32_t m_hotspotNotice = 0;
   /// The question whether to join a phone's hotspot, and the phone it is for.
   std::uint32_t m_hotspotAsk = 0;
-  std::string m_hotspotAskDevice;
   // The phone this desktop rings for, the notification that offers Stop, and the ring's timers.
   std::optional<std::string> m_ringingFor;
   std::uint32_t m_ringNotification = 0;

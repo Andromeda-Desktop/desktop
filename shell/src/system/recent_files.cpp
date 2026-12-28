@@ -18,12 +18,14 @@ namespace {
       gsize count = 0;
       gchar** uris = g_bookmark_file_get_uris(bookmarks, &count);
       for (gsize i = 0; i < count; ++i) {
-        GDateTime* when = g_bookmark_file_get_visited_date_time(bookmarks, uris[i], nullptr);
-        if (when == nullptr) {
-          when = g_bookmark_file_get_modified_date_time(bookmarks, uris[i], nullptr);
+        // GTK moves only the change time when a file is opened again.
+        gint64 used = 0;
+        for (GDateTime* when : {g_bookmark_file_get_visited_date_time(bookmarks, uris[i], nullptr),
+                                g_bookmark_file_get_modified_date_time(bookmarks, uris[i], nullptr)}) {
+          used = std::max(used, when != nullptr ? g_date_time_to_unix(when) : 0);
         }
         if (auto path = uri::pathFromFileUri(uris[i])) {
-          byUse.emplace_back(when != nullptr ? g_date_time_to_unix(when) : 0, std::move(*path));
+          byUse.emplace_back(used, std::move(*path));
         }
       }
       g_strfreev(uris);

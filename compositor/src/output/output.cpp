@@ -308,6 +308,7 @@ namespace andromeda {
       m_layerPopupTrees[layer] =
           wlr_scene_tree_create(m_server->shellLayerTree(std::max<uint32_t>(layer, ZWLR_LAYER_SHELL_V1_LAYER_TOP)));
     }
+    m_desktopCoverTree = wlr_scene_tree_create(m_server->desktopCoverTree());
     m_viewRoot = wlr_scene_tree_create(m_server->xdgTree());
     m_fullscreenRoot = wlr_scene_tree_create(m_server->fullscreenTree());
     m_pinnedRoot = wlr_scene_tree_create(m_server->pinnedTree());
@@ -2178,6 +2179,10 @@ namespace andromeda {
         layerTree = nullptr;
       }
     }
+    if (m_desktopCoverTree != nullptr) {
+      wlr_scene_node_destroy(&m_desktopCoverTree->node);
+      m_desktopCoverTree = nullptr;
+    }
     for (wlr_scene_tree*& popupTree : m_layerPopupTrees) {
       if (popupTree != nullptr) {
         wlr_scene_node_destroy(&popupTree->node);
@@ -2279,9 +2284,11 @@ namespace andromeda {
     for (uint32_t layer : kExclusiveOrder) {
       arrangeLayer(m_layerTrees[layer], &layerArea, &usableArea, true);
     }
+    arrangeLayer(m_desktopCoverTree, &layerArea, &usableArea, true);
     for (uint32_t layer : kExclusiveOrder) {
       arrangeLayer(m_layerTrees[layer], &layerArea, &usableArea, false);
     }
+    arrangeLayer(m_desktopCoverTree, &layerArea, &usableArea, false);
     // A still's overlays are lifted out of the layer trees.
     if (wlr_scene_tree* lifted = m_freeze != nullptr ? m_freeze->overlayTree() : nullptr; lifted != nullptr) {
       arrangeLayer(lifted, &layerArea, &usableArea, true);
@@ -2295,6 +2302,8 @@ namespace andromeda {
       wlr_scene_node_set_position(&m_layerTree->node, m_sceneOutput->x, m_sceneOutput->y);
       wlr_scene_tree_set_clip(m_layerTree, &layerArea);
     }
+    wlr_scene_node_set_position(&m_desktopCoverTree->node, m_sceneOutput->x, m_sceneOutput->y);
+    wlr_scene_tree_set_clip(m_desktopCoverTree, &layerArea);
     for (auto* popupTree : m_layerPopupTrees) {
       wlr_scene_node_set_position(&popupTree->node, m_sceneOutput->x, m_sceneOutput->y);
       wlr_scene_tree_set_clip(popupTree, &layerArea);
@@ -4089,7 +4098,7 @@ namespace andromeda {
     for (wlr_scene_tree* tree : m_layerPopupTrees) {
       wlr_scene_node_set_enabled(&tree->node, ownContent);
     }
-    for (wlr_scene_tree* tree : {m_viewRoot, m_fullscreenRoot, m_pinnedRoot}) {
+    for (wlr_scene_tree* tree : {m_desktopCoverTree, m_viewRoot, m_fullscreenRoot, m_pinnedRoot}) {
       wlr_scene_node_set_enabled(&tree->node, ownContent);
     }
     // Leaving the layout also withdraws the wl_output global, so no client can place surfaces on a mirror.

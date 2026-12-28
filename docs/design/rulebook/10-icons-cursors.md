@@ -1,6 +1,6 @@
 ## 10. Icons and cursors
 
-- **Symbols:** Andromeda Symbols, our own drawings (`libdesk-ui/data/symbols.toml`; user, 2026-12-22), on a 16 grid for
+- **Symbols:** Andromeda Symbols, our own drawings (`andromeda-ui/data/symbols.toml`; user, 2026-12-22), on a 16 grid for
   16 px. Sizes per §2.1. Colour: label_1 in controls, label_2 when secondary, accent_text only in the lens or an
   on-state.
   - An object is a solid shape; an action (arrow, chevron, plus, check, close) is a stroke of 1.7 to 2. Every corner,

@@ -32,6 +32,9 @@ p48 = 48.0
 p64 = 64.0
 chrome_gap = 8.0     # R8: floating chrome to the screen edge and to other chrome
 
+[interface]
+default_scale = 1.1  # accessibility.ui_scale and the compositor's mirror of it, until the user picks a size
+
 [size]  # rulebook 2.1
 control_s = 24.0
 control_m = 32.0
@@ -372,7 +375,8 @@ damping = 1.00
 disabled_opacity = 0.38
 
 [motion]  # rulebook 7.4 / 7.7
-content_gate = 0.35      # content fades in after this fraction of the shape's travel
+content_gate = 0.35      # content of a list row or a view fades in after this fraction of the shape's travel
+panel_content_gate = 0.0 # content of a panel starts together with its glass
 face_gate = 0.5          # Morph: the incoming face fades in after this fraction
 return_face_gate = 0.7   # Return: the source face fades back in after this fraction of the close travel
 overview_piece_scale = 0.86  # overview Zoom: workspace pieces grow from this scale as they fade in
@@ -422,6 +426,9 @@ cell_inset = 4.0     # R7: 16 - 4 = 12 = capsule 24
 divider_height = 12.0
 privacy_dot = 6.0
 
+[component.bar]  # 9.1
+icon = 18.0          # a status symbol and the app icon in the bar
+
 [component.island_center]
 rest_width = 160.0
 osd_width = 240.0
@@ -448,6 +455,11 @@ gap = 8.0
 column = 164.0       # (360 - 24 - 8) / 2
 open_drag = 240.0    # drag distance that opens the sheet fully from its island
 detail_header = 48.0 # 9.16 detail page header
+
+[component.desktop_clock]  # the glass clock on the desktop: the height of its digits
+size = 212.0         # the desktop-widgets mockup
+size_min = 40.0
+size_max = 320.0
 
 [component.share_qr]  # a Wi-Fi join code on its white card (Share network, Hotspot)
 size = 216.0         # Share: the code
@@ -613,6 +625,33 @@ drag_scale = 1.04
 handle = 3.0          # width of the resize arc on the bottom-right rim
 handle_hit = 24.0
 
+[component.desktop_edit]  # arranging desktop widgets (mockup desktop-widgets-refined "Arrange them")
+close = 24.0             # the remove button, centred on the widget's corner
+close_symbol = 12.0
+close_round_inset = 8.0  # a round widget's button moves in this far from the box corner
+ring = 2.0               # the selection outline
+ring_gap = 4.0           # from the widget to the outer edge of the outline
+drop_stroke = 2.0        # the dashed place
+panel_gap = 8.0          # popover to widget, and padding inside the bar and popover
+panel_height = 48.0      # the bar and the popover
+button_height = 32.0
+button = 88.0            # Undo and Done
+button_wide = 120.0      # Tidy Up
+segment = 40.0           # one size in the popover
+edge = 16.0              # bar to the top, gallery to the bottom of the usable area
+gallery_side = 32.0      # gallery to the sides of the usable area
+gallery_width = 1376.0   # at most
+gallery_height = 288.0
+gallery_radius = 28.0
+gallery_padding = 24.0
+search_width = 240.0
+chips_left = 288.0       # where the categories start
+chip_gap = 8.0
+preview_top = 76.0
+preview_height = 160.0
+preview_gap = 40.0
+caption_top = 248.0
+
 [component.page_dots]
 row = 16.0
 dot = 6.0
@@ -756,7 +795,7 @@ danger_wash = 0.22   # failure card among list cards (Wi-Fi sign-in): danger at 
 [component.sidebar]
 width = 240.0
 width_wide = 280.0  # Settings: beside a two-column page
-padding = 8.0
+padding = 12.0
 row = 32.0
 row_tall = 36.0  # Settings: beside a two-column page, in a window at least tall_from high (every row still fits)
 tall_from = 1240.0
@@ -792,14 +831,14 @@ workspace_dot = 6.0  # failed / running dot at a foot-bar workspace symbol's top
 split_min_columns = 20.0  # a divider stops where a pane would show fewer columns
 split_min_rows = 5.0  # and fewer rows
 
-[component.command_palette]  # the command palette of Terminal and the Text Editor (libdesk-app CommandPalette)
+[component.command_palette]  # the command palette of Terminal and the Text Editor (andromeda-app-kit CommandPalette)
 dim = 0.55  # shadow alpha over the pane the palette acts on (design-palette B)
 header = 24.0  # the "Sessions", "Recent" and "N more" lines
 rows = 8  # results shown at once; the rest scroll
 narrow = 400.0  # a pane narrower than this docks the palette to the window bottom
 off_opacity = 0.38  # a row that cannot run now
 
-[component.prefs]  # the Preferences inspector of Terminal and the Text Editor (libdesk-app PrefsInspector)
+[component.prefs]  # the Preferences inspector of Terminal and the Text Editor (andromeda-app-kit PrefsInspector)
 column = 360.0  # the settings column beside the live preview (design-terminal-prefs A)
 column_wide = 440.0  # that column from wide_from window width
 wide_from = 1000.0

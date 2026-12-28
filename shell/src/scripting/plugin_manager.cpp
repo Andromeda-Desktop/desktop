@@ -648,20 +648,22 @@ namespace scripting {
               i18n::tr(
                   "plugins.enable-failed.body-incompatible", "plugin", id, "version", pluginApiVersion, "oldest",
                   kOldestSupportedPluginApiVersion, "current", kCurrentPluginApiVersion
-              )
+              ),
+              NoticeTarget::SettingsPage{"plugins"}
           );
         } else if (timedOut) {
           kLog.warn("cannot enable '{}': export timed out", id);
           notify::error(
               kShellNotificationAppName, i18n::tr("plugins.enable-failed.title"),
-              i18n::tr("plugins.enable-failed.body-timeout", "plugin", id)
+              i18n::tr("plugins.enable-failed.body-timeout", "plugin", id), NoticeTarget::SettingsPage{"plugins"}
           );
         } else {
           const std::string reason = error.empty() ? "export failed" : error;
           kLog.warn("cannot enable '{}': {}", id, reason);
           notify::error(
               kShellNotificationAppName, i18n::tr("plugins.enable-failed.title"),
-              i18n::tr("plugins.enable-failed.body-error", "plugin", id, "error", reason)
+              i18n::tr("plugins.enable-failed.body-error", "plugin", id, "error", reason),
+              NoticeTarget::SettingsPage{"plugins"}
           );
         }
         if (m_onEnablingChanged) {

@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 #include "scripting/plugin_i18n.h"
 #include "scripting/plugin_registry.h"
+#include "shell/desktop/clock_model.h"
 #include "system/format_units.h"
 #include "util/string_utils.h"
 #include "widgets/font_family_catalog.h"
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 
 namespace desktop_settings {
   namespace {
@@ -22,12 +24,16 @@ namespace desktop_settings {
 
     const std::vector<DesktopWidgetTypeSpec> kDesktopWidgetTypeSpecs = {
         {.type = "audio_visualizer", .labelKey = "desktop-widgets.editor.types.audio-visualizer"},
+        {.type = "battery", .labelKey = "desktop-widgets.editor.types.battery", .offered = false},
         {.type = "button", .labelKey = "desktop-widgets.editor.types.button"},
         {.type = "calendar", .labelKey = "desktop-widgets.editor.types.calendar"},
         {.type = "clock", .labelKey = "desktop-widgets.editor.types.clock"},
         {.type = "fancy_audio_visualizer", .labelKey = "desktop-widgets.editor.types.fancy-audio-visualizer"},
+        {.type = "focus", .labelKey = "desktop-widgets.editor.types.focus", .offered = false},
         {.type = "label", .labelKey = "desktop-widgets.editor.types.label"},
         {.type = "media_player", .labelKey = "desktop-widgets.editor.types.media-player"},
+        {.type = "photo", .labelKey = "desktop-widgets.editor.types.photo", .offered = false},
+        {.type = "quick", .labelKey = "desktop-widgets.editor.types.quick", .offered = false},
         {.type = "sticker", .labelKey = "desktop-widgets.editor.types.sticker"},
         {.type = "sysmon", .labelKey = "desktop-widgets.editor.types.system-monitor"},
         {.type = "volume", .labelKey = "desktop-widgets.editor.types.volume"},
@@ -137,7 +143,9 @@ namespace desktop_settings {
     std::vector<DesktopWidgetTypeOption> options;
     options.reserve(kDesktopWidgetTypeSpecs.size());
     for (const auto& spec : kDesktopWidgetTypeSpecs) {
-      options.push_back(DesktopWidgetTypeOption{.value = std::string(spec.type), .label = i18n::tr(spec.labelKey)});
+      if (spec.offered) {
+        options.push_back(DesktopWidgetTypeOption{.value = std::string(spec.type), .label = i18n::tr(spec.labelKey)});
+      }
     }
 
     scripting::PluginRegistry::instance().ensureScanned();
@@ -250,6 +258,8 @@ namespace desktop_settings {
     } else if (type == "clock") {
       const WidgetSettingVisibility digitalOnly{{"clock_style", {"digital"}}};
       const WidgetSettingVisibility analogOnly{{"clock_style", {"analog"}}};
+      // The glass clock, which draws the digital style, has no centring or text shadow to set; saved values stay valid.
+      const WidgetSettingVisibility never{{"clock_style", {}}};
       add(segmentedSpec(
           "clock_style", "digital",
           {{"digital", "desktop-widgets.editor.settings.clock-style-digital"},
@@ -259,17 +269,20 @@ namespace desktop_settings {
       format.visibleWhen = digitalOnly;
       add(std::move(format));
       auto centerText = boolSpec("center_text", true);
-      centerText.visibleWhen = digitalOnly;
+      centerText.visibleWhen = never;
       add(std::move(centerText));
       auto timezone = stringSpec("timezone", "");
       timezone.labelKey = "settings.widgets.settings.timezone.label";
       timezone.descriptionKey = "settings.widgets.settings.timezone.description";
       add(std::move(timezone));
-      add(colorSpec("color", "on_surface"));
-      add(fontFamilySpec());
-      // Shadow is a text shadow on the digital label; analog mode has no shadow.
+      auto color = colorSpec("color", "on_surface");
+      color.visibleWhen = analogOnly;
+      add(std::move(color));
+      auto font = fontFamilySpec();
+      font.visibleWhen = analogOnly;
+      add(std::move(font));
       auto shadow = boolSpec("shadow", true);
-      shadow.visibleWhen = digitalOnly;
+      shadow.visibleWhen = never;
       add(std::move(shadow));
       auto circle = boolSpec("circle", true);
       circle.visibleWhen = analogOnly;
@@ -320,6 +333,26 @@ namespace desktop_settings {
       add(boolSpec("fade_when_idle", true));
       add(colorSpec("primary_color", "primary"));
       add(colorSpec("secondary_color", "secondary"));
+    } else if (type == "focus") {
+      add(intSpec("minutes", 25, 5.0, 180.0, 1.0));
+    } else if (type == "photo") {
+      add(stringSpec("path"));
+      add(selectSpec(
+          "show", "one",
+          {{"one", "desktop-widgets.editor.settings.photo-show-one"},
+           {"album", "desktop-widgets.editor.settings.photo-show-album"},
+           {"daily", "desktop-widgets.editor.settings.photo-show-daily"}}
+      ));
+      add(selectSpec(
+          "shape", "rounded",
+          {{"rounded", "desktop-widgets.editor.settings.photo-shape-rounded"},
+           {"circle", "desktop-widgets.editor.settings.photo-shape-circle"},
+           {"arch", "desktop-widgets.editor.settings.photo-shape-arch"},
+           {"pill", "desktop-widgets.editor.settings.photo-shape-pill"}}
+      ));
+      add(stringSpec("crop", "0.5,0.5,1"));
+    } else if (type == "quick") {
+      add(stringSpec("action", "wifi"));
     } else if (type == "sticker") {
       add(stringSpec("image_path"));
       add(doubleSpec("opacity", 1.0, 0.0, 1.0, 0.01));
@@ -497,6 +530,9 @@ namespace desktop_settings {
     } else {
       for (const auto& spec : desktopWidgetSettingSpecs(type)) {
         out.push_back(spec.schema);
+      }
+      if (type == "clock") {
+        std::ranges::move(desktop_clock::settingSchema(), std::back_inserter(out));
       }
     }
     for (const auto& spec : commonDesktopWidgetSettingSpecs(type)) {

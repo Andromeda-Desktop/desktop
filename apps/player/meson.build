@@ -8,7 +8,7 @@ project('andromeda-player', ['c', 'cpp'],
   ],
 )
 
-# Player (docs/apps.md §5, .agent/TASK-player.md): a libdesk-app client; libmpv is loaded with dlopen.
+# Player (docs/apps.md §5, .agent/TASK-player.md): a andromeda-app-kit client; libmpv is loaded with dlopen.
 cpp = meson.get_compiler('cpp')
 is_libcxx = cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
 if is_libcxx
@@ -25,7 +25,7 @@ endif
 
 is_macos = host_machine.system() == 'darwin'
 _platform = is_macos ? 'macos' : 'wayland'
-_desk_app_sp = subproject('libdesk-app', default_options: ['platform=' + _platform, 'shared_app_lib=true'])
+_desk_app_sp = subproject('andromeda-app-kit', default_options: ['platform=' + _platform, 'shared_app_lib=true'])
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
 # Headers only: libmpv is opened at run time.

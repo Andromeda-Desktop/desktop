@@ -42,7 +42,7 @@ build = "compositor"
 name = "accessibility: read aloud, live captions, voice typing"
 keywords = ["read aloud", "speech", "captions", "subtitles", "dictation", "voice typing", "tts"]
 module = "shell"
-entry = ["libdesk-system/src/dbus/speech/speech_client.h", "shell/src/app/speech_features.cpp", "shell/src/speech/read_aloud.cpp", "shell/src/speech/live_captions.cpp", "shell/src/speech/voice_typing.cpp", "shell/src/shell/captions/captions_panel.cpp"]
+entry = ["andromeda-services/src/dbus/speech/speech_client.h", "shell/src/app/speech_features.cpp", "shell/src/speech/read_aloud.cpp", "shell/src/speech/live_captions.cpp", "shell/src/speech/voice_typing.cpp", "shell/src/shell/captions/captions_panel.cpp"]
 test = "shell/tests/read_aloud_test.cpp"
 build = "shell"
 
@@ -294,7 +294,7 @@ build = "compositor"
 name = "action trail"
 keywords = ["action trail", "what the user did", "shortcut in the log", "command in the log", "press in the log"]
 module = "compositor"
-entry = ["protocol/action_trail.h", "compositor/src/server/server_keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "libdesk-ui/src/render/scene/input_dispatcher.cpp"]
+entry = ["protocol/action_trail.h", "compositor/src/server/server_keybinds.cpp", "shell/src/ipc/ipc_service.cpp", "andromeda-ui/src/render/scene/input_dispatcher.cpp"]
 test = "tests/e2e/action_trail.sh"
 build = "compositor"
 notes = "The compositor and the shell log one shortcut with the same id. A line names the action, never what it was given."
@@ -432,6 +432,14 @@ test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "a held drag opens an app"
+keywords = ["drag over the dock", "hold a file over an app", "spring-loaded", "drag to a window"]
+module = "shell"
+entry = ["shell/src/shell/dock/drag_hold.h", "shell/src/shell/dock/dock.cpp", "shell/src/shell/bar/widgets/taskbar_widget.cpp", "shell/src/shell/bar/widgets/taskbar_preview.cpp", "andromeda-ui/src/wayland/drag_and_drop.cpp"]
+test = "tests/e2e/drag_opens_app.sh"
+build = "shell"
+
+[[feature]]
 name = "dock in the panel"
 keywords = ["dock pill", "dock in the panel", "apps in the bar", "+N", "trash in the bar"]
 module = "shell"
@@ -548,7 +556,7 @@ build = "shell"
 name = "launch: graphics card for an app"
 keywords = ["graphics card", "gpu", "discrete", "dgpu", "prime", "optimus", "DRI_PRIME", "fast card"]
 module = "shell"
-entry = ["libdesk-system/src/system/app_graphics.cpp", "libdesk-system/src/system/launch_context.cpp", "shell/src/system/desktop_entry_launch.cpp", "shell/src/shell/dock/dock_context_menu.cpp"]
+entry = ["andromeda-services/src/system/app_graphics.cpp", "andromeda-services/src/system/launch_context.cpp", "shell/src/system/desktop_entry_launch.cpp", "shell/src/shell/dock/dock_context_menu.cpp"]
 test = "tests/e2e/app_graphics.sh"
 build = "shell"
 notes = "desktop_entry_launch sets it for apps, launch_context for files opened with an app. ANDROMEDA_TEST_SYSFS points at a pretend computer's /sys; shell/tests/app_graphics_test.cpp builds several."
@@ -628,7 +636,7 @@ notes = "web_links decides what is an address and reads the default browser's se
 name = "launcher: install from the app store"
 keywords = ["install from search", "store results", "instead of photoshop", "install progress", "flathub search"]
 module = "shell"
-entry = ["shell/src/launcher/store_provider.cpp", "libdesk-system/src/dbus/andromeda/store_service.cpp", "system/crates/andromeda-store/src/stand_ins.rs"]
+entry = ["shell/src/launcher/store_provider.cpp", "andromeda-services/src/dbus/andromeda/store_service.cpp", "system/crates/andromeda-store/src/stand_ins.rs"]
 test = "tests/e2e/launcher_store.sh"
 build = "shell"
 notes = "Until the user answers the question row (shell.launcher.providers.store.global is unset) or after a no, nothing here starts the store, which fetches Flathub's list. store_provider_test covers the rows and an install's states. tests/e2e/store_stub.py stands in for org.andromeda.Store1."
@@ -764,7 +772,7 @@ module = "shell"
 entry = ["shell/src/shell/settings/vpn_page.h", "shell/src/shell/settings/settings_content_vpn.cpp", "shell/src/shell/settings/settings_window_network.cpp"]
 test = "shell/tests/vpn_files_test.cpp"
 build = "shell"
-notes = "VpnPage holds what the page is doing (choosing, reading, scanning, reviewing, checking); the content files only draw it. The work is behind VpnSetup in libdesk-system."
+notes = "VpnPage holds what the page is doing (choosing, reading, scanning, reviewing, checking); the content files only draw it. The work is behind VpnSetup in andromeda-services."
 
 [[feature]]
 name = "settings search"
@@ -882,7 +890,7 @@ build = "shell"
 name = "settings page: privacy"
 keywords = ["privacy", "settings privacy", "permissions", "camera", "microphone", "location", "fingerprint enrollment", "face enrollment"]
 module = "shell"
-entry = ["shell/src/shell/settings/settings_content_privacy.cpp", "shell/src/shell/settings/settings_window_privacy.cpp", "shell/src/shell/settings/biometric_enroll_sheet.cpp", "libdesk-ui/src/ui/controls/fingerprint.cpp"]
+entry = ["shell/src/shell/settings/settings_content_privacy.cpp", "shell/src/shell/settings/settings_window_privacy.cpp", "shell/src/shell/settings/biometric_enroll_sheet.cpp", "andromeda-ui/src/ui/controls/fingerprint.cpp"]
 test = "tests/e2e/settings_privacy.sh"
 build = "shell"
 
@@ -931,7 +939,7 @@ notes = "The polkit backend is in system/crates/andromeda-system/src/polkit.rs."
 name = "vpn sign-in"
 keywords = ["vpn", "vpn password", "vpn code", "secret agent", "openvpn", "wireguard"]
 module = "shell"
-entry = ["shell/src/shell/network/vpn_prompt_panel.cpp", "libdesk-system/src/dbus/network/network_secret_agent.cpp", "libdesk-system/src/dbus/network/nm_vpn_activation.cpp"]
+entry = ["shell/src/shell/network/vpn_prompt_panel.cpp", "andromeda-services/src/dbus/network/network_secret_agent.cpp", "andromeda-services/src/dbus/network/nm_vpn_activation.cpp"]
 test = "tests/e2e/vpn_sign_in.sh"
 build = "shell"
 notes = "NetworkManager asks the secret agent; nm_vpn_secrets.cpp says which fields. NmVpnActivation follows a connect to its end and names the reason of a failure."
@@ -940,7 +948,7 @@ notes = "NetworkManager asks the secret agent; nm_vpn_secrets.cpp says which fie
 name = "vpn files"
 keywords = ["vpn import", "wireguard config", "conf", "ovpn", "openvpn import", "check vpn"]
 module = "libdesk"
-entry = ["libdesk-system/src/dbus/network/vpn_read.h", "libdesk-system/src/dbus/network/vpn_setup.h"]
+entry = ["andromeda-services/src/dbus/network/vpn_read.h", "andromeda-services/src/dbus/network/vpn_setup.h"]
 test = "shell/tests/vpn_files_test.cpp"
 build = "shell"
 notes = "vpn_read makes a VpnDraft from a file, text or a code: wireguard_config reads WireGuard, openvpn_config cleans an OpenVPN file for NetworkManager's importer, which runs in a process of its own (`andromeda-shell vpn-import`). NmVpnSetup connects a draft before it is saved."
@@ -949,7 +957,7 @@ notes = "vpn_read makes a VpnDraft from a file, text or a code: wireguard_config
 name = "vpn drops"
 keywords = ["vpn dropped", "vpn disconnected", "turn on by itself", "always-on vpn", "open wi-fi"]
 module = "libdesk"
-entry = ["libdesk-system/src/dbus/network/vpn_keeper.h", "libdesk-system/src/dbus/network/vpn_notes.h"]
+entry = ["andromeda-services/src/dbus/network/vpn_keeper.h", "andromeda-services/src/dbus/network/vpn_notes.h"]
 test = "shell/tests/vpn_keeper_test.cpp"
 build = "shell"
 notes = "VpnKeeper turns VPNs on by their rule and brings back one that ended without the user. The rule is in vpn_notes, a file beside the VPN's certificates, because netplan drops what is put into NetworkManager's own profile."
@@ -966,7 +974,7 @@ build = "shell"
 name = "notes: quick capture"
 keywords = ["quick capture", "capture panel", "jot", "note", "super+j", "time phrase", "day note"]
 module = "shell"
-entry = ["shell/src/shell/quick_capture/quick_capture_panel.cpp", "libdesk-system/src/notes/capture.cpp", "libdesk-system/src/notes/phrase.cpp"]
+entry = ["shell/src/shell/quick_capture/quick_capture_panel.cpp", "andromeda-services/src/notes/capture.cpp", "andromeda-services/src/notes/phrase.cpp"]
 test = "shell/tests/notes_capture_test.cpp"
 build = "shell"
 
@@ -1139,75 +1147,75 @@ test = "shell/tests/uri_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: widgets (controls)"
+name = "andromeda-ui: widgets (controls)"
 keywords = ["widget", "widgets", "control", "button", "checkbox", "slider", "toolkit"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/controls/button.cpp", "libdesk-ui/src/ui/controls/box.cpp", "libdesk-ui/src/ui/builders.cpp"]
+entry = ["andromeda-ui/src/ui/controls/button.cpp", "andromeda-ui/src/ui/controls/box.cpp", "andromeda-ui/src/ui/builders.cpp"]
 test = "shell/tests/input_dispatcher_test.cpp"
 build = "shell"
-notes = "libdesk-ui is a subproject of shell (shell/meson.build:146)."
+notes = "andromeda-ui is a subproject of shell (shell/meson.build:146)."
 
 [[feature]]
-name = "libdesk-ui: style and palette"
+name = "andromeda-ui: style and palette"
 keywords = ["style", "theme", "palette", "colors", "tokens", "ui style"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/style.cpp", "libdesk-ui/src/ui/palette.cpp"]
+entry = ["andromeda-ui/src/ui/style.cpp", "andromeda-ui/src/ui/palette.cpp"]
 test = "shell/tests/shell_palette_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: colour-scheme theme packages (Terminal, Editor)"
+name = "andromeda-ui: colour-scheme theme packages (Terminal, Editor)"
 keywords = ["theme", "theme package", "colour scheme", "color scheme", "theme store"]
 module = "terminal"
-entry = ["libdesk-ui/src/ui/themes/theme_package.cpp", "libdesk-ui/src/ui/themes/theme_store.cpp", "libdesk-ui/themes"]
+entry = ["andromeda-ui/src/ui/themes/theme_package.cpp", "andromeda-ui/src/ui/themes/theme_store.cpp", "andromeda-ui/themes"]
 test = "apps/terminal/tests/theme_store_test.cpp"
 build = "terminal"
 
 [[feature]]
-name = "libdesk-ui: render scene and context"
+name = "andromeda-ui: render scene and context"
 keywords = ["render", "scene", "render context", "gl", "opengl", "render target", "text", "font"]
 module = "shell"
-entry = ["libdesk-ui/src/render/render_context.cpp", "libdesk-ui/src/render/scene", "libdesk-ui/src/render/render_target.cpp"]
+entry = ["andromeda-ui/src/render/render_context.cpp", "andromeda-ui/src/render/scene", "andromeda-ui/src/render/render_target.cpp"]
 test = "shell/tests/input_dispatcher_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: animation and motion service"
+name = "andromeda-ui: animation and motion service"
 keywords = ["animation", "motion", "motion service", "animation manager", "tween"]
 module = "shell"
-entry = ["libdesk-ui/src/render/animation/animation_manager.cpp", "libdesk-ui/src/render/animation/motion_service.cpp"]
+entry = ["andromeda-ui/src/render/animation/animation_manager.cpp", "andromeda-ui/src/render/animation/motion_service.cpp"]
 test = "shell/tests/animation_manager_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: Wayland client (surfaces and seat)"
+name = "andromeda-ui: Wayland client (surfaces and seat)"
 keywords = ["wayland client", "surface", "layer surface", "seat", "wayland", "toplevel"]
 module = "shell"
-entry = ["libdesk-ui/src/wayland/wayland_connection.cpp", "libdesk-ui/src/wayland/layer_surface.cpp", "libdesk-ui/src/wayland/toplevel_surface.cpp"]
+entry = ["andromeda-ui/src/wayland/wayland_connection.cpp", "andromeda-ui/src/wayland/layer_surface.cpp", "andromeda-ui/src/wayland/toplevel_surface.cpp"]
 test = "shell/tests/context_menu_popup_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: drag and drop"
+name = "andromeda-ui: drag and drop"
 keywords = ["drag", "drop", "drag and drop", "dnd source", "drag icon"]
 module = "shell"
-entry = ["libdesk-ui/src/wayland/drag_and_drop.cpp", "libdesk-ui/src/ui/drag_drop_controller.cpp"]
+entry = ["andromeda-ui/src/wayland/drag_and_drop.cpp", "andromeda-ui/src/ui/drag_drop_controller.cpp"]
 test = "tests/e2e/files_select_dnd.sh"
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: accessibility (AT-SPI bridge)"
+name = "andromeda-ui: accessibility (AT-SPI bridge)"
 keywords = ["a11y", "accessibility", "atspi", "at-spi", "screen reader", "accessible"]
 module = "shell"
-entry = ["libdesk-ui/src/a11y/atspi_bridge.cpp", "libdesk-ui/src/a11y/atspi_bridge.h"]
+entry = ["andromeda-ui/src/a11y/atspi_bridge.cpp", "andromeda-ui/src/a11y/atspi_bridge.h"]
 test = "tests/e2e/a11y_launcher_tree.sh"
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: tooltips, popups and dialogs"
+name = "andromeda-ui: tooltips, popups and dialogs"
 keywords = ["tooltip", "popup", "context menu", "dialog", "dialogs", "modal", "auth ui"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/tooltip", "libdesk-ui/src/ui/controls/context_menu.cpp", "libdesk-ui/src/ui/popup_chrome.cpp"]
+entry = ["andromeda-ui/src/ui/tooltip", "andromeda-ui/src/ui/controls/context_menu.cpp", "andromeda-ui/src/ui/popup_chrome.cpp"]
 test = "tests/e2e/bar_tooltip_resize.sh"
 build = "shell"
 notes = "Entries include a directory (ui/tooltip)."
@@ -1216,58 +1224,58 @@ notes = "Entries include a directory (ui/tooltip)."
 name = "notes: files, merge, index and search"
 keywords = ["notes", "note", "markdown note", "key points", "note store"]
 module = "shell"
-entry = ["libdesk-system/src/notes/store.h", "libdesk-system/src/notes/note.h", "libdesk-system/src/notes/merge.h", "libdesk-system/src/notes/index.h"]
+entry = ["andromeda-services/src/notes/store.h", "andromeda-services/src/notes/note.h", "andromeda-services/src/notes/merge.h", "andromeda-services/src/notes/index.h"]
 test = "shell/tests/notes_model_test.cpp"
 build = "shell"
 notes = "Store is the only writer of the Notes folder; call it on a worker thread."
 
 [[feature]]
-name = "libdesk-system: session and system bus"
+name = "andromeda-services: session and system bus"
 keywords = ["session bus", "system bus", "dbus connection", "bus", "libdesk system"]
 module = "shell"
-entry = ["libdesk-system/src/dbus/session_bus.cpp", "libdesk-system/src/dbus/system_bus.cpp"]
+entry = ["andromeda-services/src/dbus/session_bus.cpp", "andromeda-services/src/dbus/system_bus.cpp"]
 test = ""
 build = "shell"
-notes = "libdesk-system is a subproject of shell (shell/meson.build:149)."
+notes = "andromeda-services is a subproject of shell (shell/meson.build:149)."
 
 [[feature]]
-name = "libdesk-system: logind and power clients"
+name = "andromeda-services: logind and power clients"
 keywords = ["logind", "login1", "seat", "suspend client", "lid", "upower", "power client"]
 module = "shell"
-entry = ["libdesk-system/src/dbus/logind/logind_service.cpp", "libdesk-system/src/dbus/upower"]
+entry = ["andromeda-services/src/dbus/logind/logind_service.cpp", "andromeda-services/src/dbus/upower"]
 test = ""
 build = "shell"
 
 [[feature]]
-name = "libdesk-system: Bluetooth client"
+name = "andromeda-services: Bluetooth client"
 keywords = ["bluez", "bluetooth client", "bluetooth agent"]
 module = "shell"
-entry = ["libdesk-system/src/dbus/bluetooth/bluetooth_service.cpp", "libdesk-system/src/dbus/bluetooth/bluetooth_agent.cpp"]
+entry = ["andromeda-services/src/dbus/bluetooth/bluetooth_service.cpp", "andromeda-services/src/dbus/bluetooth/bluetooth_agent.cpp"]
 test = "shell/tests/bluetooth_property_integration_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "libdesk-system: NetworkManager client"
+name = "andromeda-services: NetworkManager client"
 keywords = ["network client", "networkmanager client", "nm client", "wifi client"]
 module = "shell"
-entry = ["libdesk-system/src/dbus/network"]
+entry = ["andromeda-services/src/dbus/network"]
 test = "shell/tests/network_manager_security_test.cpp"
 build = "shell"
 notes = "Entry is a directory."
 
 [[feature]]
-name = "libdesk-system: accounts, locale and time clients"
+name = "andromeda-services: accounts, locale and time clients"
 keywords = ["accounts", "locale", "timedate", "time client", "users client"]
 module = "shell"
-entry = ["libdesk-system/src/dbus/accounts/accounts_service.cpp", "libdesk-system/src/dbus/locale/locale_service.cpp", "libdesk-system/src/dbus/timedate"]
+entry = ["andromeda-services/src/dbus/accounts/accounts_service.cpp", "andromeda-services/src/dbus/locale/locale_service.cpp", "andromeda-services/src/dbus/timedate"]
 test = ""
 build = "shell"
 
 [[feature]]
-name = "libdesk-system: rfkill helper"
+name = "andromeda-services: rfkill helper"
 keywords = ["rfkill", "airplane mode", "radio", "airplane"]
 module = "shell"
-entry = ["libdesk-system/src/system/rfkill_helper.cpp"]
+entry = ["andromeda-services/src/system/rfkill_helper.cpp"]
 test = "tests/e2e/airplane.sh"
 build = "shell"
 
@@ -1311,7 +1319,7 @@ notes = "Presence needs the iwlmld wifi_presence kernel patch (~/src/xefix-kerne
 name = "presence: dim or lock on leave, wake on approach"
 keywords = ["presence", "lock on leave", "on leave", "wake on approach", "walk away", "away dim"]
 module = "shell"
-entry = ["shell/src/idle/presence_watch.cpp", "libdesk-system/src/dbus/sensor/presence_service.cpp", "shell/src/app/application_services.cpp"]
+entry = ["shell/src/idle/presence_watch.cpp", "andromeda-services/src/dbus/sensor/presence_service.cpp", "shell/src/app/application_services.cpp"]
 test = "presence_watch"
 build = "shell"
 
@@ -1750,7 +1758,7 @@ notes = "apps/files has its own meson tree (apps/files/meson.build); no just bui
 name = "apps: Files path bar and sidebar toggle"
 keywords = ["path bar", "breadcrumb", "location bar", "go to folder", "sidebar toggle", "address bar"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/files/path_fold.h", "libdesk-ui/src/ui/files/file_browser.cpp", "apps/files/src/files_window.cpp"]
+entry = ["andromeda-ui/src/ui/files/path_fold.h", "andromeda-ui/src/ui/files/file_browser.cpp", "apps/files/src/files_window.cpp"]
 test = "tests/e2e/files_path.sh"
 build = "shell"
 
@@ -1766,7 +1774,7 @@ build = "shell"
 name = "apps: Files sidebar and split view"
 keywords = ["sidebar width", "resize sidebar", "hide from sidebar", "pin folder", "split divider", "split view"]
 module = "shell"
-entry = ["apps/files/src/files_window.cpp", "apps/files/src/pane_stack.cpp", "libdesk-app/src/app/app_window.cpp", "libdesk-ui/src/ui/files/file_browser.cpp"]
+entry = ["apps/files/src/files_window.cpp", "apps/files/src/pane_stack.cpp", "andromeda-app-kit/src/app/app_window.cpp", "andromeda-ui/src/ui/files/file_browser.cpp"]
 test = "tests/e2e/files_sidebar.sh"
 build = "shell"
 
@@ -1774,7 +1782,7 @@ build = "shell"
 name = "apps: Files list columns and folder sizes"
 keywords = ["list columns", "column width", "column order", "folder size", "list header"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "libdesk-ui/src/ui/files/file_cells.cpp", "apps/files/src/folder_sizes.cpp"]
+entry = ["andromeda-ui/src/ui/files/file_browser.cpp", "andromeda-ui/src/ui/files/file_cells.cpp", "apps/files/src/folder_sizes.cpp"]
 test = "tests/e2e/files_columns.sh"
 build = "shell"
 
@@ -1790,7 +1798,7 @@ build = "shell"
 name = "apps: Files search"
 keywords = ["search in files", "this folder", "this level", "text inside", "filter files"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "libdesk-system/src/system/index_search.cpp", "apps/files/src/files_app.cpp"]
+entry = ["andromeda-ui/src/ui/files/file_browser.cpp", "andromeda-services/src/system/index_search.cpp", "apps/files/src/files_app.cpp"]
 test = "tests/e2e/files_search.sh"
 build = "shell"
 
@@ -1798,8 +1806,8 @@ build = "shell"
 name = "apps: every song, video or photo on this computer"
 keywords = ["all songs", "all videos", "all photos", "whole computer", "find media", "without adding folders", "own files", "ringtones", "game sounds"]
 module = "shell"
-entry = ["libdesk-system/src/system/index_files.h", "indexer/src/query_server.h", "indexer/src/skip_rules.cpp"]
-test = "libdesk-system/tests/index_files_test.cpp"
+entry = ["andromeda-services/src/system/index_files.h", "indexer/src/query_server.h", "indexer/src/skip_rules.cpp"]
+test = "andromeda-services/tests/index_files_test.cpp"
 build = "shell"
 notes = "An app starts an IndexFiles with a kind and gets the files, then again whenever they change. What belongs to a program, a game or a project is left out in the index (programFile, programFolder)."
 
@@ -1807,7 +1815,7 @@ notes = "An app starts an IndexFiles with a kind and gets the files, then again 
 name = "apps: Photos, photo edits"
 keywords = ["edit photo", "crop", "straighten", "brightness", "contrast", "highlights", "shadows", "black and white", "warmth", "original photo", "back to original", "draw on photo", "arrow", "text on photo", "marker", "blur a face", "hide", "redact", "part of a photo", "select sky", "select person", "mask"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/files/photo_editor.cpp", "libdesk-ui/src/ui/files/photo_dial.cpp", "libdesk-ui/src/ui/files/photo_edit.cpp", "libdesk-ui/src/ui/files/photo_shader.cpp", "libdesk-ui/src/ui/files/photo_ink.cpp", "libdesk-ui/src/ui/files/photo_marks.cpp", "libdesk-ui/src/ui/files/photo_parts.cpp", "libdesk-ui/src/ui/files/photo_editor_parts.cpp", "libdesk-ui/src/ui/files/photo_parts_bar.cpp", "system/crates/andromeda-photo-parts/src/lib.rs", "apps/files/src/photo_finder.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
+entry = ["andromeda-ui/src/ui/files/photo_editor.cpp", "andromeda-ui/src/ui/files/photo_dial.cpp", "andromeda-ui/src/ui/files/photo_edit.cpp", "andromeda-ui/src/ui/files/photo_shader.cpp", "andromeda-ui/src/ui/files/photo_ink.cpp", "andromeda-ui/src/ui/files/photo_marks.cpp", "andromeda-ui/src/ui/files/photo_parts.cpp", "andromeda-ui/src/ui/files/photo_editor_parts.cpp", "andromeda-ui/src/ui/files/photo_parts_bar.cpp", "system/crates/andromeda-photo-parts/src/lib.rs", "apps/files/src/photo_finder.cpp", "apps/files/src/files_window_photo.cpp", "apps/files/src/photo_save.cpp", "apps/files/src/photo_meta.cpp"]
 test = "tests/e2e/files_photo_edit.sh"
 build = "shell"
 
@@ -1815,16 +1823,16 @@ build = "shell"
 name = "apps: Photos, photo library"
 keywords = ["all photos", "photos by day", "timeline", "photo places", "starred photos", "videos", "search photos", "photo grid", "years", "pick photos", "live photo", "date taken", "find photos", "photos in downloads", "what is a photo"]
 module = "shell"
-entry = ["apps/files/src/photos_page.cpp", "apps/files/src/photo_library.cpp", "apps/files/src/photo_rule.cpp", "apps/files/src/media_facts.cpp", "libdesk-ui/src/ui/files/photo_grid.cpp", "libdesk-ui/src/ui/files/photo_rows.cpp"]
+entry = ["apps/files/src/photos_page.cpp", "apps/files/src/photo_library.cpp", "apps/files/src/photo_rule.cpp", "apps/files/src/media_facts.cpp", "andromeda-ui/src/ui/files/photo_grid.cpp", "andromeda-ui/src/ui/files/photo_rows.cpp"]
 test = "tests/e2e/photos_library.sh"
 build = "shell"
-notes = "Photos outside Pictures come from the file index (libdesk-system/src/system/index_files.h) and count when photo_rule.cpp says so: tests/e2e/photos_finds.sh."
+notes = "Photos outside Pictures come from the file index (andromeda-services/src/system/index_files.h) and count when photo_rule.cpp says so: tests/e2e/photos_finds.sh."
 
 [[feature]]
 name = "apps: Files tabs and Open In"
 keywords = ["tabs", "tab bar", "reopen tab", "open in", "new tab", "other pane"]
 module = "shell"
-entry = ["libdesk-ui/src/ui/files/file_browser.cpp", "apps/files/src/files_window.cpp"]
+entry = ["andromeda-ui/src/ui/files/file_browser.cpp", "apps/files/src/files_window.cpp"]
 test = "tests/e2e/files_tabs.sh"
 build = "shell"
 
@@ -1832,7 +1840,7 @@ build = "shell"
 name = "apps: Files command palette, More menu and shortcut list"
 keywords = ["find a command", "command palette", "more menu", "keyboard shortcuts", "shortcut list"]
 module = "shell"
-entry = ["libdesk-app/src/app/command_palette.cpp", "libdesk-app/src/app/app_window.cpp", "apps/files/src/files_app.cpp"]
+entry = ["andromeda-app-kit/src/app/command_palette.cpp", "andromeda-app-kit/src/app/app_window.cpp", "apps/files/src/files_app.cpp"]
 test = "tests/e2e/files_commands.sh"
 build = "shell"
 
@@ -1873,7 +1881,7 @@ notes = "Entry is a directory. Own meson tree (apps/player/meson.build). Without
 name = "apps: Viewer"
 keywords = ["viewer", "image viewer", "pdf", "document viewer", "photo", "print a document", "recent documents", "keep reading", "highlight color", "remove highlight", "rotate a page", "turn a page", "read a note", "comment", "fill in a form", "sign a pdf", "save a copy", "compress pdf", "pdf password", "merge pdf", "split pdf", "reorder pages", "page numbers", "watermark", "crop pages", "read a pdf aloud", "fit the text to the window", "reading view"]
 module = "shell"
-entry = ["apps/viewer/src", "apps/viewer/meson.build", "libdesk-app/src/app/print_dialog.cpp", "andromeda-preview/helper/src/edit.rs", "andromeda-preview/helper/src/copy.rs", "andromeda-preview/pdf/src"]
+entry = ["apps/viewer/src", "apps/viewer/meson.build", "andromeda-app-kit/src/app/print_dialog.cpp", "andromeda-preview/helper/src/edit.rs", "andromeda-preview/helper/src/copy.rs", "andromeda-preview/pdf/src"]
 test = "tests/e2e/viewer_pdf.sh"
 build = "shell"
 notes = "Entry is a directory. Own meson tree (apps/viewer/meson.build)."
@@ -1885,7 +1893,7 @@ module = "shell"
 entry = ["apps/calculator/src", "apps/calculator/meson.build"]
 test = "apps/calculator/tests"
 build = "calculator"
-notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The engine is libdesk-system/src/calculator; the shell serves it over org.andromeda.Shell1 (shell/src/calculator, shell/src/launcher/math_provider.cpp)."
+notes = "Entry is a directory. Own meson tree (apps/calculator/meson.build). The engine is andromeda-services/src/calculator; the shell serves it over org.andromeda.Shell1 (shell/src/calculator, shell/src/launcher/math_provider.cpp)."
 
 [[feature]]
 name = "apps: Wallpaper"
@@ -1894,7 +1902,7 @@ module = "shell"
 entry = ["apps/wallpaper/src", "apps/wallpaper/meson.build", "shell/src/dbus/andromeda/wallpaper_bus_service.cpp"]
 test = "apps/wallpaper/tests"
 build = "wallpaper"
-notes = "Entry is a directory. Own meson tree (apps/wallpaper/meson.build). The shell owns the settings and serves org.andromeda.Wallpaper1 (libdesk-system/src/dbus/shell1/wallpaper_wire.h)."
+notes = "Entry is a directory. Own meson tree (apps/wallpaper/meson.build). The shell owns the settings and serves org.andromeda.Wallpaper1 (andromeda-services/src/dbus/shell1/wallpaper_wire.h)."
 
 [[feature]]
 name = "apps: Time"
@@ -1912,7 +1920,7 @@ module = "shell"
 entry = ["apps/store/src", "apps/store/meson.build", "system/crates/andromeda-store/src/shelves.rs"]
 test = "tests/e2e/store_window.sh"
 build = "shell"
-notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (libdesk-system store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); ratings, reviews and download counts: store_reviews.cpp over opinions.rs, asked only after a yes on an app's page and never for a list (test: tests/e2e/store_reviews.sh); the window for a downloaded .deb or AppImage: file_window.cpp (test: tests/e2e/store_files.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
+notes = "Entry is a directory. Own meson tree (apps/store/meson.build). A window over org.andromeda.Store1 (andromeda-services store_service); places, tasks and what is compared are in shelves.rs, permissions the user takes away in access.rs, updates and the way back in updates.rs (page: store_updates.cpp, test: tests/e2e/store_updates.sh). Your apps: store_yours.cpp (test: tests/e2e/store_your_apps.sh); where an app comes from: sourcePicker in store_pages.cpp (test: tests/e2e/store_places.sh); sets of apps and the button to try one for a day: store_sets.cpp and appHeader (test: tests/e2e/store_sets.sh); ratings, reviews and download counts: store_reviews.cpp over opinions.rs, asked only after a yes on an app's page and never for a list (test: tests/e2e/store_reviews.sh); the window for a downloaded .deb or AppImage: file_window.cpp (test: tests/e2e/store_files.sh); when an app was last opened comes from the shell (shell/src/system/app_opened.cpp, format in protocol/app_opened_log.h)."
 
 [[feature]]
 name = "apps: Notes"
@@ -1921,13 +1929,13 @@ module = "shell"
 entry = ["apps/notes/src", "apps/notes/meson.build"]
 test = "apps/notes/tests"
 build = "notes"
-notes = "Entry is a directory. Own meson tree (apps/notes/meson.build). Files, merge and index are libdesk-system/src/notes; library.cpp owns them in the app, open_note.cpp the unsaved text, page.cpp the writing column."
+notes = "Entry is a directory. Own meson tree (apps/notes/meson.build). Files, merge and index are andromeda-services/src/notes; library.cpp owns them in the app, open_note.cpp the unsaved text, page.cpp the writing column."
 
 [[feature]]
 name = "apps: Mark-up"
 keywords = ["markup", "mark-up", "annotate", "annotation", "screenshot editor", "blur", "arrow"]
 module = "shell"
-entry = ["apps/markup/src", "libdesk-markup/src/markup", "libdesk-system/src/markup/markup_wire.h", "shell/src/capture/markup_client.cpp"]
+entry = ["apps/markup/src", "libdesk-markup/src/markup", "andromeda-services/src/markup/markup_wire.h", "shell/src/capture/markup_client.cpp"]
 test = "apps/markup/tests"
 build = "markup"
 notes = "libdesk-markup is the drawing (document, raster, frame, blur) without a window. The shell hands a picture over D-Bus (markup_wire) and delivers what comes back; the app writes no file and no clipboard."
@@ -1936,10 +1944,10 @@ notes = "libdesk-markup is the drawing (document, raster, frame, blur) without a
 name = "apps: Text Editor"
 keywords = ["editor", "draft", "hot exit", "piece table", "code editor"]
 module = "editor"
-entry = ["apps/editor/src", "apps/editor/meson.build", "libdesk-ui/src/ui/text"]
+entry = ["apps/editor/src", "apps/editor/meson.build", "andromeda-ui/src/ui/text"]
 test = "apps/editor/tests/storage_test.cpp"
 build = "editor"
-notes = "Viewer Twin. Shared document engine in libdesk-ui, draft policy in apps/editor."
+notes = "Viewer Twin. Shared document engine in andromeda-ui, draft policy in apps/editor."
 
 [[feature]]
 name = "apps: Link"
@@ -1954,7 +1962,7 @@ notes = "Link1 D-Bus client on the static libdesk (binary andromeda-link-app), i
 name = "apps: Terminal"
 keywords = ["terminal", "shell", "pty", "libghostty", "cell grid", "console", "open a link by its letter", "full pane"]
 module = "terminal"
-entry = ["apps/terminal/src", "apps/terminal/meson.build", "libdesk-ui/src/render/scene/terminal_grid_node.cpp", "libdesk-ui/src/render/text/terminal_glyph_atlas.cpp", "libdesk-ui/src/render/programs/terminal_grid_program.cpp"]
+entry = ["apps/terminal/src", "apps/terminal/meson.build", "andromeda-ui/src/render/scene/terminal_grid_node.cpp", "andromeda-ui/src/render/text/terminal_glyph_atlas.cpp", "andromeda-ui/src/render/programs/terminal_grid_program.cpp"]
 test = "apps/terminal/tests/pty_session_test.cpp"
 build = "terminal"
 notes = "Own meson tree. libghostty-vt: system package or tools/build-libghostty.sh. Plan: .agent/TASK-terminal.md."
@@ -2092,74 +2100,74 @@ test = ""
 build = "compositor"
 
 [[feature]]
-name = "libdesk-app: appd (app launcher zygote)"
+name = "andromeda-app-kit: appd (app launcher zygote)"
 keywords = ["appd", "zygote", "app launch", "fork", "preload", "cold start", "startup"]
-module = "libdesk-app"
-entry = ["libdesk-app/src/appd/appd_main.cpp"]
+module = "andromeda-app-kit"
+entry = ["andromeda-app-kit/src/appd/appd_main.cpp"]
 test = ""
-build = "libdesk-app"
+build = "andromeda-app-kit"
 
 [[feature]]
-name = "libdesk-app: file ops client and tags"
+name = "andromeda-app-kit: file ops client and tags"
 keywords = ["file ops client", "fileops client", "tag colors", "file tags"]
-module = "libdesk-app"
-entry = ["libdesk-app/src/files/file_ops_client.cpp", "libdesk-app/src/files/file_ops_client.h", "libdesk-app/src/files/tag_colors.h"]
+module = "andromeda-app-kit"
+entry = ["andromeda-app-kit/src/files/file_ops_client.cpp", "andromeda-app-kit/src/files/file_ops_client.h", "andromeda-app-kit/src/files/tag_colors.h"]
 test = ""
-build = "libdesk-app"
+build = "andromeda-app-kit"
 
 [[feature]]
-name = "libdesk-app: share menu and Link share"
+name = "andromeda-app-kit: share menu and Link share"
 keywords = ["share", "share menu", "link share", "send to phone"]
-module = "libdesk-app"
-entry = ["libdesk-app/src/share/share_menu.cpp", "libdesk-app/src/share/link_share.cpp"]
+module = "andromeda-app-kit"
+entry = ["andromeda-app-kit/src/share/share_menu.cpp", "andromeda-app-kit/src/share/link_share.cpp"]
 test = ""
-build = "libdesk-app"
+build = "andromeda-app-kit"
 
 [[feature]]
-name = "libdesk-system: calculator engine"
+name = "andromeda-services: calculator engine"
 keywords = ["calculator engine", "calc", "math", "calculation", "calculation worker"]
 module = "shell"
-entry = ["libdesk-system/src/calculator/calc_engine.cpp", "libdesk-system/src/calculator/calculation_worker.cpp", "shell/src/calculator/calculator_service.cpp"]
+entry = ["andromeda-services/src/calculator/calc_engine.cpp", "andromeda-services/src/calculator/calculation_worker.cpp", "shell/src/calculator/calculator_service.cpp"]
 test = "shell/tests/calculation_worker_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "libdesk-system: printing (CUPS)"
+name = "andromeda-services: printing (CUPS)"
 keywords = ["printer", "printers", "printing", "cups", "print settings"]
 module = "shell"
-entry = ["libdesk-system/src/printing/cups_printers.cpp", "libdesk-system/src/printing/print_settings.cpp"]
+entry = ["andromeda-services/src/printing/cups_printers.cpp", "andromeda-services/src/printing/print_settings.cpp"]
 test = ""
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: i18n and language tags"
+name = "andromeda-ui: i18n and language tags"
 keywords = ["i18n", "translation", "language tag", "locale", "translations"]
 module = "shell"
-entry = ["libdesk-ui/src/i18n/i18n_service.cpp", "libdesk-ui/src/i18n/language_tag.cpp"]
+entry = ["andromeda-ui/src/i18n/i18n_service.cpp", "andromeda-ui/src/i18n/language_tag.cpp"]
 test = "shell/tests/i18n_language_tag_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: bounded LRU cache and helpers"
+name = "andromeda-ui: bounded LRU cache and helpers"
 keywords = ["cache", "bounded cache", "lru", "fuzzy match", "util"]
 module = "shell"
-entry = ["libdesk-ui/src/util/bounded_cache.h", "libdesk-ui/src/util/fuzzy_match.cpp"]
+entry = ["andromeda-ui/src/util/bounded_cache.h", "andromeda-ui/src/util/fuzzy_match.cpp"]
 test = "shell/tests/bounded_cache_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: system icons and dconf"
+name = "andromeda-ui: system icons and dconf"
 keywords = ["icon", "icon theme", "icon resolver", "dconf", "cache"]
 module = "shell"
-entry = ["libdesk-ui/src/system/icon_resolver.cpp", "libdesk-ui/src/system/dconf_read.cpp", "libdesk-ui/src/system/icon_theme_poll_source.cpp"]
+entry = ["andromeda-ui/src/system/icon_resolver.cpp", "andromeda-ui/src/system/dconf_read.cpp", "andromeda-ui/src/system/icon_theme_poll_source.cpp"]
 test = "shell/tests/icon_resolver_cache_test.cpp"
 build = "shell"
 
 [[feature]]
-name = "libdesk-ui: time formatting and locale"
+name = "andromeda-ui: time formatting and locale"
 keywords = ["time format", "time locale", "clock format", "24 hour", "12 hour", "i18n"]
 module = "shell"
-entry = ["libdesk-ui/src/time/time_format.cpp", "libdesk-ui/src/time/time_locale.cpp", "shell/src/time/time_service.cpp"]
+entry = ["andromeda-ui/src/time/time_format.cpp", "andromeda-ui/src/time/time_locale.cpp", "shell/src/time/time_service.cpp"]
 test = "shell/tests/time_locale_test.cpp"
 build = "shell"
 

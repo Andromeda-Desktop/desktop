@@ -10,11 +10,11 @@ source "$(dirname "$0")/lib.sh"
 boot_headless 1
 
 BUILD=$ROOT/shell/build-f7
-[[ -f $BUILD/subprojects/libdesk-system/libdesk_system.a ]] || BUILD=$ROOT/shell/build-debug
+[[ -f $BUILD/subprojects/andromeda-services/libdesk_system.a ]] || BUILD=$ROOT/shell/build-debug
 # shellcheck disable=SC2046 # pkg-config prints separate flags
-g++ -std=c++23 -I"$ROOT/libdesk-system/src" -I"$ROOT/libdesk-system" -I"$ROOT/libdesk-ui" -o "$RUNTIME/default-apps-set" \
-  "$(dirname "$0")/default_apps_set.cpp" "$BUILD/subprojects/libdesk-system/libdesk_system.a" \
-  "$BUILD/subprojects/libdesk-ui/libdesk_ui.a" $(pkg-config --cflags --libs gio-unix-2.0)
+g++ -std=c++23 -I"$ROOT/andromeda-services/src" -I"$ROOT/andromeda-services" -I"$ROOT/andromeda-ui" -o "$RUNTIME/default-apps-set" \
+  "$(dirname "$0")/default_apps_set.cpp" "$BUILD/subprojects/andromeda-services/libdesk_system.a" \
+  "$BUILD/subprojects/andromeda-ui/libdesk_ui.a" $(pkg-config --cflags --libs gio-unix-2.0)
 
 MIMEAPPS="$RUNTIME/home/.config/mimeapps.list"
 mkdir -p "$(dirname "$MIMEAPPS")"

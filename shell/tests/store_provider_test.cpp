@@ -248,7 +248,7 @@ namespace {
     f.store->setJobs({{.number = 4, .kind = "install", .app = "org.kde.krita", .state = "cancelled"}});
     TEST_CHECK(now().control.has_value());
     f.store->setJobs({{.number = 5, .kind = "install", .app = "org.kde.krita", .state = "failed", .reason = "space"}});
-    TEST_CHECK(now().subtitle == "Not enough space" && f.provider->actions(krita).at(0).title == "Try Again");
+    TEST_CHECK(now().subtitle == "Not enough space" && f.provider->actions(krita).at(0).title == "Try again");
     (void)f.provider->activate(krita);
     f.store->refused("network");
     TEST_CHECK(now().subtitle == "No connection to Flathub");

@@ -63,6 +63,7 @@ void SettingsWindow::addNetworkContent(
           .dropping = m_vpnDropping,
           .factory = &factory,
           .offlineMode = offline != m_settingsRegistry.end() ? &*offline : nullptr,
+          .parts = openParts(),
           .openPage = [this](std::string page) { navigateTo(std::move(page)); },
           .openDetail = [this](std::string detail) { openDetail(std::move(detail)); },
           .back = [this] { leaveDetail(); },

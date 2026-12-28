@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Greeter budget (TASK-lockscreen G3): first frame and memory of a greeter client in a headless Andromeda, against
-# mock_greetd.py (password-only PAM) and an empty private system bus. First frame = the client's own libdesk-ui
+# mock_greetd.py (password-only PAM) and an empty private system bus. First frame = the client's own andromeda-ui
 # "first frame at N ms after process start" log line (an output commit is no proof: mapping a window commits before
 # the client draws). Memory is read once the output is idle for 300 ms.
 # Env: GREETER (a command; default the shell's greeter mode), ANDROMEDA, RUNS (5), OUT. Results: $OUT/results.txt.

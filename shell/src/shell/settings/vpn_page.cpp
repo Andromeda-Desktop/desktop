@@ -162,6 +162,7 @@ namespace settings {
 
   void VpnPage::hide() {
     m_firstShow = true;
+    m_connectedPath.clear();
     if (m_stage == Stage::Scanning) {
       m_scanner.stop();
       m_feed->frame.reset();
@@ -487,7 +488,23 @@ namespace settings {
     m_host.changed();
   }
 
+  const std::optional<VpnDetails>& VpnPage::connected(const std::string& path) {
+    if (VpnSetup* vpn = setup(); vpn != nullptr && path != m_connectedPath) {
+      m_connectedPath = path;
+      m_connected.reset();
+      vpn->requestDetails(path, [this, alive = std::weak_ptr<int>(m_alive), path](std::optional<VpnDetails> details) {
+        if (!alive.expired() && path == m_connectedPath) {
+          m_connected = std::move(details);
+          m_host.changed();
+        }
+      });
+    }
+    return m_connected;
+  }
+
   void VpnPage::readDetails() {
+    // A change to one VPN is read again for the page itself too.
+    m_connectedPath.clear();
     if (VpnSetup* vpn = setup(); vpn != nullptr) {
       vpn->requestDetails(m_path, [this, alive = std::weak_ptr<int>(m_alive),
                                    path = m_path](std::optional<VpnDetails> details) {

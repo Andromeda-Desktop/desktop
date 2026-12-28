@@ -1,6 +1,6 @@
 # rule | path glob | line substring | reason (required)
-S1 | libdesk-ui/src/ui/style.h | | token header: sizes are defined here
-S1 | libdesk-ui/src/ui/shadow_style.h | | token header: shadow sizes are defined here
+S1 | andromeda-ui/src/ui/style.h | | token header: sizes are defined here
+S1 | andromeda-ui/src/ui/shadow_style.h | | token header: shadow sizes are defined here
 D1 | shell/src/shell/wallpaper/wallpaper.cpp | kWallpaperTransitionEasing | wallpaper crossfade is a fixed-duration effect (animateTimer)
 S1 | shell/src/wallpaper/depth_front.cpp | kRadiusInModelPixels = | pixels of the depth model's input, not of the screen
 S1 | shell/src/shell/bar/widget_factory.cpp | kIslandDotActiveWidth = | workspace dots: user choice 2026-11-02, see deviations.md
@@ -84,9 +84,9 @@ S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kPupilWidth = | an op
 S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kPupilHeight = | an open pupil in the 28 x 14 eye
 S1 | shell/src/shell/bar/widgets/show_desktop_widget.cpp | kPupilOffset = | an open pupil in the 28 x 14 eye
 S1 | shell/src/shell/auth/logo_motion.cpp | kHalfHeight = | the logo's own 512-unit artwork, scaled to its box
-S1 | libdesk-ui/src/ui/controls/button.cpp | kBadgeSize = | button count badge 20: a symbol_l-sized circle
-S1 | libdesk-ui/src/ui/controls/button.cpp | width() + 2.0F * out | the ring offset on both sides, not a size
-S1 | libdesk-ui/src/ui/controls/fingerprint.cpp | kDefaultSize = | fingerprint illustration default 160; callers set their own size
+S1 | andromeda-ui/src/ui/controls/button.cpp | kBadgeSize = | button count badge 20: a symbol_l-sized circle
+S1 | andromeda-ui/src/ui/controls/button.cpp | width() + 2.0F * out | the ring offset on both sides, not a size
+S1 | andromeda-ui/src/ui/controls/fingerprint.cpp | kDefaultSize = | fingerprint illustration default 160; callers set their own size
 S1 | shell/src/shell/settings/settings_content_shortcuts.cpp | kRailWidth = | Shortcuts category rail width (direction B, .agent/DESIGN.md): fits "Media and Hardware" plus its count at body size
 S1 | shell/src/shell/settings/settings_content_shortcuts.cpp | kModeSwitchWidth = | Search | Press Keys segmented control width at body size; the search field takes the rest of the row
 S1 | shell/src/shell/bar/widgets/notification_widget.cpp | kBadgeHeight = | the bell's count is 13 high, as an unread badge on the dock's pill
@@ -101,10 +101,10 @@ S1 | shell/src/shell/control_center/sheet/weather_page.cpp | kDayLabelWidth = | 
 S1 | shell/src/shell/control_center/sheet/weather_page.cpp | kTempLabelWidth = | weather 7-day temperature column 36
 S1 | shell/src/shell/control_center/sheet/weather_page.cpp | kRangeBarHeight = | weather range bar height 4
 S1 | shell/src/shell/control_center/detail/wifi_scan_page.cpp | 2.0F * side | the viewfinder ring spans two corner marks; 2.0F counts both sides, not a size
-S1 | libdesk-ui/src/ui/tooltip/tooltip_manager.cpp | kMaxContentWidth = | tooltip text wraps at 280 (rulebook tooltip; moved from shell/src/shell/tooltip)
-S1 | libdesk-ui/src/ui/tooltip/tooltip_manager.cpp | kTableMinPeerColumnWidth = | tooltip key table column minimum (moved from shell/src/shell/tooltip)
-S1 | libdesk-ui/src/ui/files/file_browser.cpp | 4.0F * Tokens::componentFilesViewItemWidth | a count (4 cells, 5 paddings), not a size
-S1 | libdesk-ui/src/ui/files/file_gallery.cpp | 2.0F * Tokens::spaceP16 | a count (padding on both sides), not a size
+S1 | andromeda-ui/src/ui/tooltip/tooltip_manager.cpp | kMaxContentWidth = | tooltip text wraps at 280 (rulebook tooltip; moved from shell/src/shell/tooltip)
+S1 | andromeda-ui/src/ui/tooltip/tooltip_manager.cpp | kTableMinPeerColumnWidth = | tooltip key table column minimum (moved from shell/src/shell/tooltip)
+S1 | andromeda-ui/src/ui/files/file_browser.cpp | 4.0F * Tokens::componentFilesViewItemWidth | a count (4 cells, 5 paddings), not a size
+S1 | andromeda-ui/src/ui/files/file_gallery.cpp | 2.0F * Tokens::spaceP16 | a count (padding on both sides), not a size
 S1 | shell/src/shell/settings/settings_content_datetime.cpp | kSelectWidth = | Date and Time wide select 240 (D6 page; the Workspaces wide select width)
 S1 | shell/src/shell/settings/settings_content_language.cpp | kSelectWidth = | Language and Region wide select 240 (D6 page; the Workspaces wide select width)
 S1 | shell/src/shell/settings/settings_window_automation.cpp | .width = 240.0F * scale | Automation rule editor "When" select 240 (the Workspaces wide select width)
@@ -115,6 +115,16 @@ S1 | shell/src/shell/live_activity/live_activity_island.cpp | kLaneArtRadius = |
 D1 | shell/src/shell/lockscreen/lock_surface.cpp | kLockTransitionDurationMs | the lock screen's shader transition runs for a fixed duration (animateTimer)
 S1 | shell/src/shell/settings/settings_content_wallpaper.cpp | kMinTileWidth = | Wallpaper page picture tiles: six across the 640 page
 S1 | shell/src/shell/settings/settings_control_factory.cpp | kMinPictureWidth = | picture tiles narrow to 92 before they wrap, so three stay side by side in a small window
+S1 | shell/src/shell/desktop/cards/music_card.cpp | kBarThickness = | progress line of the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/music_card.cpp | kKnobRadius = | knob of 7 units in the approved widgets mockup; no token is 3.5
+S1 | shell/src/shell/desktop/cards/day_card.cpp | px(44.0F) | calendar colour bar of the small day card in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/card_paint.h | kTimeline | where the day timeline lies in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/card_paint.h | kCharge | where the battery curve lies in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/focus_card.cpp | kTickWidth = | tick of 1.5 units in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/focus_card_model.h | kFocusGlowRadius = | glow of the Focus card in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/photo_card_model.h | kPillWidthRatio = | 5:8 aspect ratio of the Pill photo shape in the approved widgets mockup
+S1 | shell/src/shell/desktop/cards/photo_paint.cpp | kInset = | dashed empty frame inset of the Photo card in the approved widgets mockup, in the card's own units
+S1 | shell/src/shell/desktop/cards/photo_paint.cpp | kRadius = | dashed empty frame corner radius of the Photo card in the approved widgets mockup, in the card's own units
 S1 | shell/src/shell/settings/settings_selection_style.h | kSidebarWidth = | Settings sidebar 240 (rulebook 9.2 sidebar)
 S1 | shell/src/shell/settings/settings_selection_style.h | kPageTitleBarHeight = | Settings page row in its box: sizeControlM plus 4 above and below, as the Store's
 S1 | shell/src/shell/settings/settings_selection_style.h | kPageSearchFieldWidth = | Settings search field beside a page's way back: fits "Search settings…" and its key
@@ -138,5 +148,5 @@ S1 | shell/src/shell/settings/settings_content_setup.cpp | kHeadPictureWidth = |
 S1 | shell/src/shell/settings/settings_content_setup.cpp | kHeadPictureHeight = | import sheet desktop picture 176 x 112 (.agent/mockups/setup-file.png)
 S1 | shell/src/shell/settings/settings_content_setup.cpp | kChangeNameWidth = | name column of the import change list 136 (.agent/mockups/setup-file.png)
 S1 | shell/src/shell/settings/settings_window_setup.cpp | kImportBodyHeight = | import sheet body height, so that the dry run's answer does not resize the sheet (.agent/mockups/setup-file.png)
-S1 | libdesk-ui/src/ui/files/photo_grid.cpp | kRowHeight = | a row of the photo library is about 144 high (rulebook 9.20)
-S1 | libdesk-ui/src/ui/files/photo_grid.cpp | kRailWidth = | the years take the last 72 of the photo library (rulebook 9.20)
+S1 | andromeda-ui/src/ui/files/photo_grid.cpp | kRowHeight = | a row of the photo library is about 144 high (rulebook 9.20)
+S1 | andromeda-ui/src/ui/files/photo_grid.cpp | kRailWidth = | the years take the last 72 of the photo library (rulebook 9.20)

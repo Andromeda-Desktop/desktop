@@ -94,6 +94,7 @@ int main() {
     ThumbnailService thumbnails;
     std::string display;
     std::string dayPart = "morning";
+    std::string openPart;
     std::vector<wallpaper::ReplacedSelection> replaced;
     std::string unused[7];
     std::unordered_map<std::string, std::unordered_set<std::string>> groups;
@@ -145,6 +146,7 @@ int main() {
               .factory = &factory,
               .renderer = &renderer,
               .wallpaper = config.getWallpaperPath({}),
+              .parts = {.open = &openPart, .rebuild = [&stale] { stale = true; }},
           }
       );
       stale = false;

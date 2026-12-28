@@ -148,7 +148,7 @@ export COUNTS_BUILD=$build COUNTS_OUT=${OUT:-/var/tmp/agent/counts} ANDROMEDA=$c
 mkdir -p "$COUNTS_OUT"
 SECONDS=0
 
-# Prints "count header" for the headers of shell/src and libdesk-ui/src, over the objects of the static libraries and the
+# Prints "count header" for the headers of shell/src and andromeda-ui/src, over the objects of the static libraries and the
 # installed programs and modules: test programs are compiled only on request, so a count with them would vary.
 header_dependents() {
   local recorded
@@ -160,9 +160,9 @@ header_dependents() {
       next
     }
     /^[^ ].*: #deps / { object = $0; sub(/: #deps .*/, "", object); keep = object in wanted; if (keep) seen[object] = 1; next }
-    keep && /^    \.\.\/(src|subprojects\/libdesk-ui\/src)\/.*\.h$/ {
+    keep && /^    \.\.\/(src|subprojects\/andromeda-ui\/src)\/.*\.h$/ {
       header = $1
-      if (sub(/^\.\.\/src\//, "shell/src/", header) || sub(/^\.\.\/subprojects\/libdesk-ui\/src\//, "libdesk-ui/src/", header))
+      if (sub(/^\.\.\/src\//, "shell/src/", header) || sub(/^\.\.\/subprojects\/andromeda-ui\/src\//, "andromeda-ui/src/", header))
         if (!((object, header) in counted)) { counted[object, header] = 1; dependents[header]++ }
     }
     END {
@@ -197,7 +197,7 @@ while read -r value header; do
   case $header in
     shell/src/config/config_types.h) measured[deps_config_types_h]=$value ;;
     shell/src/shell/panel/panel.h) measured[deps_panel_h]=$value ;;
-    libdesk-ui/src/ui/builders.h) measured[deps_builders_h]=$value ;;
+    andromeda-ui/src/ui/builders.h) measured[deps_builders_h]=$value ;;
   esac
 done < "$COUNTS_OUT/headers"
 

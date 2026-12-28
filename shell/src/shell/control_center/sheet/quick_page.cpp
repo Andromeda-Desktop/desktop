@@ -1753,7 +1753,7 @@ void QuickPage::startStagger() {
   // The dots are no glass piece: nothing else brings them in.
   m_dotsRow->setOpacity(0.0F);
   manager->animateGated(
-      0.0F, 1.0F, springOf(Tokens::springOpen), [](float) {}, Tokens::motionContentGate,
+      0.0F, 1.0F, springOf(Tokens::springOpen), [](float) {}, Tokens::motionPanelContentGate,
       [this, manager, count] {
         fadeIn(*m_dotsRow);
         for (std::size_t i = 0; i < std::min(count, m_extras.size()); ++i) {
@@ -1804,7 +1804,7 @@ void QuickPage::syncExtras() {
       // Which focus runs, by its own symbol and name.
       const auto* focus = m_services.notifications != nullptr ? &m_services.notifications->focus() : nullptr;
       const auto* mode = focus != nullptr && focus->active().has_value() ? focus->find(focus->active()->focusId) : nullptr;
-      row.glyph = mode != nullptr && !mode->glyph.empty() ? mode->glyph : "moon";
+      row.glyph = shortcut->displayIcon();
       subtitle = mode == nullptr      ? i18n::tr(shortcut->active() ? "control-center.quick.on" : "control-center.quick.off")
           : mode->id == "dnd" ? i18n::tr("control-center.detail.focus.dnd")
                               : mode->name;

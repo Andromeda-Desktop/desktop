@@ -74,6 +74,11 @@ public:
     m_boxWidth = width;
     m_boxHeight = height;
   }
+  // For a widget without a box: layout() scales larger content down to this size, never up. 0 means no limit.
+  void setFitLimit(float width, float height) noexcept {
+    m_limitWidth = width;
+    m_limitHeight = height;
+  }
   // Font family for the widget's text (empty = inherit the shell font). Stored here and applied to
   // labels during layout() so it survives widget rebuilds, not just live setting changes.
   void setFontFamily(const std::string& family) { m_fontFamily = family; }
@@ -88,6 +93,15 @@ public:
   [[nodiscard]] float backgroundRadius() const noexcept {
     return m_bgEnabled ? std::round(m_bgRadius * m_baseScale) : 0.0F;
   }
+  // The part of the shown widget the background and its glass cover, in logical px: all of it, unless a widget draws a
+  // shape that is narrower than its box.
+  struct BackgroundRect {
+    float x = 0.0F;
+    float y = 0.0F;
+    float width = 0.0F;
+    float height = 0.0F;
+  };
+  [[nodiscard]] BackgroundRect backgroundRect() const noexcept;
   // The glass tint of a background in the theme colour, which the compositor may draw and adapt to the backdrop; a
   // background in a colour the user picked has none.
   [[nodiscard]] std::optional<float> themedGlassTint() const noexcept {
@@ -130,6 +144,8 @@ protected:
 
   [[nodiscard]] float boxInnerWidth() const noexcept;
   [[nodiscard]] float boxInnerHeight() const noexcept;
+  // What the widget paints under its content itself (alpha 0 = nothing); empty when the compositor draws its glass.
+  [[nodiscard]] std::optional<Color> paintedBackground() const noexcept;
   // True while layout() runs, including the nested update() calls a doLayout may make (which open
   // their own Update phase scope). Subclasses use this to avoid re-arming a layout from within one.
   [[nodiscard]] bool isLayingOut() const noexcept { return m_inLayout; }
@@ -158,6 +174,8 @@ protected:
   float m_baseScale = 1.0F;
   float m_boxWidth = 0.0F;
   float m_boxHeight = 0.0F;
+  float m_limitWidth = 0.0F;
+  float m_limitHeight = 0.0F;
   std::string m_fontFamily; // empty = inherit the shell font
   // High-water marks of the natural content size (measured at base scale), so the box-fit factor
   // tracks the widest content ever seen rather than the live content. This keeps the font size

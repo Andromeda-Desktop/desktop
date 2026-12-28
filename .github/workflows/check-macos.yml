@@ -18,10 +18,10 @@ on:
     branches: [main, "ci/**"]
     paths:
       - apps/terminal/**
-      - libdesk-ui/**
-      - libdesk-app/**
-      - libdesk-term/**
-      - libdesk-system/**
+      - andromeda-ui/**
+      - andromeda-app-kit/**
+      - andromeda-term/**
+      - andromeda-services/**
       - tools/macos/**
       - tools/build-libghostty.sh
       - system/crates/andromeda-app-updater/**

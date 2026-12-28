@@ -985,7 +985,10 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   detachedShadowBleed.down = std::max(detachedShadowBleed.down, m_morphMarginY);
   // A bottom bar's sheet grows upward, so its overshoot needs the margin above the sheet.
   m_morphMarginUp = isBottom ? m_morphMarginY : 0;
-  m_morphFromBottomBar = isBottom;
+  m_morphEdge = isBottom  ? DskSurfaceClient::CoverEdge::Bottom
+      : isLeft            ? DskSurfaceClient::CoverEdge::Left
+      : isRight           ? DskSurfaceClient::CoverEdge::Right
+                          : DskSurfaceClient::CoverEdge::Top;
   detachedShadowBleed.up = std::max(detachedShadowBleed.up, m_morphMarginUp);
   const std::uint32_t detachedSurfaceWidth =
       shell::panel_surface::surfaceExtent(panelWidth, detachedShadowBleed.left, detachedShadowBleed.right);
@@ -2120,7 +2123,7 @@ void PanelManager::turnCloseAround() {
     m_dsk->animate(Property::Radius, openCurve(), {panelRadius(), 0.0, 0.0, 0.0});
     animateMorphClip(openCurve());
     m_morphClipRunning = true;
-    driveContentMorph(1.0F, true);
+    gateContentOnTravel();
     break;
   case CloseMotion::Scale:
     m_dsk->animate(Property::Opacity, DskSurfaceClient::Curve::SpringEffects, {1.0, 0.0, 0.0, 0.0});
@@ -3191,6 +3194,8 @@ void PanelManager::restSheetClip() {
   const bool shadow = sheetShadowOn() && !piecesActive();
   const bool sheet = shadow || m_modeCard.has_value();
   m_restClip = sheet ? detachedSheetRect() : DskSurfaceClient::Value{};
+  // At rest a resizing card moves its clip over content that stays put.
+  (void)m_dsk->setContentCover(DskSurfaceClient::CoverEdge::None);
   m_dsk->set(Property::Clip, m_restClip);
   m_dsk->set(Property::Radius, {sheet ? static_cast<double>(panelRadius()) : 0.0, 0.0, 0.0, 0.0});
   // The sheet draws its own hairline at rest; the compositor stroke would double it.
@@ -3585,6 +3590,7 @@ bool PanelManager::startDetachedMorph() {
   m_dsk->set(Property::Opacity, {0.0, 0.0, 0.0, 0.0});
   if (!m_gestureTracker.expired()) {
     // The finger drives it: bind once the compositor reports where the island sits in this surface.
+    (void)m_dsk->setContentCover(m_morphEdge, detachedSheetRect());
     m_dsk->setOnClipMapped(onSheet([this](const DskSurfaceClient::Value& clip) { bindTrackerOpen(clip); }));
     return true;
   }
@@ -3593,8 +3599,7 @@ bool PanelManager::startDetachedMorph() {
   m_dsk->animate(Property::Radius, openCurve(), {panelRadius(), 0.0, 0.0, 0.0});
   animateMorphClip(openCurve());
   m_morphClipRunning = true;
-  m_morphProgress = 0.0F;
-  driveContentMorph(1.0F, true);
+  gateContentOnTravel();
   return true;
 }
 
@@ -3712,7 +3717,7 @@ std::vector<Node*> PanelManager::visiblePieces() const {
   return pieces;
 }
 
-// Gated content waits until the grow has covered content_gate of its travel; ungated content fades with the glass.
+// Gated content waits until the grow has covered panel_content_gate of its travel; ungated content fades with the glass.
 void PanelManager::fadePiecesIn(bool gated) {
   for (Node* piece : visiblePieces()) {
     piece->setOpacity(0.0F);
@@ -3733,7 +3738,7 @@ void PanelManager::fadePiecesIn(bool gated) {
   }
   // It passes during a close too: a reopen needs the pieces' content there, under the content fade.
   m_animations->animateGated(
-      0.0F, 1.0F, Style::spring(openSpringToken()), [](float) {}, Tokens::motionContentGate, onSheet(fadeIn), {},
+      0.0F, 1.0F, Style::spring(openSpringToken()), [](float) {}, Tokens::motionPanelContentGate, onSheet(fadeIn), {},
       m_sceneRoot.get()
   );
 }
@@ -3842,7 +3847,7 @@ void PanelManager::pourPieces(bool open) {
       // The piece's own scale (a stack's back card) multiplies the pour's.
       const float s = std::lerp(fromScale, 1.0F, v);
       piece->setScale(scaleX * s, scaleY * s);
-      if (v >= Tokens::motionContentGate) {
+      if (v >= Tokens::motionPanelContentGate) {
         fadePieceContent(*piece);
       }
       if (m_surface != nullptr) {
@@ -3964,6 +3969,8 @@ bool PanelManager::startDetachedScaleClose() {
 
 void PanelManager::animateMorphClip(DskSurfaceClient::Curve curve) {
   m_morphClipTarget = targetSheetRect();
+  // The content rests in the sheet the clip goes to.
+  (void)m_dsk->setContentCover(m_morphEdge, m_morphClipTarget);
   m_dsk->animate(
       DskSurfaceClient::Property::Clip, curve, m_morphClipTarget,
       onSheet([this](DskSurfaceClient::EndReason reason) {
@@ -4166,13 +4173,12 @@ bool PanelManager::morphCardHeight(std::uint32_t target, float slide) {
   // Spring move, as the rows inside reflow (ListReflow).
   constexpr auto kCurve = DskSurfaceClient::Curve::SpringStandard;
   if (m_morphClipRunning) {
-    // The open's clip goes on to the new height; while the content still scales with it, on the content's spring.
-    const bool scales = m_morphProgress < 0.99F;
-    animateMorphClip(scales ? openCurve() : kCurve);
+    // The open's clip goes on to the new height on the open's spring.
+    animateMorphClip(openCurve());
     if (target > m_panelVisualHeight && setCardHeight(target)) {
       placePanelChrome();
     }
-    slideContent(slide, Style::spring(scales ? openSpringToken() : Tokens::springMove));
+    slideContent(slide, Style::spring(openSpringToken()));
     return true;
   }
   const auto radiusFor = [this](const DskSurfaceClient::Value& rect) {
@@ -4210,66 +4216,12 @@ bool PanelManager::morphCardHeight(std::uint32_t target, float slide) {
   return true;
 }
 
-void PanelManager::driveContentMorph(float target, bool open) {
-  if (!MotionService::instance().enabled() || m_sceneRoot == nullptr) {
-    m_morphProgress = target;
-    applyContentMorph();
-    return;
-  }
-  // Same spring and start frame as the compositor's clip, so the content stays fitted to the shape.
-  m_morphProgressId = m_animations->drive(
-      m_morphProgressId, m_morphProgress, target, Style::spring(open ? openSpringToken() : Tokens::springClose),
-      onSheet([this, open](float v) {
-        m_morphProgress = v;
-        applyContentMorph();
-        if (open && v >= Tokens::motionContentGate) {
-          passContentGate();
-        }
-      }),
-      onSheet([this] { m_morphProgressId = 0; }), m_sceneRoot.get(), 0.0F, Unit::Progress, true
+// The panel's content gate is a fraction of the open spring's travel.
+void PanelManager::gateContentOnTravel() {
+  m_animations->animateGated(
+      0.0F, 1.0F, Style::spring(openSpringToken()), [](float) {}, Tokens::motionPanelContentGate,
+      onSheet([this] { passContentGate(); }), {}, m_sceneRoot.get()
   );
-}
-
-void PanelManager::applyContentMorph() {
-  if (m_contentNode == nullptr) {
-    return;
-  }
-  const DskSurfaceClient::Value sheet = detachedSheetRect();
-  const float sheetW = static_cast<float>(sheet[2]);
-  const float sheetH = static_cast<float>(sheet[3]);
-  if (sheetW <= 0.0F || sheetH <= 0.0F || m_morphProgress >= 1.0F) {
-    m_contentNode->setScale(1.0F);
-    return;
-  }
-  // The morph source in this surface: the compositor's mapping when known, else the sheet corner next to the island.
-  std::array<float, 4> island{
-      static_cast<float>(sheet[0] + sheet[2]) - m_morphSourceRect[2],
-      m_morphFromBottomBar ? static_cast<float>(sheet[1] + sheet[3]) - m_morphSourceRect[3] : static_cast<float>(sheet[1]),
-      m_morphSourceRect[2], m_morphSourceRect[3]
-  };
-  if (m_dsk != nullptr && m_dsk->mappedClip()) {
-    const auto& c = *m_dsk->mappedClip();
-    island = {static_cast<float>(c[0]), static_cast<float>(c[1]), static_cast<float>(c[2]), static_cast<float>(c[3])};
-  }
-  const float p = m_morphProgress;
-  const float w = std::lerp(island[2], sheetW, p);
-  const float h = std::lerp(island[3], sheetH, p);
-  const float top = std::lerp(island[1], static_cast<float>(sheet[1]), p);
-  const float right = std::lerp(island[0] + island[2], static_cast<float>(sheet[0]) + sheetW, p);
-  const float s = std::clamp(std::min(w / sheetW, h / sheetH), 0.2F, 1.0F);
-  // Scale about the point that keeps the sheet's top-right corner on the shape's top-right corner.
-  const float dx = right - (static_cast<float>(sheet[0]) + sheetW);
-  const float dy = top - static_cast<float>(sheet[1]);
-  const float k = 1.0F - s;
-  const float cornerX = static_cast<float>(sheet[0]) + sheetW - m_contentNode->x();
-  const float cornerY = static_cast<float>(sheet[1]) - m_contentNode->y();
-  m_contentNode->setTransformOrigin(
-      k > 0.001F ? cornerX + dx / k : cornerX, k > 0.001F ? cornerY + dy / k : cornerY
-  );
-  m_contentNode->setScale(s);
-  if (m_surface != nullptr) {
-    m_surface->requestRedraw();
-  }
 }
 
 void PanelManager::settleDetachedMorph() {
@@ -4337,21 +4289,13 @@ bool PanelManager::startDetachedMorphClose() {
     sendSheetStroke();
     m_dsk->set(Property::Clip, detachedSheetRect());
     m_dsk->set(Property::Radius, {panelRadius(), 0.0, 0.0, 0.0});
-  }
-  if (m_morphSettled) {
-    m_morphProgress = 1.0F;
+    (void)m_dsk->setContentCover(m_morphEdge, detachedSheetRect());
   }
   m_dsk->animate(Property::Opacity, Curve::SpringClose, {0.0, 0.0, 0.0, 0.0});
   m_dsk->animate(Property::Radius, Curve::SpringClose, {m_morphSourceRadius, 0.0, 0.0, 0.0});
   m_dsk->animate(
       Property::Clip, Curve::SpringClose, *m_dsk->mappedClip(),
-      [end = closeEnd()](DskSurfaceClient::EndReason) { end(); },
-      // The content and the end fade follow the compositor's clock (7.1.7): start when its clip spring starts.
-      onSheet([this, gen = m_destroy.ticket()](std::uint32_t) {
-        if (m_destroy.current(gen)) {
-          driveContentMorph(0.0F, false);
-        }
-      })
+      [end = closeEnd()](DskSurfaceClient::EndReason) { end(); }
   );
   return true;
 }

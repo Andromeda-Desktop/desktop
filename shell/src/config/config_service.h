@@ -166,6 +166,13 @@ public:
   // Answers each adoptThemeMode(), before the mode is saved.
   void setThemeModeDecidedCallback(std::function<void(bool adopted)> callback) { m_themeModeDecided = std::move(callback); }
   // Persist `[theme].source` and the palette field for that source, then reload.
+  // The last write of the overrides file, or of a copy of one of its sections, failed: what runs is not on disk until a
+  // save succeeds.
+  [[nodiscard]] bool overridesUnwritten() const noexcept { return m_overridesUnwritten; }
+  // Keeps `section` of the overrides as `fileName` beside them, for an edit that an older version cannot read. True: the
+  // copy is on its way and `then` runs once it landed (a later call replaces it); a copy that failed is tried again by
+  // the next call. False: there is nothing to copy, or the copy exists.
+  bool copyOverrideSection(const std::string& section, std::string_view fileName, std::function<void()> then);
   // Persist app-owned UI/runtime state to state.toml. This does not affect Config reloads.
   bool setStateBool(std::string_view owner, std::string_view key, bool value);
   bool setStateString(std::string_view owner, std::string_view key, std::string_view value);
@@ -236,8 +243,12 @@ public:
   // The shell keys accessibility.ui_scale and shell.corner_radius_scale are the only user scale keys; the compositor's
   // appearance.ui_scale and corner_scale mirror them. Call it on every compositor settings batch: on the first one,
   // before the shell's own layer reaches the compositor, a shell key that no config file sets takes the compositor's
-  // value, clamped to the shell range.
-  void seedScalesFromCompositor(const std::function<std::string(std::string_view key)>& value);
+  // value, clamped to the shell range. 1 counts only when `customized` says the compositor's settings file holds the key:
+  // otherwise it is the default of an older compositor or the mirror an older shell sent, and no choice.
+  void seedScalesFromCompositor(
+      const std::function<std::string(std::string_view key)>& value,
+      const std::function<bool(std::string_view key)>& customized
+  );
   // Moves each kLegacyThemeKeys value from the overrides file to theme-overrides.toml, unless that file already sets
   // the key: an empty font becomes "system", a number is clamped to the vocabulary range. One commit, so a second
   // call finds nothing to move.
@@ -321,6 +332,11 @@ private:
   // Queues editThemeOverrides' changed text; does not reload. A failed write reports and reloads from disk.
   void writeThemeOverrides(ThemeOverridesEdit edit);
   void loadThemeOverridesTable();
+  // Copies of overrides sections on their way to the disk: what runs once each landed.
+  std::map<std::filesystem::path, std::function<void()>> m_overrideCopies;
+  // A write of the overrides file landed or failed.
+  void overridesWritten(const std::filesystem::path& path, const std::string& text, bool ok);
+  bool m_overridesUnwritten = false;
   // What m_overridesTable changes in the persisted table.
   [[nodiscard]] std::vector<andromeda::config::SettingChange> overrideChanges() const;
   void saveChangeJournal();
@@ -463,6 +479,8 @@ private:
 
   // Overrides text in effect (last write or last load): the watcher ignores an event while the file holds it.
   std::optional<std::string> m_appliedOverridesContent;
+  // What the file is known to hold.
+  std::optional<std::string> m_overridesOnDisk;
   std::string m_lastMutationError;
   int m_wallpaperBatchDepth = 0;
   bool m_wallpaperBatchDirty = false;

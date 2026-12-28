@@ -141,17 +141,17 @@ meson_dir() {
     shell) echo shell/build-f7 ;;
     compositor | portal) echo "$1/build-debug" ;;
     files | player | viewer | editor | terminal | calculator | time | store | notes | markup | wallpaper) echo "apps/$1/build" ;;
-    libdesk-app | indexer) echo "$1/build" ;;
+    andromeda-app-kit | indexer) echo "$1/build" ;;
     andromeda-preview) echo andromeda-preview/build-debug ;;
     *) return 1 ;;
   esac
 }
-modules="compositor shell portal files player viewer editor terminal calculator time store notes markup wallpaper libdesk-app andromeda-preview indexer system link"
+modules="compositor shell portal files player viewer editor terminal calculator time store notes markup wallpaper andromeda-app-kit andromeda-preview indexer system link"
 [ -z "${QUIET_FAKE:-}" ] || modules=fake
 
 # configure <module>: sets up the module's build dir in a tree that has none.
 configure() {
-  local m=$1 dir main vt=libdesk-term/libghostty-vt
+  local m=$1 dir main vt=andromeda-term/libghostty-vt
   dir=$(meson_dir "$m") || return 0
   [ ! -f "$dir/build.ninja" ] || return 0
   # libghostty-vt's build prefix is not in git; a linked worktree takes the main tree's.
@@ -164,9 +164,9 @@ configure() {
     compositor | portal) (cd "$m" && just configure debug) ;;
     shell) tools/build.sh meson setup "$dir" shell --buildtype=debugoptimized -Dtests=enabled ;;
     files) tools/build.sh meson setup "$dir" apps/files --buildtype=debugoptimized ;;
-    player | viewer | editor | calculator | time | store | notes | markup | wallpaper) tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dlibdesk-app:shared_app_lib=true ;;
+    player | viewer | editor | calculator | time | store | notes | markup | wallpaper) tools/build.sh meson setup "$dir" "apps/$m" --buildtype=debug -Dandromeda-app-kit:shared_app_lib=true ;;
     terminal) tools/build.sh meson setup "$dir" apps/terminal ;;
-    libdesk-app | indexer) tools/build.sh meson setup "$dir" "$m" ;;
+    andromeda-app-kit | indexer) tools/build.sh meson setup "$dir" "$m" ;;
     andromeda-preview) tools/build.sh meson setup "$dir" "$m" --buildtype=debug ;;
   esac
 }
@@ -333,14 +333,14 @@ summarize() {
 module_dirs() {
   case $1 in
     compositor) echo compositor protocol ;;
-    shell) echo shell libdesk-ui libdesk-system protocol ;;
+    shell) echo shell andromeda-ui andromeda-services protocol ;;
     portal) echo portal protocol ;;
-    files | player | viewer | editor) echo "apps/$1" andromeda-preview libdesk-app libdesk-system libdesk-ui protocol ;;
-    calculator | time | store | notes | wallpaper) echo "apps/$1" libdesk-app libdesk-system libdesk-ui protocol ;;
-    markup) echo "apps/$1" libdesk-markup libdesk-app libdesk-system libdesk-ui protocol ;;
-    terminal) echo apps/terminal libdesk-app libdesk-system libdesk-ui protocol ;;
-    libdesk-app) echo libdesk-app libdesk-system libdesk-ui protocol motion ;;
-    andromeda-preview) echo andromeda-preview libdesk-app libdesk-system libdesk-ui protocol motion ;;
+    files | player | viewer | editor) echo "apps/$1" andromeda-preview andromeda-app-kit andromeda-services andromeda-ui protocol ;;
+    calculator | time | store | notes | wallpaper) echo "apps/$1" andromeda-app-kit andromeda-services andromeda-ui protocol ;;
+    markup) echo "apps/$1" libdesk-markup andromeda-app-kit andromeda-services andromeda-ui protocol ;;
+    terminal) echo apps/terminal andromeda-app-kit andromeda-services andromeda-ui protocol ;;
+    andromeda-app-kit) echo andromeda-app-kit andromeda-services andromeda-ui protocol motion ;;
+    andromeda-preview) echo andromeda-preview andromeda-app-kit andromeda-services andromeda-ui protocol motion ;;
     indexer) echo indexer ;;
     system | link) echo "$1" ;;
     fake) echo "${QUIET_FAKE_SRC:?}" ;;

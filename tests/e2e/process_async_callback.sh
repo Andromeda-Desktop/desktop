@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# libdesk-system core/process: a callback-based process::runShell completes through process::AsyncProcessManager,
+# andromeda-services core/process: a callback-based process::runShell completes through process::AsyncProcessManager,
 # polled by the shell's main loop over a pidfd, instead of a helper thread per call. A [hooks] theme_mode_changed chain
 # runs `sleep 1`, then a command that touches a marker: the hook chain starts the second command only from the first
 # one's exit callback. Switching the theme mode fires it. Asserts that the marker appears and that the shell's peak

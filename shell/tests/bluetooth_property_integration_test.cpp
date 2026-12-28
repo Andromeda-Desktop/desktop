@@ -65,6 +65,8 @@ int main() {
   service.setPairable(false);
   service.setTrusted(devicePath, true);
   TEST_CHECK(writes == 0);
+  TEST_CHECK(!service.powerWanted());
+  TEST_CHECK(service.discoverableWanted());
   replies.release(4);
   TEST_CHECK(service.state().powered);
   wait([&] { return writes == 4; });
@@ -89,9 +91,9 @@ int main() {
   TEST_CHECK(lastOrigin == BluetoothStateChangeOrigin::External);
 
   // An earlier failure must not clear a newer request for the same power state.
+  service.setPowered(false);
+  service.setPowered(false);
   const int beforeRepeatedRequest = stateChanges;
-  service.setPowered(false);
-  service.setPowered(false);
   replies.release();
   wait([&] { return writes == 5 && stateChanges > beforeRepeatedRequest; });
   replies.release();
@@ -101,10 +103,10 @@ int main() {
   emitPowered(true);
 
   // A failed local request must not mislabel the next external power change.
-  const int previousChanges = stateChanges;
   service.setPowered(false);
+  TEST_CHECK(!service.powerWanted());
   replies.release();
-  wait([&] { return writes == 7 && stateChanges > previousChanges; });
+  wait([&] { return writes == 7 && service.powerWanted(); });
   TEST_CHECK(service.state().powered);
   emitPowered(false);
   TEST_CHECK(lastOrigin == BluetoothStateChangeOrigin::External);

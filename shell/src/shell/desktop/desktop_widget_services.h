@@ -2,6 +2,7 @@
 
 #include "config/widget_setting_value.h"
 
+#include <functional>
 #include <string>
 #include <unordered_map>
 
@@ -9,16 +10,29 @@ class ClipboardService;
 class CalendarService;
 class CompositorPlatform;
 class ConfigService;
+class DirectoryWatcher;
 class FileWatcher;
+class FocusTimer;
 class HttpClient;
+class LinkPhoneState;
+class LocationService;
 class MprisService;
 class PipeWireService;
 class PipeWireSpectrum;
 class RenderContext;
 class SharedTextureCache;
+struct ShortcutServices;
+class Wallpaper;
 class SystemMonitorService;
+class UPowerService;
 class WaylandConnection;
 class WeatherService;
+struct KeyboardEvent;
+struct wl_surface;
+
+// Takes a key for one of the desktop widget surfaces; false when the surface is none of them. The host that owns the
+// surfaces sets it.
+using DesktopWidgetKeys = std::function<bool(wl_surface*, const KeyboardEvent&)>;
 
 namespace scripting {
   class ScriptApiContext;
@@ -42,9 +56,17 @@ struct DesktopWidgetRuntimeServices {
   PipeWireService* pipewire = nullptr;
   PipeWireSpectrum* pipewireSpectrum = nullptr;
   const WeatherService* weather = nullptr;
+  const LocationService* location = nullptr;
   MprisService* mpris = nullptr;
   HttpClient* httpClient = nullptr;
   SystemMonitorService* sysmon = nullptr;
+  UPowerService* upower = nullptr;
+  // The connected phone, for its battery.
+  const LinkPhoneState* link = nullptr;
+  FocusTimer* focusTimer = nullptr;
+  // What the quick buttons act on; only the desktop sets it, so no lock screen can switch anything.
+  const ShortcutServices* shortcuts = nullptr;
+  DirectoryWatcher* dirWatcher = nullptr;
   DesktopWidgetScriptDeps scriptDeps;
 };
 
@@ -54,4 +76,7 @@ struct DesktopWidgetServices {
   RenderContext* renderContext = nullptr;
   DesktopWidgetRuntimeServices runtime;
   SharedTextureCache* textureCache = nullptr;
+  DesktopWidgetKeys* keys = nullptr;
+  // The desktop wallpaper's place on each output, for a clock drawn over it.
+  Wallpaper* wallpaper = nullptr;
 };

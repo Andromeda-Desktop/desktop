@@ -61,6 +61,7 @@ namespace noctalia::theme {
 namespace scripting {
   class ScriptApiContext;
 }
+struct DragPoint;
 struct PointerEvent;
 struct wl_surface;
 
@@ -233,6 +234,7 @@ private:
   void startPeekEnd();
   // Decides what of the bar shows (util/chrome_hiding.h) and slides each piece that changed.
   void updateHiding(BarInstance& instance);
+  void dragOver(BarInstance& instance, const DragPoint* at);
   void placeHidingPieces(BarInstance& instance);
   void readCoveredPieces(BarInstance& instance);
   [[nodiscard]] bool pieceHeld(const BarInstance& instance, std::size_t piece) const;

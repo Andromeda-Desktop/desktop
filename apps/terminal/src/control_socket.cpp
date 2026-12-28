@@ -170,7 +170,7 @@ namespace term {
 
   } // namespace
 
-  void TerminalApp::exportControl() {
+  void TerminalApp::exportControl(SessionBus* /*bus*/) {
     const std::string path = socketPath();
     sockaddr_un addr;
     const int fd = sys::socketCloexec(AF_UNIX, SOCK_STREAM);

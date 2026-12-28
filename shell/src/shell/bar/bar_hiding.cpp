@@ -96,13 +96,13 @@ bool Bar::pieceWanted(const BarInstance& instance, std::size_t piece) const {
   if (instance.forcedHidden) {
     return false;
   }
+  const auto [x, y] = instance.dragAt.value_or(std::pair(instance.lastPointerSx, instance.lastPointerSy));
   return shell::chromeShown(
       instance.barConfig.hide,
       shell::ChromeHidingFacts{
           .covered = instance.pieces[piece].covered,
-          .pointerInside = instance.pointerInside
-              && (!barHidesByIsland(instance.barConfig)
-                  || laneContains(instance, piece, instance.lastPointerSx, instance.lastPointerSy)),
+          .pointerInside = (instance.pointerInside || instance.dragAt.has_value())
+              && (!barHidesByIsland(instance.barConfig) || laneContains(instance, piece, x, y)),
           .held = pieceHeld(instance, piece),
           .overview = m_platform != nullptr && m_platform->hasOverviewState() && m_platform->isOverviewOpen(),
           .peeking = instance.peeking,

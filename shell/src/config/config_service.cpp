@@ -948,6 +948,8 @@ void ConfigService::refreshIncludeWatches() {
 void ConfigService::loadOverridesFromFile() {
   m_overridesTable = toml::table{};
   m_overridesParseError = {};
+  // The file is what counts from here.
+  m_overridesUnwritten = false;
 
   if (m_overridesPath.empty() || !configFileExists(m_overridesPath)) {
     m_defaultWallpaperPath.clear();
@@ -955,11 +957,13 @@ void ConfigService::loadOverridesFromFile() {
     m_monitorWallpaperPaths.clear();
     m_persistedOverridesTable = toml::table{};
     m_appliedOverridesContent.reset();
+    m_overridesOnDisk.reset();
     return;
   }
 
   kLog.info("loading {}", m_overridesPath);
   m_appliedOverridesContent = readTextFile(m_overridesPath);
+  m_overridesOnDisk = m_appliedOverridesContent;
   try {
     m_overridesTable = parseConfigFile(m_overridesPath);
     m_persistedOverridesTable = m_overridesTable;
@@ -998,7 +1002,13 @@ void ConfigService::setConfigParseError(ConfigProblem problem) {
   const bool located = problem.origin.valid();
   std::string title = located ? problem.origin.shortFormat(m_configDir) : std::string("Config error");
   std::string body = located ? "Error: " + problem.message : std::move(problem.message);
-  m_configErrorNotificationId = m_notices.show({.title = std::move(title), .body = std::move(body), .critical = true});
+  // The tap opens the file the error is in.
+  m_configErrorNotificationId = m_notices.show({
+      .title = std::move(title),
+      .body = std::move(body),
+      .file = located ? problem.origin.file : std::string{},
+      .critical = true,
+  });
 }
 
 void ConfigService::updateLegacyConfigIssues(andromeda::config::LegacyConfigIssues issues) {
@@ -1066,6 +1076,7 @@ void ConfigService::notifyLegacyConfigIssues() {
   (void)m_notices.show({
       .title = std::move(title),
       .body = i18n::tr("notifications.internal.config-migration-body", "path", issue.path + ": " + issue.message),
+      .file = issue.origin.valid() ? issue.origin.file : std::string{},
   });
   (void)m_stateStore.setString(kMigrationReminderOwner, kMigrationReminderKey, std::format("{}\n{}", now, fingerprint));
   m_legacyReminderPending = false;

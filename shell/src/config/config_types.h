@@ -9,9 +9,9 @@
 #include "core/input/key_chord.h"
 #include "core/input/keybind_matcher.h"
 #include "render/core/wallpaper_types.h"
-#include "util/chrome_hiding.h"
 #include "ui/shadow_style.h"
 #include "ui/style.h"
+#include "util/chrome_hiding.h"
 
 #include <array>
 #include <cstddef>
@@ -758,7 +758,7 @@ constexpr EnumOption<CaptionsSize> kCaptionsSizes[] = {
 };
 
 struct AccessibilityConfig {
-  float uiScale = 1.0F;
+  float uiScale = Tokens::interfaceDefaultScale;
   float textScale = 1.05F; // text only; ui_scale scales the whole interface
   bool highContrast = false;
   bool flashScreenOnAlerts = false;

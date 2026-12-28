@@ -23,6 +23,7 @@ namespace desktop_settings {
         .isBuiltInType = isDesktopWidgetType,
         .schemaOf = desktopWidgetSettingSchema,
         .knowsWidgetPaths = true,
+        .gridVersion = kDesktopWidgetsSchemaVersion,
     };
     constexpr widgets::PlacedKind kLockscreen{
         .section = "lockscreen_widgets",

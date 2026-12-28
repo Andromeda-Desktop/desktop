@@ -29,6 +29,7 @@ void GreeterSync::start() {
   m_keyboard = m_config.config().onScreenKeyboard;
   m_clock24h = formatIs24Hour(m_config.config().shell.timeFormat);
   m_language = i18n::Service::instance().language();
+  m_uiScale = m_config.config().accessibility.uiScale;
   greeter::setLockWallpaperBakeReady([this] { scheduleAuto(); });
 }
 
@@ -36,10 +37,13 @@ void GreeterSync::onConfigReload() {
   const bool clock24h = formatIs24Hour(m_config.config().shell.timeFormat);
   const std::string_view language = i18n::Service::instance().language();
   const OnScreenKeyboardConfig& keyboard = m_config.config().onScreenKeyboard;
+  const float uiScale = m_config.config().accessibility.uiScale;
   if (m_config.config().lockscreen != m_lockscreen
       || keyboard != m_keyboard
       || clock24h != m_clock24h
+      || uiScale != m_uiScale
       || language != m_language) {
+    m_uiScale = uiScale;
     m_lockscreen = m_config.config().lockscreen;
     m_keyboard = keyboard;
     m_clock24h = clock24h;
@@ -52,7 +56,7 @@ void GreeterSync::reportFailure(bool quiet) {
   if (quiet) {
     notify::error(
         kShellNotificationAppName, i18n::tr("notifications.internal.greeter-sync"),
-        i18n::tr("settings.errors.sync-greeter")
+        i18n::tr("settings.errors.sync-greeter"), NoticeTarget::SettingsPage{"lock-screen"}
     );
   } else {
     m_hooks.settingsError(i18n::tr("settings.errors.sync-greeter"));
@@ -82,7 +86,7 @@ void GreeterSync::sync(bool quiet) {
         if (!quiet) {
           notify::info(
               kShellNotificationAppName, i18n::tr("notifications.internal.greeter-sync"),
-              i18n::tr("notifications.internal.greeter-sync-success")
+              i18n::tr("notifications.internal.greeter-sync-success"), NoticeTarget::Nothing{}
           );
         }
         return;
@@ -106,7 +110,7 @@ void GreeterSync::sync(bool quiet) {
     } else {
       notify::info(
           kShellNotificationAppName, i18n::tr("notifications.internal.greeter-sync"),
-          i18n::tr("notifications.internal.greeter-sync-pending")
+          i18n::tr("notifications.internal.greeter-sync-pending"), NoticeTarget::Nothing{}
       );
     }
     return;
@@ -127,7 +131,7 @@ void GreeterSync::onLaunched(std::uint64_t generation, bool quiet, greeter::Gree
     } else {
       notify::info(
           kShellNotificationAppName, i18n::tr("notifications.internal.greeter-sync"),
-          i18n::tr("notifications.internal.greeter-sync-pending-manual")
+          i18n::tr("notifications.internal.greeter-sync-pending-manual"), NoticeTarget::Nothing{}
       );
     }
     return;
@@ -146,7 +150,10 @@ void GreeterSync::onLaunched(std::uint64_t generation, bool quiet, greeter::Gree
   } else if (!legacySync && !customPrivilege && !polkitAgentActive) {
     pendingBodyKey = "notifications.internal.greeter-sync-pending-console";
   }
-  notify::info(kShellNotificationAppName, i18n::tr("notifications.internal.greeter-sync"), i18n::tr(pendingBodyKey));
+  notify::info(
+      kShellNotificationAppName, i18n::tr("notifications.internal.greeter-sync"), i18n::tr(pendingBodyKey),
+      NoticeTarget::Nothing{}
+  );
 
   m_timeoutTimer.start(std::chrono::seconds(90), [this, generation, inSessionPolkit, legacySync] {
     if (generation != m_generation) {
@@ -162,7 +169,8 @@ void GreeterSync::onLaunched(std::uint64_t generation, bool quiet, greeter::Gree
               inSessionPolkit  ? "notifications.internal.greeter-sync-timeout"
                   : legacySync ? "notifications.internal.greeter-sync-timeout-manual"
                                : "notifications.internal.greeter-sync-timeout-manual-pkexec"
-          )
+          ),
+          NoticeTarget::SettingsPage{"lock-screen"}
       );
       m_hooks.settingsError(
           i18n::tr(

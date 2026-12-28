@@ -314,6 +314,7 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* overviewBlurTree() const { return m_overviewBlurTree; }
     // Holds each output's wallpaper blur cache, above the background and bottom layers it caches.
     [[nodiscard]] wlr_scene_tree* blurCacheTree() const { return m_blurCacheTree; }
+    [[nodiscard]] wlr_scene_tree* desktopCoverTree() const { return m_desktopCoverTree; }
     [[nodiscard]] wlr_scene_rect* backdrop() const { return m_backdrop; }
     // Between windows and the drag/insert-hint tree: overview cards render here
     // while the real window trees are disabled.
@@ -1170,6 +1171,9 @@ namespace andromeda {
     wlr_scene_tree* m_xdgTree = nullptr;
     wlr_scene_tree* m_overviewBlurTree = nullptr;
     wlr_scene_tree* m_blurCacheTree = nullptr;
+    // Bottom-layer surfaces that cover the desktop (widget editing): over the blur cache, so their glass samples it and
+    // their own frames leave it as it is, and under the windows like the rest of their layer.
+    wlr_scene_tree* m_desktopCoverTree = nullptr;
     wlr_scene_tree* m_overviewTree = nullptr;
     wlr_scene_tree* m_dragTree = nullptr;
     wlr_scene_tree* m_dragIconTree = nullptr;

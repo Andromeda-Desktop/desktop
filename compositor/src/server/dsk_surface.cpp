@@ -12,7 +12,7 @@
 namespace andromeda {
 
   namespace {
-    constexpr int kVersion = 37;
+    constexpr int kVersion = 38;
     constexpr uint32_t kPropertyCount = SurfaceMotion::kPropertyCount;
     constexpr uint32_t kCurveCount = SurfaceMotion::kCurveCount;
     static_assert(static_cast<uint32_t>(SurfaceMotion::Curve::SpringAdapt) == DSK_SURFACE_V1_CURVE_SPRING_ADAPT);
@@ -88,6 +88,7 @@ namespace andromeda {
       .set_glass_mask_front = handleSetGlassMaskFront,
       .set_capture_excluded = handleSetCaptureExcluded,
       .set_glass_mask_opacity = handleSetGlassMaskOpacity,
+      .set_content_cover = handleSetContentCover,
   };
 
   const struct dsk_shape_v1_interface DskSurfaceManager::kShapeImplementation = {
@@ -814,6 +815,25 @@ namespace andromeda {
     }
   }
 
+  void DskSurfaceManager::handleSetContentCover(
+      wl_client* /*client*/, wl_resource* resource, uint32_t edge, wl_fixed_t x, wl_fixed_t y, wl_fixed_t width,
+      wl_fixed_t height
+  ) {
+    Surface* state = fromResource(resource);
+    if (state == nullptr) {
+      return;
+    }
+    const bool on = edge != DSK_SURFACE_V1_COVER_EDGE_NONE;
+    if (edge > DSK_SURFACE_V1_COVER_EDGE_LEFT || (on && (width <= 0 || height <= 0))) {
+      wl_resource_post_error(resource, DSK_SURFACE_V1_ERROR_INVALID_VALUE, "invalid content cover, edge %u", edge);
+      return;
+    }
+    state->pendingContentCover = ContentCover{
+        .edge = static_cast<ContentCover::Edge>(edge),
+        .rect = {wl_fixed_to_double(x), wl_fixed_to_double(y), wl_fixed_to_double(width), wl_fixed_to_double(height)}
+    };
+  }
+
   void DskSurfaceManager::handleSetSecure(wl_client* /*client*/, wl_resource* resource, uint32_t secure) {
     Surface* state = fromResource(resource);
     if (state == nullptr) {
@@ -1079,7 +1099,8 @@ namespace andromeda {
          .glassMaskShape = std::exchange(state->pendingGlassMaskShape, {}),
          .glassMaskFrontSet = std::exchange(state->pendingGlassMaskFrontSet, false),
          .glassMaskFront = std::exchange(state->pendingGlassMaskFront, nullptr),
-         .glassMaskOpacity = std::exchange(state->pendingGlassMaskOpacity, std::nullopt)}
+         .glassMaskOpacity = std::exchange(state->pendingGlassMaskOpacity, std::nullopt),
+         .contentCover = std::exchange(state->pendingContentCover, std::nullopt)}
     );
     for (Shape* shape : state->shapes) {
       if (!shape->pending.empty()) {
@@ -1151,6 +1172,9 @@ namespace andromeda {
     }
     if (batch.glassMaskOpacity) {
       state->current.glassMaskOpacity = *batch.glassMaskOpacity;
+    }
+    if (batch.contentCover) {
+      state->current.contentCover = *batch.contentCover;
     }
     // A front lives no longer than the mask it stands before.
     const bool masked = state->current.glassMask != nullptr;

@@ -98,6 +98,7 @@ namespace andromeda {
     // caller owns the returned node and must keep it through the commit.
     [[nodiscard]] wlr_scene_rect* createConfiguredFrameMask(const wlr_output_state& state) const;
     [[nodiscard]] wlr_scene_tree* layerTree(uint32_t layer) const;
+    [[nodiscard]] wlr_scene_tree* desktopCoverTree() const { return m_desktopCoverTree; }
     // Popups stack above regular surfaces within the same shell layer.
     [[nodiscard]] wlr_scene_tree* layerPopupTree(uint32_t layer) const;
     // Clipped roots for this output's window content. Every descendant is scissored to the output's layout box, which
@@ -534,6 +535,7 @@ namespace andromeda {
     wlr_scene_output* m_sceneOutput = nullptr;
     OutputZoom m_zoom{*m_server, *this};
     wlr_scene_tree* m_layerTrees[kLayerCount]{};
+    wlr_scene_tree* m_desktopCoverTree = nullptr; // see Server::desktopCoverTree
     wlr_scene_tree* m_layerPopupTrees[kLayerCount]{};
     wlr_scene_tree* m_viewRoot = nullptr;
     wlr_scene_tree* m_fullscreenRoot = nullptr;

@@ -41,7 +41,9 @@ namespace open_folders {
   class Service {
   public:
     using Folders = std::function<std::vector<std::filesystem::path>()>;
-    Service(SessionBus& bus, Folders folders);
+    // Runs a request once the folders can be answered: now, or after Files is up.
+    using WhenUp = std::function<void(std::function<void()>)>;
+    Service(SessionBus& bus, Folders folders, WhenUp whenUp);
     ~Service();
     Service(const Service&) = delete;
     Service& operator=(const Service&) = delete;

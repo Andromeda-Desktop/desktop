@@ -1,2 +1,2 @@
 option('platform', type: 'combo', choices: ['wayland', 'macos'], value: 'wayland',
-  description: 'Window system backend, passed to libdesk-ui and libdesk-app')
+  description: 'Window system backend, passed to andromeda-ui and andromeda-app-kit')

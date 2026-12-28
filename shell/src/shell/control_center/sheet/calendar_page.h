@@ -51,6 +51,8 @@ public:
   };
   [[nodiscard]] Navigation navigation() const;
   void restoreNavigation(const Navigation& navigation);
+  // Selects a day and shows its month.
+  void selectDate(calendar_view::Date date);
 
 private:
   void focusToday();

@@ -6,7 +6,7 @@ if cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
   add_project_link_arguments('-lc++experimental', language: 'cpp')
 endif
 warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
-desk = subproject('libdesk-app', default_options: ['shared_app_lib=true']).get_variable('desk_app_shared_dep')
+desk = subproject('andromeda-app-kit', default_options: ['shared_app_lib=true']).get_variable('desk_app_shared_dep')
 toml = dependency('tomlplusplus').partial_dependency(includes: true) # header-only: no library to link
 model = static_library('editor_model', 'src/storage.cpp', 'src/session.cpp', 'src/lines.cpp', 'src/search.cpp',
   'src/languages.cpp', 'src/settings.cpp', 'src/editorconfig.cpp', 'src/indentation.cpp',

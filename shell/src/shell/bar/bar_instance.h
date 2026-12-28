@@ -136,6 +136,8 @@ struct BarInstance {
   shell::ChromeOffset chromeOffset;
   Timer arrivalTimer;
   bool pointerInside = false;
+  // Where a drag from any app is over the bar.
+  std::optional<std::pair<float, float>> dragAt;
   float lastPointerSx = 0.0F;
   float lastPointerSy = 0.0F;
   std::size_t attachedPopupCount = 0;

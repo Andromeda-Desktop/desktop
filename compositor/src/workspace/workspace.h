@@ -584,6 +584,7 @@ namespace andromeda {
       Workspace* previous = nullptr;
       Workspace* next = nullptr;
       double extent = 0;
+      double step = 0; // from one workspace to the next: the extent and what the gap between them still needs
       double progress = 0;
       // The workspaces in the switch transition: those on screen, and the one the slide lands on.
       std::vector<Workspace*> shown;
@@ -609,6 +610,7 @@ namespace andromeda {
     void beginReveal(Slide& slide);
     static void unbindReveal(Slide& slide, Workspace* workspace);
     [[nodiscard]] double slideExtent() const;
+    [[nodiscard]] double slideStep() const;
     [[nodiscard]] Workspace* slideLane(const Slide& slide, int lane) const;
     [[nodiscard]] static int slideLaneOf(const Slide& slide, const Workspace* workspace);
     // Whether any of a workspace `away` steps from the view is on screen.

@@ -128,7 +128,7 @@ namespace andromeda {
     // The shell's Interface Corners scale, applied before adding a content card's inset.
     double cornerScale = 1.0;
     // The shell's ui_scale (accessibility), set in its runtime layer; compositor chrome sizes and fonts scale by it.
-    double uiScale = 1.0;
+    double uiScale = Tokens::interfaceDefaultScale;
     // The shell's language tag (its loaded catalog, e.g. "de"), set in its runtime layer; empty = English.
     std::string language;
     double dragOpacity = 0.75;

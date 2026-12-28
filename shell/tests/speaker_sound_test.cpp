@@ -29,6 +29,19 @@ int main() {
     ++failures;
   }
 
+  settings::SpeakerStatus wanted = s.value_or(settings::SpeakerStatus{});
+  if (settings::speakerArgs(wanted)
+      != std::vector<std::string>{"apply", "--profile", "movie", "--loudness", "6.5", "--bass", "3", "--ieq", "balanced",
+                                  "--width", "0.3"}) {
+    std::println(stderr, "speaker_sound_test: apply arguments");
+    ++failures;
+  }
+  wanted.enabled = false;
+  if (settings::speakerArgs(wanted) != std::vector<std::string>{"off"}) {
+    std::println(stderr, "speaker_sound_test: switched off");
+    ++failures;
+  }
+
   // Random event sequences: a command (apply, import, status) never starts while another runs, and a busy phase
   // always ends through its own completion event.
   std::mt19937 rng(7);

@@ -18,6 +18,8 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <variant>
 #include <vector>
 
 inline constexpr const char* kShellNotificationAppName = "Andromeda";
@@ -55,6 +57,9 @@ constexpr std::size_t kMaxNotificationActions = 6;
   return expireTimeout < 0 ? defaultNotifyTimeout(urgency) : expireTimeout;
 }
 
+// The protocol another app's notification came over. The shell's own messages are ShellNotice.
+enum class NotificationProtocol : uint8_t { Freedesktop, Portal };
+
 struct NotificationRequest {
   uint32_t replacesId = 0;
   std::string appName;
@@ -65,12 +70,9 @@ struct NotificationRequest {
   std::string sender;
   Urgency urgency = Urgency::Normal;
   int32_t timeout = kDefaultNotificationTimeout;
-  NotificationOrigin origin = NotificationOrigin::External;
+  NotificationProtocol protocol = NotificationProtocol::Freedesktop;
   NotificationDndPolicy dndPolicy = NotificationDndPolicy::Respect;
   bool transient = false;
-  // Internal notifications are toast-only by default; set this for one-shot alerts (calendar
-  // reminders) whose whole value is lost if the toast is missed.
-  bool persistInHistory = false;
   bool suppressSound = false;
   std::vector<std::string> actions;
   std::optional<std::string> icon = std::nullopt;
@@ -84,6 +86,40 @@ struct NotificationRequest {
   std::optional<float> progress = std::nullopt;
   std::string portalPriority; // Portal origin: low | normal | high | urgent
 };
+
+// Code of a button's sender; `notification` is the id the message was posted under.
+using NoticeCode = std::function<void(std::uint32_t notification, const std::string& activationToken)>;
+
+// A button of the shell's own message. The key "default" is the tap itself, not drawn; its code runs before the target.
+struct NoticeButton {
+  std::string key;
+  std::string label;
+  std::variant<NoticeTarget, NoticeCode> does;
+};
+
+// A message of the shell or an Andromeda service. `target` has no default, so no sender can leave it out.
+struct ShellNotice {
+  uint32_t replacesId = 0;
+  std::string appName;
+  std::string summary;
+  std::string body = {};
+  NoticeTarget target;
+  std::vector<NoticeButton> buttons = {};
+  Urgency urgency = Urgency::Normal;
+  int32_t timeout = kDefaultNotificationTimeout;
+  NotificationDndPolicy dndPolicy = NotificationDndPolicy::Respect;
+  bool transient = false;
+  // Toast-only by default; set for a message whose value is lost if the toast is missed.
+  bool persistInHistory = false;
+  bool suppressSound = false;
+  std::optional<std::string> icon = std::nullopt;
+  std::optional<NotificationImageData> imageData = std::nullopt;
+  std::optional<std::string> category = std::nullopt;
+  std::optional<std::string> desktopEntry = std::nullopt;
+};
+
+// "A file was saved": a tap opens it, a button shows it in its folder. It stays in the history.
+[[nodiscard]] ShellNotice savedFileNotice(std::string summary, std::string body, const std::string& file);
 
 class NotificationManager {
 public:
@@ -101,20 +137,14 @@ public:
   int addEventCallback(EventCallback callback);
   void removeEventCallback(int token);
 
-  // Adds a new notification or updates an existing one.
+  // Adds another app's notification or updates an existing one.
   uint32_t addOrReplace(NotificationRequest request);
 
   // Adopts a notification id assigned by an external server (e.g. KDE Plasma).
   uint32_t adoptExternal(uint32_t id, NotificationRequest request);
 
-  // Adds an internal notification to the same store as external notifications.
-  uint32_t addInternal(
-      std::string appName, std::string summary, std::string body, Urgency urgency = Urgency::Normal,
-      int32_t timeout = kDefaultNotificationTimeout, std::optional<std::string> icon = std::nullopt,
-      std::optional<NotificationImageData> imageData = std::nullopt, std::optional<std::string> category = std::nullopt,
-      std::optional<std::string> desktopEntry = std::nullopt,
-      NotificationDndPolicy dndPolicy = NotificationDndPolicy::Respect
-  );
+  // Adds or replaces the shell's own message in the same store.
+  uint32_t addInternal(ShellNotice notice);
 
   // Rewrites the body text of a live notification in place. Unlike addOrReplace it leaves the expiry,
   // the filter verdict, and the history entry's position and seen flag untouched, so text that is
@@ -132,16 +162,10 @@ public:
     m_portalActionCallback = std::move(action);
     m_portalReplyCallback = std::move(reply);
   }
-  // Opens a Settings page for a notification's x-andromeda-settings-page hint. `userInput` is true for a click on
-  // the notification, false for an action invoked over IPC or D-Bus. The click's own activation token goes to the
-  // notification's owner, so the callback mints its own for Settings.
-  void setSettingsPageCallback(std::function<void(const std::string& page, bool userInput)> callback) {
-    m_settingsPageCallback = std::move(callback);
-  }
-  // Actions on internally generated notifications are handled in-process: there is no D-Bus client
-  // to receive ActionInvoked, so routing them to the external callback would signal into the void.
-  // Each handler ignores ids it did not create.
-  void addInternalActionCallback(ActionInvokeCallback callback);
+  // Carries a target out for a tap or a button. `userInput` is true for a click, false for an action invoked over IPC
+  // or D-Bus. The token is empty when the click's own token goes to the sender.
+  using TargetOpener = std::function<void(const NoticeTarget&, const std::string& activationToken, bool userInput)>;
+  void setTargetOpener(TargetOpener opener) { m_targetOpener = std::move(opener); }
   void setCloseCallback(CloseCallback callback);
   // In-process observers of the moment a notification is gone for the user, with the same reason and timing as
   // the D-Bus NotificationClosed: an expired one with actions in the history reports only once dismissed from it.
@@ -160,6 +184,8 @@ public:
   [[nodiscard]] bool isOwnedBy(uint32_t id, const NotificationOwner& owner) const;
   // True while the app can still receive an action: the notification is active, or expired with its app waiting.
   [[nodiscard]] bool canInvokeActions(uint32_t id) const { return findInvokable(id) != nullptr; }
+  // The action `key` still does something: the app or sender can get it, or its target was saved.
+  [[nodiscard]] bool canInvoke(uint32_t id, std::string_view key) const;
   // The live notification, else its history entry; nullptr when neither has it.
   [[nodiscard]] const Notification* findNotification(uint32_t id) const;
   [[nodiscard]] bool invokeAction(uint32_t id, const std::string& actionKey, bool closeAfterInvoke = true);
@@ -296,6 +322,19 @@ private:
   void emitPendingDBusClose(uint32_t id, CloseReason reason);
   // Live notification, or an expired one still awaiting its deferred NotificationClosed; nullptr otherwise.
   [[nodiscard]] const Notification* findInvokable(uint32_t id) const;
+  // What a stored notification carries beside the request.
+  struct Source {
+    NotificationOrigin origin;
+    NoticeTarget target;
+    std::vector<std::pair<std::string, NoticeTarget>> opens;
+    std::vector<std::pair<std::string, NoticeCode>> runs;
+    bool persistInHistory = false;
+  };
+  uint32_t store(NotificationRequest request, Source source);
+  void setCodes(uint32_t id, std::vector<std::pair<std::string, NoticeCode>> codes);
+  // Buttons that run code, by notification id, while the sender can still be reached.
+  std::unordered_map<uint32_t, std::vector<std::pair<std::string, NoticeCode>>> m_codes;
+  TargetOpener m_targetOpener;
   void dismissAfterInvoke(uint32_t id);
   [[nodiscard]] bool computeHasUnreadNotificationHistory() const noexcept;
   void notifyUnreadStateChangedIfNeeded(bool previousUnreadState);
@@ -361,8 +400,6 @@ private:
   ActionInvokeCallback m_actionInvokeCallback;
   ActionInvokeCallback m_portalActionCallback;
   ReplyCallback m_portalReplyCallback;
-  std::function<void(const std::string&, bool)> m_settingsPageCallback;
-  std::vector<ActionInvokeCallback> m_internalActionCallbacks;
   CloseCallback m_closeCallback;
   std::vector<CloseCallback> m_closeObservers;
   StateCallback m_stateCallback;

@@ -21,6 +21,8 @@ public:
   void setTable(const std::vector<std::string>& path, toml::table table);
   // The commit of this draft leaves no step in the undo history.
   void keepOutOfHistory() noexcept { m_outOfHistory = true; }
+  // Commits nothing now: the edit is made again later. It counts as accepted.
+  void postpone() noexcept { m_postponed = true; }
   // A table at `path`: the one there, else an empty one.
   void ensure(const std::vector<std::string>& path);
   // Drops also the tables this leaves empty, other than those the store keeps. False: nothing was there.
@@ -38,4 +40,5 @@ private:
   const ConfigService* m_store;
   toml::table m_table;
   bool m_outOfHistory = false;
+  bool m_postponed = false;
 };

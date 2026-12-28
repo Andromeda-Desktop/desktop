@@ -4,10 +4,12 @@
 #include "dbus/andromeda/software_update_service.h"
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
-#include "system/update_problem.h"
+#include "shell/settings/settings_row_pieces.h"
 #include "system/distro_info.h"
+#include "system/update_problem.h"
 #include "ui/builders.h"
 #include "ui/controls/flex.h"
 #include "ui/controls/progress_bar.h"
@@ -110,6 +112,39 @@ namespace settings {
       return error.name.empty() ? error.message : error.name + ": " + error.message;
     }
 
+    // How updates stand: what, in words under it, and its buttons at the end. A symbol only for what went wrong.
+    Flex* addUpdateCard(Flex& content, rows::Hero hero, float scale) {
+      auto owned = group::card(scale);
+      Flex* card = static_cast<Flex*>(content.addChild(std::move(owned)));
+      auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale, .fillWidth = true});
+      top->setPadding(Tokens::spaceP16 * scale, 0.0F);
+      if (hero.glyph == "alert-triangle") {
+        top->addChild(rows::symbol(hero.glyph, Tokens::spaceP24 * scale, ColorRole::Label2));
+      }
+      auto copy = ui::column({.align = FlexAlign::Start, .flexGrow = 1.0F});
+      copy->addChild(ui::label({
+          .text = std::move(hero.title),
+          .fontSize = Tokens::typeTitle3.size * scale,
+          .fontWeight = FontWeight::SemiBold,
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .maxLines = 2,
+      }));
+      if (!hero.status.empty()) {
+        copy->addChild(ui::label({
+            .text = std::move(hero.status),
+            .fontSize = Style::fontSizeBody * scale,
+            .color = colorSpecFromRole(ColorRole::Label2),
+            .maxLines = 3,
+        }));
+      }
+      top->addChild(std::move(copy));
+      if (hero.action != nullptr) {
+        top->addChild(std::move(hero.action));
+      }
+      card->addChild(std::move(top));
+      return card;
+    }
+
     // The technical text of a failure waits behind Details, in the card that names the failure.
     void addDetails(Flex& card, float scale, const std::string& failure, const std::string& text,
                     std::string_view shown, const SoftwareUpdateActions& actions) {
@@ -202,7 +237,7 @@ namespace settings {
       if (!service.restartNeeded() || service.runState() == RunState::Running) {
         return;
       }
-      rows::addHero(
+      addUpdateCard(
           content,
           {.glyph = "refresh",
            .on = true,
@@ -352,7 +387,7 @@ namespace settings {
         }
         break;
       }
-      Flex* heroCard = rows::addHero(content, std::move(hero), scale);
+      Flex* heroCard = addUpdateCard(content, std::move(hero), scale);
       if (progress != nullptr) {
         heroCard->addChild(std::move(progress));
       }
@@ -374,23 +409,12 @@ namespace settings {
       }
     }
 
-    std::unique_ptr<Node> quiet(std::string text, float scale) {
-      return ui::label({
-          .text = std::move(text),
-          .fontSize = Style::fontSizeCaption * scale,
-          .color = colorSpecFromRole(ColorRole::Label2),
-          .maxLines = 2,
-          .ellipsize = TextEllipsize::End,
-      });
-    }
-
     // Every source has its own tile, always: how many updates it has, that it is up to date, or why it failed.
     void addSources(Flex& content, float scale, const SoftwareUpdateService& service, const SoftwareUpdateActions& actions) {
       if (service.sources().empty()) {
         return;
       }
-      content.addChild(pieces::heading(i18n::tr("settings.update.sources"), scale));
-      auto tiles = pieces::thirds(scale);
+      Flex& tiles = group::add(content, i18n::tr("settings.update.sources"), scale);
       static constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kRows{{
           {"andromeda", "sparkles"}, {"system", "package"}, {"apps", "apps"}, {"snaps", "apps"}, {"firmware", "cpu"},
           {"news", "news"}, {"held", "lock"},
@@ -406,12 +430,9 @@ namespace settings {
           return [open, name, what = std::move(what)] { open(name, what); };
         };
         const auto add = [&](std::string_view sign, std::unique_ptr<Node> action, std::string state) {
-          tiles->addChild(
-              pieces::app(
-                  rows::symbol(sign, Tokens::spaceP20 * scale, ColorRole::Label2), name, std::move(action),
-                  quiet(std::move(state), scale), scale
-              )
-          );
+          auto row = group::row(name, std::move(action), scale, std::move(state));
+          lead(*row, sign, scale);
+          tiles.addChild(std::move(row));
         };
         if (failed(source)) {
           add("alert-triangle", rows::chevronButton(name, scale, open("error:" + source->name)), failureText(*source));
@@ -445,7 +466,7 @@ namespace settings {
                                 ));
         }
       }
-      content.addChild(std::move(tiles));
+      group::rule(tiles, scale);
       if (groupCount(service, "firmware") > 0) {
         content.addChild(pieces::note(i18n::tr("settings.update.firmware-note"), scale));
       }
@@ -456,21 +477,19 @@ namespace settings {
         return;
       }
       constexpr std::size_t kShown = 6;
-      content.addChild(pieces::heading(i18n::tr("settings.update.history"), scale));
-      auto runs = pieces::pairs(scale);
+      Flex& runs = group::add(content, i18n::tr("settings.update.history"), scale);
       for (const auto& entry : service.history() | std::views::take(kShown)) {
         std::string when = dateText(entry.time);
-        auto end = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
-        end->addChild(
-            rows::valueText(i18n::trp("settings.update.packages", static_cast<long>(entry.packages.size())), scale)
-        );
-        end->addChild(rows::chevronButton(when, scale, [open = actions.openDetail, when, time = entry.time] {
+        auto open = [open = actions.openDetail, when, time = entry.time] {
           open(when, "history:" + std::to_string(time));
-        }));
+        };
         when[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(when[0])));
-        runs->addChild(pieces::line({}, std::move(when), std::move(end), scale));
+        runs.addChild(group::link(
+            std::move(when), i18n::trp("settings.update.packages", static_cast<long>(entry.packages.size())), scale,
+            std::move(open)
+        ));
       }
-      content.addChild(std::move(runs));
+      group::rule(runs, scale);
     }
 
     void addPackages(Flex& content, float scale, const std::vector<SoftwareUpdate>& updates) {
@@ -518,7 +537,7 @@ namespace settings {
       }
       const Plain text =
           plain(updateProblem({}, source->message), "settings.update.check-failed", failureText(*source));
-      Flex* card = rows::addHero(
+      Flex* card = addUpdateCard(
           content,
           {.glyph = "alert-triangle", .title = text.title, .status = text.body,
            .action = rows::plainButton(i18n::tr("settings.update.try-again"), ButtonVariant::Primary, scale,
@@ -559,50 +578,50 @@ namespace settings {
   void addSoftwareUpdate(
       Flex& content, float scale, const SoftwareUpdateService* service, std::string_view detail,
       std::string_view shownDetails, const std::vector<std::pair<std::string, std::string>>& hookFailures,
-      bool checkDaily, const SoftwareUpdateActions& actions
+      bool checkDaily, bool options, const SoftwareUpdateActions& actions
   ) {
     if (service == nullptr) {
-      const UpdateProblemText text = updateProblemText(UpdateProblem::ServiceUnavailable);
-      rows::addEmptyState(content, "download", i18n::tr(text.title), scale, i18n::tr(text.body));
+      if (!options) {
+        const UpdateProblemText text = updateProblemText(UpdateProblem::ServiceUnavailable);
+        rows::addEmptyState(content, "download", i18n::tr(text.title), scale, i18n::tr(text.body));
+      }
       return;
     }
     if (!detail.empty()) {
-      addDetail(content, scale, *service, detail, shownDetails, actions);
+      if (!options) {
+        addDetail(content, scale, *service, detail, shownDetails, actions);
+      }
       return;
     }
-    addRestart(content, scale, *service, actions);
-    addHero(content, scale, *service, shownDetails, actions);
-    addUpdateNews(content, scale, *service, actions);
-    addSources(content, scale, *service, actions);
-    content.addChild(pieces::heading(i18n::tr("settings.update.options"), scale));
-    auto options = pieces::pairs(scale);
-    options->addChild(
-        pieces::line(
-            {}, i18n::tr("settings.update.check-daily"),
-            ui::toggle({.checked = checkDaily, .scale = scale, .onChange = actions.setCheckDaily}), scale
-        )
-    );
+    if (!options) {
+      addRestart(content, scale, *service, actions);
+      addHero(content, scale, *service, shownDetails, actions);
+      addUpdateNews(content, scale, *service, actions);
+      return;
+    }
+    auto card = group::card(scale);
+    card->addChild(group::row(
+        i18n::tr("settings.update.check-daily"),
+        ui::toggle({.checked = checkDaily, .scale = scale, .onChange = actions.setCheckDaily}), scale,
+        i18n::tr("settings.update.check-daily-note")
+    ));
     const std::string& snapshots = service->snapshots();
-    options->addChild(
-        pieces::line(
-            {}, i18n::tr("settings.update.snapshots"),
-            rows::valueText(snapshots.empty() ? i18n::tr("settings.update.snapshots-off") : snapshots, scale), scale
-        )
-    );
-    content.addChild(std::move(options));
-    content.addChild(pieces::note(i18n::tr("settings.update.check-daily-note"), scale));
+    card->addChild(group::row(
+        i18n::tr("settings.update.snapshots"),
+        rows::valueText(snapshots.empty() ? i18n::tr("settings.update.snapshots-off") : snapshots, scale), scale
+    ));
+    group::rule(*card, scale);
+    content.addChild(std::move(card));
+    addSources(content, scale, *service, actions);
     addHistory(content, scale, *service, actions);
     if (!hookFailures.empty()) {
-      content.addChild(pieces::heading(i18n::tr("settings.update.hooks"), scale));
-      auto hooks = pieces::pairs(scale);
+      Flex& hooks = group::add(content, i18n::tr("settings.update.hooks"), scale);
       for (const auto& [event, script] : hookFailures) {
-        hooks->addChild(
-            pieces::line(
-                {}, script, rows::valueText(i18n::tr("settings.update.hook-failed", "event", event), scale), scale
-            )
-        );
+        hooks.addChild(group::row(
+            script, rows::valueText(i18n::tr("settings.update.hook-failed", "event", event), scale), scale
+        ));
       }
-      content.addChild(std::move(hooks));
+      group::rule(hooks, scale);
     }
   }
 

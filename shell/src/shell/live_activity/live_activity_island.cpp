@@ -491,7 +491,7 @@ bool LiveActivityIsland::showBanner(const Notification& n, NotificationEvent eve
         .id = n.id,
         .title = n.summary.empty() || n.hideContent ? notificationDisplayAppName(n) : n.summary,
         .body = n.hideContent ? std::string{} : n.body,
-        .defaultAction = hasAction(n, "default"),
+        .tap = opensOnTap(n) ? Tap::Invoke : n.origin == NotificationOrigin::Internal ? Tap::End : Tap::App,
         .appName = notificationDisplayAppName(n),
         .sentName = n.appName,
         .app = {.app = AppMutes::identity(n.desktopEntry.value_or(""), n.appName), .name = notificationDisplayAppName(n),
@@ -2041,7 +2041,7 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
   restContent->addChild(ui::glyph({
       .out = &inst.callGlyph,
       .glyph = "phone-call",
-      .glyphSize = Tokens::componentIslandIcon,
+      .glyphSize = Tokens::componentBarIcon,
       .color = colorSpecFromRole(ColorRole::Success),
       .visible = false,
   }));
@@ -2620,29 +2620,41 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
             if (fromBanner && m_banner.has_value() && m_banner->id != instPtr->pressedBanner) {
               return; // another banner took the card since the press
             }
-            const auto source = sheetSource(*instPtr, fromBanner ? Face::Banner : Face::Rest);
+            const auto source = sheetSource(*instPtr, Face::Rest);
             if (inLane(*instPtr)) {
               // The sheet opens beside the pill, where a hover card would lie.
               endHover(*instPtr);
             }
-            if (fromBanner && m_banner.has_value()) {
-              if (m_banner->defaultAction && m_notifications != nullptr) {
+            // A popup's tap never opens the notification panel.
+            if (fromBanner) {
+              if (!m_banner.has_value()) {
+                return;
+              }
+              switch (m_banner->tap) {
+              case Tap::Invoke: {
                 const std::string token = m_wayland->requestActivationToken(instPtr->surface->wlSurface());
                 const std::uint32_t id = takeBanner();
-                if (m_notifications->invokeAction(id, "default", token, true)) {
-                  return;
+                if (m_notifications != nullptr && !m_notifications->invokeAction(id, "default", token, true)) {
+                  m_notifications->popupEnded(id);
                 }
-                m_notifications->popupEnded(id);
-              } else {
+                return;
+              }
+              case Tap::End:
+                endBanner();
+                return;
+              case Tap::App: {
                 const BannerItem ended = *m_banner;
                 endBanner();
-                if (m_openApp && (m_openApp(ended.desktopEntry) || m_openApp(ended.sentName))) {
-                  return;
+                if (m_openApp && !m_openApp(ended.desktopEntry)) {
+                  (void)m_openApp(ended.sentName);
                 }
+                return;
               }
+              }
+              return;
             }
             // A resting status opens its own page from its glyph; the rest of the pill keeps the calendar.
-            if (!fromBanner && instPtr->morph.shown() != Face::HoverMedia && compactActivity(*instPtr)
+            if (instPtr->morph.shown() != Face::HoverMedia && compactActivity(*instPtr)
                 && (inLane(*instPtr)
                     || (m_activity->compact == LiveActivity::Compact::Status
                         && hitsRestParts(instPtr->sceneRoot.get(), {instPtr->callGlyph}, d.sceneX, d.sceneY)))) {
@@ -2651,12 +2663,12 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
               }
               return;
             }
-            if (!fromBanner && dropsDown(*instPtr) && instPtr->morph.shown() == Face::Rest && compactActivity(*instPtr)) {
+            if (dropsDown(*instPtr) && instPtr->morph.shown() == Face::Rest && compactActivity(*instPtr)) {
               openHover(*instPtr); // a press does not wait for the pointer to rest
               return;
             }
             const bool mediaFace = instPtr->morph.shown() == Face::HoverMedia;
-            if (!fromBanner && (mediaFace || (inLane(*instPtr) && instPtr->mediaGroup->visible()))) {
+            if (mediaFace || (inLane(*instPtr) && instPtr->mediaGroup->visible())) {
               const MprisService* mpris = m_mpris ? m_mpris() : nullptr;
               const auto player = mpris != nullptr ? mpris->activePlayer() : std::nullopt;
               if (player.has_value() && m_openPlayer) {
@@ -2665,9 +2677,9 @@ void LiveActivityIsland::buildScene(Instance& inst, float width, float height) {
                 return;
               }
             }
-            // A banner opens the notification history; the resting date pill opens the calendar, as the clock does.
+            // The resting date pill opens the calendar, as the clock does.
             if (m_open) {
-              m_open(instPtr->output, fromBanner ? "notification-center" : "calendar", source);
+              m_open(instPtr->output, "calendar", source);
             }
           },
       .onAxisHandler = [this, instPtr](const InputArea::PointerData& d) { return bannerScroll(*instPtr, d); },
@@ -3451,7 +3463,10 @@ void LiveActivityIsland::applyReveal(Instance& inst, float reveal) {
   }
   // The pill material shows at rest; every other face sits on the live tint. In the lane the pill stays beside its card.
   inst.restMix = lerp(inst.restMixFrom, inst.morph.shown() == Face::Rest ? 1.0F : 0.0F, t);
-  inst.presence.travel(static_cast<std::size_t>(inst.morph.shown()), t);
+  inst.presence.travel(
+      static_cast<std::size_t>(inst.morph.shown()), t,
+      inst.morph.shown() == Face::Rest ? Tokens::motionReturnFaceGate : Tokens::motionFaceGate
+  );
   const float restMix = inst.restMix;
   const float pillMix = lane ? 1.0F : restMix;
   inst.material->setOpacity(pillMix);

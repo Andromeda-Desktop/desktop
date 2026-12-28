@@ -6,9 +6,11 @@
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
+#include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
 #include "ui/controls/flex.h"
@@ -31,12 +33,9 @@
 namespace settings {
   namespace {
 
-    using picture::Place;
     using picture::rect;
 
-    constexpr float kModeWidth = 108.0F;
     constexpr float kSwatch = 32.0F;
-    constexpr std::size_t kSwatchColumns = 5;
 
     std::string text(std::string_view key) { return i18n::tr("settings.appearance-page." + std::string(key)); }
 
@@ -44,7 +43,7 @@ namespace settings {
     std::string modeArt(bool dark) {
       const auto paint = [](std::uint32_t rgb, float alpha = 1.0F) { return picture::fill(rgbHex(rgb), alpha); };
       std::string out = dark ? rect({0, 0, 80, 50}, 0.0F, paint(0x0B0D1A, 0.55F)) : std::string{};
-      out += rect({16, 10, 56, 52}, 4.5F, paint(dark ? 0x212126 : 0xFBFBFC));
+      out += rect({16, 10, 56, 52}, 4.5F, paint(dark ? 0x212126 : 0xFBFBFC) + (dark ? std::string{} : picture::paleEdge()));
       out += rect({22, 17, 22, 3.6F}, 1.8F, paint(dark ? 0x5A5A66 : 0xC9CAD2));
       out += rect({22, 25, 34, 3.6F}, 1.8F, paint(dark ? 0x44444E : 0xDFE0E6));
       return out + rect({22, 35.5F, 16, 6.5F}, 3.25F, picture::fill(ColorRole::Accent));
@@ -63,54 +62,6 @@ namespace settings {
       });
     }
 
-    // What the custom layout shows: the desktop as it is.
-    struct Mix {
-      bool bar = true;
-      bool islands = true;
-      bool bottom = false;
-      bool dock = true;
-    };
-
-    std::unique_ptr<Node> layoutPicture(const Miniature& mini, const std::string& preset, const Mix& mix, float width) {
-      return mini.draw(width, [preset, mix] {
-        const std::string glass = picture::fill(picture::brightColor());
-        const std::string paper = picture::fill(picture::sheetColor());
-        const auto islands = [&](float y) {
-          return rect({4, y, 16, 4}, 2.0F, glass)
-              + rect({30, y, 20, 4}, 2.0F, glass)
-              + rect({60, y, 16, 4}, 2.0F, glass);
-        };
-        if (preset == "andromeda") {
-          return islands(4) + rect({20, 12, 40, 24}, 3.0F, paper) + rect({25, 40, 30, 6}, 3.0F, glass);
-        }
-        if (preset == "macos") {
-          return rect({0, 0, 80, 4}, 0.0F, glass)
-              + rect({20, 10, 40, 25}, 3.0F, paper)
-              + rect({16, 39, 48, 7}, 3.0F, glass);
-        }
-        if (preset == "windows") {
-          return rect({16, 8, 48, 29}, 3.0F, paper) + rect({0, 43, 80, 7}, 0.0F, glass);
-        }
-        if (preset == "tiling") {
-          return rect({4, 4, 16, 4}, 2.0F, glass)
-              + rect({60, 4, 16, 4}, 2.0F, glass)
-              + rect({4, 12, 35, 34}, 2.0F, paper)
-              + rect({41, 12, 35, 16}, 2.0F, paper)
-              + rect({41, 30, 35, 16}, 2.0F, paper);
-        }
-        std::string out = rect({20, 11, 40, 24}, 3.0F, paper);
-        if (mix.bar && mix.islands) {
-          out += islands(mix.bottom ? 42.0F : 4.0F);
-        } else if (mix.bar) {
-          out += rect(mix.bottom ? Place{0, 43, 80, 7} : Place{0, 0, 80, 4}, 0.0F, glass);
-        }
-        if (mix.dock) {
-          out += rect({25, mix.bar && mix.bottom ? 33.0F : 40.0F, 30, 6}, 3.0F, glass);
-        }
-        return out;
-      });
-    }
-
     // One circle per color, the chosen one ringed; the wallpaper's own color wears the wallpaper, and the last one
     // opens the color picker.
     std::unique_ptr<Flex>
@@ -120,20 +71,8 @@ namespace settings {
       const auto commit = page.choose(row);
       const float circle = kSwatch * scale;
       const float cell = circle + 2.0F * (Style::focusRingWidth + Style::focusRingGap) * scale;
-      auto block = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-      Flex* line = nullptr;
-      for (std::size_t i = 0; i < select.options.size(); ++i) {
-        if (i % kSwatchColumns == 0) {
-          line = static_cast<Flex*>(block->addChild(
-              ui::row(
-                  {.align = FlexAlign::Center,
-                   .justify = FlexJustify::SpaceBetween,
-                   .paddingH = Tokens::spaceP12 * scale,
-                   .fillWidth = true}
-              )
-          ));
-        }
-        const SelectOption& option = select.options[i];
+      auto line = ui::row({.align = FlexAlign::Center});
+      for (const SelectOption& option : select.options) {
         const bool selected = option.value == select.selectedValue;
         const bool custom = option.value == "custom";
         const bool wallpaper = option.value == "wallpaper";
@@ -214,11 +153,7 @@ namespace settings {
             })
         );
       }
-      // The last row keeps the columns of the ones above it.
-      for (std::size_t i = select.options.size(); line != nullptr && i % kSwatchColumns != 0; ++i) {
-        line->addChild(ui::row({.width = cell, .height = cell}));
-      }
-      return block;
+      return line;
     }
 
     std::unique_ptr<Node> letter(float size) {
@@ -228,20 +163,6 @@ namespace settings {
            .fontWeight = FontWeight::Medium,
            .color = colorSpecFromRole(ColorRole::Label2)}
       );
-    }
-
-    std::unique_ptr<Node> pill(float width, float height) {
-      return ui::box(
-          {.fill = colorSpecFromRole(ColorRole::Label2), .radius = height * 0.5F, .width = width, .height = height}
-      );
-    }
-
-    std::unique_ptr<Node> corner(std::string_view glyph, float scale) {
-      return ui::glyph({
-          .glyph = std::string(glyph),
-          .glyphSize = Tokens::sizeSymbolL * scale,
-          .color = colorSpecFromRole(ColorRole::Label2),
-      });
     }
 
     // One slider for whether and how fast: off, up to normal in the middle, then faster.
@@ -254,7 +175,7 @@ namespace settings {
       return std::clamp(place, 1.0, kSpeedSteps);
     }
 
-    void addAnimations(Flex& group, const RowPieces& page) {
+    void addAnimations(Flex& card, const RowPieces& page) {
       const auto* on = page.row("andromeda.animation.enabled");
       const auto* speed = page.row("andromeda.animation.speed");
       if (on == nullptr || speed == nullptr) {
@@ -263,185 +184,195 @@ namespace settings {
       const float scale = page.scale();
       const bool runs = std::get<ToggleSetting>(on->control).checked;
       page.add(
-          group,
-          pieces::titled(
+          card,
+          page.sliderRow(
               text("animations"),
-              pieces::amount(
-                  {.value = runs ? placeOf(std::get<SliderSetting>(speed->control).value) : 0.0,
-                   .min = 0.0,
-                   .max = kSpeedSteps,
-                   .step = 1.0,
-                   .name = text("animations"),
-                   .low = pieces::amountWord(text("off"), scale),
-                   .high = pieces::amountWord(text("fast"), scale),
-                   .moved = {},
-                   // Normal is easy to find again.
-                   .rest = [](
-                               double place
-                           ) { return std::abs(place - kSpeedSteps * 0.5) < 2.0 ? kSpeedSteps * 0.5 : place; },
-                   .commit =
-                       [setAll = page.factory().context().setOverrides, on = on->path, by = speed->path](double place) {
-                         if (place < 0.5) {
-                           setAll({{on, false}});
-                         } else {
-                           setAll({{on, true}, {by, speedAt(std::round(place))}});
-                         }
-                       }},
-                  scale
-              ),
-              scale, pieces::Room::Tight
+              {.value = runs ? placeOf(std::get<SliderSetting>(speed->control).value) : 0.0,
+               .min = 0.0,
+               .max = kSpeedSteps,
+               .step = 1.0,
+               .name = text("animations"),
+               .low = pieces::amountWord(text("off"), scale),
+               .high = pieces::amountWord(text("fast"), scale),
+               .moved = {},
+               // Normal is easy to find again.
+               .rest = [](
+                           double place
+                       ) { return std::abs(place - kSpeedSteps * 0.5) < 2.0 ? kSpeedSteps * 0.5 : place; },
+               .commit =
+                   [setAll = page.factory().context().setOverrides, on = on->path, by = speed->path](double place) {
+                     if (place < 0.5) {
+                       setAll({{on, false}});
+                     } else {
+                       setAll({{on, true}, {by, speedAt(std::round(place))}});
+                     }
+                   }}
           ),
           {on, speed}
       );
     }
 
-    void addGroup(Flex& content, std::string_view title, std::unique_ptr<pieces::Grid> grid, float scale) {
-      if (!grid->children().empty()) {
-        if (!title.empty()) {
-          content.addChild(pieces::heading(text(title), scale));
-        }
-        content.addChild(std::move(grid));
+    // A slider in its row, with what its two ends mean.
+    void addAmount(
+        Flex& card, const RowPieces& page, const SettingEntry* row, const std::string& name,
+        std::unique_ptr<Node> low = nullptr, std::unique_ptr<Node> high = nullptr, double most = 0.0
+    ) {
+      if (row == nullptr) {
+        return;
       }
+      pieces::Amount amount = page.slider(*row, name, most);
+      amount.low = std::move(low);
+      amount.high = std::move(high);
+      page.add(card, page.sliderRow(name, std::move(amount)), {row});
+    }
+
+    void addLook(Flex& content, const SettingsAppearanceContext& ctx, const RowPieces& page) {
+      const float scale = page.scale();
+      const auto* follow = page.row("theme.toolkit_themes");
+      const auto* bar = page.row("theme.shell_mode");
+      const auto* black = page.row("theme.pure_black_dark");
+      const auto* tinted = page.row("shell.app_icon_colorize");
+      const auto* tint = page.row("shell.app_icon_color");
+      const auto* window = page.row("shell.settings_window_translucent");
+      const bool more = page.opened(ctx.parts, "look-more", {follow, bar, black, tinted, tint, window});
+      content.addChild(
+          pieces::heading(text("look"), scale, page.more(ctx.parts, "look-more", text("look-more")))
+      );
+      if (const auto* mode = page.row("theme.mode"); mode != nullptr) {
+        const Miniature mini{.renderer = ctx.renderer, .wallpaper = ctx.wallpaper};
+        const float width = std::max(pieces::kChoiceWidth, (metrics::liveContentWidth() - 2.0F * Tokens::spaceP16) / 3.0F);
+        auto looks = ui::column({.align = FlexAlign::Stretch});
+        page.add(
+            *looks,
+            page.pictures(
+                *mode, {"light", "dark", "auto"},
+                [mini](const std::string& value, float drawn) { return modePicture(mini, value, drawn); },
+                [](const SelectOption& option) { return option.value == "auto" ? text("by-the-sun") : option.label; },
+                width
+            ),
+            {mode}
+        );
+        content.addChild(std::move(looks));
+      }
+      auto card = group::card(scale);
+      if (const auto* row = page.row("theme.accent_source"); row != nullptr) {
+        page.add(*card, group::row(text("color"), swatches(ctx, page, *row), scale), {row});
+      }
+      if (more) {
+        page.control(*card, follow, text("apps-follow"));
+        page.words(*card, bar, text("bar-and-menus"));
+        if (black != nullptr) {
+          page.add(
+              *card,
+              group::row(text("pure-black"), ctx.factory->makeEntryControl(*black), scale, text("pure-black-note")),
+              {black}
+          );
+        }
+        if (tinted != nullptr) {
+          auto controls = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
+          if (tint != nullptr) {
+            controls->addChild(ctx.factory->makeEntryControl(*tint));
+          }
+          controls->addChild(ctx.factory->makeEntryControl(*tinted));
+          page.add(*card, group::row(text("tint-icons"), std::move(controls), scale), {tinted, tint});
+        }
+        page.control(*card, window, text("this-window"));
+      }
+      if (group::hasRows(*card)) {
+        group::rule(*card, scale);
+        content.addChild(std::move(card));
+      }
+    }
+
+    void addText(Flex& content, const SettingsAppearanceContext& ctx, const RowPieces& page) {
+      const float scale = page.scale();
+      Flex& card = group::add(content, text("text-group"), scale);
+      if (const auto* row = page.row("theme-overrides.font.ui"); row != nullptr) {
+        const auto* picker = std::get_if<SearchPickerSetting>(&row->control);
+        page.add(
+            card,
+            group::row(
+                text("font"),
+                picker != nullptr ? ctx.factory->makeSearchPicker(*picker, text("font"), row->path)
+                                  : ctx.factory->makeEntryControl(*row),
+                scale
+            ),
+            {row}
+        );
+      }
+      addAmount(
+          card, page, page.row("accessibility.text_scale"), text("text"), letter(Style::fontSizeCaption * scale),
+          letter(Tokens::sizeSymbolL * scale)
+      );
+      addAmount(
+          card, page, page.row("accessibility.ui_scale"), text("spacing"), pieces::amountWord(text("small"), scale),
+          pieces::amountWord(text("large"), scale)
+      );
+      group::rule(card, scale);
+    }
+
+    // The three everyday amounts; "More" adds the rest of the glass and the shape of windows and panels.
+    void addGlass(Flex& content, const SettingsAppearanceContext& ctx, const RowPieces& page) {
+      const float scale = page.scale();
+      const auto* blur = page.row("andromeda.appearance.glass_blur");
+      const auto* lens = page.row("andromeda.appearance.glass_lens");
+      const auto* edge = page.row("andromeda.appearance.edge_reflection");
+      // Its row is there while the light is on.
+      const auto* edgeStrength = page.row("andromeda.appearance.edge_reflection_strength");
+      const auto* windowTint = page.row("andromeda.appearance.window_glass_tint");
+      const auto* windowBlur = page.row("andromeda.appearance.window_glass_blur");
+      const auto* corners = page.row("theme-overrides.corner.window");
+      const auto* border = page.row("andromeda.appearance.border_width");
+      const auto* panelShadow = page.row("shell.shadow.alpha");
+      const auto* windowShadow = page.row("andromeda.appearance.shadow.enabled");
+      const auto* lines = page.row("shell.borders");
+      const auto* screen = page.row("andromeda.screen_corners.enabled");
+      const bool more = page.opened(
+          ctx.parts, "glass-more",
+          {blur, lens, edge, edgeStrength, windowTint, windowBlur, corners, border, panelShadow, windowShadow, lines,
+           screen}
+      );
+      Flex& card =
+          group::add(content, text("glass-and-shape"), scale, page.more(ctx.parts, "glass-more", text("glass-more")));
+      const auto word = [scale](std::string_view key) { return pieces::amountWord(text(key), scale); };
+      addAmount(card, page, page.row("andromeda.appearance.glass_tint"), text("glass"), word("clear"), word("frosted"));
+      addAmount(
+          card, page, page.row("shell.corner_radius_scale"), text("corners"), word("sharp"), word("round")
+      );
+      addAnimations(card, page);
+      if (!more) {
+        group::rule(card, scale);
+        return;
+      }
+      addAmount(card, page, blur, text("blur"));
+      addAmount(card, page, lens, text("bending"));
+      page.control(card, edge, text("edge-light"));
+      addAmount(card, page, edgeStrength, text("edge-brightness"));
+      addAmount(card, page, windowTint, text("window-tint"));
+      addAmount(card, page, windowBlur, text("window-blur"));
+      group::rule(card, scale);
+
+      Flex& shape = group::add(content, text("more-shape"), scale);
+      addAmount(shape, page, corners, text("window-corners"), word("sharp"), word("round"));
+      // Thicker than this is for the config file.
+      constexpr double kThickest = 12.0;
+      addAmount(shape, page, border, text("window-border"), word("none"), word("thick"), kThickest);
+      addAmount(shape, page, panelShadow, text("panel-shadow"), word("none"), word("strong"));
+      page.control(shape, windowShadow, text("window-shadow"));
+      page.control(shape, lines, text("button-lines"));
+      page.control(shape, screen, text("screen-corners"));
+      group::rule(shape, scale);
     }
 
   } // namespace
 
   void addSettingsAppearance(Flex& content, const SettingsAppearanceContext& ctx) {
     const RowPieces page(*ctx.factory, ctx.rows);
-    const Miniature mini{.renderer = ctx.renderer, .wallpaper = ctx.wallpaper};
     const float scale = page.scale();
-    const Config& cfg = ctx.factory->context().config;
 
-    auto look = pieces::pairs(scale);
-    if (const auto* row = page.row("theme.mode"); row != nullptr) {
-      page.add(
-          *look,
-          pieces::titled(
-              text("mode"),
-              page.pictures(
-                  *row, {"light", "dark", "auto"},
-                  [mini](const std::string& value, float width) { return modePicture(mini, value, width); },
-                  [](const SelectOption& option) { return option.value == "auto" ? text("by-the-sun") : option.label; },
-                  kModeWidth
-              ),
-              scale
-          ),
-          {row}
-      );
-    }
-    if (const auto* row = page.row("theme.accent_source"); row != nullptr) {
-      page.add(*look, pieces::titled(text("color"), swatches(ctx, page, *row), scale), {row});
-    }
-    if (const auto* row = page.row("shell.desktop_layout"); row != nullptr) {
-      Mix mix{.bar = !bars(cfg).empty() && bars(cfg).front().enabled, .dock = dockSettings(cfg).enabled};
-      if (mix.bar) {
-        mix.islands = bars(cfg).front().islands;
-        mix.bottom = bars(cfg).front().position == "bottom";
-      }
-      page.add(
-          *look,
-          pieces::titled(
-              text("layout"),
-              page.pictures(
-                  *row, {"andromeda", "macos", "windows", "tiling"},
-                  [mini, mix](const std::string& value, float width) { return layoutPicture(mini, value, mix, width); }
-              ),
-              scale
-          ),
-          {row}
-      );
-    }
-    auto sizes = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale});
-    page.amount(
-        *sizes, page.row("accessibility.text_scale"), text("text"), letter(Style::fontSizeCaption * scale),
-        letter(Tokens::sizeSymbolL * scale)
-    );
-    page.amount(
-        *sizes, page.row("accessibility.ui_scale"), text("spacing"), pill(14.0F * scale, 8.0F * scale),
-        pill(24.0F * scale, 14.0F * scale)
-    );
-    for (const auto& size : sizes->children()) {
-      size->setFlexGrow(1.0F);
-    }
-    if (!sizes->children().empty()) {
-      look->addChild(std::move(sizes));
-    }
-    addGroup(content, {}, std::move(look), scale);
-
-    auto glass = pieces::thirds(scale);
-    page.amount(
-        *glass, page.row("andromeda.appearance.glass_tint"), text("glass"), pieces::amountWord(text("clear"), scale),
-        pieces::amountWord(text("frosted"), scale)
-    );
-    page.amount(
-        *glass, page.row("shell.corner_radius_scale"), text("corners"), corner("border-corner-square", scale),
-        corner("border-corner-pill", scale)
-    );
-    addAnimations(*glass, page);
-    addGroup(content, "glass-and-shape", std::move(glass), scale);
-
-    auto color = pieces::pairs(scale);
-    if (const auto* row = page.row("theme-overrides.font.ui"); row != nullptr) {
-      const auto* picker = std::get_if<SearchPickerSetting>(&row->control);
-      page.add(
-          *color,
-          pieces::line(
-              {}, text("font"),
-              picker != nullptr ? ctx.factory->makeSearchPicker(*picker, text("font"), row->path)
-                                : ctx.factory->makeEntryControl(*row),
-              scale
-          ),
-          {row}
-      );
-    }
-    page.line(*color, page.row("theme.toolkit_themes"), text("apps-follow"));
-    page.line(*color, page.row("theme.shell_mode"), text("bar-and-menus"));
-    page.line(*color, page.row("theme.pure_black_dark"), text("pure-black"));
-    if (const auto* row = page.row("shell.app_icon_colorize"); row != nullptr) {
-      auto controls = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
-      const auto* tint = page.row("shell.app_icon_color");
-      if (tint != nullptr) {
-        controls->addChild(ctx.factory->makeEntryControl(*tint));
-      }
-      controls->addChild(ctx.factory->makeEntryControl(*row));
-      page.add(*color, pieces::line({}, text("tint-icons"), std::move(controls), scale), {row, tint});
-    }
-    page.line(*color, page.row("andromeda.appearance.edge_reflection"), text("edge-light"));
-    addGroup(content, "color-and-text", std::move(color), scale);
-
-    // Its row is there while the light is on.
-    const auto* edgeLight = page.row("andromeda.appearance.edge_reflection_strength");
-    auto more = edgeLight != nullptr ? pieces::thirds(scale) : pieces::quarters(scale);
-    page.amount(*more, page.row("andromeda.appearance.glass_blur"), text("blur"));
-    page.amount(*more, page.row("andromeda.appearance.glass_lens"), text("bending"));
-    page.amount(*more, edgeLight, text("edge-brightness"));
-    page.amount(*more, page.row("andromeda.appearance.window_glass_tint"), text("window-tint"));
-    page.amount(*more, page.row("andromeda.appearance.window_glass_blur"), text("window-blur"));
-    addGroup(content, "more-glass", std::move(more), scale);
-
-    auto shape = pieces::thirds(scale);
-    page.amount(
-        *shape, page.row("theme-overrides.corner.window"), text("window-corners"),
-        corner("border-corner-square", scale), corner("border-corner-pill", scale)
-    );
-    // Thicker than this is for the config file.
-    constexpr double kThickest = 12.0;
-    page.amount(
-        *shape, page.row("andromeda.appearance.border_width"), text("window-border"),
-        pieces::amountWord(text("none"), scale), pieces::amountWord(text("thick"), scale), pieces::Room::Tight,
-        kThickest
-    );
-    page.amount(
-        *shape, page.row("shell.shadow.alpha"), text("panel-shadow"), pieces::amountWord(text("none"), scale),
-        pieces::amountWord(text("strong"), scale)
-    );
-    addGroup(content, "more-shape", std::move(shape), scale);
-    auto edges = pieces::pairs(scale);
-    page.line(*edges, page.row("andromeda.appearance.shadow.enabled"), text("window-shadow"));
-    page.line(*edges, page.row("shell.borders"), text("button-lines"));
-    page.line(*edges, page.row("andromeda.screen_corners.enabled"), text("screen-corners"));
-    page.line(*edges, page.row("shell.settings_window_translucent"), text("this-window"));
-    addGroup(content, {}, std::move(edges), scale);
+    addLook(content, ctx, page);
+    addText(content, ctx, page);
+    addGlass(content, ctx, page);
   }
 
 } // namespace settings

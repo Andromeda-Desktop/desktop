@@ -57,19 +57,19 @@ void PrivacyWidget::create() {
           ui::glyph({
               .out = &m_micGlyph,
               .glyph = "microphone-off",
-              .glyphSize = Style::baseGlyphSize * m_contentScale,
+              .glyphSize = Tokens::componentBarIcon * m_contentScale,
               .color = m_config.inactiveColor,
           }),
           ui::glyph({
               .out = &m_cameraGlyph,
               .glyph = "camera-off",
-              .glyphSize = Style::baseGlyphSize * m_contentScale,
+              .glyphSize = Tokens::componentBarIcon * m_contentScale,
               .color = m_config.inactiveColor,
           }),
           ui::glyph({
               .out = &m_screenGlyph,
               .glyph = "screen-share-off",
-              .glyphSize = Style::baseGlyphSize * m_contentScale,
+              .glyphSize = Tokens::componentBarIcon * m_contentScale,
               .color = m_config.inactiveColor,
           })
       )
@@ -93,7 +93,7 @@ void PrivacyWidget::doLayout(Renderer& renderer, float containerWidth, float con
   std::vector<Glyph*> glyphs;
   for (Glyph* glyph : {m_micGlyph, m_cameraGlyph, m_screenGlyph}) {
     if (glyph != nullptr && glyph->visible()) {
-      glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+      glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
       glyph->measure(renderer);
       glyphs.push_back(glyph);
     }
@@ -156,7 +156,7 @@ void PrivacyWidget::syncState() {
     glyph->setVisible(visible);
     glyph->setParticipatesInLayout(visible);
     glyph->setGlyph(active ? activeGlyph : inactiveGlyph);
-    glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+    glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
     glyph->setColor(active ? m_config.activeColor : m_config.inactiveColor);
   };
 

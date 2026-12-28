@@ -39,6 +39,7 @@ void SettingsWindow::addDefaultAppsContent(float scale) {
                 );
                 requestContentRebuild();
               },
+          .appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); },
       }
   );
 }

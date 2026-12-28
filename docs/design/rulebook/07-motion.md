@@ -62,9 +62,12 @@ reduced motion.
 
 ### 7.4 Choreography
 
-- **The shape leads, content follows.** Content opacity starts on `fade` when the shape passes 35 % of its travel.
-  Until it settles, content scales with the shape (uniform fit to the current bounds); then it shows at 1:1.
-- **Exits overlap.** On Return, content `fade_out` and the shape's `close` start on the same frame. Nothing waits.
+- **The shape leads, content follows.** Content opacity starts on `fade` when the shape passes 35 % of its travel. A
+  panel does not wait: its content starts on the same frame as its glass (user, 2026-12-27).
+  While the shape travels, the content covers its current bounds (uniform scale, at most 1:1, pinned to the edge that
+  faces the bar); the compositor derives it from the clip of the same frame.
+- **Exits overlap.** On Return, content `fade_out` and the shape's `close` start on the same frame. Nothing waits. A card
+  of the center island fades and shrinks its content along the travel, until 70 % of it: no empty glass moves (user, 2026-12-27).
 - **Cross the faces.** In a Morph the outgoing face fades out (fade_out), scales to 0.92 and blurs to 8 px; the
   incoming face fades in from 50 % of travel, from scale 0.92 and blur 8 px to 1 and 0. Both stay inside the clip.
 - **Stagger entries only.** Children of a growing surface start 8 ms apart; the sixth starts at 40 ms and the rest
@@ -101,7 +104,7 @@ focused control as the source; global shortcuts use the island that owns the sur
 | P9 | Banner dismiss | swipe up / right, timeout | swipe: follows the finger, release on page with velocity, then fade_out; timeout: Return into the island on close |
 | P10 | Menu / popover | click a button, right-click | Grow from the anchor corner (button edge or pointer point): scale 0.92 -> 1 on open with opacity on fade; Return: opacity on fade_out with scale 1 -> 0.96 toward the anchor on close |
 | P11 | Dialog | an app or the shell asks | from the triggering control if known, else the parent window centre: scale 0.96 -> 1 on open, opacity fade, scrim fade; Return on close |
-| P12 | Page / workspace | swipe, keys, click | Slide: incoming and outgoing move together 1:1 with a 32 px gap; deeper level: outgoing moves 30 % and dims 10 % (parallax); back reverses |
+| P12 | Page / workspace | swipe, keys, click | Slide: incoming and outgoing move together 1:1 with a 32 px gap (for workspaces the room the bar and the dock keep counts toward it, a fullscreen window needs all 32); deeper level: outgoing moves 30 % and dims 10 % (parallax); back reverses |
 | P13 | List change | insert, remove, reorder | remaining items reflow on move; an inserted row grows its height from 0 on move with content fade from 35 %; a removed row closes its height on move from the first frame, its content fading out by 35 % height left (never a fade first: the rows below would wait) |
 | P14 | Content swap | a value or a text changes | number: old digits move up 8 px and fade_out, new digits come from 8 px below on fade (per changed digit); symbol: crossfade with scale 0.8 -> 1 on snap |
 | P15 | Window open | launch from dock / launcher | Grow from the launching icon rect (the app's theme icon, drawn at device pixels, until the first client commit), open; from a shortcut: scale 0.94 -> 1 from the window centre |

@@ -83,7 +83,7 @@ int main() {
       TEST_CHECK(state.ssid == backend.state().ssid);
       ++changes;
     });
-    service_notice::setSink([&](service_notice::Level level, std::string, std::string, std::string) {
+    service_notice::setSink([&](service_notice::Level level, std::string, std::string, std::string, NoticeTarget) {
       TEST_CHECK(level == service_notice::Level::Error);
       ++notices;
     });
@@ -91,17 +91,18 @@ int main() {
       TEST_CHECK(!ok);
       ++replies;
     });
-    TEST_CHECK(manager->completion && changes == 0 && replies == 0);
+    TEST_CHECK(manager->completion && changes == 1 && replies == 0);
     manager->completion(false);
-    TEST_CHECK(changes == 1 && replies == 1 && notices == 0);
+    TEST_CHECK(changes == 2 && replies == 1 && notices == 0);
     backend.setNetworkManagerOwned(false);
     backend.setWirelessEnabled(true);
-    TEST_CHECK(standalone && standalone->completion && changes == 2);
+    TEST_CHECK(standalone && standalone->completion && changes == 4);
+    TEST_CHECK(backend.wirelessWanted() && !backend.state().wirelessEnabled);
     standalone->completion(false);
-    TEST_CHECK(changes == 3 && notices == 1);
+    TEST_CHECK(changes == 5 && notices == 1 && !backend.wirelessWanted());
     backend.setWirelessEnabled(true);
     standalone->completion(true);
-    TEST_CHECK(changes == 3 && notices == 1);
+    TEST_CHECK(changes == 6 && notices == 1 && backend.wirelessWanted());
 
     backend.setWirelessEnabled(false, [&](bool ok) {
       TEST_CHECK(!ok);
@@ -114,9 +115,9 @@ int main() {
     });
     TEST_CHECK(replies == 2);
     stale(false);
-    TEST_CHECK(replies == 2 && changes == 3 && notices == 1);
+    TEST_CHECK(replies == 2 && changes == 8 && notices == 1);
     standalone->completion(true);
-    TEST_CHECK(replies == 3 && changes == 3 && notices == 1);
+    TEST_CHECK(replies == 3 && changes == 8 && notices == 1);
     service_notice::setSink({});
   }
   // Random event sequences against the model: the shown service is NetworkManager exactly while its name has an

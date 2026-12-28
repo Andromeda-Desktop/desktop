@@ -56,6 +56,8 @@ namespace andromeda::config {
 
     [[nodiscard]] const std::vector<ChangeRecord>& records() const noexcept { return m_records; }
     [[nodiscard]] bool canRedo() const noexcept { return !m_redo.empty(); }
+    // The record redo() would bring back; null without one.
+    [[nodiscard]] const ChangeRecord* redoNext() const noexcept { return m_redo.empty() ? nullptr : &m_redo.back(); }
 
     [[nodiscard]] toml::table toToml() const;
     // Drops what it cannot read, and records older than kMaxAge.

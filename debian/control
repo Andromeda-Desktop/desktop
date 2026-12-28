@@ -42,7 +42,7 @@ Description: xdg-desktop-portal backend for Andromeda
 
 Package: andromeda-system
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, dbus, polkitd, pkexec, upower, power-profiles-daemon, flatpak, libespeak-ng1, libraw23t64 | libraw24t64 | libraw24, pipewire-bin
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, dbus, polkitd, pkexec, upower, power-profiles-daemon, flatpak, libespeak-ng1, libraw23t64 | libraw24t64 | libraw24 | libraw25, pipewire-bin
 Suggests: network-manager, network-manager-openvpn, fwupd, snapper
 Description: Andromeda system services
  org.andromeda.System1, Software Update (apt, snaps, Flatpak, firmware), app installs from Flathub, file
@@ -87,16 +87,25 @@ Description: Andromeda Quick Look
 
 # The shared libdesk of the apps that load as modules, and andromeda-appd. Each app depends on the ABI it was built
 # against (tools/libdesk-abi.sh), so an app releases alone while the published libdesk has its ABI.
-Package: andromeda-libdesk
+Package: andromeda-kit
 Architecture: amd64
 Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}
-Provides: andromeda-libdesk-abi-${libdesk:Abi}
-Description: Andromeda libdesk
+Provides: andromeda-kit-abi-${libdesk:Abi}
+Replaces: andromeda-libdesk (<< ${binary:Version})
+Breaks: andromeda-libdesk (<< ${binary:Version})
+Description: Andromeda Kit
  The shared app toolkit and the app zygote (andromeda-appd).
+
+Package: andromeda-libdesk
+Architecture: amd64
+Section: oldlibs
+Depends: ${misc:Depends}, andromeda-kit (= ${binary:Version})
+Description: Andromeda Kit (transitional package)
+ An empty package that brings andromeda-kit. It can be removed.
 
 Package: andromeda-files
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi},
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi},
  andromeda-preview, xdg-utils
 Suggests: gocryptfs, gvfs-backends, exfatprogs, dosfstools, ntfs-3g
 Replaces: andromeda (<= 0.2.8)
@@ -106,7 +115,7 @@ Description: Andromeda Files
 
 Package: andromeda-player
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}, mpv, ffmpeg
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi}, mpv, ffmpeg
 Replaces: andromeda (<= 0.2.8)
 Breaks: andromeda (<= 0.2.8)
 Description: Andromeda Player
@@ -114,7 +123,7 @@ Description: Andromeda Player
 
 Package: andromeda-viewer
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}, andromeda-preview, glycin-loaders
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi}, andromeda-preview, glycin-loaders
 Replaces: andromeda (<= 0.2.8)
 Breaks: andromeda (<= 0.2.8)
 Description: Andromeda Viewer
@@ -122,7 +131,7 @@ Description: Andromeda Viewer
 
 Package: andromeda-calculator
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi}
 Description: Andromeda Calculator
  Calculator with live preview, history and the launcher math.
 
@@ -136,36 +145,36 @@ Description: Andromeda Wallpaper
 
 Package: andromeda-time
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}, tzdata
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi}, tzdata
 Description: Andromeda Time
  Your day on one line, and the time where your people are.
 
 Package: andromeda-store
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}, andromeda-system, appstream
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi}, andromeda-system, appstream
 Description: Andromeda App Store
  Find, compare and install apps.
 
 Package: andromeda-editor
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi}
 Description: Andromeda Text Editor
  Text and code editor with drafts that survive a crash.
 
 Package: andromeda-notes
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi}
 Description: Andromeda Notes
  Notes kept as Markdown files.
 
 Package: andromeda-markup
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi}
 Description: Andromeda Mark-up
  Arrows, text, blur and backgrounds on a screenshot.
 
 Package: andromeda-terminal
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-libdesk-abi-${libdesk:Abi}
+Depends: ${shlibs:Depends}, ${lazy:Depends}, ${misc:Depends}, andromeda-kit-abi-${libdesk:Abi}
 Description: Andromeda Terminal
  Terminal emulator on libghostty-vt.

@@ -405,6 +405,17 @@ bool ConfigService::hasEffectiveOverride(const std::vector<std::string>& path) c
   if (path.empty() || findOverrideNode(m_overridesTable, path) == nullptr) {
     return false;
   }
+  // A layout from a newer release holds forms this one does not know: it is never overwritten.
+  if (m_config.desktopWidgets.schemaVersion > kDesktopWidgetsSchemaVersion) {
+    return false;
+  }
+  if (m_copyingWidgets) {
+    m_widgetsAfterCopy = desktopWidgets;
+    return true;
+  }
+  if (copyOldDesktopWidgets(desktopWidgets)) {
+    return true;
+  }
 
   return cachedOverrideAnswer(overrideCacheKey(path), [this, &path] {
     return overridePathEffectiveInTable(path, m_overridesTable, &m_config);
@@ -418,6 +429,43 @@ bool ConfigService::cachedOverrideAnswer(const std::string& key, const std::func
   const bool value = answer();
   m_effectiveOverrideCache[key] = value;
   return value;
+}
+
+bool ConfigService::copyOverrideSection(
+    const std::string& section, std::string_view fileName, std::function<void()> then
+) {
+  const toml::table* held = m_overridesTable[section].as_table();
+  if (held == nullptr) {
+    return false;
+  }
+  const auto path = std::filesystem::path(m_overridesPath).parent_path() / fileName;
+  if (const auto running = m_overrideCopies.find(path); running != m_overrideCopies.end()) {
+    running->second = std::move(then);
+    return true;
+  }
+  std::error_code ec;
+  if (andromeda::pendingFileText(path) || std::filesystem::exists(path, ec)) {
+    return false;
+  }
+
+  toml::table copy;
+  copy.insert_or_assign(section, *held);
+  std::ostringstream out;
+  out << toml::toml_formatter{copy, toml::toml_formatter::default_flags & ~toml::format_flags::allow_literal_strings};
+  m_overrideCopies.emplace(path, std::move(then));
+  writeTextFileAtomicAsync(path, out.str(), std::nullopt, [this, alive = std::weak_ptr<int>(m_alive), path](bool ok) {
+    if (alive.expired()) {
+      return;
+    }
+    const auto landed = m_overrideCopies.extract(path);
+    if (!ok) {
+      m_overridesUnwritten = true;
+      notifySaveFailed(path);
+      return;
+    }
+    landed.mapped()();
+  });
+  return true;
 }
 
 OverrideDraft ConfigService::draft() const { return OverrideDraft(*this, m_overridesTable); }
@@ -435,6 +483,9 @@ bool ConfigService::editOverrides(std::function<bool(OverrideDraft&)> edit, bool
   OverrideDraft next = draft();
   if (!edit(next)) {
     return false;
+  }
+  if (next.m_postponed) {
+    return true;
   }
   std::optional<JournalPause> pause;
   if (next.m_outOfHistory) {
@@ -1058,7 +1109,7 @@ ConfigService::stashedOutside(const OverrideStash& stash) const {
 }
 
 bool ConfigService::commitOverrideTable(toml::table next, bool* changed, const OverrideDiagnostics& known) {
-  if (next == m_overridesTable) {
+  if (next == m_overridesTable && !m_overridesUnwritten) {
     m_lastMutationError.clear();
     return true;
   }
@@ -1525,7 +1576,10 @@ void ConfigService::moveLegacyCompositorThemeKeys(
   }
 }
 
-void ConfigService::seedScalesFromCompositor(const std::function<std::string(std::string_view key)>& value) {
+void ConfigService::seedScalesFromCompositor(
+    const std::function<std::string(std::string_view key)>& value,
+    const std::function<bool(std::string_view key)>& customized
+) {
   if (safe_layer::active()) {
     return; // the next normal start moves them
   }
@@ -1544,6 +1598,9 @@ void ConfigService::seedScalesFromCompositor(const std::function<std::string(std
     float parsed = 0.0F;
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), parsed);
     if (ec != std::errc{} || end != text.data() + text.size() || !std::isfinite(parsed)) {
+      return;
+    }
+    if (parsed == 1.0F && !customized(compositorKey)) {
       return;
     }
     const float clamped = andromeda::config::schema::applyRange(parsed, range);
@@ -1971,9 +2028,9 @@ bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
   std::string text = out.str();
   writeTextFileAtomicAsync(
       m_overridesPath, text, std::nullopt,
-      [this, alive = std::weak_ptr<int>(m_alive), path = m_overridesPath](bool ok) {
-        if (!ok && !alive.expired()) {
-          notifySaveFailed(path);
+      [this, alive = std::weak_ptr<int>(m_alive), path = m_overridesPath, text](bool ok) {
+        if (!alive.expired()) {
+          overridesWritten(path, text, ok);
         }
       }
   );
@@ -1981,4 +2038,15 @@ bool ConfigService::writeOverridesToFile(const OverrideDiagnostics& known) {
   m_persistedOverridesTable = m_overridesTable;
   m_appliedOverridesContent = std::move(text);
   return true;
+}
+
+void ConfigService::overridesWritten(const std::filesystem::path& path, const std::string& text, bool ok) {
+  m_overridesUnwritten = !ok;
+  if (ok) {
+    m_overridesOnDisk = text;
+    return;
+  }
+  // What the file still holds is no outside edit: loading it would drop the change before a later save writes it.
+  m_appliedOverridesContent = m_overridesOnDisk;
+  notifySaveFailed(path);
 }

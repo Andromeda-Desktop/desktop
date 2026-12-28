@@ -48,7 +48,7 @@ void SafeModeWidget::create() {
       ui::glyph({
           .out = &m_glyph,
           .glyph = "shield-check",
-          .glyphSize = Style::baseGlyphSize * m_contentScale,
+          .glyphSize = Tokens::componentBarIcon * m_contentScale,
           .color = colorSpecFromRole(ColorRole::Label1),
       })
   );

@@ -140,13 +140,13 @@ if not gles2_dep.found()
 endif
 
 
-# ── libdesk-ui: the toolkit (ui, render, wayland) shared with the greeter ────────────────────────
-_desk_ui_sp = subproject('libdesk-ui', default_options: ['install_toolkit_themes=true'])
+# ── andromeda-ui: the toolkit (ui, render, wayland) shared with the greeter ────────────────────────
+_desk_ui_sp = subproject('andromeda-ui', default_options: ['install_toolkit_themes=true'])
 desk_ui_dep = _desk_ui_sp.get_variable('desk_ui_dep')
 _assets_dir = _desk_ui_sp.get_variable('desk_ui_assets_dir')
 
-# ── libdesk-system: D-Bus clients shared with the greeter and apps (M7) ───────────────────────────
-_desk_system = subproject('libdesk-system', default_options: ['calculator=enabled'])
+# ── andromeda-services: D-Bus clients shared with the greeter and apps (M7) ───────────────────────────
+_desk_system = subproject('andromeda-services', default_options: ['calculator=enabled'])
 desk_system_dep = _desk_system.get_variable('desk_system_dep')
 noctalia_calc_module = _desk_system.get_variable('noctalia_calc_module')
 
@@ -460,6 +460,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_provider.cpp',
   'src/net/uri.cpp',
   'src/notification/notification_settings.cpp',
+  'src/notification/focus_timer.cpp',
   'src/notification/focus_triggers.cpp',
   'src/notification/notification_display_name.cpp',
   'src/notification/notification_link.cpp',
@@ -509,14 +510,41 @@ _noctalia_source_paths = [
   'src/shell/desktop/desktop_widget.cpp',
   'src/shell/desktop/desktop_widget_factory.cpp',
   'src/shell/desktop/desktop_widget_features.cpp',
+  'src/shell/desktop/cards/battery_card.cpp',
+  'src/shell/desktop/cards/battery_card_model.cpp',
+  'src/shell/desktop/cards/card_glass.cpp',
+  'src/shell/desktop/cards/card_paint.cpp',
+  'src/shell/desktop/cards/card_samples.cpp',
+  'src/shell/desktop/cards/day_card.cpp',
+  'src/shell/desktop/cards/day_card_model.cpp',
+  'src/shell/desktop/cards/focus_card.cpp',
+  'src/shell/desktop/cards/focus_card_model.cpp',
+  'src/shell/desktop/cards/music_card.cpp',
+  'src/shell/desktop/cards/music_card_model.cpp',
+  'src/shell/desktop/cards/photo_card.cpp',
+  'src/shell/desktop/cards/photo_card_model.cpp',
+  'src/shell/desktop/cards/photo_paint.cpp',
+  'src/shell/desktop/cards/quick_card.cpp',
+  'src/shell/desktop/cards/quick_card_model.cpp',
+  'src/shell/desktop/cards/weather_card.cpp',
+  'src/shell/desktop/cards/weather_card_model.cpp',
+  'src/shell/desktop/cards/widget_card.cpp',
   'src/shell/desktop/desktop_widget_settings_registry.cpp',
   'src/shell/desktop/desktop_widgets_controller.cpp',
   'src/shell/desktop/editor/desktop_widgets_editor.cpp',
   'src/shell/desktop/editor/desktop_widgets_editor_types.cpp',
   'src/shell/desktop/editor/desktop_widgets_editor_settings.cpp',
   'src/shell/desktop/desktop_widgets_host.cpp',
-  'src/shell/desktop/widget_grid.cpp',
   'src/widgets/lockscreen_login_box.cpp',
+  'src/shell/desktop/widget_layout.cpp',
+  'src/shell/desktop/edit/tidy_up.cpp',
+  'src/shell/desktop/edit/widget_catalogue.cpp',
+  'src/shell/desktop/edit/widget_edit_overlay.cpp',
+  'src/shell/desktop/edit/widget_edit_session.cpp',
+  'src/shell/desktop/edit/widget_edit_view.cpp',
+  'src/shell/desktop/widget_editor_adapter.cpp',
+  'src/shell/desktop/clock_model.cpp',
+  'src/shell/desktop/glass_clock_widget.cpp',
   'src/shell/lockscreen/lockscreen_widgets_controller.cpp',
   'src/shell/lockscreen/lockscreen_widgets_host.cpp',
   'src/shell/desktop/widgets/desktop_audio_visualizer_widget.cpp',
@@ -655,7 +683,9 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content.cpp',
   'src/shell/settings/settings_content_changes.cpp',
   'src/shell/settings/settings_content_common.cpp',
-  'src/shell/settings/settings_page_columns.cpp',
+  'src/shell/settings/settings_content_desktop_layout.cpp',
+  'src/shell/settings/settings_group.cpp',
+  'src/shell/settings/settings_hosted_page.cpp',
   'src/shell/settings/settings_content_plugins.cpp',
   'src/shell/settings/settings_color_profiles.cpp',
   'src/shell/settings/display_undo.cpp',
@@ -715,6 +745,7 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_content_network.cpp',
   'src/shell/settings/settings_content_sound.cpp',
   'src/shell/settings/speaker_sound.cpp',
+  'src/shell/settings/speaker_tuning.cpp',
   'src/shell/settings/settings_content_users.cpp',
   'src/shell/settings/settings_content_privacy.cpp',
   'src/shell/settings/global_shortcuts_page_state.cpp',
@@ -750,18 +781,20 @@ _noctalia_source_paths = [
   'src/shell/settings/settings_registry_picture_text.cpp',
   'src/shell/settings/settings_registry_system.cpp',
   'src/shell/settings/settings_home.cpp',
-  'src/shell/settings/settings_home_pictures.cpp',
   'src/shell/settings/settings_sidebar.cpp',
   'src/shell/settings/settings_pages.cpp',
   'src/shell/settings/settings_picture.cpp',
   'src/shell/settings/settings_pieces.cpp',
+  'src/shell/settings/settings_bar_picture.cpp',
   'src/shell/settings/settings_row_pieces.cpp',
   'src/shell/settings/settings_places.cpp',
   'src/shell/settings/settings_search.cpp',
   'src/shell/settings/quick_setting.cpp',
   'src/shell/settings/settings_window_navigation.cpp',
   'src/widgets/font_family_catalog.cpp',
+  'src/widgets/desktop_widget_form.cpp',
   'src/widgets/placed_widgets.cpp',
+  'src/widgets/widget_grid.cpp',
   'src/widgets/plugin_setting_specs.cpp',
   'src/widgets/setting_spec.cpp',
   'src/shell/bar/bar_widget_registry.cpp',
@@ -1071,7 +1104,7 @@ _noctalia_inc = [
 
 # ── Application library and executable ────────────────────────────────────────
 # Rarely used libraries take only their compile flags: they load on first use (core/lazy_library.h). Each gets
-# LAZY_SONAME_<macro>, the soname of the library this build links against (the list as in libdesk-ui/meson.build).
+# LAZY_SONAME_<macro>, the soname of the library this build links against (the list as in andromeda-ui/meson.build).
 _lazy_args = []
 _lazy_sonames = []
 foreach _l : [
@@ -1161,6 +1194,7 @@ noctalia_auth_ui_lib = static_library('noctalia_auth_ui',
     'src/shell/auth/person_avatar.cpp',
     'src/shell/auth/auth_layout.cpp',
     'src/shell/auth/clock_style.cpp',
+    'src/shell/auth/clock_view.cpp',
     'src/shell/auth/flip_clock.cpp',
     'src/shell/auth/greeting_line.cpp',
     'src/shell/auth/greeting_style.cpp',
@@ -1491,7 +1525,7 @@ noctalia_core_dep = declare_dependency(
 )
 
 # The shell and its library tree; `andromeda-shell` loads it with dlopen except in greeter mode. -Bsymbolic binds the
-# module to its own libdesk-ui copy, never the launcher's; -z defs keeps an undefined symbol a link error, as it was
+# module to its own andromeda-ui copy, never the launcher's; -z defs keeps an undefined symbol a link error, as it was
 # for the executable, instead of a dlopen failure at start. The version script exports only the entry point.
 noctalia_shell_module = shared_module('andromeda-shell',
   sources: files('src/app/shell_main.cpp') + _protocol_headers,
@@ -1726,7 +1760,21 @@ if build_tests
     'desktop_entry_watch',
     'desktop_icon_name',
     'desktop_widget_output',
+    'clock_model',
     'widget_grid',
+    'widget_layout',
+    'tidy_up',
+    'widget_catalogue',
+    'widget_edit_session',
+    'widget_edit_view',
+    'weather_card_model',
+    'music_card_model',
+    'day_card_model',
+    'battery_card_model',
+    'card_glass',
+    'focus_card_model',
+    'photo_card_model',
+    'quick_card_model',
     'wallpaper_depth',
     'depth_front',
     'notes_model',
@@ -1736,6 +1784,7 @@ if build_tests
     'note_reminders',
     'notes_service',
     'disk_mounts',
+    'dock_drag_hold',
     'dock_drop_launch',
     'dock_edge_overlap',
     'dock_launch',
@@ -1820,6 +1869,7 @@ if build_tests
     'finished_downloads',
     'live_rest_faces',
     'live_rest_plan',
+    'stats_card',
     'stats_pick',
     'game_tools',
     'pam_authenticator',
@@ -1855,6 +1905,7 @@ if build_tests
     'glyph_change_render',
     'joined_letters_render',
     'render_occlusion',
+    'texture_parking',
     'lockscreen_session_actions',
     'legacy_home_move',
     'log',
@@ -1862,12 +1913,14 @@ if build_tests
     'mpris_blacklist',
     'network_backend',
     'network_display',
+    'wifi_search',
     'network_manager_security',
     'network_qr',
     'nm_vpn_secrets',
     'vpn_files',
     'vpn_keeper',
     'focus',
+    'focus_timer',
     'focus_triggers',
     'app_access',
     'android_info',
@@ -1928,7 +1981,8 @@ if build_tests
     'settings_day_pictures',
     'settings_display_models',
     'settings_displays',
-    'settings_page_columns',
+    'settings_games',
+    'settings_layout',
     'settings_pages',
     'settings_search',
     'settings_tile_open',
@@ -2344,6 +2398,14 @@ if build_tests
     )
     test('native_media_present', dbus_run_session,
       args: ['--', native_media_present_exe.full_path()], depends: native_media_present_exe,
+    )
+    mpris_next_track_exe = executable('mpris_next_track_test',
+      sources: files('tests/mpris_next_track_test.cpp'),
+      dependencies: noctalia_core_dep,
+      override_options: ['b_ndebug=false'],
+    )
+    test('mpris_next_track', dbus_run_session,
+      args: ['--', mpris_next_track_exe.full_path()], depends: mpris_next_track_exe,
     )
     test('secret_collection_probe_integration',
       dbus_run_session,

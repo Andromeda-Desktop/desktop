@@ -1,13 +1,14 @@
 #include "clipboard/clipboard_service.h"
 #include "config/config_service.h"
-#include "core/deferred_call.h"
-#include "core/process/process.h"
 #include "core/shared_worker.h"
 #include "core/sys/secure_wipe.h"
 #include "dbus/accounts/accounts_service.h"
+#include "dbus/bluetooth/bluetooth_agent.h"
 #include "dbus/system_bus.h"
 #include "dbus/system_interactive_call.h"
+#include "dbus/upower/upower_service.h"
 #include "i18n/i18n.h"
+#include "idle/idle_settings.h"
 #include "net/url_open.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/profile/avatar_path.h"
@@ -17,15 +18,22 @@
 #include "shell/settings/settings_content_power.h"
 #include "shell/settings/settings_content_sound.h"
 #include "shell/settings/settings_content_users.h"
+#include "shell/control_center/detail/detail_pages.h"
+#include "shell/control_center/detail/wifi_scan_page.h"
 #include "shell/settings/settings_content_wifi.h"
+#include "shell/settings/settings_hosted_page.h"
 #include "shell/settings/settings_content_workspaces.h"
 #include "shell/settings/settings_control_factory.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_window.h"
+#include "shell/settings/speaker_tuning.h"
 #include "shell/settings/vpn_page.h"
+#include "alerts/battery_warning_monitor.h"
+#include "app_catalog/desktop_entry.h"
 #include "system/display_manager.h"
 #include "ui/builders.h"
 #include "ui/controls/slider.h"
+#include "ui/dialogs/file_dialog.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -65,16 +73,57 @@ void SettingsWindow::addWifiContent(float scale) {
   bool joinRowShown = false;
   bool signInShown = false;
   INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr;
+  NmHotspot* hotspot = m_hotspotProvider ? m_hotspotProvider() : nullptr;
+  m_wifiSearch.start(network);
+  if (m_detail == "hotspot") {
+    addHostedContent(scale, [this, scale, hotspot, network] {
+      return std::make_unique<control_center::HotspotDetailPage>(
+          hotspot, network, m_clipboardService, nullptr,
+          [this, scale](const HotspotView& view) {
+            return settings::hotspotCards(
+                view, m_surface != nullptr ? &m_surface->renderTarget().renderer() : nullptr, scale,
+                [this](const std::string& value) {
+                  if (m_clipboardService != nullptr) {
+                    (void)m_clipboardService->copyText(value);
+                  }
+                }
+            );
+          }
+      );
+    });
+    return;
+  }
+  if (m_detail == "wifi-scan") {
+    addHostedContent(scale, [this, network] {
+      return std::make_unique<control_center::WifiScanDetailPage>(
+          network, [this] { leaveDetail(); },
+          [this, network](const AccessPointInfo& ap, const network_sign_in::EnterpriseSignIn::Prefill& prefill) {
+            // The sheet opens under the network's row on the page.
+            signInFor(network).open(ap, prefill);
+            leaveDetail();
+          }
+      );
+    });
+    return;
+  }
+  std::function<void()> openPortal;
+  if (m_systemBus != nullptr) {
+    openPortal = [this] { openSignInPage(); };
+  }
   settings::addSettingsWifi(
       *m_contentContainer,
       settings::SettingsWifiContext{
           .scale = scale,
           .network = network,
+          .hotspot = hotspot,
+          .renderer = m_surface != nullptr ? &m_surface->renderTarget().renderer() : nullptr,
+          .page = &m_wifiPage,
           .detail = m_detail,
           .joinSsid = m_wifiJoin.ssid(),
           .joinError = m_wifiJoin.error(),
           .password = [this] { return m_wifiJoin.password(); },
           .signIn = m_signIn.get(),
+          .rebuild = [this] { requestContentRebuild(); },
           .openDetail = [this](std::string detail) { openDetail(std::move(detail)); },
           .setJoinSsid =
               [this](std::string ssid) {
@@ -95,8 +144,17 @@ void SettingsWindow::addWifiContent(float scale) {
                 requestContentRebuild();
               },
           .joinRowShown = [&joinRowShown] { joinRowShown = true; },
+          .focusArea = [this](InputArea* area) { m_inputDispatcher.setFocus(area); },
           .signInShown = [&signInShown] { signInShown = true; },
           .back = [this] { leaveDetail(); },
+          .copy =
+              [this](const std::string& value) {
+                if (m_clipboardService != nullptr) {
+                  (void)m_clipboardService->copyText(value);
+                }
+              },
+          .openPortal = std::move(openPortal),
+          .openNetworkPage = [this] { navigateTo("network"); },
       }
   );
   // The network left the list, joined Known networks or a detail page is open: the row is gone with its Cancel
@@ -137,15 +195,85 @@ void SettingsWindow::closeSignIn() {
   }
 }
 
+void SettingsWindow::addHostedContent(
+    float scale, const std::function<std::unique_ptr<control_center::DetailPage>()>& make
+) {
+  const bool fresh = m_hosted == nullptr;
+  if (fresh) {
+    m_hosted = make();
+    m_hostedId = m_detail;
+    m_hosted->setHost({
+        .changed =
+            [this] {
+              if (m_surface != nullptr) {
+                m_surface->requestLayout();
+              }
+            },
+        .pointerDown = [this] { return m_inputDispatcher.pointerCaptured(); },
+    });
+    m_hosted->setOnBack([this] { leaveDetail(); });
+  }
+  m_contentContainer->addChild(settings::hostedPage(*m_hosted, scale));
+  if (fresh) {
+    m_hosted->setActive(true);
+  }
+}
+
+void SettingsWindow::releaseHostedContent(bool viewStays) {
+  if (m_hosted == nullptr) {
+    return;
+  }
+  if (viewStays && m_hostedId == m_detail) {
+    m_hosted->detach();
+    return;
+  }
+  m_hosted->setActive(false);
+  m_hosted->onClose();
+  m_hosted.reset();
+  m_hostedId.clear();
+}
+
+// NetworkManager's check address: the portal answers it with its sign-in page.
+void SettingsWindow::openSignInPage() {
+  constexpr auto kNetworkManager = "org.freedesktop.NetworkManager";
+  if (m_systemBus == nullptr) {
+    return;
+  }
+  m_portalProxy = sdbus::createProxy(
+      m_systemBus->connection(), sdbus::ServiceName{kNetworkManager},
+      sdbus::ObjectPath{"/org/freedesktop/NetworkManager"}
+  );
+  m_portalProxy->callMethodAsync("Get")
+      .onInterface(kPropertiesInterface)
+      .withArguments(std::string{kNetworkManager}, std::string{"ConnectivityCheckUri"})
+      .uponReplyInvoke([](std::optional<sdbus::Error> err, const sdbus::Variant& value) {
+        if (!err.has_value() && value.containsValueOfType<std::string>()) {
+          (void)net::openInBrowser(value.get<std::string>());
+        }
+      });
+}
+
 void SettingsWindow::onConnectivityChanged() {
   if (!isOpen()) {
+    return;
+  }
+  // A hosted page follows its services by itself.
+  if (m_hosted != nullptr) {
+    if (m_surface != nullptr) {
+      m_surface->requestLayout();
+    }
     return;
   }
   if (m_signIn != nullptr && m_signIn->isOpen()) {
     m_signIn->update();
     return;
   }
-  if (m_wifiJoin.isOpen() || (m_vpnPage != nullptr && pageHasPart("network") && m_vpnPage->holdsTyping())) {
+  BluetoothAgent* agent = m_bluetoothAgentProvider ? m_bluetoothAgentProvider() : nullptr;
+  // A half-typed code stays while its question does.
+  const bool typingCode = m_selectedSection == "bluetooth" && !m_bluetoothPage.code.empty() && agent != nullptr
+      && agent->hasPendingRequest() && agent->pendingRequest().id == m_bluetoothPage.codeFor;
+  if (m_wifiJoin.isOpen() || (m_selectedSection == "wifi" && m_wifiPage.holdsTyping()) || typingCode
+      || (m_vpnPage != nullptr && pageHasPart("network") && m_vpnPage->holdsTyping())) {
     return;
   }
   onHomeValuesChanged();
@@ -154,11 +282,34 @@ void SettingsWindow::onConnectivityChanged() {
   }
 }
 
+void SettingsWindow::syncPageHolds() {
+  // Later: the agent reports the question again, which rebuilds this page and may open a panel.
+  DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+    const auto onScreen = [this](std::string_view section) {
+      return isOpen() && m_surface->presence() == SurfacePresence::Shown && m_selectedSection == section
+          && m_searchQuery.empty();
+    };
+    if (BluetoothAgent* agent = m_bluetoothAgentProvider ? m_bluetoothAgentProvider() : nullptr; agent != nullptr) {
+      agent->setHeldByPage(onScreen("bluetooth"));
+    }
+    if (INetworkService* network = m_networkProvider ? m_networkProvider() : nullptr; network != nullptr) {
+      // The list of networks, not a page under it; the form for a hidden one holds back the list's rebuilds.
+      network->setHeldByPage(onScreen("wifi") && m_detail.empty() && !m_wifiPage.holdsTyping());
+    }
+  });
+}
+
 void SettingsWindow::addBluetoothContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
   if (m_buildPart != "bluetooth") {
     return;
+  }
+  BluetoothService* bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr;
+  if (bluetooth != nullptr && bluetooth->state().powered) {
+    m_bluetoothSearch.keep(bluetooth);
+  } else {
+    m_bluetoothSearch.forget();
   }
   settings::SettingsControlFactory factory(contentContext());
   settings::addSettingsBluetooth(
@@ -167,12 +318,34 @@ void SettingsWindow::addBluetoothContent(
           .rows = shownRows(),
           .factory = &factory,
           .scale = scale,
-          .bluetooth = m_bluetoothProvider ? m_bluetoothProvider() : nullptr,
-          .detail = m_detail,
-          .openDetail = [this](std::string detail) { openDetail(std::move(detail)); },
-          .back = [this] { leaveDetail(); },
+          .bluetooth = bluetooth,
+          .agent = m_bluetoothAgentProvider ? m_bluetoothAgentProvider() : nullptr,
+          .page = &m_bluetoothPage,
+          .highlight = m_highlightKey,
+          .rebuild = [this] { requestContentRebuild(); },
+          .openSound = [this] { navigateTo("sound"); },
+          .openBattery = [this] { navigateTo("power"); },
+          .batteryWarning = [this](const std::string& address) -> std::optional<int> {
+            const UPowerDeviceInfo* device =
+                m_upower != nullptr ? m_upower->peripheralBatteryForSerial(address) : nullptr;
+            if (device == nullptr || m_config == nullptr) {
+              return std::nullopt;
+            }
+            return batteryWarningThresholdForDevice(
+                m_config->config().battery, *device, m_upower->defaultSystemBattery()
+            );
+          },
       }
   );
+}
+
+void SettingsWindow::setSpeakerTuning(settings::SpeakerTuning* tuning) {
+  m_speakerTuning = tuning;
+  m_speakerTuningChanged = tuning->changed().connect([this] {
+    if (isOpen()) {
+      requestContentRebuild();
+    }
+  });
 }
 
 void SettingsWindow::addSoundContent(
@@ -181,9 +354,10 @@ void SettingsWindow::addSoundContent(
   if (m_buildPart != "sound") {
     return;
   }
-  if (m_speakerPhase == settings::SpeakerPhase::Unloaded) {
-    runSpeaker({"status"}, settings::SpeakerEvent::Open);
+  if (m_speakerTuning != nullptr) {
+    m_speakerTuning->open();
   }
+  const auto speakers = m_speakerTuning != nullptr ? m_speakerTuning->shown() : std::nullopt;
   PipeWireService* audio = m_audioProvider ? m_audioProvider() : nullptr;
   m_soundSignature = settings::soundDeviceSignature(audio);
   m_soundProgramSliders.clear();
@@ -196,108 +370,32 @@ void SettingsWindow::addSoundContent(
           .outputSlider = &m_soundOutputSlider,
           .inputSlider = &m_soundInputSlider,
           .programSliders = &m_soundProgramSliders,
-          .speakerPhase = m_speakerPhase,
-          .speakerStatus = m_speakerStatus ? &*m_speakerStatus : nullptr,
-          .speakerError = m_speakerError,
-          .runSpeaker =
-              [this](std::vector<std::string> args) {
-                const auto event =
-                    args.front() == "import-windows" ? settings::SpeakerEvent::Import : settings::SpeakerEvent::Apply;
-                runSpeaker(std::move(args), event);
+          .speakerPhase = m_speakerTuning != nullptr ? m_speakerTuning->phase() : settings::SpeakerPhase::Unloaded,
+          .speakerStatus = speakers ? &*speakers : nullptr,
+          .speakerError = m_speakerTuning != nullptr ? m_speakerTuning->error() : std::string(),
+          .changeSpeakers =
+              [tuning = m_speakerTuning](const auto& edit) {
+                if (tuning != nullptr) {
+                  tuning->change(edit);
+                }
+              },
+          .importSpeakers =
+              [tuning = m_speakerTuning] {
+                if (tuning != nullptr) {
+                  tuning->importWindows();
+                }
               },
           .rows = shownRows(),
           .factory = &factory,
           .appIcon = [this](const DesktopEntry& entry, float size) { return appIcon(entry, size); },
+          .effects = m_effectsProvider ? m_effectsProvider() : nullptr,
+          .page = &m_soundPage,
+          .animations = &m_animations,
+          .highlight = m_highlightKey,
+          .rebuild = [this] { requestContentRebuild(); },
+          .testSound = m_testSound,
       }
   );
-}
-
-void SettingsWindow::reloadSpeakerStatus() {
-  // A running command reads the status itself when it ends.
-  if (const auto next = settings::speakerTransition(m_speakerPhase, settings::SpeakerEvent::Close)) {
-    m_speakerPhase = *next;
-    if (isOpen()) {
-      requestContentRebuild();
-    }
-  }
-}
-
-// One andromeda-sound command at a time: speakerTransition rejects a second one.
-void SettingsWindow::runSpeaker(std::vector<std::string> args, settings::SpeakerEvent start) {
-  const auto next = settings::speakerTransition(m_speakerPhase, start);
-  if (!next) {
-    // Wheel ticks and keys apply faster than the chain restarts: the last one runs after the current command.
-    if (start == settings::SpeakerEvent::Apply && settings::speakerBusy(m_speakerPhase)) {
-      m_speakerQueuedApply = std::move(args);
-    }
-    return;
-  }
-  m_speakerPhase = *next;
-  startSpeakerCommand(std::move(args));
-  requestContentRebuild();
-}
-
-void SettingsWindow::startSpeakerCommand(std::vector<std::string> args) {
-  const bool status = args.front() == "status";
-  const bool import = args.front() == "import-windows";
-  args.insert(args.begin(), "andromeda-sound");
-  auto finish = [this, alive = std::weak_ptr<void>(m_aliveGuard), status, import](process::RunResult result) {
-    std::optional<settings::SpeakerStatus> parsed =
-        status && result ? settings::parseSpeakerStatus(result.out) : std::nullopt;
-    const bool ok = static_cast<bool>(result);
-    DeferredCall::callLater([this, alive, status, import, ok, parsed = std::move(parsed),
-                             err = std::move(result.err)]() mutable {
-      if (!alive.expired()) {
-        onSpeakerCommandDone(status, import, ok, std::move(parsed), err);
-      }
-    });
-  };
-  // Import can wait for the user's password (udisks mount); apply restarts the filter chain.
-  const auto timeout = import ? std::chrono::seconds(120) : std::chrono::seconds(15);
-  if (!process::runAsync(args, process::RunCallbacks{.onExit = std::move(finish)},
-                         process::RunOptions{.timeout = timeout})) {
-    onSpeakerCommandDone(status, import, false, std::nullopt, {});
-  }
-}
-
-void SettingsWindow::onSpeakerCommandDone(bool status, bool import, bool ok,
-                                          std::optional<settings::SpeakerStatus> parsed, const std::string& err) {
-  using E = settings::SpeakerEvent;
-  E event = E::CommandDone;
-  if (status) {
-    event = parsed ? E::StatusOk : E::StatusFailed;
-    if (parsed) {
-      m_speakerStatus = std::move(parsed);
-    }
-  } else if (!import && !ok) {
-    event = E::ApplyFailed;
-    m_speakerError = i18n::tr("settings.sound.apply-error");
-  } else if (import && !ok) {
-    event = E::ImportFailed;
-    m_speakerError = i18n::tr(settings::speakerImportErrorKey(err));
-  }
-  if (const auto after = settings::speakerTransition(m_speakerPhase, event)) {
-    m_speakerPhase = *after;
-  }
-  // Apply and import end in Loading: read the new state.
-  if (m_speakerPhase == settings::SpeakerPhase::Loading) {
-    startSpeakerCommand({"status"});
-  } else if (m_speakerPhase == settings::SpeakerPhase::Ready && m_speakerQueuedApply) {
-    auto args = std::move(*m_speakerQueuedApply);
-    m_speakerQueuedApply.reset();
-    runSpeaker(std::move(args), E::Apply);
-  } else {
-    m_speakerQueuedApply.reset();
-    // Closed during a command: the next open reads the status again.
-    if (!isOpen()) {
-      if (const auto closed = settings::speakerTransition(m_speakerPhase, E::Close)) {
-        m_speakerPhase = *closed;
-      }
-    }
-  }
-  if (isOpen()) {
-    requestContentRebuild();
-  }
 }
 
 void SettingsWindow::onAudioChanged() {
@@ -328,10 +426,47 @@ void SettingsWindow::onAudioChanged() {
   }
 }
 
+void SettingsWindow::choosePicture() {
+  FileDialogOptions options;
+  options.mode = FileDialogMode::Open;
+  options.title = i18n::tr("settings.users.choose-picture");
+  options.extensions = {".png", ".jpg", ".jpeg", ".webp"};
+  (void)FileDialog::open(
+      std::move(options), [this, alive = std::weak_ptr<void>(m_aliveGuard)](std::optional<std::filesystem::path> file) {
+        // Writing the key applies the picture to AccountsService too.
+        if (!alive.expired() && file.has_value()) {
+          setSettingOverride({"shell", "avatar_path"}, file->string());
+          requestContentRebuild();
+        }
+      }
+  );
+}
+
+void SettingsWindow::renameAccount(std::string name) {
+  if (m_accounts == nullptr || name.empty()) {
+    return;
+  }
+  m_fullNameError.clear();
+  m_accounts->setRealName(name, [this, alive = std::weak_ptr<void>(m_aliveGuard)](std::string error) {
+    if (alive.expired()) {
+      return;
+    }
+    m_fullNameError = std::move(error);
+    if (m_fullNameError.empty()) {
+      m_openPart.clear();
+    }
+    if (isOpen()) {
+      requestContentRebuild();
+    }
+  });
+}
+
 void SettingsWindow::addUsersContent(
     float scale, const std::function<settings::SettingsContentContext()>& contentContext
 ) {
-  if (m_buildPart != "users" || (!m_detail.empty() && !m_detail.starts_with("user"))) {
+  // Your own account is the "users" part; the other people stand under the "sign-in" part's ways to unlock.
+  const bool others = m_buildPart == "sign-in" && m_detail.empty();
+  if ((m_buildPart != "users" && !others) || (!m_detail.empty() && !m_detail.starts_with("user"))) {
     return;
   }
   const auto deleteUser = m_accounts == nullptr ? std::function<void(unsigned)>{} : [this](unsigned uid) {
@@ -364,6 +499,8 @@ void SettingsWindow::addUsersContent(
           .avatar = m_config != nullptr ? shell::avatarDisplayPath(m_accounts, m_config->config()) : std::string{},
           .detail = m_detail,
           .draft = m_accounts != nullptr ? &m_newUser : nullptr,
+          .others = others,
+          .parts = openParts(),
           // A create in flight keeps its draft: the reply writes to it, and a second create must wait.
           .deleteBusy = m_userDeleteBusy,
           .deleteError = m_userDeleteError,
@@ -407,21 +544,27 @@ void SettingsWindow::addUsersContent(
                 leaveDetail();
               },
           .rebuild = [this] { requestContentRebuild(); },
+          .choosePicture = [this] { choosePicture(); },
+          .rename = m_accounts == nullptr ? std::function<void(std::string)>{}
+                                          : [this](std::string name) { renameAccount(std::move(name)); },
+          .renameError = m_fullNameError,
           .loginScreens = loginScreens,
-          .activeLoginScreen = display_manager::activeUnit(),
+          .activeLoginScreen = m_loginScreen.value(display_manager::activeUnit()),
           .loginScreenStatus = m_loginScreenStatus,
           .loginScreenError = m_loginScreenError,
           .switchLoginScreen =
               [this](std::string unit) {
                 m_loginScreenStatus = i18n::tr("settings.users.login-screen-switching");
                 m_loginScreenError = false;
+                const auto ticket = m_loginScreen.request(unit);
                 requestContentRebuild();
                 display_manager::switchTo(
                     m_systemBus, unit,
-                    [this, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
+                    [this, ticket, alive = std::weak_ptr<void>(m_aliveGuard)](bool ok, bool denied, std::string error) {
                       if (alive.expired()) {
                         return;
                       }
+                      (void)m_loginScreen.end(ticket);
                       m_loginScreenError = !ok;
                       m_loginScreenStatus = ok ? i18n::tr("settings.users.login-screen-next-start")
                                                : (denied ? i18n::tr("settings.users.login-screen-denied") : error);
@@ -490,6 +633,18 @@ void SettingsWindow::addPowerContent(
     return;
   }
   settings::SettingsControlFactory factory(contentContext());
+  std::optional<std::chrono::seconds> locksAfter;
+  if (m_config != nullptr) {
+    const auto& behaviors = idleSettings(m_config->config()).behaviors;
+    const auto lock = std::ranges::find_if(behaviors, [](const IdleBehaviorConfig& behavior) {
+      return behavior.enabled
+          && behavior.timeoutSeconds > 0.0
+          && (behavior.action == "lock" || behavior.action == "lock_and_suspend");
+    });
+    if (lock != behaviors.end()) {
+      locksAfter = std::chrono::seconds{static_cast<std::int64_t>(lock->timeoutSeconds)};
+    }
+  }
   settings::addSettingsPower(
       *m_contentContainer,
       settings::SettingsPowerContext{
@@ -503,6 +658,14 @@ void SettingsWindow::addPowerContent(
           .activity = m_activityProvider ? m_activityProvider() : nullptr,
           .activityDetails = m_activityDetails,
           .screenTime = m_screenTime,
+          .locksAfter = locksAfter,
+          .openLockScreen = [this] { navigateTo("lock-screen", {}, "idle.behavior.lock"); },
+          .appIcon =
+              [this](const std::string& icon, float size) {
+                DesktopEntry entry;
+                entry.icon = icon;
+                return appIcon(entry, size);
+              },
           .openActivity = m_openActivityApp,
           .rebuild = [this] { onPowerChanged(); },
           .detail = m_detail,

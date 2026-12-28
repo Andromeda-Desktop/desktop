@@ -16,11 +16,9 @@
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/process/process.h"
-#include "dbus/file_manager1.h"
 #include "hooks/legacy_env.h"
 #include "i18n/i18n.h"
 #include "ipc/ipc_service.h"
-#include "net/url_open.h"
 #include "notification/notification.h"
 #include "notification/notification_manager.h"
 #include "pipewire/sound_player.h"
@@ -447,7 +445,7 @@ ScreenshotService::ScreenshotService(
 )
     : m_wayland(wayland), m_platform(platform), m_notifications(notifications), m_configService(configService),
       m_renderContextSource(std::move(renderContext)), m_openSettingsEntry(std::move(openSettingsEntry)),
-      m_clipboard(clipboard), m_fileManager(std::make_unique<FileManager1>(nullptr)),
+      m_clipboard(clipboard),
       m_preview(
           wayland, platform, configService,
           capture::CapturePreviewUi::Actions{
@@ -466,32 +464,9 @@ ScreenshotService::ScreenshotService(
                                                            .files = *this,
                                                            .shell = *this,
                                                        }
-                                                   ) {
-  m_notifications.addInternalActionCallback(
-      [this](uint32_t id, const std::string& action, const std::string& token, const std::string& /*sender*/) {
-        if (auto node = m_unfinished.extract(id)) {
-          node.mapped()();
-          return;
-        }
-        const auto it = m_savedNotifications.find(id);
-        if (it == m_savedNotifications.end()) {
-          return;
-        }
-        if (action == "open") {
-          (void)net::openFile(it->second.string(), token);
-        } else if (action == "reveal") {
-          m_fileManager->showItem(it->second, token);
-        }
-      }
-  );
-  m_notifications.addCloseObserver([this](uint32_t id, CloseReason /*reason*/, const std::string& /*sender*/) {
-    m_savedNotifications.erase(id);
-    m_unfinished.erase(id);
-  });
-}
+                                                   ) {}
 
 void ScreenshotService::setSessionBus(SessionBus* bus) {
-  m_fileManager = std::make_unique<FileManager1>(bus);
   m_markup = bus == nullptr ? nullptr : std::make_unique<capture::MarkupClient>(*bus);
 }
 
@@ -1586,9 +1561,12 @@ void ScreenshotService::unmarked(
 ) {
   // A picture from disk is still there; a screenshot is delivered as it was taken.
   const bool lost = options.annotate;
-  m_notifications.addInternal(
-      kShellNotificationAppName, i18n::tr("bar.screenshot.markup-failed"),
-      lost ? i18n::tr("bar.screenshot.markup-failed-body") : std::string{}, Urgency::Critical
+  (void)m_notifications.addInternal(
+      {.appName = kShellNotificationAppName,
+       .summary = i18n::tr("bar.screenshot.markup-failed"),
+       .body = lost ? i18n::tr("bar.screenshot.markup-failed-body") : std::string{},
+       .target = NoticeTarget::Nothing{},
+       .urgency = Urgency::Critical}
   );
   if (lost) {
     deliver(std::move(image), options, std::move(destPath), std::move(done));
@@ -1603,22 +1581,23 @@ void ScreenshotService::marksLost(
     ScreencopyImage image, std::string title, const OutputOptions& options,
     std::optional<std::filesystem::path> destPath
 ) {
-  const uint32_t id = m_notifications.addOrReplace(
-      NotificationRequest{
-          .appName = kShellNotificationAppName,
-          .summary = i18n::tr("bar.screenshot.markup-stopped"),
-          .body = i18n::tr("bar.screenshot.markup-stopped-body"),
-          .urgency = Urgency::Critical,
-          .timeout = 0,
-          .origin = NotificationOrigin::Internal,
-          .persistInHistory = true,
-          .actions = {"reopen", i18n::tr("bar.screenshot.markup-reopen")},
-      }
-  );
   auto held = std::make_shared<ScreencopyImage>(std::move(image));
-  m_unfinished.insert_or_assign(id, [this, held, title = std::move(title), options, destPath = std::move(destPath)] {
-    markUp(std::move(*held), title, options, destPath);
-  });
+  const NoticeCode reopen = [this, held, title = std::move(title), options,
+                             destPath = std::move(destPath)](std::uint32_t, const std::string&) {
+    if (!held->rgba.empty()) {
+      markUp(std::move(*held), title, options, destPath);
+    }
+  };
+  (void)m_notifications.addInternal(
+      {.appName = kShellNotificationAppName,
+       .summary = i18n::tr("bar.screenshot.markup-stopped"),
+       .body = i18n::tr("bar.screenshot.markup-stopped-body"),
+       .target = NoticeTarget::Nothing{},
+       .buttons = {{"reopen", i18n::tr("bar.screenshot.markup-reopen"), reopen}},
+       .urgency = Urgency::Critical,
+       .timeout = 0,
+       .persistInHistory = true}
+  );
 }
 
 std::expected<void, std::string> ScreenshotService::markUpScreen(OutputOptions options) {
@@ -1683,22 +1662,17 @@ ScreenshotService::makeScreenshotPath(const OutputOptions& options, const std::s
 }
 
 void ScreenshotService::notifySaved(const std::filesystem::path& path) {
-  const uint32_t id = m_notifications.addOrReplace(
-      NotificationRequest{
-          .appName = kShellNotificationAppName,
-          .summary = "Screenshot saved",
-          .body = path.string(),
-          .origin = NotificationOrigin::Internal,
-          .actions = {
-              "open", i18n::tr("notifications.actions.open"), "reveal", i18n::tr("notifications.actions.show-in-folder")
-          },
-      }
-  );
-  m_savedNotifications.insert_or_assign(id, path);
+  (void)m_notifications.addInternal(savedFileNotice("Screenshot saved", path.string(), path.string()));
 }
 
 void ScreenshotService::notifyError(const std::string& message) {
-  m_notifications.addInternal(kShellNotificationAppName, "Screenshot failed", message, Urgency::Critical);
+  (void)m_notifications.addInternal(
+      {.appName = kShellNotificationAppName,
+       .summary = "Screenshot failed",
+       .body = message,
+       .target = NoticeTarget::Nothing{},
+       .urgency = Urgency::Critical}
+  );
 }
 
 void ScreenshotService::copyFromPreview(capture::CapturePreviewUi::PictureSource source) {

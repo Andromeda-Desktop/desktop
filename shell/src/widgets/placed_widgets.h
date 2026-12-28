@@ -3,11 +3,14 @@
 #include "config/feature_settings.h"
 #include "config/widget_setting_value.h"
 #include "widgets/setting_spec.h"
+#include "widgets/widget_grid.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 class ConfigService;
@@ -47,11 +50,47 @@ struct DesktopWidgetState {
   bool operator==(const DesktopWidgetState&) const = default;
 };
 
+// A desktop widget not yet on the grid: its centre on a screen of the stored logical size (0: size not stored).
+struct OldPlace {
+  float cx = 0.0F;
+  float cy = 0.0F;
+  float screenWidth = 0.0F;
+  float screenHeight = 0.0F;
+  float boxWidth = 0.0F;
+  float boxHeight = 0.0F;
+
+  bool operator==(const OldPlace&) const = default;
+};
+
+struct GridSpot {
+  desktop_widgets::GridSpan size;
+  desktop_widgets::GridPlace place;
+  // Where the user put a widget that a smaller screen had to relocate.
+  std::optional<desktop_widgets::GridPlace> home = std::nullopt;
+
+  bool operator==(const GridSpot&) const = default;
+};
+
+using DesktopSpot = std::variant<OldPlace, GridSpot>;
+
+struct GridWidgetState {
+  std::string id;
+  std::string type = "clock";
+  std::string outputName;
+  bool enabled = true;
+  std::unordered_map<std::string, WidgetSettingValue> settings;
+  DesktopSpot spot;
+
+  bool operator==(const GridWidgetState&) const = default;
+};
+
+inline constexpr std::int32_t kDesktopWidgetsSchemaVersion = 3;
+
 struct DesktopWidgetsConfig {
   bool enabled = true;
-  std::int32_t schemaVersion = 2;
+  std::int32_t schemaVersion = kDesktopWidgetsSchemaVersion;
   DesktopWidgetsGridState grid;
-  std::vector<DesktopWidgetState> widgets;
+  std::vector<GridWidgetState> widgets;
 
   bool operator==(const DesktopWidgetsConfig&) const = default;
 };
@@ -78,14 +117,20 @@ namespace widgets {
         std::string_view type, scripting::PluginRegistry* registry
     );
     bool knowsWidgetPaths; // `config` takes a path into one placed widget for a setting
+    // The newest version of a section on the grid (GridWidgetState); 0: placed freely.
+    std::int32_t gridVersion = 0;
   };
 
   [[nodiscard]] const andromeda::config::schema::Schema<DesktopWidgetsConfig>& desktopWidgetsSchema();
   [[nodiscard]] const andromeda::config::schema::Schema<LockscreenWidgetsConfig>& lockscreenWidgetsSchema();
 
   // Write the state to overrides.toml and reload. They leave no step in the undo history: the widget editor has its
-  // own, and the shell seeds the layout itself.
+  // own, and the shell seeds the layout itself. The first write over a layout from before the grid keeps a copy of it
+  // first, so it returns true while that copy is pending; a copy that failed is tried again by the next save. False:
+  // nothing was saved, as for a layout of a newer version.
   bool setDesktopWidgetsState(ConfigService& config, const DesktopWidgetsConfig& state);
+  // The overrides file holds the desktop layout; otherwise it comes from config.toml, or there is none.
+  [[nodiscard]] bool desktopWidgetsInOverrides(const ConfigService& config);
   // Keeps only what the config files and the built-in values do not give without it.
   bool setLockscreenWidgetsState(ConfigService& config, const LockscreenWidgetsConfig& state);
 
@@ -94,26 +139,29 @@ namespace widgets {
       andromeda::config::ValidationScope& scope
   );
 
-  // False when `ownerPath` names no widget of the section.
+  // False when `ownerPath` names no widget of the section. Widget here and below: DesktopWidgetState or GridWidgetState.
+  template <typename Widget>
   bool restorePlacedWidget(
-      std::vector<DesktopWidgetState>& candidate, const std::vector<DesktopWidgetState>& active,
+      std::vector<Widget>& candidate, const std::vector<Widget>& active,
       const PlacedKind& kind, std::string_view ownerPath
   );
 
   namespace detail {
+    template <typename Widget>
     void readPlacedWidgets(
         const toml::table& section, const PlacedKind& kind, bool& enabled, std::int32_t& schemaVersion,
-        DesktopWidgetsGridState& grid, std::vector<DesktopWidgetState>& widgets
+        DesktopWidgetsGridState& grid, std::vector<Widget>& widgets
     );
     // Compares numbers by value: 1 and 1.0 are the same setting.
-    [[nodiscard]] bool
-    samePlacedWidgets(const std::vector<DesktopWidgetState>& a, const std::vector<DesktopWidgetState>& b);
+    template <typename Widget>
+    [[nodiscard]] bool samePlacedWidgets(const std::vector<Widget>& a, const std::vector<Widget>& b);
+    template <typename Widget>
     [[nodiscard]] toml::table writePlacedSection(
         bool enabled, std::int32_t schemaVersion, const DesktopWidgetsGridState& grid,
-        const std::vector<DesktopWidgetState>& widgets
+        const std::vector<Widget>& widgets
     );
-    [[nodiscard]] bool knowsPlacedPath(const std::vector<std::string>& path, bool knowsWidgetPaths);
-    void listPlacedPaths(std::string_view section, std::vector<std::string>& paths);
+    [[nodiscard]] bool knowsPlacedPath(const std::vector<std::string>& path, const PlacedKind& kind);
+    void listPlacedPaths(const PlacedKind& kind, std::vector<std::string>& paths);
   } // namespace detail
 
   // The feature of one section. `kind` is a static; `settingsSchema` describes the section's plain keys.
@@ -144,14 +192,14 @@ namespace widgets {
         .listPaths =
             [placed, settingsSchema](std::vector<std::string>& paths) {
               schema::listSettingPaths(settingsSchema(), placed->section, paths);
-              detail::listPlacedPaths(placed->section, paths);
+              detail::listPlacedPaths(*placed, paths);
             },
         .checkAgainstDefaults = [](const toml::table&, schema::Diagnostics&) {},
         .sectionEqual = {},
         .allowUnknownPaths = {},
         .knowsPath =
             [placed, settingsSchema](const std::vector<std::string>& path) {
-              if (detail::knowsPlacedPath(path, placed->knowsWidgetPaths)) {
+              if (detail::knowsPlacedPath(path, *placed)) {
                 return true;
               }
               if (path.size() < 2) {

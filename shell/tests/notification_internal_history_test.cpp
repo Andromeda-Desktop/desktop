@@ -3,10 +3,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <iostream>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -38,14 +41,12 @@ int main() {
   NotificationManager manager;
 
   const auto addInternal = [&manager](std::string summary, bool persist, Urgency urgency = Urgency::Normal) {
-    return manager.addOrReplace(
-        NotificationRequest{
-            .appName = "calendar-test",
-            .summary = std::move(summary),
-            .urgency = urgency,
-            .origin = NotificationOrigin::Internal,
-            .persistInHistory = persist,
-        }
+    return manager.addInternal(
+        {.appName = "calendar-test",
+         .summary = std::move(summary),
+         .target = NoticeTarget::Nothing{},
+         .urgency = urgency,
+         .persistInHistory = persist}
     );
   };
 
@@ -66,15 +67,12 @@ int main() {
   // Calendar reminders emit timeout 0, which must mean "never expires" so they survive the user
   // stepping away from the desk.
   {
-    const auto id = manager.addOrReplace(
-        NotificationRequest{
-            .appName = "calendar-test",
-            .summary = "sticky-reminder",
-            .urgency = Urgency::Normal,
-            .timeout = 0,
-            .origin = NotificationOrigin::Internal,
-            .persistInHistory = true,
-        }
+    const auto id = manager.addInternal(
+        {.appName = "calendar-test",
+         .summary = "sticky-reminder",
+         .target = NoticeTarget::Nothing{},
+         .timeout = 0,
+         .persistInHistory = true}
     );
     bool foundPersistent = false;
     for (const Notification& n : manager.all()) {
@@ -86,26 +84,20 @@ int main() {
     ok = check(manager.expiredIds().empty(), "a persistent reminder was reported as expired") && ok;
   }
 
-  // Actions on internal notifications are dispatched in-process, not over D-Bus: there is no client
-  // to receive ActionInvoked, so signalling externally would go nowhere.
+  // The shell's buttons run their code in-process, not over D-Bus: there is no client to receive ActionInvoked.
   {
     std::string externalKey;
-    std::string internalKey;
+    int ran = 0;
     manager.setActionInvokeCallback(
         [&externalKey](uint32_t, const std::string& key, const std::string&, const std::string&) { externalKey = key; }
     );
-    manager.addInternalActionCallback(
-        [&internalKey](uint32_t, const std::string& key, const std::string&, const std::string&) { internalKey = key; }
-    );
 
-    const auto internalId = manager.addOrReplace(
-        NotificationRequest{
-            .appName = "calendar-test",
-            .summary = "clickable-reminder",
-            .origin = NotificationOrigin::Internal,
-            .persistInHistory = true,
-            .actions = {"default", "Open"},
-        }
+    const auto internalId = manager.addInternal(
+        {.appName = "calendar-test",
+         .summary = "clickable-reminder",
+         .target = NoticeTarget::Nothing{},
+         .buttons = {{"default", "Open", NoticeCode([&ran](std::uint32_t, const std::string&) { ++ran; })}},
+         .persistInHistory = true}
     );
     ok = check(
              manager.invokeAction(internalId, "default", false),
@@ -113,7 +105,7 @@ int main() {
              "could not be invoked"
          )
         && ok;
-    ok = check(internalKey == "default", "an internal notification action was not dispatched in-process") && ok;
+    ok = check(ran == 1, "an internal notification action was not dispatched in-process") && ok;
     ok = check(externalKey.empty(), "an internal notification action leaked to the D-Bus callback") && ok;
 
     // External notifications keep going to the D-Bus callback.
@@ -125,7 +117,52 @@ int main() {
     ok = check(externalKey == "default", "an external notification action stopped reaching the D-Bus callback") && ok;
 
     manager.setActionInvokeCallback(nullptr);
-    manager.addInternalActionCallback(nullptr);
+  }
+
+  // Every kind of target survives being saved and reaches the opener once, from the popup and from the history.
+  {
+    const std::vector<NoticeTarget> targets{
+        NoticeTarget::File{"/tmp/clip.mp4"},
+        NoticeTarget::InFolder{{"/tmp/a.jpg", "/tmp/b c.jpg"}},
+        NoticeTarget::SettingsPage{"sound"},
+        NoticeTarget::App{"dev.andromeda.Notes"},
+        NoticeTarget::AppAction{"dev.andromeda.Notes", "open-note", {"/tmp/n.md", "3", "call \"Anna\""}},
+        NoticeTarget::AppAction{"dev.andromeda.Notes", "today", {}},
+        NoticeTarget::Activity{"org.example.Sync"},
+        NoticeTarget::NotificationPanel{},
+        NoticeTarget::Link{"https://example.org"},
+        NoticeTarget::Nothing{},
+    };
+    std::vector<NoticeTarget> opened;
+    manager.setTargetOpener([&opened](const NoticeTarget& target, const std::string&, bool) {
+      opened.push_back(target);
+    });
+    int posted = 0;
+    for (const NoticeTarget& target : targets) {
+      ok = check(notice_target::fromJson(notice_target::toJson(target)) == target, "a saved target changed") && ok;
+      for (const bool fromHistory : {false, true}) {
+        const auto id = manager.addInternal(
+            {.appName = "target-test",
+             .summary = std::format("target {}", posted++),
+             .target = target,
+             .persistInHistory = true}
+        );
+        if (fromHistory) {
+          (void)manager.close(id, CloseReason::Expired);
+        }
+        opened.clear();
+        const bool invoked = manager.invokeAction(id, "default", "token", true);
+        ok = check(invoked != target.nothing(), "a tap did the wrong thing for its target") && ok;
+        const std::vector<NoticeTarget> expected =
+            target.nothing() ? std::vector<NoticeTarget>{} : std::vector<NoticeTarget>{target};
+        ok = check(opened == expected, "the opener did not get the target once") && ok;
+      }
+    }
+    ok = check(
+             notice_target::fromJson({{"kind", "from-a-newer-version"}, {"value", "x"}}).nothing(),
+             "an unknown saved target did not become nothing"
+         )
+        && ok;
   }
 
   // Dismissal is the only way a timeout-0 reminder can close, so it must not take the history entry
@@ -133,14 +170,12 @@ int main() {
   // Dismissal keeps history for every notification now (see notification_history_dismiss_test), so this
   // guards the retention path specifically for an entry that is only in history because of the flag.
   {
-    const auto stickyId = manager.addOrReplace(
-        NotificationRequest{
-            .appName = "calendar-test",
-            .summary = "dismissed-reminder",
-            .timeout = 0,
-            .origin = NotificationOrigin::Internal,
-            .persistInHistory = true,
-        }
+    const auto stickyId = manager.addInternal(
+        {.appName = "calendar-test",
+         .summary = "dismissed-reminder",
+         .target = NoticeTarget::Nothing{},
+         .timeout = 0,
+         .persistInHistory = true}
     );
     ok = check(manager.close(stickyId, CloseReason::Dismissed), "a persistent reminder could not be dismissed") && ok;
     ok = check(historyContains(manager, "dismissed-reminder"), "dismissing a persistent reminder erased its history")
@@ -152,15 +187,13 @@ int main() {
   // A reminder counting down rewrites its own body. That must reach the history record without
   // reordering it, resetting its age, or marking an already-seen entry unread again.
   {
-    const auto id = manager.addOrReplace(
-        NotificationRequest{
-            .appName = "calendar-test",
-            .summary = "countdown",
-            .body = "Starts in 10 min",
-            .timeout = 0,
-            .origin = NotificationOrigin::Internal,
-            .persistInHistory = true,
-        }
+    const auto id = manager.addInternal(
+        {.appName = "calendar-test",
+         .summary = "countdown",
+         .body = "Starts in 10 min",
+         .target = NoticeTarget::Nothing{},
+         .timeout = 0,
+         .persistInHistory = true}
     );
     (void)manager.addOrReplace(NotificationRequest{.appName = "other-app", .summary = "arrived-later"});
     const auto* before = historyEntry(manager, id);
@@ -190,8 +223,8 @@ int main() {
     return it != manager.all().end() ? it->icon : std::optional<std::string>("no such message");
   };
   notify::setInstance(&manager);
-  notify::info("App Store", "Krita is installed", "Find it in search", "/icons/krita.png");
-  notify::info("App Store", "Without an icon", "");
+  notify::info("App Store", "Krita is installed", "Find it in search", NoticeTarget::Nothing{}, "/icons/krita.png");
+  notify::info("App Store", "Without an icon", "", NoticeTarget::Nothing{});
   ok = check(iconOf("Krita is installed") == "/icons/krita.png", "a message lost its icon") && ok;
   ok = check(!iconOf("Without an icon").has_value(), "a message got an icon it did not bring") && ok;
   notify::setInstance(nullptr);

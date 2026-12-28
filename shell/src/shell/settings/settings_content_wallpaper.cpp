@@ -11,7 +11,7 @@
 #include "shell/path_browse.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
-#include "shell/settings/settings_page_columns.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_picture.h"
 #include "shell/settings/settings_pieces.h"
@@ -39,14 +39,14 @@
 namespace settings {
   namespace {
 
-    constexpr float kMinTileWidth = 144.0F;
+    constexpr float kMinTileWidth = 168.0F;
     constexpr float kTileAspect = 10.0F / 16.0F;
     // The path in a third of the page, beside its folder button.
     constexpr float kFolderWidth = 196.0F;
-    constexpr std::size_t kMaxRows = 2;
+    constexpr std::size_t kMaxRows = 3;
     constexpr float kDayPictureWidth = 96.0F;
 
-    // Picture tiles that wrap to the width, at most two rows of them.
+    // Picture tiles that wrap to the width, at most three rows of them.
     class PictureGrid final : public Node {
     public:
       PictureGrid(
@@ -268,7 +268,7 @@ namespace settings {
         }
       }
       art.art([mode] {
-        const std::string line = picture::fill(picture::brightColor(), 0.9F);
+        const std::string line = picture::fill(picture::brightColor(), 0.9F) + picture::paleEdge();
         if (mode == "stretch") {
           // Pulled to the edges.
           return picture::rect({8, 24, 18, 2}, 1.0F, line)
@@ -337,6 +337,192 @@ namespace settings {
       return row;
     }
 
+    std::function<void()> toggled(const OpenPart& parts, std::string_view key) {
+      return [open = parts.open, part = std::string(key), rebuild = parts.rebuild] {
+        *open = *open == part ? std::string{} : part;
+        rebuild();
+      };
+    }
+
+    // The picture in use, large, with what is done to it on a bar over its foot; under it what "Fill" and "Change by
+    // itself" open.
+    void addPreview(
+        Flex& content, const SettingsContentContext& ctx, const WallpaperPickerContext& picker, const RowPieces& page,
+        const std::string& current, bool byTheDay
+    ) {
+      constexpr float kHeight = 224.0F;
+      constexpr float kRadius = 14.0F;
+      constexpr float kBar = 48.0F;
+      constexpr float kInset = 12.0F;
+      const float scale = page.scale();
+      const float width = metrics::liveContentWidth();
+      ConfigService* config = ctx.configService;
+      const WaylandConnection* wayland = picker.wayland;
+      const std::vector<std::string> connectors = wallpaper::displayConnectors(
+          wayland != nullptr ? std::span<const WaylandOutput>(wayland->outputs()) : std::span<const WaylandOutput>()
+      );
+      const auto* fill = page.row("wallpaper.fill_mode");
+      const auto* around = page.row("wallpaper.fill_color");
+      const auto* automatic = page.row("wallpaper.automation.enabled");
+      const auto* order = page.row("wallpaper.automation.order");
+      const auto* every = page.row("wallpaper.automation.interval_seconds");
+      const auto* effect = page.row("wallpaper.transition");
+
+      Picture drawing(width * scale, width, kHeight, kRadius);
+      drawing.wallpaper(picker.renderer, current, {0, 0, width, kHeight}, kRadius);
+      auto bar = ui::row(
+          {.align = FlexAlign::Center,
+           .gap = Tokens::spaceP12 * scale,
+           .paddingH = Tokens::spaceP16 * scale,
+           .fill = fixedColorSpec(picture::glassColor()),
+           .radius = Style::scaledRadius(kRadius, scale),
+           .width = (width - 2.0F * kInset) * scale,
+           .height = kBar * scale,
+           .participatesInLayout = false}
+      );
+      bar->setPosition(kInset * scale, (kHeight - kBar - kInset) * scale);
+      if (isResolvedLightTheme()) {
+        bar->setBorder(colorSpecFromRole(ColorRole::Label3), scale);
+      }
+      const std::filesystem::path file(current);
+      bar->addChild(ui::label({
+          .text = file.is_absolute() ? file.stem().string() : std::string{},
+          .fontSize = Style::fontSizeBody * scale,
+          .fontWeight = FontWeight::SemiBold,
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .maxWidth = 240.0F * scale,
+          .maxLines = 1,
+          .ellipsize = TextEllipsize::End,
+      }));
+      if (!byTheDay
+          && !picker.replaced.empty()
+          && picker.replaced.back().connector == picker.display
+          && wallpaper::samePicture(picker.replaced.back().picked, current)) {
+        bar->addChild(group::button(
+            text("undo"), ButtonVariant::Ghost, scale,
+            [config, wayland, replaced = &picker.replaced, rebuild = ctx.requestContentRebuild] {
+              const wallpaper::ReplacedSelection last = std::move(replaced->back());
+              replaced->pop_back();
+              wallpaper::restoreSelection(
+                  *config,
+                  wayland != nullptr ? std::span<const WaylandOutput>(wayland->outputs())
+                                     : std::span<const WaylandOutput>(),
+                  last
+              );
+              rebuild();
+            }
+        ));
+      }
+      bar->addChild(ui::row({.flexGrow = 1.0F}));
+      if (fill != nullptr) {
+        const auto& select = std::get<SelectSetting>(fill->control);
+        bar->addChild(group::button(
+            text("fill-" + select.selectedValue), ButtonVariant::Default, scale, toggled(picker.parts, "fill")
+        ));
+      }
+      if (automatic != nullptr) {
+        bar->addChild(ui::label({
+            .text = text("change"),
+            .fontSize = Style::fontSizeBody * scale,
+            .color = colorSpecFromRole(ColorRole::Label1),
+            .maxLines = 1,
+        }));
+        bar->addChild(page.factory().makeEntryControl(*automatic));
+      }
+      drawing.root().addChild(std::move(bar));
+      page.add(content, drawing.take(), {automatic});
+
+      std::vector<const SettingEntry*> filling{fill, around};
+      for (const auto& connector : connectors) {
+        filling.push_back(page.row("wallpaper.monitor." + connector + ".fill_color"));
+      }
+      // The effect stands with the changing while that is on, else with how the picture sits.
+      bool fills = page.opened(picker.parts, "fill", {fill, around, order == nullptr ? effect : nullptr});
+      for (const SettingEntry* row : filling) {
+        fills = page.opened(picker.parts, "fill", {row}) || fills;
+      }
+      if (fills && fill != nullptr) {
+        // Across screens means nothing with one.
+        SettingEntry ways = *fill;
+        auto& select = std::get<SelectSetting>(ways.control);
+        if (connectors.size() < 2 && select.selectedValue != "span") {
+          std::erase_if(select.options, [](const SelectOption& option) { return option.value == "span"; });
+        }
+        const Miniature mini{.renderer = picker.renderer, .wallpaper = picker.wallpaper};
+        auto pictures = ui::column({.align = FlexAlign::Stretch});
+        page.add(
+            *pictures,
+            page.pictures(
+                ways, {"crop", "fit", "stretch", "center", "repeat", "span"},
+                [mini](const std::string& value, float drawn) { return fillPicture(mini, value, drawn); },
+                [](const SelectOption& option) { return text("fill-" + option.value); }
+            ),
+            {fill}
+        );
+        content.addChild(std::move(pictures));
+        auto card = group::card(scale);
+        page.control(*card, around, text("around"));
+        for (std::size_t i = 2; i < filling.size(); ++i) {
+          page.control(
+              *card, filling[i],
+              i18n::tr("settings.wallpaper-page.around-on", "screen", connectors[i - 2])
+          );
+        }
+        if (order == nullptr) {
+          page.control(*card, effect, text("effect"));
+        }
+        if (group::hasRows(*card)) {
+          group::rule(*card, scale);
+          content.addChild(std::move(card));
+        }
+      }
+      // The order's rows are there while the changing is on.
+      if (order != nullptr) {
+        auto card = group::card(scale);
+        page.control(*card, order, text("order"));
+        page.control(*card, every, text("every"));
+        page.control(*card, effect, text("effect"));
+        group::rule(*card, scale);
+        content.addChild(std::move(card));
+      }
+    }
+
+    // The row under the pictures that opens the desktop's icons and widgets.
+    void addDesktopIcons(
+        Flex& content, const SettingsContentContext& ctx, const WallpaperPickerContext& picker, const RowPieces& page
+    ) {
+      const float scale = page.scale();
+      const auto* icons = page.row("desktop_icons.enabled");
+      const auto* size = page.row("desktop_icons.icon_size");
+      const auto* corner = page.row("desktop_icons.start_corner");
+      const auto* stacks = page.row("desktop_icons.stacks");
+      const auto* grid = page.row("desktop_icons.snap_to_grid");
+      const auto* widgets = page.row("desktop_widgets.enabled");
+      std::string value = text(ctx.config.desktopIcons.enabled ? "icons-on" : "icons-off") + ", "
+          + text(ctx.config.features.get<DesktopWidgetsConfig>().enabled ? "widgets-on" : "widgets-off");
+      auto card = group::card(scale);
+      page.part(
+          *card, picker.parts, "desktop", text("desktop"), std::move(value),
+          {icons, size, corner, stacks, grid, widgets, picker.editWidgets},
+          [&](Flex& into) {
+            page.control(into, icons, text("icons"));
+            if (size != nullptr) {
+              page.add(into, page.sliderRow(text("icon-size"), page.slider(*size, text("icon-size"))), {size});
+            }
+            page.control(into, corner, text("icon-corner"));
+            page.control(into, stacks, text("icon-stacks"));
+            page.control(into, grid, text("icon-grid"));
+            page.control(into, widgets, text("widgets"));
+            page.control(into, picker.editWidgets, text("widgets-edit"));
+          },
+          "apps"
+      );
+      if (group::hasRows(*card)) {
+        group::rule(*card, scale);
+        content.addChild(std::move(card));
+      }
+    }
+
   } // namespace
 
   void addSettingsWallpaper(Flex& content, const SettingsContentContext& ctx, WallpaperPickerContext picker) {
@@ -364,60 +550,40 @@ namespace settings {
       picker.display.clear();
     }
 
-    // The name of the picture in use, the way back to the one before, and whose screen it is.
-    auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
     const std::string now = wallpaper::selectionWallpaper(*config, picker.display);
     const std::string current = byTheDay ? shownIn(automation, day->part, now) : now;
-    if (const std::filesystem::path file(current); file.is_absolute()) {
-      if (!byTheDay
-          && !picker.replaced.empty()
-          && picker.replaced.back().connector == picker.display
-          && wallpaper::samePicture(picker.replaced.back().picked, current)) {
-        top->addChild(
-            page_rows::iconButton(
-                "arrow-back-up", i18n::tr("settings.schema.wallpaper.picture.previous"), scale,
-                [config, wayland, replaced = &picker.replaced, rebuild = ctx.requestContentRebuild] {
-                  const wallpaper::ReplacedSelection last = std::move(replaced->back());
-                  replaced->pop_back();
-                  wallpaper::restoreSelection(
-                      *config,
-                      wayland != nullptr ? std::span<const WaylandOutput>(wayland->outputs())
-                                         : std::span<const WaylandOutput>(),
-                      last
-                  );
-                  rebuild();
-                }
-            )
-        );
-      }
-      top->addChild(
-          ui::label({
-              .text = file.stem().string(),
-              .fontSize = Style::fontSizeCaption * scale,
-              .color = colorSpecFromRole(ColorRole::Label2),
-              .maxWidth = 200.0F * scale,
-              .maxLines = 1,
-          })
-      );
-    }
+
+    // Whose screen the picture is.
     if (connectors.size() > 1 && !byTheDay) {
-      std::vector<std::string> labels{i18n::tr("wallpaper.panel.all-displays")};
-      labels.insert(labels.end(), connectors.begin(), connectors.end());
+      std::vector<ui::SegmentedOption> screens{{.label = i18n::tr("wallpaper.panel.all-displays")}};
+      for (const std::string& connector : connectors) {
+        screens.push_back({.label = connector});
+      }
       const auto picked = std::ranges::find(connectors, picker.display);
-      top->addChild(
-          ui::select({
-              .options = std::move(labels),
+      auto line = ui::row({.justify = FlexJustify::End, .fillWidth = true});
+      line->addChild(
+          ui::segmented({
+              .options = std::move(screens),
               .selectedIndex = picked == connectors.end() ? std::size_t{0}
                                                           : static_cast<std::size_t>(picked - connectors.begin()) + 1,
-              .fontSize = Style::fontSizeBody * scale,
-              .onSelectionChanged = [display = &picker.display, connectors,
-                                     rebuild = ctx.requestContentRebuild](std::size_t i, std::string_view) {
+              .scale = scale,
+              .onChange = [display = &picker.display, connectors,
+                           rebuild = ctx.requestContentRebuild](std::size_t i) {
                 *display = i == 0 || i > connectors.size() ? std::string{} : connectors[i - 1];
                 rebuild();
               },
           })
       );
+      content.addChild(std::move(line));
     }
+
+    const auto* show = page.row("wallpaper.enabled");
+    if (show != nullptr && !ctx.config.wallpaper.enabled) {
+      auto off = group::card(scale);
+      page.control(*off, show, text("show"));
+      content.addChild(std::move(off));
+    }
+    addPreview(content, ctx, picker, page, current, byTheDay);
 
     const WallpaperConfig& wallpaperConfig = ctx.config.wallpaper;
     const ThemeMode mode = wallpaper::effectiveThemeMode(shellThemeMode(ctx.config.theme), picker.lightMode);
@@ -452,6 +618,7 @@ namespace settings {
         };
 
     std::unique_ptr<Node> shown;
+    std::size_t total = 0;
     if (scan == nullptr && !fresh) {
       shown = sentence(i18n::tr("wallpaper.panel.loading"), scale);
     } else if (pictures.empty()) {
@@ -468,6 +635,7 @@ namespace settings {
           )
       );
     } else {
+      total = pictures.size();
       const auto match = std::ranges::find_if(pictures, [&current](const WallpaperEntry& e) {
         return !current.empty() && wallpaper::samePicture(e.absPath.string(), current);
       });
@@ -495,17 +663,29 @@ namespace settings {
       shown = std::make_unique<PictureGrid>(
           std::move(pictures), currentIndex, scale, picker.thumbnails, std::move(picker.requestFrame), std::move(pick)
       );
-      top->addChild(
-          page_rows::iconButton(
-              "folder", i18n::tr("settings.schema.wallpaper.picture.choose-folder"), scale, chooseFolder
-          )
-      );
     }
-    if (picker.openPanel) {
+    // Over the pictures: where they come from, and all of them.
+    auto top = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+    const auto* each = page.row("wallpaper.per_monitor_directories");
+    std::vector<std::string> roots{"wallpaper"};
+    for (const auto& connector : connectors) {
+      roots.push_back("wallpaper.monitor." + connector);
+    }
+    bool folders = page.opened(picker.parts, "folders", {show, each});
+    for (const std::string& root : roots) {
+      for (const std::string_view key : {".directory", ".directory_light", ".directory_dark"}) {
+        folders = page.opened(picker.parts, "folders", {page.row(root + std::string(key))}) || folders;
+      }
+    }
+    auto from = group::button(
+        text("wallpapers"), ButtonVariant::Ghost, scale, toggled(picker.parts, "folders")
+    );
+    top->addChild(std::move(from));
+    if (picker.openPanel && scan != nullptr) {
       top->addChild(
-          page_rows::plainButton(
-              i18n::tr("settings.schema.wallpaper.picture.show-all"), ButtonVariant::Default, scale,
-              std::move(picker.openPanel)
+          group::more(
+              i18n::tr("settings.wallpaper-page.show-all", "count", std::to_string(total)),
+              i18n::tr("settings.schema.wallpaper.picture.show-all"), scale, std::move(picker.openPanel)
           )
       );
     }
@@ -519,111 +699,41 @@ namespace settings {
         pictureRows.push_back(page.row("wallpaper.automation." + std::string(part.key)));
       }
     }
-    std::string title = text(byTheDay ? "pictures-day" : "picture");
+    // Where the pictures come from stands over them once asked for.
+    if (folders) {
+      auto card = group::card(scale);
+      page.control(*card, ctx.config.wallpaper.enabled ? show : nullptr, text("show"));
+      page.control(*card, each, text("folder-each"));
+      for (const std::string& root : roots) {
+        const std::string screen = root == "wallpaper" ? std::string{} : root.substr(root.rfind('.') + 1);
+        for (const auto& [key, name] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
+                 {".directory", "folder"}, {".directory_light", "folder-light"}, {".directory_dark", "folder-dark"}
+             }) {
+          const auto* row = page.row(root + std::string(key));
+          if (row == nullptr) {
+            continue;
+          }
+          TextSetting setting = std::get<TextSetting>(row->control);
+          setting.width = kFolderWidth;
+          page.add(
+              *card,
+              group::row(
+                  screen.empty() ? text(name) : screen + " · " + text(name),
+                  page.factory().makePathBrowse(setting, row->path), scale
+              ),
+              {row}
+          );
+        }
+      }
+      group::rule(*card, scale);
+      content.addChild(std::move(card));
+    }
+    std::string title = text(byTheDay ? "pictures-day" : "pictures");
     page.add(
         content, pieces::titled(std::move(title), std::move(shown), scale, pieces::Room::Full, std::move(top)),
         pictureRows
     );
-
-    auto how = pieces::pairs(scale);
-    if (const auto* row = page.row("wallpaper.fill_mode"); row != nullptr) {
-      // Across screens means nothing with one.
-      SettingEntry ways = *row;
-      auto& select = std::get<SelectSetting>(ways.control);
-      if (connectors.size() < 2 && select.selectedValue != "span") {
-        std::erase_if(select.options, [](const SelectOption& option) { return option.value == "span"; });
-      }
-      const Miniature mini{.renderer = picker.renderer, .wallpaper = picker.wallpaper};
-      page.add(
-          *how,
-          pieces::titled(
-              text("fill"),
-              page.pictures(
-                  ways, {"crop", "fit", "stretch", "center", "repeat", "span"},
-                  [mini](const std::string& value, float width) { return fillPicture(mini, value, width); },
-                  [](const SelectOption& option) { return text("fill-" + option.value); }
-              ),
-              scale
-          ),
-          {row}
-      );
-    }
-    auto change = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP16 * scale});
-    page.line(*change, page.row("wallpaper.automation.enabled"), text("change"));
-    const auto* order = page.row("wallpaper.automation.order");
-    if (order != nullptr) {
-      page.line(*change, order, text("order"));
-      page.line(*change, page.row("wallpaper.automation.interval_seconds"), text("every"));
-    } else {
-      page.line(*change, page.row("wallpaper.transition"), text("effect"));
-    }
-    for (const auto& line : change->children()) {
-      line->setFlexGrow(1.0F);
-    }
-    how->addChild(std::move(change));
-    content.addChild(std::move(how));
-
-    if (const auto* icons = page.row("desktop_icons.enabled"); icons != nullptr) {
-      page.add(content, pieces::heading(text("icons"), scale, page.factory().makeEntryControl(*icons)), {icons});
-      auto grid = pieces::pairs(scale);
-      page.amount(
-          *grid, page.row("desktop_icons.icon_size"), text("icon-size"),
-          page_rows::symbol("folder", Tokens::sizeSymbolInline * scale, ColorRole::Label2),
-          page_rows::symbol("folder", Tokens::sizeSymbolL * scale, ColorRole::Label2)
-      );
-      page.line(*grid, page.row("desktop_icons.start_corner"), text("icon-corner"));
-      page.line(*grid, page.row("desktop_icons.stacks"), text("icon-stacks"));
-      page.line(*grid, page.row("desktop_icons.snap_to_grid"), text("icon-grid"));
-      if (!grid->children().empty()) {
-        content.addChild(std::move(grid));
-      }
-    }
-
-    content.addChild(pieces::heading(text("more"), scale));
-    auto more = pieces::pairs(scale);
-    page.line(*more, page.row("wallpaper.enabled"), text("show"));
-    if (const auto* row = page.row("desktop_widgets.enabled"); row != nullptr) {
-      auto controls = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * scale});
-      if (picker.editWidgets != nullptr) {
-        controls->addChild(page.factory().makeEntryControl(*picker.editWidgets));
-      }
-      controls->addChild(page.factory().makeEntryControl(*row));
-      page.add(*more, pieces::line({}, text("widgets"), std::move(controls), scale), {row, picker.editWidgets});
-    }
-    if (order != nullptr) {
-      page.line(*more, page.row("wallpaper.transition"), text("effect"));
-    }
-    page.line(*more, page.row("wallpaper.fill_color"), text("around"));
-    page.line(*more, page.row("wallpaper.per_monitor_directories"), text("folder-each"));
-    content.addChild(std::move(more));
-
-    const auto addFolders = [&](const std::string& root, std::string title) {
-      auto folders = pieces::thirds(scale);
-      for (const auto& [key, name] : std::initializer_list<std::pair<std::string_view, std::string_view>>{
-               {".directory", "folder"}, {".directory_light", "folder-light"}, {".directory_dark", "folder-dark"}
-           }) {
-        const auto* row = page.row(root + std::string(key));
-        if (row == nullptr) {
-          continue;
-        }
-        TextSetting setting = std::get<TextSetting>(row->control);
-        setting.width = kFolderWidth;
-        page.add(*folders, pieces::titled(text(name), page.factory().makePathBrowse(setting, row->path), scale), {row});
-      }
-      if (!folders->children().empty()) {
-        content.addChild(pieces::heading(std::move(title), scale));
-        content.addChild(std::move(folders));
-      }
-      if (const auto* row = page.row(root + ".fill_color"); row != nullptr && root != "wallpaper") {
-        page.line(
-            content, row, i18n::tr("settings.wallpaper-page.around-on", "screen", root.substr(root.rfind('.') + 1))
-        );
-      }
-    };
-    addFolders("wallpaper", text("folders"));
-    for (const auto& connector : connectors) {
-      addFolders("wallpaper.monitor." + connector, i18n::tr("settings.wallpaper-page.folders-on", "screen", connector));
-    }
+    addDesktopIcons(content, ctx, picker, page);
   }
 
 } // namespace settings

@@ -116,7 +116,7 @@ void LivePlaceView::build(Side& side) {
   ring->setFontSize(0.0F);
   ring->setColor(colorSpecFromRole(ColorRole::Accent));
   side.ring = static_cast<CountdownRing*>(root->addChild(std::move(ring)));
-  root->addChild(ui::glyph({.out = &side.glyph, .glyphSize = Style::baseGlyphSize * m_scale}));
+  root->addChild(ui::glyph({.out = &side.glyph, .glyphSize = Tokens::componentBarIcon * m_scale}));
   const auto line = [&](Label*& out, float size, FontWeight weight, ColorRole color) {
     root->addChild(ui::label({
         .out = &out,
@@ -210,7 +210,7 @@ bool LivePlaceView::show(std::optional<LivePlaceFace> face) {
 void LivePlaceView::fill(Side& side, const LivePlaceFace& face) {
   side.glyph->setGlyph(face.glyph);
   side.alert = face.tone == LivePlaceFace::Tone::Alert;
-  const float glyph = face.progress.has_value() ? kRingGlyph : side.alert ? kButtonGlyph : Style::baseGlyphSize;
+  const float glyph = face.progress.has_value() ? kRingGlyph : side.alert ? kButtonGlyph : Tokens::componentBarIcon;
   side.glyph->setGlyphSize(glyph * m_scale);
   side.glyph->setColor(
       side.alert ? colorSpecFromRole(ColorRole::OnAccent) : toneColor(face.tone, face.paused ? ColorRole::Label2 : ColorRole::Label1)

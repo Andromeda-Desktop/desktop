@@ -8,7 +8,7 @@ project('andromeda-notes', ['c', 'cpp'],
   ],
 )
 
-# Notes (rulebook §9.17): a libdesk-app client over the notes storage of libdesk-system.
+# Notes (rulebook §9.17): a andromeda-app-kit client over the notes storage of andromeda-services.
 cpp = meson.get_compiler('cpp')
 if cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
   add_project_arguments('-fexperimental-library', language: 'cpp')
@@ -17,7 +17,7 @@ endif
 
 _warnings = ['-Wall', '-Wextra', '-Wno-missing-field-initializers', '-Wpedantic', '-Wconversion', '-Wshadow']
 
-_desk_app_sp = subproject('libdesk-app', default_options: ['shared_app_lib=true'])
+_desk_app_sp = subproject('andromeda-app-kit', default_options: ['shared_app_lib=true'])
 _desk_app = _desk_app_sp.get_variable('desk_app_shared_dep')
 
 _model = static_library('notes_model', 'src/open_note.cpp', 'src/places.cpp', 'src/library.cpp', 'src/unsaved.cpp',

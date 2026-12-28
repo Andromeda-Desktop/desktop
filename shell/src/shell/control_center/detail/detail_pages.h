@@ -4,11 +4,15 @@
 #include "core/timer_manager.h"
 #include "dbus/network/inetwork_service.h"
 #include "dbus/network/network_qr.h"
+#include "shell/network/wifi_share.h"
 #include "dbus/network/network_types.h"
 #include "dbus/network/nm_hotspot.h"
+#include "dbus/bluetooth/bluetooth_search.h"
+#include "dbus/network/wifi_search.h"
 #include "pipewire/pipewire_service.h"
 #include "shell/control_center/detail/detail_page.h"
 #include "shell/network/enterprise_sign_in.h"
+#include "shell/network/hotspot_view.h"
 
 #include <chrono>
 #include <functional>
@@ -63,6 +67,7 @@ namespace control_center {
           m_openScan(std::move(openScan)) {}
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
+    void onClose() override;
 
   private:
     [[nodiscard]] std::string structureKey() const override;
@@ -86,13 +91,10 @@ namespace control_center {
     std::function<void()> m_openScan;
     Toggle* m_toggle = nullptr;
     Input* m_password = nullptr;
-    bool m_active = false;
+    WifiSearch m_search;
     bool m_showAll = false;
     std::string m_passwordSsid;
     std::string m_error;
-    std::optional<bool> m_pendingEnabled;
-    std::chrono::steady_clock::time_point m_pendingSince;
-    LatestRequest m_toggleRequest;
     std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
   };
 
@@ -209,7 +211,7 @@ namespace control_center {
     void setActive(bool active) override;
 
   private:
-    struct View;
+    using View = wifi_share::Code;
 
     [[nodiscard]] std::string structureKey() const override;
     void build() override;
@@ -248,9 +250,11 @@ namespace control_center {
   class HotspotDetailPage final : public DetailPage {
   public:
     [[nodiscard]] bool holdsOutput() const override { return m_regenerating || !m_regenError.empty(); }
+    // With `layout` the host draws the body its own way, switch included; this page still keeps the state.
     HotspotDetailPage(NmHotspot* hotspot, INetworkService* network, ClipboardService* clipboard,
-                      std::function<void(std::string)> showToast)
-        : m_hotspot(hotspot), m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)) {}
+                      std::function<void(std::string)> showToast, HotspotLayout layout = {})
+        : m_hotspot(hotspot), m_network(network), m_clipboard(clipboard), m_showToast(std::move(showToast)),
+          m_layout(std::move(layout)) {}
     [[nodiscard]] std::string headerSubtitle() const override;
     std::unique_ptr<Flex> createHeaderActions() override;
     void setActive(bool active) override;
@@ -265,11 +269,14 @@ namespace control_center {
     void addPassword(const NmHotspot::Credentials& credentials);
     void addClients();
     void regenerate();
+    // What the switch's line says: the state, or what turning it on does.
+    [[nodiscard]] std::string statusLine() const;
 
     NmHotspot* m_hotspot = nullptr;
     INetworkService* m_network = nullptr;
     ClipboardService* m_clipboard = nullptr;
     std::function<void(std::string)> m_showToast;
+    HotspotLayout m_layout;
     Toggle* m_toggle = nullptr;
     Timer m_tick;
     bool m_active = false;
@@ -299,16 +306,15 @@ namespace control_center {
     }
     [[nodiscard]] bool deferRebuild() const override;
     void addPairingPrompt();
-    void stopScan();
-    void startScan();
+    // A pairing question is open and no page on screen holds it.
+    [[nodiscard]] bool asks() const;
 
     BluetoothService* m_bluetooth = nullptr;
     BluetoothAgent* m_agent = nullptr;
     Toggle* m_toggle = nullptr;
     Input* m_code = nullptr; // PIN or passkey the device asks for
     bool m_active = false;
-    bool m_startedScan = false; // this page started the running scan
-    std::chrono::steady_clock::time_point m_scanAttempt;
+    BluetoothSearch m_search;
     bool m_showNearby = false;
     bool m_showAllPaired = false;
     std::string m_error;
@@ -485,9 +491,6 @@ namespace control_center {
     std::size_t m_thumbsReady = 0;
     std::string m_message;
     Timer m_messageTimer;
-    // The toggle position the user chose, held until Paused follows it, the call fails, or the time runs out.
-    std::optional<bool> m_pendingOn;
-    std::chrono::steady_clock::time_point m_pendingSince;
     std::shared_ptr<int> m_alive = std::make_shared<int>(0);
   };
 

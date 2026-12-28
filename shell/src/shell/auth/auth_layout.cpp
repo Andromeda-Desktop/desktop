@@ -335,7 +335,8 @@ namespace {
     const float behind = std::lerp(text.grey * (1.0F - dim), greyOf(text.fill), text.fill.a);
     const float ink = luminanceOfGrey(std::lerp(behind, greyOf(text.ink), text.ink.a)) + 0.05F;
     const float back = luminanceOfGrey(behind) + 0.05F;
-    return std::max(ink, back) >= kTextContrast * std::min(ink, back);
+    const float needed = text.contrast > 0.0F ? text.contrast : kTextContrast;
+    return std::max(ink, back) >= needed * std::min(ink, back);
   }
 
   // The cells of `screen` under `area` on an sw x sh output.
@@ -355,14 +356,6 @@ namespace {
     return cells;
   }
 
-  // The grey that the brightest tenth of `area` starts at.
-  float brightGrey(const LumaGrid& screen, const AuthRect& area, float sw, float sh) {
-    std::vector<std::uint8_t> cells = cellsUnder(screen, area, sw, sh);
-    const auto at = cells.begin() + static_cast<std::ptrdiff_t>((cells.size() - 1) * 9 / 10);
-    std::ranges::nth_element(cells, at);
-    return static_cast<float>(*at) / 255.0F;
-  }
-
   // What the compositor's probe reports over `area` of the dimmed picture: mean linear luminance to the power 1 / 2.2.
   float probeMean(const LumaGrid& screen, const AuthRect& area, float sw, float sh, float dim) {
     const std::vector<std::uint8_t> cells = cellsUnder(screen, area, sw, sh);
@@ -374,6 +367,15 @@ namespace {
   }
 
 } // namespace
+
+float authBackdropGrey(const LumaGrid& screen, const AuthRect& area, float sw, float sh, std::size_t tenths) {
+  std::vector<std::uint8_t> cells = cellsUnder(screen, area, sw, sh);
+  const auto at = cells.begin() + static_cast<std::ptrdiff_t>((cells.size() - 1) * tenths / 10);
+  std::ranges::nth_element(cells, at);
+  return static_cast<float>(*at) / 255.0F;
+}
+
+bool authBackdropHolds(const AuthBackdropText& text) noexcept { return holds(text, 0.0F); }
 
 float authBackdropDim(float dim, std::span<const AuthBackdropText> texts) noexcept {
   for (const AuthBackdropText& text : texts) {
@@ -404,7 +406,7 @@ float authBackdropDim(
   std::vector<AuthBackdropText> texts;
   const auto add = [&](const AuthRect& area, const Color& ink, const Color& fill = Color{.a = 0.0F}) {
     if (!area.empty()) {
-      texts.push_back({.grey = brightGrey(screen, area, sw, sh), .ink = ink, .fill = fill});
+      texts.push_back({.grey = authBackdropGrey(screen, area, sw, sh), .ink = ink, .fill = fill});
     }
   };
   const auto lineX = [&](float width) { return place.clockCentred ? place.clockX - width * 0.5F : place.clockX; };
@@ -468,7 +470,9 @@ float authBackdropDim(
   // The glass is picked from the picture as dimmed for the rest. Dark glass puts dark ink on the date, which no black
   // helps; a white date only darkens the picture further, so the glass stays light.
   if (slots.glassClock
-      && glass::nextClockGlass(glass::Ink::Black, probeMean(screen, clock, sw, sh, result)) == glass::Ink::White) {
+      && glass::nextClockGlass(
+             glass::Ink::Black, probeMean(screen, clock, sw, sh, result), glass::recipe(glass::Role::Clock, {})
+         ) == glass::Ink::White) {
     return result;
   }
   const float dateW = 240.0F * s;

@@ -6,7 +6,7 @@
            host's animations), resetControls (cancel on videoHost, shown at full mix), togglePip, windowClosed and
            forgetControls, buildContent (m_immersive from the built width, reset in bar mode, re-arm in a hiding mode),
            onState (pause change calls showControls);
-           libdesk-app/src/app/app_window.cpp prepareFrame (rebuild waits while a button is down) and the configure
+           andromeda-app-kit/src/app/app_window.cpp prepareFrame (rebuild waits while a button is down) and the configure
            handler (a fullscreen change requests a rebuild); a window's animations die with it.
    The timer and the animation id are bare: the timer compares its host pointer with videoHost(), and the animation
    id only means something in the animation set of the window that issued it. A window generation stands for the

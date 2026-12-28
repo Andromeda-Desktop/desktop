@@ -7,6 +7,8 @@
 struct ConfigNotice {
   std::string title;
   std::string body;
+  // What a tap opens; empty: nothing.
+  std::string file = {};
   bool critical = false;
 };
 

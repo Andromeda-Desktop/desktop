@@ -56,6 +56,8 @@ unit_tests = [
   ['scene-node', ['unit/scene_node.cpp'], []],
   ['scene-clip', ['unit/scene_clip.cpp'], [wayland_server_dep]],
   ['scene-batch', ['unit/scene_batch.cpp'], [wayland_server_dep]],
+  ['damage-ring', ['unit/damage_ring.cpp'], [wayland_server_dep]],
+  ['blur-cache-consumers', ['unit/blur_cache_consumers.cpp'], [wayland_server_dep]],
   ['scene-scanout', ['unit/scene_scanout.cpp'], [wayland_server_dep]],
   [
     'syncobj-unmap-release',

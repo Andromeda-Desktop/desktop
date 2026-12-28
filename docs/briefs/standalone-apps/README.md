@@ -31,11 +31,11 @@ Runtime
   Viewer             Files              Player             Terminal
   tabs, edits        selection, jobs    queue, library     PTY sessions
        └────┬───────────┘                   │                  │
-       document preview                 video output       libdesk-term
+       document preview                 video output       andromeda-term
             └─────────────────┬─────────────┴──────────────────┘
-                 libdesk-app + libdesk-ui
+                 andromeda-app-kit + andromeda-ui
               Wayland           Cocoa          Win32 (proof)
-                 └── optional Linux integrations via libdesk-system
+                 └── optional Linux integrations via andromeda-services
 ```
 
 The recipe runs during development and release. Users install the app directly. No launcher, global runtime installer, plugin registry or new daemon. The desktop keeps its existing appd fast path. Link stays in its own repository.
@@ -68,22 +68,22 @@ A packaging extension can contribute **staged files and their roles** before dep
 
 ### Keep three choices independent
 
-- **Host** selects Wayland, Cocoa or Win32 adapters. Replace the current Wayland/else-Cocoa assumption in `libdesk-app/meson.build`. Select Objective-C++ only for Cocoa. Audit common xkbcommon, GIO, GLib poll sources, Unix signals and file descriptors as part of the Win32 proof.
-- **Distribution** selects shared or private dependencies. A Wayland Flatpak can run directly with private libdesk. Native Arch, Ubuntu and Debian retain the shared ABI. Both paths reach `desk_app_main`. Preserve the module naming expected by `libdesk-app/src/appd/appd_main.cpp`.
+- **Host** selects Wayland, Cocoa or Win32 adapters. Replace the current Wayland/else-Cocoa assumption in `andromeda-app-kit/meson.build`. Select Objective-C++ only for Cocoa. Audit common xkbcommon, GIO, GLib poll sources, Unix signals and file descriptors as part of the Win32 proof.
+- **Distribution** selects shared or private dependencies. A Wayland Flatpak can run directly with private libdesk. Native Arch, Ubuntu and Debian retain the shared ABI. Both paths reach `desk_app_main`. Preserve the module naming expected by `andromeda-app-kit/src/appd/appd_main.cpp`.
 - **Runtime capabilities** select an available provider for each action. The same native Linux binary must work under Andromeda, GNOME and KDE Wayland. Build flags and desktop names cannot establish that a service is running.
 
 ## Runtime ownership
 
 | Existing owner | Extend here | Keep outside |
 |---|---|---|
-| `libdesk-ui/src/platform/display.h`, surfaces and input services | Window lifecycle, scale, seats, pointer and keyboard events, composition, drag and drop, clipboard and rendering surfaces | App commands, file jobs and D-Bus policy |
-| `libdesk-app/src/app/desk_app.cpp` and `app_services.h` | Deliver native launch, open and activation events to the existing callbacks. Supply small host adapters for grants, pickers, saving, jobs, notifications and appearance | Document parsing, app-specific decisions and platform handles in portable app code |
-| `libdesk-app/src/app/command_table.h` | One label, action, enabled predicate and logical shortcut per command. Dispatch against the focused window | Duplicate native menu handlers and global Ctrl-to-Command rewriting of terminal input |
+| `andromeda-ui/src/platform/display.h`, surfaces and input services | Window lifecycle, scale, seats, pointer and keyboard events, composition, drag and drop, clipboard and rendering surfaces | App commands, file jobs and D-Bus policy |
+| `andromeda-app-kit/src/app/desk_app.cpp` and `app_services.h` | Deliver native launch, open and activation events to the existing callbacks. Supply small host adapters for grants, pickers, saving, jobs, notifications and appearance | Document parsing, app-specific decisions and platform handles in portable app code |
+| `andromeda-app-kit/src/app/command_table.h` | One label, action, enabled predicate and logical shortcut per command. Dispatch against the focused window | Duplicate native menu handlers and global Ctrl-to-Command rewriting of terminal input |
 | `andromeda-preview` | Typed document requests, image decode, bounded results, worker lifetime and transport validation | Tab order, Files navigation, video dependencies in document-only builds |
-| `libdesk-app/src/files` | Local file operations and the existing FileOps1 client as alternative providers | A second system-wide jobs service |
-| `libdesk-system` | Linux integrations behind Linux targets | Dependencies from portable code, Mac bundles or Windows binaries |
+| `andromeda-app-kit/src/files` | Local file operations and the existing FileOps1 client as alternative providers | A second system-wide jobs service |
+| `andromeda-services` | Linux integrations behind Linux targets | Dependencies from portable code, Mac bundles or Windows binaries |
 
-Keep the direction in `docs/modules.toml`. Apps compose preview and libdesk. libdesk-app must never import preview back. The existing module graph allows Linux edges, so also inspect what a portable target actually compiles, dynamically loads and installs. Exercise optional code paths with host development libraries absent.
+Keep the direction in `docs/modules.toml`. Apps compose preview and libdesk. andromeda-app-kit must never import preview back. The existing module graph allows Linux edges, so also inspect what a portable target actually compiles, dynamically loads and installs. Exercise optional code paths with host development libraries absent.
 
 ### Launch and integration loss
 
@@ -135,11 +135,11 @@ Viewer tab or Files selection
 
 `apps/files/src/files_window.cpp:883` currently returns from Quick Look without a bus. Route Space to the shared document client locally, with native Quick Look for suitable types and optional Linux preview integration. Preserve selection when the preview closes. Treat a denied item as a local error. Keep browsing usable.
 
-Extract native primitives from `apps/terminal/src/file_actions_macos.mm` into libdesk-app and move Terminal to that same provider. The current batch returns one error string, rename runs synchronously and Quick Look is a stub. Introduce per-item outcomes, conflict decisions, progress, cancellation and undo receipts only for reversible actions. Use a worker for enumeration and mutations. Route Linux jobs through FileOps1 when compatible, otherwise use a local provider before dispatch.
+Extract native primitives from `apps/terminal/src/file_actions_macos.mm` into andromeda-app-kit and move Terminal to that same provider. The current batch returns one error string, rename runs synchronously and Quick Look is a stub. Introduce per-item outcomes, conflict decisions, progress, cancellation and undo receipts only for reversible actions. Use a worker for enumeration and mutations. Route Linux jobs through FileOps1 when compatible, otherwise use a local provider before dispatch.
 
 For a cross-volume move, copy to a temporary destination, verify completion, commit it and recheck the source identity before removing the source. If removal fails, report two copies. If the destination disappears or verification fails, keep the source. Cover symlinks, case-only rename, locked files, Trash recovery, offline drives, cloud placeholders, cancellation and insufficient space. Use native drag data with the correct grant lifetime.
 
-Split portal hosting, FileManager1, privileged access, Unix mount monitoring, Link pages, indexed search, gallery video and terminal pane from basic browsing. Preserve them in integrated builds. An embedded terminal must bring its own required resources through libdesk-term. Standalone installs never register as the desktop portal or replace Finder.
+Split portal hosting, FileManager1, privileged access, Unix mount monitoring, Link pages, indexed search, gallery video and terminal pane from basic browsing. Preserve them in integrated builds. An embedded terminal must bring its own required resources through andromeda-term. Standalone installs never register as the desktop portal or replace Finder.
 
 ## Delivery order and exit criteria
 
@@ -152,7 +152,7 @@ The [foundation sequence](foundation/README.md#3-prove-the-design-before-broad-a
 | 3. Files on Mac | Run the two-installation proof above. Browse, preview, drag out, copy, move, rename, Trash and recover without another Andromeda product. Unplug a drive mid-copy |
 | 4. Player | Keep library and queue models. Isolate `apps/player/meson.build:30–53` Wayland surfaces, EGL, idle inhibition and media dependencies. Prove native video output, hardware decode, audio route changes, media keys, PiP, resume, subtitles, paused idle and codec distribution |
 | Parallel Linux work | Install each native app on GNOME and KDE Wayland with no Andromeda session, then on Andromeda. Restart the shell while annotating, export once and reopen. Pilot Viewer Flatpak with portal grants, private helper, GPU and Wayland access, no broad home or bus permission. No X11 claim |
-| Parallel Windows experiment | `libdesk-ui/meson.build:71–86` stops after the event loop. Open the existing sample in a real HWND using ANGLE/D3D11. Exercise message dispatch, DPI changes, IME, clipboard, UI Automation, Unicode paths, native dialogs and safe replacement. Prove private x64 install before selecting signed MSIX or an installer |
+| Parallel Windows experiment | `andromeda-ui/meson.build:71–86` stops after the event loop. Open the existing sample in a real HWND using ANGLE/D3D11. Exercise message dispatch, DPI changes, IME, clipboard, UI Automation, Unicode paths, native dialogs and safe replacement. Prove private x64 install before selecting signed MSIX or an installer |
 
 **Link is a compatibility consumer.** Its pinned `dist/macos/build.sh` already uses the desktop's installed static SDK, bundle tooling and updater. Keep its existing entry points compatible until Link opts in at a new pin. Its own release owns linkd, link-session, permissions and phone protocols. Its Mac test covers a simulated phone, pairing, text, a file, photo listing and mirroring. That leaves real-device permission flows, reconnect after sleep, background helper updates and hardware behavior to prove. Mac selects `wifi_direct_none.rs` and a hotspot path. Advertise only the available transport. A packaging migration alone cannot establish parity.
 
@@ -195,7 +195,7 @@ The geometry and tile range changes below are implemented locally in `0397088c0`
 
 #### 2. Stop copying and uploading whole images during scene construction
 
-Viewer asks for an 8192-square decode bound and keeps the returned owner (`viewer_window.cpp:73,350–361,1477–1481`). `Image::setSourceRaw` copies even tight RGBA into a temporary vector, uploads, then copies again for recovery (`libdesk-ui/src/ui/controls/image.cpp:51–54,452–484,555–563`). A returned 8192 × 8192 RGBA8 image would occupy 256 MiB per copy, up to 768 MiB of simultaneous CPU pixel storage before GPU storage. This is capacity arithmetic, not observed PSS. It contradicts the original pilot budget.
+Viewer asks for an 8192-square decode bound and keeps the returned owner (`viewer_window.cpp:73,350–361,1477–1481`). `Image::setSourceRaw` copies even tight RGBA into a temporary vector, uploads, then copies again for recovery (`andromeda-ui/src/ui/controls/image.cpp:51–54,452–484,555–563`). A returned 8192 × 8192 RGBA8 image would occupy 256 MiB per copy, up to 768 MiB of simultaneous CPU pixel storage before GPU storage. This is capacity arithmetic, not observed PSS. It contradicts the original pilot budget.
 
 Request a display-sized first image in physical pixels, then refine visible regions. Keep one immutable validated pixel owner or a recoverable source grant. Bind the existing external texture path for unchanged content across rebuilds. Preserve the copying path for borrowed buffers without a lifetime guarantee. Convert padded or unsupported formats on workers only when required. Recreate after context loss, expire stale versions and test alpha, orientation, color and pixel accuracy. A sidebar toggle should upload zero unchanged photo bytes.
 
@@ -203,7 +203,7 @@ Budget by bytes as well as outstanding count. A 512-square RGBA tile costs 1 MiB
 
 #### 3. Files already virtualizes rows. Sorting and uploads can still block input
 
-`libdesk-ui/src/ui/files/file_browser.cpp:1633,1724,2429–2434,3667–3679` uses recycled views but constructs a model view, then sets sort and hidden state separately. Each can rebuild synchronously. The sort timer starts after expanded folders have been sorted. `core/files/file_model.cpp:518–548,586–648` scans rows and sorts non-name keys on the caller. A metadata-dependent sort can repeat on stat batches. The existing 100,000-file benchmark checks listing and stat completion, missing this interaction.
+`andromeda-ui/src/ui/files/file_browser.cpp:1633,1724,2429–2434,3667–3679` uses recycled views but constructs a model view, then sets sort and hidden state separately. Each can rebuild synchronously. The sort timer starts after expanded folders have been sorted. `core/files/file_model.cpp:518–548,586–648` scans rows and sorts non-name keys on the caller. A metadata-dependent sort can repeat on stat batches. The existing 100,000-file benchmark checks listing and stat completion, missing this interaction.
 
 Initialize each view with its final settings once. Keep fast patches where order is unchanged. For expensive sorts and filters, compute order on immutable, versioned data off the UI thread. Avoid copying all rows on the input path. Batch metadata changes, discard stale results and swap a coherent order and reverse index together. Preserve selected identities, scroll anchor and keyboard focus. Include expanded folders, both panes, pickers, rename during sort and a disappearing drive. Measure click to acknowledged header separately from click to final correct order.
 
@@ -211,7 +211,7 @@ Initialize each view with its final settings once. Keep fast patches where order
 
 #### 4. Preserve the renderer's existing savings
 
-`libdesk-ui/src/render/render_context.cpp:490–623` already skips clean frames, uses buffer age and history, clips damage, finds opaque coverage and batches passes. Retain full repaint for invalid history, lost contexts and incompatible effects. The remote rounded-clip fix in `2233f943c` already protects distant edits. Start with reducing unnecessary scene changes at their owners.
+`andromeda-ui/src/render/render_context.cpp:490–623` already skips clean frames, uses buffer age and history, clips damage, finds opaque coverage and batches passes. Retain full repaint for invalid history, lost contexts and incompatible effects. The remote rounded-clip fix in `2233f943c` already protects distant edits. Start with reducing unnecessary scene changes at their owners.
 
 A second probe passed 32 × 32 logical edits spaced 140 units apart in eight columns through `DamageRegion::add` and `toBufferPixels(1.5,1.5)`. Each edit was covered exactly once. Repaint area divided by changed area was 1.00× for eight edits, 1.38× for nine, 2.69× for sixteen and 3.53× for 32. The eight-rectangle cap bounds draw overhead. These ratios measure pixel coverage only. Compare real selection, thumbnail burst and terminal traces before changing merge policy. Accept a change only if total CPU and GPU time improve and full-redraw comparisons match, including fractional edges, shadows, translucency and clipped motion.
 

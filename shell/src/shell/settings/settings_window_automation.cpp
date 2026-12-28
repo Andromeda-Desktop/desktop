@@ -302,12 +302,7 @@ void SettingsWindow::openHookRuleEditor(std::optional<std::size_t> hookIndex, st
   });
 }
 
-void SettingsWindow::addServicesContent(
-    float scale, const std::function<settings::SettingsContentContext()>& contentContext
-) {
-  if (m_buildPart != "services" || !m_detail.empty() || m_config == nullptr) {
-    return;
-  }
+void SettingsWindow::loadBackgroundGrants() {
   if (!m_servicesRequested) {
     m_servicesRequested = true;
     m_backgroundLoaded = false;
@@ -324,6 +319,21 @@ void SettingsWindow::addServicesContent(
       });
     }
   }
+}
+
+int SettingsWindow::backgroundAppCount() const {
+  return static_cast<int>(std::ranges::count_if(m_backgroundGrants, [](const AppPermissions::Grant& grant) {
+    return grant.allowed || (!grant.app.empty() && startsAtLogin(grant.app));
+  }));
+}
+
+void SettingsWindow::addServicesContent(
+    float scale, const std::function<settings::SettingsContentContext()>& contentContext
+) {
+  if (m_buildPart != "services" || !m_detail.empty() || m_config == nullptr) {
+    return;
+  }
+  loadBackgroundGrants();
 
   const auto entries = desktopEntriesSnapshot();
   const auto findEntry = [&](const std::string& id) -> const DesktopEntry* {
@@ -433,7 +443,6 @@ void SettingsWindow::addServicesContent(
             }
             return node;
           },
-          .androidApps = [this, scale] { return androidEntry(scale); },
       }
   );
 }

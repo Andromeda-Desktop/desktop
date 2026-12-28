@@ -1,11 +1,16 @@
 #include "shell/settings/settings_content_displays.h"
 
 #include "core/input/cursor_shape.h"
+#include "core/input/keybind_matcher.h"
 #include "i18n/i18n.h"
 #include "render/core/color.h"
+#include "render/scene/accessible.h"
 #include "render/scene/input_area.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
+#include "shell/settings/settings_pages.h"
+#include "shell/settings/settings_places.h"
 #include "shell/settings/settings_display_models.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_picture.h"
@@ -79,10 +84,12 @@ namespace settings {
   namespace {
     constexpr float kLockedOpacity = 0.55F;
     constexpr float kRefreshWidth = metrics::kSelectWidth * 0.6F;
-    // Beside a name, in the narrowest of two columns.
     constexpr float kBesideWidth = metrics::kSelectWidth * 0.85F;
+    constexpr float kSliderWidth = 320.0F;
     constexpr float kRingInset = Style::focusRingWidth + Style::focusRingGap;
 
+    constexpr float kSizeTileWidth = 96.0F;
+    constexpr float kSizeTileHeight = 64.0F;
     constexpr float kDragStartPx = 4.0F;
     constexpr float kCanvasSnapScreenPx = 14.0F;
 
@@ -282,58 +289,80 @@ namespace settings {
       [[nodiscard]] std::string property(std::string_view key) const { return ctx.mirrors->property(head.name, key); }
     };
 
-    // The text on a window in the size it would have; the larger, the fewer lines.
-    std::string sizeBody(double size) {
-      const std::string ink = picture::fill(ColorRole::Fill3);
-      std::string out = picture::rect({8, 6, 64, 60}, 3.0F, picture::fill(picture::sheetColor()));
-      const auto line = static_cast<float>(1.4 + (size - 1.0) * 3.4);
-      constexpr std::array<float, 4> kLengths{52.0F, 40.0F, 48.0F, 28.0F};
-      std::size_t at = 0;
-      for (float y = 11.0F; y + line < 48.0F; y += line * 2.0F + 1.0F) {
-        out += picture::rect({14, y, kLengths[at++ % kLengths.size()], line}, line * 0.5F, ink);
-      }
-      return out;
+    // One text size as letters of that size over its name, ringed when chosen.
+    std::unique_ptr<Node>
+    sizeTile(double size, std::string name, bool chosen, float scale, std::function<void()> choose) {
+      const float radius = Style::scaledRadius(Tokens::radiusR12, scale);
+      const auto words = [](std::string text, float fontSize, FontWeight weight, ColorRole role) {
+        return ui::label({.text = std::move(text), .fontSize = fontSize, .fontWeight = weight,
+                          .color = colorSpecFromRole(role), .maxLines = 1});
+      };
+      return ui::button({
+          .variant = ButtonVariant::Default,
+          .minWidth = kSizeTileWidth * scale,
+          .minHeight = kSizeTileHeight * scale,
+          .paddingV = Tokens::spaceP4 * scale,
+          .paddingH = Tokens::spaceP8 * scale,
+          .radius = radius,
+          .onClick = std::move(choose),
+          .configure =
+              [&](Button& button) {
+                button.setDirection(FlexDirection::Vertical);
+                button.setAlign(FlexAlign::Center);
+                button.setJustify(FlexJustify::Center);
+                button.setAccessible(
+                    {.role = AccessibleRole::RadioButton, .name = name, .checked = chosen, .actionName = "press"}
+                );
+                button.setCheckBadge(chosen, scale, radius, /*badge=*/false, colorSpecFromRole(ColorRole::Accent));
+                // 13 at 100 %, 22 at 200 %.
+                button.addChild(words(
+                    "Aa", static_cast<float>(13.0 + (size - 1.0) * 9.0) * scale, FontWeight::SemiBold,
+                    ColorRole::Label1
+                ));
+                button.addChild(words(
+                    std::move(name), Style::fontSizeCaption * scale,
+                    chosen ? FontWeight::SemiBold : FontWeight::Normal, chosen ? ColorRole::Label1 : ColorRole::Label2
+                ));
+              },
+      });
     }
 
-    void addSize(Flex& group, Screen& screen) {
+    // `all` adds the step that stands under More; the size in use is always among the tiles.
+    void addSize(Flex& group, Screen& screen, bool all) {
       const float scale = screen.ctx.scale;
-      std::vector<double> sizes = {2.0, 1.75, 1.5, 1.25, 1.0};
+      std::vector<double> sizes = {2.0, 1.5, 1.25, 1.0};
+      if (all) {
+        sizes.push_back(1.75);
+      }
       const double now = screen.config.scale > 0.0 ? screen.config.scale : 1.0;
       const auto same = [now](double size) { return std::abs(size - now) < 0.001; };
       if (std::ranges::none_of(sizes, same)) {
         sizes.push_back(now);
-        std::ranges::sort(sizes, std::greater<>{});
       }
-      const Miniature mini{.renderer = screen.ctx.renderer, .wallpaper = screen.ctx.wallpaper};
-      std::vector<pieces::PictureChoice> choices;
-      for (const double size : sizes) {
-        choices.push_back({
-            .value = std::format("{}", size),
-            .label = size == sizes.front() ? text("scale-larger")
-                : size == sizes.back()     ? text("scale-space")
-                                           : std::format("{} %", std::lround(size * 100.0)),
-            .selected = same(size),
-            .draw = [mini, size](float width) { return mini.draw(width, [size] { return sizeBody(size); }); },
-        });
-      }
+      std::ranges::sort(sizes, std::greater<>{});
       const bool open = screen.mine("scale");
-      auto piece = pieces::titled(
-          text("size"),
-          pieces::pictures(
-              std::move(choices), scale,
-              [edit = screen.ctx.edit, config = screen.config, open](const std::string& value) {
+      auto tiles = ui::row({.align = FlexAlign::Center, .wrap = true, .gap = Tokens::spaceP8 * scale});
+      for (const double size : sizes) {
+        std::string name = size == sizes.front() ? text("scale-larger")
+            : size == sizes.back()               ? text("scale-space")
+                                                 : std::format("{} %", std::lround(size * 100.0));
+        tiles->addChild(sizeTile(
+            size, std::move(name), same(size), scale,
+            [edit = screen.ctx.edit, config = screen.config, open, size] {
+              if (open) {
                 OutputHeadConfig next = config;
-                if (open && std::from_chars(value.data(), value.data() + value.size(), next.scale).ec == std::errc{}) {
-                  edit(std::move(next));
-                }
+                next.scale = size;
+                edit(std::move(next));
               }
-          ),
-          scale
-      );
-      if (!open) {
-        piece->setOpacity(kLockedOpacity);
+            }
+        ));
       }
-      group.addChild(std::move(piece));
+      tiles->setPadding(Tokens::spaceP8 * scale, 0.0F);
+      auto row = group::row(text("size"), std::move(tiles), scale);
+      if (!open) {
+        row->setOpacity(kLockedOpacity);
+      }
+      group.addChild(std::move(row));
     }
 
     void addMode(Flex& group, Screen& screen) {
@@ -347,7 +376,7 @@ namespace settings {
       const bool open = screen.mine("mode");
       const std::pair<int, int> currentSize =
           current != nullptr ? std::pair{current->width, current->height} : sizes.front();
-      auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
+      auto row = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
 
       std::vector<std::string> sizeLabels;
       std::vector<zwlr_output_mode_v1*> bestModes;
@@ -388,22 +417,20 @@ namespace settings {
       }
       if (sizes.size() == 1 && refreshModes.size() == 1) {
         // Nothing to choose.
-        group.addChild(
-            pieces::line(
-                {}, text("mode"),
-                page_rows::valueText(
-                    current != nullptr && current->refreshMhz > 0 ? sizeLabels.front() + ", " + refreshLabels.front()
-                                                                  : sizeLabels.front(),
-                    scale
-                ),
+        group.addChild(group::row(
+            text("mode"),
+            page_rows::valueText(
+                current != nullptr && current->refreshMhz > 0 ? sizeLabels.front() + ", " + refreshLabels.front()
+                                                              : sizeLabels.front(),
                 scale
-            )
-        );
+            ),
+            scale
+        ));
         return;
       }
       const auto sizeAt = static_cast<std::size_t>(std::ranges::find(sizes, currentSize) - sizes.begin());
       row->addChild(makeDisplaySelect(
-          std::move(sizeLabels), sizeAt, scale, pickMode(std::move(bestModes)), open && sizes.size() > 1, std::nullopt
+          std::move(sizeLabels), sizeAt, scale, pickMode(std::move(bestModes)), open && sizes.size() > 1
       ));
       const bool several = refreshModes.size() > 1 || !refreshIndex;
       row->addChild(makeDisplaySelect(
@@ -411,15 +438,20 @@ namespace settings {
           kRefreshWidth
       ));
 
-      auto body = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-      body->addChild(std::move(row));
       // "<hz> <reason>" while the compositor's refresh cap holds this display below its fastest mode.
-      if (const std::string cap = property(ctx, head, "refresh_cap"); !cap.empty()) {
-        body->addChild(
-            pieces::note(i18n::tr("settings.displays.refresh-capped", "hz", cap.substr(0, cap.find(' '))), scale)
-        );
-      }
-      group.addChild(pieces::titled(text("mode"), std::move(body), scale));
+      const std::string cap = property(ctx, head, "refresh_cap");
+      group.addChild(group::row(
+          text("mode"), std::move(row), scale,
+          cap.empty() ? std::string{} : i18n::tr("settings.displays.refresh-capped", "hz", cap.substr(0, cap.find(' ')))
+      ));
+    }
+
+    // A slider of a fixed width at the end of its row.
+    void addSliderRow(Flex& group, std::string title, pieces::Amount amount, float scale) {
+      auto slider = pieces::amount(std::move(amount), scale);
+      slider->setFillWidth(false);
+      slider->setMinWidth(kSliderWidth * scale);
+      group.addChild(group::row(std::move(title), std::move(slider), scale));
     }
 
     void addBrightness(Flex& group, const Screen& screen) {
@@ -430,24 +462,19 @@ namespace settings {
         return;
       }
       const auto set = [set = ctx.setBrightness, id = display->id](double value) { set(id, value); };
-      group.addChild(
-          pieces::titled(
-              text("brightness"),
-              pieces::amount(
-                  {
-                      .value = display->brightness,
-                      .name = text("brightness"),
-                      .low = pieces::amountWord(text("dim"), ctx.scale),
-                      .high = pieces::amountWord(text("bright"), ctx.scale),
-                      .moved = set,
-                      .rest = {},
-                      .commit = {},
-                      .out = ctx.brightnessSlider,
-                  },
-                  ctx.scale
-              ),
-              ctx.scale, pieces::Room::Tight
-          )
+      addSliderRow(
+          group, text("brightness"),
+          {
+              .value = display->brightness,
+              .name = text("brightness"),
+              .low = pieces::amountWord(text("dim"), ctx.scale),
+              .high = pieces::amountWord(text("bright"), ctx.scale),
+              .moved = set,
+              .rest = {},
+              .commit = {},
+              .out = ctx.brightnessSlider,
+          },
+          ctx.scale
       );
     }
 
@@ -480,7 +507,7 @@ namespace settings {
         // Flipped, which only the config can do.
         control = makeDisplaySelect(std::move(labels), std::nullopt, scale, pick, open);
       }
-      group.addChild(pieces::line({}, text("rotation"), std::move(control), scale));
+      group.addChild(group::row(text("rotation"), std::move(control), scale));
     }
 
     // Where the display stands against another; the drawing above does the same by hand.
@@ -534,22 +561,17 @@ namespace settings {
           options.push_back({.label = text(key)});
           positions.push_back(displayPlacementPosition(other, target.size, size, placement));
         }
-        auto sides = ui::row({.fillWidth = true});
-        sides->addChild(
+        group.addChild(group::row(
+            i18n::tr("settings.displays.position-relative", "name", compactDisplayName(heads[target.index])),
             ui::segmented({
                 .options = std::move(options),
                 .selectedIndex = selected,
                 .scale = ctx.scale,
                 .enabled = open,
                 .onChange = [move, positions](std::size_t index) { move(positions[index]); },
-            })
-        );
-        group.addChild(
-            pieces::titled(
-                i18n::tr("settings.displays.position-relative", "name", compactDisplayName(heads[target.index])),
-                std::move(sides), ctx.scale
-            )
-        );
+            }),
+            ctx.scale
+        ));
         return;
       }
 
@@ -572,12 +594,14 @@ namespace settings {
           labels.push_back(i18n::tr(key, "name", compactDisplayName(heads[target.index])));
         }
       }
-      auto places = ui::row({.fillWidth = true});
-      places->addChild(makeDisplaySelect(
-          std::move(labels), selected, ctx.scale, [move, positions](std::size_t index) { move(positions[index]); },
-          open, std::nullopt
+      group.addChild(group::row(
+          text("position"),
+          makeDisplaySelect(
+              std::move(labels), selected, ctx.scale,
+              [move, positions](std::size_t index) { move(positions[index]); }, open
+          ),
+          ctx.scale
       ));
-      group.addChild(pieces::titled(text("position"), std::move(places), ctx.scale));
     }
 
     // Extend or mirror, for exactly two enabled displays: either can mirror the other.
@@ -598,8 +622,8 @@ namespace settings {
           : m1                      ? enabled[1]
                                     : (selectedName == enabled[1] ? enabled[0] : enabled[1]);
       const std::string source = target == enabled[0] ? enabled[1] : enabled[0];
-      auto ways = ui::row({.fillWidth = true});
-      ways->addChild(
+      group.addChild(group::row(
+          text("multiple"),
           ui::segmented({
               .options = std::vector<ui::SegmentedOption>{{.label = text("extend")}, {.label = text("mirror")}},
               .selectedIndex = m0 || m1 ? 1U : 0U,
@@ -607,14 +631,14 @@ namespace settings {
               .onChange = [set = ctx.setMirror, target, source](std::size_t index) {
                 set(target, index == 1 ? source : std::string{});
               },
-          })
-      );
-      group.addChild(pieces::titled(text("multiple"), std::move(ways), ctx.scale));
+          }),
+          ctx.scale
+      ));
     }
 
     void addChoice(
         Flex& group, Screen& screen, std::string_view key, std::string_view labelKey,
-        std::initializer_list<std::string_view> values, bool segmented = false, bool under = false
+        std::initializer_list<std::string_view> values, bool segmented = false
     ) {
       const std::string current = screen.property(key);
       std::vector<std::string> labels;
@@ -646,34 +670,26 @@ namespace settings {
       } else {
         control = makeDisplaySelect(std::move(labels), selected, screen.ctx.scale, pick, open, kBesideWidth);
       }
-      if (under) {
-        auto row = ui::row({.fillWidth = true});
-        row->addChild(std::move(control));
-        group.addChild(pieces::titled(text(labelKey), std::move(row), screen.ctx.scale));
-        return;
-      }
-      group.addChild(pieces::line({}, text(labelKey), std::move(control), screen.ctx.scale));
+      group.addChild(group::row(text(labelKey), std::move(control), screen.ctx.scale));
     }
 
     void addSwitch(
         Flex& group, Screen& screen, std::string_view key, std::string_view labelKey, std::string_view on = "true",
-        std::string_view off = "false"
+        std::string_view off = "false", std::string subtitle = {}
     ) {
       const bool open = screen.mine(key);
-      group.addChild(
-          pieces::line(
-              {}, text(labelKey),
-              ui::toggle({
-                  .checked = screen.property(key) == on,
-                  .enabled = open,
-                  .scale = screen.ctx.scale,
-                  .onChange = [set = screen.ctx.setProperty, target = screen.head.name, key = std::string(key),
-                               on = std::string(on),
-                               off = std::string(off)](bool checked) { set(target, key, checked ? on : off); },
-              }),
-              screen.ctx.scale
-          )
-      );
+      group.addChild(group::row(
+          text(labelKey),
+          ui::toggle({
+              .checked = screen.property(key) == on,
+              .enabled = open,
+              .scale = screen.ctx.scale,
+              .onChange = [set = screen.ctx.setProperty, target = screen.head.name, key = std::string(key),
+                           on = std::string(on),
+                           off = std::string(off)](bool checked) { set(target, key, checked ? on : off); },
+          }),
+          screen.ctx.scale, std::move(subtitle)
+      ));
     }
 
     void addNumber(
@@ -684,23 +700,21 @@ namespace settings {
       int value = fallback;
       std::from_chars(current.data(), current.data() + current.size(), value);
       const bool open = screen.mine(key);
-      group.addChild(
-          pieces::line(
-              {}, text(labelKey),
-              ui::stepper({
-                  .minValue = min,
-                  .maxValue = max,
-                  .step = step,
-                  .value = value,
-                  .enabled = open,
-                  .scale = screen.ctx.scale,
-                  .onValueCommitted = [set = screen.ctx.setProperty, target = screen.head.name, key = std::string(key)](
-                                          int committed
-                                      ) { set(target, key, std::to_string(committed)); },
-              }),
-              screen.ctx.scale
-          )
-      );
+      group.addChild(group::row(
+          text(labelKey),
+          ui::stepper({
+              .minValue = min,
+              .maxValue = max,
+              .step = step,
+              .value = value,
+              .enabled = open,
+              .scale = screen.ctx.scale,
+              .onValueCommitted = [set = screen.ctx.setProperty, target = screen.head.name, key = std::string(key)](
+                                      int committed
+                                  ) { set(target, key, std::to_string(committed)); },
+          }),
+          screen.ctx.scale
+      ));
     }
 
     // Built-in panels: what the lid does to the screen, and to the apps.
@@ -710,73 +724,62 @@ namespace settings {
       if (!isBuiltIn(screen.head) || (!screen.hasProperties() && !keepsAwake)) {
         return;
       }
-      auto group = pieces::pairs(ctx.scale);
-      std::string note;
+      Flex& group = group::add(content, text("lid"), ctx.scale);
       if (screen.hasProperties()) {
-        addSwitch(*group, screen, "lid_close", "lid-close", "disable", "keep");
-        note = text("lid-close-subtitle");
+        addSwitch(group, screen, "lid_close", "lid-close", "disable", "keep", text("lid-close-subtitle"));
       }
       if (keepsAwake) {
-        group->addChild(
-            pieces::line(
-                {}, text("lid-keep-awake"),
-                ui::toggle({
-                    .checked = ctx.lidKeepAwake,
-                    .enabled = ctx.lidKeepAwakeAvailable,
-                    .scale = ctx.scale,
-                    .onChange = [set = ctx.setLidKeepAwake](bool on) { set(on); },
-                }),
-                ctx.scale
-            )
-        );
-        note += (note.empty() ? "" : " ")
-            + text(ctx.lidIgnoredByPolicy ? "lid-keep-awake-ignored-subtitle" : "lid-keep-awake-subtitle");
+        group.addChild(group::row(
+            text("lid-keep-awake"),
+            ui::toggle({
+                .checked = ctx.lidKeepAwake,
+                .enabled = ctx.lidKeepAwakeAvailable,
+                .scale = ctx.scale,
+                .onChange = [set = ctx.setLidKeepAwake](bool on) { set(on); },
+            }),
+            ctx.scale, text(ctx.lidIgnoredByPolicy ? "lid-keep-awake-ignored-subtitle" : "lid-keep-awake-subtitle")
+        ));
       }
-      content.addChild(pieces::heading(text("lid"), ctx.scale));
-      content.addChild(std::move(group));
-      content.addChild(pieces::note(std::move(note), ctx.scale));
+      group::rule(group, ctx.scale);
     }
 
     // The display's workspaces: as needed or a fixed count, their axis, and wrap-around.
     void addWorkspaces(Flex& content, Screen& screen, const std::string& of) {
       const float scale = screen.ctx.scale;
-      auto group = pieces::pairs(scale);
+      Flex& group = group::add(content, text("workspaces") + of, scale);
       const std::string workspaces = screen.property("workspaces");
       const bool named = workspaces == "named";
       if (!named) {
         const bool dynamic = workspaces == "dynamic" || workspaces.empty();
         const bool open = screen.mine("workspaces");
-        group->addChild(
-            pieces::line(
-                {}, text("workspace-count"),
-                ui::segmented({
-                    .options =
-                        std::vector<ui::SegmentedOption>{
-                            {.label = text("workspaces-options.dynamic")}, {.label = text("workspaces-options.fixed")}
-                        },
-                    .selectedIndex = dynamic ? 0U : 1U,
-                    .scale = scale,
-                    .enabled = open,
-                    .onChange =
-                        [set = screen.ctx.setProperty, target = screen.head.name, dynamic](std::size_t index) {
-                          if ((index == 0) != dynamic) {
-                            set(target, "workspaces", index == 0 ? "dynamic" : "4");
-                          }
-                        },
-                }),
-                scale
-            )
-        );
+        group.addChild(group::row(
+            text("workspace-count"),
+            ui::segmented({
+                .options =
+                    std::vector<ui::SegmentedOption>{
+                        {.label = text("workspaces-options.dynamic")}, {.label = text("workspaces-options.fixed")}
+                    },
+                .selectedIndex = dynamic ? 0U : 1U,
+                .scale = scale,
+                .enabled = open,
+                .onChange =
+                    [set = screen.ctx.setProperty, target = screen.head.name, dynamic](std::size_t index) {
+                      if ((index == 0) != dynamic) {
+                        set(target, "workspaces", index == 0 ? "dynamic" : "4");
+                      }
+                    },
+            }),
+            scale
+        ));
         if (dynamic) {
-          addNumber(*group, screen, "min_workspaces", "min-workspaces", 1, 64, 1, 1);
+          addNumber(group, screen, "min_workspaces", "min-workspaces", 1, 64, 1, 1);
         } else {
-          addNumber(*group, screen, "workspaces", "workspace-fixed-count", 1, 64, 1, 4);
+          addNumber(group, screen, "workspaces", "workspace-fixed-count", 1, 64, 1, 4);
         }
       }
-      addChoice(*group, screen, "workspace_axis", "workspace-axis", {"vertical", "horizontal"}, true);
-      addSwitch(*group, screen, "cyclic_workspaces", "cyclic-workspaces");
-      content.addChild(pieces::heading(text("workspaces") + of, scale));
-      content.addChild(std::move(group));
+      addChoice(group, screen, "workspace_axis", "workspace-axis", {"vertical", "horizontal"}, true);
+      addSwitch(group, screen, "cyclic_workspaces", "cyclic-workspaces");
+      group::rule(group, scale);
       if (named) {
         content.addChild(pieces::note(text("workspaces-named"), scale));
       }
@@ -814,31 +817,28 @@ namespace settings {
           add(target);
         }
       };
-      group.addChild(
-          pieces::line(
-              {}, text("color-profile"),
-              makeDisplaySelect(std::move(labels), selected, ctx.scale, pick, open, kBesideWidth), ctx.scale
-          )
-      );
+      group.addChild(group::row(
+          text("color-profile"), makeDisplaySelect(std::move(labels), selected, ctx.scale, pick, open, kBesideWidth),
+          ctx.scale
+      ));
     }
 
     void addGames(Flex& content, Screen& screen, const std::string& of) {
       const float scale = screen.ctx.scale;
-      auto group = pieces::pairs(scale);
       const bool profiles = screen.ctx.mirrors->reports(screen.head.name, "color_profile");
+      Flex& group = group::add(content, text(profiles ? "color-games" : "games") + of, scale);
       if (profiles) {
-        addColorProfile(*group, screen);
+        addColorProfile(group, screen);
       }
       if (screen.head.adaptiveSyncReported) {
-        addChoice(*group, screen, "vrr", "vrr", {"disabled", "games", "fullscreen", "always"});
+        addChoice(group, screen, "vrr", "vrr", {"disabled", "games", "fullscreen", "always"});
       }
-      addChoice(*group, screen, "hdr", "hdr", {"off", "on", "auto", "fullscreen"});
+      addChoice(group, screen, "hdr", "hdr", {"off", "on", "auto", "fullscreen"});
       if (screen.property("hdr") != "off") {
-        addNumber(*group, screen, "sdr_white", "sdr-white", 80, 1000, 10, 203);
+        addNumber(group, screen, "sdr_white", "sdr-white", 80, 1000, 10, 203);
       }
-      addSwitch(*group, screen, "tearing", "tearing");
-      content.addChild(pieces::heading(text(profiles ? "color-games" : "games") + of, scale));
-      content.addChild(std::move(group));
+      addSwitch(group, screen, "tearing", "tearing", "true", "false", text("tearing-subtitle"));
+      group::rule(group, scale);
       if (const std::string state = profiles ? screen.property("color_profile_state") : std::string{};
           state == "failed" || state == "hdr") {
         const bool failed = state == "failed";
@@ -848,7 +848,6 @@ namespace settings {
             )
         );
       }
-      content.addChild(pieces::note(text("tearing-subtitle"), scale));
     }
 
     std::string headSummary(
@@ -932,7 +931,8 @@ namespace settings {
               pieces::amountWord(headSummary(head, config, ctx, false), scale)
           )
       );
-      return pieces::line({}, {}, std::move(row), scale);
+      row->setPadding(Tokens::spaceP12 * scale, 0.0F);
+      return row;
     }
 
     std::unique_ptr<Node> makeActionButton(
@@ -948,10 +948,10 @@ namespace settings {
       });
     }
 
-    // The action bar, while there is something to apply or to tell: pinned under the page when the window gives a
-    // footer, so it stays in view while the page scrolls.
+    // The question after a change, or what came of one: pinned under the page when the window gives a footer, so it
+    // stays in view while the page scrolls.
     void addActions(Flex& content, const SettingsDisplaysContext& ctx) {
-      const bool needed = ctx.dirty || ctx.confirmSecondsLeft > 0 || !ctx.error.empty() || !ctx.note.empty();
+      const bool needed = ctx.confirmSecondsLeft > 0 || !ctx.error.empty() || !ctx.note.empty();
       if (!needed) {
         return;
       }
@@ -977,29 +977,12 @@ namespace settings {
             makeActionButton(i18n::tr("settings.displays.keep"), ButtonVariant::Primary, true, scale, ctx.keep)
         );
       } else {
-        const std::string message = !ctx.error.empty() ? ctx.error
-            : ctx.dirty                               ? i18n::tr("settings.displays.pending")
-                                                      : ctx.note;
-        if (!message.empty()) {
-          row->addChild(ui::label({
-              .text = message,
-              .fontSize = Style::fontSizeBody * scale,
-              .color = colorSpecFromRole(ctx.error.empty() ? ColorRole::Label2 : ColorRole::DangerText),
-              .flexGrow = 1.0F,
-          }));
-        } else {
-          row->addChild(ui::spacer());
-        }
-        // Otherwise the bar only tells something.
-        if (ctx.dirty) {
-          const bool idle = !ctx.outputs->busy();
-          row->addChild(
-              makeActionButton(i18n::tr("settings.displays.discard"), ButtonVariant::Default, idle, scale, ctx.discard)
-          );
-          row->addChild(
-              makeActionButton(i18n::tr("settings.displays.apply"), ButtonVariant::Primary, idle, scale, ctx.apply)
-          );
-        }
+        row->addChild(ui::label({
+            .text = !ctx.error.empty() ? ctx.error : ctx.note,
+            .fontSize = Style::fontSizeBody * scale,
+            .color = colorSpecFromRole(ctx.error.empty() ? ColorRole::Label2 : ColorRole::DangerText),
+            .flexGrow = 1.0F,
+        }));
       }
       if (ctx.footer == nullptr) {
         content.addChild(std::move(row));
@@ -1329,8 +1312,8 @@ namespace settings {
     void addScreenPicture(
         Button& tile, Renderer* renderer, const std::string& wallpaper, float tileW, float tileH, float scale
     ) {
-      const float inset = (kRingInset + kDisplayModelBezel) * scale;
-      const float radius = (kDisplayModelRound - kDisplayModelBezel) * scale;
+      const float inset = kRingInset * scale;
+      const float radius = Style::scaledRadius(Tokens::radiusR8, scale);
       const float w = tileW - 2.0F * inset;
       const float h = tileH - 2.0F * inset;
       if (renderer == nullptr || wallpaper.empty() || w <= 0.0F || h <= 0.0F) {
@@ -1374,12 +1357,20 @@ namespace settings {
             .ellipsize = TextEllipsize::End,
         });
       };
+      // The name and size on a dark chip in the middle of the screen.
+      auto chip = ui::column(
+          {.align = FlexAlign::Center,
+           .fill = fixedColorSpec(rgbaHex(0x000000A0)),
+           .radius = Style::scaledRadius(Tokens::radiusR8, scale)},
+          line(face.name, FontWeight::SemiBold), line(face.mode, FontWeight::Normal)
+      );
+      chip->setPadding(Tokens::spaceP4 * scale, Tokens::spaceP8 * scale);
       return ui::column(
           {.align = FlexAlign::Center,
            .justify = FlexJustify::Center,
            .paddingH = Tokens::spaceP4 * scale,
            .flexGrow = 1.0F},
-          line(face.name, FontWeight::SemiBold), line(face.mode, FontWeight::Normal)
+          std::move(chip)
       );
     }
 
@@ -1390,8 +1381,6 @@ namespace settings {
       constexpr float kCanvasHeight = 156.0F;
       constexpr float kCanvasInset = 16.0F;
       const float kCanvasInsetY = Tokens::spaceP8;
-      // Room below for a monitor's stand or a laptop's deck.
-      constexpr float kStandRoom = kDisplayModelStand + 3.0F;
       constexpr float kMaxFaceHeight = kCanvasHeight * 0.7F;
       const float scale = ctx.scale;
       const float canvasWidth =
@@ -1475,15 +1464,14 @@ namespace settings {
       // One display on its own would fill the canvas; it stays the size a display has beside another.
       const float fit = std::min({
           (canvasWidth - 2.0F * kCanvasInset) / static_cast<float>(std::max(1, maxX - minX + 2 * widestActive)),
-          (kCanvasHeight - 2.0F * kCanvasInsetY - kStandRoom) / static_cast<float>(std::max(1, maxY - minY)),
+          (kCanvasHeight - 2.0F * kCanvasInsetY) / static_cast<float>(std::max(1, maxY - minY)),
           kMaxFaceHeight / static_cast<float>(std::max(1, tallest)),
       });
       // With one display on the desktop there is nothing to arrange it against: it can be picked, not dragged.
       const bool canArrange = activeCount >= 2;
       // The layout sits centred in the canvas; a dragged tile may use the canvas margin around it but not leave it.
       const float marginX = std::max(0.0F, canvasWidth - static_cast<float>(maxX - minX) * fit) * 0.5F * scale;
-      const float marginY =
-          std::max(0.0F, kCanvasHeight - kStandRoom - static_cast<float>(maxY - minY) * fit) * 0.5F * scale;
+      const float marginY = std::max(0.0F, kCanvasHeight - static_cast<float>(maxY - minY) * fit) * 0.5F * scale;
       const int snapThreshold = std::max(48, static_cast<int>(std::lround(kCanvasSnapScreenPx / std::max(0.01F, fit))));
       const std::string selectedName = selectedHeadName(ctx);
       const float layoutW = static_cast<float>(maxX - minX) * fit;
@@ -1492,15 +1480,19 @@ namespace settings {
       auto layout = std::make_unique<PositionedLayout>();
       PositionedLayout* layoutPtr = layout.get();
       layout->setDirection(FlexDirection::Vertical);
-      layout->setSize(layoutW * scale, (layoutH + kStandRoom) * scale);
+      layout->setSize(layoutW * scale, layoutH * scale);
       layout->setMinWidth(layoutW * scale);
-      layout->setMinHeight((layoutH + kStandRoom) * scale);
-      // A lower screen paints after a higher one, so it covers the stand that hangs into it.
-      std::vector<DisplayLayoutRect> paintOrder = rects;
-      std::ranges::stable_sort(paintOrder, [](const DisplayLayoutRect& a, const DisplayLayoutRect& b) {
-        return a.y != b.y ? a.y < b.y : a.x < b.x;
+      layout->setMinHeight(layoutH * scale);
+      // Left to right as they stand, the order the arrow keys walk.
+      std::vector<DisplayLayoutRect> order = rects;
+      std::ranges::stable_sort(order, [](const DisplayLayoutRect& a, const DisplayLayoutRect& b) {
+        return a.x != b.x ? a.x < b.x : a.y < b.y;
       });
-      for (const DisplayLayoutRect& r : paintOrder) {
+      std::vector<std::string> walk;
+      for (const DisplayLayoutRect& r : order) {
+        walk.push_back(heads[r.index].name);
+      }
+      for (const DisplayLayoutRect& r : order) {
         const bool selected = heads[r.index].name == selectedName;
         const ColorSpec none = clearColorSpec();
         const Button::ButtonStateColors state{.bg = none, .border = none, .label = none};
@@ -1511,36 +1503,27 @@ namespace settings {
           float pressLayoutY = 0.0F;
           int lastNx = 0;
           int lastNy = 0;
-          bool hovered = false;
           Button* button = nullptr;
-          SvgArt* model = nullptr; // with a ring while hovered
         };
         auto drag = std::make_shared<DragState>();
         const bool positionLocked = locked(ctx, heads[r.index], "position");
         const bool draggable = r.active && !positionLocked && canArrange;
-        const bool builtIn = isBuiltIn(heads[r.index]);
-        const bool held = lidHeld(ctx, heads[r.index]);
-        // A held built-in panel is a laptop with its lid shut; a held or mirroring display shows stripes.
-        DisplayModelScreen screen = DisplayModelScreen::Off;
-        if (r.active) {
-          screen = DisplayModelScreen::Lit;
-        } else if (held && builtIn) {
-          screen = DisplayModelScreen::Closed;
-        } else if (held || mirrorSourceOf(ctx, heads[r.index].name) != nullptr) {
-          screen = DisplayModelScreen::Striped;
-        } else {
-          screen = DisplayModelScreen::Off;
-        }
+        const bool lit = r.active;
         const float tileW = static_cast<float>(r.w) * fit * scale;
         const float tileH = static_cast<float>(r.h) * fit * scale;
-        // A small face has no room for the name and state; the switcher and this tooltip have them.
+        // A small tile has no room for the name and state; this tooltip has them.
         std::string tooltip = tileName(heads[r.index]);
         if (!tags[r.index].empty()) {
           tooltip += " · " + tags[r.index];
         } else if (const OutputMode* m = effectiveMode(heads[r.index], ctx.edits[r.index])) {
           tooltip += std::format(" · {} × {}", m->width, m->height);
         }
-        const Face face{tileName(heads[r.index]), modeName(heads[r.index], ctx.edits[r.index])};
+        const Face face{
+            tileName(heads[r.index]),
+            tags[r.index].empty() ? modeName(heads[r.index], ctx.edits[r.index]) : tags[r.index]
+        };
+        Button::ButtonStateColors under = state;
+        under.border = colorSpecFromRole(ColorRole::Fill3);
         const char* stateGlyph = r.active ? nullptr
             : lidHeld(ctx, heads[r.index])  ? "device-laptop-off"
             : mirrorSourceOf(ctx, heads[r.index].name) != nullptr ? "copy"
@@ -1556,8 +1539,8 @@ namespace settings {
                     Button::ButtonPalette{
                         .borderWidth = Style::focusRingWidth * scale,
                         .normal = state,
-                        .hover = state,
-                        .pressed = state,
+                        .hover = under,
+                        .pressed = under,
                         .disabled = state
                     },
                 .tooltip = std::move(tooltip),
@@ -1612,11 +1595,16 @@ namespace settings {
                       }
                     },
                 .configure =
-                    [drag, layoutPtr, rects, r, fit, unit, scale, minX, minY, restX, restY, snapThreshold, marginX,
-                     marginY, draggable, screen, selected, stateGlyph, tileW, tileH, builtIn, face,
-                     renderer = ctx.renderer, wallpaper = ctx.wallpaper](Button& button) {
+                    [drag, layoutPtr, rects, r, unit, scale, minX, minY, restX, restY, snapThreshold, marginX,
+                     marginY, draggable, selected, lit, stateGlyph, tileW, tileH, face, walk,
+                     name = heads[r.index].name, select = ctx.select, renderer = ctx.renderer,
+                     wallpaper = ctx.wallpaper](Button& button) {
                       drag->button = &button;
-                      button.setTabStop(false);
+                      // One stop for the whole desk, on the chosen screen; the arrows choose its neighbour.
+                      button.setTabStop(selected);
+                      button.setAccessible(
+                          {.role = AccessibleRole::RadioButton, .name = name, .checked = selected, .actionName = "press"}
+                      );
                       button.setDirection(FlexDirection::Vertical);
                       button.setAlign(FlexAlign::Stretch);
                       button.setCursorShape(draggable ? CursorShape::Grab : CursorShape::Pointer);
@@ -1645,7 +1633,6 @@ namespace settings {
                           const float maxPreviewX =
                               (layoutPtr != nullptr ? layoutPtr->width() : 0.0F) + marginX - drag->button->width();
                           const float maxPreviewY = (layoutPtr != nullptr ? layoutPtr->height() : 0.0F)
-                              - kStandRoom * scale
                               + marginY
                               - drag->button->height();
                           drag->button->setPosition(
@@ -1674,66 +1661,52 @@ namespace settings {
                           }
                         });
                       }
-                      // Under the pointer the model shows a faint ring.
-                      const auto hover = [drag](bool on) {
-                        drag->hovered = on;
-                        if (drag->model != nullptr) {
-                          drag->model->redraw();
-                        }
-                      };
-                      button.setOnEnter([hover] { hover(true); });
-                      button.setOnLeave([hover] { hover(false); });
-
-                      // The model in canvas units; its face is the tile inside the selection ring.
-                      const float tileX = (marginX + restX) / scale;
-                      const float tileY = (marginY + restY) / scale;
-                      const DisplayModelSpec spec{
-                          .laptop = builtIn,
-                          .x = tileX + kRingInset,
-                          .y = tileY + kRingInset,
-                          .w = tileW / scale - 2.0F * kRingInset,
-                          .h = tileH / scale - 2.0F * kRingInset,
-                          .screen = screen,
-                          .selected = selected,
-                          .ringOffset = kRingInset - Style::focusRingWidth * 0.5F,
-                          .ringWidth = Style::focusRingWidth,
-                          .accent = colorForRole(ColorRole::Accent),
-                          .stand = colorForRole(ColorRole::Label3),
-                      };
-                      const DisplayModelArt art = displayModelArt(spec);
-                      auto model = std::make_unique<SvgArt>(
-                          [spec, drag](float /*width*/, float /*height*/) {
-                            DisplayModelSpec now = spec;
-                            now.accent = colorForRole(ColorRole::Accent);
-                            now.stand = colorForRole(ColorRole::Label3);
-                            now.hovered = drag->hovered;
-                            return displayModelArt(now).svg;
-                          },
-                          art.w * scale, art.h * scale
+                      const float radius = Style::scaledRadius(Tokens::radiusR8, scale);
+                      button.setCheckBadge(
+                          selected, scale, radius + kRingInset * scale, /*badge=*/false,
+                          colorSpecFromRole(ColorRole::Accent)
                       );
-                      model->setPosition((art.x - tileX) * scale, (art.y - tileY) * scale);
-                      drag->model = model.get();
-                      button.addChild(std::move(model));
-                      if (screen == DisplayModelScreen::Lit) {
+                      if (InputArea* area = button.inputArea(); area != nullptr && selected) {
+                        area->setTabFocusKey("settings.displays.screen");
+                        area->setOnKeyDown([walk, name, select](const InputArea::KeyData& key) {
+                          if (!key.pressed || !select) {
+                            return;
+                          }
+                          const bool back = KeybindMatcher::matches(KeybindAction::Left, key.sym, key.modifiers)
+                              || KeybindMatcher::matches(KeybindAction::Up, key.sym, key.modifiers);
+                          const bool on = KeybindMatcher::matches(KeybindAction::Right, key.sym, key.modifiers)
+                              || KeybindMatcher::matches(KeybindAction::Down, key.sym, key.modifiers);
+                          const auto at = std::ranges::find(walk, name);
+                          if (back && at != walk.begin() && at != walk.end()) {
+                            select(*std::prev(at));
+                          } else if (on && at != walk.end() && std::next(at) != walk.end()) {
+                            select(*std::next(at));
+                          }
+                        });
+                      }
+                      if (lit) {
                         addScreenPicture(button, renderer, wallpaper, tileW, tileH, scale);
-                        if (tileW >= kNamedFace * scale) {
-                          button.addChild(faceText(face, scale));
-                        }
+                      } else {
+                        auto blank = ui::box({
+                            .fill = colorSpecFromRole(ColorRole::Fill2),
+                            .radius = radius,
+                            .width = tileW - 2.0F * kRingInset * scale,
+                            .height = tileH - 2.0F * kRingInset * scale,
+                            .participatesInLayout = false,
+                        });
+                        blank->setHitTestVisible(false);
+                        blank->setPosition(kRingInset * scale, kRingInset * scale);
+                        button.addChild(std::move(blank));
+                      }
+                      if (tileW >= kNamedFace * scale) {
+                        button.addChild(faceText(face, scale));
                       } else if (stateGlyph != nullptr && tileH >= 28.0F * scale) {
-                        button.addChild(
-                            ui::column(
-                                {.align = FlexAlign::Center, .justify = FlexJustify::Center, .flexGrow = 1.0F},
-                                // A shut lid leaves the page showing where the screen was, so there the glyph takes the
-                                // label colour.
-                                ui::glyph(
-                                    {.glyph = stateGlyph,
-                                     .glyphSize = 16.0F * scale,
-                                     .color = screen == DisplayModelScreen::Closed
-                                         ? colorSpecFromRole(ColorRole::Label2)
-                                         : fixedColorSpec(rgbaHex(0xFFFFFF99))}
-                                )
-                            )
-                        );
+                        button.addChild(ui::column(
+                            {.align = FlexAlign::Center, .justify = FlexJustify::Center, .flexGrow = 1.0F},
+                            ui::glyph({.glyph = stateGlyph,
+                                       .glyphSize = 16.0F * scale,
+                                       .color = fixedColorSpec(rgbaHex(0xFFFFFF99))})
+                        ));
                       }
                       button.setParticipatesInLayout(false);
                       button.setPosition(restX, restY);
@@ -1758,61 +1731,6 @@ namespace settings {
     ) {
       const float scale = ctx.scale;
       const auto& heads = ctx.outputs->heads();
-      auto desk = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-      addArrangementCanvas(*desk, ctx);
-
-      std::vector<ui::SegmentedOption> options;
-      std::vector<std::string> names;
-      std::size_t selected = 0;
-      for (const OutputHead& each : heads) {
-        if (each.name == head.name) {
-          selected = names.size();
-        }
-        options.push_back({.label = compactDisplayName(each)});
-        names.push_back(each.name);
-      }
-      auto foot = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale, .fillWidth = true});
-      foot->addChild(
-          ui::segmented({
-              .options = std::move(options),
-              .selectedIndex = selected,
-              .scale = scale,
-              .onChange = [select = ctx.select, names](std::size_t index) {
-                if (select && index < names.size()) {
-                  select(names[index]);
-                }
-              },
-          })
-      );
-      foot->addChild(ui::spacer());
-      const bool onlyEnabled = config.enabled && std::ranges::count_if(ctx.edits, &OutputHeadConfig::enabled) == 1;
-      if (!held) {
-        zwlr_output_mode_v1* fallbackMode = nullptr;
-        if (const OutputMode* mode = defaultMode(head)) {
-          fallbackMode = mode->handle;
-        }
-        foot->addChild(pieces::amountWord(text("in-use"), scale));
-        foot->addChild(
-            ui::toggle({
-                .checked = config.enabled,
-                .enabled = !onlyEnabled && !locked(ctx, head, "enabled"),
-                .scale = scale,
-                .onChange = [edit = ctx.edit, config, fallbackMode](bool enabled) {
-                  OutputHeadConfig next = config;
-                  next.enabled = enabled;
-                  if (enabled && next.mode == nullptr) {
-                    next.mode = fallbackMode;
-                  }
-                  if (enabled && next.scale <= 0.0) {
-                    next.scale = 1.0;
-                  }
-                  edit(std::move(next));
-                },
-            })
-        );
-      }
-      desk->addChild(std::move(foot));
-
       // Two that are on and not the same picture can be moved.
       const auto standing = std::ranges::count_if(heads, [&](const OutputHead& each) {
         const auto at = static_cast<std::size_t>(&each - heads.data());
@@ -1821,12 +1739,17 @@ namespace settings {
             && !lidHeld(ctx, each)
             && mirrorSourceOf(ctx, each.name) == nullptr;
       });
-      content.addChild(
-          pieces::titled(
-              text("desk"), std::move(desk), scale, pieces::Room::Full,
-              standing > 1 ? pieces::amountWord(text("drag-hint"), scale) : nullptr
-          )
+      Flex& card = group::add(
+          content, text("desk"), scale, standing > 1 ? pieces::amountWord(text("drag-hint"), scale) : nullptr
       );
+      auto desk = ui::column({.align = FlexAlign::Stretch, .fillWidth = true});
+      desk->setPadding(Tokens::spaceP12 * scale, 0.0F);
+      addArrangementCanvas(*desk, ctx);
+      card.addChild(std::move(desk));
+
+      addBoth(card, ctx, head.name);
+      group::rule(card, scale);
+      const bool onlyEnabled = config.enabled && std::ranges::count_if(ctx.edits, &OutputHeadConfig::enabled) == 1;
       if (held) {
         const auto other = std::ranges::find_if(heads, [&](const OutputHead& each) {
           const auto at = static_cast<std::size_t>(&each - heads.data());
@@ -1845,75 +1768,165 @@ namespace settings {
       }
     }
 
-    // Night light and the brightness rules, the same for every display.
-    void addForAll(Flex& content, const RowPieces& page, bool automaticShown = false) {
-      const float scale = page.scale();
-      const auto word = [scale](std::string_view key) { return pieces::amountWord(text(key), scale); };
+    void addEntry(Flex& card, const RowPieces& page, const SettingEntry* entry, std::string title) {
+      if (entry != nullptr) {
+        page.add(card, group::row(std::move(title), page.factory().makeEntryControl(*entry), page.scale()), {entry});
+      }
+    }
 
-      auto night = pieces::pairs(scale);
+    // A slider row of the registry between what its ends mean.
+    void addEntrySlider(
+        Flex& card, const RowPieces& page, std::string_view key, std::string title, std::string_view low,
+        std::string_view high
+    ) {
+      const SettingEntry* entry = page.row(key);
+      if (entry == nullptr) {
+        return;
+      }
+      const float scale = page.scale();
+      pieces::Amount amount = page.slider(*entry, title);
+      amount.low = pieces::amountWord(text(low), scale);
+      amount.high = pieces::amountWord(text(high), scale);
+      auto slider = pieces::amount(std::move(amount), scale);
+      slider->setFillWidth(false);
+      slider->setMinWidth(kSliderWidth * scale);
+      page.add(card, group::row(std::move(title), std::move(slider), scale), {entry});
+    }
+
+    // Off takes the screen out of the desk; the only one that is on stays on.
+    std::unique_ptr<Node>
+    inUseSwitch(const SettingsDisplaysContext& ctx, const OutputHead& head, const OutputHeadConfig& config) {
+      const bool onlyEnabled = config.enabled && std::ranges::count_if(ctx.edits, &OutputHeadConfig::enabled) == 1;
+      zwlr_output_mode_v1* fallbackMode = nullptr;
+      if (const OutputMode* mode = defaultMode(head)) {
+        fallbackMode = mode->handle;
+      }
+      return ui::toggle({
+          .checked = config.enabled,
+          .enabled = !onlyEnabled && !locked(ctx, head, "enabled"),
+          .scale = ctx.scale,
+          .onChange = [edit = ctx.edit, config, fallbackMode](bool enabled) {
+            OutputHeadConfig next = config;
+            next.enabled = enabled;
+            if (enabled && next.mode == nullptr) {
+              next.mode = fallbackMode;
+            }
+            if (enabled && next.scale <= 0.0) {
+              next.scale = 1.0;
+            }
+            edit(std::move(next));
+          },
+      });
+    }
+
+    // Night light: on and how warm; "More" holds its hours and the brightness rules.
+    void addForAll(Flex& content, const SettingsDisplaysContext& ctx, const RowPieces& page) {
+      const float scale = page.scale();
+      const bool more = ctx.page->moreNight;
       const auto* hours = page.row("location.custom_schedule");
-      page.line(*night, page.row("nightlight.enabled"), text("night-light"));
-      page.line(*night, hours, text("night-hours"));
-      page.line(*night, page.row("location.sunset"), text("night-from"));
-      page.line(*night, page.row("location.sunrise"), text("night-until"));
-      page.amount(*night, page.row("nightlight.temperature_night"), text("night-evening"), word("warm"), word("cool"));
-      page.amount(*night, page.row("nightlight.temperature_day"), text("night-day"), word("warm"), word("cool"));
-      page.line(*night, page.row("nightlight.force"), text("night-all-day"));
-      page.line(*night, page.row("nightlight.adaptive"), text("night-room"));
-      if (!night->children().empty()) {
-        content.addChild(pieces::heading(text("night"), scale));
-        content.addChild(std::move(night));
-        if (hours != nullptr) {
+      const auto* on = page.row("nightlight.enabled");
+      const auto* warmth = page.row("nightlight.temperature_night");
+      if (on != nullptr || warmth != nullptr) {
+        Flex& night = group::add(
+            content, text("night"), scale,
+            group::more(
+                more ? text("fewer") : text("more"), text("more-night"), scale,
+                [state = ctx.page, rebuild = ctx.rebuild] {
+                  state->moreNight = !state->moreNight;
+                  rebuild();
+                }
+            )
+        );
+        addEntry(night, page, on, text("night-light"));
+        addEntrySlider(night, page, "nightlight.temperature_night", text("night-evening"), "warm", "cool");
+        if (more) {
+          addEntry(night, page, hours, text("night-hours"));
+          addEntry(night, page, page.row("location.sunset"), text("night-from"));
+          addEntry(night, page, page.row("location.sunrise"), text("night-until"));
+          addEntrySlider(night, page, "nightlight.temperature_day", text("night-day"), "warm", "cool");
+          addEntry(night, page, page.row("nightlight.force"), text("night-all-day"));
+          addEntry(night, page, page.row("nightlight.adaptive"), text("night-room"));
+        }
+        group::rule(night, scale);
+        if (more && hours != nullptr) {
           content.addChild(pieces::note(text("night-hours-note"), scale));
         }
       }
-
-      auto levels = pieces::pairs(scale);
-      if (!automaticShown) {
-        page.line(*levels, page.row("brightness.automatic"), text("brightness-room"));
+      // Without night light there is no "More" to stand behind.
+      if (!more && (on != nullptr || warmth != nullptr)) {
+        return;
       }
-      page.line(*levels, page.row("brightness.sync_all_monitors"), text("brightness-same"));
+      auto rules = ui::column({.align = FlexAlign::Stretch, .gap = metrics::kGroupNameGap * scale});
+      Flex& levels = group::add(*rules, text("brightness-heading"), scale);
+      const std::size_t empty = levels.children().size();
+      addEntry(levels, page, page.row("brightness.automatic"), text("brightness-room"));
+      addEntry(levels, page, page.row("brightness.sync_all_monitors"), text("brightness-same"));
       const auto* cable = page.row("brightness.enable_ddcutil");
-      page.line(*levels, cable, text("brightness-cable"));
-      page.line(*levels, page.row("brightness.scheduled"), text("brightness-hours"));
-      page.amount(
-          *levels, page.row("brightness.minimum_brightness"), text("brightness-least"), word("dim"), word("bright")
-      );
-      page.amount(*levels, page.row("brightness.scheduled_day"), text("night-day"), word("dim"), word("bright"));
-      page.amount(*levels, page.row("brightness.scheduled_night"), text("night-evening"), word("dim"), word("bright"));
-      if (!levels->children().empty()) {
-        content.addChild(pieces::heading(text("brightness-heading"), scale));
-        content.addChild(std::move(levels));
-        const auto* toggle = cable != nullptr ? std::get_if<ToggleSetting>(&cable->control) : nullptr;
-        content.addChild(
-            pieces::note(toggle != nullptr && !toggle->enabled ? cable->subtitle : text("brightness-note"), scale)
-        );
+      addEntry(levels, page, cable, text("brightness-cable"));
+      addEntry(levels, page, page.row("brightness.scheduled"), text("brightness-hours"));
+      addEntrySlider(levels, page, "brightness.minimum_brightness", text("brightness-least"), "dim", "bright");
+      addEntrySlider(levels, page, "brightness.scheduled_day", text("night-day"), "dim", "bright");
+      addEntrySlider(levels, page, "brightness.scheduled_night", text("night-evening"), "dim", "bright");
+      if (levels.children().size() == empty) {
+        return;
       }
+      group::rule(levels, scale);
+      const auto* toggle = cable != nullptr ? std::get_if<ToggleSetting>(&cable->control) : nullptr;
+      rules->addChild(
+          pieces::note(toggle != nullptr && !toggle->enabled ? cable->subtitle : text("brightness-note"), scale)
+      );
+      content.addChild(std::move(rules));
+    }
+
+    // Whether the search result being shown stands behind "More" of the screen.
+    bool searchedBehindScreen(const SettingsDisplaysContext& ctx) {
+      const auto* place = settingsPlaceFromId(ctx.highlight);
+      if (place == nullptr || place->part != "displays") {
+        return false;
+      }
+      constexpr std::array<std::string_view, 6> kShown{
+          "", "settings.displays.size", "settings.displays.resolution", "settings.displays.refresh-rate",
+          "settings.displays.brightness", "settings.displays.multiple"
+      };
+      return !std::ranges::contains(kShown, place->label);
+    }
+
+    bool searchedBehindNight(const SettingsDisplaysContext& ctx, const RowPieces& page) {
+      for (const std::string_view key :
+           {"location.custom_schedule", "location.sunset", "location.sunrise", "nightlight.temperature_day",
+            "nightlight.force", "nightlight.adaptive", "brightness.automatic", "brightness.sync_all_monitors",
+            "brightness.enable_ddcutil", "brightness.scheduled", "brightness.minimum_brightness",
+            "brightness.scheduled_day", "brightness.scheduled_night"}) {
+        if (const auto* entry = page.row(key); entry != nullptr && settingEntryKey(*entry) == ctx.highlight) {
+          return true;
+        }
+      }
+      return false;
     }
 
   } // namespace
 
   void addSettingsDisplays(Flex& content, const SettingsDisplaysContext& ctx) {
     const RowPieces page(*ctx.factory, ctx.rows);
+    DisplaysPageState& state = *ctx.page;
+    state.moreScreen = state.moreScreen || searchedBehindScreen(ctx);
+    state.moreNight = state.moreNight || searchedBehindNight(ctx, page);
     if (ctx.outputs == nullptr || !ctx.outputs->ready()) {
       content.addChild(pieces::note(text("unavailable"), ctx.scale));
-      addForAll(content, page);
+      addForAll(content, ctx, page);
       return;
     }
     const auto& heads = ctx.outputs->heads();
     const std::string selectedName = selectedHeadName(ctx);
     const auto at = static_cast<std::size_t>(std::ranges::find(heads, selectedName, &OutputHead::name) - heads.begin());
     if (at >= heads.size() || at >= ctx.edits.size()) {
-      addForAll(content, page);
+      addForAll(content, ctx, page);
       addActions(content, ctx);
       return;
     }
     Screen screen{.ctx = ctx, .head = heads[at], .config = ctx.edits[at]};
     const bool several = heads.size() > 1;
     const bool held = lidHeld(ctx, screen.head);
-    if (several) {
-      addDesk(content, ctx, screen.head, screen.config, held);
-    }
     const auto tellLocked = [&] {
       if (std::exchange(screen.anyLocked, false)) {
         content.addChild(
@@ -1925,31 +1938,52 @@ namespace settings {
     const bool shown = screen.config.enabled && !held;
     // A mirror is scaled to fit and has no place on the desktop, so only its mode and rotation matter.
     const bool mirror = mirrorSourceOf(ctx, screen.head.name) != nullptr;
-    if (shown) {
-      auto group = pieces::pairs(ctx.scale);
-      if (!several) {
-        group->addChild(onlyDisplay(screen.head, screen.config, ctx));
+    const bool more = state.moreScreen;
+    if (several) {
+      addDesk(content, ctx, screen.head, screen.config, held);
+    } else {
+      group::add(content, text("your-screen"), ctx.scale).addChild(onlyDisplay(screen.head, screen.config, ctx));
+    }
+    if (!held) {
+      auto tools = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP12 * ctx.scale});
+      if (shown) {
+        tools->addChild(group::more(
+            more ? text("fewer") : text("more"), text("more-screen"), ctx.scale,
+            [page = ctx.page, rebuild = ctx.rebuild] {
+              page->moreScreen = !page->moreScreen;
+              rebuild();
+            }
+        ));
       }
-      addBoth(*group, ctx, screen.head.name);
-      if (!mirror) {
-        addPlacement(*group, screen);
-        addSize(*group, screen);
+      if (several) {
+        tools->addChild(pieces::amountWord(text("in-use"), ctx.scale));
+        tools->addChild(inUseSwitch(ctx, screen.head, screen.config));
       }
-      addMode(*group, screen);
-      addBrightness(*group, screen);
-      if (isBuiltIn(screen.head)) {
-        page.line(*group, page.row("brightness.automatic"), text("brightness-room"));
-      }
-      addRotation(*group, screen);
-      // Reported by a panel that can turn with the computer.
-      const bool canTurn = screen.hasProperties() && !screen.property("rotation").empty();
-      if (canTurn) {
-        addChoice(*group, screen, "auto_rotate", "auto-rotate", {"tablet", "always", "never"}, true, true);
-      }
-      if (!mirror && !screen.hasProperties() && screen.head.adaptiveSyncReported) {
-        group->addChild(
-            pieces::line(
-                {}, text("adaptive-sync"),
+      Flex& card = group::add(content, compactDisplayName(screen.head), ctx.scale, std::move(tools));
+      if (!shown) {
+        card.addChild(group::row(text("screen"), page_rows::valueText(text("off"), ctx.scale), ctx.scale));
+      } else {
+        if (!mirror) {
+          addSize(card, screen, more);
+        }
+        addBrightness(card, screen);
+        if (isBuiltIn(screen.head)) {
+          addEntry(card, page, page.row("brightness.automatic"), text("brightness-room"));
+        }
+        addMode(card, screen);
+        // Reported by a panel that can turn with the computer.
+        const bool canTurn = screen.hasProperties() && !screen.property("rotation").empty();
+        if (more) {
+          if (!mirror) {
+            addPlacement(card, screen);
+          }
+          addRotation(card, screen);
+          if (canTurn) {
+            addChoice(card, screen, "auto_rotate", "auto-rotate", {"tablet", "always", "never"}, true);
+          }
+          if (!mirror && !screen.hasProperties() && screen.head.adaptiveSyncReported) {
+            card.addChild(group::row(
+                text("adaptive-sync"),
                 ui::toggle({
                     .checked = screen.config.adaptiveSync,
                     .scale = ctx.scale,
@@ -1961,23 +1995,26 @@ namespace settings {
                         },
                 }),
                 ctx.scale
-            )
-        );
+            ));
+          }
+        }
+        group::rule(card, ctx.scale);
+        if (more && canTurn && turnsByItself(screen)) {
+          content.addChild(pieces::note(text("auto-rotate-on"), ctx.scale));
+        }
+        tellLocked();
       }
-      content.addChild(std::move(group));
-      if (canTurn && turnsByItself(screen)) {
-        content.addChild(pieces::note(text("auto-rotate-on"), ctx.scale));
-      }
-      tellLocked();
     }
-    addForAll(content, page, shown && isBuiltIn(screen.head));
-    addLid(content, screen);
-    if (shown && !mirror && screen.hasProperties()) {
+    if (held || more) {
+      addLid(content, screen);
+    }
+    if (more && shown && !mirror && screen.hasProperties()) {
       const std::string of = several ? std::format(", {}", compactDisplayName(screen.head)) : std::string{};
       addWorkspaces(content, screen, of);
       addGames(content, screen, of);
     }
     tellLocked();
+    addForAll(content, ctx, page);
     addActions(content, ctx);
   }
 

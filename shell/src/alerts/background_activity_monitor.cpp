@@ -82,13 +82,7 @@ BackgroundActivityMonitor::BackgroundActivityMonitor(
     ActivityMonitor& activity, ActivityActions& actions, BackgroundWarningState& state, NotificationManager& notifications,
     Hooks hooks
 )
-    : m_activity(activity), m_actions(actions), m_state(state), m_notifications(notifications), m_hooks(std::move(hooks)) {
-  m_notifications.addInternalActionCallback(
-      [this](std::uint32_t id, const std::string& action, const std::string& token, const std::string& /*sender*/) {
-        onAction(id, action, token);
-      }
-  );
-}
+    : m_activity(activity), m_actions(actions), m_state(state), m_notifications(notifications), m_hooks(std::move(hooks)) {}
 
 void BackgroundActivityMonitor::start() {
   if (m_started) {
@@ -132,22 +126,25 @@ void BackgroundActivityMonitor::notifyPortalBackground(const std::string& appId,
     finding.rowKey = appId;
     finding.name = name.empty() ? appId : name;
     finding.units = rowUnits(appId);
-    NotificationRequest request;
-    request.appName = i18n::tr("notifications.internal.activity");
-    request.summary = i18n::tr("notifications.internal.activity-background-title", "name", finding.name);
-    request.body = i18n::tr("notifications.internal.activity-portal-body");
-    request.origin = NotificationOrigin::Internal;
-    request.persistInHistory = true;
-    request.icon = std::string("andromeda-glyph:activity");
-    if (!finding.units.empty()) {
-      request.actions = {"stop", i18n::tr("notifications.internal.activity-stop")};
-    }
-    request.actions.push_back("show");
-    request.actions.push_back(i18n::tr("notifications.internal.activity-show"));
     kLog.info("portal background: {} ({} units)", appId, finding.units.size());
-    if (const std::uint32_t id = m_notifications.addOrReplace(std::move(request)); id != 0) {
-      m_posted[id] = {std::move(finding)};
+    const std::string title = i18n::tr("notifications.internal.activity-background-title", "name", finding.name);
+    const bool stoppable = !finding.units.empty();
+    const NoticeTarget row = NoticeTarget::Activity{finding.rowKey};
+    const auto one = std::make_shared<const std::vector<Finding>>(std::vector<Finding>{std::move(finding)});
+    std::vector<NoticeButton> buttons;
+    if (stoppable) {
+      buttons.push_back(button("stop", "notifications.internal.activity-stop", one));
     }
+    buttons.push_back({"show", i18n::tr("notifications.internal.activity-show"), row});
+    (void)m_notifications.addInternal(
+        {.appName = i18n::tr("notifications.internal.activity"),
+         .summary = title,
+         .body = i18n::tr("notifications.internal.activity-portal-body"),
+         .target = row,
+         .buttons = std::move(buttons),
+         .persistInHistory = true,
+         .icon = "andromeda-glyph:activity"}
+    );
   });
 }
 
@@ -375,16 +372,17 @@ std::vector<BackgroundActivityMonitor::Finding> BackgroundActivityMonitor::evalu
 }
 
 void BackgroundActivityMonitor::notify(std::vector<Finding> findings) {
-  const auto post = [this](std::string summary, std::string body, std::vector<std::string> actions) {
-    NotificationRequest request;
-    request.appName = i18n::tr("notifications.internal.activity");
-    request.summary = std::move(summary);
-    request.body = std::move(body);
-    request.origin = NotificationOrigin::Internal;
-    request.persistInHistory = true;
-    request.icon = std::string("andromeda-glyph:activity");
-    request.actions = std::move(actions);
-    return m_notifications.addOrReplace(std::move(request));
+  const auto post = [this](std::string summary, std::string body, NoticeTarget target,
+                           std::vector<NoticeButton> buttons) {
+    (void)m_notifications.addInternal(
+        {.appName = i18n::tr("notifications.internal.activity"),
+         .summary = std::move(summary),
+         .body = std::move(body),
+         .target = std::move(target),
+         .buttons = std::move(buttons),
+         .persistInHistory = true,
+         .icon = "andromeda-glyph:activity"}
+    );
   };
 
   for (const auto& finding : findings) {
@@ -400,46 +398,51 @@ void BackgroundActivityMonitor::notify(std::vector<Finding> findings) {
         names += (i == 0 ? "" : i + 1 == std::min(findings.size(), kGroupAt) ? " and " : ", ") + findings[i].name;
       }
     }
-    const std::uint32_t id = post(
-        i18n::tr("notifications.internal.activity-grouped-title", "count", std::to_string(findings.size())),
-        i18n::tr("notifications.internal.activity-grouped-body", "names", names, "memory", memoryText(memory)),
-        {"default", i18n::tr("notifications.internal.activity-show"), "show", i18n::tr("notifications.internal.activity-show"),
-         "ignore-all", i18n::tr("notifications.internal.activity-ignore-all")}
+    const std::string title =
+        i18n::tr("notifications.internal.activity-grouped-title", "count", std::to_string(findings.size()));
+    const std::string body =
+        i18n::tr("notifications.internal.activity-grouped-body", "names", names, "memory", memoryText(memory));
+    const NoticeTarget first = NoticeTarget::Activity{findings.front().rowKey};
+    const auto group = std::make_shared<const std::vector<Finding>>(std::move(findings));
+    post(
+        title, body, first,
+        {{"show", i18n::tr("notifications.internal.activity-show"), first},
+         button("ignore-all", "notifications.internal.activity-ignore-all", group)}
     );
-    if (id != 0) {
-      m_posted[id] = std::move(findings);
-    }
     return;
   }
   for (auto& finding : findings) {
     const std::string body = reasonText(RowState{.verdict = finding.verdict, .atLogin = finding.atLogin}, finding.memoryBytes);
-    std::vector<std::string> actions;
-    if (finding.verdict.finding == BackgroundVerdict::Finding::Duplicate) {
-      actions = {"stop-disable", i18n::tr("notifications.internal.activity-stop-dont-start"), "keep",
-                 i18n::tr("notifications.internal.activity-keep")};
+    const std::string title = i18n::tr("notifications.internal.activity-background-title", "name", finding.name);
+    const bool duplicate = finding.verdict.finding == BackgroundVerdict::Finding::Duplicate;
+    const bool atLogin = finding.atLogin;
+    const NoticeTarget row = NoticeTarget::Activity{finding.rowKey};
+    const auto one = std::make_shared<const std::vector<Finding>>(std::vector<Finding>{std::move(finding)});
+    std::vector<NoticeButton> buttons;
+    if (duplicate) {
+      buttons = {button("stop-disable", "notifications.internal.activity-stop-dont-start", one),
+                 button("keep", "notifications.internal.activity-keep", one)};
     } else {
-      actions = {"stop", i18n::tr("notifications.internal.activity-stop")};
-      if (finding.atLogin) {
-        actions.insert(actions.end(), {"disable", i18n::tr("notifications.internal.activity-dont-start")});
+      buttons = {button("stop", "notifications.internal.activity-stop", one)};
+      if (atLogin) {
+        buttons.push_back(button("disable", "notifications.internal.activity-dont-start", one));
       }
-      actions.insert(actions.end(), {"show", i18n::tr("notifications.internal.activity-show")});
+      buttons.push_back({"show", i18n::tr("notifications.internal.activity-show"), row});
     }
-    const std::uint32_t id = post(
-        i18n::tr("notifications.internal.activity-background-title", "name", finding.name), std::move(body), std::move(actions)
-    );
-    if (id != 0) {
-      m_posted[id] = {std::move(finding)};
-    }
+    post(title, body, row, std::move(buttons));
   }
 }
 
-void BackgroundActivityMonitor::onAction(std::uint32_t id, const std::string& action, const std::string& activationToken) {
-  const auto it = m_posted.find(id);
-  if (it == m_posted.end()) {
-    return;
-  }
-  const std::vector<Finding> findings = std::move(it->second);
-  m_posted.erase(it);
+NoticeButton BackgroundActivityMonitor::button(
+    std::string action, const char* label, std::shared_ptr<const std::vector<Finding>> findings
+) {
+  return {
+      action, i18n::tr(label),
+      [this, action, findings = std::move(findings)](std::uint32_t, const std::string&) { act(*findings, action); }
+  };
+}
+
+void BackgroundActivityMonitor::act(const std::vector<Finding>& findings, const std::string& action) {
   const auto logResult = [](const std::string& what, const std::string& unit) {
     return [what, unit](const ActivityActionResult& result) {
       if (!result.ok) {
@@ -448,12 +451,6 @@ void BackgroundActivityMonitor::onAction(std::uint32_t id, const std::string& ac
     };
   };
   for (const auto& finding : findings) {
-    if (action == "show" || action == "default") {
-      if (m_hooks.showActivity) {
-        m_hooks.showActivity(finding.rowKey, activationToken);
-      }
-      return; // one window for the whole group
-    }
     if (action == "keep" || action == "ignore-all") {
       m_state.setIgnored(finding.rowKey, true);
       continue;

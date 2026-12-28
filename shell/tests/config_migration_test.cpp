@@ -712,9 +712,8 @@ namespace {
       "control_center_button"
   };
   const std::vector<std::string> kDefaultIslandEnd = {
-      "tray",           "shelf",          "clipboard",          "screenshot",      "island_break",       "typing_language",
-      "island_network", "island_bluetooth", "island_volume",    "island_battery",  "notifications",      "on_screen_keyboard",
-      "control_center_button"
+      "tray", "shelf", "clipboard", "screenshot", "on_screen_keyboard", "island_break", "typing_language", "island_network",
+      "island_bluetooth", "island_volume", "island_battery", "notifications", "control_center_button"
   };
 
   BarConfig resolveBar(const BarConfig& base) {

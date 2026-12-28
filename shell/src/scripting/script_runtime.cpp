@@ -155,10 +155,10 @@ namespace scripting {
           kLog.info("{}", effect.title);
           break;
         case ScriptSideEffectKind::NotifyInfo:
-          notify::info(kShellNotificationAppName, effect.title, effect.body);
+          notify::info(kShellNotificationAppName, effect.title, effect.body, NoticeTarget::Nothing{});
           break;
         case ScriptSideEffectKind::NotifyError:
-          notify::error(kShellNotificationAppName, effect.title, effect.body);
+          notify::error(kShellNotificationAppName, effect.title, effect.body, NoticeTarget::SettingsPage{"plugins"});
           break;
         case ScriptSideEffectKind::CopyToClipboard:
           if (clipboard == nullptr || !clipboard->copyText(effect.title, effect.body)) {
@@ -1026,7 +1026,8 @@ namespace scripting {
         const std::string bodyKey =
             reason == "timeouts" ? "plugins.auto-disabled.body-timeouts" : "plugins.auto-disabled.body-errors";
         notify::error(
-            kShellNotificationAppName, i18n::tr("plugins.auto-disabled.title"), i18n::tr(bodyKey, "plugin", name)
+            kShellNotificationAppName, i18n::tr("plugins.auto-disabled.title"), i18n::tr(bodyKey, "plugin", name),
+            NoticeTarget::SettingsPage{"plugins"}
         );
       });
     }

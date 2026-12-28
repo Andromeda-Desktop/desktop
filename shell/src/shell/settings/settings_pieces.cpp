@@ -2,6 +2,7 @@
 
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_selection_style.h"
 #include "ui/builders.h"
 #include "ui/controls/button.h"
@@ -137,7 +138,8 @@ namespace settings::pieces {
     // Four become two before they become one, so no row ends with a hole that a wider one had not.
     std::size_t columns = std::min(m_columns, shown.size());
     const auto columnWidth = [&] {
-      return std::floor((width - gap() * static_cast<float>(columns - 1)) / static_cast<float>(columns));
+      const float room = width - paddingLeft() - paddingRight();
+      return std::floor((room - gap() * static_cast<float>(columns - 1)) / static_cast<float>(columns));
     };
     while (columns > 1 && columnWidth() < m_minColumn) {
       columns /= 2;
@@ -145,7 +147,7 @@ namespace settings::pieces {
     const float column = columnWidth();
     LayoutConstraints constraints;
     constraints.setExactWidth(column);
-    float y = 0.0F;
+    float y = paddingTop();
     for (std::size_t row = 0; row < shown.size(); row += columns) {
       const std::size_t end = std::min(row + columns, shown.size());
       float height = 0.0F;
@@ -154,13 +156,13 @@ namespace settings::pieces {
       }
       y += row > 0 ? gap() : 0.0F;
       for (std::size_t i = row; arrangeChildren && i < end; ++i) {
-        const float left = static_cast<float>(i - row) * (column + gap());
+        const float left = paddingLeft() + static_cast<float>(i - row) * (column + gap());
         const float x = mirrorInRtl() && Style::rtl() ? width - left - column : left;
         shown[i]->arrange(renderer, LayoutRect{.x = x, .y = y, .width = column, .height = height});
       }
       y += height;
     }
-    return y;
+    return y + paddingBottom();
   }
 
   std::unique_ptr<Grid> pairs(float scale) {
@@ -183,18 +185,9 @@ namespace settings::pieces {
     row->setFillWidth(true);
     // With the page's gap of 16 on both sides: 28 above, 8 under it.
     row->setPadding(Tokens::spaceP12 * scale, 0.0F, 0.0F, 0.0F);
-    row->addChild(
-        ui::label({
-            .text = std::move(text),
-            .fontSize = Style::fontSizeCaption * scale,
-            .fontWeight = FontWeight::SemiBold,
-            .color = colorSpecFromRole(ColorRole::Label2),
-            .flexGrow = 1.0F,
-        })
-    );
-    if (trailing != nullptr) {
-      row->addChild(std::move(trailing));
-    }
+    auto name = group::name(std::move(text), scale, std::move(trailing));
+    name->setFlexGrow(1.0F);
+    row->addChild(std::move(name));
     return row;
   }
 
@@ -319,31 +312,6 @@ namespace settings::pieces {
     });
   }
 
-  std::unique_ptr<Flex> listed(std::string title, std::vector<ListRow> rows, std::unique_ptr<Node> foot, float scale) {
-    auto piece = plate(FlexDirection::Vertical, scale);
-    piece->setAlign(FlexAlign::Stretch);
-    piece->setGap(Tokens::spaceP8 * scale);
-    piece->setPadding(
-        Tokens::spaceP16 * scale, Tokens::spaceP4 * scale, Tokens::spaceP12 * scale, Tokens::spaceP4 * scale
-    );
-    const auto inset = [&](std::unique_ptr<Node> node) {
-      auto line = ui::row({.align = FlexAlign::Center, .paddingH = Tokens::spaceP12 * scale, .fillWidth = true});
-      node->setFlexGrow(1.0F);
-      line->addChild(std::move(node));
-      return line;
-    };
-    piece->addChild(inset(name(std::move(title), FontWeight::SemiBold, scale)));
-    auto list = ui::column({.align = FlexAlign::Stretch, .gap = Tokens::spaceP4 * scale, .flexGrow = 1.0F});
-    for (ListRow& row : rows) {
-      list->addChild(listRow(std::move(row), scale));
-    }
-    piece->addChild(std::move(list));
-    if (foot != nullptr) {
-      piece->addChild(inset(std::move(foot)));
-    }
-    return piece;
-  }
-
   std::unique_ptr<Flex>
   titled(std::string title, std::unique_ptr<Node> control, float scale, Room room, std::unique_ptr<Node> trailing) {
     const bool tight = room == Room::Tight;
@@ -454,11 +422,15 @@ namespace settings::pieces {
       row->addChild(
           ui::button({
               .text = chip.label,
+              .glyph = chip.glyph.empty() ? std::nullopt : std::optional{chip.glyph},
               .fontSize = Style::fontSizeBody * scale,
-              .variant = ButtonVariant::Ghost,
+              .glyphSize = Tokens::sizeSymbolInline * scale,
+              .variant = chip.on ? ButtonVariant::Primary : ButtonVariant::Ghost,
               .customPalette = chip.on
-                  ? selectedRowPalette(selectionStyle().highlightFill, colorSpecFromRole(ColorRole::AccentText))
-                  : selectedRowPalette(colorSpecFromRole(ColorRole::Fill1), colorSpecFromRole(ColorRole::Label2)),
+                  ? std::nullopt
+                  : std::optional{selectedRowPalette(
+                        colorSpecFromRole(ColorRole::Fill1), colorSpecFromRole(ColorRole::Label2)
+                    )},
               .minHeight = Tokens::sizeControlS * scale,
               .paddingV = 0.0F,
               .paddingH = Tokens::spaceP12 * scale,

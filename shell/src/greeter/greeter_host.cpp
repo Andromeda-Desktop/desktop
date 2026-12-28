@@ -133,6 +133,7 @@ namespace {
     OskLook keyboardLook = OskLook::Backlit;
     OnScreenKeyboardOpen keyboardOpen = OnScreenKeyboardOpen::Touch;
     std::string language; // empty = the system language
+    float uiScale = Tokens::interfaceDefaultScale;
     // The lock clock's gradient ink, packed 0xRRGGBBAA; 0 = not synced.
     std::uint32_t clockInkFrom = 0;
     std::uint32_t clockInkTo = 0;
@@ -186,6 +187,7 @@ namespace {
         }
       }
       config.language = lock->language;
+      config.uiScale = static_cast<float>(lock->uiScale.value_or(config.uiScale));
       const auto ink = [](std::string_view hex) -> std::uint32_t {
         std::uint32_t rgb = 0;
         if (hex.size() != 7 || std::from_chars(hex.data() + 1, hex.data() + 7, rgb, 16).ec != std::errc{}) {
@@ -840,8 +842,9 @@ namespace {
         view.ryoku->setPasswordLength(codepointCount(m_password));
         view.ryoku->layout(renderer, w, h);
         view.chrome.setState(chromeState(view));
-        view.chrome.layout(renderer, w, h, 1.0F, view.keyboard.top(w, h, 1.0F), view.keyboard.width(w, h, 1.0F));
-        view.keyboard.layout(renderer, w, h, 1.0F);
+        const float scale = m_config.uiScale;
+        view.chrome.layout(renderer, w, h, scale, view.keyboard.top(w, h, scale), view.keyboard.width(w, h, scale));
+        view.keyboard.layout(renderer, w, h, scale);
         return;
       }
       AuthColumn::State state;
@@ -888,23 +891,23 @@ namespace {
           .layout = authLayoutFromName(m_config.layout),
           .sw = w,
           .sh = h,
-          .scale = 1.0F,
+          .scale = m_config.uiScale,
           .pointerMoved = m_pointerMoved,
           .greeting = !state.greetingText.empty(),
           .logo = state.logo,
-          .keyboardTop = view.keyboard.top(w, h, 1.0F),
+          .keyboardTop = view.keyboard.top(w, h, m_config.uiScale),
       };
       input.clockSize = clockSizeFor(m_config.clockSize);
       input.clockFill = clockFillsSpace(m_config.clockSize);
       input.clockLines = std::max<int>(1, static_cast<int>(state.clockLines.size()));
       view.auth.setState(std::move(state));
       const AuthPlacement place = placeAuth(input);
-      view.auth.layout(renderer, place, w, 1.0F);
+      view.auth.layout(renderer, place, w, m_config.uiScale);
       view.clockGlass.sync(m_wayland, *view.surface, renderer, view.auth);
       view.chrome.setVisible(place.chrome);
       view.chrome.setState(chromeState(view));
-      view.chrome.layout(renderer, w, h, 1.0F, input.keyboardTop, view.keyboard.width(w, h, 1.0F));
-      view.keyboard.layout(renderer, w, h, 1.0F);
+      view.chrome.layout(renderer, w, h, m_config.uiScale, input.keyboardTop, view.keyboard.width(w, h, m_config.uiScale));
+      view.keyboard.layout(renderer, w, h, m_config.uiScale);
     }
 
     // greetd is strictly one request, one reply: Creating -> (Waiting) -> Posting -> Starting, or Cancelling -> Creating

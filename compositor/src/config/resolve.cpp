@@ -326,7 +326,8 @@ namespace andromeda {
         resolved.cornerRadius = std::max(config.appearance.cornerRadius, static_cast<int>(Tokens::radiusR20));
       }
     }
-    if (appId == "dev.andromeda.Calculator") {
+    // Built-in rule: the Calculator and Settings are windows of their own size in every layout.
+    if (appId == "dev.andromeda.Calculator" || appId == "dev.andromeda.Settings") {
       resolved.defaultFloating = true;
     }
     // Built-in rule: Notes' "On top" window opens pinned.

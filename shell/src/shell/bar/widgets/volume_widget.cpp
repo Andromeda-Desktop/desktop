@@ -34,7 +34,7 @@ void VolumeWidget::create() {
         ui::glyph({
             .out = &m_glyph,
             .glyph = glyphName(1.0F, false),
-            .glyphSize = Style::baseGlyphSize * m_contentScale,
+            .glyphSize = Tokens::componentBarIcon * m_contentScale,
             .color = widgetIconColorOr(colorSpecFromRole(ColorRole::Label1)),
         })
     );
@@ -151,7 +151,7 @@ void VolumeWidget::syncState(Renderer& renderer) {
     widget_custom_image::sync(*m_image, renderer, m_customImage, m_contentScale, iconInk);
   } else if (m_glyph != nullptr) {
     m_glyph->setGlyph(glyphName(volume, muted, effectsProfile));
-    m_glyph->setGlyphSize(Style::baseGlyphSize * m_contentScale);
+    m_glyph->setGlyphSize(Tokens::componentBarIcon * m_contentScale);
     m_glyph->setColor(iconInk);
     m_glyph->measure(renderer);
   }

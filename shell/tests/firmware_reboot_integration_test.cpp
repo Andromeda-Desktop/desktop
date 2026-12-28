@@ -138,7 +138,7 @@ label = "Restart to firmware now"
     TEST_CHECK(file.good());
   }
   ConfigService config;
-  service_notice::setSink([&](service_notice::Level level, std::string, std::string title, std::string body) {
+  service_notice::setSink([&](service_notice::Level level, std::string, std::string title, std::string body, NoticeTarget) {
     notices.push_back({level, std::move(title), std::move(body)});
   });
 

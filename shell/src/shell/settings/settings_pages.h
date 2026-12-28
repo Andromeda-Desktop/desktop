@@ -13,16 +13,20 @@ namespace settings {
 
   enum class PageGroup : std::uint8_t { Desktop, Devices, Connections, WindowsAndApps, Computer };
   inline constexpr std::size_t kPageGroupCount = 5;
-  // The first screen, which lists every page. It is no page itself: settingsPageFromId does not know it.
+  // The list of every page, in a window with no sidebar. It is no page itself: settingsPageFromId does not know it.
   inline constexpr std::string_view kSettingsHome = "home";
+  // The page that opens when none was open before.
+  inline constexpr std::string_view kFirstSettingsPage = "appearance";
 
-  // One name in the sidebar and on the first screen.
+  // One name in the sidebar and in that list.
   struct SettingsPage {
     std::string_view id;
     PageGroup group;
     std::string_view glyph;
     // False for pages reached from another page or a button.
     bool listed = true;
+    // The listed page that leads here: the sidebar keeps it selected and Back returns to it.
+    std::string_view parent = {};
   };
 
   // A page is made of one or more parts, drawn one under the other: "Keyboard" and "Mouse and Touchpad" make "Keyboard
@@ -31,6 +35,8 @@ namespace settings {
     std::string_view id;
     std::string_view page;
     std::span<const SettingsSection> sections = {};
+    // Set for a part that opens from a row: it is closed until its row is pressed, and this is the row's symbol.
+    std::string_view rowGlyph = {};
   };
 
   [[nodiscard]] std::span<const SettingsPage> settingsPages();
@@ -70,6 +76,11 @@ namespace settings {
   [[nodiscard]] std::string settingRowKey(const SettingEntry& entry);
   // The part that shows `entry`: its section's part, unless a path rule moves it (night light to Displays).
   [[nodiscard]] const SettingsPart& settingsPartForEntry(const SettingEntry& entry);
+  // The part a link or a search hit lands in, which stands open: a place's, else a registry row's, else `section`
+  // where that names one. Null for none.
+  [[nodiscard]] const SettingsPart* settingsPartForTarget(
+      std::string_view highlight, std::string_view section, std::span<const SettingEntry> registry
+  );
   [[nodiscard]] const SettingsPage& settingsPageForEntry(const SettingEntry& entry);
   // The place of a row the row table in settings_pages.cpp does not list.
   inline constexpr std::size_t kUnplacedRow = static_cast<std::size_t>(-1);

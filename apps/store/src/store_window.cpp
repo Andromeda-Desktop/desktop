@@ -33,6 +33,8 @@ namespace {
   using Page = StoreRoute::Page;
   // The list follows the typing, not each letter of it.
   constexpr auto kSearchDelay = std::chrono::milliseconds(120);
+  // The service answers a page's questions one by one; one rebuild takes all that came in this long.
+  constexpr auto kGather = std::chrono::milliseconds(50);
 
   std::string tr(std::string_view key) { return i18n::tr("store." + std::string(key)); }
 
@@ -88,11 +90,12 @@ void StoreWindow::prepare() {
   }
   m_data = std::make_unique<StoreData>(*bus(), StoreData::Callbacks{
       .changed = [this] {
-        rebuild();
+        rebuildSoon();
         if (m_window != nullptr && m_window->popoverOpen()) {
           m_window->refreshPopover();
         }
       },
+      .answered = [this](const std::string& answer) { answered(answer); },
       .jobs = [this] {
         if (m_window != nullptr) {
           m_parts->refresh();
@@ -129,6 +132,9 @@ void StoreWindow::prepare() {
       .takeBack = [this](const std::string& id) { takeBackReview(id); },
       .system = [this] { return systemUpdates(); },
       .openUpdateSettings = [this] { openUpdateSettings(); },
+      .inPlace = [this](const std::function<void()>& change) {
+        m_window->updateInPlace([&change](Renderer& /*renderer*/) { change(); });
+      },
   });
 }
 
@@ -162,6 +168,7 @@ AppWindow& StoreWindow::createWindow() {
   window.setTitleSlotBuilder([this] { return buildSearch(); });
   window.setContentBuilder([this](Renderer& renderer, float width, float height) {
     m_parts->begin(renderer, m_window->uiScale());
+    m_data->startPage();
     auto content = m_pages->build(visit(), width, height, &m_field);
     m_toast->attach(*content, renderer, m_window->uiScale(), width, height);
     return content;
@@ -174,6 +181,7 @@ AppWindow& StoreWindow::createWindow() {
     if (m_field != nullptr && std::exchange(m_wantsSearchFocus, false)) {
       m_window->input().setFocus(m_field->inputArea());
     }
+    m_pages->lookAhead();
   });
   return window;
 }
@@ -183,6 +191,7 @@ void StoreWindow::windowClosed(AppWindow& window) {
     m_window = nullptr;
     m_field = nullptr;
     m_sidebar = nullptr;
+    m_gather.stop();
     m_toastTimer.stop();
     m_toast.reset();
     m_parts->drop();
@@ -257,8 +266,29 @@ void StoreWindow::action(
 }
 
 void StoreWindow::rebuild() {
+  m_gather.stop(); // this one shows their answers too
   if (m_window != nullptr) {
     m_window->requestRebuild();
+  }
+}
+
+void StoreWindow::rebuildSoon() {
+  if (m_window != nullptr && !m_gather.active()) {
+    m_gather.start(kGather, [this] { rebuild(); });
+  }
+}
+
+void StoreWindow::answered(const std::string& answer) {
+  if (m_window == nullptr) {
+    return;
+  }
+  if (m_window->popoverOpen()) {
+    m_window->refreshPopover();
+  }
+  if (m_parts->awaits(answer)) {
+    m_window->updateInPlace([this, &answer](Renderer& /*renderer*/) { m_parts->answered(answer); });
+  } else if (m_data->reads(answer)) {
+    rebuildSoon();
   }
 }
 

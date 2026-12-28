@@ -3,7 +3,7 @@
 Static i18n checks for noctalia.
 
   1) Missing keys (always on): every i18n::tr / i18n::trp string literal key must exist
-     in libdesk-ui/assets/translations/en.json. Exit 1 when any are missing.
+     in andromeda-ui/assets/translations/en.json. Exit 1 when any are missing.
 
   2) --unused: catalog entries not referenced anywhere in source. Includes indirect
      usages (.labelKey = "...", titleKey = "..."): any string literal that exactly
@@ -48,9 +48,9 @@ from typing import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
-DEFAULT_TRANSLATIONS = REPO / "libdesk-ui" / "assets" / "translations" / "en.json"
+DEFAULT_TRANSLATIONS = REPO / "andromeda-ui" / "assets" / "translations" / "en.json"
 # Sources that use the shell catalog: the shell and the libdesk parts it shares with the apps.
-DEFAULT_SRCS = (ROOT / "src", REPO / "libdesk-ui" / "src", REPO / "libdesk-app" / "src", REPO / "libdesk-system" / "src")
+DEFAULT_SRCS = (ROOT / "src", REPO / "andromeda-ui" / "src", REPO / "andromeda-app-kit" / "src", REPO / "andromeda-services" / "src")
 # Module catalogs (i18n::Service::addDomain): domain -> (source root, English catalog); keys are "<domain>.<key>".
 MODULES = {
     "files": (REPO / "apps" / "files" / "src", REPO / "apps" / "files" / "translations" / "en.json"),
@@ -471,7 +471,7 @@ def main() -> int:
     )
     ap.add_argument(
         "--src", type=Path, nargs="*", default=None,
-        help="Roots for the i18n key scan (default: shell, libdesk-ui and libdesk-app sources, and each module in MODULES)",
+        help="Roots for the i18n key scan (default: shell, andromeda-ui and andromeda-app-kit sources, and each module in MODULES)",
     )
     ap.add_argument(
         "--raw-roots",

@@ -1,50 +1,57 @@
 #pragma once
 
+#include "alarm/alarm_service.h"
+#include "alarm/alarm_wake.h"
+#include "alerts/background_activity_monitor.h"
+#include "alerts/battery_warning_monitor.h"
 #include "app/app_poll_sources.h"
-#include "core/graphics_recovery.h"
+#include "app/bluetooth_pairing_notice.h"
 #include "app/greeter_sync.h"
 #include "app/lock_before_sleep.h"
-#include "app/bluetooth_pairing_notice.h"
 #include "app/modules/bluetooth_module.h"
 #include "app/modules/mpris_module.h"
 #include "app/modules/network_module.h"
 #include "app/modules/pipewire_module.h"
 #include "app/modules/power_modules.h"
 #include "app/modules/ui_modules.h"
-#include "alerts/background_activity_monitor.h"
-#include "alerts/battery_warning_monitor.h"
 #include "app/service_host.h"
 #include "app/session_lock.h"
+#include "app_catalog/desktop_entry.h"
+#include "calculator/calculator_service.h"
 #include "calendar/calendar_reminder_monitor.h"
 #include "calendar/calendar_service.h"
 #include "capture/recording_interface.h"
 #include "capture/screenshot_service.h"
+#include "clipboard/clipboard_service.h"
 #include "compositors/compositor_platform.h"
 #include "compositors/mirror_control.h"
 #include "compositors/rotation_lock.h"
+#include "compositors/shell_wayland_connection.h"
+#include "compositors/virtual_keyboard_service.h"
 #include "compositors/workspace_alert_service.h"
 #include "config/config_service.h"
 #include "core/files/file_watcher.h"
+#include "core/graphics_recovery.h"
 #include "core/latest_request.h"
 #include "core/timer_manager.h"
-#include "hooks/battery_hook_state.h"
+#include "countdown/countdown_service.h"
 #include "dbus/andromeda/people_service.h"
+#include "dbus/name_owner_watch.h"
+#include "hooks/battery_hook_state.h"
 #include "idle/away_cameras.h"
 #include "idle/away_watch.h"
 #include "idle/idle_grace_overlay.h"
 #include "idle/idle_inhibitor.h"
 #include "idle/idle_manager.h"
+#include "idle/plugin_idle_watches.h"
 #include "idle/presence_watch.h"
 #include "idle/refused_sleep.h"
 #include "idle/screen_off_lock.h"
-#include "idle/plugin_idle_watches.h"
-#include "shell/polkit/askpass_broker.h"
-#include "shell/polkit/auth_dialog_state.h"
 #include "ipc/ipc_service.h"
 #include "ipc/pixel_stream_service.h"
 #include "launcher/dmenu_ipc.h"
 #include "net/http_client.h"
-#include "calculator/calculator_service.h"
+#include "notification/focus_timer.h"
 #include "notification/focus_triggers.h"
 #include "notification/notification_manager.h"
 #include "notification/notification_settings.h"
@@ -60,54 +67,56 @@
 #include "security/secret_service_state.h"
 #include "security/secret_store.h"
 #include "security/storage_key_provider.h"
+#include "shell/activity/activity_window.h"
 #include "shell/bar/bar.h"
+#include "shell/control_center/shortcut_services.h"
 #include "shell/desktop/desktop_icons.h"
+#include "shell/desktop/desktop_widget_services.h"
 #include "shell/desktop/desktop_widgets_controller.h"
 #include "shell/dock/dock.h"
 #include "shell/hot_corners/hot_corners.h"
+#include "shell/live_activity/came_back.h"
+#include "shell/live_activity/left_behind.h"
+#include "shell/live_activity/live_activity_island.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
 #include "shell/osd/audio_osd.h"
-#include "system/accessibility_bus.h"
 #include "shell/osd/brightness_osd.h"
 #include "shell/osd/keyboard_backlight_osd.h"
 #include "shell/osd/keyboard_layout_osd.h"
 #include "shell/osd/lock_keys_osd.h"
 #include "shell/osd/media_osd.h"
 #include "shell/osd/osd_overlay.h"
-#include "shell/osd/toast_overlay.h"
-#include "shell/live_activity/came_back.h"
-#include "shell/live_activity/left_behind.h"
-#include "shell/osk/osk_panel.h"
-#include "shell/live_activity/live_activity_island.h"
 #include "shell/osd/privacy_osd.h"
 #include "shell/osd/screen_flash.h"
+#include "shell/osd/toast_overlay.h"
+#include "shell/osk/osk_panel.h"
 #include "shell/panel/panel_manager.h"
 #include "shell/plugin_layer/plugin_layer_host.h"
-#include "shell/session/session_action_runner.h"
-#include "shell/settings/settings_window.h"
+#include "shell/polkit/askpass_broker.h"
+#include "shell/polkit/auth_dialog_state.h"
 #include "shell/session/power_overlay.h"
-#include "shell/stats/game_view.h"
+#include "shell/session/session_action_runner.h"
 #include "shell/session/session_guard.h"
+#include "shell/settings/settings_window.h"
+#include "shell/settings/speaker_tuning.h"
+#include "shell/stats/game_view.h"
 #include "shell/switcher/window_switcher.h"
 #include "shell/tray/tray_menu.h"
-#include "shell/window_menu/window_menu.h"
 #include "shell/wallpaper/wallpaper.h"
-#include "wallpaper/wallpaper_depth.h"
-#include "shell/activity/activity_window.h"
 #include "shell/wallpaper/wallpaper_app_window.h"
-#include "system/container_service.h"
-#include "app_catalog/desktop_entry.h"
-#include "dbus/name_owner_watch.h"
+#include "shell/window_menu/window_menu.h"
+#include "system/accessibility_bus.h"
 #include "system/activity_actions.h"
 #include "system/activity_monitor.h"
-#include "system/window_rules_service.h"
+#include "system/app_opened.h"
 #include "system/background_warning_state.h"
+#include "system/container_service.h"
 #include "system/dependency_service.h"
 #include "system/location_service.h"
 #include "system/lock_keys_service.h"
-#include "system/app_opened.h"
 #include "system/weather_service.h"
+#include "system/window_rules_service.h"
 #include "theme/desktop_theme.h"
 #include "theme/live_appearance_sync.h"
 #include "theme/theme_service.h"
@@ -117,13 +126,8 @@
 #include "ui/dialogs/glyph_picker_dialog_popup.h"
 #include "ui/dialogs/layer_popup_host.h"
 #include "ui/dialogs/search_picker_popup.h"
-#include "clipboard/clipboard_service.h"
+#include "wallpaper/wallpaper_depth.h"
 #include "wayland/text_input_service.h"
-#include "compositors/virtual_keyboard_service.h"
-#include "compositors/shell_wayland_connection.h"
-#include "countdown/countdown_service.h"
-#include "alarm/alarm_service.h"
-#include "alarm/alarm_wake.h"
 
 #include <atomic>
 #include <cstdint>
@@ -141,6 +145,7 @@ namespace sdbus {
 
 class Launcher;
 class AccountsService;
+class FileManager1;
 class BluetoothAgent;
 class BluetoothService;
 class BrightnessService;
@@ -327,6 +332,10 @@ private:
   // Shows, refreshes or closes the VPN sign-in to match the network agent's pending request.
   void syncVpnPrompt();
   void openBluetoothPage();
+  // The one opener of a message's target (docs/app-contracts.md §1).
+  void openNoticeTarget(
+      FileManager1& files, const NoticeTarget& target, const std::string& activationToken, bool userInput
+  );
   void dropPolkitAgent();
   [[nodiscard]] bool likelySupportsInSessionPolkit() const noexcept;
   void syncClipboardService();
@@ -438,6 +447,11 @@ private:
   TimeService m_timeService;
   LockKeysService m_lockKeysService;
   NotificationManager m_notificationManager;
+  // A run that ends hands Do Not Disturb to a hold that still wants it.
+  FocusTimer m_focusTimer{m_notificationManager, [this] { endAutomaticFocus(); }};
+  Signal<>::ScopedConnection m_focusTimerSaved;
+  // What the desktop's quick buttons act on: the Quick Settings services.
+  ShortcutServices m_desktopShortcuts;
   std::optional<std::uint32_t> m_configNotice; // the notice for the compositor's configuration problems
   std::string m_configNoticeText; // the problem list that notice shows
   std::optional<std::uint32_t> m_plainStartNotice; // while the compositor runs plain after crashes
@@ -589,7 +603,6 @@ private:
   Timer m_relockTimer; // a crashed lock process has this long to come back
   std::unique_ptr<QuickShareService> m_quickShareService;
   std::unique_ptr<ScreenRecorder> m_screenRecorder;
-  std::map<std::uint32_t, std::pair<std::string, std::string>> m_driveNotifications;
   std::unique_ptr<ModemManagerService> m_modemManagerService;
   Timer m_bluetoothResumeTimer;
   std::unique_ptr<PolkitAgent> m_polkitAgent;
@@ -639,6 +652,8 @@ private:
   Bar m_bar;
   Dock m_dock;
   shelf::ShelfPanel* m_shelf = nullptr; // owned by m_panelManager
+  // Before the controller: its host sets this and clears it as it goes.
+  DesktopWidgetKeys m_desktopWidgetKeys;
   LivePanel* m_livePanel = nullptr; // the panel manager owns it; null until first opened
   // Closes the card of the computer's numbers and does `what` once it is off the screen.
   void afterStatsCard(std::function<void()> what); // or the view around the game
@@ -660,6 +675,7 @@ private:
   // Before m_panelManager: the first start shows its state.
   std::unique_ptr<setup::Steps> m_setupSteps;
   PanelManager m_panelManager;
+  std::uint64_t m_phoneAskedPairing = 0; // the last pairing question a Link phone was asked about
   BluetoothPairingNotice m_bluetoothPairingNotice{
       m_notificationManager,
       {
@@ -721,6 +737,7 @@ private:
   Signal<>::ScopedConnection m_wallpaperDepthChanged;
   // The wallpaper the lock editor's preview wants a mask for; empty = none.
   std::string m_editorDepthWallpaper;
+  settings::SpeakerTuning m_speakerTuning;
   SettingsWindow m_settingsWindow;
   LayerPopupHostRegistry m_layerPopupHosts;
   ColorPickerDialogPopup m_colorPickerDialogPopup;

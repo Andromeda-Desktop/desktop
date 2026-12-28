@@ -1,6 +1,6 @@
 #pragma once
 
-// Translation catalogs shared by libdesk-ui (i18n::Service) and the compositor: JSON files whose string leaves become
+// Translation catalogs shared by andromeda-ui (i18n::Service) and the compositor: JSON files whose string leaves become
 // dotted keys, and "{name}" interpolation.
 
 #include <cstddef>

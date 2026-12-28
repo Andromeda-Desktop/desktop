@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct AudioNode;
@@ -43,6 +44,8 @@ public:
 
   [[nodiscard]] const std::vector<float>& values(ListenerId id) const noexcept;
   [[nodiscard]] bool idle() const noexcept { return m_idle; }
+  // The loudest sample captured since the last call, 0 to 1: a level meter's reading, with no gain applied.
+  [[nodiscard]] float takePeak() noexcept { return std::exchange(m_peak, 0.0F); }
 
   [[nodiscard]] int pollTimeoutMs() const;
   void tick();
@@ -101,6 +104,7 @@ private:
   bool m_smoothing = true;
   std::vector<float> m_analysisBands;
   bool m_idle = true;
+  float m_peak = 0.0F;
 
   std::unique_ptr<Stream> m_stream;
   std::chrono::steady_clock::time_point m_nextFrameAt;

@@ -2,6 +2,7 @@
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
+#include "shell/settings/settings_alert.h"
 #include "shell/settings/settings_content_changes.h"
 #include "shell/settings/settings_window.h"
 
@@ -24,6 +25,9 @@ namespace {
 } // namespace
 
 void SettingsWindow::addChangesContent(float scale) {
+  if (m_selectedSection != "changes") {
+    m_undoneHere = 0;
+  }
   if (m_buildPart != "changes" || m_config == nullptr) {
     return;
   }
@@ -48,14 +52,56 @@ void SettingsWindow::addChangesContent(float scale) {
               }
             });
           },
+          .openPage = [this](std::string page) { navigateTo(std::move(page)); },          .undoAll = [this, scale](std::size_t count) {
+            settings::showSettingsAlert(
+                m_modalHost,
+                settings::SettingsAlertRequest{
+                    .title = i18n::trp("settings.changes.undo-all-ask", static_cast<long>(count)),
+                    .body = i18n::tr("settings.changes.undo-all-body"),
+                    .buttons = {
+                        {.text = i18n::tr("common.actions.cancel")},
+                        {.text = i18n::tr("settings.changes.undo-all"),
+                         .variant = ButtonVariant::Destructive,
+                         .onClick = [this] {
+                           DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+                             while (m_config != nullptr && !m_config->changeJournal().records().empty()
+                                    && undoChange(m_config->changeJournal().records().size() - 1)) {
+                             }
+                           });
+                         }},
+                    },
+                    // Cancel is the default, so Enter never undoes everything.
+                    .defaultIndex = 0,
+                    .scale = scale,
+                }
+            );
+          },
+          .undone = m_undoneHere > 0 ? m_config->changeJournal().redoNext() : nullptr,
+          .putBack = [this] {
+            DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
+              if (m_undoneHere > 0) {
+                --m_undoneHere;
+                redoChange();
+              }
+            });
+          },
       }
   );
 }
 
 bool SettingsWindow::undoChange(std::size_t index) {
-  return m_config != nullptr
-      && index < m_config->changeJournal().records().size()
-      && finishJournalStep(m_config->undoChange(index));
+  if (m_config == nullptr || index >= m_config->changeJournal().records().size()) {
+    return false;
+  }
+  const std::size_t offered = m_undoneHere;
+  if (m_selectedSection == "changes") {
+    ++m_undoneHere; // counted before the step, which rebuilds the page
+  }
+  if (!finishJournalStep(m_config->undoChange(index))) {
+    m_undoneHere = offered;
+    return false;
+  }
+  return true;
 }
 
 void SettingsWindow::undoLastChange() {

@@ -3,6 +3,7 @@
 #include "i18n/i18n.h"
 #include "shell/settings/settings_content_common.h"
 #include "shell/settings/settings_control_factory.h"
+#include "shell/settings/settings_group.h"
 #include "shell/settings/settings_page_rows.h"
 #include "shell/settings/settings_pieces.h"
 #include "shell/settings/settings_row_pieces.h"
@@ -48,7 +49,7 @@ namespace settings {
       groups.resize(static_cast<std::size_t>(std::max(count, 0)));
       // Arch and Fedora use wheel; Debian and Ubuntu use sudo (older Ubuntu: admin).
       return std::ranges::any_of(std::array{"wheel", "sudo", "admin"}, [&](const char* name) {
-        const group* g = getgrnam(name);
+        const ::group* g = getgrnam(name);
         return g != nullptr && std::ranges::contains(groups, g->gr_gid);
       });
     }
@@ -144,6 +145,83 @@ namespace settings {
       auto piece = pieces::line({}, {}, std::move(body), scale);
       piece->setPadding(Tokens::spaceP12 * scale, Tokens::spaceP16 * scale);
       return piece;
+    }
+
+    // Who you are, with the picture and the name to change; the name's field opens in the same card.
+    void addOwnCard(Flex& content, const SettingsUsersContext& ctx, const RowPieces& rows, const UserInfo& self) {
+      const float scale = ctx.scale;
+      auto card = group::card(scale);
+      auto top = ui::row(
+          {.align = FlexAlign::Center,
+           .gap = Tokens::spaceP12 * scale,
+           .minHeight = 96.0F * scale,
+           .fillWidth = true}
+      );
+      auto picture = pictureCircle(ctx, kOwnPicture);
+      top->addChild(picture != nullptr ? std::move(picture) : avatar(self, kOwnPicture, scale));
+      auto copy = ui::column({.align = FlexAlign::Start, .gap = Tokens::spaceP2 * scale, .flexGrow = 1.0F});
+      copy->addChild(ui::label({
+          .text = self.name,
+          .fontSize = Tokens::typeTitle3.size * scale,
+          .fontWeight = FontWeight::SemiBold,
+          .color = colorSpecFromRole(ColorRole::Label1),
+          .maxLines = 1,
+          .ellipsize = TextEllipsize::End,
+      }));
+      copy->addChild(ui::label({
+          .text = i18n::tr("settings.users.own-detail", "role", roleText(self), "login", self.login),
+          .fontSize = Style::fontSizeCaption * scale,
+          .color = colorSpecFromRole(ColorRole::Label2),
+          .maxLines = 1,
+          .ellipsize = TextEllipsize::End,
+      }));
+      top->addChild(std::move(copy));
+      const SettingEntry* row = rows.row("shell.avatar_path");
+      if (row != nullptr) {
+        top->addChild(group::button(
+            i18n::tr("settings.users.change-picture"), ButtonVariant::Default, scale, ctx.choosePicture
+        ));
+      }
+      const bool editing = rows.opened(ctx.parts, "edit-name", {});
+      if (ctx.rename && !editing) {
+        top->addChild(group::button(
+            i18n::tr("settings.users.edit-name"), ButtonVariant::Default, scale,
+            [open = ctx.parts.open, rebuild = ctx.parts.rebuild] {
+              *open = "edit-name";
+              rebuild();
+            }
+        ));
+      }
+      if (row != nullptr) {
+        rows.add(*card, std::move(top), {row});
+      } else {
+        card->addChild(std::move(top));
+      }
+      if (ctx.rename && editing) {
+        auto field = ui::row({.align = FlexAlign::Center, .gap = Tokens::spaceP8 * scale});
+        Input* input = nullptr;
+        auto name = ui::input({
+            .out = &input,
+            .value = self.name,
+            .width = 240.0F * scale,
+            .onSubmit = [rename = ctx.rename](const std::string& text) { rename(text); },
+        });
+        field->addChild(std::move(name));
+        field->addChild(group::button(
+            i18n::tr("common.actions.cancel"), ButtonVariant::Ghost, scale,
+            [open = ctx.parts.open, rebuild = ctx.parts.rebuild] {
+              open->clear();
+              rebuild();
+            }
+        ));
+        field->addChild(group::button(
+            i18n::tr("settings.users.save"), ButtonVariant::Primary, scale,
+            [rename = ctx.rename, input] { rename(input->value()); }
+        ));
+        card->addChild(group::row(i18n::tr("settings.users.full-name"), std::move(field), scale, ctx.renameError));
+        group::rule(*card, scale);
+      }
+      content.addChild(std::move(card));
     }
 
     std::unique_ptr<Node> formInput(
@@ -292,49 +370,51 @@ namespace settings {
       return;
     }
     const uid_t me = getuid();
-    const auto self = std::ranges::find(users, me, &UserInfo::uid);
     const RowPieces rows(*ctx.factory, ctx.rows);
-    auto own = pieces::pairs(scale);
-    if (self != users.end()) {
-      auto picture = pictureCircle(ctx, kOwnPicture);
-      own->addChild(person(
-          picture != nullptr ? std::move(picture) : avatar(*self, kOwnPicture, scale), self->name,
-          self->login + " · " + roleText(*self), nullptr, scale
-      ));
+    if (!ctx.others) {
+      if (const auto self = std::ranges::find(users, me, &UserInfo::uid); self != users.end()) {
+        addOwnCard(content, ctx, rows, *self);
+      }
+      return;
     }
-    if (const SettingEntry* row = rows.row("shell.avatar_path"); row != nullptr) {
-      rows.add(*own, pieces::titled(row->title, ctx.factory->makeEntryControl(*row), scale), {row});
-    }
-    content.addChild(std::move(own));
 
-    std::unique_ptr<Node> add;
-    if (ctx.draft != nullptr) {
-      add = plainButton(i18n::tr("settings.users.add"), ButtonVariant::Default, scale, [open = ctx.openDetail] {
-        open("users:" + i18n::tr("settings.users.new-user"));
-      });
+    const bool screens = ctx.loginScreens.size() >= 2 && ctx.switchLoginScreen;
+    std::unique_ptr<Node> fewer;
+    if (screens) {
+      fewer = rows.more(ctx.parts, "people-more", i18n::tr("settings.users.login-screen"));
     }
-    content.addChild(pieces::heading(i18n::tr("settings.users.others"), scale, std::move(add)));
-    auto others = pieces::pairs(scale);
+    Flex& others = group::add(content, i18n::tr("settings.users.others"), scale, std::move(fewer));
     for (const auto& user : users) {
       if (user.uid == me) {
         continue;
       }
-      std::unique_ptr<Node> more;
+      std::unique_ptr<Flex> person;
       if (ctx.deleteUser) {
-        more = chevronButton(
-            user.name, scale,
+        person = group::link(
+            user.name, roleText(user), scale,
             [open = ctx.openDetail, detail = "user:" + user.name + "\t" + std::to_string(user.uid)] { open(detail); }
         );
+      } else {
+        person = group::row(user.name, nullptr, scale, roleText(user));
       }
-      others->addChild(person(avatar(user, kPicture, scale), user.name, roleText(user), std::move(more), scale));
+      lead(*person, "user", scale);
+      others.addChild(std::move(person));
     }
-    if (others->children().empty()) {
-      content.addChild(pieces::note(i18n::tr("settings.users.none"), scale));
-    } else {
-      content.addChild(std::move(others));
+    if (!group::hasRows(others)) {
+      others.addChild(group::row(i18n::tr("settings.users.none"), nullptr, scale));
+    }
+    if (ctx.draft != nullptr) {
+      others.addChild(group::row(
+          i18n::tr("settings.users.new-user"),
+          plainButton(
+              i18n::tr("settings.users.add"), ButtonVariant::Default, scale,
+              [open = ctx.openDetail] { open("users:" + i18n::tr("settings.users.new-user")); }
+          ),
+          scale
+      ));
     }
 
-    if (ctx.loginScreens.size() >= 2 && ctx.switchLoginScreen) {
+    if (screens && rows.opened(ctx.parts, "people-more", {})) {
       std::vector<std::string> labels;
       std::vector<std::string> units;
       std::optional<std::size_t> selected;
@@ -345,9 +425,9 @@ namespace settings {
         units.push_back(unit);
         labels.push_back(name);
       }
-      content.addChild(
-          pieces::line(
-              "lock", i18n::tr("settings.users.login-screen"),
+      others.addChild(
+          group::row(
+              i18n::tr("settings.users.login-screen"),
               ui::select({
                   .options = std::move(labels),
                   .selectedIndex = selected,
@@ -373,6 +453,7 @@ namespace settings {
         );
       }
     }
+    group::rule(others, scale);
   }
 
 } // namespace settings
