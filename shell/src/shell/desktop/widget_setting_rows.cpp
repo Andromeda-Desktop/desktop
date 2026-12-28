@@ -98,7 +98,7 @@ namespace desktop_settings {
         return;
       }
       const Accessible* accessible = node.accessible();
-      if (accessible != nullptr && accessibleRoleNeedsName(accessible->role) && accessibleName(*accessible).empty()) {
+      if (accessible != nullptr && accessibleRoleNeedsName(accessible->role) && accessibleName(node).empty()) {
         node.accessibleState().name = name;
       }
       for (const auto& child : node.children()) {

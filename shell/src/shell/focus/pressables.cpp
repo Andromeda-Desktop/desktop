@@ -59,22 +59,8 @@ namespace shell_focus {
       name += name.empty() ? part : ", " + part;
     }
 
-    void addLabels(std::string& name, const Node& node) {
-      if (!node.visible()) {
-        return;
-      }
-      if (const Accessible* accessible = node.accessible();
-          accessible != nullptr && accessible->role == AccessibleRole::Label) {
-        add(name, accessibleName(*accessible));
-      }
-      for (const auto& child : node.children()) {
-        addLabels(name, *child);
-      }
-    }
-
     std::string pressableName(const InputArea& area) {
-      std::string name;
-      addLabels(name, area);
+      std::string name = accessibleContent(area);
       const TooltipContent tooltip = area.tooltipContent();
       if (const auto* text = std::get_if<std::string>(&tooltip)) {
         add(name, *text);

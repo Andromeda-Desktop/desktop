@@ -106,7 +106,7 @@ namespace {
     }
     void press(std::string_view name) {
       for (const AccessibleEntry& entry : buttons()) {
-        if (accessibleName(*entry.node->accessible()) == name) {
+        if (accessibleName(*entry.node) == name) {
           InputArea* area = accessibleInputSource(const_cast<Node&>(*entry.node));
           TEST_CHECK(area != nullptr && area->activate());
           return;
@@ -216,7 +216,7 @@ int main() {
     for (int i = 0; i < 200
          && !std::ranges::contains(
                         card.buttons(), "Untick Pack the tent",
-                        [](const auto& entry) { return accessibleName(*entry.node->accessible()); }
+                        [](const auto& entry) { return accessibleName(*entry.node); }
          );
          ++i) {
       pollfd fd{.fd = DeferredCall::wakeFd(), .events = POLLIN, .revents = 0};

@@ -217,17 +217,122 @@ std::vector<AccessibleEntry> buildAccessibleTree(const Node& root) {
 
 InputArea* accessibleInputSource(Node& node) { return inputSource(node); }
 
-std::string accessibleName(const Accessible& accessible) {
-  return accessible.nameSource ? accessible.nameSource() : accessible.name;
+namespace {
+
+  // A field's text is its value and may be secret; a slider's labels are its marks.
+  bool namedByContent(AccessibleRole role) noexcept {
+    switch (role) {
+    case AccessibleRole::Button:
+    case AccessibleRole::ToggleButton:
+    case AccessibleRole::CheckBox:
+    case AccessibleRole::RadioButton:
+    case AccessibleRole::ListItem:
+    case AccessibleRole::MenuItem:
+    case AccessibleRole::Tab:
+      return true;
+    default:
+      return false;
+    }
+  }
+
+  void addContent(std::string& content, const Node& node) {
+    if (!node.visible()) {
+      return;
+    }
+    if (const Accessible* accessible = node.accessible();
+        accessible != nullptr && accessible->role == AccessibleRole::Label) {
+      if (const std::string text = accessibleName(node); !text.empty() && !content.contains(text)) {
+        content += content.empty() ? text : ", " + text;
+      }
+    }
+    for (const auto& child : node.children()) {
+      addContent(content, *child);
+    }
+  }
+
+} // namespace
+
+std::string accessibleContent(const Node& node) {
+  std::string content;
+  addContent(content, node);
+  return content;
+}
+
+std::string accessibleName(const Node& node) {
+  const Accessible* accessible = node.accessible();
+  if (accessible == nullptr) {
+    return {};
+  }
+  if (accessible->nameSource) {
+    return accessible->nameSource();
+  }
+  return accessible->name.empty() && namedByContent(accessible->role) ? accessibleContent(node) : accessible->name;
 }
 
 std::vector<const Node*> unnamedAccessibles(const std::vector<AccessibleEntry>& tree) {
   std::vector<const Node*> unnamed;
   for (const AccessibleEntry& entry : tree) {
     const Accessible* accessible = entry.node->accessible();
-    if (accessible != nullptr && accessibleRoleNeedsName(accessible->role) && accessibleName(*accessible).empty()) {
+    if (accessible != nullptr && accessibleRoleNeedsName(accessible->role) && accessibleName(*entry.node).empty()) {
       unnamed.push_back(entry.node);
     }
   }
   return unnamed;
+}
+
+namespace {
+
+  // Says where a control stands, not what it is.
+  bool isFrameRole(AccessibleRole role) noexcept {
+    return role == AccessibleRole::Window || role == AccessibleRole::Panel || role == AccessibleRole::Dialog
+        || role == AccessibleRole::ScrollPane;
+  }
+
+  AccessibleGap gapAt(const Node& node, AccessibleRole role) {
+    AccessibleGap gap{.node = &node, .role = role, .text = accessibleContent(node)};
+    for (const Node* parent = node.parent(); parent != nullptr && gap.inside.empty(); parent = parent->parent()) {
+      gap.inside = accessibleName(*parent);
+    }
+    Node::absolutePosition(&node, gap.x, gap.y);
+    return gap;
+  }
+
+  void collectUntold(const Node& node, const std::vector<const InputArea*>& told, std::vector<AccessibleGap>& gaps) {
+    if (!node.visible() || node.opacity() <= 0.0F) {
+      return;
+    }
+    if (const auto* area = dynamic_cast<const InputArea*>(&node);
+        area != nullptr && area->focusable() && area->enabled() && !std::ranges::contains(told, area)) {
+      gaps.push_back(gapAt(node, AccessibleRole::None));
+    }
+    if (exposed(node) && isLeafRole(node.accessible()->role)) {
+      return;
+    }
+    for (const auto& child : node.children()) {
+      collectUntold(*child, told, gaps);
+    }
+  }
+
+} // namespace
+
+std::vector<AccessibleGap> accessibleGaps(const Node& root) {
+  std::vector<AccessibleGap> gaps;
+  std::vector<const InputArea*> told;
+  for (const AccessibleEntry& entry : buildAccessibleTree(root)) {
+    const Accessible* accessible = entry.node->accessible();
+    if (accessible == nullptr || accessible->role == AccessibleRole::None) {
+      continue;
+    }
+    if (!isFrameRole(accessible->role)) {
+      if (const InputArea* area = focusSource(*entry.node); area != nullptr) {
+        told.push_back(area);
+      }
+    }
+    if (entry.node != &root && entry.showing && accessibleRoleNeedsName(accessible->role)
+        && accessibleName(*entry.node).empty()) {
+      gaps.push_back(gapAt(*entry.node, accessible->role));
+    }
+  }
+  collectUntold(root, told, gaps);
+  return gaps;
 }

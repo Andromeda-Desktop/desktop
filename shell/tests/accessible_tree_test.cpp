@@ -60,6 +60,35 @@ int main() {
 
   const std::vector<const Node*> missing = unnamedAccessibles(tree);
   TEST_CHECK(missing.size() == 1 && missing.front() == unnamed);
+
+  // A control that takes the keyboard and has no role is a gap too; a hidden one or one that is off is not.
+  auto* untold = static_cast<InputArea*>(box->addChild(std::make_unique<InputArea>()));
+  untold->setFocusable(true);
+  std::vector<AccessibleGap> gaps = accessibleGaps(root);
+  TEST_CHECK(gaps.size() == 2);
+  TEST_CHECK(gaps[0].node == unnamed && gaps[0].role == AccessibleRole::Button && gaps[0].inside == "Launcher");
+  TEST_CHECK(gaps[1].node == untold && gaps[1].role == AccessibleRole::None);
+  untold->setEnabled(false);
+  TEST_CHECK(accessibleGaps(root).size() == 1);
+  untold->setEnabled(true);
+  untold->setVisible(false);
+  TEST_CHECK(accessibleGaps(root).size() == 1);
+  box->removeChild(untold);
+
+  // A button's visible labels name it; a name of its own wins, and a field never tells what it holds.
+  const auto label = [&](const char* text) {
+    auto* node = unnamed->addChild(std::make_unique<Node>());
+    node->setAccessible({.role = AccessibleRole::Label, .name = text});
+    return node;
+  };
+  label("Wi-Fi");
+  label("Home");
+  label("Hint")->setVisible(false);
+  TEST_CHECK(accessibleName(*unnamed) == "Wi-Fi, Home" && accessibleGaps(root).empty());
+  unnamed->accessibleState().role = AccessibleRole::PasswordField;
+  TEST_CHECK(accessibleName(*unnamed).empty());
+  unnamed->accessibleState() = {.role = AccessibleRole::Button, .name = "Network"};
+  TEST_CHECK(accessibleName(*unnamed) == "Network");
   // What AT-SPI reads moves the generation; a paint-only change does not, so a spinner or video rebuilds no tree.
   const auto moves = [](auto&& change) {
     const auto before = Node::accessibleGeneration();

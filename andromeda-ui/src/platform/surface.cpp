@@ -9,6 +9,7 @@
 #include "render/backend/native_egl_window.h"
 #include "render/core/startup_metrics.h"
 #include "render/render_context.h"
+#include "render/scene/accessible.h"
 #include "render/scene/node.h"
 #include "util/sys_utils.h"
 
@@ -23,6 +24,7 @@
 #include <string_view>
 #include <typeinfo>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace {
@@ -104,6 +106,27 @@ namespace {
       return "surface";
     }
     return name;
+  }
+
+  bool accessibleGapsReported() {
+    static const bool enabled = SysUtils::isEnvFlagOn("DESK_A11Y_STRICT");
+    return enabled;
+  }
+
+  void reportAccessibleGaps(const Surface& surface, const Node& root) {
+    static std::unordered_set<std::string> reported;
+    for (const AccessibleGap& gap : accessibleGaps(root)) {
+      const std::string fault = gap.role == AccessibleRole::None
+          ? std::string("a control without a role")
+          : std::format("a {} without a name", accessibleRoleName(gap.role));
+      const std::string size = std::format("{:.0f}x{:.0f}", gap.node->width(), gap.node->height());
+      if (reported
+              .insert(std::format("{}\n{}\n{}\n{}\n{}", fault, surfaceTraceName(surface), size, gap.inside, gap.text))
+              .second) {
+        kLog.warn("a11y strict: {} in \"{}\", {} at {:.0f},{:.0f}, inside \"{}\", with the text \"{}\"", fault,
+                  surfaceTraceName(surface), size, gap.x, gap.y, Private{gap.inside}, Private{gap.text});
+      }
+    }
   }
 
   void traceSurfaceEvent(const Surface& surface, std::string_view event) {
@@ -1357,6 +1380,9 @@ void Surface::render() {
   if (const std::uint64_t generation = Node::accessibleGeneration(); generation != m_accessibleGeneration) {
     m_accessibleGeneration = generation;
     a11y::markDirty();
+    if (m_sceneRoot != nullptr && accessibleGapsReported()) {
+      reportAccessibleGaps(*this, *m_sceneRoot);
+    }
   }
   m_redrawRequested = false;
   if (m_renderTarget.takeStaleSizeSwap()) {

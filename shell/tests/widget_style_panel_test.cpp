@@ -101,7 +101,7 @@ namespace {
     [[nodiscard]] std::string focusedName() {
       for (const AccessibleEntry& entry : tree()) {
         if (entry.focused) {
-          return accessibleName(*entry.node->accessible());
+          return accessibleName(*entry.node);
         }
       }
       return {};
@@ -171,7 +171,7 @@ namespace {
         ++controls;
         if (control.x < 0.0F || control.x + control.width > width + 0.5F) {
           std::println(
-              stderr, "{}: {} from {} to {} of {}", entry.type, accessibleName(*control.node->accessible()), control.x,
+              stderr, "{}: {} from {} to {} of {}", entry.type, accessibleName(*control.node), control.x,
               control.x + control.width, width
           );
           TEST_CHECK(false);
