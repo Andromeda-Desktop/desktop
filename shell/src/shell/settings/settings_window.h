@@ -776,6 +776,7 @@ private:
   bool m_filterRowRefreshRequested = false;
   bool m_outsideConfigChange = false;
   bool m_deferredRebuildQueued = false;
+  bool m_rebuildHeld = false; // a rebuild would close the open menu: it waits for the menu to close
   bool m_deferredSceneRebuild = false;
   std::string m_sceneLanguage; // the sidebar and the search field stay until a new scene, so a new language needs one
   bool m_deferredRefreshRegistry = false;

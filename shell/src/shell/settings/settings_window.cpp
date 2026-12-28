@@ -908,6 +908,7 @@ void SettingsWindow::destroyWindow() {
   m_defaultsRegistry = std::vector<settings::SettingEntry>();
   m_rebuildRequested = false;
   m_contentRebuildRequested = false;
+  m_rebuildHeld = false;
   m_settingsRegistryRefreshRequested = false;
   m_filterRowRefreshRequested = false;
   m_focusSearchOnRebuild = false;
@@ -993,7 +994,9 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
     leaveHomeForPage();
   }
   // A change of ui_scale reaches every part of the window, the header and open sheets too.
-  const bool needRebuild = firstBuild || m_rebuildRequested || scale != m_builtScale;
+  const bool menuOpen = m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen();
+  const bool needRebuild = firstBuild || (m_rebuildRequested && !menuOpen) || scale != m_builtScale;
+  m_rebuildHeld = !needRebuild && menuOpen && (m_rebuildHeld || m_rebuildRequested || m_contentRebuildRequested);
   const float logicalWidth = static_cast<float>(width) / scale;
   // The sidebar gives way in a narrow window.
   if (const bool shown = sidebarShown(); !firstBuild && shown != m_sidebarBuilt) {
@@ -1071,7 +1074,7 @@ void SettingsWindow::prepareFrame(bool needsUpdate, bool needsLayout) {
       fitSidebar(h);
     }
     m_modalHost.resize(w, h);
-    if (m_contentRebuildRequested) {
+    if (m_contentRebuildRequested && !menuOpen) {
       m_inputDispatcher.stashTabFocus();
       if (m_settingsRegistryRefreshRequested) {
         const Config fallbackCfg{};
@@ -1156,6 +1159,10 @@ void SettingsWindow::scheduleDeferredRebuild() {
   m_deferredRebuildQueued = true;
   DeferredCall::callLaterIfAlive(m_aliveGuard, [this] {
     m_deferredRebuildQueued = false;
+    if (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen()) {
+      m_rebuildHeld = true;
+      return;
+    }
     const bool sceneRebuild = m_deferredSceneRebuild || m_sceneLanguage != i18n::Service::instance().language();
     const bool refreshRegistry = m_deferredRefreshRegistry;
     const bool refreshFilterRow = m_deferredRefreshFilterRow;

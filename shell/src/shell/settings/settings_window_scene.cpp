@@ -2921,6 +2921,11 @@ void SettingsWindow::buildScene(std::uint32_t width, std::uint32_t height) {
   if (m_surface != nullptr && m_renderContext != nullptr && m_wayland != nullptr) {
     m_selectPopup = std::make_unique<SelectDropdownPopup>(*m_wayland, *m_renderContext);
     m_selectPopup->setShadowConfig(shadowSettings(cfg));
+    m_selectPopup->setOnClosed([this] {
+      if (std::exchange(m_rebuildHeld, false)) {
+        scheduleDeferredRebuild();
+      }
+    });
     m_selectPopup->setParent(m_surface.get(), m_wayland->outputId(m_output));
     m_sceneRoot->setPopupContext(m_selectPopup.get());
   }
