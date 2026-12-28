@@ -520,6 +520,8 @@ void ThumbnailService::workerLoop(std::size_t slot) {
 
     DecodedJob result;
     result.key = key;
+    const auto diag = std::chrono::steady_clock::now();
+    kLog.info("THUMBDIAG start slot {} {} px {}", slot, key.path, key.targetPx);
     if (auto pixels = m_resolver(key.path, key.targetPx)) {
       result.rgba = std::move(pixels->rgba);
       result.width = pixels->width;
@@ -527,6 +529,8 @@ void ThumbnailService::workerLoop(std::size_t slot) {
     } else {
       result.failed = true;
     }
+    kLog.info("THUMBDIAG end slot {} {} px {} failed {} {:.0f} ms", slot, key.path, key.targetPx, result.failed ? 1 : 0,
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - diag).count());
     pushResult(std::move(result));
   }
 }
