@@ -88,8 +88,10 @@ configure_file(input: 'data/50-andromeda.json.in', output: '50-andromeda.json',
 configure_file(input: 'data/opencode-andromeda.js.in', output: 'opencode-andromeda.js',
   configuration: {'hook': '"' + _term_hook_path.replace('\\', '\\\\').replace('"', '\\"') + '"'},
   install_dir: get_option('datadir') / 'andromeda' / 'terminal')
-test('pty_session', executable('pty_session_test', 'tests/pty_session_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 60)
+if not get_option('tests').disabled()
+  test('pty_session', executable('pty_session_test', 'tests/pty_session_test.cpp',
+    dependencies: _core_dep, cpp_args: _warnings), args: [_ptyd.full_path()], depends: _ptyd, timeout: 60)
+endif
 endif
 
 # Agent sessions (step 9): the ACP session model; no IO, so the model test drives it directly.
@@ -97,68 +99,72 @@ _agent = static_library('terminal_agent', 'src/agent_session.cpp', 'src/agent_ma
   dependencies: dependency('nlohmann_json'), cpp_args: _warnings)
 _agent_dep = declare_dependency(link_with: _agent, include_directories: include_directories('src'),
   dependencies: dependency('nlohmann_json'))
-test('agent_session', executable('agent_session_test', 'tests/agent_session_test.cpp',
-  dependencies: _agent_dep, cpp_args: _warnings))
+if not get_option('tests').disabled()
+  test('agent_session', executable('agent_session_test', 'tests/agent_session_test.cpp',
+    dependencies: _agent_dep, cpp_args: _warnings))
 
-# Preferences file model (andromeda-term): TOML parse and write, no IO.
-test('settings', executable('settings_test', 'tests/settings_test.cpp',
-  dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings),
-  args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+  # Preferences file model (andromeda-term): TOML parse and write, no IO.
+  test('settings', executable('settings_test', 'tests/settings_test.cpp',
+    dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings),
+    args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
 
-test('terminal_interactions', executable('terminal_interactions_test', 'tests/terminal_interactions_test.cpp',
-  dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))
+  test('terminal_interactions', executable('terminal_interactions_test', 'tests/terminal_interactions_test.cpp',
+    dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))
 
-test('osc52_grant', executable('osc52_grant_test', 'tests/osc52_grant_test.cpp',
-  dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))
+  test('osc52_grant', executable('osc52_grant_test', 'tests/osc52_grant_test.cpp',
+    dependencies: _desk_term_dep.partial_dependency(includes: true), cpp_args: _warnings))
 
-test('osc66', executable('osc66_test', 'tests/osc66_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings))
+  test('osc66', executable('osc66_test', 'tests/osc66_test.cpp',
+    dependencies: _core_dep, cpp_args: _warnings))
 
-test('sixel', executable('sixel_test', 'tests/sixel_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings))
+  test('sixel', executable('sixel_test', 'tests/sixel_test.cpp',
+    dependencies: _core_dep, cpp_args: _warnings))
 
-test('osc1337', executable('osc1337_test', 'tests/osc1337_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings))
+  test('osc1337', executable('osc1337_test', 'tests/osc1337_test.cpp',
+    dependencies: _core_dep, cpp_args: _warnings))
 
-test('link_finder', executable('link_finder_test', 'tests/link_finder_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings))
+  test('link_finder', executable('link_finder_test', 'tests/link_finder_test.cpp',
+    dependencies: _core_dep, cpp_args: _warnings))
 
-test('command_index', executable('command_index_test', 'tests/command_index_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings))
+  test('command_index', executable('command_index_test', 'tests/command_index_test.cpp',
+    dependencies: _core_dep, cpp_args: _warnings))
 
-test('session_list', executable('session_list_test', 'tests/session_list_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings))
+  test('session_list', executable('session_list_test', 'tests/session_list_test.cpp',
+    dependencies: _core_dep, cpp_args: _warnings))
 
-test('workspace_model', executable('workspace_model_test', 'tests/workspace_model_test.cpp',
-  dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
+  test('workspace_model', executable('workspace_model_test', 'tests/workspace_model_test.cpp',
+    dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
 
-test('terminal_find', executable('terminal_find_test', 'tests/terminal_find_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings))
-test('browse_model', executable('browse_model_test', 'tests/browse_model_test.cpp',
-  dependencies: _core_dep, cpp_args: _warnings))
-test('terminal_bidi', executable('terminal_bidi_test', 'tests/terminal_bidi_test.cpp',
-  dependencies: _desk_app_dep, cpp_args: _warnings))
-test('terminal_grid_upload', executable('terminal_grid_upload_test', 'tests/terminal_grid_upload_test.cpp',
-  dependencies: _desk_app_dep, cpp_args: _warnings))
+  test('terminal_find', executable('terminal_find_test', 'tests/terminal_find_test.cpp',
+    dependencies: _core_dep, cpp_args: _warnings))
+  test('browse_model', executable('browse_model_test', 'tests/browse_model_test.cpp',
+    dependencies: _core_dep, cpp_args: _warnings))
+  test('terminal_bidi', executable('terminal_bidi_test', 'tests/terminal_bidi_test.cpp',
+    dependencies: _desk_app_dep, cpp_args: _warnings))
+  test('terminal_grid_upload', executable('terminal_grid_upload_test', 'tests/terminal_grid_upload_test.cpp',
+    dependencies: _desk_app_dep, cpp_args: _warnings))
+endif
 
 _agentd_path = ['-DANDROMEDA_AGENTD_PATH="' + get_option('prefix') / get_option('libexecdir') / 'andromeda' / 'andromeda-agentd' + '"']
-if not is_macos
-test('agent_host', executable('agent_host_test', 'tests/agent_host_test.cpp', 'src/agent_host.cpp', 'src/agent_kind.cpp',
-  dependencies: [_agent_dep, _desk_app_dep], cpp_args: _warnings + _agentd_path),
-  args: [_agentd.full_path()], depends: _agentd, timeout: 60)
+if not get_option('tests').disabled()
+  if not is_macos
+  test('agent_host', executable('agent_host_test', 'tests/agent_host_test.cpp', 'src/agent_host.cpp', 'src/agent_kind.cpp',
+    dependencies: [_agent_dep, _desk_app_dep], cpp_args: _warnings + _agentd_path),
+    args: [_agentd.full_path()], depends: _agentd, timeout: 60)
+  endif
+  test('split_trees', executable('split_trees_test', 'tests/split_trees_test.cpp',
+    dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
+  test('reopen_closed', executable('reopen_closed_test', 'tests/reopen_closed_test.cpp',
+    dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
+  test('saved_windows', executable('saved_windows_test', 'tests/saved_windows_test.cpp',
+    dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
+  test('row_drag', executable('row_drag_test', 'tests/row_drag_test.cpp',
+    dependencies: _desk_app_dep, cpp_args: _warnings))
+  test('theme_palette', executable('theme_palette_test', 'tests/theme_palette_test.cpp',
+    dependencies: _desk_app_dep, cpp_args: _warnings))
+  test('theme_store', executable('theme_store_test', 'tests/theme_store_test.cpp',
+    dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings))
 endif
-test('split_trees', executable('split_trees_test', 'tests/split_trees_test.cpp',
-  dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
-test('reopen_closed', executable('reopen_closed_test', 'tests/reopen_closed_test.cpp',
-  dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
-test('saved_windows', executable('saved_windows_test', 'tests/saved_windows_test.cpp',
-  dependencies: [_core_dep, _desk_app_dep], cpp_args: _warnings))
-test('row_drag', executable('row_drag_test', 'tests/row_drag_test.cpp',
-  dependencies: _desk_app_dep, cpp_args: _warnings))
-test('theme_palette', executable('theme_palette_test', 'tests/theme_palette_test.cpp',
-  dependencies: _desk_app_dep, cpp_args: _warnings))
-test('theme_store', executable('theme_store_test', 'tests/theme_store_test.cpp',
-  dependencies: [_desk_term_dep, _desk_app_dep], cpp_args: _warnings))
 
 # Session services per platform: D-Bus on Linux; Cocoa frameworks on macOS (.agent/TASK-terminal-macos.md step 7).
 if is_macos

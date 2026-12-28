@@ -12,23 +12,25 @@ model = static_library('editor_model', 'src/storage.cpp', 'src/session.cpp', 'sr
   'src/languages.cpp', 'src/settings.cpp', 'src/editorconfig.cpp', 'src/indentation.cpp',
   'src/typing.cpp', 'src/autosave.cpp', 'src/save_transform.cpp', 'src/shortcuts.cpp',
   dependencies: [desk, toml], cpp_args: warnings)
-test('editor_autosave', executable('autosave_test', 'tests/autosave_test.cpp', link_with: model,
-  include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
-test('editor_save_transform', executable('save_transform_test', 'tests/save_transform_test.cpp', link_with: model,
-  include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
-test('editor_settings', executable('settings_test', 'tests/settings_test.cpp', link_with: model,
-  include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings),
-  args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
-test('editor_indentation', executable('indentation_test', 'tests/indentation_test.cpp', link_with: model,
-  include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
-test('editor_typing', executable('typing_test', 'tests/typing_test.cpp', link_with: model,
-  include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
-test('editor_lines', executable('lines_test', 'tests/lines_test.cpp', link_with: model,
-  include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
-test('editor_storage', executable('storage_test', 'tests/storage_test.cpp', link_with: model,
-  include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
-test('editor_languages', executable('languages_test', 'tests/languages_test.cpp', link_with: model,
-  include_directories: include_directories('src'), cpp_args: warnings))
+if not get_option('tests').disabled()
+  test('editor_autosave', executable('autosave_test', 'tests/autosave_test.cpp', link_with: model,
+    include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
+  test('editor_save_transform', executable('save_transform_test', 'tests/save_transform_test.cpp', link_with: model,
+    include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
+  test('editor_settings', executable('settings_test', 'tests/settings_test.cpp', link_with: model,
+    include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings),
+    args: files('../../protocol/settings-scopes.toml', 'data/settings-defaults.toml'))
+  test('editor_indentation', executable('indentation_test', 'tests/indentation_test.cpp', link_with: model,
+    include_directories: include_directories('src'), dependencies: [desk, toml], cpp_args: warnings))
+  test('editor_typing', executable('typing_test', 'tests/typing_test.cpp', link_with: model,
+    include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
+  test('editor_lines', executable('lines_test', 'tests/lines_test.cpp', link_with: model,
+    include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
+  test('editor_storage', executable('storage_test', 'tests/storage_test.cpp', link_with: model,
+    include_directories: include_directories('src'), dependencies: desk, cpp_args: warnings))
+  test('editor_languages', executable('languages_test', 'tests/languages_test.cpp', link_with: model,
+    include_directories: include_directories('src'), cpp_args: warnings))
+endif
 
 app_dir = get_option('prefix') / get_option('libdir') / 'andromeda'
 tree_sitter = dependency('tree-sitter', version: '>=0.25')
@@ -65,14 +67,16 @@ highlight_queries = custom_target('highlight_queries', output: 'highlight_querie
 syntax_deps = [desk, tree_sitter, grammar_deps]
 syntax = static_library('syntax', 'src/syntax.cpp', highlight_queries, link_with: model, dependencies: syntax_deps,
   cpp_args: warnings)
-test('editor_syntax', executable('syntax_test', 'tests/syntax_test.cpp', link_with: syntax,
-  include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings))
-test('editor_highlight', executable('highlight_test', 'tests/highlight_test.cpp', link_with: syntax,
-  include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings),
-  args: meson.current_source_dir() / 'tests' / 'highlight')
-test('editor_outline', executable('outline_test', 'tests/outline_test.cpp', link_with: syntax,
-  include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings),
-  args: meson.current_source_dir() / 'tests' / 'outline')
+if not get_option('tests').disabled()
+  test('editor_syntax', executable('syntax_test', 'tests/syntax_test.cpp', link_with: syntax,
+    include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings))
+  test('editor_highlight', executable('highlight_test', 'tests/highlight_test.cpp', link_with: syntax,
+    include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings),
+    args: meson.current_source_dir() / 'tests' / 'highlight')
+  test('editor_outline', executable('outline_test', 'tests/outline_test.cpp', link_with: syntax,
+    include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings),
+    args: meson.current_source_dir() / 'tests' / 'outline')
+endif
 translations = ['-DANDROMEDA_TRANSLATIONS_DIR="' + meson.current_source_dir() / 'translations' + '"']
 module = shared_library('andromeda-editor',
   'src/app_main.cpp', 'src/editor.cpp', 'src/editor_view.cpp', 'src/prefs_window.cpp', 'src/text_style.cpp',
@@ -90,6 +94,8 @@ configure_file(input: 'data/dev.andromeda.TextEditor.service.in', output: 'dev.a
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services')
 
-client = executable('recovery_client', 'tests/recovery_client.cpp', link_with: syntax,
-   include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings + translations)
-test('editor_recovery', find_program('python3'), args: [files('tests/recovery_test.py'), client], timeout: 120)
+if not get_option('tests').disabled()
+  client = executable('recovery_client', 'tests/recovery_client.cpp', link_with: syntax,
+     include_directories: include_directories('src'), dependencies: syntax_deps, cpp_args: warnings + translations)
+  test('editor_recovery', find_program('python3'), args: [files('tests/recovery_test.py'), client], timeout: 120)
+endif
