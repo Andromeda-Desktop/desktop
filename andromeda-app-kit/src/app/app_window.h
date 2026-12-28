@@ -64,6 +64,10 @@ public:
     std::uint32_t maximum = 0;
   };
 
+  // What a narrow window makes of its sidebar: a strip of icons, the whole sidebar as a card over the content that comes
+  // and goes, or nothing, as the app sees to it.
+  enum class NarrowSidebar : std::uint8_t { Rail, Float, Keep };
+
   struct Config {
     std::string appId;
     std::string title;
@@ -96,7 +100,7 @@ public:
     float headerTopInset = 0.0F; // extra logical space above the header row
     FirstSizeAxis firstWidth;
     FirstSizeAxis firstHeight;
-    bool sidebarRail = true; // a narrow window shrinks the sidebar to an icon rail
+    NarrowSidebar narrowSidebar = NarrowSidebar::Rail;
     float floatingSidebarInset = 0.0F; // header: false, logical px: a floating sidebar leaves the content's caption free
   };
 
@@ -246,6 +250,12 @@ public:
   void setSidebarVisible(bool visible);
   // Keep the sidebar out of content layout; reveal from the window edge or pin using the normal toggle.
   void setSidebarFloating(bool floating);
+  [[nodiscard]] bool sidebarFloating() const noexcept { return m_sidebarFloating; }
+  // Shows or hides the docked sidebar. While it floats only the next docked state changes, and nothing covers the content.
+  void setSidebarDocked(bool docked);
+  [[nodiscard]] bool sidebarDocked() const noexcept { return m_sidebarVisible; }
+  // Something in the floating sidebar was chosen, or Escape: it goes, as it lies over the content. False when there is none.
+  bool closeFloatingSidebar();
   // Search can take focus in a hidden floating sidebar without pinning it open.
   void revealSidebarForFocus();
   // Gives the keys to the content when a hiding sidebar had them.

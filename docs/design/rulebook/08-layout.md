@@ -118,6 +118,8 @@
   which shows with one tab too, so opening a second never moves the files.
 - **Sidebars never collapse for good:** each has a toggle in the caption (F9) and a key that reopens it into its main
   task (Ctrl+F opens the Viewer sidebar with focus in search).
+  In a window narrower than 760 the Text Editor's and the Viewer's sidebar floats at its full width over the content
+  (§9.17, narrow): the toggle or the pointer at the window's start edge brings it, a choice in it or Escape closes it.
 - **Content that appears on input** (search results, filters) takes an existing slot and never pushes siblings: in a
   sidebar it becomes one more choice of the list switch; everything above the switch keeps its position.
 - **Pane commands:** a command surface that acts on one pane (Terminal palette, Ctrl+Shift+P) docks to the bottom of

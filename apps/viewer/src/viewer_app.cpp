@@ -317,13 +317,14 @@ namespace viewer {
   AppWindow& ViewerApp::createWindow() {
     AppWindow& window = addWindow({.appId = info().id, .title = info().name, .width = 1100, .height = 760,
                                        // The caption's page field, zoom and tools fit beside a shown sidebar from this
-                                       // width, and the sidebar stays a full list (no icon rail).
+                                       // width. A tiled window can be narrower: its sidebar floats over the page.
                                        .minWidth = 760,
                                        .sidebarWidth = Tokens::componentSidebarWidth,
                                        .material = AppWindow::Material::Glass,
                                        .contentCard = true,
                                        .headerWhenFullscreen = false,
-                                       .sidebarToggle = true});
+                                       .sidebarToggle = true,
+                                       .narrowSidebar = AppWindow::NarrowSidebar::Float});
     m_windows[&window] = std::make_unique<ViewerTabs>(loop(), window, state(), m_text);
     m_windows.at(&window)->openDropped = [this, target = &window](const auto& paths) {
       return openPaths(target, paths, {});

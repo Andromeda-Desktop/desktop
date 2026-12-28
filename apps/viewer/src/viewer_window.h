@@ -186,7 +186,7 @@ namespace viewer {
     [[nodiscard]] std::unique_ptr<Node> buildCaption();
     void fitCaption(Renderer& renderer, Node& caption, float available);
     // The sidebar's search capsule; null when the document cannot be searched.
-    [[nodiscard]] std::unique_ptr<Node> buildSearch(float width);
+    [[nodiscard]] std::unique_ptr<Node> buildSearch();
     [[nodiscard]] bool isPdf() const noexcept { return m_mode == Mode::Pdf; }
     // Its file is a PDF, whether its pages are there yet or not.
     [[nodiscard]] bool holdsPdf() const;

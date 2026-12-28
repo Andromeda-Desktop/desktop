@@ -1779,6 +1779,14 @@ test = "tests/e2e/files_sidebar.sh"
 build = "shell"
 
 [[feature]]
+name = "apps: Text Editor and Viewer sidebar in a narrow window"
+keywords = ["narrow window", "floating sidebar", "tiled window", "sidebar cut off"]
+module = "shell"
+entry = ["andromeda-app-kit/src/app/app_window.cpp", "andromeda-app-kit/src/app/floating_sidebar.h", "apps/editor/src/editor.cpp", "apps/viewer/src/viewer_app.cpp"]
+test = "tests/e2e/narrow_sidebar.sh"
+build = "shell"
+
+[[feature]]
 name = "apps: Files list columns and folder sizes"
 keywords = ["list columns", "column width", "column order", "folder size", "list header"]
 module = "shell"

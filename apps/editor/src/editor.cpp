@@ -190,7 +190,8 @@ namespace editor {
     auto& w = addWindow({.appId=id, .title=info().name, .width=1280, .height=800, .minWidth=760, .minHeight=480,
                          .sidebarWidth=Tokens::componentSidebarWidth, .material=AppWindow::Material::GlassSidebar,
                          .contentCard=true, .moreMenu=true,
-                         .moreTop={"file.new", "file.open", "file.save", "go.commands", "app.preferences"}, .sidebarToggle=true});
+                         .moreTop={"file.new", "file.open", "file.save", "go.commands", "app.preferences"}, .sidebarToggle=true,
+                         .narrowSidebar=AppWindow::NarrowSidebar::Float});
     m_window = &w;
     m_syncing = false;
     w.setMainFill(mainFill());
@@ -205,6 +206,7 @@ namespace editor {
       if (!key.pressed || key.preedit) return false;
       if (key.sym==XKB_KEY_Escape) {
         if (m_panel!=Panel::None) return commands().run("view.dismiss");
+        if (m_window->closeFloatingSidebar()) return true;
         for (auto* focus=static_cast<Node*>(m_window->input().focusedArea()); focus; focus=focus->parent()) {
           if (focus==m_chip) {
             if (auto* field=focusedField()) m_window->input().setFocus(field->inputArea());
@@ -336,6 +338,11 @@ namespace editor {
     if (!m_window) return;
     update();
     scheduleSync();
+  }
+
+  void Editor::showChosen() {
+    m_window->closeFloatingSidebar(); // it lies over the text
+    focusText();
   }
 
   void Editor::focusText() {
@@ -547,6 +554,7 @@ namespace editor {
 
   void Editor::show(Panel panel, std::string query) {
     remember();
+    if (panel!=Panel::None && m_window) m_window->closeFloatingSidebar(); // it would lie over the panel
     if (m_palette) m_palette->ui->detach();
     const bool started=finding();
     m_panel = panel;

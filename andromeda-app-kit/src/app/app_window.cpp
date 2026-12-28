@@ -64,7 +64,7 @@ namespace {
   constexpr Logger kLog("app-window");
 
   // Rulebook §9.12 app header.
-  constexpr float kCompactWidth = 760.0F; // logical px of window body under which the sidebar is a rail
+  constexpr float kCompactWidth = 760.0F; // logical px of window body under which the sidebar is a rail or floats
   // The narrowest and the widest a drag makes the sidebar: names stay readable, and at the compact width the content
   // keeps more than half the window.
   constexpr float kSidebarMin = 180.0F;
@@ -1901,8 +1901,12 @@ void AppWindow::prepareFrame(bool needsLayout) {
   // A rebuild drops the pressed area: hold it until the button is released, so no click or drag is lost.
   // Crossing the compact width swaps the sidebar between its full list and the icon rail, in place: a full rebuild
   // would tear down the whole file grid (thousands of nodes, 50-80 ms).
-  const bool compact =
-      m_config.sidebarRail && width - 2.0F * static_cast<float>(m_surface->margin()) < kCompactWidth * m_uiScale;
+  const bool narrow = width - 2.0F * static_cast<float>(m_surface->margin()) < kCompactWidth * m_uiScale;
+  const bool compact = narrow && m_config.narrowSidebar == NarrowSidebar::Rail;
+  // It rebuilds the scene, which waits for the button too.
+  if (m_config.narrowSidebar == NarrowSidebar::Float && !m_buttonDown) {
+    setSidebarFloating(narrow);
+  }
   // During an interactive resize the scene only relayouts; the size it ends at rebuilds once.
   if (m_config.contentFollowsSize && !m_surface->state().resizing && m_builtSize != std::pair{width, height}) {
     m_rebuild = true;
@@ -2759,6 +2763,7 @@ void AppWindow::buildScene(Renderer& renderer, float width, float height) {
   m_cardGap = card ? Tokens::componentWindowCardGap * m_uiScale : 0.0F;
   const Pane place = pane(width, m_sidebarVisible ? 1.0F : 0.0F);
   const float mainWidth = place.width;
+  m_contentSize.first = mainWidth; // what the app builds for the header may depend on it
   auto main = ui::column({.align = FlexAlign::Stretch, .flexGrow = 1.0F});
   const bool header = m_config.header && !m_contentCards && (m_config.headerWhenFullscreen || !fullscreen());
   const bool native = header && !fullscreen() && !m_config.fixedSize && m_config.parentWindow.empty();
@@ -3380,6 +3385,7 @@ void AppWindow::showFloatingSidebar(bool shown) {
     return;
   }
   m_floatingSidebarShown = shown;
+  kLog.debug("floating sidebar {}", shown ? "shown" : "hidden");
   if (m_surface == nullptr || m_floatingSidebar == nullptr) {
     m_sidebarMix = shown ? 1.0F : 0.0F;
     return;
@@ -3411,6 +3417,22 @@ void AppWindow::showFloatingSidebar(bool shown) {
         updateFloatingSidebar();
       },
       nullptr, 0.0F, threshold, true);
+}
+
+void AppWindow::setSidebarDocked(bool docked) {
+  if (m_sidebarFloating) {
+    m_sidebarVisible = docked;
+  } else {
+    setSidebarVisible(docked);
+  }
+}
+
+bool AppWindow::closeFloatingSidebar() {
+  if (!m_sidebarFloating || !m_floatingSidebarShown) {
+    return false;
+  }
+  toggleSidebar();
+  return true;
 }
 
 void AppWindow::toggleSidebar() {

@@ -77,6 +77,7 @@ namespace editor {
     void syncSidebar();
     // The next sync leaves the keys to the open panel's field or the focused pane.
     void focusText();
+    void showChosen(); // the text takes the focus, and a sidebar that lies over it goes
     void resizeContent(float width, float height);
     // Shows the content `shown` px wide over its layout while the sidebar slides.
     PaneContent slideContent(float shown);

@@ -76,7 +76,6 @@ namespace notes {
     void contentSized();
     void arrange();
     // False when no floating sidebar was open.
-    bool closeFloatingSidebar();
     // The one search field: over the list while the sidebar floats, else in the sidebar.
     [[nodiscard]] Input* searchInput() const;
 

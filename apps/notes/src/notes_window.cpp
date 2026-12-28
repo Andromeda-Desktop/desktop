@@ -166,7 +166,7 @@ namespace notes {
     m_sidebarNotebooks = m_catalogue->notebooks;
     const auto pick = [this](const Selection& selection) {
       choose(selection);
-      closeFloatingSidebar();
+      m_window.closeFloatingSidebar();
     };
     std::optional<SearchActions> searching;
     if (!m_floating) {
@@ -439,14 +439,6 @@ namespace notes {
     m_window.invalidate();
   }
 
-  bool NotesWindow::closeFloatingSidebar() {
-    if (!m_floating || !m_window.sidebarVisible()) {
-      return false;
-    }
-    m_window.toggleSidebar();
-    return true;
-  }
-
   Input* NotesWindow::searchInput() const {
     if (m_floating) {
       return m_listSearch;
@@ -553,7 +545,7 @@ namespace notes {
       return true;
     }
     if (KeySymbol::isEscape(sym)) {
-      if (!closeFloatingSidebar()) {
+      if (!m_window.closeFloatingSidebar()) {
         search({});
         m_window.input().setFocus(nullptr);
       }
@@ -671,7 +663,7 @@ namespace notes {
   void NotesWindow::makeWay() {
     m_hub.stayOpen();
     m_window.closePopover();
-    closeFloatingSidebar();
+    m_window.closeFloatingSidebar();
     search({});
   }
 
@@ -949,7 +941,7 @@ namespace notes {
       return true;
     }
     if (KeySymbol::isEscape(event.sym)) {
-      if (closeFloatingSidebar()) {
+      if (m_window.closeFloatingSidebar()) {
         return true;
       }
       m_window.input().setFocus(nullptr);
@@ -992,7 +984,7 @@ namespace notes {
 
   void NotesWindow::focusSearch() {
     if (m_floating) {
-      closeFloatingSidebar(); // it would lie over the field
+      m_window.closeFloatingSidebar(); // it would lie over the field
       // The field is over the list, which the cards replace.
       if (showsPoints()) {
         choose({});

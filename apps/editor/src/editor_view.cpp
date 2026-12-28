@@ -284,12 +284,16 @@ namespace editor {
       auto header=ui::row({.align=FlexAlign::Center,.gap=gap,.paddingH=gap});
       header->addChild(ui::label({.text=i18n::tr("editor.sidebar.documents"),.fontSize=Tokens::typeFootnote.size*s,
                                   .color=colorSpecFromRole(ColorRole::Label2), .flexGrow=1.0F}));
-      if (!m_wait) header->addChild(actionButton("","plus","file.new"));
+      if (!m_wait) {
+        auto add=actionButton("","plus","file.new");
+        static_cast<Button&>(*add).setOnClick([this]{ commands().run("file.new"); m_window->closeFloatingSidebar(); });
+        header->addChild(std::move(add));
+      }
       rows->addChild(std::move(header));
       auto list = std::make_unique<SelectionList>(s);
       for (const auto& tab : m_session->tabs()) {
         auto row = listRow(s, {.name=tab->title(), .status=rowStatus(*tab)},
-            [this,tab]{ remember(); m_session->focus(tab); focusText(); });
+            [this,tab]{ remember(); m_session->focus(tab); showChosen(); });
         row->setActions({{.glyph="x", .tooltip=i18n::tr("editor.commands.close"),
                           .onClick=[this,tab]{ remember(); m_session->requestClose(tab); }}});
         m_sideRows.push_back({row.get(),tab,{}});
@@ -308,7 +312,7 @@ namespace editor {
                                     [this,root]{ remember(); m_session->chooseProject(root); }));
         for (const auto& path : project->files) {
           auto row=listRow(s,{.symbol="file-text",.name=path.lexically_relative(root).string()},
-                           [this,path,root]{ remember(); m_session->open(path,0,{},root); focusText(); });
+                           [this,path,root]{ remember(); m_session->open(path,0,{},root); showChosen(); });
           m_sideRows.push_back({row.get(),{},path});
           list->addChild(std::move(row));
         }
@@ -322,7 +326,7 @@ namespace editor {
           list->addChild(listRow(s,{.symbol="hash",.name=t->symbols[i].first},[this,t,i]{
             remember();
             if (i<t->symbols.size()) m_session->gotoSymbol(t,t->symbolVersion,t->symbols[i].second);
-            focusText();
+            showChosen();
           }));
         rows->addChild(std::move(list));
       }
@@ -370,7 +374,7 @@ namespace editor {
             matches->addChild(listRow(s,{.symbol="search",.name=std::format("{}  {}",line+1,sample)},[this,plan,i,j]{
               remember();
               if (m_session->reviewPlan==plan) m_session->selectMatch(i,j);
-              focusText();
+              showChosen();
             }));
           }
         }

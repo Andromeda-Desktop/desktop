@@ -37,7 +37,11 @@ namespace viewer {
             [this](std::vector<std::uint8_t> list, std::function<void(bool)> done) {
               change({.msg = {.op = preview::op::OutlineSet}, .body = std::move(list)}, [done](std::uint32_t) { done(true); }, [done](std::uint32_t) { done(false); });
             },
-        .go = [this](const Chapter& chapter) { goTo(chapter); },
+        .go =
+            [this](const Chapter& chapter) {
+              goTo(chapter);
+              m_window.closeFloatingSidebar();
+            },
         .here = [this](std::function<void(Chapter)> then) { chapterHere(std::move(then)); },
         .toast =
             [this](std::string text, bool undoes) {

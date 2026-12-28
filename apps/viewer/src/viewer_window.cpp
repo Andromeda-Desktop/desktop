@@ -73,7 +73,6 @@ namespace viewer {
     constexpr std::size_t kMaxResultRows = 200;
     constexpr float kThumbWidth = 104.0F;
     constexpr float kAllWords = 640.0F;  // logical px: narrower, the title has no room beside the five words
-    constexpr float kFieldLeast = 120.0F; // logical px: a narrower search field shows only its symbol
     constexpr std::uint32_t kMaxRenderWidth = 8192;
     // Device px: a whole page renders at most this wide; past it, kTile x kTile tiles show the part in view.
     constexpr std::uint32_t kBaseWidth = 2048;
@@ -2404,7 +2403,11 @@ namespace viewer {
   }
 
   void ViewerWindow::focusSearch() {
-    m_window.setSidebarVisible(true);
+    if (m_window.sidebarFloating()) {
+      m_window.revealSidebarForFocus();
+    } else {
+      m_window.setSidebarVisible(true);
+    }
     if (m_searchInput != nullptr) {
       m_window.input().setFocus(m_searchInput->inputArea());
     }
@@ -3272,7 +3275,7 @@ namespace viewer {
 
   void ViewerWindow::syncFindButton() {
     if (m_findButton != nullptr) {
-      m_findButton->setVisible(!m_window.sidebarVisible());
+      m_findButton->setVisible(m_window.sidebarFloating() || !m_window.sidebarVisible());
     }
   }
 
@@ -3518,7 +3521,7 @@ namespace viewer {
     return scroll;
   }
 
-  std::unique_ptr<Node> ViewerWindow::buildSearch(float width) {
+  std::unique_ptr<Node> ViewerWindow::buildSearch() {
     forgetSidebar();
     if (m_mode != Mode::Pdf) {
       return nullptr;
@@ -3536,7 +3539,7 @@ namespace viewer {
     }
     auto capsule = ui::searchCapsule({
         .out = &m_searchInput,
-        .placeholder = width < kFieldLeast * s ? std::string{} : i18n::tr(hiding() ? "viewer.hide.type" : "viewer.search.placeholder"),
+        .placeholder = i18n::tr(hiding() ? "viewer.hide.type" : "viewer.search.placeholder"),
         .height = Tokens::sizeControlL,
         .scale = m_window.uiScale(),
         .value = hiding() ? std::string{} : m_searchText,
@@ -3550,8 +3553,11 @@ namespace viewer {
           moveHit((m_loop.wayland().keyboardModifiers() & KeyMod::Shift) == 0);
         },
         .onKeyEvent = [this](std::uint32_t sym, std::uint32_t) {
-          if (sym != XKB_KEY_Escape || (hiding() ? m_searchInput->value().empty() : m_searchText.empty())) {
+          if (sym != XKB_KEY_Escape) {
             return false;
+          }
+          if (hiding() ? m_searchInput->value().empty() : m_searchText.empty()) {
+            return m_window.closeFloatingSidebar();
           }
           m_searchInput->setValue("");
           search("");
@@ -3717,6 +3723,7 @@ namespace viewer {
                                    m_model.setCurrentHit({.page = page, .index = index});
                                    showCurrentHit();
                                    refreshMarks();
+                                   m_window.closeFloatingSidebar();
                                  }
                                }});
         row->setPadding(Tokens::spaceP8 * s, Tokens::spaceP8 * s);
@@ -3828,6 +3835,7 @@ namespace viewer {
           m_scroll->glideTo(m_model.pageBox(i).y0);
           onScroll();
         }
+        m_window.closeFloatingSidebar();
       }});
       auto paper = ui::box({.fill = colorSpecFromRole(ColorRole::Fill1), .width = w, .height = h});
       paper->setParticipatesInLayout(false);
