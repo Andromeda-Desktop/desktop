@@ -150,6 +150,21 @@ start_andromeda_system() {
 }
 export -f start_andromeda_system
 
+# start_a11y_bus: assistive technology is on, so press works. Call it in $BEFORE_NOCTALIA. The private bus has no
+# service files, and at-spi-bus-launcher needs systemd socket activation: this starts an accessibility bus (it activates
+# at-spi2-registryd) and a stand-in org.a11y.Bus.
+export A11Y_DIR=$ROOT/tests/e2e
+start_a11y_bus() {
+  dbus-daemon --config-file=/usr/share/defaults/at-spi2/accessibility.conf --nofork --print-address=3 \
+    3> "$RUNTIME/a11y-address" > "$OUT/at-spi.log" 2>&1 &
+  poll_for 5 test -s "$RUNTIME/a11y-address" || true
+  python3 -I "$A11Y_DIR/a11y_bus_mock.py" "$(head -n1 "$RUNTIME/a11y-address")" >> "$OUT/at-spi.log" 2>&1 &
+  poll_for 5 gdbus call --session -d org.a11y.Bus -o /org/a11y/bus -m org.a11y.Bus.GetAddress > /dev/null 2>&1 || true
+}
+# press NAME: does what the control called NAME does, wherever the layout has it. Waits up to 10 s for it to show.
+press() { python3 -I "$A11Y_DIR/a11y_press.py" "$1" "$OUT/tree.txt" || exit 1; settle_shell; }
+export -f start_a11y_bus press
+
 source "$ROOT/tests/e2e/wait.sh"
 
 # install_wallpaper_app: the shell opens Wallpaper, a process of its own, through its desktop entry; this one starts
