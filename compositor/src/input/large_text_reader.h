@@ -12,13 +12,13 @@ struct wlr_keyboard_key_event;
 namespace andromeda {
 
   class Keyboard;
-  class Server;
+  struct PolicyContext;
 
   // Joins LargeText to the compositor: the keys and the pointer, the question to the shell and the magnifier's lens.
   // It exists only while large text is on.
   class LargeTextReader {
   public:
-    explicit LargeTextReader(Server& server);
+    explicit LargeTextReader(const PolicyContext& context);
     ~LargeTextReader();
 
     LargeTextReader(const LargeTextReader&) = delete;
@@ -50,7 +50,7 @@ namespace andromeda {
     void run(const LargeText::Change& change, const DesktopShell::LargeTextSpot& spot = {});
     void schedule();
 
-    Server& m_server;
+    const PolicyContext& m_context;
     LargeText m_text;
     wl_event_source* m_timer = nullptr; // made when a time is first waited for
     std::optional<uint64_t> m_armed;

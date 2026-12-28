@@ -1,6 +1,8 @@
 #include "input/eis.h"
 
 #include "core/log.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "input/cursor.h"
 #include "input/eis_socket.h"
 #include "input/event_time.h"
@@ -10,8 +12,10 @@
 #include "input/keyboards.h"
 #include "input/seat.h"
 #include "output/output.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "scene/quit_confirm.h"
-#include "server/server.h"
 #include "wlr.h"
 #include "xwayland/xwayland.h"
 
@@ -226,7 +230,7 @@ namespace andromeda {
     };
 
     EisInput& owner;
-    Server& server;
+    const PolicyContext& policy;
     eis* context = nullptr;
     wl_event_source* eventSource = nullptr;
     wl_event_source* updateSource = nullptr;
@@ -243,7 +247,7 @@ namespace andromeda {
     std::vector<std::unique_ptr<Client>> clients;
     std::vector<std::unique_ptr<Granted>> granted;
 
-    Impl(EisInput& owner, Server& server) : owner(owner), server(server) {}
+    Impl(EisInput& owner, const PolicyContext& policy) : owner(owner), policy(policy) {}
     ~Impl() {
       shuttingDown = true;
       if (eventSource != nullptr) {
@@ -268,8 +272,8 @@ namespace andromeda {
         return;
       }
       socket = std::make_unique<EisSocket>(
-          wl_display_get_event_loop(server.display()),
-          [this](pid_t pid) { return !locked && !server.sessionLocked() && authenticate && authenticate(pid); },
+          wl_display_get_event_loop(policy.model.device.display()),
+          [this](pid_t pid) { return !locked && !policy.model.session.locked() && authenticate && authenticate(pid); },
           [this] { return eis_backend_fd_add_client(context); }
       );
       socketFd = socket->fd();
@@ -277,7 +281,7 @@ namespace andromeda {
         return;
       }
       eventSource = wl_event_loop_add_fd(
-          wl_display_get_event_loop(server.display()), eis_get_fd(context), WL_EVENT_READABLE,
+          wl_display_get_event_loop(policy.model.device.display()), eis_get_fd(context), WL_EVENT_READABLE,
           [](int, uint32_t, void* data) -> int {
             auto* self = static_cast<Impl*>(data);
             self->dispatch(self->context, nullptr);
@@ -295,7 +299,7 @@ namespace andromeda {
     void requestClient(eis_client* handle, const Granted* grant) {
       const char* name = eis_client_get_name(handle);
       if (locked
-          || server.sessionLocked()
+          || policy.model.session.locked()
           || !eis_client_is_sender(handle)
           || (grant == nullptr && (name == nullptr || *name == '\0' || !authorize))) {
         eis_client_disconnect(handle);
@@ -318,7 +322,7 @@ namespace andromeda {
 
     int openGranted(uint64_t id, uint32_t portalTypes) {
       const uint32_t capabilities = eisCapabilities(portalTypes);
-      if (locked || server.sessionLocked() || capabilities == 0) {
+      if (locked || policy.model.session.locked() || capabilities == 0) {
         return -1;
       }
       auto found = std::ranges::find_if(granted, [id](const auto& entry) { return entry->id == id; });
@@ -329,7 +333,7 @@ namespace andromeda {
           return -1;
         }
         entry->source = wl_event_loop_add_fd(
-            wl_display_get_event_loop(server.display()), eis_get_fd(entry->context), WL_EVENT_READABLE,
+            wl_display_get_event_loop(policy.model.device.display()), eis_get_fd(entry->context), WL_EVENT_READABLE,
             [](int, uint32_t, void* data) -> int {
               auto* grant = static_cast<Granted*>(data);
               grant->owner.dispatch(grant->context, grant);
@@ -363,7 +367,7 @@ namespace andromeda {
         return;
       }
       Client& client = **found;
-      if (!allowed || locked || server.sessionLocked()) {
+      if (!allowed || locked || policy.model.session.locked()) {
         clients.erase(found);
         return;
       }
@@ -388,8 +392,9 @@ namespace andromeda {
         const auto& mods = source->modifiers;
         wlr_keyboard_notify_modifiers(&device.keyboard, 0, 0, mods.locked, mods.group);
       } else {
-        xkb_keymap* keymap =
-            server.compileKeymap(resolveXkbNames(inputSettings().keyboard, nullptr, server.systemKeymap()));
+        xkb_keymap* keymap = policy.keyboards.compileKeymap(
+            resolveXkbNames(inputSettings().keyboard, nullptr, policy.keyboards.systemKeymap())
+        );
         if (keymap != nullptr) {
           wlr_keyboard_set_keymap(&device.keyboard, keymap);
           xkb_keymap_unref(keymap);
@@ -432,23 +437,23 @@ namespace andromeda {
         }
         if (device->absolute) {
           wlr_box layout{};
-          wlr_output_layout_get_box(server.outputLayout(), nullptr, &layout);
+          wlr_output_layout_get_box(policy.model.screens.layout(), nullptr, &layout);
           if (layout.width <= 0 || layout.height <= 0) {
             return;
           }
           wlr_output_layout_output* output;
-          wl_list_for_each(output, &server.outputLayout()->outputs, link) {
+          wl_list_for_each(output, &policy.model.screens.layout()->outputs, link) {
             if (!output->output->enabled) {
               continue;
             }
             wlr_box box{};
-            wlr_output_layout_get_box(server.outputLayout(), output->output, &box);
+            wlr_output_layout_get_box(policy.model.screens.layout(), output->output, &box);
             if (box.width <= 0 || box.height <= 0) {
               continue;
             }
             // Regions use Xwayland coordinates when it runs (X clients), else layout coordinates.
             wlr_box area = box;
-            if (Xwayland* xwayland = server.xwayland(); xwayland != nullptr) {
+            if (Xwayland* xwayland = policy.parts.xwayland.get(); xwayland != nullptr) {
               const auto mapped = xwayland->region(output->output, box.x, box.y);
               area = {.x = mapped.x.x, .y = mapped.x.y, .width = mapped.x.width, .height = mapped.x.height};
             }
@@ -493,7 +498,7 @@ namespace andromeda {
       }
       // A config or output action can run inside a native input notification. Rebuild after that signal returns.
       updateSource = wl_event_loop_add_idle(
-          wl_display_get_event_loop(server.display()),
+          wl_display_get_event_loop(policy.model.device.display()),
           [](void* data) {
             auto* self = static_cast<Impl*>(data);
             self->updateSource = nullptr;
@@ -573,10 +578,10 @@ namespace andromeda {
         device->emulating = true;
         return;
       }
-      if (locked || server.sessionLocked()) {
+      if (locked || policy.model.session.locked()) {
         return;
       }
-      if (server.quitConfirm() != nullptr && server.quitConfirm()->visible()) {
+      if (policy.parts.quitConfirm != nullptr && policy.parts.quitConfirm->visible()) {
         const bool emulating = device->emulating;
         device->release();
         device->emulating = emulating;
@@ -595,9 +600,9 @@ namespace andromeda {
         if (!std::isfinite(dx) || !std::isfinite(dy)) {
           break;
         }
-        if (Xwayland* xwayland = server.xwayland()) {
-          const wlr_cursor* cursor = server.cursor()->wlr();
-          const Output* under = server.outputAt(cursor->x, cursor->y);
+        if (Xwayland* xwayland = policy.parts.xwayland.get()) {
+          const wlr_cursor* cursor = policy.parts.cursor->wlr();
+          const Output* under = policy.model.screens.at(cursor->x, cursor->y);
           wlr_output* output = under != nullptr ? under->wlr() : nullptr;
           const auto mapped = xwayland->pointerRegion(xwayland->region(output, cursor->x, cursor->y));
           dx /= mapped.scale;
@@ -618,7 +623,7 @@ namespace andromeda {
         const double x = eis_event_pointer_get_absolute_x(event);
         const double y = eis_event_pointer_get_absolute_y(event);
         wlr_box layout{};
-        wlr_output_layout_get_box(server.outputLayout(), nullptr, &layout);
+        wlr_output_layout_get_box(policy.model.screens.layout(), nullptr, &layout);
         if (!std::isfinite(x) || !std::isfinite(y) || layout.width <= 0 || layout.height <= 0) {
           break;
         }
@@ -630,7 +635,7 @@ namespace andromeda {
         }
         double logicalX = x;
         double logicalY = y;
-        if (Xwayland* xwayland = server.xwayland(); xwayland != nullptr) {
+        if (Xwayland* xwayland = policy.parts.xwayland.get(); xwayland != nullptr) {
           const auto mapped = xwayland->pointerRegion(xwayland->regionAtX(x, y));
           logicalX = mapped.layout.x + (x - mapped.x.x) / mapped.scale;
           logicalY = mapped.layout.y + (y - mapped.x.y) / mapped.scale;
@@ -683,7 +688,9 @@ namespace andromeda {
     }
   };
 
-  EisInput::EisInput(Server& server) : m_impl(std::make_unique<Impl>(*this, server)) { m_impl->initialize(); }
+  EisInput::EisInput(const PolicyContext& context) : m_impl(std::make_unique<Impl>(*this, context)) {
+    m_impl->initialize();
+  }
   EisInput::~EisInput() = default;
   int EisInput::socketFd() const { return m_impl->socketFd; }
   bool EisInput::ownsDevice(const wlr_input_device* device) const {
@@ -711,7 +718,7 @@ namespace andromeda {
   void EisInput::applyConfig() { m_impl->scheduleUpdate(true, false); }
   void EisInput::updateOutputs() { m_impl->scheduleUpdate(false, true); }
   void EisInput::updateModifiers(const wlr_keyboard_modifiers& modifiers) {
-    if (m_impl->locked || m_impl->server.sessionLocked()) {
+    if (m_impl->locked || m_impl->policy.model.session.locked()) {
       return;
     }
     for (const auto& client : m_impl->clients) {
@@ -760,12 +767,12 @@ namespace andromeda {
     }
   }
   void EisInput::addKeyboard(wlr_input_device* device) {
-    m_impl->server.addKeyboard(device);
-    m_impl->server.updateSeatCapabilities();
+    m_impl->policy.keyboards.add(device);
+    m_impl->policy.requests.updateSeatCapabilities();
   }
-  void EisInput::addPointer(wlr_input_device* device) { m_impl->server.addPointer(device); }
+  void EisInput::addPointer(wlr_input_device* device) { m_impl->policy.requests.addPointer(device); }
   wlr_keyboard* EisInput::sourceKeyboard() const {
-    Keyboard* source = m_impl->server.keyboards().layoutSource();
+    Keyboard* source = m_impl->policy.keyboards.layoutSource();
     return source != nullptr ? source->wlr() : nullptr;
   }
 

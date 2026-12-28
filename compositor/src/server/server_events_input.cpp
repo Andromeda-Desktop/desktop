@@ -878,7 +878,7 @@ namespace andromeda {
   }
 #endif
 
-  void Server::addKeyboard(wlr_input_device* device) { m_keyboards->add(std::make_unique<Keyboard>(*this, device)); }
+  void Server::addKeyboard(wlr_input_device* device) { m_keyboards->add(device); }
 
   void Server::keyboardLayoutChanged() {
     if (m_ipc != nullptr) {

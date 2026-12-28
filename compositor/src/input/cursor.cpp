@@ -72,7 +72,7 @@ namespace andromeda {
 
   } // namespace
 
-  Cursor::Cursor(Server& server) : m_server(&server), m_largePointer(server, [this] { showImage(); }) {
+  Cursor::Cursor(Server& server) : m_server(&server), m_largePointer(server.policy(), [this] { showImage(); }) {
     m_cursor = wlr_cursor_create();
     m_fingerScroll = std::make_unique<FingerScroll>(wl_display_get_event_loop(m_server->display()));
     wlr_cursor_attach_output_layout(m_cursor, m_server->outputLayout());

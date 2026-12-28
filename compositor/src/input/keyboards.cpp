@@ -1,8 +1,10 @@
 #include "input/keyboards.h"
 
+#include "core/log.h"
 #include "core/render_device.h"
 #include "core/session_state.h"
 #include "input/assist_keyboard.h"
+#include "input/caps_lock.h"
 #include "input/eis.h"
 #include "input/input_capture.h"
 #include "input/input_settings.h"
@@ -11,6 +13,7 @@
 #include "input/keyboard_leds.h"
 #include "input/large_text_reader.h"
 #include "input/seat.h"
+#include "input/system_keymap.h"
 #include "input/text_input.h"
 #include "model/focus_port.h"
 #include "policy/policy_context.h"
@@ -18,6 +21,7 @@
 #include "qos/controller.h"
 #include "qos/holds.h"
 #include "server/global_shortcut_service.h"
+#include "util/main_loop_worker.h"
 #include "util/surface_client.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -29,16 +33,19 @@
 #include <utility>
 
 namespace andromeda {
+  namespace {
+    constexpr Logger kLog("keyboard");
+  } // namespace
 
   Keyboards::Keyboards(const PolicyContext& context) : m_context(context) {}
 
-  Keyboards::~Keyboards() = default;
+  Keyboards::~Keyboards() { xkb_keymap_unref(m_compiledKeymap); }
 
-  void Keyboards::add(std::unique_ptr<Keyboard> entry) {
+  void Keyboards::add(wlr_input_device* device) {
     const PolicyParts& parts = m_context.parts;
     const bool seatHasKeyboard = parts.seat->keyboard() != nullptr;
-    Keyboard* keyboard = entry.get();
-    m_keyboards.push_back(std::move(entry));
+    m_keyboards.push_back(std::make_unique<Keyboard>(m_context, device));
+    Keyboard* keyboard = m_keyboards.back().get();
 
     if (!keyboard->virtualDevice()) {
       if (m_layoutSource == nullptr) {
@@ -301,8 +308,80 @@ namespace andromeda {
     }
   }
 
-  void Keyboards::applyConfig() {
+  xkb_keymap* Keyboards::compileKeymap(const XkbNames& names) {
+    if (m_compiledKeymap == nullptr || names != m_compiledKeymapNames) {
+      xkb_context* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+      if (context == nullptr) {
+        return nullptr;
+      }
+      const xkb_rule_names rules{
+          .rules = nullptr,
+          .model = names.model.empty() ? nullptr : names.model.c_str(),
+          .layout = names.layout.empty() ? nullptr : names.layout.c_str(),
+          .variant = names.variant.empty() ? nullptr : names.variant.c_str(),
+          .options = names.options.empty() ? nullptr : names.options.c_str(),
+      };
+      xkb_keymap* keymap = xkb_keymap_new_from_names(context, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+      xkb_context_unref(context);
+      if (keymap == nullptr) {
+        return nullptr;
+      }
+      xkb_keymap_unref(m_compiledKeymap);
+      m_compiledKeymap = releaseCapsLockOnPress(keymap);
+      m_compiledKeymapNames = names;
+    }
+    return xkb_keymap_ref(m_compiledKeymap);
+  }
+
+  void Keyboards::refreshSystemKeymap() {
+    if (!usesSystemXkbNames(inputSettings())) {
+      if (adoptSystemKeymap({})) {
+        reloadKeymaps();
+      }
+      return;
+    }
+    if (m_keymapWorker == nullptr) {
+      m_keymapWorker =
+          std::make_unique<MainLoopWorker>(wl_display_get_event_loop(m_context.model.device.display()), "andro-keymap");
+      m_keymapQuery = std::make_unique<SystemKeymapQuery>(wl_display_get_event_loop(m_context.model.device.display()));
+    }
+    m_keymapQuery->query([this](XkbNames names) {
+      m_keymapWorker->post<XkbNames>(
+          [names = std::move(names)]() mutable { return validSystemKeymap(std::move(names)); },
+          [this](XkbNames valid) {
+            // A later reload may have turned the system keymap off while the read ran.
+            if (usesSystemXkbNames(inputSettings()) && adoptSystemKeymap(std::move(valid))) {
+              reloadKeymaps();
+            }
+          }
+      );
+    });
+  }
+
+  bool Keyboards::adoptSystemKeymap(XkbNames names) {
+    if (names == m_systemKeymap) {
+      return false;
+    }
+    if (!names.empty()) {
+      kLog.info(
+          "using the systemd-localed keymap: layout='{}' variant='{}' options='{}' model='{}'", names.layout,
+          names.variant, names.options, names.model
+      );
+    }
+    m_systemKeymap = std::move(names);
+    return true;
+  }
+
+  void Keyboards::stopSystemKeymap() {
+    m_keymapWorker.reset();
+    m_keymapQuery.reset();
+  }
+
+  void Keyboards::reloadKeymaps() {
     const PolicyParts& parts = m_context.parts;
+    // A reload reads the XKB files again.
+    xkb_keymap_unref(m_compiledKeymap);
+    m_compiledKeymap = nullptr;
     m_surfaceLayouts.clear();
     parts.seat->applyKeymap();
     for (const auto& keyboard : m_keyboards) {

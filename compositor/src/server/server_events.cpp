@@ -178,7 +178,7 @@ namespace andromeda {
       m_magnifier->configure();
     }
     if (effects.input) {
-      applyKeyboardConfig();
+      m_keyboards->reloadKeymaps();
       applyAssistConfig();
       for (const auto& pointer : m_pointers) {
         applyPointerConfig(pointer->device);
@@ -286,43 +286,11 @@ namespace andromeda {
     }
   }
 
-  xkb_keymap* Server::compileKeymap(const XkbNames& names) {
-    if (m_compiledKeymap == nullptr || names != m_compiledKeymapNames) {
-      xkb_context* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-      if (context == nullptr) {
-        return nullptr;
-      }
-      const xkb_rule_names rules{
-          .rules = nullptr,
-          .model = names.model.empty() ? nullptr : names.model.c_str(),
-          .layout = names.layout.empty() ? nullptr : names.layout.c_str(),
-          .variant = names.variant.empty() ? nullptr : names.variant.c_str(),
-          .options = names.options.empty() ? nullptr : names.options.c_str(),
-      };
-      xkb_keymap* keymap = xkb_keymap_new_from_names(context, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
-      xkb_context_unref(context);
-      if (keymap == nullptr) {
-        return nullptr;
-      }
-      xkb_keymap_unref(m_compiledKeymap);
-      m_compiledKeymap = releaseCapsLockOnPress(keymap);
-      m_compiledKeymapNames = names;
-    }
-    return xkb_keymap_ref(m_compiledKeymap);
-  }
-
-  void Server::applyKeyboardConfig() {
-    // A reload reads the XKB files again.
-    xkb_keymap_unref(m_compiledKeymap);
-    m_compiledKeymap = nullptr;
-    m_keyboards->applyConfig();
-  }
-
   void Server::applyAssistConfig() {
     const KeyAssistSettings& settings = config().input.accessibility;
     if (settings.hoverClick) {
       if (m_hoverClicker == nullptr) {
-        m_hoverClicker = std::make_unique<HoverClicker>(*this);
+        m_hoverClicker = std::make_unique<HoverClicker>(m_policy);
       }
       m_hoverClicker->configure(settings.hoverClickDelayMs);
     } else if (m_hoverClicker != nullptr) {
@@ -332,7 +300,7 @@ namespace andromeda {
     const bool largeText = settings.largeText;
     if (largeText != (m_largeText != nullptr)) {
       if (largeText) {
-        m_largeText = std::make_unique<LargeTextReader>(*this);
+        m_largeText = std::make_unique<LargeTextReader>(m_policy);
       } else {
         m_largeText->reset();
         m_largeText.reset();
@@ -343,13 +311,13 @@ namespace andromeda {
       }
     }
     if (settings.screenReader && m_screenReader == nullptr) {
-      m_screenReader = std::make_unique<ScreenReader>(*this);
+      m_screenReader = std::make_unique<ScreenReader>(m_policy);
     }
     if (m_screenReader != nullptr) {
       m_screenReader->setEnabled(settings.screenReader);
     }
     if (m_assistKeyboard == nullptr && (settings.filtering() || settings.accessibilityShortcuts)) {
-      m_assistKeyboard = std::make_unique<AssistKeyboard>(*this);
+      m_assistKeyboard = std::make_unique<AssistKeyboard>(m_policy);
     }
     if (m_assistKeyboard != nullptr) {
       m_assistKeyboard->configure(settings);
@@ -359,7 +327,7 @@ namespace andromeda {
 
   AssistPointer& Server::assistPointer() {
     if (m_assistPointer == nullptr) {
-      m_assistPointer = std::make_unique<AssistPointer>(*this);
+      m_assistPointer = std::make_unique<AssistPointer>(m_policy);
     }
     return *m_assistPointer;
   }
@@ -369,44 +337,6 @@ namespace andromeda {
     if (m_assistPointer != nullptr && !settings.mouseKeys && !settings.hoverClick) {
       m_assistPointer->remove();
     }
-  }
-
-  void Server::refreshSystemKeymapAsync() {
-    if (!usesSystemXkbNames(config().input)) {
-      if (adoptSystemKeymap({})) {
-        applyKeyboardConfig();
-      }
-      return;
-    }
-    if (m_keymapWorker == nullptr) {
-      m_keymapWorker = std::make_unique<MainLoopWorker>(wl_display_get_event_loop(m_device.display()), "andro-keymap");
-      m_keymapQuery = std::make_unique<SystemKeymapQuery>(wl_display_get_event_loop(m_device.display()));
-    }
-    m_keymapQuery->query([this](XkbNames names) {
-      m_keymapWorker->post<XkbNames>(
-          [names = std::move(names)]() mutable { return validSystemKeymap(std::move(names)); },
-          [this](XkbNames valid) {
-            // A later reload may have turned the system keymap off while the read ran.
-            if (usesSystemXkbNames(config().input) && adoptSystemKeymap(std::move(valid))) {
-              applyKeyboardConfig();
-            }
-          }
-      );
-    });
-  }
-
-  bool Server::adoptSystemKeymap(XkbNames names) {
-    if (names == m_systemKeymap) {
-      return false;
-    }
-    if (!names.empty()) {
-      kLog.info(
-          "using the systemd-localed keymap: layout='{}' variant='{}' options='{}' model='{}'", names.layout,
-          names.variant, names.options, names.model
-      );
-    }
-    m_systemKeymap = std::move(names);
-    return true;
   }
 
   void Server::handleConfigReload(const ConfigReloadResult& result) {
@@ -424,7 +354,7 @@ namespace andromeda {
       // The localed query is a D-Bus round trip plus a keymap compile (~10 ms on an HD 520 laptop): only an input edit
       // asks for it, and it runs on a worker.
       if (result.change.input) {
-        refreshSystemKeymapAsync();
+        m_keyboards->refreshSystemKeymap();
       }
       if (result.change.drm) {
         kLog.warn("DRM configuration changed; restart Andromeda to apply it");

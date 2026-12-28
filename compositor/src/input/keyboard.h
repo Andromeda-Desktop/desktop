@@ -19,11 +19,11 @@ struct wlr_keyboard_modifiers;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   class Keyboard {
   public:
-    Keyboard(Server& server, wlr_input_device* device);
+    Keyboard(const PolicyContext& context, wlr_input_device* device);
     ~Keyboard();
 
     Keyboard(const Keyboard&) = delete;
@@ -102,11 +102,11 @@ namespace andromeda {
       bool modifierOnly;
       uint32_t modifiers;
     };
-    const KeyContext* m_context = nullptr;
+    const KeyContext* m_keyContext = nullptr;
     std::optional<Keybind> m_modifierTap;
     KeyPipeline m_pipeline;
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
     wlr_keyboard* m_keyboard = nullptr;
     bool m_virtual = false;
     std::string m_deviceName;

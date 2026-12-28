@@ -266,7 +266,7 @@ namespace andromeda {
     // False when the session failed to start after start() returned (the environment import failed).
     [[nodiscard]] bool run();
     void stop();
-    void requestSessionExit();
+    void requestSessionExit() override;
     [[nodiscard]] bool exitingSession() const override { return m_sessionExit != SessionExit::Idle; }
 
     // What windows, screens, workspaces and layer surfaces stand on.
@@ -292,9 +292,6 @@ namespace andromeda {
     [[nodiscard]] Xwayland* xwayland() const { return m_xwayland.get(); }
     [[nodiscard]] XwaylandPort& xwaylandPort() const { return *m_ports.xwayland; }
     void setXwaylandPort(XwaylandPort& port) { m_ports.xwayland = &port; }
-    // The keymap compiled from `names`, shared by every keyboard that resolves to the same names: each keyboard device
-    // otherwise compiles and keeps its own copy. Returns a new reference the caller unrefs, or null on failure.
-    xkb_keymap* compileKeymap(const XkbNames& names);
     [[nodiscard]] EisInput* eisInput() const { return m_eisInput.get(); }
     [[nodiscard]] InputCapture* inputCapture() const { return m_inputCapture.get(); }
     // Null while no accessibility setting needs to see keys.
@@ -306,7 +303,7 @@ namespace andromeda {
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
     [[nodiscard]] MagnifierPort& magnifierPort() const { return *m_ports.magnifier; }
     void setMagnifierPort(MagnifierPort& port) { m_ports.magnifier = &port; }
-    [[nodiscard]] AssistPointer& assistPointer();
+    [[nodiscard]] AssistPointer& assistPointer() override;
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
     [[nodiscard]] wlr_backend* backend() const { return m_backend; }
     [[nodiscard]] ContentType surfaceContentType(wlr_surface* surface) const override;
@@ -413,10 +410,10 @@ namespace andromeda {
     bool followScreenCastWindow(std::string* error = nullptr);
     bool followScreenCastOutput(std::string* error = nullptr);
     void stopFollowingScreenCast();
-    void confirmScreenCastDynamic();
-    void confirmInputEmulation();
-    void confirmInputCapture(bool remember = false);
-    void confirmLayerShellAccess(bool remember = false);
+    void confirmScreenCastDynamic() override;
+    void confirmInputEmulation() override;
+    void confirmInputCapture(bool remember = false) override;
+    void confirmLayerShellAccess(bool remember = false) override;
     // Forgets a remembered or session answer (`all` for every app) and closes the app's layer surfaces.
     // `done` runs on the event loop once the store answered: false when the app was neither remembered nor allowed
     // this session, or the state write failed.
@@ -424,7 +421,7 @@ namespace andromeda {
     [[nodiscard]] const LayerShellPermissions& layerShellPermissions() const { return *m_layerShellPermissions; }
     // A sandboxed app's last surface awaiting layer-shell access is gone.
     void layerShellRequestGone(const std::string& app) override;
-    void dismissConfirmation();
+    void dismissConfirmation() override;
     [[nodiscard]] HintRect& insertHint();
     void hideInsertHint();
     [[nodiscard]] SessionLock* sessionLock() const { return m_sessionLock.get(); }
@@ -432,10 +429,9 @@ namespace andromeda {
     void setLockPort(LockPort& port) { m_ports.lock = &port; }
     ConnectorHdrState& connectorHdrState() override { return m_connectorHdrState; }
     // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
-    [[nodiscard]] bool lockPending() const;
+    [[nodiscard]] bool lockPending() const override;
     [[nodiscard]] wlr_pointer_constraints_v1* pointerConstraints() const { return m_pointerConstraints; }
     [[nodiscard]] wlr_relative_pointer_manager_v1* relativePointerManager() const { return m_relativePointerManager; }
-    [[nodiscard]] wlr_pointer_gestures_v1* pointerGestures() const { return m_pointerGestures; }
     [[nodiscard]] wlr_virtual_pointer_manager_v1* virtualPointerManager() const { return m_virtualPointerManager; }
     [[nodiscard]] wlr_tablet_manager_v2* tabletManager() const { return m_tabletManager; }
     [[nodiscard]] Gestures* gestures() const { return m_gestures.get(); }
@@ -508,8 +504,6 @@ namespace andromeda {
     // A capture waits to take the output's next buffer itself, past the renderer that would read its capture copy.
     [[nodiscard]] bool outputExportPending(const wlr_output* output) const override;
 
-    // systemd-localed's keymap, for keyboards whose config sets no XKB names. Empty when unused or unavailable.
-    [[nodiscard]] const XkbNames& systemKeymap() const { return m_systemKeymap; }
     void keyboardLayoutChanged() override;
     void notifyOverviewChanged();
     // Coalesced windows-event notification: at most one idle callback per frame
@@ -543,9 +537,9 @@ namespace andromeda {
     // Forks a program the session runs for itself into its own scope under app.slice, where app launches get theirs;
     // it runs without one when the scope cannot be made. As forkChild: the pid, or -1 and errno.
     [[nodiscard]] pid_t
-    forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child);
+    forkInOwnScope(std::string_view name, const char* description, const std::function<void()>& child) override;
     // A scroll, touch, pen tip or touchpad gesture: a held modifier key was used, not tapped.
-    void otherInputUsed();
+    void otherInputUsed() override;
     void arrangeLayers(wlr_output* output);
     // Re-evaluate each output's policy after keyboard focus or a dynamic window rule changes.
     void refreshOutputPolicies() override;
@@ -636,11 +630,11 @@ namespace andromeda {
     [[nodiscard]] bool sessionUnlockAllowed() const { return m_sessionState.unlockAllowed(); }
     // Continuations such as releases and repeats still reset the idle timer, but only a new press or motion may wake
     // outputs that were powered off through a DPMS action.
-    void notifyIdleActivity();
+    void notifyIdleActivity() override;
     // A deliberate press, touch or scroll also withdraws a pending utility shortcut offer.
-    void notifyInputActivity();
+    void notifyInputActivity() override;
     // Pointer, touch and tablet movement wakes outputs but keeps an offer: its reply re-validates the placement.
-    void notifyMotionActivity();
+    void notifyMotionActivity() override;
     // Input wake applies only when every configured output is powered off. A named DPMS action therefore remains in
     // effect while another configured output is still awake.
     void wakeDpmsOutputs();
@@ -788,7 +782,7 @@ namespace andromeda {
       wl_listener destroy{};
     };
     static void destroyPendingVirtualKeyboard(PendingVirtualKeyboard* pending);
-    void addPointer(wlr_input_device* device);
+    void addPointer(wlr_input_device* device) override;
     void addTouch(wlr_input_device* device);
     struct TabletDevice {
       Server* server = nullptr;
@@ -862,15 +856,11 @@ namespace andromeda {
     void applyOutputConfig();
     void endLayoutInteractions();
     // Recompile every keyboard's keymap from the current config and system keymap.
-    void applyKeyboardConfig();
     void applyAssistConfig();
     void startGatedScope(
         const std::string& unit, pid_t pid, int gateWrite, const char* description,
         std::optional<std::uint64_t> cpuWeight, std::chrono::steady_clock::time_point requested
     );
-    // Re-read the system keymap on a worker when the config uses it; applies the keyboard config when it changed.
-    void refreshSystemKeymapAsync();
-    bool adoptSystemKeymap(XkbNames names);
     void clearNormalFocus();
 
     void windowsChanged(bool sessionChanged) override { scheduleIpcWindowsEvent(sessionChanged); }
@@ -1068,9 +1058,6 @@ namespace andromeda {
 #endif
     std::unique_ptr<FpsOverlay> m_fpsOverlay;
 
-    // Last keymap compileKeymap built and the names it came from.
-    XkbNames m_compiledKeymapNames;
-    xkb_keymap* m_compiledKeymap = nullptr;
     bool m_applicationScopesRequired = false;
     bool m_sessionShutdownAvailable = false;
     SessionExit m_sessionExit = SessionExit::Idle;
@@ -1290,12 +1277,8 @@ namespace andromeda {
     wl_listener m_layerKeyboardFocusChange{};
     wl_listener m_dataControlFocusChange{};
 
-    XkbNames m_systemKeymap;
-    // localed D-Bus reads; created at the first input config reload.
-    std::unique_ptr<MainLoopWorker> m_keymapWorker;
     // Delivers async file write results (protocol/async_file_writer) to the loop.
     std::unique_ptr<MainLoopWorker> m_fileWriteDone;
-    std::unique_ptr<SystemKeymapQuery> m_keymapQuery;
     LidStateCoordinator m_lidState;
     std::vector<std::unique_ptr<VirtualPointerDevice>> m_virtualPointers;
     // Output-management choices are session state. Preserve them across

@@ -1101,17 +1101,25 @@ namespace andromeda {
                 {
                     .assistKeyboard = m_assistKeyboard,
                     .cursor = m_cursor,
+                    .desktopSettings = m_desktopSettingsManager,
+                    .desktopShell = m_desktopShell,
                     .eisInput = m_eisInput,
                     .focusGrabs = m_focusGrabs,
                     .globalShortcuts = m_globalShortcutService,
+                    .hoverClicker = m_hoverClicker,
                     .inputCapture = m_inputCapture,
                     .inputMethodRelay = m_inputMethodRelay,
+                    .keyboardLift = m_keyboardLift,
                     .largeText = m_largeText,
+                    .magnifier = m_magnifier,
                     .overview = m_overview,
                     .qos = m_qos,
                     .quitConfirm = m_quitConfirm,
+                    .screenReader = m_screenReader,
                     .seat = m_seat,
                     .sessionLock = m_sessionLock,
+                    .snapAssist = m_snapAssist,
+                    .snapFlyout = m_snapFlyout,
                     .xwayland = m_xwayland,
                 },
             .focus = *m_focus,
@@ -1554,17 +1562,17 @@ namespace andromeda {
     // Registered after the cursor attaches to the layout: wlr_cursor's own listener clamps the pointer first.
     m_outputLayoutChange.notify = onOutputLayoutChange;
     wl_signal_add(&layout->events.change, &m_outputLayoutChange);
-    m_seat = std::make_unique<Seat>(*this);
+    m_seat = std::make_unique<Seat>(m_policy);
     m_padKeyboardFocusChange.notify = onPadKeyboardFocusChange;
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_padKeyboardFocusChange);
     m_layerKeyboardFocusChange.notify = onLayerKeyboardFocusChange;
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_layerKeyboardFocusChange);
     m_dataControlFocusChange.notify = onDataControlFocusChange;
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_dataControlFocusChange);
-    m_inputMethodRelay = std::make_unique<InputMethodRelay>(*this);
-    m_keyboardLift = std::make_unique<KeyboardLift>(*this);
+    m_inputMethodRelay = std::make_unique<InputMethodRelay>(m_policy);
+    m_keyboardLift = std::make_unique<KeyboardLift>(m_policy);
     m_keyboards->startLeds();
-    m_gestures = std::make_unique<Gestures>(*this);
+    m_gestures = std::make_unique<Gestures>(m_policy, m_pointerGestures);
     m_overview = std::make_unique<Overview>(*this);
     updateSeatCapabilities();
 
@@ -1672,7 +1680,6 @@ namespace andromeda {
     if (m_outputConfigurator != nullptr) {
       m_outputConfigurator->stop();
     }
-    xkb_keymap_unref(m_compiledKeymap);
     if (m_lockFileManaged) {
       unlink((xdg::runtimeDir() + "/andromeda/running").c_str());
     }
@@ -1684,11 +1691,10 @@ namespace andromeda {
     m_keyboards->stopLeds();
     // Their sources belong to the display's event loop, which is destroyed below.
     m_screenActivity.reset();
-    m_keymapWorker.reset();
+    m_keyboards->stopSystemKeymap();
     setFileWriteDonePoster({});
     m_fileWriteDone.reset();
     m_layerShellPermissions.reset();
-    m_keymapQuery.reset();
     scanout_keeper::finishRelease();
     if (m_cursor != nullptr) {
       m_cursor->finishToplevelDrag(false);
@@ -2418,7 +2424,7 @@ namespace andromeda {
     // applications can connect. It starts lazily: the X display socket exists
     // now, and Xwayland itself spawns when the first X client connects.
     // EisInput serves the Xwayland input socket and the granted RemoteDesktop sessions, so it exists without Xwayland.
-    m_eisInput = std::make_unique<EisInput>(*this);
+    m_eisInput = std::make_unique<EisInput>(m_policy);
     if (sessionLocked()) {
       m_eisInput->setSessionLocked(true);
     }
@@ -2599,7 +2605,7 @@ namespace andromeda {
 
     // The localed read can bus-activate localed (~75 ms at login): keyboards start on the default keymap and the
     // worker result reapplies them.
-    refreshSystemKeymapAsync();
+    m_keyboards->refreshSystemKeymap();
     if (!m_backendManager->activateHandoffSession()) {
       wlr_log(WLR_ERROR, "the session did not become active");
       return false;
@@ -2655,7 +2661,7 @@ namespace andromeda {
     applyAssistConfig();
     m_magnifier->configure();
     m_globalShortcutService = std::make_unique<GlobalShortcutService>(*this);
-    m_inputCapture = std::make_unique<InputCapture>(*this);
+    m_inputCapture = std::make_unique<InputCapture>(m_policy);
     m_inputCapture->setAuthorize([this](
                                      uint64_t id, std::string_view name, uint32_t persistMode, uint32_t capabilities,
                                      InputPermissionKind kind

@@ -12,12 +12,12 @@ struct wlr_seat_client;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
   class ToplevelDragManager;
 
   class Seat {
   public:
-    explicit Seat(Server& server);
+    explicit Seat(const PolicyContext& context);
     ~Seat();
 
     Seat(const Seat&) = delete;
@@ -75,7 +75,7 @@ namespace andromeda {
 
     std::unique_ptr<ToplevelDragManager> m_toplevelDrags;
     std::unique_ptr<wlr_keyboard, KeyboardDeleter> m_standIn; // the seat's keyboard while no device has a keymap
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
     wlr_seat* m_seat = nullptr;
     wlr_cursor_shape_manager_v1* m_cursorShapeManager = nullptr;
     bool m_primarySelectionEnabled = true;

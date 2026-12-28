@@ -1,5 +1,6 @@
 #pragma once
 
+#include "input/keyboard_layout.h"
 #include "input/surface_layouts.h"
 
 #include <cstdint>
@@ -9,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+struct wlr_input_device;
 struct wlr_keyboard;
 struct wlr_surface;
 struct xkb_keymap;
@@ -17,6 +19,8 @@ namespace andromeda {
 
   class Keyboard;
   class KeyboardLeds;
+  class MainLoopWorker;
+  class SystemKeymapQuery;
   enum class KeyboardGrab : uint8_t;
   struct PolicyContext;
 
@@ -35,7 +39,7 @@ namespace andromeda {
     Keyboards& operator=(const Keyboards&) = delete;
 
     [[nodiscard]] const std::vector<std::unique_ptr<Keyboard>>& all() const { return m_keyboards; }
-    void add(std::unique_ptr<Keyboard> keyboard);
+    void add(wlr_input_device* device);
     // Destroys `keyboard`.
     void remove(Keyboard* keyboard);
     // Destroys every keyboard; the list stays readable, and empty.
@@ -73,8 +77,18 @@ namespace andromeda {
     // password typed in the wrong script fails with no hint why. The layout can still be changed on the lock screen.
     void usePasswordLayout();
     void restoreLayoutAfterLock();
-    // The keymap settings were replaced.
-    void applyConfig();
+
+    // The keymap compiled from `names`, shared by every keyboard that resolves to the same names: each keyboard device
+    // otherwise compiles and keeps its own copy. Returns a new reference the caller unrefs, or null on failure.
+    xkb_keymap* compileKeymap(const XkbNames& names);
+    // systemd-localed's keymap, for keyboards whose config sets no XKB names. Empty when unused or unavailable.
+    [[nodiscard]] const XkbNames& systemKeymap() const { return m_systemKeymap; }
+    // Re-read the system keymap on a worker when the config uses it; reloads the keymaps when it changed.
+    void refreshSystemKeymap();
+    // Its worker belongs to the display's event loop.
+    void stopSystemKeymap();
+    // Every keyboard compiles its keymap again and takes its settings.
+    void reloadKeymaps();
 
     // The one way keyboard focus reaches a surface. Toplevels, layer-shell surfaces and the lock screen all route
     // through here so that input.keyboard.track_layout sees every focus change.
@@ -83,6 +97,7 @@ namespace andromeda {
 
   private:
     void syncLayout(Keyboard* source);
+    bool adoptSystemKeymap(XkbNames names);
 
     const PolicyContext& m_context;
     SurfaceLayoutMemory m_surfaceLayouts;
@@ -90,6 +105,13 @@ namespace andromeda {
     std::string m_layoutBeforeLock;
     Keyboard* m_layoutSource = nullptr;
     Keyboard* m_inputSource = nullptr;
+    XkbNames m_systemKeymap;
+    // Last keymap compileKeymap built and the names it came from.
+    XkbNames m_compiledKeymapNames;
+    xkb_keymap* m_compiledKeymap = nullptr;
+    // localed D-Bus reads; created at the first input config reload.
+    std::unique_ptr<MainLoopWorker> m_keymapWorker;
+    std::unique_ptr<SystemKeymapQuery> m_keymapQuery;
     std::unique_ptr<KeyboardLeds> m_leds;
     std::vector<std::unique_ptr<Keyboard>> m_keyboards;
   };

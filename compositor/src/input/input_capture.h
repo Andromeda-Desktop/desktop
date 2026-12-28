@@ -11,7 +11,7 @@ struct wlr_keyboard;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   // The compositor owns portal input permission: capture sessions (local input to an EI receiver) and remote
   // sessions (RemoteDesktop: an EI sender through EisInput). The private Wayland bridges expose only
@@ -24,7 +24,7 @@ namespace andromeda {
     using AuthorizationCancelled = std::function<void(uint64_t)>;
     using ActiveChanged = std::function<void(bool)>;
 
-    explicit InputCapture(Server& server);
+    explicit InputCapture(const PolicyContext& context);
     ~InputCapture();
     InputCapture(const InputCapture&) = delete;
     InputCapture& operator=(const InputCapture&) = delete;

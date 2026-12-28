@@ -22,13 +22,13 @@ struct wlr_text_input_v3;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   // Bridges text input clients and the single input method client on the seat.
   // It forwards focus, state, and edits, and owns candidate popup scene nodes.
   class InputMethodRelay {
   public:
-    explicit InputMethodRelay(Server& server);
+    explicit InputMethodRelay(const PolicyContext& context);
     ~InputMethodRelay();
 
     InputMethodRelay(const InputMethodRelay&) = delete;
@@ -139,7 +139,7 @@ namespace andromeda {
     [[nodiscard]] bool followsTextInputs() const;
     [[nodiscard]] std::optional<TextFieldTap::Field> activeField() const;
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
     wlr_text_input_manager_v3* m_textInputManager = nullptr;
     wlr_input_method_manager_v2* m_inputMethodManager = nullptr;
     wlr_input_method_v2* m_inputMethod = nullptr;

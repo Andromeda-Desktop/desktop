@@ -12,6 +12,7 @@
 #include <optional>
 #include <wayland-server-core.h>
 
+struct wlr_pointer_gestures_v1;
 struct wlr_pointer;
 struct wlr_pointer_pinch_begin_event;
 struct wlr_pointer_pinch_update_event;
@@ -21,13 +22,13 @@ namespace andromeda {
 
   class Output;
   class Overview;
-  class Server;
+  struct PolicyContext;
   class Workspace;
   class WorkspaceGroup;
 
   class Gestures {
   public:
-    explicit Gestures(Server& server);
+    Gestures(const PolicyContext& context, wlr_pointer_gestures_v1* pointerGestures);
     ~Gestures();
 
     Gestures(const Gestures&) = delete;
@@ -155,7 +156,8 @@ namespace andromeda {
           && (m_scrollSource == ScrollSource::Pointer || m_scrollSource == ScrollSource::OverviewPointer);
     }
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
+    wlr_pointer_gestures_v1* m_pointerGestures = nullptr;
     State m_state = State::Idle;
     double m_accumX = 0;
     double m_accumY = 0;

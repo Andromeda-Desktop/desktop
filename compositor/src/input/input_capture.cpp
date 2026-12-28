@@ -1,6 +1,8 @@
 #include "input/input_capture.h"
 
 #include "core/log.h"
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "input/cursor.h"
 #include "input/eis.h"
 #include "input/hover_clicker.h"
@@ -8,7 +10,8 @@
 #include "input/keyboards.h"
 #include "input/magnifier.h"
 #include "output/output.h"
-#include "server/server.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -189,7 +192,7 @@ namespace andromeda {
         eis_device_start_emulating(keyboard.handle, activation);
         for (size_t index = 0; index < keyboard.source->num_keycodes; ++index) {
           const uint32_t code = keyboard.source->keycodes[index];
-          if (!owner.server.keyboards().keyConsumed(keyboard.source, code) && keyboard.keys.insert(code).second) {
+          if (!owner.policy.keyboards.keyConsumed(keyboard.source, code) && keyboard.keys.insert(code).second) {
             eis_device_keyboard_key(keyboard.handle, code, true);
           }
         }
@@ -444,7 +447,7 @@ namespace andromeda {
           return false;
         }
         eventSource = wl_event_loop_add_fd(
-            wl_display_get_event_loop(owner.server.display()), eis_get_fd(context), WL_EVENT_READABLE,
+            wl_display_get_event_loop(owner.policy.model.device.display()), eis_get_fd(context), WL_EVENT_READABLE,
             [](int, uint32_t, void* data) -> int {
               auto* session = static_cast<Session*>(data);
               eis_dispatch(session->context);
@@ -575,7 +578,7 @@ namespace andromeda {
       }
 
       void closeClients() const {
-        if (EisInput* eis = owner.server.eisInput(); eis != nullptr) {
+        if (EisInput* eis = owner.policy.parts.eisInput.get(); eis != nullptr) {
           eis->closeGrantedClients(id);
         }
       }
@@ -631,7 +634,7 @@ namespace andromeda {
       }
 
       void connect(uint32_t request) const {
-        EisInput* eis = owner.server.eisInput();
+        EisInput* eis = owner.policy.parts.eisInput.get();
         const int fd = phase == Phase::Granted && !owner.blocked() && eis != nullptr
             ? eis->openGrantedClient(id, capabilities & 3U)
             : -1;
@@ -737,7 +740,7 @@ namespace andromeda {
       );
     }
 
-    Server& server;
+    const PolicyContext& policy;
     wl_global* global = nullptr;
     wl_global* remoteGlobal = nullptr;
     AuthorizationRequest authorize;
@@ -755,7 +758,7 @@ namespace andromeda {
     bool pausedSent = false;
     std::vector<wl_resource*> managers;
     InputCapturePermissions permissionStore{
-        wl_display_get_event_loop(server.display()), InputCapturePermissions::defaultPath()
+        wl_display_get_event_loop(policy.model.device.display()), InputCapturePermissions::defaultPath()
     };
     struct Peer {
       struct DestroyListener {
@@ -861,7 +864,7 @@ namespace andromeda {
       }
     }
 
-    explicit Impl(Server& server) : server(server) {}
+    explicit Impl(const PolicyContext& policy) : policy(policy) {}
     ~Impl() {
       if (global != nullptr) {
         wl_global_destroy(global);
@@ -882,15 +885,15 @@ namespace andromeda {
     }
 
     [[nodiscard]] bool blocked() const {
-      return server.stopping()
-          || server.sessionLocked()
-          || server.sessionLock() != nullptr
-          || (server.session() != nullptr && !server.session()->active);
+      return policy.model.session.stopping()
+          || policy.model.session.locked()
+          || policy.parts.sessionLock != nullptr
+          || (policy.model.device.session() != nullptr && !policy.model.device.session()->active);
     }
 
     void initialize() {
       global = wl_global_create(
-          server.display(), &andromeda_input_capture_manager_v1_interface, 2, this,
+          policy.model.device.display(), &andromeda_input_capture_manager_v1_interface, 2, this,
           [](wl_client* client, void* data, uint32_t version, uint32_t id) {
             auto* self = static_cast<Impl*>(data);
             wl_resource* resource =
@@ -910,7 +913,7 @@ namespace andromeda {
         kLog.error("failed to create the input capture global");
       }
       remoteGlobal = wl_global_create(
-          server.display(), &andromeda_remote_input_manager_v1_interface, 1, this,
+          policy.model.device.display(), &andromeda_remote_input_manager_v1_interface, 1, this,
           [](wl_client* client, void* data, uint32_t version, uint32_t id) {
             auto* self = static_cast<Impl*>(data);
             wl_resource* resource = wl_resource_create(client, &andromeda_remote_input_manager_v1_interface, version, id);
@@ -1099,11 +1102,11 @@ namespace andromeda {
                       && targetY < static_cast<double>(zone.y) + zone.height;
                 });
                 if (contained) {
-                  wlr_cursor_warp_closest(state.owner.server.cursor()->wlr(), nullptr, targetX, targetY);
-                  if (HoverClicker* hover = state.owner.server.hoverClicker(); hover != nullptr) {
+                  wlr_cursor_warp_closest(state.owner.policy.parts.cursor->wlr(), nullptr, targetX, targetY);
+                  if (HoverClicker* hover = state.owner.policy.parts.hoverClicker.get(); hover != nullptr) {
                     hover->pointerWarped();
                   }
-                  state.owner.server.magnifier().pointerWarped();
+                  state.owner.policy.parts.magnifier->pointerWarped();
                 }
               }
               state.deactivate(false);
@@ -1128,7 +1131,7 @@ namespace andromeda {
           },
   };
 
-  InputCapture::InputCapture(Server& server) : m_impl(std::make_unique<Impl>(server)) {
+  InputCapture::InputCapture(const PolicyContext& context) : m_impl(std::make_unique<Impl>(context)) {
     m_impl->initialize();
     updateOutputs();
   }
@@ -1255,7 +1258,7 @@ namespace andromeda {
 
   void InputCapture::updateOutputs() {
     std::vector<InputCaptureZone> zones;
-    for (const auto& output : m_impl->server.outputs()) {
+    for (const auto& output : m_impl->policy.model.screens.all()) {
       if (!output->desktopEnabled() || !output->wlr()->enabled) {
         continue;
       }
@@ -1362,7 +1365,7 @@ namespace andromeda {
       return false;
     }
     wlr_cursor_warp_closest(
-        m_impl->server.cursor()->wlr(), nullptr, x + crossing->fraction * dx, y + crossing->fraction * dy
+        m_impl->policy.parts.cursor->wlr(), nullptr, x + crossing->fraction * dx, y + crossing->fraction * dy
     );
     chosen->activate(crossing->id, x + dx, y + dy);
     // The activation position includes overshoot. Sending this triggering

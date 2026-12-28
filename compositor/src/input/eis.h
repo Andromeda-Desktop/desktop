@@ -12,7 +12,7 @@ struct wlr_keyboard_modifiers;
 
 namespace andromeda {
 
-  class Server;
+  struct PolicyContext;
 
   class EisInput {
   public:
@@ -20,7 +20,7 @@ namespace andromeda {
     using AuthorizationRequest = std::function<void(uint64_t, std::string_view)>;
     using AuthorizationCancelled = std::function<void(uint64_t)>;
 
-    explicit EisInput(Server& server);
+    explicit EisInput(const PolicyContext& context);
     ~EisInput();
     EisInput(const EisInput&) = delete;
     EisInput& operator=(const EisInput&) = delete;

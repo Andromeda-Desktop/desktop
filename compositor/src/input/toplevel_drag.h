@@ -9,13 +9,13 @@ struct wlr_drag;
 struct wlr_xdg_toplevel;
 
 namespace andromeda {
-  class Server;
+  struct PolicyContext;
   class View;
 
   // xdg-toplevel-drag-v1 augments wlroots' data drag with an attached window.
   class ToplevelDragManager {
   public:
-    explicit ToplevelDragManager(Server& server);
+    explicit ToplevelDragManager(const PolicyContext& context);
     ~ToplevelDragManager();
     ToplevelDragManager(const ToplevelDragManager&) = delete;
     ToplevelDragManager& operator=(const ToplevelDragManager&) = delete;
@@ -42,7 +42,7 @@ namespace andromeda {
     void detach(Drag& drag);
     void move(Drag& drag, bool tileOnDrop);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wl_global* m_global = nullptr;
     std::vector<wl_resource*> m_bindings;
     std::vector<Drag*> m_drags;
