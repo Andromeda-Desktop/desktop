@@ -1714,6 +1714,8 @@
         "secondary-color": "Secondary Color",
         "sensitivity": "Sensitivity",
         "shadow": "Shadow",
+        "shape": "Shape",
+        "show": "Show",
         "show-caps-lock": "Caps Lock Warning",
         "show-device": "Show Device",
         "show-events": "Show Events",
@@ -1801,31 +1803,71 @@
       },
       "names": {
         "battery": "Batteries",
+        "button": "Button",
         "calendar": "Your day",
         "clock": "Clock",
         "focus": "Focus",
+        "label": "Label",
         "music": "Music",
         "notes": "Notes",
         "photo": "Photo",
         "quick-buttons": "Quick buttons",
+        "round-visualizer": "Round visualizer",
+        "sticker": "Sticker",
         "system": "System",
+        "visualizer": "Visualizer",
+        "volume": "Volume",
         "weather": "Weather"
       },
       "words": {
         "battery": "power charge level laptop phone",
+        "button": "command run launch action script open",
         "calendar": "calendar events schedule agenda next",
         "clock": "time date digital glass",
         "focus": "timer countdown work break pomodoro",
+        "label": "text title heading caption words",
         "music": "media player song album audio track",
         "notes": "note todo tasks key points reminders",
         "photo": "picture image album crop frame",
         "quick-buttons": "wifi bluetooth toggles shortcuts controls",
+        "round-visualizer": "sound audio spectrum rings bars wave bloom",
+        "sticker": "picture image gif drawing decoration",
         "system": "cpu memory ram gpu network monitor",
+        "visualizer": "sound audio spectrum bars wave",
+        "volume": "sound speaker microphone mute loud audio",
         "weather": "forecast temperature rain sun snow sky"
       }
     },
     "media": {
       "nothing-playing": "Nothing Playing"
+    },
+    "style": {
+      "date": "Date",
+      "depth": "Depth effect",
+      "face": "Font",
+      "faces": {
+        "bold": "Bold",
+        "devanagari": "Devanagari",
+        "grotesk": "Grotesk",
+        "light": "Light",
+        "serif": "Serif",
+        "slim": "Slim",
+        "soft": "Soft"
+      },
+      "material": "Digits",
+      "materials": {
+        "glass": "Glass",
+        "solid": "Solid",
+        "tint": "Tint"
+      },
+      "no-room": "No more room here",
+      "open": "Settings",
+      "photo-file": "Photo",
+      "photo-folder": "Folder",
+      "size": "Size",
+      "stacked": "Stacked",
+      "weight": "Weight",
+      "width": "Width"
     },
     "volume": {
       "mic": "Mic",

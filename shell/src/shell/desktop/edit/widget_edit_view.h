@@ -36,6 +36,7 @@ namespace desktop_edit {
     float previewGap = 0.0F;
     float captionTop = 0.0F;
     float captionHeight = 0.0F;
+    float styleWidth = 0.0F;
 
     // The tokens at a ui scale.
     [[nodiscard]] static EditMetrics at(float scale);
@@ -65,12 +66,14 @@ namespace desktop_edit {
     Done,
     Popover,
     Size,
+    Style,
+    Panel,
   };
 
   struct ViewItem {
     Part part = Part::Widget;
     desktop_widgets::WidgetBox rect;
-    // The widget of Widget, Close, Popover and Size.
+    // The widget of Widget, Close, Popover, Size, Style and Panel.
     std::string id = {};
     // The chip, tile or size.
     int index = 0;
@@ -82,9 +85,27 @@ namespace desktop_edit {
     float radius = 0.0F;
   };
 
+  struct WidgetPoint {
+    float x = 0.0F;
+    float y = 0.0F;
+
+    bool operator==(const WidgetPoint&) const = default;
+  };
+
   struct PopoverInput {
     std::string id;
     std::vector<desktop_widgets::WidgetSize> sizes;
+    // The button to the widget's settings, after the sizes.
+    bool style = false;
+  };
+
+  // The panel of a widget's settings.
+  struct PanelInput {
+    std::string id;
+    // Of all it holds; it scrolls where the screen has less room.
+    float height = 0.0F;
+    // Where it opened. It stays there while its widget changes size, so that no slider moves away under the pointer.
+    std::optional<WidgetPoint> at = std::nullopt;
   };
 
   struct ViewInput {
@@ -97,6 +118,7 @@ namespace desktop_edit {
     // Where the dragged widget is on this screen now.
     std::optional<desktop_widgets::WidgetBox> held = std::nullopt;
     std::optional<PopoverInput> popover = std::nullopt;
+    std::optional<PanelInput> panel = std::nullopt;
     std::vector<float> chipWidths = {};
     std::vector<float> tileWidths = {};
     float scroll = 0.0F;
@@ -134,7 +156,7 @@ namespace desktop_edit {
     bool operator==(const FocusStop&) const = default;
   };
 
-  // The widgets in `widgetOrder`, then this screen's controls: sizes, bar, search, categories, tiles.
+  // The widgets in `widgetOrder`, then this screen's controls: sizes, settings, bar, search, categories, tiles.
   [[nodiscard]] std::vector<FocusStop> focusOrder(const View& view, std::span<const std::string> widgetOrder);
   [[nodiscard]] FocusStop
   nextStop(std::span<const FocusStop> order, const std::optional<FocusStop>& from, bool backwards);

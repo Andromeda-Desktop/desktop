@@ -22,6 +22,8 @@ namespace desktop_edit {
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.clock"},
               .previewSettings = {{"face", std::string("light")}, {"material", std::string("glass")}},
+              // As large as its preview; without a size it would be the smallest there is.
+              .newSettings = {{"size", 80.0}},
               .ownFootprint = true,
           },
           {
@@ -104,6 +106,7 @@ namespace desktop_edit {
               .defaultSize = WidgetSize::Medium,
               .searchWordKeys = {"desktop-widgets.gallery.words.system"},
               .previewSettings = {{"stat", std::string("cpu_usage")}, {"display", std::string("graph")}},
+              .symbol = "chart-line",
           },
       };
     }

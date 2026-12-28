@@ -284,6 +284,15 @@ void DesktopGlassClock::setPlace(float screenWidth, float screenHeight, const de
   m_box = box;
 }
 
+void DesktopGlassClock::setSettings(desktop_clock::Settings settings) {
+  if (settings == m_settings) {
+    return;
+  }
+  m_settings = std::move(settings);
+  m_place.reset();
+  requestLayout();
+}
+
 void DesktopGlassClock::setBackdropLuma(LumaGrid luma) {
   m_luma = std::move(luma);
   updateHalo();
@@ -388,11 +397,14 @@ void DesktopGlassClock::doUpdate(Renderer& renderer) {
 
 void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
   m_wanted = frame;
-  const std::uint64_t request = ++m_request;
   if (!frame.state.clockGlass) {
     m_shown = Shown{.frame = frame, .mask = {}, .shape = {}};
     return;
   }
+  if (m_drawing) {
+    return;
+  }
+  m_drawing = true;
   m_probeRoot->rebindRenderer(renderer);
   m_probe.layout(renderer, frame.state, frame.place);
   BlockingPool::instance().run<Shown>(
@@ -404,11 +416,17 @@ void DesktopGlassClock::draw(Renderer& renderer, const Frame& frame) {
         }
         return shown;
       },
-      [this, request](Shown shown) {
-        if (request == m_request) {
-          m_shown = std::move(shown);
-          requestLayout();
+      [this](Shown shown) {
+        m_drawing = false;
+        if (!m_visible) {
+          return;
         }
+        // Behind a moving slider it is not the newest: it shows on the way there, and the layout asks for the next.
+        if (m_wanted != shown.frame) {
+          m_wanted.reset();
+        }
+        m_shown = std::move(shown);
+        requestLayout();
       }
   );
 }
@@ -431,7 +449,6 @@ void DesktopGlassClock::setShown(bool shown) {
   m_visible = shown;
   if (!shown) {
     m_timer.stop();
-    ++m_request;
     m_wanted.reset();
     m_shown.reset();
     return;
