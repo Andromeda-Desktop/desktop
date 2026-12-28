@@ -411,10 +411,14 @@ void Bar::registerIpc(IpcService& ipc) {
       if (!instance || (output && instance->output != output) || !instance->surface || instance->ipcLayoutReleased) {
         continue;
       }
-      for (const auto& widget : instance->startWidgets) {
-        if (auto* menu = dynamic_cast<WindowMenuWidget*>(widget.get()); menu && menu->toggleAttached(true)) {
-          return "ok\n";
+      for (const auto* lane : {&instance->startWidgets, &instance->centerWidgets, &instance->endWidgets}) {
+        for (const auto& widget : *lane) {
+          if (auto* menu = dynamic_cast<WindowMenuWidget*>(widget.get()); menu && menu->toggleAppMenu(true)) {
+            return "ok\n";
+          }
         }
+      }
+      for (const auto& widget : instance->startWidgets) {
         if (auto* dock = dynamic_cast<TaskbarWidget*>(widget.get()); dock && dock->isDock() && dock->toggleAppMenu()) {
           return "ok\n";
         }

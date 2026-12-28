@@ -1486,7 +1486,7 @@ bool TaskbarWidget::toggleAppMenu() {
   if (m_preview != nullptr) {
     m_preview->close();
   }
-  return m_appMenu->toggleAttached(true);
+  return m_appMenu->toggleAppMenu(true);
 }
 
 float TaskbarWidget::minMenuRoom() const {
