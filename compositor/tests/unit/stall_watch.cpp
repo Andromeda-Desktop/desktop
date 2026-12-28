@@ -179,8 +179,12 @@ ANDROMEDA_TEST(aHungProcessEndsAfterItsReport) {
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 70);
   const std::string text = home.reports(1, 0);
   CHECK(text.contains("signal: freeze\n") && text.contains(" flock\n"));
-  // The limit and one look a second later.
-  CHECK(text.contains("\nit ended itself after 13"));
+  // The limit and one look a second later, before a third look.
+  constexpr std::string_view kEnded = "\nit ended itself after ";
+  const std::size_t ended = text.find(kEnded);
+  CHECK(ended != std::string::npos);
+  const long long ms = ended == std::string::npos ? 0 : std::atoll(text.c_str() + ended + kEnded.size());
+  CHECK(ms >= 1300 && ms < 2300);
   CHECK(text.ends_with(" ms, for a new start\n"));
 }
 
