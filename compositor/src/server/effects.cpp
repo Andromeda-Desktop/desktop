@@ -3,6 +3,8 @@
 #include "core/log.h"
 #include "output/identity.h"
 #include "output/output.h"
+#include "overview/overview.h"
+#include "server/ipc.h"
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -95,6 +97,20 @@ namespace andromeda {
     slot.configuredSelector = overridden ? *rule->screenEffect : config().effects.screen;
     slot.configuredSource = overridden ? EffectSelectorSource::Rule : EffectSelectorSource::Default;
     resolveEffectSlot(slot, EffectKind::Screen);
+  }
+
+  void Server::effectProgramsReady() {
+    for (const auto& view : m_registry.all()) {
+      if (view->mapped()) {
+        view->refreshEffectSelection();
+      }
+    }
+    if (m_overview != nullptr) {
+      m_overview->refreshEffectBindings();
+    }
+    if (m_ipc != nullptr) {
+      m_ipc->notifySettleInputCleared();
+    }
   }
 
   void Server::reconcileEffectSelections() {

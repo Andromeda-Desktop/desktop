@@ -241,6 +241,10 @@ vec4 animation(vec2 uv) {
     auto* self = static_cast<EffectRegistry*>(data);
     self->m_prepareWaiting = nullptr;
     self->prepare(self->m_server->renderer());
+    if (self->preparing()) {
+      return;
+    }
+    self->m_server->effectProgramsReady();
   }
 
   void EffectRegistry::prepare(wlr_renderer* renderer) {

@@ -3474,7 +3474,7 @@ namespace andromeda {
   }
 
   bool Server::settled() const {
-    if (configuredWorkPending()) {
+    if (configuredWorkPending() || m_effects.preparing()) {
       return false;
     }
     if (m_animationLoop->active()) {

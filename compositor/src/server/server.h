@@ -363,6 +363,8 @@ namespace andromeda {
     [[nodiscard]] Cursor* cursor() const { return m_cursor.get(); }
     [[nodiscard]] EffectRegistry& effects() { return m_effects; }
     [[nodiscard]] const EffectRegistry& effects() const { return m_effects; }
+    // The programs a busy GL context held back are compiled: windows take them and the padding their rings need.
+    void effectProgramsReady();
     [[nodiscard]] EffectSlot& cursorEffectSlot() { return m_cursorEffectSlot; }
     [[nodiscard]] const EffectSlot& cursorEffectSlot() const { return m_cursorEffectSlot; }
     [[nodiscard]] EffectHoldCounts effectHoldCounts(const EffectPool& pool, const EffectSlot* excluded = nullptr) const;
