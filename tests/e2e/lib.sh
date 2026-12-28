@@ -53,6 +53,20 @@ boot_headless() {
     { echo "andromeda did not start" >&2; tail -n 20 "$OUT/andromeda.log" >&2; exit 1; }
 }
 
+# measured_at_scale_1: the shell's interface size a test's click positions were measured at, not the default one.
+measured_at_scale_1() { printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"; }
+
+# start_a11y_bus: an accessibility bus on the session's private bus, for a11y_press.py. Call it in BEFORE_NOCTALIA.
+start_a11y_bus() {
+  dbus-daemon --config-file=/usr/share/defaults/at-spi2/accessibility.conf --nofork --print-address=3 \
+    3> "$RUNTIME/a11y-address" > "$OUT/at-spi.log" 2>&1 &
+  poll_for 5 test -s "$RUNTIME/a11y-address" || true
+  python3 -I "$ROOT/tests/e2e/a11y_bus_mock.py" "$(head -n1 "$RUNTIME/a11y-address")" >> "$OUT/at-spi.log" 2>&1 &
+  poll_for 5 gdbus call --session -d org.a11y.Bus -o /org/a11y/bus -m org.a11y.Bus.GetAddress > /dev/null 2>&1 || true
+}
+export -f start_a11y_bus
+export ROOT
+
 # rm_runtime: deletes $RUNTIME in a cleanup trap. Helpers the private bus started (thumbnailers, previews) can
 # outlive the kill by a moment and write into it, so a failed delete tries again for up to 2 s.
 rm_runtime() {

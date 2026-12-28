@@ -27,15 +27,11 @@ CONFIG
 run "$ANDROMEDA" msg config-reload > /dev/null
 cp "$RUNTIME/andromeda.toml" "$OUT/config.before.toml"
 
-# The accessibility bus of a11y_launcher_tree.sh: controls are pressed by name. A headless desktop has no touchpad.
+# Controls are pressed by name. A headless desktop has no touchpad.
 # shellcheck disable=SC2016 # the shell in with_noctalia expands it
 BEFORE_NOCTALIA='
   export ANDROMEDA_SETTINGS_TEST_TOUCHPAD=1
-  dbus-daemon --config-file=/usr/share/defaults/at-spi2/accessibility.conf --nofork --print-address=3 \
-    3> "$RUNTIME/a11y-address" > "$OUT/at-spi.log" 2>&1 &
-  poll_for 5 test -s "$RUNTIME/a11y-address" || true
-  python3 -I "$E2E_DIR/a11y_bus_mock.py" "$(head -n1 "$RUNTIME/a11y-address")" >> "$OUT/at-spi.log" 2>&1 &
-  poll_for 5 gdbus call --session -d org.a11y.Bus -o /org/a11y/bus -m org.a11y.Bus.GetAddress > /dev/null 2>&1 || true
+  start_a11y_bus
 ' with_noctalia '
   wait_for "the shell did not publish its tree" eval "grep -q \"accessibility tree published\" \"$OUT/noctalia.log\""
   press() { python3 -I "$E2E_DIR/a11y_press.py" "$1" "$OUT/tree.txt"; settle_shell; }
