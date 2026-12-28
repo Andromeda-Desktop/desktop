@@ -30,6 +30,8 @@ public:
   [[nodiscard]] bool active(TimerId id) const noexcept;
   [[nodiscard]] int pollTimeoutMs() const;
   void tick();
+  // Runs what is due at `now`: a test moves time itself, as with AnimationManager::tickAt.
+  void tickAt(std::chrono::steady_clock::time_point now);
 
 private:
   TimerManager() = default;

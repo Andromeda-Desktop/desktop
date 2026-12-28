@@ -157,11 +157,12 @@ int TimerManager::pollTimeoutMs() const {
 }
 
 void TimerManager::tick() {
-  if (timerEntries().empty()) {
-    return;
+  if (!timerEntries().empty()) {
+    tickAt(std::chrono::steady_clock::now());
   }
+}
 
-  const auto now = std::chrono::steady_clock::now();
+void TimerManager::tickAt(std::chrono::steady_clock::time_point now) {
   std::vector<TimerEntry> dueEntries;
   dueEntries.reserve(timerEntries().size());
 
@@ -200,7 +201,7 @@ void TimerManager::tick() {
 
     if (entry.repeating && entry.id != 0 && !canceledTimerIds().contains(entry.id)) {
       auto next = entry;
-      next.dueAt = std::chrono::steady_clock::now() + next.interval;
+      next.dueAt = std::max(now, std::chrono::steady_clock::now()) + next.interval;
       timerEntries()[entry.id] = std::move(next);
     }
 
