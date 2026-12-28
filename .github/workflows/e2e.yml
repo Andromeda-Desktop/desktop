@@ -15,8 +15,8 @@ on:
         default: ""
 
 concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: true
+  group: e2e-${{ github.run_id }}
+  cancel-in-progress: false
 
 # The images and the build cache are kept in the repo's registry (tools/ubuntu-image.sh).
 permissions:
