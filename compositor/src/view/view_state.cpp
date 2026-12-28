@@ -9,6 +9,7 @@
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "scene/effect_registry.h"
 #include "scene/scene_layers.h"
 #include "scene/surface_blur.h"
@@ -647,7 +648,7 @@ namespace andromeda {
     if (m_toplevel == nullptr || !m_toplevel->requested.fullscreen || m_toplevel->requested.fullscreen_output == nullptr) {
       return nullptr;
     }
-    Output* output = m_server->outputFromWlr(m_toplevel->requested.fullscreen_output);
+    Output* output = m_model.screens.fromWlr(m_toplevel->requested.fullscreen_output);
     return output != nullptr && output->onDesktop() ? output : nullptr;
   }
 

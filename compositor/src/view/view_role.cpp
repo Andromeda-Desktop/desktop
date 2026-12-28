@@ -5,6 +5,7 @@
 #include "model/overview_port.h"
 #include "model/xwayland_port.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "protocols/ipc_channel.h"
 #include "scene/surface_shape.h"
 #include "server/dsk_surface.h"
@@ -134,7 +135,7 @@ namespace andromeda {
     const ClientSize size = currentSize();
     const wlr_box box{.x = layoutX(), .y = layoutY(), .width = size.width, .height = size.height};
     bool onAny = false;
-    for (const auto& output : m_server->outputs()) {
+    for (const auto& output : m_model.screens.all()) {
       const wlr_box outputBox = output->layoutBox();
       wlr_box overlap{};
       if (!wlr_box_intersection(&overlap, &box, &outputBox)) {

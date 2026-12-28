@@ -84,8 +84,8 @@ RULES = {
                        ("shell/src/clipboard/",), CPP, r"\.wait(_for|_until)?\(", ()),
     "schedule-frame": ("redraws go through the Output frame owner (C8)", ("compositor/src/",), CPP,
                        r"\bwlr_output_schedule_frame\(", ("compositor/src/output/",)),
-    "output-at": ("output under a point via Server::outputAt (C11)", ("compositor/src/",), CPP,
-                  r"\bwlr_output_layout_output_at\(", ("compositor/src/server/server_outputs.cpp",)),
+    "output-at": ("output under a point via Screens::at (C11)", ("compositor/src/",), CPP,
+                  r"\bwlr_output_layout_output_at\(", ("compositor/src/output/screens.cpp",)),
     "glass-raw": ("shell glass goes through glass_surface.h and WaylandSurface::setGlassCards "
                   "(C6)", ("shell/src/",), CPP,
                   r"\bsetGlassMaterial\(|\bsetPaletteTone\(|\bglassMaterial\(", ()),

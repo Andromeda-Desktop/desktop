@@ -996,7 +996,7 @@ namespace andromeda {
       return;
     }
     view->invalidateRefs();
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       output->onViewRemoved(view);
     }
     const bool hadKeyboardFocus = m_seat->wlr()->keyboard_state.focused_surface == view->rootSurface();

@@ -13,6 +13,7 @@
 #include "model/pointer_port.h"
 #include "model/xwayland_port.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
 #include "scene/buffer_copy.h"
@@ -98,7 +99,7 @@ namespace andromeda {
     );
     const ClientSize size = currentSize();
     const wlr_box box{.x = layoutX(), .y = layoutY(), .width = size.width, .height = size.height};
-    return found.buffer != nullptr && std::ranges::all_of(m_server->outputs(), [&](const auto& output) {
+    return found.buffer != nullptr && std::ranges::all_of(m_model.screens.all(), [&](const auto& output) {
              const wlr_box screen = output->layoutBox();
              wlr_box shared{};
              return output->sceneOutput() == nullptr
@@ -600,7 +601,7 @@ namespace andromeda {
       return;
     }
     const wlr_box box{layoutX(), layoutY(), presentedBox().width, presentedBox().height};
-    const bool overFullscreen = std::ranges::any_of(m_server->outputs(), [&](const auto& output) {
+    const bool overFullscreen = std::ranges::any_of(m_model.screens.all(), [&](const auto& output) {
       const wlr_box area = output->layoutBox();
       wlr_box overlap{};
       return output->fullscreenViewShowing() != nullptr && wlr_box_intersection(&overlap, &area, &box);
@@ -1720,9 +1721,9 @@ namespace andromeda {
     if (output == nullptr) {
       output = currentOutput();
     }
-    wlr_output* wlrOutput = output != nullptr ? output->wlr() : m_server->preferredOutput();
+    wlr_output* wlrOutput = output != nullptr ? output->wlr() : m_model.screens.preferred();
     wlr_box fullArea{};
-    wlr_output_layout_get_box(m_server->outputLayout(), wlrOutput, &fullArea);
+    wlr_output_layout_get_box(m_model.screens.layout(), wlrOutput, &fullArea);
     return fullArea;
   }
 

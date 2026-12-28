@@ -15,9 +15,11 @@
 #include "input/surface_layouts.h"
 #include "model/model_context.h"
 #include "model/model_events.h"
+#include "model/model_ports.h"
 #include "output/auto_rotate.h"
 #include "output/connector_hdr_state.h"
 #include "output/enable_overrides.h"
+#include "output/screens.h"
 #include "scene/effect_registry.h"
 #include "scene/effect_selection.h"
 #include "scene/scene_layers.h"
@@ -291,8 +293,8 @@ namespace andromeda {
     [[nodiscard]] wlr_compositor* compositor() const { return m_compositor; }
     // Null when general.xwayland is off or the Xwayland server could not be created.
     [[nodiscard]] Xwayland* xwayland() const { return m_xwayland.get(); }
-    [[nodiscard]] XwaylandPort& xwaylandPort() const { return *m_xwaylandPort; }
-    void setXwaylandPort(XwaylandPort& port) { m_xwaylandPort = &port; }
+    [[nodiscard]] XwaylandPort& xwaylandPort() const { return *m_ports.xwayland; }
+    void setXwaylandPort(XwaylandPort& port) { m_ports.xwayland = &port; }
     // The keymap compiled from `names`, shared by every keyboard that resolves to the same names: each keyboard device
     // otherwise compiles and keeps its own copy. Returns a new reference the caller unrefs, or null on failure.
     xkb_keymap* compileKeymap(const XkbNames& names);
@@ -305,8 +307,8 @@ namespace andromeda {
     [[nodiscard]] LargeTextReader* largeText() const { return m_largeText.get(); }
     [[nodiscard]] ScreenReader* screenReader() const { return m_screenReader.get(); }
     [[nodiscard]] Magnifier& magnifier() const { return *m_magnifier; }
-    [[nodiscard]] MagnifierPort& magnifierPort() const { return *m_magnifierPort; }
-    void setMagnifierPort(MagnifierPort& port) { m_magnifierPort = &port; }
+    [[nodiscard]] MagnifierPort& magnifierPort() const { return *m_ports.magnifier; }
+    void setMagnifierPort(MagnifierPort& port) { m_ports.magnifier = &port; }
     [[nodiscard]] AssistPointer& assistPointer();
     [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
     [[nodiscard]] bool keyboardKeyConsumed(wlr_keyboard* keyboard, uint32_t keycode) const;
@@ -326,15 +328,15 @@ namespace andromeda {
     void updateGame();
     [[nodiscard]] wlr_tearing_control_manager_v1* tearingControlManager() const { return m_tearingControlManager; }
     [[nodiscard]] ColorManager* colorManager() const { return m_colorManager.get(); }
-    [[nodiscard]] ColorPort& colorPort() const { return *m_colorPort; }
-    void setColorPort(ColorPort& port) { m_colorPort = &port; }
+    [[nodiscard]] ColorPort& colorPort() const { return *m_ports.color; }
+    void setColorPort(ColorPort& port) { m_ports.color = &port; }
     // The blur recipe of appearance.blur; Liquid glass drops the frost's dimming and grain.
     void applyBlurData();
     [[nodiscard]] ScratchpadManager* scratchpadManager() const { return m_scratchpadManager.get(); }
     [[nodiscard]] Overview* overview() const { return m_overview.get(); }
     // The overview as windows, screens and workspaces reach it: noOverview() while none exists.
-    [[nodiscard]] OverviewPort& overviewPort() const { return *m_overviewPort; }
-    void setOverviewPort(OverviewPort& port) { m_overviewPort = &port; }
+    [[nodiscard]] OverviewPort& overviewPort() const { return *m_ports.overview; }
+    void setOverviewPort(OverviewPort& port) { m_ports.overview = &port; }
     [[nodiscard]] ConfigBanner* configBanner() const { return m_configBanner.get(); }
     [[nodiscard]] ShellNotice* shellNotice() const { return m_shellNotice.get(); }
     [[nodiscard]] FpsOverlay* fpsOverlay() const { return m_fpsOverlay.get(); }
@@ -346,19 +348,19 @@ namespace andromeda {
     // Shows the Snap Layouts flyout for `view`: at the window's top centre, or at (x, y) when given (layout coordinates).
     void openSnapLayouts(View& view, bool keyboard, std::optional<std::pair<int, int>> at = std::nullopt);
     [[nodiscard]] StillCapture* stillCapture() const { return m_stillCapture.get(); }
-    [[nodiscard]] StillPort& stillPort() const { return *m_stillPort; }
-    void setStillPort(StillPort& port) { m_stillPort = &port; }
+    [[nodiscard]] StillPort& stillPort() const { return *m_ports.still; }
+    void setStillPort(StillPort& port) { m_ports.still = &port; }
     // Brings the screen corners in line with [screen_corners] and the output layout.
     void syncScreenCorners();
     [[nodiscard]] ScreenCorners* screenCorners() const { return m_screenCorners.get(); }
-    [[nodiscard]] wlr_output_layout* outputLayout() const { return m_outputLayout; }
+    [[nodiscard]] wlr_output_layout* outputLayout() const { return m_screens.layout(); }
     [[nodiscard]] InputMethodRelay* inputMethodRelay() const { return m_inputMethodRelay.get(); }
     [[nodiscard]] KeyboardLift* keyboardLift() const { return m_keyboardLift.get(); }
     [[nodiscard]] Seat* seat() const { return m_seat.get(); }
     [[nodiscard]] Cursor* cursor() const { return m_cursor.get(); }
     // The pointer as windows, screens and workspaces reach it: noPointer() while none exists.
-    [[nodiscard]] PointerPort& pointerPort() const { return *m_pointerPort; }
-    void setPointerPort(PointerPort& port) { m_pointerPort = &port; }
+    [[nodiscard]] PointerPort& pointerPort() const { return *m_ports.pointer; }
+    void setPointerPort(PointerPort& port) { m_ports.pointer = &port; }
     [[nodiscard]] EffectRegistry& effects() { return m_effects; }
     [[nodiscard]] const EffectRegistry& effects() const { return m_effects; }
     [[nodiscard]] EffectSlot& cursorEffectSlot() { return m_cursorEffectSlot; }
@@ -447,8 +449,8 @@ namespace andromeda {
     void hideInsertHint();
     [[nodiscard]] uint64_t uptimeMs() const;
     [[nodiscard]] SessionLock* sessionLock() const { return m_sessionLock.get(); }
-    [[nodiscard]] LockPort& lockPort() const { return *m_lockPort; }
-    void setLockPort(LockPort& port) { m_lockPort = &port; }
+    [[nodiscard]] LockPort& lockPort() const { return *m_ports.lock; }
+    void setLockPort(LockPort& port) { m_ports.lock = &port; }
     ConnectorHdrState& connectorHdrState() { return m_connectorHdrState; }
     // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
     [[nodiscard]] bool lockPending() const;
@@ -482,7 +484,7 @@ namespace andromeda {
 
     // Read-only iteration over the registries. These replace the friend list: callers can walk the registry without
     // reaching into Server's internals or being able to add to and remove from it.
-    [[nodiscard]] std::span<const std::unique_ptr<Output>> outputs() const { return m_outputs; }
+    [[nodiscard]] std::span<const std::unique_ptr<Output>> outputs() const { return m_screens.all(); }
     [[nodiscard]] std::span<const std::unique_ptr<View>> views() const { return m_registry.all(); }
     [[nodiscard]] ViewRegistry& registry() { return m_registry; }
     [[nodiscard]] std::span<const std::unique_ptr<LayerSurface>> layerSurfaces() const { return m_layerSurfaces; }
@@ -677,11 +679,10 @@ namespace andromeda {
     // input.touch.enabled, and also while a 2-in-1 is folded or no mouse or touchpad is switched on: touch may be the
     // only way to turn it on again.
     [[nodiscard]] bool touchOn() const;
-    [[nodiscard]] wlr_output* preferredOutput() const;
-    [[nodiscard]] Output* outputFromWlr(wlr_output* output) const;
-    // The output whose layout box holds the layout point, or nullptr in a gap between outputs.
-    [[nodiscard]] Output* outputAt(double lx, double ly) const;
-    [[nodiscard]] Output* outputFromName(const std::string& name) const;
+    [[nodiscard]] wlr_output* preferredOutput() const { return m_screens.preferred(); }
+    [[nodiscard]] Output* outputFromWlr(wlr_output* output) const { return m_screens.fromWlr(output); }
+    [[nodiscard]] Output* outputAt(double lx, double ly) const { return m_screens.at(lx, ly); }
+    [[nodiscard]] Output* outputFromName(const std::string& name) const { return m_screens.fromName(name); }
     // Named workspaces on enabled outputs, with native local names taking precedence over displaced ones. A qualifier
     // for an unavailable output identifies a displaced workspace's original output; positions remain output-local.
     [[nodiscard]] std::expected<Workspace*, std::string> resolveNamedWorkspace(
@@ -691,7 +692,6 @@ namespace andromeda {
     Workspace* displacedWorkspaceDestination(
         const std::shared_ptr<const DisplacedWorkspace>& home, Output* preferred, Output* excluded = nullptr
     );
-    [[nodiscard]] wlr_box usableAreaAt(double lx, double ly, bool floats) const;
     void updateOutputManagerConfig();
     // Change logical desktop membership through the same atomic transaction as
     // wlr-output-management. Unlike DPMS, this displaces and restores views.
@@ -975,7 +975,7 @@ namespace andromeda {
     // releases it.
     void lidSessionResumed();
     static int onLidResumeTimer(void* data);
-    // Every output as the lid hold sees it, in m_outputs order.
+    // Every output as the lid hold sees it, in the order of outputs().
     [[nodiscard]] std::vector<LidHoldOutput> lidHoldOutputs();
     void applyTabletConfig(TabletDevice& tablet);
     void applyTabletPadConfig(TabletPadDevice& pad);
@@ -1107,13 +1107,10 @@ namespace andromeda {
     SessionState m_sessionState;
     RenderDevice m_device;
     SceneLayers m_layers;
-    OverviewPort* m_overviewPort;
-    PointerPort* m_pointerPort;
-    XwaylandPort* m_xwaylandPort;
-    LockPort* m_lockPort;
-    StillPort* m_stillPort;
-    ColorPort* m_colorPort;
-    MagnifierPort* m_magnifierPort;
+    ModelPorts m_ports;
+    // Emptied at its teardown slot below; its storage lives on, as later steps (client destruction, wl_display_destroy)
+    // still read it.
+    Screens m_screens{m_ports};
     std::unique_ptr<FocusManager> m_focus;
     wl_protocol_logger* m_protocolLogger = nullptr;
     wlr_backend* m_backend = nullptr;
@@ -1121,7 +1118,6 @@ namespace andromeda {
     wl_listener m_sceneBufferVisibility{};
     wl_listener m_sceneInputRegion{};
     wlr_compositor* m_compositor = nullptr;
-    wlr_output_layout* m_outputLayout = nullptr;
     wlr_content_type_manager_v1* m_contentTypeManager = nullptr;
     wlr_ext_data_control_manager_v1* m_extDataControlManager = nullptr;
     wlr_data_control_manager_v1* m_dataControlManager = nullptr;
@@ -1475,7 +1471,6 @@ namespace andromeda {
 
     // These containers are emptied at their teardown slot below but their storage lives to the end, as later steps
     // (client destruction, wl_display_destroy) still read them.
-    std::vector<std::unique_ptr<Output>> m_outputs;
     std::vector<std::unique_ptr<SwitchDevice>> m_switchDevices;
     std::vector<std::unique_ptr<TabletDevice>> m_tabletDevices;
     std::vector<std::unique_ptr<TabletPadDevice>> m_tabletPads;

@@ -28,6 +28,7 @@
 #include "output/mode_selection.h"
 #include "output/rendered_state_commit.h"
 #include "output/screen_freeze.h"
+#include "output/screens.h"
 #include "output/sdr_format.h"
 #include "output/zoom.h"
 #include "protocols/async_file_writer.h"
@@ -293,7 +294,7 @@ namespace andromeda {
     }
     if (m_heldFrame != nullptr) {
       wlr_box box{};
-      wlr_output_layout_get_box(m_server->outputLayout(), m_output, &box);
+      wlr_output_layout_get_box(m_model.screens.layout(), m_output, &box);
       if (!desktopEnabled() || wlr_box_empty(&box) || !heldFrameFits(nullptr)) {
         dropHeldFrame();
       } else {
@@ -397,7 +398,7 @@ namespace andromeda {
     const PointerPort& pointer = m_server->pointerPort();
     if (const auto position = pointer.position(); cursorPreset != nullptr && position) {
       const auto [lx, ly] = *position;
-      const bool here = m_server->outputAt(lx, ly) == this;
+      const bool here = m_model.screens.at(lx, ly) == this;
       fx_animation_parameters parameters{};
       registry.fillTimeUniforms(parameters, m_effectSeconds, *cursorPreset, cursor);
       wlr_scene_output_set_cursor_effect(m_sceneOutput, cursor, &parameters, cursorPreset->radius);
@@ -441,7 +442,7 @@ namespace andromeda {
   wlr_box Output::layoutBox() const {
     wlr_box box{.x = m_arrangedLayoutX, .y = m_arrangedLayoutY, .width = 0, .height = 0};
     wlr_output_effective_resolution(m_output, &box.width, &box.height);
-    if (const wlr_output_layout_output* layoutOutput = wlr_output_layout_get(m_server->outputLayout(), m_output)) {
+    if (const wlr_output_layout_output* layoutOutput = wlr_output_layout_get(m_model.screens.layout(), m_output)) {
       box.x = layoutOutput->x;
       box.y = layoutOutput->y;
     }
@@ -1310,7 +1311,7 @@ namespace andromeda {
       }
     }
 
-    const bool unbound = wlr_output_layout_get(m_server->outputLayout(), m_output) == nullptr;
+    const bool unbound = wlr_output_layout_get(m_model.screens.layout(), m_output) == nullptr;
     if (submit.finish.stageGeometry && (m_model.session.locked() || unbound)) {
       // An unbound scene output still samples the scene origin, and a
       // locked geometry change can outgrow the permanent blank until the
@@ -1648,7 +1649,7 @@ namespace andromeda {
 
   wlr_output_layout_output* Output::addToLayout() {
     const OutputRule* rule = findOutputRule(config(), identity());
-    wlr_output_layout* layout = m_server->outputLayout();
+    wlr_output_layout* layout = m_model.screens.layout();
     if (rule == nullptr || !rule->position) {
       return wlr_output_layout_add_auto(layout, m_output);
     }
@@ -1658,7 +1659,7 @@ namespace andromeda {
     wlr_output_effective_resolution(m_output, &box.width, &box.height);
     // Joining on top of another output (a saved position shared with a former mirror source) would stack the two.
     const bool joining = wlr_output_layout_get(layout, m_output) == nullptr;
-    const bool covered = std::ranges::any_of(m_server->outputs(), [&](const auto& other) {
+    const bool covered = std::ranges::any_of(m_model.screens.all(), [&](const auto& other) {
       wlr_box otherBox{};
       wlr_box overlap{};
       wlr_output_layout_get_box(layout, other->m_output, &otherBox);
@@ -1735,7 +1736,7 @@ namespace andromeda {
       // No-op while it is still bound.
       wlr_scene_output_layout_add_output(m_model.layers.sceneLayout(), layoutOutput, m_sceneOutput);
     } else {
-      wlr_output_layout_remove(m_server->outputLayout(), m_output);
+      wlr_output_layout_remove(m_model.screens.layout(), m_output);
       wlr_scene_output_set_position(m_sceneOutput, kOffLayoutOrigin, kOffLayoutOrigin);
       // A held frame lives in layout space: off the layout it would cover another output.
       dropHeldFrame();
@@ -1769,10 +1770,10 @@ namespace andromeda {
 
   void Output::applyOutputManagerLayout(int x, int y) {
     if (desktopEnabled()) {
-      wlr_output_layout_output* layoutOutput = wlr_output_layout_add(m_server->outputLayout(), m_output, x, y);
+      wlr_output_layout_output* layoutOutput = wlr_output_layout_add(m_model.screens.layout(), m_output, x, y);
       wlr_scene_output_layout_add_output(m_model.layers.sceneLayout(), layoutOutput, m_sceneOutput);
     } else {
-      wlr_output_layout_remove(m_server->outputLayout(), m_output);
+      wlr_output_layout_remove(m_model.screens.layout(), m_output);
       wlr_scene_output_set_position(m_sceneOutput, kOffLayoutOrigin, kOffLayoutOrigin);
       // A held frame lives in layout space: off the layout it would cover another output.
       dropHeldFrame();
@@ -1837,7 +1838,7 @@ namespace andromeda {
     if (applyConfiguredState(previous) == CommitResult::Failed) {
       return false;
     }
-    for (const auto& output : m_server->outputs()) {
+    for (const auto& output : m_model.screens.all()) {
       if (output->m_mirrorSource == this) {
         (void)output->applyConfiguredState(output->powerState());
       }
@@ -2315,7 +2316,7 @@ namespace andromeda {
     // without waiting for the next layer arrangement.
     m_localUsableArea = usableArea;
     // An output off the layout keeps its last position: enabling it again places it there.
-    if (wlr_output_layout_get(m_server->outputLayout(), m_output) != nullptr) {
+    if (wlr_output_layout_get(m_model.screens.layout(), m_output) != nullptr) {
       m_arrangedLayoutX = m_sceneOutput->x;
       m_arrangedLayoutY = m_sceneOutput->y;
     }
@@ -2958,8 +2959,9 @@ namespace andromeda {
     if (dsk == nullptr || dsk->captureExcluded().empty() || m_model.session.locked()) {
       return false;
     }
-    return stillCapturingPhase(m_freeze->phase()) || m_server->outputCaptureListening(m_output)
-        || std::ranges::any_of(m_server->outputs(), [this](const auto& output) {
+    return stillCapturingPhase(m_freeze->phase())
+        || m_server->outputCaptureListening(m_output)
+        || std::ranges::any_of(m_model.screens.all(), [this](const auto& output) {
              return output->m_mirrorSource == this && m_server->outputCaptureListening(output->m_output);
            });
   }
@@ -4180,7 +4182,7 @@ namespace andromeda {
       m_lastFrameExclusion = WLR_SCENE_CAPTURE_EXCLUSION_FAILED;
     }
     bool captured = false;
-    for (const auto& output : m_server->outputs()) {
+    for (const auto& output : m_model.screens.all()) {
       if (output->m_mirrorSource == this) {
         output->m_mirrorDirty = true;
         wlr_output_schedule_frame(output->m_output);

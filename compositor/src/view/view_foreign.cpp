@@ -3,9 +3,11 @@
 #include "core/log.h"
 #include "input/seat.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "server/server.h"
 #include "server/toplevel_thumbnail.h"
 #include "view/view.h"
@@ -57,7 +59,7 @@ namespace andromeda {
     if (m_workspace != nullptr && m_workspace->group() != nullptr && m_workspace->group()->output() != nullptr) {
       output = m_workspace->group()->output();
     } else {
-      output = m_server->outputFromWlr(m_server->preferredOutput());
+      output = m_model.screens.fromWlr(m_model.screens.preferred());
     }
     enterForeignOutput(output);
   }

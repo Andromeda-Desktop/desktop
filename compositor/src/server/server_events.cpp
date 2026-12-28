@@ -90,7 +90,7 @@ namespace andromeda {
   void Server::endLayoutInteractions() {
     m_cursor->cancelLayoutInteraction();
     m_gestures->cancelForLayoutChange();
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (WorkspaceGroup* group = output->workspaceGroup()) {
         group->slideFinish();
       }
@@ -109,19 +109,19 @@ namespace andromeda {
       const auto publicationHold = m_outputConfigurator->holdPublication();
       // Built-in panels go last: the lid hold decides them from the other displays' new state.
       for (const bool builtIn : {false, true}) {
-        for (const auto& output : m_outputs) {
+        for (const auto& output : outputs()) {
           if (builtInPanelName(output->wlr()->name) == builtIn) {
             (void)output->applyOutputState();
           }
         }
       }
     }
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (output->desktopEnabled()) {
         continue;
       }
       Output* fallback = nullptr;
-      for (const auto& candidate : m_outputs) {
+      for (const auto& candidate : outputs()) {
         if (candidate.get() != output.get() && candidate->desktopEnabled() && candidate->wlr()->enabled) {
           fallback = candidate.get();
           break;
@@ -157,7 +157,7 @@ namespace andromeda {
     }
     if (effects.effects) {
       // The next frame re-arms the effect timer from the new max_fps.
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         if (output->effectEligible() > 0) {
           output->scheduleEffectFrame();
         }
@@ -166,7 +166,7 @@ namespace andromeda {
 
     if (effects.sceneBlur) {
       applyBlurData();
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->markDirty(Dirty::LayerArrange);
       }
     }
@@ -188,7 +188,7 @@ namespace andromeda {
       }
       m_seat->applyConfig();
       m_cursor->applyConfig();
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->applyCursorConfig();
       }
     }
@@ -200,29 +200,29 @@ namespace andromeda {
       scheduleLidHoldReconcile();
     }
     if (effects.tearingPolicy) {
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->resetTearingState();
       }
     }
     if (effects.colorProfile) {
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->applyColorProfileConfig();
       }
     }
     if (effects.directScanoutPolicy) {
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->applyDirectScanoutConfig();
       }
     }
     if (effects.workspaceInventory) {
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         if (WorkspaceGroup* group = output->workspaceGroup()) {
           group->reconcileInventory();
         }
       }
     }
     if (effects.workspaceLayout) {
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         if (WorkspaceGroup* group = output->workspaceGroup()) {
           group->refreshLayouts();
         }
@@ -500,7 +500,7 @@ namespace andromeda {
 
   void Server::refreshColorProfiles() {
     bool changed = false;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       changed = output->applyColorProfileConfig() || changed;
     }
     if (changed && m_desktopOutputManager != nullptr) {
@@ -810,7 +810,7 @@ namespace andromeda {
     wl_list_remove(&m_rendererLost.link);
     wl_signal_add(&newRenderer->events.lost, &m_rendererLost);
 
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (auto* group = output->workspaceGroup()) {
         group->cancelReveal();
       }
@@ -838,7 +838,7 @@ namespace andromeda {
 
     // Re-init every output's render pipeline with the new renderer/allocator, and force
     // a fresh frame so damage tracking rebuilds from scratch.
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       output->dropFrameTimers();
       wlr_output* wlrOutput = output->wlr();
       wlr_output_init_render(wlrOutput, newAllocator, newRenderer);
@@ -954,7 +954,7 @@ namespace andromeda {
     std::erase_if(server->m_imageCopySessions, [watch](const std::unique_ptr<ImageCopySessionWatch>& entry) {
       return entry.get() == watch;
     });
-    for (const auto& output : server->m_outputs) {
+    for (const auto& output : server->outputs()) {
       output->scheduleEffectCaptureRelease();
     }
     server->updatePresenting();
@@ -1167,13 +1167,13 @@ namespace andromeda {
   }
 
   void Server::wakeDpmsOutputs() {
-    const bool anyPowered = std::ranges::any_of(m_outputs, [](const std::unique_ptr<Output>& output) {
+    const bool anyPowered = std::ranges::any_of(outputs(), [](const std::unique_ptr<Output>& output) {
       return output->desktopEnabled() && !output->dpmsOff();
     });
     if (anyPowered) {
       return;
     }
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (output->dpmsOff()) {
         (void)output->setPowered(true);
       }

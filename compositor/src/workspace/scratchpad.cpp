@@ -8,6 +8,7 @@
 #include "model/overview_port.h"
 #include "model/pointer_port.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "scene/animation_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
@@ -34,16 +35,16 @@ namespace andromeda {
     // Presented opacity at or below which a fading window counts as hidden.
     constexpr float kFadedOutOpacity = 0.002F;
 
-    wlr_box areaOrOutput(Server& server, Output* output, wlr_box area) {
+    wlr_box areaOrOutput(const Screens& screens, Output* output, wlr_box area) {
       if (area.width <= 0 || area.height <= 0) {
-        wlr_output_layout_get_box(server.outputLayout(), output->wlr(), &area);
+        wlr_output_layout_get_box(screens.layout(), output->wlr(), &area);
       }
       return area;
     }
 
     // Where the floating members keep their places.
-    wlr_box floatingArea(Server& server, Output* output) {
-      return output != nullptr ? areaOrOutput(server, output, output->floatingArea()) : wlr_box{};
+    wlr_box floatingArea(const Screens& screens, Output* output) {
+      return output != nullptr ? areaOrOutput(screens, output, output->floatingArea()) : wlr_box{};
     }
 
     bool sameBox(const wlr_box& first, const wlr_box& second) {
@@ -229,7 +230,7 @@ namespace andromeda {
 
   Output* ScratchpadManager::restoreOutputFor(const View* view) const {
     const Entry* entry = view != nullptr ? findEntry(view->placementRoot()) : nullptr;
-    return entry != nullptr ? m_server->outputFromName(entry->returnOutput) : nullptr;
+    return entry != nullptr ? m_model.screens.fromName(entry->returnOutput) : nullptr;
   }
 
   bool ScratchpadManager::moveToScratchpad(View* view, std::string_view name, Output* invokingOutput) {
@@ -439,7 +440,7 @@ namespace andromeda {
       state->active = false;
     }
     Output* output = state->output;
-    const wlr_box targetArea = floatingArea(*m_server, output);
+    const wlr_box targetArea = floatingArea(m_model.screens, output);
     const auto& animation = animationSettings();
     const auto& scratchpad = animation.scratchpad;
     const bool animate = animateTransition && output != nullptr && animation.enabled && scratchpad.enabled;
@@ -543,8 +544,8 @@ namespace andromeda {
       }
     }
 
-    const wlr_box previousArea = state->floatingArea.value_or(floatingArea(*m_server, previous));
-    const wlr_box targetArea = floatingArea(*m_server, output);
+    const wlr_box previousArea = state->floatingArea.value_or(floatingArea(m_model.screens, previous));
+    const wlr_box targetArea = floatingArea(m_model.screens, output);
     state->output = output;
     state->floatingArea = output != nullptr && targetArea.width > 0 && targetArea.height > 0
         ? std::optional<wlr_box>{targetArea}
@@ -630,7 +631,7 @@ namespace andromeda {
     if (output == nullptr || m_server == nullptr) {
       return;
     }
-    const wlr_box targetArea = floatingArea(*m_server, output);
+    const wlr_box targetArea = floatingArea(m_model.screens, output);
     if (targetArea.width <= 0 || targetArea.height <= 0) {
       return;
     }
@@ -707,7 +708,7 @@ namespace andromeda {
     const float currentAlpha = fade != m_backdropFades.end() ? static_cast<float>(fade->second.current()) : 0.0F;
 
     wlr_box box{};
-    wlr_output_layout_get_box(m_server->outputLayout(), output->wlr(), &box);
+    wlr_output_layout_get_box(m_model.screens.layout(), output->wlr(), &box);
 
     if (wlr_scene_rect* rect = dimRectFor(output)) {
       if ((!visible && currentAlpha <= 0.001F) || dim <= 0.0 || currentAlpha <= 0.001F) {
@@ -1085,7 +1086,7 @@ namespace andromeda {
         && scratchpad->output != nullptr
         && (view->maximizedToEdges() || view->floatingMaximized())) {
       const wlr_box area = view->floatingMaximizedBox(
-          areaOrOutput(*m_server, scratchpad->output, scratchpad->output->usableArea())
+          areaOrOutput(m_model.screens, scratchpad->output, scratchpad->output->usableArea())
       );
       if (area.width > 0 && area.height > 0) {
         view->cancelPositionAnimation();
@@ -1204,7 +1205,7 @@ namespace andromeda {
 
     view->setInScratchpad(false);
     Output* restoreOutput =
-        target != nullptr ? target->group()->output() : m_server->outputFromName(entry.returnOutput);
+        target != nullptr ? target->group()->output() : m_model.screens.fromName(entry.returnOutput);
     if (restoreOutput == nullptr) {
       restoreOutput = scratchpadOutput;
     }
@@ -1212,7 +1213,7 @@ namespace andromeda {
     const auto origin = target == nullptr ? entry.returnDisplacedWorkspace : nullptr;
     bool homeAvailable = false;
     if (origin) {
-      Output* homeOutput = m_server->outputFromName(origin->outputName);
+      Output* homeOutput = m_model.screens.fromName(origin->outputName);
       WorkspaceGroup* homeGroup = homeOutput != nullptr ? homeOutput->workspaceGroup() : nullptr;
       homeAvailable = homeGroup != nullptr;
       if (homeAvailable) {
@@ -1469,7 +1470,7 @@ namespace andromeda {
         continue;
       }
       Output* home =
-          scratchpad->displacedOutput.empty() ? nullptr : m_server->outputFromName(scratchpad->displacedOutput);
+          scratchpad->displacedOutput.empty() ? nullptr : m_model.screens.fromName(scratchpad->displacedOutput);
       Output* target = home != nullptr ? home : (scratchpad->output == nullptr ? fallback : nullptr);
       if (target == nullptr) {
         continue;

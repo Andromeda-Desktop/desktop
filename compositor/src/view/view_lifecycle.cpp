@@ -14,6 +14,7 @@
 #include "model/pointer_port.h"
 #include "model/xwayland_port.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "scene/effect_registry.h"
 #include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
@@ -560,7 +561,7 @@ namespace andromeda {
         && !launchRuleOverride
         && (assignedLaunchScratchpad
             || (!assignedScratchpad && m_workspace != nullptr && m_workspace->id() == m_launchWorkspaceId));
-    Output* preferredOutput = m_server->outputFromWlr(m_server->preferredOutput());
+    Output* preferredOutput = m_model.screens.fromWlr(m_model.screens.preferred());
     Workspace* preferredWorkspace = preferredOutput != nullptr && preferredOutput->workspaceGroup() != nullptr
         ? preferredOutput->workspaceGroup()->active()
         : nullptr;
@@ -1151,7 +1152,7 @@ namespace andromeda {
           : (m_workspace != nullptr ? m_workspace : (fullscreenOutput != nullptr ? nullptr : launchWorkspace));
       Output* preferred = greeterMode() ? greeterOutputFor(*m_server, this)
           : fullscreenOutput != nullptr ? fullscreenOutput
-                                        : m_server->outputFromWlr(m_server->preferredOutput());
+                                        : m_model.screens.fromWlr(m_model.screens.preferred());
       WorkspaceGroup* targetGroup = target != nullptr && !greeterMode()
           ? target->group()
           : windowRuleWorkspaceGroup(*m_server, rule, preferred != nullptr ? preferred->workspaceGroup() : nullptr);
@@ -1252,9 +1253,9 @@ namespace andromeda {
         // but the role preserves it in requested state for us to honor now.
         setFullscreenState(true);
         wlr_box fullArea{};
-        wlr_output* initialOutput = targetOutput != nullptr ? targetOutput->wlr() : m_server->preferredOutput();
+        wlr_output* initialOutput = targetOutput != nullptr ? targetOutput->wlr() : m_model.screens.preferred();
         if (initialOutput != nullptr) {
-          wlr_output_layout_get_box(m_server->outputLayout(), initialOutput, &fullArea);
+          wlr_output_layout_get_box(m_model.screens.layout(), initialOutput, &fullArea);
         }
         if (fullArea.width > 0 && fullArea.height > 0) {
           configureSize(fullArea.width, fullArea.height);

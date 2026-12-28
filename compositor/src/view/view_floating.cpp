@@ -2,9 +2,11 @@
 #include "layer/layer_surface.h"
 #include "layout/layout_settings.h"
 #include "layout/scrolling.h"
+#include "model/model_context.h"
 #include "model/pointer_port.h"
 #include "model/xwayland_port.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
@@ -38,7 +40,7 @@ namespace andromeda {
       home = m_server->scratchpadManager()->outputFor(this);
     }
     if (home == nullptr) {
-      return m_server->usableAreaAt(layoutX(), layoutY(), floats);
+      return m_model.screens.usableAreaAt(layoutX(), layoutY(), floats);
     }
     return floats ? home->floatingArea() : home->usableArea();
   }
@@ -84,14 +86,14 @@ namespace andromeda {
   wlr_box View::openingUsableArea(Output* targetOutput, bool floats) const {
     const PointerPosition pointer = m_server->pointerPort().position().value_or(PointerPosition{});
     if (targetOutput == nullptr) {
-      return m_server->usableAreaAt(pointer.x, pointer.y, floats);
+      return m_model.screens.usableAreaAt(pointer.x, pointer.y, floats);
     }
     wlr_box usable = floats ? targetOutput->floatingArea() : targetOutput->usableArea();
     if (usable.width <= 0 || usable.height <= 0) {
-      wlr_output_layout_get_box(m_server->outputLayout(), targetOutput->wlr(), &usable);
+      wlr_output_layout_get_box(m_model.screens.layout(), targetOutput->wlr(), &usable);
     }
     if (usable.width <= 0 || usable.height <= 0) {
-      usable = m_server->usableAreaAt(pointer.x, pointer.y, floats);
+      usable = m_model.screens.usableAreaAt(pointer.x, pointer.y, floats);
     }
     return usable;
   }

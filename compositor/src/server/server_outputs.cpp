@@ -59,7 +59,7 @@ namespace andromeda {
       *error = "no headless backend in this session";
       return {};
     }
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (outputNameMatch(output->identity(), name) != OutputNameMatch::None) {
         *error = "output already exists: " + name;
         return {};
@@ -80,7 +80,7 @@ namespace andromeda {
   }
 
   bool Server::destroyOutput(const std::string& name, std::string* error) {
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (output->wlr()->name != nullptr && name == output->wlr()->name) {
         // A destroyed DRM or nested output does not come back until the monitor is reconnected.
         if (!wlr_output_is_headless(output->wlr())) {
@@ -111,11 +111,11 @@ namespace andromeda {
   }
 
   void Server::applyConfiguredMirrors() {
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       const OutputRule* rule = findOutputRule(config(), output->identity());
       Output* source = nullptr;
       if (rule != nullptr && rule->mirror) {
-        for (const auto& candidate : m_outputs) {
+        for (const auto& candidate : outputs()) {
           if (candidate != output
               && candidate->mirrorSource() == nullptr
               && outputNameMatch(candidate->identity(), *rule->mirror) != OutputNameMatch::None) {
@@ -161,56 +161,10 @@ namespace andromeda {
   }
 
   void Server::refreshOutputPolicies() {
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       output->updateVrr();
       output->updateHdr();
     }
-  }
-
-  wlr_output* Server::preferredOutput() const {
-    wlr_output* output = wlr_output_layout_output_at(m_outputLayout, m_cursor->wlr()->x, m_cursor->wlr()->y);
-    // An unplugged output is still in the layout, under the pointer, while its windows move away.
-    if (output != nullptr && output->enabled && outputFromWlr(output) != nullptr) {
-      return output;
-    }
-    // Protocol-disabled outputs leave the layout, while DPMS-off outputs stay
-    // mapped. Neither is a live focus, placement, or restoration target.
-    for (const auto& entry : m_outputs) {
-      if (entry->onDesktop()) {
-        return entry->wlr();
-      }
-    }
-    return nullptr;
-  }
-
-  Output* Server::outputFromWlr(wlr_output* output) const {
-    if (output == nullptr) {
-      return nullptr;
-    }
-    if (output->data != nullptr) {
-      return static_cast<Output*>(output->data);
-    }
-    for (const auto& entry : m_outputs) {
-      if (entry->wlr() == output) {
-        return entry.get();
-      }
-    }
-    return nullptr;
-  }
-
-  Output* Server::outputAt(double lx, double ly) const {
-    return outputFromWlr(wlr_output_layout_output_at(m_outputLayout, lx, ly));
-  }
-
-  Output* Server::outputFromName(const std::string& name) const {
-    for (const auto& entry : m_outputs) {
-      // Disabled outputs are off the desktop: rules and keybinds must not be
-      // able to address them, or windows and focus would land on a blank screen.
-      if (entry->onDesktop() && outputNameMatch(entry->identity(), name) != OutputNameMatch::None) {
-        return entry.get();
-      }
-    }
-    return nullptr;
   }
 
   std::expected<Workspace*, std::string>
@@ -253,7 +207,7 @@ namespace andromeda {
       }
 
       Workspace* target = nullptr;
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         if (!output->wlr()->enabled || output->workspaceGroup() == nullptr) {
           continue;
         }
@@ -281,7 +235,7 @@ namespace andromeda {
     Workspace* target = nullptr;
     Workspace* preferredMatch = nullptr;
     bool multiple = false;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (!output->wlr()->enabled || output->workspaceGroup() == nullptr) {
         continue;
       }
@@ -323,23 +277,6 @@ namespace andromeda {
       return layer->output();
     }
     return nullptr;
-  }
-
-  wlr_box Server::usableAreaAt(double lx, double ly, bool floats) const {
-    wlr_output* output = wlr_output_layout_output_at(m_outputLayout, lx, ly);
-    if (output == nullptr) {
-      output = preferredOutput();
-    }
-    if (Output* out = outputFromWlr(output)) {
-      wlr_box usable = floats ? out->floatingArea() : out->usableArea();
-      if (usable.width > 0 && usable.height > 0) {
-        return usable;
-      }
-    }
-
-    wlr_box fullArea{};
-    wlr_output_layout_get_box(m_outputLayout, output, &fullArea);
-    return fullArea;
   }
 
 } // namespace andromeda

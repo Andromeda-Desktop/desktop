@@ -1084,10 +1084,15 @@ namespace andromeda {
   }
 
   Server::Server()
-      : m_overviewPort(&noOverview()), m_pointerPort(&noPointer()), m_xwaylandPort(&noXwayland()),
-        m_lockPort(&noLock()), m_stillPort(&noStill()), m_colorPort(&noColor()), m_magnifierPort(&noMagnifier()),
-        m_focus(std::make_unique<FocusManager>(*this)), m_animationLoop(std::make_unique<AnimationLoop>()),
-        m_model{.device = m_device, .layers = m_layers, .session = m_sessionState, .animation = *m_animationLoop},
+      : m_focus(std::make_unique<FocusManager>(*this)), m_animationLoop(std::make_unique<AnimationLoop>()),
+        m_model{
+            .device = m_device,
+            .layers = m_layers,
+            .screens = m_screens,
+            .session = m_sessionState,
+            .animation = *m_animationLoop,
+            .ports = m_ports,
+        },
         m_effects(*this) {
     m_nested = nestedSession();
 
@@ -1169,10 +1174,10 @@ namespace andromeda {
     m_shmResidencyBarrier = std::make_unique<ShmResidencyBarrier>(m_device.display(), m_compositor);
     if (explicitSync) {
       const auto showing = [this](const wlr_surface* surface) -> const Output* {
-        const auto output = std::ranges::find_if(m_outputs, [surface](const auto& candidate) {
+        const auto output = std::ranges::find_if(outputs(), [surface](const auto& candidate) {
           return surface == candidate->scannedOutSurface();
         });
-        return output != m_outputs.end() ? output->get() : nullptr;
+        return output != outputs().end() ? output->get() : nullptr;
       };
       m_syncobjAcquireBarrier = std::make_unique<SyncobjAcquireBarrier>(
           m_compositor, [showing](wlr_surface* surface) { return showing(surface) != nullptr; },
@@ -1244,7 +1249,7 @@ namespace andromeda {
         view->refreshCaptureHidden();
       }
       // The screen stays as it is, but what a capture may show of it changed.
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         if (outputCaptureListening(output->wlr())) {
           Output* shown = output->mirrorSource() != nullptr ? output->mirrorSource() : output.get();
           shown->scheduleFullFrame();
@@ -1299,8 +1304,9 @@ namespace andromeda {
     wlr_ext_data_control_manager_v1_set_filter(m_extDataControlManager, dataControlFilter, this);
     wlr_data_control_manager_v1_set_filter(m_dataControlManager, dataControlFilter, this);
 
-    m_outputLayout = wlr_output_layout_create(m_device.display());
-    wlr_xdg_output_manager_v1_create(m_device.display(), m_outputLayout);
+    wlr_output_layout* layout = wlr_output_layout_create(m_device.display());
+    m_screens.setLayout(*layout);
+    wlr_xdg_output_manager_v1_create(m_device.display(), layout);
     // A scene helper served by libwlroots allocates nodes too small for
     // andromedafx's trailing fields, which renders every surface black instead of
     // failing. Refuse to build a scene on top of that.
@@ -1308,7 +1314,7 @@ namespace andromeda {
       throw std::runtime_error(std::string("andromedafx scene helpers are not linked correctly: ") + mismatch);
     }
     wlr_scene* scene = wlr_scene_create();
-    m_layers.create(*scene, *m_outputLayout);
+    m_layers.create(*scene, *layout);
     m_closeSnapshots = std::make_unique<CloseSnapshots>(*m_animationLoop, m_effects, scene->tree);
     m_sceneBufferVisibility.notify = onSceneBufferVisibility;
     wl_signal_add(&scene->events.buffer_visibility, &m_sceneBufferVisibility);
@@ -1442,7 +1448,7 @@ namespace andromeda {
             }
           },
           [this] { darkenForSleep(true); },
-          [this] { return std::ranges::all_of(m_outputs, [](const auto& output) { return output->darkForSleep(); }); },
+          [this] { return std::ranges::all_of(outputs(), [](const auto& output) { return output->darkForSleep(); }); },
           [this] { m_backendManager->closeSecondaryCards(); }, [this] { reopenSecondaryCards(); },
           [this] {
             if (m_appsBus != nullptr) {
@@ -1513,7 +1519,7 @@ namespace andromeda {
     m_cursor = std::make_unique<Cursor>(*this);
     // Registered after the cursor attaches to the layout: wlr_cursor's own listener clamps the pointer first.
     m_outputLayoutChange.notify = onOutputLayoutChange;
-    wl_signal_add(&m_outputLayout->events.change, &m_outputLayoutChange);
+    wl_signal_add(&layout->events.change, &m_outputLayoutChange);
     m_seat = std::make_unique<Seat>(*this);
     m_padKeyboardFocusChange.notify = onPadKeyboardFocusChange;
     wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_padKeyboardFocusChange);
@@ -1603,7 +1609,7 @@ namespace andromeda {
       return w->session != nullptr
           && (m_desktopShell == nullptr || !m_desktopShell->boundBy(wl_resource_get_client(w->session->resource)));
     });
-    const bool mirror = std::ranges::any_of(m_outputs, [](const auto& o) { return o->mirrorSource() != nullptr; });
+    const bool mirror = std::ranges::any_of(outputs(), [](const auto& o) { return o->mirrorSource() != nullptr; });
     m_appsBus->setPresenting(capture || mirror);
   }
 
@@ -1622,7 +1628,7 @@ namespace andromeda {
     if (sessionLocked()) {
       return nullptr;
     }
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (View* view = output->fullscreenGame(); view != nullptr) {
         return view;
       }
@@ -1756,7 +1762,7 @@ namespace andromeda {
     wlr_data_control_manager_v1_refresh(self->m_dataControlManager);
   }
 
-  void Server::clearOutputs() { m_outputs.clear(); }
+  void Server::clearOutputs() { m_screens.clear(); }
 
   void Server::clearKeyboards() {
     m_hoverClicker.reset();
@@ -1815,7 +1821,7 @@ namespace andromeda {
   }
 
   void Server::dropMirrorSources() {
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       output->dropMirrorSource();
     }
   }
@@ -2110,7 +2116,7 @@ namespace andromeda {
     }
     if (!sleeping) {
       darkenForSleep(false);
-      for (const auto& output : m_outputs) {
+      for (const auto& output : outputs()) {
         output->noteResume();
       }
       if (m_resumeCheckTimer == nullptr) {
@@ -2125,7 +2131,7 @@ namespace andromeda {
                 return 0;
               }
               bool stalled = false;
-              for (const auto& output : server->m_outputs) {
+              for (const auto& output : server->outputs()) {
                 if (const std::optional<std::string> stall = output->resumeStall()) {
                   stalled = true;
                   kLog.warn(
@@ -2288,7 +2294,7 @@ namespace andromeda {
   void Server::inputSettled() {
     m_lidState.setReady();
     reconcileLidState();
-    warmChromeText(m_outputs);
+    warmChromeText(outputs());
   }
 
   bool Server::start(const char* startupCmd) {
@@ -2531,7 +2537,7 @@ namespace andromeda {
       m_appsBus = std::make_unique<AppsBus>(
           m_device.display(), [this] { handleConfigReload(reloadConfig()); },
           [this] {
-            for (const auto& output : m_outputs) {
+            for (const auto& output : outputs()) {
               output->applyRefreshCap();
             }
           }
@@ -2622,17 +2628,17 @@ namespace andromeda {
       m_inputStart = InputStart::Deferred;
       scheduleInputStart(kInputStartFallbackMs);
     } else {
-      warmChromeText(m_outputs);
+      warmChromeText(outputs());
     }
 
     // Move the mouse cursor to the first output with "focus_at_startup" enabled, if any.
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       const OutputRule* rule = findOutputRule(config(), output->identity());
       if (rule == nullptr || !rule->focusAtStartup || !output->desktopEnabled()) {
         continue;
       }
       wlr_box box{};
-      wlr_output_layout_get_box(m_outputLayout, output->wlr(), &box);
+      wlr_output_layout_get_box(outputLayout(), output->wlr(), &box);
       if (box.width <= 0 || box.height <= 0) {
         continue;
       }
@@ -2830,7 +2836,7 @@ namespace andromeda {
       diagnostic.message = m_screenReader->notice();
       diagnostics.push_back(std::move(diagnostic));
     }
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       const OutputIdentity identity = output->identity();
       for (const std::string& table : shadowedRootOutputTables(config(), configRootOutputTables(), identity)) {
         ConfigDiagnostic diagnostic;
@@ -2855,7 +2861,7 @@ namespace andromeda {
     m_dirty |= what;
     // Recording is only useful if a frame follows, so ask for one. Marking work
     // that nothing then flushes would simply never happen.
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (output->wlr() != nullptr) {
         output->requestFrame();
       }
@@ -3267,7 +3273,7 @@ namespace andromeda {
   }
 
   void Server::reconcileDynamicWorkspaces() {
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (WorkspaceGroup* group = output->workspaceGroup()) {
         group->reconcileDynamic();
       }
@@ -3299,7 +3305,7 @@ namespace andromeda {
   void Server::freezeAnimationClock() {
     // Ticking the frozen instant once more lets views re-sync their effects' clockAdvancing on the next frame.
     m_animationLoop->freeze();
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       output->requestFrame();
     }
   }
@@ -3311,7 +3317,7 @@ namespace andromeda {
     // An action taken while frozen may have left its arrange for the next frame; run it now so the motion it starts
     // belongs to this instant. Every frame since the freeze ticked the same instant, which the tick skips as a repeat,
     // so an animation that began meanwhile has no start time yet. Tick once more at that instant to give it one.
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (WorkspaceGroup* group = output->workspaceGroup()) {
         group->flushArrange();
       }
@@ -3319,7 +3325,7 @@ namespace andromeda {
     m_animationLoop->allowRepeat();
     tickAnimations(static_cast<double>(m_animationLoop->clockMsec()));
     m_animationLoop->advance(ms);
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       output->requestFrame();
     }
     return true;
@@ -3327,7 +3333,7 @@ namespace andromeda {
 
   void Server::resumeAnimationClock() {
     m_animationLoop->resume();
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       output->requestFrame();
     }
   }
@@ -3356,7 +3362,7 @@ namespace andromeda {
       hotspotX = 0;
       hotspotY = 0;
     }
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (name != output->wlr()->name) {
         continue;
       }
@@ -3372,8 +3378,9 @@ namespace andromeda {
 #endif
 
   bool Server::configuredWorkPending() const {
-    return m_outputConfigurator->pending() || m_outputConfigurator->configWaiting()
-        || std::ranges::any_of(m_outputs, [](const auto& output) { return output->configuredWorkPending(); });
+    return m_outputConfigurator->pending()
+        || m_outputConfigurator->configWaiting()
+        || std::ranges::any_of(outputs(), [](const auto& output) { return output->configuredWorkPending(); });
   }
 
   bool Server::settled() const {
@@ -3388,7 +3395,7 @@ namespace andromeda {
         return false;
       }
     }
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       // A dark output draws no frame, and its workspaces are arranged by the first one after it lights up.
       if (!output->wlr()->enabled) {
         continue;

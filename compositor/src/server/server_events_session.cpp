@@ -205,7 +205,7 @@ namespace andromeda {
   // The sleep hooks run after user processes are frozen and may hold sleep while the CPU cools: the panels must not
   // show the frozen session meanwhile. Runs as the sleep hold ends and again at resume.
   void Server::darkenForSleep(bool dark) {
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (!output->setSleepDark(dark)) {
         kLog.warn("output '{}': cannot power {} for sleep", output->wlr()->name, dark ? "off" : "on");
       }
@@ -221,7 +221,7 @@ namespace andromeda {
     }
     if (m_sleepWatch->systemAwake()) {
       m_backendManager->reopenSecondaryCards();
-    } else if (m_sleepWatch->resumeStalled() && std::ranges::none_of(m_outputs, [](const auto& output) {
+    } else if (m_sleepWatch->resumeStalled() && std::ranges::none_of(outputs(), [](const auto& output) {
                  return output->desktopEnabled() && !output->lidDark();
                })) {
       m_backendManager->askSecondaryCards();
@@ -395,7 +395,7 @@ namespace andromeda {
     }
     m_effects.setSuspended(false);
     m_effects.applyOutputEffects();
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (output->effectEligible() > 0) {
         output->scheduleEffectFrame();
       }

@@ -17,6 +17,7 @@
 #include "model/pointer_port.h"
 #include "model/xwayland_port.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "scene/effect_registry.h"
 #include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
@@ -591,7 +592,7 @@ namespace andromeda {
 
   bool View::attachToAvailableWorkspace(const ResolvedWindowRule& rule, LayoutAttachOrigin origin) {
     Output* requested = requestedFullscreenOutput();
-    Output* preferred = requested != nullptr ? requested : m_server->outputFromWlr(m_server->preferredOutput());
+    Output* preferred = requested != nullptr ? requested : m_model.screens.fromWlr(m_model.screens.preferred());
     WorkspaceGroup* preferredGroup = preferred != nullptr ? preferred->workspaceGroup() : nullptr;
     WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(*m_server, rule, preferredGroup);
     Workspace* target = windowRuleWorkspace(targetGroup, rule);
@@ -1136,13 +1137,13 @@ namespace andromeda {
       }
     }
     // Other floating views with no workspace use their scene coordinates.
-    if (m_sceneTree != nullptr && m_server != nullptr && m_server->outputLayout() != nullptr) {
+    if (m_sceneTree != nullptr && m_model.screens.layout() != nullptr) {
       if (Output* output =
-              m_server->outputAt(layoutX() + (currentSize().width / 2), layoutY() + (currentSize().height / 2))) {
+              m_model.screens.at(layoutX() + (currentSize().width / 2), layoutY() + (currentSize().height / 2))) {
         return output;
       }
     }
-    return m_server->outputFromWlr(m_server->preferredOutput());
+    return m_model.screens.fromWlr(m_model.screens.preferred());
   }
 
   void View::notifyOutputScale() {
@@ -1173,7 +1174,7 @@ namespace andromeda {
 
     wlr_box target = scheduledFullscreen() ? fullscreenArea() : output->usableArea();
     if (target.width <= 0 || target.height <= 0) {
-      wlr_output_layout_get_box(m_server->outputLayout(), output->wlr(), &target);
+      wlr_output_layout_get_box(m_model.screens.layout(), output->wlr(), &target);
     }
     if (target.width <= 0 || target.height <= 0) {
       return;

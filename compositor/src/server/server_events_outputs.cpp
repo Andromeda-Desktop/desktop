@@ -202,7 +202,7 @@ namespace andromeda {
       // Before the Output exists: adding it to the layout advertises the name to clients, and it cannot change after.
       wlr_output_set_name(output, m_pendingOutputName.c_str());
     }
-    m_outputs.push_back(std::make_unique<Output>(*this, output));
+    m_screens.add(std::make_unique<Output>(*this, output));
     applyConfiguredMirrors();
     scheduleDisplacedViewRestore();
     markDirty(Dirty::Backdrop | Dirty::Banner | Dirty::QuitConfirm);
@@ -220,7 +220,7 @@ namespace andromeda {
     scheduleLidHoldReconcile();
     // Startup shows every output's diagnostics once the banner exists; a later hotplug may bring a shadowed table.
     if (m_configBanner != nullptr
-        && !shadowedRootOutputTables(config(), configRootOutputTables(), m_outputs.back()->identity()).empty()) {
+        && !shadowedRootOutputTables(config(), configRootOutputTables(), outputs().back()->identity()).empty()) {
       showConfigDiagnostics();
     }
   }
@@ -232,7 +232,7 @@ namespace andromeda {
     if (m_stillCapture != nullptr) {
       m_stillCapture->outputRemoved(*output);
     }
-    for (const auto& entry : m_outputs) {
+    for (const auto& entry : outputs()) {
       if (entry->mirrorSource() == output) {
         entry->setMirrorSource(nullptr);
       }
@@ -255,7 +255,7 @@ namespace andromeda {
     closeLayerSurfaces(output->wlr());
 
     Output* fallback = nullptr;
-    for (const auto& entry : m_outputs) {
+    for (const auto& entry : outputs()) {
       // Prefer a live monitor: rehoming windows onto a disabled one would
       // strand them off-screen.
       if (entry.get() != output && entry->onDesktop()) {
@@ -272,7 +272,7 @@ namespace andromeda {
     if (m_sessionLock != nullptr) {
       m_sessionLock->forgetOutput(output->wlr());
     }
-    std::erase_if(m_outputs, [output](const std::unique_ptr<Output>& entry) { return entry.get() == output; });
+    m_screens.remove(*output);
     if (!m_sessionState.stopping()) {
       m_magnifier->outputsChanged();
       // A still may have waited for the removed screen's theme fade alone.
@@ -564,7 +564,7 @@ namespace andromeda {
     if (Workspace* workspace = onOutput(preferred)) {
       return workspace;
     }
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (output.get() != preferred) {
         if (Workspace* workspace = onOutput(output.get())) {
           return workspace;
@@ -595,7 +595,7 @@ namespace andromeda {
   std::optional<std::vector<SavedOutput>> Server::liveDisplayLayout(std::span<const Output* const> heldOff) {
     std::vector<SavedOutput> outputs;
     std::vector<std::string> names;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : m_screens.all()) {
       outputs.push_back(liveSavedOutput(*output, output->mirrorSource() != nullptr));
       if (lidHoldsOff(*output) || std::ranges::contains(heldOff, output.get())) {
         outputs.back().enabled = policyOutputEnabled(*output);
@@ -627,8 +627,9 @@ namespace andromeda {
     const std::optional<std::vector<SavedOutput>> live = liveDisplayLayout();
     // A DPMS-off output refuses mode, scale and transform changes: the wake schedules the restore again. A panel
     // under a closed lid keeps those keys until the lid opens, which restores again.
-    if (!live || m_displayLayouts == nullptr
-        || std::ranges::any_of(m_outputs, [](const auto& output) { return output->dpmsOff() && !output->lidDark(); })) {
+    if (!live || m_displayLayouts == nullptr || std::ranges::any_of(outputs(), [](const auto& output) {
+          return output->dpmsOff() && !output->lidDark();
+        })) {
       return;
     }
     std::vector<std::string> names;
@@ -643,7 +644,7 @@ namespace andromeda {
     std::vector<HeldOutputEnable> heldEnables;
     bool differs = false;
     for (SavedOutput& output : wanted) {
-      const auto target = std::ranges::find_if(m_outputs, [&output](const auto& candidate) {
+      const auto target = std::ranges::find_if(outputs(), [&output](const auto& candidate) {
         return savedOutputName(candidate->identity()) == output.name;
       });
       // config.toml wins over every saved display state.
@@ -682,10 +683,10 @@ namespace andromeda {
     if (!differs) {
       // No apply runs: the set is connected now, so its held choices hold now.
       for (const HeldOutputEnable& held : heldEnables) {
-        const auto target = std::ranges::find_if(m_outputs, [&held](const auto& output) {
+        const auto target = std::ranges::find_if(outputs(), [&held](const auto& output) {
           return savedOutputName(output->identity()) == held.name;
         });
-        if (target != m_outputs.end()) {
+        if (target != outputs().end()) {
           rememberOutputEnableOverride(**target, held.enabled);
         }
       }
@@ -722,7 +723,7 @@ namespace andromeda {
       return;
     }
     // A returning output's new mode sets its usable area only at its next frame; scroll anchors restore against it.
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       output->flushLayerArrange();
     }
     const auto nativeFallback = [](WorkspaceGroup* group) -> Workspace* {
@@ -737,7 +738,7 @@ namespace andromeda {
       }
       return nullptr;
     };
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (WorkspaceGroup* group = output->workspaceGroup()) {
         for (size_t index = 0; index < group->workspaceCount(); ++index) {
           refreshDisplacedWorkspace(*group->workspaceAt(index));
@@ -1184,7 +1185,7 @@ namespace andromeda {
   void Server::onOutputPowerSetMode(wl_listener* listener, void* data) {
     Server* self = wl_container_of(listener, self, m_outputPowerSetMode);
     const auto* event = static_cast<wlr_output_power_v1_set_mode_event*>(data);
-    for (const auto& output : self->m_outputs) {
+    for (const auto& output : self->outputs()) {
       if (output->wlr() == event->output) {
         (void)output->setPowered(event->mode == ZWLR_OUTPUT_POWER_V1_MODE_ON);
         // The panel's orientation sensor stops and starts with it.
@@ -1200,9 +1201,9 @@ namespace andromeda {
 
   void Server::syncScreenActivity() {
     if (m_screenActivity != nullptr) {
-      m_screenActivity->setScreenOn(
-          std::ranges::any_of(m_outputs, [](const auto& o) { return o->desktopEnabled() && !o->dpmsOff(); })
-      );
+      m_screenActivity->setScreenOn(std::ranges::any_of(outputs(), [](const auto& o) {
+        return o->desktopEnabled() && !o->dpmsOff();
+      }));
     }
   }
 
@@ -1227,7 +1228,7 @@ namespace andromeda {
     self->remapTouches();
     // A neighbour appearing, moving, or resizing changes where every output's content clip has to sit, and the clip is
     // refreshed from arrangeLayers.
-    for (const auto& output : self->m_outputs) {
+    for (const auto& output : self->outputs()) {
       output->markDirty(Dirty::LayerArrange);
     }
     if (self->m_stillCapture != nullptr) {
@@ -1259,12 +1260,12 @@ namespace andromeda {
       return;
     }
     wlr_output_configuration_v1* cfg = wlr_output_configuration_v1_create();
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(cfg, output->wlr());
       // Physical DPMS is not logical disablement. Protocol-disabled heads are
       // absent from the desktop; DPMS-off heads remain mapped there.
       head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
-      if (wlr_output_layout_output* lo = wlr_output_layout_get(m_outputLayout, output->wlr())) {
+      if (wlr_output_layout_output* lo = wlr_output_layout_get(outputLayout(), output->wlr())) {
         head->state.x = lo->x;
         head->state.y = lo->y;
       }
@@ -1291,10 +1292,11 @@ namespace andromeda {
       return false;
     }
     std::vector<LidHoldOutput> outputs = lidHoldOutputs();
-    const auto found = std::ranges::find_if(m_outputs, [&output](const auto& candidate) { return candidate.get() == &output; });
-    const auto index = static_cast<size_t>(found - m_outputs.begin());
-    // An output still being created is not in m_outputs yet.
-    if (found == m_outputs.end()) {
+    const auto screens = m_screens.all();
+    const auto found = std::ranges::find(screens, &output, &std::unique_ptr<Output>::get);
+    const auto index = static_cast<size_t>(found - screens.begin());
+    // An output still being created is not in the list yet.
+    if (found == screens.end()) {
       const OutputRule* rule = findOutputRule(config(), output.identity());
       outputs.push_back({
           .builtIn = true,
@@ -1331,7 +1333,7 @@ namespace andromeda {
 
   std::vector<LidHoldOutput> Server::lidHoldOutputs() {
     std::vector<LidHoldOutput> outputs;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : m_screens.all()) {
       const bool builtIn = builtInPanelName(output->wlr()->name);
       const OutputRule* rule = findOutputRule(config(), output->identity());
       outputs.push_back({
@@ -1352,6 +1354,7 @@ namespace andromeda {
       return;
     }
     const bool lidClosed = lidClosedForHold();
+    const auto screens = m_screens.all();
     const std::vector<LidHoldOutput> outputs = lidHoldOutputs();
     // Each commit schedules the next pass, so one change per pass reaches the settled state.
     for (size_t i = 0; i < outputs.size(); ++i) {
@@ -1359,12 +1362,12 @@ namespace andromeda {
       case LidHoldAction::None:
         continue;
       case LidHoldAction::Disable:
-        kLog.info("output '{}': lid closed, taking the panel off the desktop", m_outputs[i]->wlr()->name);
-        (void)m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{m_outputs[i].get(), false, true}});
+        kLog.info("output '{}': lid closed, taking the panel off the desktop", screens[i]->wlr()->name);
+        (void)m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{screens[i].get(), false, true}});
         return;
       case LidHoldAction::Enable:
-        kLog.info("output '{}': lid hold released, putting the panel back", m_outputs[i]->wlr()->name);
-        (void)m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{m_outputs[i].get(), true, true}});
+        kLog.info("output '{}': lid hold released, putting the panel back", screens[i]->wlr()->name);
+        (void)m_outputConfigurator->submitPolicy(OutputRequest{OutputEnableRequest{screens[i].get(), true, true}});
         return;
       }
     }
@@ -1372,10 +1375,9 @@ namespace andromeda {
     bool darkChanged = false;
     bool lit = false;
     for (size_t i = 0; i < outputs.size(); ++i) {
-      Output& output = *m_outputs[i];
-      const bool mirrored = std::ranges::any_of(m_outputs, [&output](const auto& other) {
-        return other->mirrorSource() == &output;
-      });
+      Output& output = *screens[i];
+      const bool mirrored =
+          std::ranges::any_of(screens, [&output](const auto& other) { return other->mirrorSource() == &output; });
       const bool shown = outputs[i].desktopEnabled || outputs[i].mirroring;
       const bool dark = outputs[i].builtIn && lidClosed && shown && !mirrored;
       const bool wasDark = output.lidDark();
@@ -1392,7 +1394,7 @@ namespace andromeda {
       scheduleDisplayLayoutRestore();
     }
     std::vector<std::string> held;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : screens) {
       if (lidHoldShown(*output)) {
         held.emplace_back(output->wlr()->name);
       }
@@ -1408,7 +1410,7 @@ namespace andromeda {
 
   Output* Server::turningPanel() const {
     Output* panel = nullptr;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       if (!builtInPanelName(output->wlr()->name) || !output->desktopEnabled()) {
         continue;
       }
@@ -1532,7 +1534,7 @@ namespace andromeda {
 
     [[nodiscard]] wlr_backend* backend() const override { return m_server.m_backend; }
     [[nodiscard]] wlr_renderer* renderer() const override { return m_server.renderer(); }
-    [[nodiscard]] wlr_output_layout* outputLayout() const override { return m_server.m_outputLayout; }
+    [[nodiscard]] wlr_output_layout* outputLayout() const override { return m_server.outputLayout(); }
     [[nodiscard]] Output* outputFromWlr(wlr_output* output) const override { return m_server.outputFromWlr(output); }
     [[nodiscard]] bool sessionLocked() const override { return m_server.sessionLocked(); }
 
@@ -1547,11 +1549,10 @@ namespace andromeda {
                 }
                 const bool lidClosed = m_server.lidClosedForHold();
                 const std::vector<LidHoldOutput> holds = m_server.lidHoldOutputs();
-                const auto target =
-                    std::ranges::find(m_server.m_outputs, enable.output, &std::unique_ptr<Output>::get);
+                const auto target = std::ranges::find(m_server.outputs(), enable.output, &std::unique_ptr<Output>::get);
                 const LidHoldAction wanted = enable.enabled ? LidHoldAction::Enable : LidHoldAction::Disable;
-                const bool stale = target == m_server.m_outputs.end()
-                    || lidHoldAction(holds, static_cast<size_t>(target - m_server.m_outputs.begin()), lidClosed)
+                const bool stale = target == m_server.outputs().end()
+                    || lidHoldAction(holds, static_cast<size_t>(target - m_server.outputs().begin()), lidClosed)
                         != wanted;
                 if (stale) {
                   m_server.scheduleLidHoldReconcile();
@@ -1567,7 +1568,7 @@ namespace andromeda {
               },
               [this](const OutputLayoutRequest& layout) {
                 std::vector<std::string> names;
-                for (const auto& output : m_server.m_outputs) {
+                for (const auto& output : m_server.outputs()) {
                   names.push_back(savedOutputName(output->identity()));
                 }
                 std::ranges::sort(names);
@@ -1583,7 +1584,7 @@ namespace andromeda {
           Overloaded{
               [this](const OutputLayoutRequest& layout) {
                 wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
-                for (const auto& output : m_server.m_outputs) {
+                for (const auto& output : m_server.outputs()) {
                   wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
                   head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
                   const wlr_box box = output->layoutBox();
@@ -1602,7 +1603,7 @@ namespace andromeda {
               [this](const OutputTurn& turn) { return turnConfig(m_server, turn); },
               [this](const OutputEnableRequest& enable) {
                 wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
-                for (const auto& output : m_server.m_outputs) {
+                for (const auto& output : m_server.outputs()) {
                   wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
                   // A mirror is reported enabled: an off head would end it.
                   head->state.enabled = output.get() == enable.output
@@ -1667,10 +1668,10 @@ namespace andromeda {
       }
       if (heldEnables != nullptr) {
         for (const HeldOutputEnable& held : *heldEnables) {
-          const auto target = std::ranges::find_if(m_server.m_outputs, [&held](const auto& output) {
+          const auto target = std::ranges::find_if(m_server.outputs(), [&held](const auto& output) {
             return savedOutputName(output->identity()) == held.name;
           });
-          if (target != m_server.m_outputs.end()) {
+          if (target != m_server.outputs().end()) {
             m_server.rememberOutputEnableOverride(**target, held.enabled);
           }
         }
@@ -1681,7 +1682,7 @@ namespace andromeda {
       m_server.m_cursor->cancelLayoutInteraction();
       m_server.m_gestures->cancelForLayoutChange();
       m_server.m_overview->forceClose();
-      for (const auto& output : m_server.m_outputs) {
+      for (const auto& output : m_server.outputs()) {
         if (WorkspaceGroup* group = output->workspaceGroup()) {
           group->slideFinish();
         }
@@ -1707,7 +1708,7 @@ namespace andromeda {
           continue;
         }
         Output* fallback = nullptr;
-        for (const auto& candidate : m_server.m_outputs) {
+        for (const auto& candidate : m_server.outputs()) {
           if (candidate.get() != entry.output && candidate->desktopEnabled() && candidate->wlr()->enabled) {
             fallback = candidate.get();
             break;
@@ -1831,7 +1832,7 @@ namespace andromeda {
       }
       const Output* panel = server.turningPanel();
       const std::optional<AutoRotateState> state = panel != nullptr ? server.autoRotateState(*panel) : std::nullopt;
-      for (const auto& output : server.m_outputs) {
+      for (const auto& output : server.outputs()) {
         // A dark output takes no transform: its wake runs this pass again. A display that can no longer turn goes back.
         if (output->dpmsOff() || !output->desktopEnabled()) {
           continue;
@@ -1882,7 +1883,7 @@ namespace andromeda {
           const std::optional<AutoRotateState> state = server.autoRotateState(*entry.output);
           server.m_turnDismissed = state ? std::optional(state->edge) : std::nullopt;
           // The displays beside it stay where they are now.
-          for (const auto& output : server.m_outputs) {
+          for (const auto& output : server.outputs()) {
             output->setTurnShift({});
           }
         }
@@ -1906,7 +1907,7 @@ namespace andromeda {
         return std::array{box.x - output.turnShift()[0], box.y - output.turnShift()[1]};
       };
       wlr_output_configuration_v1* built = wlr_output_configuration_v1_create();
-      for (const auto& output : server.m_outputs) {
+      for (const auto& output : server.outputs()) {
         wlr_output_configuration_head_v1* head = wlr_output_configuration_head_v1_create(built, output->wlr());
         head->state.enabled = output->desktopEnabled() || output->mirrorSource() != nullptr;
         std::array<int, 2> position = place(*output);
@@ -1934,7 +1935,7 @@ namespace andromeda {
       m_orientationWatch->setClaimed(state && autoRotates(*state) && !panel->dpmsOff() && sessionActive());
     }
     std::vector<std::string> status;
-    for (const auto& output : m_outputs) {
+    for (const auto& output : outputs()) {
       status.emplace_back(rotationStatus(*output));
     }
     if (status != m_rotationReported) {

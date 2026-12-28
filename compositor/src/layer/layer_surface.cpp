@@ -25,6 +25,7 @@ extern "C" {
 #include "model/model_context.h"
 #include "model/overview_port.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "scene/border_rect.h"
 #include "scene/buffer_copy.h"
 #include "server/dsk_surface.h"
@@ -336,7 +337,7 @@ namespace andromeda {
   LayerSurface::LayerSurface(Server& server, wlr_layer_surface_v1* layerSurface)
       : SceneNode(SceneNodeKind::LayerSurface), m_server(&server), m_model(server.model()), m_layerSurface(layerSurface) {
     if (m_layerSurface->output == nullptr) {
-      m_layerSurface->output = m_server->preferredOutput();
+      m_layerSurface->output = m_model.screens.preferred();
     }
     if (m_layerSurface->output == nullptr) {
       kLog.error("no output for layer surface, destroying");
