@@ -187,7 +187,7 @@ namespace editor {
 
   AppWindow& Editor::createWindow() {
     if (m_window) return *m_window;
-    auto& w = addWindow({.appId=id, .title=info().name, .width=1280, .height=800, .minWidth=760, .minHeight=480,
+    auto& w = addWindow({.appId=id, .title=info().name, .width=1280, .height=800, .minWidth=480, .minHeight=480,
                          .sidebarWidth=Tokens::componentSidebarWidth, .material=AppWindow::Material::GlassSidebar,
                          .contentCard=true, .moreMenu=true,
                          .moreTop={"file.new", "file.open", "file.save", "go.commands", "app.preferences"}, .sidebarToggle=true,

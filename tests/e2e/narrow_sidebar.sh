@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Text Editor and Viewer in a window too narrow for a sidebar beside the content: the sidebar floats over it, whole.
+# The window is a tile, on an output as wide as it should be.
 # Fails when:
-#   - the sidebar does not float at 480 px, or lies over the content before anyone asked for it,
+#   - the sidebar does not float in a tile 504 px wide, or lies over the content before anyone asked for it,
 #   - F9 does not bring it with every word of its search field, switch and document list readable,
 #   - a document chosen in it, or Escape, leaves it lying over the content,
 #   - Ctrl+F in the Viewer does not bring the search field,
@@ -14,6 +15,13 @@ source "$(dirname "$0")/lib.sh"
 command -v tesseract > /dev/null || { echo "SKIP: missing tesseract"; exit 77; }
 mkdir -p "$OUT"
 boot_headless 1
+cp "$RUNTIME/andromeda.toml" "$RUNTIME/base.toml"
+# output WIDTH: the output, and the tile that fills it.
+output() {
+  { cat "$RUNTIME/base.toml"; printf '\n[layout]\nmode = "dwindle"\n\n[output.HEADLESS-1]\nmode = "%sx720@60"\nscale = 1.0\n' "$1"; } > "$RUNTIME/andromeda.toml"
+  run "$ANDROMEDA" msg config-reload > /dev/null
+  SCREEN=$1
+}
 fail() { echo "FAIL: $*"; exit 1; }
 DOCS=$RUNTIME/home/Documents
 mkdir -p "$DOCS"
@@ -43,22 +51,11 @@ win() { run "$ANDROMEDA" windows --json | jq -c "[.. | objects | select(.app_id?
 mapped() { local w; w=$(win); [[ -n $w && $(jq .w <<< "$w") -gt 0 ]]; }
 gone() { [[ -z $(win) ]]; }
 mark() { wc -l < "$LOG"; }
-is_wide() { local w; w=$(win | jq .w); ((w >= $1 - 8 && w <= $1 + 8)); }
-# width PX: sets the window's width through the compositor, whatever a fraction of it is worth.
+between() { local w; w=$(win | jq .w); ((w > $1 && w <= $2)); }
+# width WIDTH: a tile about that wide.
 width() {
-  local want=$1 now before px_per=1280 frac
-  for _ in 1 2 3 4 5 6; do
-    is_wide "$want" && return 0
-    before=$(win | jq .w)
-    frac=$(awk -v d=$((want - before)) -v p="$px_per" 'BEGIN {f = d / p; if (f > 0.9) f = 0.9; if (f < -0.9) f = -0.9; printf "%+.4f", f}')
-    run "$ANDROMEDA" msg "window-modify-width-right:$frac" > /dev/null
-    changed() { [[ $(win | jq .w) -ne $before ]]; }
-    poll_for 2 changed || true
-    run "$ANDROMEDA" settle > /dev/null
-    now=$(win | jq .w)
-    ((now == before)) || px_per=$(awk -v d=$((now - before)) -v f="$frac" 'BEGIN {printf "%d", d / f}')
-  done
-  is_wide "$want" || fail "$APP is $(win | jq .w) wide, not $want"
+  output "$1"
+  poll_for "$WAIT_S" between $(($1 - 60)) "$1" || fail "$APP is $(win | jq .w) wide, not about $1"
 }
 # picture NAME: the window alone.
 picture() {
@@ -73,26 +70,26 @@ words() {
 }
 click() { # X Y in the window
   local w; w=$(win)
-  run "$ROOT/compositor/build-debug/tests/pointer-client" 1280 720 move "$(jq ".x + $1" <<< "$w")" "$(jq ".y + $2" <<< "$w")" \
+  run "$ROOT/compositor/build-debug/tests/pointer-client" "$SCREEN" 720 move "$(jq ".x + $1" <<< "$w")" "$(jq ".y + $2" <<< "$w")" \
     pause 60 click 272 > /dev/null
 }
 start() { # NAME BINARY FILE...
   LOG=$OUT/$1.log
+  output 1200
   spawn env DBUS_SESSION_BUS_ADDRESS="$BUS" ANDROMEDA_LOG_LEVEL=debug ANDROMEDA_PREVIEW_HELPER="$PREVIEW_HELPER" "${@:2}" > "$LOG" 2>&1
   PID=$!
   wait_for "no window of $1" mapped
-  run "$ANDROMEDA" msg window-float-toggle > /dev/null 2>&1 || true
   settle
 }
 check() { # NAME WORD...
   local name=$1 at text
   shift
-  width 480
+  width 520
   picture "$name-1-narrow"
   ! grep -q "floating sidebar shown" "$LOG" || fail "$name: the sidebar lies over the content unasked"
   at=$(mark)
   run wtype -s 200 -k F9
-  wait_log "$at" "floating sidebar shown" || fail "$name: F9 does not bring the sidebar at 480"
+  wait_log "$at" "floating sidebar shown" || fail "$name: F9 does not bring the sidebar in a narrow window"
   picture "$name-2-open"
   text=$(words "$name-2-open" 40)
   for word in "$@"; do
