@@ -1008,13 +1008,35 @@ namespace andromeda {
       });
     }
     m_chromeWindows.clear();
+    // The Deck's centre card at rest faces the viewer, so the labels of its windows sit where the windows show.
+    const auto facesViewer = [&](const Card& card) {
+      return openSettled()
+          && card.frameOutput != nullptr
+          && std::abs(state.rowScroll.current() - static_cast<double>(card.workspaceIndex)) < 1e-3
+          && !state.rowScroll.animating();
+    };
     const auto addWindow = [&](const Card& card) {
       // A Grid desktop is a glance, as a thumb is: its windows carry no titles.
-      if (card.opacity <= 0.0F || card.view == nullptr || card.inDeck || state.placedStyle == ov::Style::Grid) {
+      if (card.opacity <= 0.0F || card.view == nullptr || state.placedStyle == ov::Style::Grid) {
+        return;
+      }
+      if (card.frameOutput != nullptr && card.workspaceIndex >= state.workspaceViews.size()) {
         return;
       }
       const char* title = card.view->title();
       wlr_box visible = card.box;
+      if (card.frameOutput != nullptr) {
+        // A baked card's box is in its bake, at the desktop's own size.
+        const WorkspaceView& desktop = state.workspaceViews[card.workspaceIndex];
+        const double s = desktop.fit.s;
+        const wlr_box shown = layoutBox(
+            {desktop.rect.x + card.box.x * s, desktop.rect.y + card.box.y * s, card.box.width * s, card.box.height * s},
+            state.outputBox
+        );
+        if (!wlr_box_intersection(&visible, &shown, &desktop.box)) {
+          return;
+        }
+      }
       if (card.clip.has_value()) {
         if (card.clip->width <= 0 || card.clip->height <= 0) {
           return;
@@ -1029,7 +1051,10 @@ namespace andromeda {
         if (holder.kind == ov::CardKind::Thumb) {
           return;
         }
-        within = holder.box;
+        // A dragged window has left its workspace card; its fading capsule goes with it.
+        if (&card != dragCard()) {
+          within = holder.box;
+        }
       }
       const char* appId = card.view->appId();
       const int iconPx = rasterPixels(ov::titleIconSize(appearanceSettings().uiScale), rasterScale(state.output->wlr()));
@@ -1039,8 +1064,8 @@ namespace andromeda {
           .icon = appId != nullptr ? m_server->appIcons().get(appId, iconPx) : nullptr,
           .box = visible,
           .within = within,
-          .opacity = card.opacity,
-          .selected = card.view == liveTarget,
+          .opacity = !card.inDeck || facesViewer(card) ? card.opacity : 0.0F,
+          .selected = card.view == liveTarget && (!card.inDeck || m_focusRing == FocusRing::Shown),
           .dragged = &card == dragCard(),
       });
     };
@@ -1052,6 +1077,11 @@ namespace andromeda {
           addWindow(*card);
           break;
         }
+      }
+    }
+    for (const auto& card : state.cards) {
+      if (card->frameOutput != nullptr) {
+        addWindow(*card);
       }
     }
     if (dragCard() != nullptr && dragCard()->owner == &state) {
@@ -1101,7 +1131,8 @@ namespace andromeda {
         .current = current,
         .workspaces = m_chromeWorkspaces,
         .windows = m_chromeWindows,
-        .titlesAlways = overviewSettings().titles == OverviewTitles::Always,
+        // The Deck shows desktops first: it names a window only under the pointer or the selection ring.
+        .titlesAlways = overviewSettings().titles == OverviewTitles::Always && state.placedStyle != ov::Style::Deck,
         .filter = m_filter,
         .noMatch = !m_filter.empty() && std::ranges::none_of(state.cards, [&](const auto& card) {
           return card->view != nullptr && card->workspaceIndex == current && cardMatches(*card);
@@ -1763,9 +1794,16 @@ namespace andromeda {
     }
     const auto& animation = animationSettings();
     const auto& overview = animation.overview;
+    // With no motion to tick, the target of a held card moves with the row here.
+    const auto jumped = [this] {
+      applyProgress();
+      if (dragCard() != nullptr) {
+        retargetDrop(m_dragX, m_dragY);
+      }
+    };
     if (!animation.enabled || !overview.enabled) {
       state.rowScroll.snap(target);
-      applyProgress();
+      jumped();
       return;
     }
     if (appearanceSettings().reduceMotion) {
@@ -1778,10 +1816,7 @@ namespace andromeda {
       }
       state.rowScroll.snap(target);
       state.rowJumped = true;
-      applyProgress();
-      if (dragCard() != nullptr) {
-        retargetDrop(m_dragX, m_dragY);
-      }
+      jumped();
       return;
     }
     if (releaseVelocity != 0.0) {

@@ -21,7 +21,7 @@ spawn_client() {
   foot --title="$1" sh -c 'sleep 120' > /dev/null 2>&1 &
 }
 
-printf '\n[animation.overview]\nduration_ms = 2000\ncurve = "linear"\n' >> "$ANDROMEDA_CONFIG"
+printf '\n[overview]\nstyle = "spaces"\n\n[animation.overview]\nduration_ms = 2000\ncurve = "linear"\n' >> "$ANDROMEDA_CONFIG"
 "$ANDROMEDA" msg config-reload > /dev/null
 
 spawn_client overview-motion-first

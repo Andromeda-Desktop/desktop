@@ -2220,8 +2220,9 @@ if build_tests
         ]
       endif
       # render_occlusion: 12800 GPU renders with readback; ~40 s on a debug build, more on llvmpipe.
+      # desktop_layout_switch: every run of three layout picks, twice; 23 s on a debug build with nothing else running.
       test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
-        timeout: test_name == 'render_occlusion' ? 240 : 30, suite: _test_group[2])
+        timeout: {'render_occlusion': 240, 'desktop_layout_switch': 90}.get(test_name, 30), suite: _test_group[2])
     endforeach
   endforeach
   foreach _feature, _exes : _feature_tests

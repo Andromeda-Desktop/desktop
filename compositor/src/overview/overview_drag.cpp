@@ -760,14 +760,15 @@ namespace andromeda {
     Workspace* panned = nullptr;
     const ov::Style style = configuredStyle();
     WorkspaceGroup* group = state != nullptr ? state->output->workspaceGroup() : nullptr;
-    if (group != nullptr && (style == ov::Style::Strip || style == ov::Style::Spaces)) {
+    if (group != nullptr
+        && (style == ov::Style::Strip || style == ov::Style::Deck || style == ov::Style::Spaces)) {
       const wlr_box& box = state->outputBox;
       const bool horizontal = state->cardsHorizontal;
       const int bar = static_cast<int>(kEdgeZone);
       const double x = lx - box.x;
       const double y = ly - box.y;
-      // Strip rows step along the workspace axis; the prototype has no row steps in the other styles.
-      if (style == ov::Style::Strip) {
+      // Strip rows step along the workspace axis and the Deck's cards sideways; Spaces shows every thumb at once.
+      if (style != ov::Style::Spaces) {
         const double along = horizontal ? x : y;
         const double alongExtent = horizontal ? box.width : box.height;
         if (along < kEdgeZone) {
@@ -781,9 +782,16 @@ namespace andromeda {
           strong = horizontal ? WLR_EDGE_RIGHT : WLR_EDGE_BOTTOM;
         }
       }
+      // The Deck's row stops at its first and last card: an edge with no desktop behind it stays dark.
+      if (style == ov::Style::Deck && step != 0 && group->active() != nullptr) {
+        const int next = static_cast<int>(group->active()->index()) + step;
+        if (next < 0 || next >= static_cast<int>(group->workspaceCount())) {
+          step = 0;
+        }
+      }
       // The left and right edges pan a horizontal scrolling workspace: the Strip row under the pointer, or the
       // Spaces main area.
-      const bool panAxisFree = style == ov::Style::Spaces || !horizontal;
+      const bool panAxisFree = style == ov::Style::Spaces || (style == ov::Style::Strip && !horizontal);
       if (step == 0 && panAxisFree && (x < kEdgeZone || x > box.width - kEdgeZone)) {
         Workspace* workspace = nullptr;
         if (style == ov::Style::Spaces) {
@@ -869,6 +877,8 @@ namespace andromeda {
     if (self->m_edgeStep != 0) {
       self->selectRelativeWorkspace(self->m_edgeStep, state->output);
       wl_event_source_timer_update(self->m_edgeTimer, kEdgeRepeatMs);
+      // The step can bring the Deck's last card, where the edge lets go of a pointer that rests on it.
+      self->updateEdgeScroll(self->m_dragX, self->m_dragY);
       return 0;
     }
     self->stopEdgeScroll();
