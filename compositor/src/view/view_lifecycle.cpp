@@ -7,8 +7,8 @@
 #include "input/toplevel_drag.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "scene/effect_registry.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
@@ -721,9 +721,7 @@ namespace andromeda {
       }
     }
 
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewMapped(this);
-    }
+    m_server->overviewPort().onViewMapped(this);
     m_server->updateIdleInhibit();
     if (Output* output = currentOutput()) {
       output->updateHdr();
@@ -798,7 +796,6 @@ namespace andromeda {
     Workspace* closingWorkspace = m_workspace;
     Cursor* cursor = m_server->cursor();
     wlr_seat* seat = m_server->seat()->wlr();
-    const Overview* overview = m_server->overview();
     View* pointerView = nullptr;
     if (cursor != nullptr) {
       wlr_surface* pointerSurface = nullptr;
@@ -819,7 +816,7 @@ namespace andromeda {
         && config().input.focus.followsMouseEnabled()
         && !m_server->sessionLocked()
         && m_server->exclusiveKeyboardLayer() == nullptr
-        && (overview == nullptr || !overview->active())
+        && !m_server->overviewPort().active()
         && cursor != nullptr
         && cursor->isPassthrough()
         && seat->drag == nullptr
@@ -845,9 +842,7 @@ namespace andromeda {
     if (m_server->scratchpadManager() != nullptr) {
       m_server->scratchpadManager()->remove(this);
     }
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewUnmapped(this, animateClose);
-    }
+    m_server->overviewPort().onViewUnmapped(this, animateClose);
     // The flyout's view reference clears below; left open it would keep the sheet and its keys with no window.
     if (SnapFlyout* flyout = m_server->snapFlyout(); flyout != nullptr && flyout->active() && flyout->view() == this) {
       flyout->close(false);

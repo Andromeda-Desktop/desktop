@@ -11,6 +11,7 @@
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
+#include "model/overview_port.h"
 #include "output/cursor_plane_pace.h"
 #include "output/format_sequence.h"
 #include "output/frame_schedule.h"
@@ -25,7 +26,6 @@
 #include "output/screen_freeze.h"
 #include "output/sdr_format.h"
 #include "output/zoom.h"
-#include "overview/overview.h"
 #include "protocols/async_file_writer.h"
 #include "qos/holds.h"
 #include "scene/config_banner.h"
@@ -3385,9 +3385,7 @@ namespace andromeda {
     stepHeldFrame(sampleMsec);
     m_freeze->stepTheme(sampleMsec);
     m_server->tickAnimations(sampleMsec);
-    if (Overview* overview = m_server->overview()) {
-      overview->drawDeckFrame(this);
-    }
+    m_server->overviewPort().drawDeckFrame(this);
     if (stampEffectTime && m_outputEffectsTimed) {
       applyOutputEffects();
     }
@@ -3398,7 +3396,7 @@ namespace andromeda {
 
     if (ScreenCorners* corners = m_server->screenCorners(); corners != nullptr && config().screenCorners.enabled) {
       // Over a fullscreen window the corners would keep its buffer off direct scanout.
-      const bool overviewActive = m_server->overview() != nullptr && m_server->overview()->active();
+      const bool overviewActive = m_server->overviewPort().active();
       corners->setShown(m_output, m_server->sessionLocked() || overviewActive || fullscreenViewShowing() == nullptr);
     }
 
@@ -3436,7 +3434,7 @@ namespace andromeda {
     } else if (m_server->sessionLocked()) {
       tearingFrameEligible = false;
       m_tearingFallbackReason = "session locked";
-    } else if (m_server->overview() != nullptr && m_server->overview()->active()) {
+    } else if (m_server->overviewPort().active()) {
       tearingFrameEligible = false;
       m_tearingFallbackReason = "overview active";
     } else if (m_server->configBanner() != nullptr && m_server->configBanner()->visible()) {

@@ -20,8 +20,8 @@ extern "C" {
 #include "core/dirty.h"
 #include "core/log.h"
 #include "input/seat.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "scene/border_rect.h"
 #include "scene/buffer_copy.h"
 #include "server/dsk_surface.h"
@@ -1857,9 +1857,7 @@ namespace andromeda {
     if (layer != ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND && layer != ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM) {
       return;
     }
-    if (Overview* overview = m_server->overview()) {
-      overview->onDesktopLayerChanged(output());
-    }
+    m_server->overviewPort().onDesktopLayerChanged(output());
   }
 
   void LayerSurface::handleCommit() {

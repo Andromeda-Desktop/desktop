@@ -9,8 +9,8 @@
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "scene/effect_registry.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
@@ -582,9 +582,7 @@ namespace andromeda {
         output->updateHdr();
       }
     }
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewWorkspaceChanged(this);
-    }
+    m_server->overviewPort().onViewWorkspaceChanged(this);
   }
 
   bool View::attachToAvailableWorkspace(const ResolvedWindowRule& rule, LayoutAttachOrigin origin) {
@@ -769,9 +767,7 @@ namespace andromeda {
     }
     m_tabHidden = hidden;
     syncShown();
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewPresentationChanged(this);
-    }
+    m_server->overviewPort().onViewPresentationChanged(this);
     m_server->scheduleIpcWindowsEvent();
   }
 

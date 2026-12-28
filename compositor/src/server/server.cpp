@@ -49,6 +49,7 @@
 #include "layer/layer_shell_permissions.h"
 #include "layer/layer_surface.h"
 #include "lock/session_lock.h"
+#include "model/overview_port.h"
 #include "output/display_layouts.h"
 #include "output/magnifier.h"
 #include "output/output.h"
@@ -1080,7 +1081,8 @@ namespace andromeda {
     return pid > 0 ? pid : -1;
   }
 
-  Server::Server() : m_animationLoop(std::make_unique<AnimationLoop>()), m_effects(*this) {
+  Server::Server()
+      : m_overviewPort(&noOverview()), m_animationLoop(std::make_unique<AnimationLoop>()), m_effects(*this) {
     m_nested = nestedSession();
 
     m_display = wl_display_create();

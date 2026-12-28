@@ -2,6 +2,7 @@
 
 #include "core/animation.h"
 #include "design_tokens.h"
+#include "model/overview_port.h"
 #include "overview/app_icons.h"
 #include "overview/card_pointer.h"
 #include "overview/chrome.h"
@@ -60,7 +61,7 @@ namespace andromeda {
   // sharing the client textures and scaled by the scene graph. Each card moves from its desktop rect to its placement
   // rect with the open progress. The overview is also an editor (click to focus, middle-click to
   // close, drag to relocate), so it owns pointer and keyboard input while open.
-  class Overview : public Animatable {
+  class Overview final : public Animatable, public OverviewPort {
   public:
     explicit Overview(Server& server);
     ~Overview();
@@ -68,8 +69,7 @@ namespace andromeda {
     Overview(const Overview&) = delete;
     Overview& operator=(const Overview&) = delete;
 
-    // Open, opening, or zooming back in.
-    [[nodiscard]] bool active() const { return m_active; }
+    [[nodiscard]] bool active() const override { return m_active; }
     // 0 closed .. 1 open, as drawn this frame (gesture-driven or animating).
     [[nodiscard]] double progress() const { return m_progress; }
     // Open and not already zooming back in: pointer/keyboard edits still apply. The IPC `overview` event reports this
@@ -80,8 +80,7 @@ namespace andromeda {
     [[nodiscard]] std::optional<double> fingerProgress() const { return m_fingerProgress; }
     // True while a card shows `view` on an output, so its client must keep drawing although its real frame is hidden.
     [[nodiscard]] bool presentsLive(const View* view) const;
-    // The window shows as part of a Deck card's stored picture, which any change of its look draws again.
-    [[nodiscard]] bool inDeckCard(const View* view) const;
+    [[nodiscard]] bool inDeckCard(const View* view) const override;
 
     void toggle();
     void open();
@@ -113,33 +112,26 @@ namespace andromeda {
     // The overview zooms every output at once; its chrome fades on its own output only.
     [[nodiscard]] bool animatesOn(const Output* output) const override;
 
-    void onViewMapped(View* view);
-    void onViewUnmapped(View* view, bool animateClose = true);
-    void onViewPinnedChanged(View* view);
-    void onViewFloatingChanged(View* view);
-    void onViewWorkspaceChanged(View* view);
-    // A dialog attached to or left `parent`: its card mirrors the dialogs over the window.
-    void onViewAttachmentsChanged(View* parent);
-    void onWorkspaceActivated(WorkspaceGroup* group);
-    void onWorkspaceArranged(Workspace* workspace);
-    void onWorkspaceInventoryChanged(WorkspaceGroup* group);
+    void onViewMapped(View* view) override;
+    void onViewUnmapped(View* view, bool animateClose) override;
+    void onViewPinnedChanged(View* view) override;
+    void onViewFloatingChanged(View* view) override;
+    void onViewWorkspaceChanged(View* view) override;
+    void onViewAttachmentsChanged(View* parent) override;
+    void onViewPresentationChanged(View* view) override;
+    void onWorkspaceActivated(WorkspaceGroup* group) override;
+    void onWorkspaceArranged(Workspace* workspace) override;
+    void onWorkspaceInventoryChanged(WorkspaceGroup* group) override;
+    void onDesktopLayerChanged(Output* output) override;
+    void drawDeckFrame(const Output* output) override;
     void onFocusChanged();
     // Rebind cached selections after renderer replacement without advancing policy.
     void refreshEffectBindings();
     // Moves the deck's cards to the renderer that replaces a lost one.
     void rendererChanged(wlr_allocator* allocator, wlr_renderer* renderer);
-    // Draws the deck cards that wait for a frame, on the frame of the output that shows them.
-    void drawDeckFrame(const Output* output);
     // After a reload that moved only looks (colours, glass, corners, shadow shape) and refreshed the live chrome.
     void refreshLook();
-    // Coalesce card geometry refreshes from view resize animation ticks. Views
-    // advance before overlays, so the overview consumes the latest presented
-    // size once per frame regardless of how many views resized together.
-    void onViewPresentationChanged(View* view);
     void onOutputRemoved(Output* output);
-    // A background- or bottom-layer surface on `output` mapped, unmapped, or changed layer: the mirrored stack has
-    // to catch up while the real bottom layer is hidden.
-    void onDesktopLayerChanged(Output* output);
 
     // Input entry points; called from Cursor/Keyboard while active.
     // `from` is the device: a touch point acts as the left button. The device that pressed owns the hold until its

@@ -7,9 +7,8 @@
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
-#include "overview/overview_internal.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
 #include "scene/buffer_copy.h"
@@ -41,7 +40,7 @@ namespace andromeda {
     // A closing window's picture must not take clicks meant for the window under it.
     void makeInert(wlr_scene_node* node) {
       if (node->type == WLR_SCENE_NODE_BUFFER) {
-        wlr_scene_buffer_from_node(node)->point_accepts_input = ovimpl::rejectInput;
+        wlr_scene_buffer_from_node(node)->point_accepts_input = [](wlr_scene_buffer*, double*, double*) { return false; };
       } else if (node->type == WLR_SCENE_NODE_RECT) {
         wlr_scene_rect_from_node(node)->accepts_input = false;
       } else if (node->type == WLR_SCENE_NODE_TREE) {
@@ -749,8 +748,7 @@ namespace andromeda {
   }
 
   void View::beginResizeAnimation(int width, int height, bool allowFullscreen) {
-    const Overview* overview = m_server->overview();
-    const bool presentedInOverview = overview != nullptr && overview->active() && m_workspace != nullptr;
+    const bool presentedInOverview = m_server->overviewPort().active() && m_workspace != nullptr;
     const ScratchpadManager* scratchpad = m_server->scratchpadManager();
     const bool presentedInScratchpad = scratchpad != nullptr && scratchpad->contains(this);
     if (!mapped()
@@ -834,9 +832,7 @@ namespace andromeda {
       return;
     }
     syncOwnedPresentation();
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewPresentationChanged(this);
-    }
+    m_server->overviewPort().onViewPresentationChanged(this);
   }
 
   void View::dropLift() {
@@ -886,9 +882,9 @@ namespace andromeda {
     }
     placePresentedBox(box);
     applyPresentedSize();
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
+    if (OverviewPort& overview = m_server->overviewPort(); overview.active()) {
       releaseHeldFrame();
-      overview->onViewPresentationChanged(this);
+      overview.onViewPresentationChanged(this);
     }
     syncAnimationEffects();
   }
@@ -1182,13 +1178,12 @@ namespace andromeda {
     const auto covers = [](const ClientSize& size, const wlr_box& box) {
       return size.width >= box.width && size.height >= box.height;
     };
-    const Overview* overview = m_server->overview();
     // While windows_in runs the surfaces show scaled into its inset, which is no frame at the box's size.
     if (!mapped()
         || presentationSuppressed()
         || !m_onActiveWorkspace
         || tiledOpeningActive()
-        || (overview != nullptr && overview->active())) {
+        || m_server->overviewPort().active()) {
       releaseHeldFrame();
       return;
     }
@@ -1360,8 +1355,7 @@ namespace andromeda {
     }
     // First placement snaps: the node starts at the default (0,0) world origin, so animating would fly the window
     // across the layout on open. The fade-in covers the appear instead.
-    const Overview* overview = m_server->overview();
-    const bool presentedInOverview = overview != nullptr && overview->active() && m_workspace != nullptr;
+    const bool presentedInOverview = m_server->overviewPort().active() && m_workspace != nullptr;
     if (!mapped() || (!m_onActiveWorkspace && !presentedInOverview) || !m_positioned) {
       setPosition(x, y);
       return;
@@ -1532,9 +1526,7 @@ namespace andromeda {
       // Clips are derived from the node's current position; refresh them as the
       // node moves or partial-visibility trims land displaced.
       syncOwnedPresentation();
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewPresentationChanged(this);
-      }
+      m_server->overviewPort().onViewPresentationChanged(this);
       active = m_posX.animating() || m_posY.animating();
     }
 
@@ -1547,9 +1539,7 @@ namespace andromeda {
 
     if (m_presentation.tick(nowMsec)) {
       applyPresentedSize();
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewPresentationChanged(this);
-      }
+      m_server->overviewPort().onViewPresentationChanged(this);
       if (sizeAnimating()) {
         active = true;
       } else if (cursor == nullptr || !cursor->isDraggingView(this)) {
@@ -1565,9 +1555,7 @@ namespace andromeda {
           && effectRegistry().animationEffect(m_inScratchpad ? AnimationEvent::Scratchpad : AnimationEvent::WindowsIn)
               != nullptr;
       setFadeAlpha(openingAlpha(nowMsec));
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewPresentationChanged(this);
-      }
+      m_server->overviewPort().onViewPresentationChanged(this);
       // A fresh tiled opener owns its final slot while the fade runs. After a later admission, an already positioned
       // opener can instead receive intermediate logical boxes from windows_move. Popin/zoom applies its inset to either
       // box, and a custom shader stays composed over the lifecycle presentation.
@@ -1608,9 +1596,7 @@ namespace andromeda {
     if (m_focusLevel.tick(nowMsec)) {
       static_cast<void>(m_focusLevel.finishSpringTail(255.0));
       applyFocusLevel();
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewPresentationChanged(this);
-      }
+      m_server->overviewPort().onViewPresentationChanged(this);
       active = active || m_focusLevel.animating();
     }
     if (m_peekFade.tick(nowMsec)) {
@@ -1755,7 +1741,7 @@ namespace andromeda {
         || !m_onActiveWorkspace
         || (!held && (!animation.enabled || !animation.windowsOut.enabled))
         || m_server->sessionLocked()
-        || (m_server->overview() != nullptr && m_server->overview()->active())) {
+        || m_server->overviewPort().active()) {
       return kInvalidCloseSnapshot;
     }
     return captureSnapshot(held);
@@ -1766,7 +1752,7 @@ namespace andromeda {
         || presentationSuppressed()
         || !m_onActiveWorkspace
         || m_server->sessionLocked()
-        || (m_server->overview() != nullptr && m_server->overview()->active())) {
+        || m_server->overviewPort().active()) {
       return kInvalidCloseSnapshot;
     }
     return captureSnapshot(true);

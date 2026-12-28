@@ -10,8 +10,8 @@
 #include "layout/dwindle.h"
 #include "layout/master.h"
 #include "layout/scrolling.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "scene/effect_registry.h"
 #include "server/ipc.h"
 #include "server/server.h"
@@ -610,13 +610,12 @@ namespace andromeda {
       // The pointer only means something here while it is over this workspace as shown on its output.
       Server* server = m_group != nullptr ? m_group->server() : nullptr;
       Output* output = m_group != nullptr ? m_group->output() : nullptr;
-      const Overview* overview = server != nullptr ? server->overview() : nullptr;
       const Cursor* cursor = server != nullptr ? server->cursor() : nullptr;
       const wlr_cursor* pointer = cursor != nullptr ? cursor->wlr() : nullptr;
       if (m_active
           && output != nullptr
           && pointer != nullptr
-          && (overview == nullptr || !overview->active())
+          && !server->overviewPort().active()
           && server->outputAt(pointer->x, pointer->y) == output) {
         dwindle->insertViewToward(view, layoutAttachIndex(view), pointer->x, pointer->y);
       } else {
@@ -1081,8 +1080,8 @@ namespace andromeda {
       }
     }
     // Visual state below (scroll, positions) only applies while visible.
-    Overview* overview = m_group->server()->overview();
-    const bool overviewActive = overview != nullptr && overview->active();
+    OverviewPort& overview = m_group->server()->overviewPort();
+    const bool overviewActive = overview.active();
     arrangePhase("plan");
     if (!m_active && !m_inSwitchTransition && !overviewActive) {
       for (const ResizeRequest& request : resizeRequests) {
@@ -1109,7 +1108,7 @@ namespace andromeda {
     }
     arrangePhase("requests");
     if (overviewActive) {
-      overview->onWorkspaceArranged(this);
+      overview.onWorkspaceArranged(this);
     }
     arrangePhase("overview");
     arrangeReport();
@@ -1141,8 +1140,7 @@ namespace andromeda {
     // Each case only decides the region the view occupies; everything after is common. Keeping that region off the
     // neighbouring output is the job of the output's clipped scene roots, not of this function.
     wlr_box target{};
-    const Overview* overview = m_group->server()->overview();
-    const bool overviewActive = overview != nullptr && overview->active();
+    const bool overviewActive = m_group->server()->overviewPort().active();
     const bool normallyVisible = view->pinned() || m_active || m_inSwitchTransition;
 
     if (view->pinned()) {
@@ -1184,8 +1182,7 @@ namespace andromeda {
   }
 
   void Workspace::applyPositions(bool animate) {
-    const Overview* overview = m_group != nullptr ? m_group->server()->overview() : nullptr;
-    const bool overviewActive = overview != nullptr && overview->active();
+    const bool overviewActive = m_group != nullptr && m_group->server()->overviewPort().active();
     if ((!m_active && !m_inSwitchTransition && !overviewActive) || m_group == nullptr || m_group->output() == nullptr) {
       return;
     }
@@ -1343,8 +1340,7 @@ namespace andromeda {
 
   void Workspace::applyTiledMotion(const wlr_box& usable, bool animate) {
     const SceneUpdateBatch batch(m_group->server()->scene());
-    const Overview* overview = m_group->server()->overview();
-    const bool overviewActive = overview != nullptr && overview->active();
+    const bool overviewActive = m_group->server()->overviewPort().active();
 
     struct Member {
       View* view;
@@ -3100,9 +3096,7 @@ namespace andromeda {
     Workspace* result = workspace.get();
     m_workspaces.insert(m_workspaces.begin() + static_cast<std::ptrdiff_t>(index), std::move(workspace));
     refreshWorkspaceMetadata();
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onWorkspaceInventoryChanged(this);
-    }
+    m_server->overviewPort().onWorkspaceInventoryChanged(this);
     return result;
   }
 
@@ -3163,9 +3157,7 @@ namespace andromeda {
       }
       moved->rename(name, slot, named);
     }
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onWorkspaceInventoryChanged(this);
-    }
+    m_server->overviewPort().onWorkspaceInventoryChanged(this);
     return true;
   }
 
@@ -3357,9 +3349,7 @@ namespace andromeda {
     }
     old.clear();
     refreshWorkspaceMetadata();
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onWorkspaceInventoryChanged(this);
-    }
+    m_server->overviewPort().onWorkspaceInventoryChanged(this);
 
     if (relocatedViews > 0 || !activeSurvives) {
       m_server->cursor()->clearConstraint();
@@ -3444,9 +3434,7 @@ namespace andromeda {
     const bool removedTemporary = pruneDisplacedWorkspaces();
     const auto finishInventoryChange = [this] {
       refreshWorkspaceMetadata();
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onWorkspaceInventoryChanged(this);
-      }
+      m_server->overviewPort().onWorkspaceInventoryChanged(this);
     };
     if (!m_dynamic) {
       if (removedTemporary) {
@@ -4050,8 +4038,8 @@ namespace andromeda {
     if (m_active == workspace) {
       return;
     }
-    Overview* overview = m_server->overview();
-    const bool overviewActive = overview != nullptr && overview->active();
+    OverviewPort& overview = m_server->overviewPort();
+    const bool overviewActive = overview.active();
     // The real trees are hidden while overview runs: the filmstrip scroll is
     // the transition, so never start a slide underneath it.
     const bool doAnimate = animate
@@ -4092,7 +4080,7 @@ namespace andromeda {
       m_active->setActive(true);
       kLog.debug("activate workspace {} on {}", Private{m_active->name()}, m_output->wlr()->name);
       if (overviewActive) {
-        overview->onWorkspaceActivated(this);
+        overview.onWorkspaceActivated(this);
       }
       reconcileDynamic();
       return;
@@ -4218,9 +4206,7 @@ namespace andromeda {
     }
     Workspace* result = workspace.get();
     m_workspaces.push_back(std::move(workspace));
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onWorkspaceInventoryChanged(this);
-    }
+    m_server->overviewPort().onWorkspaceInventoryChanged(this);
     return result;
   }
 

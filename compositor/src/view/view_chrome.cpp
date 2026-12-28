@@ -5,8 +5,8 @@
 #include "layer/layer_surface.h"
 #include "layout/layout_mode.h"
 #include "layout/scrolling.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
@@ -206,12 +206,12 @@ namespace andromeda {
 
     const auto& animation = animationSettings();
     const double focusLevel = focused ? 1.0 : 0.0;
-    const Overview* overview = m_server->overview();
-    const bool visible = shown() || (overview != nullptr && overview->active() && m_workspace != nullptr);
+    const OverviewPort& overview = m_server->overviewPort();
+    const bool visible = shown() || (overview.active() && m_workspace != nullptr);
     // A window with no title bar, tab bar or dimming shadow looks the same at every level: its frames would be wasted.
     const bool levelShows = titleBarHeight() > 0 || m_chromeAttachment != nullptr || m_decoration.focusLevelShows();
     // A fade would draw a gliding Deck card's whole picture again on every frame.
-    const bool stored = overview != nullptr && overview->inDeckCard(this);
+    const bool stored = overview.inDeckCard(this);
     if (!mapped() || !animation.enabled || opening || !visible || !levelShows || stored) {
       m_focusLevel.snap(focusLevel);
     } else if (m_focusLevel.target() != focusLevel) {

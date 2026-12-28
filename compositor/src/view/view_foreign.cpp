@@ -3,8 +3,8 @@
 #include "core/log.h"
 #include "input/cursor.h"
 #include "input/seat.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "server/server.h"
 #include "server/toplevel_thumbnail.h"
 #include "view/view.h"
@@ -175,10 +175,9 @@ namespace andromeda {
         && (wlr_layer_surface_v1_try_from_wlr_surface(wlr_surface_get_root_surface(pointed)) != nullptr
             || wlr_xdg_popup_try_from_wlr_surface(wlr_surface_get_root_surface(pointed)) != nullptr);
     m_server->focusView(this, FocusReason::ForeignActivation);
-    Overview* overview = m_server->overview();
     const auto& pointer = config().input.cursor;
     const bool follows = workspace != nullptr ? pointer.followsFocusIn(workspace->layoutMode()) : pointer.followsFocus;
-    if (follows && !fromShellClick && (overview == nullptr || !overview->active())) {
+    if (follows && !fromShellClick && !m_server->overviewPort().active()) {
       m_server->cursor()->warpToView(*this);
     }
   }

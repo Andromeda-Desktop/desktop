@@ -3,8 +3,8 @@
 #include "core/animation_loop.h"
 #include "input/cursor.h"
 #include "input/seat.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "scene/animation_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
@@ -48,10 +48,7 @@ namespace andromeda {
     }
 
     // Opening the overview hides every scratchpad, and nothing shows one again until it closes.
-    bool overviewOpen(Server& server) {
-      const Overview* overview = server.overview();
-      return overview != nullptr && overview->active();
-    }
+    bool overviewOpen(Server& server) { return server.overviewPort().active(); }
 
     // A pad's `[[scratchpad]]` definition, or null when it has none, as the implicit pad does.
     const ScratchpadConfig* definitionFor(std::string_view name) {

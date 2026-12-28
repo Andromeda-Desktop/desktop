@@ -222,6 +222,7 @@ namespace andromeda {
   class Output;
   class OutputConfigurator;
   class Overview;
+  class OverviewPort;
   class Seat;
   class SessionLock;
   class StillCapture;
@@ -320,6 +321,9 @@ namespace andromeda {
     // while the real window trees are disabled.
     [[nodiscard]] wlr_scene_tree* overviewTree() const { return m_overviewTree; }
     [[nodiscard]] Overview* overview() const { return m_overview.get(); }
+    // The overview as windows, screens and workspaces reach it: noOverview() while none exists.
+    [[nodiscard]] OverviewPort& overviewPort() const { return *m_overviewPort; }
+    void setOverviewPort(OverviewPort& port) { m_overviewPort = &port; }
     [[nodiscard]] ConfigBanner* configBanner() const { return m_configBanner.get(); }
     [[nodiscard]] ShellNotice* shellNotice() const { return m_shellNotice.get(); }
     [[nodiscard]] FpsOverlay* fpsOverlay() const { return m_fpsOverlay.get(); }
@@ -1106,6 +1110,7 @@ namespace andromeda {
       wl_listener destroy{};
     };
 
+    OverviewPort* m_overviewPort; // first, so every output and window can still ask while it dies
     wl_display* m_display = nullptr;
     wl_protocol_logger* m_protocolLogger = nullptr;
     wlr_backend* m_backend = nullptr;

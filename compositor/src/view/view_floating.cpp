@@ -4,7 +4,6 @@
 #include "layout/layout_settings.h"
 #include "layout/scrolling.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"

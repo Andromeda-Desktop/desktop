@@ -1,7 +1,7 @@
 #include "core/log.h"
+#include "model/overview_port.h"
 #include "output/output.h"
 #include "protocols/ipc_channel.h"
-#include "overview/overview.h"
 #include "scene/surface_shape.h"
 #include "server/dsk_surface.h"
 #include "server/ipc.h"
@@ -588,9 +588,7 @@ namespace andromeda {
     self->m_presentation.setFullscreenOpaque(self->fullscreenOpaque());
     self->syncOverBlack();
     self->updateBlur();
-    if (Overview* overview = self->m_server->overview()) {
-      overview->onViewPresentationChanged(self);
-    }
+    self->m_server->overviewPort().onViewPresentationChanged(self);
   }
 
   int View::xToLayoutLength(int length) const {

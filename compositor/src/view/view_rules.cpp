@@ -7,8 +7,8 @@
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
 #include "server/ipc.h"
@@ -797,8 +797,8 @@ namespace andromeda {
     }
     if (paddingChanged || oldRadius != m_decoration.cornerRadius()) {
       // Overview cards lay their rings out from the padding and radius too.
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewPresentationChanged(this);
+      if (OverviewPort& overview = m_server->overviewPort(); overview.active()) {
+        overview.onViewPresentationChanged(this);
         scheduleFrame();
       }
     }

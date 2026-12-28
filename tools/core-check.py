@@ -25,6 +25,11 @@ SKIP = re.compile(r"(^|/)(tests?|subprojects|build[^/]*)/|_test\.|^shell/src/gre
 
 # id: (why and owner, path prefixes, suffixes, pattern, owner paths exempt from the rule)
 RULES = {
+    "model-overview": ("windows, screens, workspaces and layer surfaces reach the overview through model/overview_port.h; "
+                       "snap assist draws overview cards itself",
+                       ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
+                        "compositor/src/workspace/"), CPP,
+                       r"#\s*include \"overview/|\boverview\(\)", ("compositor/src/view/snap_assist.cpp",)),
     "blur-mark": ("the scene keys its blur cache; no hand marks (C1)", ("compositor/src/",), CPP,
                   r"markBlurBackgroundDirty|wlr_scene_optimized_blur_mark_dirty", ()),
     "blur-create": ("blur nodes come from SurfaceBlur (C1b)", ("compositor/src/",), CPP,

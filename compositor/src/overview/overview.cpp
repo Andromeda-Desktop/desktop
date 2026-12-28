@@ -36,6 +36,7 @@ namespace andromeda {
         state->output->requestFrame();
       }
     });
+    m_server->setOverviewPort(*this);
   }
 
   Overview::~Overview() {
@@ -46,6 +47,7 @@ namespace andromeda {
     if (m_edgeTimer != nullptr) {
       wl_event_source_remove(m_edgeTimer);
     }
+    m_server->setOverviewPort(noOverview());
   }
 
   float Overview::desktopChromeAlpha() const {

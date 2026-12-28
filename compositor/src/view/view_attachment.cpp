@@ -1,8 +1,8 @@
 #include "config/config.h"
 #include "core/color.h"
 #include "input/seat.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "server/server.h"
 #include "view/view.h"
 // clang-format off
@@ -180,9 +180,7 @@ namespace andromeda {
       output->updateVrr();
       output->updateHdr();
     }
-    if (Overview* overview = m_server->overview()) {
-      overview->onViewAttachmentsChanged(parent);
-    }
+    m_server->overviewPort().onViewAttachmentsChanged(parent);
     if (takesInput) {
       m_server->focusView(placementRoot(), FocusReason::Directional);
     }
@@ -201,9 +199,7 @@ namespace andromeda {
     setPosition(x, y);
     parent->layoutAttachments();
     parent->retargetModalShade();
-    if (Overview* overview = m_server->overview()) {
-      overview->onViewAttachmentsChanged(parent);
-    }
+    m_server->overviewPort().onViewAttachmentsChanged(parent);
     return parent;
   }
 

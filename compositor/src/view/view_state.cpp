@@ -4,8 +4,8 @@
 #include "input/seat.h"
 #include "layer/layer_surface.h"
 #include "layout/scrolling.h"
+#include "model/overview_port.h"
 #include "output/output.h"
-#include "overview/overview.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
 #include "server/desktop_shell.h"
@@ -379,9 +379,7 @@ namespace andromeda {
     if (m_xsurface != nullptr) {
       wlr_xwayland_surface_set_minimized(m_xsurface, minimized);
     }
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewPresentationChanged(this);
-    }
+    m_server->overviewPort().onViewPresentationChanged(this);
     m_server->scheduleIpcWindowsEvent();
     m_server->cursor()->invalidateHoverFocus();
     if (!minimized || m_workspace == nullptr) {
@@ -807,9 +805,7 @@ namespace andromeda {
         m_workspace->group()->output()->requestFrame();
       }
     }
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewPinnedChanged(this);
-    }
+    m_server->overviewPort().onViewPinnedChanged(this);
   }
 
   void View::togglePinned() { setPinned(!placedPinned(), true); }
@@ -845,9 +841,7 @@ namespace andromeda {
     m_server->scheduleIpcWindowsEvent();
     if (restoreTiled) {
       setFloating(false, focus);
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewPinnedChanged(this);
-      }
+      m_server->overviewPort().onViewPinnedChanged(this);
       return;
     }
     if (m_workspace != nullptr) {
@@ -857,9 +851,7 @@ namespace andromeda {
       m_workspace->syncViewPresentation(this);
     }
     setNodeEnabled(m_onActiveWorkspace);
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      overview->onViewPinnedChanged(this);
-    }
+    m_server->overviewPort().onViewPinnedChanged(this);
     refreshStateRuleEffects();
     if (m_workspace != nullptr) {
       m_workspace->markArrange();
@@ -1061,9 +1053,7 @@ namespace andromeda {
         m_server->focusView(this, FocusReason::Startup);
       }
       updateForeignState();
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewFloatingChanged(this);
-      }
+      m_server->overviewPort().onViewFloatingChanged(this);
       refreshStateRuleEffects();
       return;
     }
@@ -1129,12 +1119,10 @@ namespace andromeda {
       setMaximized(true);
     }
     updateForeignState();
-    if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-      if (unpinning) {
-        overview->onViewPinnedChanged(this);
-      } else {
-        overview->onViewFloatingChanged(this);
-      }
+    if (unpinning) {
+      m_server->overviewPort().onViewPinnedChanged(this);
+    } else {
+      m_server->overviewPort().onViewFloatingChanged(this);
     }
     refreshStateRuleEffects();
   }
@@ -1276,9 +1264,7 @@ namespace andromeda {
       }
     }
     if (unpinning) {
-      if (Overview* overview = m_server->overview(); overview != nullptr && overview->active()) {
-        overview->onViewPinnedChanged(this);
-      }
+      m_server->overviewPort().onViewPinnedChanged(this);
     }
     if (fullscreen && mapped() && m_onActiveWorkspace) {
       LayerSurface* layer = LayerSurface::fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface);
