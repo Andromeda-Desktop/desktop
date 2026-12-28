@@ -12,6 +12,7 @@ source "$(dirname "$0")/lib.sh"
 export POINTER=$ROOT/compositor/build-debug/tests/pointer-client
 
 boot_headless 1
+printf '\n[accessibility]\nui_scale = 1.0\n' >> "$RUNTIME/home/.config/andromeda/shell/config.toml"
 CAL=$RUNTIME/calendars/day
 mkdir -p "$CAL"
 at() { date -u -d "$1" +%Y%m%dT%H%M%SZ; }
