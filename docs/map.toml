@@ -432,6 +432,14 @@ test = "tests/e2e/taskbar_show_desktop.sh"
 build = "shell"
 
 [[feature]]
+name = "show desktop in the bar"
+keywords = ["show desktop", "eye button", "minimize all windows", "add widget"]
+module = "shell"
+entry = ["shell/src/shell/bar/widgets/show_desktop_widget.cpp", "shell/src/shell/bar/bar_widget_registry.cpp"]
+test = "tests/e2e/bar_add_show_desktop.sh"
+build = "shell"
+
+[[feature]]
 name = "a held drag opens an app"
 keywords = ["drag over the dock", "hold a file over an app", "spring-loaded", "drag to a window"]
 module = "shell"
