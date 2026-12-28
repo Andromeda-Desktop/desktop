@@ -148,6 +148,9 @@ public:
       }
     });
   }
+  // What a source says changed: `refresh` gathers again and hands the items to every live surface.
+  void setRefresh(std::function<void()> refresh) { m_refresh = std::move(refresh); }
+  void refresh() const { m_refresh(); }
   // What every source runs now, by rank.
   [[nodiscard]] std::vector<LiveActivity> gather() const {
     std::vector<LiveActivity> items;
@@ -195,6 +198,7 @@ public:
 
 private:
   std::map<LiveRank, Source> m_sources;
+  std::function<void()> m_refresh = [] {};
   std::vector<LiveActivity> m_items;
   std::map<std::string, float> m_appProgress;
   bool m_watched = false;

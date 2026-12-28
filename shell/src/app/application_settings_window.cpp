@@ -57,8 +57,14 @@ void Application::giveSettingsWindowServices() {
   m_settingsWindow.setAudioProvider([this] { return pipewire(); });
   m_settingsWindow.setSpeakerTuning(&m_speakerTuning);
   m_settingsWindow.setBrightnessProvider([this] { return brightness(); });
-  m_settingsWindow.setSpeechModels([this] { return m_speech ? &m_speech->models() : nullptr; });
-  m_settingsWindow.setPictureTextModels([this] { return m_pictureText ? &m_pictureText->models() : nullptr; });
+  m_settingsWindow.setSpeechModels([this] {
+    auto* speech = m_shellServices.find<SpeechFeatures>();
+    return speech != nullptr ? &speech->models() : nullptr;
+  });
+  m_settingsWindow.setPictureTextModels([this] {
+    auto* pictureText = m_shellServices.find<PictureTextFeatures>();
+    return pictureText != nullptr ? &pictureText->models() : nullptr;
+  });
   m_settingsWindow.setMprisProvider([this] { return mpris(); });
   m_settingsWindow.setLinkProvider([this] { return m_linkService.get(); });
   m_settingsWindow.setOneAlertSwitch([this](bool on) { m_notificationManager.setOneAlert(on); });

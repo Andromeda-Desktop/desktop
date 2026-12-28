@@ -1,5 +1,7 @@
-#include "app/growth_features.h"
-
+// The closed features tests/growth.sh measures, counted and typed by ANDROMEDA_GROWTH_COUNT and ANDROMEDA_GROWTH_KIND.
+// Only a -Dgrowth_test build has them.
+#include "app/shell_feature.h"
+#include "app/shell_services.h"
 #include "config/config_service.h"
 #include "net/offline_settings.h"
 #include "core/timer_manager.h"
@@ -124,24 +126,40 @@ namespace {
     return count;
   }
 
+  class GrowthFeature final : public shell_features::Feature {
+  public:
+    explicit GrowthFeature(ConfigService& config) : m_config(config) {}
+
+    void registerPanels(PanelManager& panels) override {
+      const int count = growthCount();
+      if (count == 0) {
+        return;
+      }
+      const char* value = std::getenv("ANDROMEDA_GROWTH_KIND");
+      const std::string_view kind = value != nullptr ? value : "";
+      if (kind != "empty" && kind != "full") {
+        throw std::runtime_error(std::format("ANDROMEDA_GROWTH_KIND must be empty or full, not '{}'", kind));
+      }
+      for (int n = 0; n < count; ++n) {
+        const std::string id = std::format("growth-{}", n);
+        if (kind == "full") {
+          panels.registerPanel(id, [this] { return std::make_unique<FullGrowthPanel>(m_config); });
+        } else {
+          panels.registerPanel(id, [] { return std::make_unique<GrowthPanel>(); });
+        }
+      }
+    }
+
+  private:
+    ConfigService& m_config;
+  };
+
 } // namespace
 
-void registerGrowthFeatures(PanelManager& panels, ConfigService& config) {
-  const int count = growthCount();
-  if (count == 0) {
-    return;
+namespace shell_features {
+
+  std::unique_ptr<shell_features::Feature> growth(ShellServices& services) {
+    return std::make_unique<GrowthFeature>(services.get<ConfigService>());
   }
-  const char* value = std::getenv("ANDROMEDA_GROWTH_KIND");
-  const std::string_view kind = value != nullptr ? value : "";
-  if (kind != "empty" && kind != "full") {
-    throw std::runtime_error(std::format("ANDROMEDA_GROWTH_KIND must be empty or full, not '{}'", kind));
-  }
-  for (int n = 0; n < count; ++n) {
-    const std::string id = std::format("growth-{}", n);
-    if (kind == "full") {
-      panels.registerPanel(id, [&config] { return std::make_unique<FullGrowthPanel>(config); });
-    } else {
-      panels.registerPanel(id, [] { return std::make_unique<GrowthPanel>(); });
-    }
-  }
-}
+
+} // namespace shell_features

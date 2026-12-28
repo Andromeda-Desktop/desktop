@@ -106,8 +106,6 @@
 #include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
-#include "app/picture_text_features.h"
-#include "app/speech_features.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
 #include "shell/launcher/launcher.h"
@@ -115,7 +113,6 @@
 #include "shell/polkit/polkit_panel.h"
 #include "shell/safe_mode/safe_mode_panel.h"
 #include "shell/session/session_ipc.h"
-#include "shell/shelf/shelf.h"
 #include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "shell/bar/widgets/tray_drawer_panel.h"
@@ -139,6 +136,7 @@
 
 #include <ctime>
 #include <algorithm>
+#include <ranges>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
@@ -590,11 +588,11 @@ Application::~Application() {
   m_panelManager.stopBuildingPanels();
   ipc_events::setSink(nullptr);
   AtspiBridge::instance().stop();
-  // A held screen's pictures are textures, and its text is read through m_pictureText.
+  // A held screen's pictures are textures, and its text is read through the picture text feature.
   m_screenshotService.shutdown();
-  m_pictureText.reset();
-  // Gives lowered volumes back and drops the captions while PipeWire and the renderer live.
-  m_speech.reset();
+  for (const auto& feature : std::views::reverse(m_features)) {
+    feature->stop();
+  }
   m_bar.setCenterIslandSpaceCallback({});
   m_liveActivity.setTransitionPredicate({});
   m_notificationManager.removeUnreadCountCallback(m_islandUnreadToken);

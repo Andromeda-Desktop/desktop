@@ -15,16 +15,9 @@
 #include "app/modules/night_light_module.h"
 #include "app/modules/notes_module.h"
 #include "app/modules/screen_time_module.h"
-#include "app/picture_text_features.h"
 #include "app/safe_mode.h"
-#include "app/speech_features.h"
 #include "application.h"
 #include "dbus/andromeda/software_update_service.h"
-#include "dbus/picture_text/dbus_picture_text_client.h"
-#include "growth_build.h"
-#ifdef ANDROMEDA_GROWTH_TEST
-#include "app/growth_features.h"
-#endif
 #include "app/launcher_feature.h"
 #include "app_catalog/app_identity.h"
 #include "app_catalog/desktop_entry.h"
@@ -115,41 +108,26 @@
 #include "scripting/plugin_runtime_context.h"
 #include "session/session_settings.h"
 #include "shell/auth/person_avatar.h"
-#include "shell/bar/widgets/tray_drawer_panel.h"
 #include "shell/bar/widgets/tray_settings.h"
-#include "shell/calendar_panel/calendar_panel.h"
-#include "shell/calendar_panel/timer_panel.h"
-#include "shell/clipboard/clipboard_panel.h"
 #include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
-#include "shell/display_mode/display_mode_panel.h"
-#include "shell/hover_click/hover_click_panel.h"
-#include "shell/large_text/large_text.h"
 #include "shell/launcher/launcher.h"
-#include "shell/live_activity/live_panel.h"
+#include "shell/live_activity/left_behind.h"
 #include "shell/lockscreen/lock_client.h"
 #include "shell/lockscreen/lock_recovery.h"
 #include "shell/lockscreen/lock_surface.h"
 #include "shell/network/vpn_prompt_panel.h"
-#include "shell/notification_center/notification_center_panel.h"
 #include "shell/hot_corners/hot_corners_settings.h"
 #include "shell/osd/osd_settings.h"
 #include "shell/osk/osk_overlay.h"
 #include "shell/osk/osk_settings.h"
 #include "desktop_icons/desktop_icons_settings.h"
-#include "shell/calendar_panel/calendar_panel.h"
-#include "shell/calendar_panel/timer_panel.h"
 #include "shell/panel/plugin_panel.h"
-#include "shell/phone/phone_panel.h"
 #include "shell/polkit/polkit_panel.h"
-#include "shell/quick_capture/quick_capture_panel.h"
 #include "session/power_inhibitors.h"
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_provider.h"
 #include "shell/settings/speaker_sound.h"
-#include "shell/shelf/shelf.h"
-#include "shell/shelf/shelf_panel.h"
-#include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/app_open.h"
 #include "system/brightness_service.h"
@@ -295,8 +273,12 @@ void Application::initUi() {
   initAudioCallbacks();
   initHotCornersAndKeyboard();
   initLiveAppearance();
-  initSpeech();
-  initPictureText();
+  for (const auto& feature : m_features) {
+    feature->start();
+    if (m_lockScreen.isActive()) {
+      feature->setLocked(true);
+    }
+  }
   // Wiring is complete and outputs are enumerated; build every per-output layer
   // surface once in canonical order. initialize() above only wired dependencies.
   reconcileOutputSurfaces();
@@ -328,72 +310,6 @@ void Application::initUiRenderSurfacesAndSettings() {
   m_notificationManager.setTargetOpener([this, files = std::make_shared<FileManager1>(m_bus.get())](
                                             const NoticeTarget& target, const std::string& token, bool userInput
                                         ) { openNoticeTarget(*files, target, token, userInput); });
-}
-
-void Application::initSpeech() {
-  if (m_bus == nullptr) {
-    return;
-  }
-  m_speech = std::make_unique<SpeechFeatures>(SpeechFeatures::Services{
-      .bus = m_bus->connection(),
-      .wayland = m_wayland,
-      .platform = m_compositorPlatform,
-      .config = m_configService,
-      .renderContext = m_renderContext,
-      .clipboard = clipboardService(),
-      .osd = m_osdOverlay,
-      .pipewire = [this] { return pipewire(); },
-      .activityChanged = [this] { syncLiveActivity(); },
-      .levels = [this](const auto& levels) { m_liveActivity.setLevels(levels); },
-      .dockReserves = [this](wl_output* output) {
-        const DockSettings& dock = dockSettings(m_configService.config());
-        return dock.enabled && dock.position == DockEdge::Bottom && dock.hide == shell::ChromeHiding::Never
-            && m_dock.visibleOn(output);
-      },
-      .openSettings = [this](const std::string& page) { m_panelManager.openSettingsWindow(page, true); },
-      .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
-  });
-  m_liveActivities.addOne(LiveRank::Speech, "speech", true, [this] {
-    return m_speech ? m_speech->activity() : std::nullopt;
-  });
-  m_speech->setLocked(m_lockScreen.isActive());
-  m_speech->onConfigReload();
-  m_configService.addReloadCallback(
-      // Live captions that could not start are tried again at the next reload.
-      [this](const ConfigChangeSet& change) {
-        return change.changed<AccessibilityConfig>() || accessibilitySettings(m_configService.config()).liveCaptions;
-      },
-      [this] { m_speech->onConfigReload(); }, "speech"
-  );
-}
-
-void Application::initPictureText() {
-  if (m_bus == nullptr) {
-    return;
-  }
-  std::function<void(const std::string&)> readAloud;
-  if (m_speech) {
-    readAloud = [this](const std::string& text) { m_speech->readAloud(text); };
-  }
-  m_pictureText = std::make_unique<PictureTextFeatures>(
-      std::make_unique<picture_text::DbusClient>(m_bus->connection()),
-      PictureTextFeatures::Services{
-          .clipboard = clipboardService(),
-          .readAloud = std::move(readAloud),
-          .openSettings = [this] { m_panelManager.openSettingsWindow("text-in-pictures", true); },
-          .activityChanged = [this] { syncLiveActivity(); },
-          .modelsChanged = [this] { m_settingsWindow.onModelsChanged(); },
-      }
-  );
-  m_liveActivities.addOne(LiveRank::CopiedText, "picture-text", true, [this] {
-    return m_pictureText ? m_pictureText->notice() : std::nullopt;
-  });
-  m_liveActivities.addOne(LiveRank::TextDownload, "picture-text-download", false, [this] {
-    return m_pictureText ? m_pictureText->download() : std::nullopt;
-  });
-  m_screenshotService.setTextReader(m_pictureText->client(),[this](PictureTextRead read) {
-    m_pictureText->copyTextResult(std::move(read));
-  });
 }
 
 void Application::initLockScreenAndSession() {
@@ -469,10 +385,11 @@ void Application::initLockScreenAndSession() {
         m_panelManager.endClosingPanels();
         (void)m_onScreenKeyboard.setOpen(false);
         m_statsFeature.gameView().hide();
-        if (m_shelf) m_shelf->lock(true);
+        for (const auto& feature : m_features) {
+          feature->setLocked(true);
+        }
         m_idleModule->presenceLocked(true);
         m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, true);
-        if (m_speech) m_speech->setLocked(true);
         m_hooksModule->service().fire(HookKind::SessionLocked);
         m_focusModule->syncLockScreenDoNotDisturb();
         if (logind() != nullptr) {
@@ -489,11 +406,12 @@ void Application::initLockScreenAndSession() {
         m_desktopWidgetsController.setSessionLocked(false);
         syncBarUnseen();
         syncAppIdleInhibit();
-        if (m_shelf) m_shelf->lock(false);
+        for (const auto& feature : m_features) {
+          feature->setLocked(false);
+        }
         m_idleModule->presenceLocked(false);
         m_idleModule->sessionUnlocked();
         m_screenTimeModule->service().setPaused(ScreenTimeService::Locked, false);
-        if (m_speech) m_speech->setLocked(false);
         m_hooksModule->service().fire(HookKind::SessionUnlocked);
         m_focusModule->syncLockScreenDoNotDisturb();
         notifyFailedUnlocks(m_lockScreen.takeRejectedWhileLocked());
@@ -646,11 +564,10 @@ void Application::initInputDispatch() {
     if (m_recordingInterface.onPointerEvent(event)) {
       return;
     }
-    if (m_toastOverlay.onPointerEvent(event) || (m_shelf && m_shelf->pointer(event))) return;
-    if (m_hoverClickPanel && m_hoverClickPanel->pointer(event))
+    if (m_toastOverlay.onPointerEvent(event)
+        || std::ranges::any_of(m_features, [&event](const auto& feature) { return feature->pointer(event); })) {
       return;
-    if (m_speech && m_speech->pointer(event))
-      return;
+    }
     if (m_dock.onPopupPointerEvent(event)) {
       return;
     }
@@ -941,115 +858,52 @@ void Application::initPanelManager() {
   });
 }
 
-void Application::registerClipboardAndShelf() {
-  m_panelManager.registerPanel("clipboard", [this] {
-    auto clipboardPanel = std::make_unique<ClipboardPanel>(&clipboardService(), &m_configService, &m_asyncTextureCache);
-    clipboardPanel->setShowInFilesCallback(
-        [this, fileManager = std::make_shared<FileManager1>(m_bus.get())](const std::filesystem::path& path) {
-          m_panelManager.requestActivationToken("clipboard", [fileManager, path](const std::string& token) {
-            fileManager->showItem(path, token);
-          });
-        }
-    );
-    clipboardPanel->setActivateCallback([this](const ClipboardEntry& entry) {
-      const ClipboardAutoPasteMode mode = clipboardSettings(m_configService.config()).autoPaste;
-      if (mode == ClipboardAutoPasteMode::Off) {
-        m_panelManager.close();
-        return;
-      }
-      // Auto-paste injects a keystroke into whatever holds keyboard focus. The animated close keeps
-      // the panel surface (and its keyboard focus) alive for the duration of the reveal animation, so
-      // the keys would land on the closing panel instead of the target window. Close without animation
-      // so focus returns to the toplevel before we paste, mirroring the launcher's app-launch close.
-      m_panelManager.closePanel(false);
-      const bool isImage = entry.isImage();
-      m_clipboardAutoPasteTimer.stop();
-      m_clipboardAutoPasteTimer.start(std::chrono::milliseconds(150), [this, isImage] {
-        DeferredCall::callLaterIfAlive(m_alive, [this, isImage] {
-          const ClipboardAutoPasteMode activeMode = clipboardSettings(m_configService.config()).autoPaste;
-          (void)clipboard_paste::pasteEntry(isImage, activeMode, m_virtualKeyboardService);
-        });
-      });
-    });
-    return clipboardPanel;
-  });
-  m_shelf = std::make_unique<shelf::Shelf>(
-      m_wayland, m_configService, m_renderContext,
-      shelf::DockHooks{
-          .setShelf = [this](shelf::Store* store, std::function<void()> changed) {
-            m_dock.setShelf(store, std::move(changed));
-          },
-          .shelfChanged = [this] { m_dock.shelfChanged(); },
-          .visibleOn = [this](wl_output* output) { return m_dock.visibleOn(output); },
-      },
-      m_toastOverlay
-  );
-  m_panelManager.registerPanel("shelf", [this] {
-    auto shelfPanel = std::make_unique<shelf::ShelfPanel>(
-        *m_shelf, m_wayland, m_thumbnailService, m_bus.get(), m_dirWatcher,
-        [this] { return screenshotSettings(m_configService.config()).directory; }
-    );
-    m_shelfPanel = shelfPanel.get();
-    return shelfPanel;
-  });
+void Application::offerShellServices() {
+  m_shellServices.offer(m_accessibilityBus);
+  m_shellServices.offer(m_asyncTextureCache);
+  m_shellServices.offer(m_bar);
+  m_shellServices.offer(m_compositorPlatform);
+  m_shellServices.offer(m_configService);
+  m_shellServices.offer(m_dirWatcher);
+  m_shellServices.offer(m_dock);
+  m_shellServices.offer(m_liveActivities);
+  m_shellServices.offer(m_liveActivity);
+  m_shellServices.offer(m_notificationManager);
+  m_shellServices.offer(m_osdOverlay);
+  m_shellServices.offer(m_panelManager);
+  m_shellServices.offer(m_renderContext);
+  m_shellServices.offer(m_screenshotService);
+  m_shellServices.offer(m_settingsWindow);
+  m_shellServices.offer(m_thumbnailService);
+  m_shellServices.offer(m_toastOverlay);
+  m_shellServices.offer(m_virtualKeyboardService);
+  m_shellServices.offer(m_wayland);
+  m_shellServices.offer(calendarService());
+  m_shellServices.offer(clipboardService());
+  m_shellServices.offer(countdownService());
+  m_shellServices.offer(m_notesModule->service());
+  m_shellServices.offer(weatherService());
+  m_shellServices.offer<LinkService>([this] { return m_linkService.get(); });
+  m_shellServices.offer<MprisService>([this] { return mpris(); });
+  m_shellServices.offer<PipeWireService>([this] { return pipewire(); });
+  m_shellServices.offer<SessionBus>([this] { return m_bus.get(); });
+  m_shellServices.offer<TrayService>([this] { return m_trayService.get(); });
 }
 
 void Application::registerPanels() {
-  registerClipboardAndShelf();
-  m_panelManager.registerPanel("quick-capture", [this] {
-    return std::make_unique<QuickCapturePanel>(m_notesModule->service(), m_configService);
-  });
-  // The Spotlight launcher owns clipboard history as a mode (DESIGN.md "Launcher media modes").
-  if (launcherSettings(m_configService.config()).layout == LauncherLayout::Full) {
-    m_panelManager.setPanelAlias("clipboard", "launcher", "mode:Clipboard");
+  offerShellServices();
+  m_liveActivities.setRefresh([this] { syncLiveActivity(); });
+  m_features = shell_features::makeAll(m_shellServices);
+  for (const auto& feature : m_features) {
+    feature->registerPanels(m_panelManager);
   }
   startWaiting(*m_clipboardModule);
   m_panelManager.setPanelAlias("session", "control-center", "session");
-  m_panelManager.registerPanel("display-mode", [this] { return std::make_unique<DisplayModePanel>(m_wayland); });
-  m_panelManager.registerPanel("test", [] { return std::make_unique<TestPanel>(); });
-  m_panelManager.registerPanel("live", [this] {
-    auto livePanel = std::make_unique<LivePanel>(
-        LiveFaces::Services{
-            .activities = &m_liveActivities,
-            .left = &m_leftBehind,
-            .mpris = mpris(),
-            .weather = &weatherService(),
-            .calendar = &calendarService(),
-            .notifications = &m_notificationManager,
-            .clipboard = &clipboardService(),
-        },
-        m_configService, m_compositorPlatform
-    );
-    m_livePanel = livePanel.get();
-    return livePanel;
-  });
-  m_panelManager.registerPanel("phone", [this] { return std::make_unique<PhonePanel>(m_linkService.get()); });
   registerControlCenterAndLauncher();
-  m_panelManager.registerPanel("notification-center", [this] {
-    return std::make_unique<NotificationCenterPanel>(
-        &m_notificationManager, &m_compositorPlatform, &m_configService, &clipboardService()
-    );
-  });
-  // Keep keybinds saved before the shortcut used the registered panel id.
-  m_panelManager.setPanelAlias("notifications", "notification-center", {});
-  m_panelManager.registerPanel("calendar", [this] {
-    return std::make_unique<CalendarPanel>(
-        &m_configService, &calendarService(), &m_compositorPlatform, &countdownService()
-    );
-  });
-  m_panelManager.registerPanel("timer", [this] {
-    return std::make_unique<TimerPanel>(m_configService, countdownService(), &calendarService());
-  });
-  m_panelManager.registerPanel("tray-drawer", [this] {
-    return std::make_unique<TrayDrawerPanel>(m_trayService.get(), &m_configService);
-  });
   m_statsFeature.start();
   registerPromptPanels();
   m_setupFeature.registerPanels();
   initSafeMode();
-#ifdef ANDROMEDA_GROWTH_TEST
-  registerGrowthFeatures(m_panelManager, m_configService);
-#endif
 }
 
 void Application::registerControlCenterAndLauncher() {
@@ -1354,29 +1208,10 @@ void Application::initNotificationAndOsd() {
   );
   m_osdOverlay.initialize(&m_configService);
   m_toastOverlay.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
-  m_hoverClickPanel =
-      std::make_unique<HoverClickPanel>(m_compositorPlatform, m_wayland, m_configService, m_renderContext);
-  m_configService.addReloadCallback(
-      // Its size and text; the compositor turns it on, and it follows its output while on.
-      [this](const ConfigChangeSet& change) {
-        return change.changed<AccessibilityConfig>()
-            || change.changed<LookSettings>()
-            || change.changed<LocaleSettings>()
-            || m_wayland.hoverClick().enabled;
-      },
-      [this] { m_hoverClickPanel->sync(); }, "hover-click-panel"
-  );
-  m_wayland.setHoverClickCallback([this] { m_hoverClickPanel->sync(); });
   m_recordingInterface.initialize(m_wayland, m_compositorPlatform, &m_configService, &m_renderContext);
   if (m_screenRecorder != nullptr) {
     m_recordingInterface.attach(*m_screenRecorder);
   }
-  m_largeText = std::make_unique<LargeText>(m_wayland, m_configService, m_renderContext, m_accessibilityBus);
-  m_wayland.setLargeTextCallbacks(
-      [this](const ShellWaylandConnection::LargeTextRequest& request) { m_largeText->show(request); },
-      [this] { m_largeText->end(); }
-  );
-  if (m_shelf) m_shelf->start(m_dirWatcher);
   m_liveActivity.initialize(m_wayland, &m_configService, &m_renderContext);
   m_liveActivity.setClipboard(&clipboardService());
   m_liveActivity.setVisibilityCallback([this](wl_output* output, bool visible) { m_bar.setCenterIslandHidden(output, visible); });
@@ -1605,15 +1440,11 @@ void Application::initBarDockAndLayout() {
       .scriptApi = &m_scriptApi,
       .bus = m_bus.get(),
       .appMenuRegistrar = m_appMenuRegistrar.get(),
-      .shelf = m_shelf != nullptr ? &m_shelf->store() : nullptr,
+      .shelf = m_shellServices.find<shelf::Store>(),
       .trash = &m_dock.trashAccess(),
-      .left = &m_leftBehind,
+      .left = m_shellServices.find<LeftBehind>(),
   });
   m_dock.trashAccess().changed = [this] { m_bar.refresh(); };
-  m_leftBehind.start(m_dirWatcher, m_notificationManager);
-  if (m_shelf != nullptr) {
-    m_shelf->setChangedCallback([this] { m_bar.refresh(); });
-  }
   if (m_appMenuRegistrar != nullptr) {
     m_appMenuRegistrar->setChangedCallback([this] { m_bar.refresh(); });
   }

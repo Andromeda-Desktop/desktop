@@ -19,7 +19,6 @@
 #include "app/modules/night_light_module.h"
 #include "app/modules/notes_module.h"
 #include "app/modules/screen_time_module.h"
-#include "app/picture_text_features.h"
 #include "app/speech_features.h"
 #include "application.h"
 #include "application_internal.h"
@@ -123,12 +122,8 @@
 #include "scripting/plugin_runtime_context.h"
 #include "scripting/script_runtime.h"
 #include "shell/announcer.h"
-#include "shell/bar/widgets/tray_drawer_panel.h"
-#include "shell/clipboard/clipboard_panel.h"
-#include "shell/clipboard/clipboard_paste.h"
 #include "shell/control_center/control_center_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
-#include "shell/hover_click/hover_click_panel.h"
 #include "shell/launcher/launcher.h"
 #include "shell/lockscreen/lock_client.h"
 #include "shell/network/vpn_prompt_panel.h"
@@ -137,7 +132,6 @@
 #include "shell/polkit/polkit_panel.h"
 #include "shell/session/session_ipc.h"
 #include "shell/settings/settings_pages.h"
-#include "shell/test/test_panel.h"
 #include "shell/tooltip/tooltip_manager.h"
 #include "system/accessibility_follow.h"
 #include "system/brightness_service.h"
@@ -887,10 +881,9 @@ void Application::reconcileOutputSurfaces() {
   m_powerOverlay.onOutputChange();
   m_statsFeature.gameView().onOutputChange();
   m_pluginLayerHost.onOutputChange();
-  if (m_hoverClickPanel)
-    m_hoverClickPanel->sync();
-  if (m_speech)
-    m_speech->onOutputsChanged();
+  for (const auto& feature : m_features) {
+    feature->outputsChanged();
+  }
 }
 
 void Application::initWaylandCallbacks() {
@@ -1918,10 +1911,11 @@ void Application::publishBusObjects() {
                 },
             .readText =
                 [this](const std::string& text) {
-                  if (m_lockScreen.isActive() || !m_speech) {
+                  auto* speech = m_shellServices.find<SpeechFeatures>();
+                  if (m_lockScreen.isActive() || speech == nullptr) {
                     return false;
                   }
-                  m_speech->readAloud(text);
+                  speech->readAloud(text);
                   return true;
                 },
         }
@@ -2063,7 +2057,9 @@ void Application::startMedia() {
   if (mpris() != nullptr) {
     mpris()->setChangeCallback([this] {
       ipc_events::media(*mpris());
-      m_leftBehind.setSong(mpris()->activePlayer());
+      for (const auto& feature : m_features) {
+        feature->mediaChanged();
+      }
       m_bar.refresh();
       m_panelManager.refreshPanel("live");
       m_liveActivity.refresh();

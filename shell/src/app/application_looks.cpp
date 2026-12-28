@@ -8,7 +8,6 @@
 #include "core/log.h"
 #include "dbus/session_bus.h"
 #include "i18n/i18n_service.h"
-#include "shell/large_text/large_text.h"
 #include "shell/settings/settings_provider.h"
 #include "system/system_font.h"
 #include "ui/controls/context_menu_popup.h"
@@ -116,9 +115,8 @@ void Application::initLiveAppearance() {
 }
 
 void Application::onCompositorSettings(const SettingsControl& compositor) {
-  if (m_bus != nullptr && m_largeText != nullptr) {
-    m_largeText->setPointerSize(compositor.value("input.cursor.size"));
-    m_largeText->setEnabled(m_bus->connection(), compositor.value("input.accessibility.large_text") == "true");
+  for (const auto& feature : m_features) {
+    feature->compositorSettings(compositor);
   }
   m_configService.seedScalesFromCompositor(
       [&compositor](std::string_view key) { return compositor.value(key); },

@@ -410,6 +410,8 @@ _noctalia_source_paths = [
   'src/app/modules/power_modules.cpp',
   'src/app/modules/wallpaper_depth_module.cpp',
   'src/app/service_host.cpp',
+  'src/app/shell_features.cpp',
+  'src/app/panel_feature.cpp',
   'src/app/application_ui.cpp',
   'src/app/launcher_feature.cpp',
   'src/app/setup_feature.cpp',
@@ -1087,13 +1089,34 @@ _std_pch = _quick_build ? ['pch/std.h'] : []
 _quick_args = _quick_build ? ['--param=ggc-min-expand=1000', '--param=ggc-min-heapsize=1048576'] : []
 _feature_pch = _quick_build ? ['pch/feature.h'] : []
 _noctalia_cold_dirs = ['src/shell/settings/', 'src/calendar/', 'src/compositors/', 'src/dbus/']
-# In a header of its own, so that switching the option rebuilds only what includes it.
-_growth_build = configuration_data()
-_growth_build.set('ANDROMEDA_GROWTH_TEST', get_option('growth_test'))
-configure_file(output: 'growth_build.h', configuration: _growth_build)
+# The shell's features, each one file in src/app/features (src/app/shell_feature.h). A pointer event goes to the first
+# that takes it.
+_shell_features = [
+  'shelf',
+  'hover_click',
+  'speech',
+  'picture_text', # reads aloud through speech
+  'large_text',
+  'clipboard',
+  'live_card',
+  'notification_center',
+  'calendar',
+  'timer',
+  'phone',
+  'quick_capture',
+  'tray_drawer',
+  'display_mode',
+  'test_panel',
+]
 if get_option('growth_test')
-  _noctalia_source_paths += 'src/app/growth_features.cpp'
+  _shell_features += 'growth'
 endif
+_shell_feature_list = configuration_data()
+_shell_feature_list.set('SHELL_FEATURES', 'X(' + ') X('.join(_shell_features) + ')')
+configure_file(output: 'shell_feature_list.h', configuration: _shell_feature_list)
+foreach feature : _shell_features
+  _noctalia_source_paths += 'src/app/features/@0@.cpp'.format(feature)
+endforeach
 _noctalia_sources = []
 _noctalia_cold_sources = []
 foreach path : _noctalia_source_paths

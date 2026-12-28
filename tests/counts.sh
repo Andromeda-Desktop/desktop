@@ -180,7 +180,7 @@ header_dependents() {
   awk '
     FILENAME == ARGV[1] { target[$0] = 1; next }
     FILENAME == ARGV[2] {
-      dir = $0; if (sub(/\.p\/.*/, ".p", dir) && dir in target && !/growth_features/) wanted[$0] = 1
+      dir = $0; if (sub(/\.p\/.*/, ".p", dir) && dir in target && !/features_growth/) wanted[$0] = 1
       next
     }
     /^[^ ].*: #deps / { object = $0; sub(/: #deps .*/, "", object); keep = object in wanted; if (keep) seen[object] = 1; next }

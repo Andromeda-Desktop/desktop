@@ -20,6 +20,8 @@
 #include "app/service_host.h"
 #include "app/session_lock.h"
 #include "app/setup_feature.h"
+#include "app/shell_feature.h"
+#include "app/shell_services.h"
 #include "app/stats_feature.h"
 #include "app_catalog/desktop_entry.h"
 #include "calculator/calculator_service.h"
@@ -69,7 +71,6 @@
 #include "shell/desktop_layer/desktop_widgets_controller.h"
 #include "shell/dock/dock.h"
 #include "shell/hot_corners/hot_corners.h"
-#include "shell/live_activity/left_behind.h"
 #include "shell/island/live_activity_island.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lockscreen_widgets_controller.h"
@@ -147,8 +148,6 @@ class KeyboardBacklightService;
 class DebugService;
 class LauncherEntryWatch;
 class AccessibilityFollow;
-class PictureTextFeatures;
-class SpeechFeatures;
 class SessionActivityWatch;
 class WallpaperBusService;
 class AlarmService;
@@ -209,8 +208,6 @@ class TrayService;
 class UPowerService;
 class UDisksService;
 class GlobalShortcutsPortal;
-class HoverClickPanel;
-class LargeText;
 class BackgroundPortal;
 class InhibitPortal;
 class ScreenRecorder;
@@ -226,12 +223,7 @@ struct BluetoothState;
 struct NetworkState;
 struct PowerProfilesState;
 
-class LivePanel;
 class StatsPanel;
-namespace shelf {
-  class Shelf;
-  class ShelfPanel;
-}
 
 class Application {
 public:
@@ -311,8 +303,8 @@ private:
   void initLockScreenAndSession();
   void initInputDispatch();
   void initPanelManager();
+  void offerShellServices();
   void registerPanels();
-  void registerClipboardAndShelf();
   void registerControlCenterAndLauncher();
   void registerPromptPanels();
   void initPluginSurfaces();
@@ -367,8 +359,6 @@ private:
   void scheduleNotificationShellRefresh();
   void addLiveSources();
   void syncLiveActivity();
-  void initSpeech();
-  void initPictureText();
   // logind's scheduled shutdown: an island live activity with Cancel, and banners at 5 and 1 minute (D3).
   void syncScheduledShutdown();
   Timer m_shutdownWarnTimer;
@@ -649,10 +639,6 @@ private:
   PixelStreamService m_pixelStreamService;
   ThumbnailService m_thumbnailService;
   LiveActivities m_liveActivities; // before every surface that reads it
-  LeftBehind m_leftBehind{[this] {
-    m_bar.refresh();
-    m_panelManager.refreshPanel("live");
-  }};
   // Before the bar, whose stats listen to its games.
   StatsFeature m_statsFeature{{
       .config = m_configService,
@@ -674,10 +660,8 @@ private:
   std::unique_ptr<ShellFocus> m_shellFocus;
   Bar m_bar;
   Dock m_dock;
-  shelf::ShelfPanel* m_shelfPanel = nullptr; // the panel manager owns it; null until first opened
   // Before the controller: its host sets this and clears it as it goes.
   DesktopWidgetKeys m_desktopWidgetKeys;
-  LivePanel* m_livePanel = nullptr; // the panel manager owns it; null until first opened
   DesktopWidgetsController m_desktopWidgetsController;
   DesktopIcons m_desktopIcons;
   LockScreen m_lockScreen;
@@ -701,8 +685,9 @@ private:
       .copy = [this](const std::string& text) { (void)clipboardService().copyText(text); },
       .passwordAsked = [this] { return passwordAsked(); },
   }};
-  // Before m_panelManager: the Shelf panel holds a reference to it. After m_dock, which it lets go of as it goes.
-  std::unique_ptr<shelf::Shelf> m_shelf;
+  ShellServices m_shellServices;
+  // Before m_panelManager, whose panels hold references to them. After m_dock, which the shelf lets go of as it goes.
+  std::vector<std::unique_ptr<shell_features::Feature>> m_features;
   PanelManager m_panelManager;
   std::uint64_t m_phoneAskedPairing = 0; // the last pairing question a Link phone was asked about
   BluetoothPairingNotice m_bluetoothPairingNotice{
@@ -746,15 +731,9 @@ private:
   PrivacyOsd m_privacyOsd;
   OsdOverlay m_osdOverlay;
   ToastOverlay m_toastOverlay;
-  std::unique_ptr<HoverClickPanel> m_hoverClickPanel;
   RecordingInterface m_recordingInterface;
-  std::unique_ptr<LargeText> m_largeText;
   LiveActivityIsland m_liveActivity;
   int m_islandUnreadToken = -1;
-  // Read aloud, live captions and voice typing; null without a session bus.
-  std::unique_ptr<SpeechFeatures> m_speech;
-  // Copy text from pictures; null without a session bus.
-  std::unique_ptr<PictureTextFeatures> m_pictureText;
   HotCorners m_hotCorners;
   OskPanel m_onScreenKeyboard;
   TrayMenu m_trayMenu;
@@ -810,7 +789,6 @@ private:
           .settingsError = [this](const std::string& message) { m_settingsWindow.markSettingsWriteError(message); },
       }
   };
-  Timer m_clipboardAutoPasteTimer;
   Timer m_launcherAutoPasteTimer;
   Timer m_pluginAutoUpdateTimer;
   GraphicsRecovery m_graphicsRecovery{[this] { recoverGraphicsAfterReset(); }};

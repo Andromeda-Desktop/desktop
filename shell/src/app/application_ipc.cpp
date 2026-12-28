@@ -5,7 +5,6 @@
 #include "app/modules/idle_module.h"
 #include "app/modules/night_light_module.h"
 #include "app/modules/polkit_module.h"
-#include "app/speech_features.h"
 #include "application.h"
 #include "application_internal.h"
 #include "calendar/calendar_ipc.h"
@@ -43,7 +42,6 @@
 #include "shell/desktop_layout/desktop_layout.h"
 #include "shell/greeter/greeter_appearance_sync.h"
 #include "shell/launcher/launcher.h"
-#include "shell/live_activity/live_panel.h"
 #include "shell/notification_center/notification_ipc.h"
 #include "shell/osd/osd_ipc.h"
 #include "shell/session/session_ipc.h"
@@ -196,8 +194,8 @@ void Application::registerFeatureCommands() {
       [this] { return logind() != nullptr; }
   );
 
-  if (m_speech) {
-    m_speech->registerIpc(m_ipcService);
+  for (const auto& feature : m_features) {
+    feature->registerIpc(m_ipcService);
   }
   if (powerProfiles() != nullptr) {
     registerPowerProfilesIpc(m_ipcService, *powerProfiles(), [this](std::string_view profile) {
@@ -391,9 +389,6 @@ void Application::registerActivityCommands() {
   });
   m_ipcService.bind(msg::livePlacesStatus, [this](const std::string&) -> std::string {
     return m_bar.describeLivePlaces() + "\n";
-  });
-  m_ipcService.bind(msg::liveCardStatus, [this](const std::string&) -> std::string {
-    return (m_panelManager.isOpenPanel("live") && m_livePanel != nullptr ? m_livePanel->describe() : "none") + "\n";
   });
   m_ipcService.bind(msg::liveActivityAction, [this](const std::string& args) -> std::string {
     const std::string button = StringUtils::trim(args);

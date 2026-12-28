@@ -7,7 +7,6 @@
 #include "compositors/andromeda/andromeda_audio_provider.h"
 #include "dbus/idle/screensaver_poll_source.h"
 #include "launcher/files_provider.h"
-#include "shell/shelf/shelf_panel.h"
 #include "dbus/idle/screensaver_service.h"
 #include "dbus/polkit/polkit_poll_source.h"
 #include "dbus/session_bus_poll_source.h"
@@ -46,8 +45,8 @@ std::vector<PollSource*> Application::currentPollSources() {
   if (m_filesProvider != nullptr) {
     sources.push_back(m_filesProvider);
   }
-  if (m_shelfPanel != nullptr) {
-    sources.push_back(&m_shelfPanel->indexPollSource());
+  for (const auto& feature : m_features) {
+    feature->addPollSources(sources);
   }
   sources.push_back(&m_poll.iconTheme);
   sources.push_back(&m_poll.clipboard);
