@@ -6,6 +6,9 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace andromeda {
@@ -35,6 +38,37 @@ namespace andromeda {
       }
       return {};
     }
+
+    // The entries naming a window class, in the order their directories are searched. The compositor asks for each new
+    // window on its own thread, so the entries are read again only after a directory has changed.
+    std::vector<fs::path> entriesOfClass(const std::vector<fs::path>& dirs, const std::string& wmClass) {
+      static std::mutex mutex;
+      static std::vector<std::pair<fs::path, fs::file_time_type>> indexed;
+      static std::unordered_map<std::string, std::vector<fs::path>> classes;
+      std::vector<std::pair<fs::path, fs::file_time_type>> now;
+      for (const fs::path& dir : dirs) {
+        std::error_code ec;
+        now.emplace_back(dir, fs::last_write_time(dir, ec));
+      }
+      const std::scoped_lock lock(mutex);
+      if (now != indexed) {
+        classes.clear();
+        for (const fs::path& dir : dirs) {
+          std::error_code ec;
+          for (const auto& entry : fs::directory_iterator(dir, ec)) {
+            if (entry.path().extension() != ".desktop") {
+              continue;
+            }
+            if (const std::string name = groupValue(entry.path(), "StartupWMClass"); !name.empty()) {
+              classes[lower(name)].push_back(entry.path());
+            }
+          }
+        }
+        indexed = std::move(now);
+      }
+      const auto found = classes.find(wmClass);
+      return found != classes.end() ? found->second : std::vector<fs::path>{};
+    }
   } // namespace
 
   std::string desktopEntryValue(std::string_view appId, std::string_view key) {
@@ -54,14 +88,9 @@ namespace andromeda {
         }
       }
     }
-    for (const fs::path& dir : dirs) {
-      std::error_code ec;
-      for (const auto& entry : fs::directory_iterator(dir, ec)) {
-        if (entry.path().extension() == ".desktop" && lower(groupValue(entry.path(), "StartupWMClass")) == wanted) {
-          if (std::string value = groupValue(entry.path(), key); !value.empty()) {
-            return value;
-          }
-        }
+    for (const fs::path& file : entriesOfClass(dirs, wanted)) {
+      if (std::string value = groupValue(file, key); !value.empty()) {
+        return value;
       }
     }
     return {};

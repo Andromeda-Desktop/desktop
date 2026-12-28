@@ -3980,7 +3980,7 @@
     },
     "games-page": {
       "add": "Add a game",
-      "at-most":"At most {rate} frames a second",
+      "at-most": "At most {rate} frames a second",
       "cool": "Cool",
       "cool-why": "Games draw at most 60 frames a second, for less heat and noise.",
       "fast": "Fast",
