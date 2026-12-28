@@ -1904,6 +1904,7 @@ if build_tests
     'list_reflow',
     'island_morph',
     'island_lane_layout',
+    'banner_corner',
     'island_banner_swap',
     'island_banner_swipe',
     'island_privacy_rows',

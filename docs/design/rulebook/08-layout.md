@@ -82,7 +82,7 @@
   and it stays 4 s before the next to end takes over, so a second press goes on with the same one. Ended, it says "Done" beside a bell on an
   accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
   stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
-  clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).
+  clock's island while it counts; when it ends, its notice opens in the corner (§9.11). A press opens the timer card at it (§9.2).
 - **Live capsules (macOS layout):** what runs, in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first thing that
   runs takes the capsule beside the tray, and one that ends takes its capsule with it: with nothing running the bar has

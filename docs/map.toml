@@ -710,6 +710,14 @@ test = "tests/e2e/notifications_tab_actions.sh"
 build = "shell"
 
 [[feature]]
+name = "notifications: the banner and its corner"
+keywords = ["banner", "notification place", "notification corner", "arriving notification"]
+module = "shell"
+entry = ["shell/src/shell/live_activity/live_activity_island.cpp", "shell/src/shell/live_activity/banner_corner.h", "shell/src/shell/live_activity/island_queue.h"]
+test = "tests/e2e/notification_corner.sh"
+build = "shell"
+
+[[feature]]
 name = "notification focus and do not disturb"
 keywords = ["focus", "do not disturb", "dnd", "focus mode", "quiet"]
 module = "shell"

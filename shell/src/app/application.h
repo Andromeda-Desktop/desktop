@@ -298,6 +298,8 @@ private:
   void leaveSafeMode();
   void offerWindowsSpeakerTuning();
   void initBarDockAndLayout();
+  // What stands in the trailing corners of this output, for the notifications that open there.
+  [[nodiscard]] std::vector<banner_corner::Taken> bannerCornerTaken(wl_output* output) const;
   void initWidgetControllersAndCallbacks();
   // Single source of truth for surface (re)creation order: (re)builds every
   // per-output layer surface bottom-to-top. Called once after initUi() wiring

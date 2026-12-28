@@ -1327,7 +1327,7 @@ white 18 %. Inside the lens, text goes to label_1 and weight 600; the symbol tak
 <td>0.82</td>
 <td>470 ms</td>
 <td>1.0 %</td>
-<td>center island expands (media, banner, OSD, live activity)</td>
+<td>center island expands (media, OSD, live activity)</td>
 </tr>
 <tr>
 <td>collapse</td>
@@ -1524,7 +1524,7 @@ focused control as the source; global shortcuts use the island that owns the sur
 <tr>
 <td>P7</td>
 <td>Center island morph</td>
-<td>media, banner, OSD, call</td>
+<td>media, OSD, call</td>
 <td>Morph on morph; back to rest on collapse; elevation E2 -&gt; E3 -&gt; E2 on the same spring; faces cross (§7.4)</td>
 </tr>
 <tr>
@@ -1536,14 +1536,14 @@ focused control as the source; global shortcuts use the island that owns the sur
 <tr>
 <td>P8</td>
 <td>Banner stack</td>
-<td>second banner arrives</td>
-<td>the old banner moves down 8 and scales to 0.96 on move; the new one Morphs out of the island; three visible, older ones stack behind</td>
+<td>a banner arrives</td>
+<td>the first Grows at its corner (the screen's end, the bar's side): scale 0.92 -&gt; 1 on open, opacity along it; a second one: the old banner moves 8 away from the bar and scales to 0.96, the new one takes its card; three visible, older ones stack behind</td>
 </tr>
 <tr>
 <td>P9</td>
 <td>Banner dismiss</td>
 <td>swipe up / right, timeout</td>
-<td>swipe: follows the finger, release on page with velocity, then fade_out; timeout: Return into the island on close</td>
+<td>swipe: follows the finger, release on page with velocity, then fade_out; timeout: Return to its corner on close, scale 1 -&gt; 0.92 with the opacity (§7.5: it has no source on the screen); after a swipe the next one Grows as the first did</td>
 </tr>
 <tr>
 <td>P10</td>
@@ -1931,7 +1931,7 @@ row says so.</p>
   and it stays 4 s before the next to end takes over, so a second press goes on with the same one. Ended, it says "Done" beside a bell on an
   accent round, and its button (a check) stops it. In Andromeda it keeps the pill after the clock until the last timer is
   stopped, before an event and before other running things, which wait as "+1" (user, 2026-12-23). It never shows in the
-  clock's island while it counts; when it ends, its notice opens there. A press opens the timer card at it (§9.2).</li>
+  clock's island while it counts; when it ends, its notice opens in the corner (§9.11). A press opens the timer card at it (§9.2).</li>
 <li><strong>Live capsules (macOS layout):</strong> what runs, in capsules of 160 x 24 before the tray, 8 apart: two from 1600 up,
   one from 1280, by the bar's width alone. One line, ends 12, everything round 20 with an inset of 2. The first thing that
   runs takes the capsule beside the tray, and one that ends takes its capsule with it: with nothing running the bar has
@@ -2065,7 +2065,7 @@ row says so.</p>
 </tr>
 <tr>
 <td>banner</td>
-<td>w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, notice glass (§5.2), E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for <code>component.notification.sent_ms</code>, or an alert and "Couldn't send" that returns to the field</td>
+<td>in the corner (§9.11); w 240 to 360 (content), h = 12 + text block + 12 rounded up to the 4 grid, min 56 (1-line body 72, 2-line body 88), r 24, p 12, notice glass (§5.2), E3; app icon 32, g 12; line 1 caption app name label_2 + time right; title headline; body footnote label_2, two lines at most; actions h 32 r 8 (primary capsule), g 8, 12 above; reply (the notification takes an inline reply): Reply turns the action row in place into a text field (§9.4, flex, placeholder "Reply") and a send button (primary circle 32, arrow up, off while blank), height unchanged; then a check (accent) and "Sent" (footnote label_2) in the row for <code>component.notification.sent_ms</code>, or an alert and "Couldn't send" that returns to the field</td>
 </tr>
 <tr>
 <td>safe mode</td>
@@ -2094,8 +2094,8 @@ its 160 and its place, and every expanded state is a card of its own, 8 under it
 336 wide at most. Nothing beside the clock is covered or moves. At rest the pill says, with 8 between the parts: a call
 "phone 04:12 | 14:20", a recording "dot 04:12 | 14:20", a shared screen "Sharing | 14:20"; what does not fit leaves, never
 the other way round. A level replaces the clock inside the pill for its 1.5 s. By itself the card opens only for a ringing
-call, a notice, or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
-pointer leaves. While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
+call or a state the user must act on; else on a press, or on pointing for 150 ms, and it closes 300 ms after the
+pointer leaves. Notifications do not open here but in the corner (§9.11). While the screen is shared the card names no caller. Without glass shapes from the compositor the pill
 itself grows, as elsewhere, and the live pills step back.</p>
 <h3 id="ch-9-9-3-control-center-sheet">9.3 Control center sheet</h3>
 <table>
@@ -2596,8 +2596,12 @@ matches the primary action. Values (fields, pop-ups) are rounded rectangles r 8.
 </thead>
 <tbody>
 <tr>
+<td>banner: place</td>
+<td>the trailing corner on the bar's side, in every layout (user, 2026-12-28): the upper one, or the lower one over a bottom bar; beside a side bar the upper one. 8 from the bar and from the screen's end, measured from the bar at rest, so a bar that hides changes nothing. It opens past what reaches into the corner (8 from it): a dock, one that hides included, the screenshot preview, a recording's trim card; the preview opens past a banner that was there first. What is on the screen never moves aside. The clock and what opens under it stay where they are, and a level shows beside a banner; with a full-width bar all of them share the corner, and a level or a call covers the banner for as long as it shows</td>
+</tr>
+<tr>
 <td>banner</td>
-<td>§9.2; timeout 5 s, hover pauses, calls stay until answered; a newer banner covers the shown one, which comes back with its own 5 s after it; up to 2 wait, their edges 8 lower each as the back cards of a stack (0.96 per step), and a further one leaves the oldest to the notification center; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner Returns into the island and the notification closes</td>
+<td>§9.2; timeout 5 s, hover pauses, calls stay until answered; a newer banner covers the shown one, which comes back with its own 5 s after it; up to 2 wait, their edges 8 lower each as the back cards of a stack (0.96 per step), and a further one leaves the oldest to the notification center; a reply draft with text holds the banner (no timeout, newer banners wait behind it); Enter sends, Esc returns to the actions; after "Sent" the banner closes and the notification with it</td>
 </tr>
 <tr>
 <td>notification center</td>
