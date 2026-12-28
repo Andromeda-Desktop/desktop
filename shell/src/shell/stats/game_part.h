@@ -46,6 +46,9 @@ public:
         const std::string& appId, const WindowRuleSettings& rule, std::function<void(std::string)> failed
     )>
         setRule;
+    std::function<void(bool)> watchApps; // while the part is watched
+    // The app that takes much of the processor beside the game of `pid`; empty: none.
+    std::function<std::string(int pid)> busyApp;
   };
 
   explicit GamePart(Hooks hooks) : m_hooks(std::move(hooks)) {}

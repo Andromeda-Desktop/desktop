@@ -381,6 +381,9 @@ void GamePart::watch(bool on) {
     m_refusedReason.clear();
   }
   on ? m_hooks.games->watch() : m_hooks.games->unwatch();
+  if (m_hooks.watchApps) {
+    m_hooks.watchApps(on);
+  }
 }
 
 void GamePart::reset() {
@@ -470,9 +473,18 @@ void GamePart::syncFrames(const SystemStats& stats) {
   }
 
   std::string holds = i18n::tr("stats.game.line"); // always a line, so that nothing under it moves
+  bool trouble = false; // something beside the game slows it
   if (frames) {
-    if (const auto what = game_tools::whatHolds(frames->rate, frames->limit, frames->refresh, stats.gpuUsagePercent)) {
+    const std::string busy = m_hooks.busyApp ? m_hooks.busyApp(m_hooks.games->current()->pid) : std::string();
+    if (const auto what = game_tools::whatHolds(
+            frames->rate, frames->limit, frames->refresh, stats.gpuUsagePercent, stats.cpuThrottled, !busy.empty()
+        )) {
+      trouble = *what == game_tools::Holds::Heat || *what == game_tools::Holds::Busy;
       switch (*what) {
+      case game_tools::Holds::Heat:
+        holds = busy.empty() ? i18n::tr("stats.game.holds-heat") : i18n::tr("stats.game.holds-heat-busy", "app", busy);
+        break;
+      case game_tools::Holds::Busy: holds = i18n::tr("stats.game.holds-busy", "app", busy); break;
       case game_tools::Holds::Limit: holds = i18n::tr("stats.game.holds-limit"); break;
       case game_tools::Holds::Display: holds = i18n::tr("stats.game.holds-display"); break;
       case game_tools::Holds::Graphics: holds = i18n::tr("stats.game.holds-graphics"); break;
@@ -481,6 +493,7 @@ void GamePart::syncFrames(const SystemStats& stats) {
     }
     syncSteps(frames->refresh, frames->limit);
   }
+  m_holds->setColor(colorSpecFromRole(trouble ? ColorRole::Label1 : ColorRole::Label2));
   setText(m_holds, holds);
 }
 

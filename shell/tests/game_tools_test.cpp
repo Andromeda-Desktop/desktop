@@ -49,6 +49,13 @@ int main() {
   TEST_CHECK(!whatHolds(80.0, 0.0, 144.0, std::nullopt).has_value()); // no reading, no guess
   TEST_CHECK(!whatHolds(80.0, 0.0, 144.0, 90.0).has_value());
   TEST_CHECK(!whatHolds(0.0, 60.0, 60.0, 99.0).has_value());
+  // Heat is said of a slow game whatever the graphics card does; another app only while the card waits for work.
+  TEST_CHECK(whatHolds(40.0, 0.0, 144.0, 98.0, true, true) == Holds::Heat);
+  TEST_CHECK(whatHolds(40.0, 0.0, 144.0, 55.0, false, true) == Holds::Busy);
+  TEST_CHECK(whatHolds(40.0, 0.0, 144.0, 98.0, false, true) == Holds::Graphics);
+  TEST_CHECK(!whatHolds(40.0, 0.0, 144.0, std::nullopt, false, true).has_value());
+  TEST_CHECK(whatHolds(144.0, 0.0, 144.0, 60.0, true, true) == Holds::Display);
+  TEST_CHECK(whatHolds(60.0, 60.0, 144.0, 40.0, true, true) == Holds::Limit);
 
   const std::vector<Stream> streams{
       {.id = 1, .pid = 100, .names = {"Hollow Vale"}},

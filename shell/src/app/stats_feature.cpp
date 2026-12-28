@@ -17,6 +17,7 @@
 #include "shell/stats/stats_panel.h"
 #include "system/activity_monitor.h"
 #include "system/battery_impact.h"
+#include "system/cgroup_stats.h"
 #include "system/game_tools.h"
 #include "system/window_rules_service.h"
 
@@ -146,6 +147,21 @@ GamePart::Hooks StatsFeature::gameHooks() {
               m_rules->set(appId, rule, std::move(failed));
             }
           },
+      .watchApps =
+          [this](bool on) {
+            if (ActivityMonitor* const monitor = m_services.activityMonitor(); monitor != nullptr) {
+              on ? monitor->retain() : monitor->release();
+            }
+          },
+      // A fifth of the whole processor is three cores of sixteen: enough to be felt in a game.
+      .busyApp = [this](int pid) -> std::string {
+        const ActivityMonitor* const monitor = m_services.activityMonitor();
+        if (monitor == nullptr || pid <= 0) {
+          return {};
+        }
+        const ActivityRow* row = stats_card::busiestBeside(monitor->activity().rows(), unitForPid(pid), 20.0);
+        return row != nullptr ? identityFor(*row).name : std::string();
+      },
   };
 }
 

@@ -120,6 +120,16 @@ namespace {
   constexpr auto kSamplingLease = std::chrono::seconds(10);
 
   constexpr auto kCpuInterval = std::chrono::seconds(2);
+  // The kernel adds a long spell of throttling in lumps, so one stands this long.
+  constexpr auto kThrottleStands = std::chrono::seconds(8);
+
+  // How long the processor's package has slowed itself for heat since boot (Intel). One package is assumed.
+  std::optional<std::uint64_t> readThrottleMs() {
+    std::ifstream in("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_total_time_ms");
+    std::uint64_t ms = 0;
+    return in >> ms ? std::optional(ms) : std::nullopt;
+  }
+
   constexpr auto kGpuInterval = std::chrono::seconds(5);
   constexpr auto kMemoryInterval = std::chrono::seconds(2);
   constexpr auto kNetworkInterval = std::chrono::seconds(3);
@@ -1277,6 +1287,9 @@ void SystemMonitorService::samplingLoop() {
   bool wasResting = false;
   bool gpuUsageWasPolled = false;
   bool firstCpu = true;
+  std::optional<std::uint64_t> prevThrottleMs;
+  Clock::time_point prevThrottleAt{};
+  std::optional<Clock::time_point> throttledAt;
 
   while (m_running.load()) {
     const std::uint64_t wakeGeneration = m_wakeGeneration.load();
@@ -1362,6 +1375,17 @@ void SystemMonitorService::samplingLoop() {
           m_latest.cpuTempC = 40.0;
           m_latest.cpuTempAvailable = false;
         }
+        // A tenth of the time or more is felt. After a gap, the count says nothing about now.
+        const std::optional<std::uint64_t> throttleMs = readThrottleMs();
+        const bool recent = now - prevThrottleAt < kThrottleStands;
+        const auto passed = std::chrono::duration_cast<std::chrono::milliseconds>(now - prevThrottleAt).count();
+        if (recent && throttleMs && prevThrottleMs
+            && (*throttleMs - *prevThrottleMs) * 10 >= static_cast<std::uint64_t>(passed)) {
+          throttledAt = now;
+        }
+        prevThrottleMs = throttleMs;
+        prevThrottleAt = now;
+        m_latest.cpuThrottled = throttledAt && now - *throttledAt < kThrottleStands;
       }
 
       // The first one only starts the count, and the second comes between the others: at rest it then joins their round.

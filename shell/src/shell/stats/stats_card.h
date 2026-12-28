@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 // What the card behind the stats pill works out from the readings.
@@ -30,6 +31,20 @@ namespace stats_card {
     }
     std::ranges::stable_sort(out, std::ranges::greater{}, [](const ActivityRow* row) { return row->memoryBytes; });
     out.resize(std::min(out.size(), count));
+    return out;
+  }
+
+  // The busiest app outside `unit` that takes at least `percent` of the whole processor; none otherwise.
+  [[nodiscard]] inline const ActivityRow*
+  busiestBeside(std::span<const ActivityRow> rows, std::string_view unit, double percent) {
+    const ActivityRow* out = nullptr;
+    for (const ActivityRow& row : rows) {
+      const bool app = row.hasWindow || !row.appId.empty();
+      if (app && !std::ranges::contains(row.units, unit) && row.cpuPercent >= percent
+          && (out == nullptr || row.cpuPercent > out->cpuPercent)) {
+        out = &row;
+      }
+    }
     return out;
   }
 
