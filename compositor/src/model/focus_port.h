@@ -47,6 +47,8 @@ namespace andromeda {
     // Workspace transitions use this overload; otherwise it delegates to
     // refocusExplicit.
     virtual void refocus(Output* preferred) = 0;
+    // Give focus back after windows returned to a screen that came back.
+    virtual void refocusAfterReplug() = 0;
     // Drop activation, focus ring, and foreign-activated on every mapped view
     // except `except`.
     virtual void deactivateViews(View* except) = 0;

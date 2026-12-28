@@ -30,6 +30,7 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 }
 #include "view/view_internal.h"
+#include "view/windows.h"
 // clang-format off
 #include <algorithm>
 #include <cmath>
@@ -516,7 +517,7 @@ namespace andromeda {
       m_workspace->syncViewPresentation(this);
       return;
     }
-    if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    if (ScratchpadManager* scratchpad = m_model.windows.scratchpads();
         scratchpad != nullptr && scratchpad->contains(this)) {
       scratchpad->syncViewPresentation(this);
     }
@@ -607,7 +608,7 @@ namespace andromeda {
       return output->fullscreenViewShowing() != nullptr && wlr_box_intersection(&overlap, &area, &box);
     });
     if (overFullscreen || (m_workspace != nullptr && m_workspace->floatingLayerRaised())) {
-      wlr_scene_node_place_above(drag, &m_server->scratchpadManager()->raisedRoot()->node);
+      wlr_scene_node_place_above(drag, &m_model.windows.scratchpads()->raisedRoot()->node);
     } else {
       wlr_scene_node_place_above(drag, &m_model.layers.overviewCards()->node);
     }
@@ -720,7 +721,7 @@ namespace andromeda {
       m_ssdFrame->setBlurLive(false);
     setFadeAlpha(m_fadeAlpha);
     wlr_scene_node_place_above(&m_model.layers.drag()->node, &m_model.layers.overviewCards()->node);
-    if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    if (ScratchpadManager* scratchpad = m_model.windows.scratchpads();
         scratchpad != nullptr && scratchpad->contains(this)) {
       scratchpad->restorePresentation(this);
       return;
@@ -747,7 +748,7 @@ namespace andromeda {
 
   void View::beginResizeAnimation(int width, int height, bool allowFullscreen) {
     const bool presentedInOverview = m_server->overviewPort().active() && m_workspace != nullptr;
-    const ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    const ScratchpadManager* scratchpad = m_model.windows.scratchpads();
     const bool presentedInScratchpad = scratchpad != nullptr && scratchpad->contains(this);
     if (!mapped()
         || (!m_onActiveWorkspace && !presentedInOverview)

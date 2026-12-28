@@ -276,7 +276,7 @@ namespace andromeda {
   }
 
   View& Server::adoptView(std::unique_ptr<View> view) {
-    View& adopted = m_registry.add(std::move(view));
+    View& adopted = registry().add(std::move(view));
     assignLaunchOriginFromEnvironment(adopted);
     return adopted;
   }
@@ -437,7 +437,7 @@ namespace andromeda {
       return;
     }
 
-    for (const auto& entry : self->m_registry.all()) {
+    for (const auto& entry : self->views()) {
       if (entry->toplevel() == toplevel) {
         const std::optional<bool> rulePolicy = entry->resolvedRules().focusOnActivate;
         const bool focusOnActivate = rulePolicy.value_or(trusted || generalSettings().focusOnActivate);
@@ -446,9 +446,9 @@ namespace andromeda {
             ? preferredOutput->workspaceGroup()->active()
             : nullptr;
         const bool launchAway = launchStartup
-            && (self->m_scratchpadManager != nullptr && self->m_scratchpadManager->contains(entry.get())
-                    ? self->m_scratchpadManager->activeOn(preferredOutput)
-                        != self->m_scratchpadManager->nameFor(entry.get())
+            && (self->scratchpadManager() != nullptr && self->scratchpadManager()->contains(entry.get())
+                    ? self->scratchpadManager()->activeOn(preferredOutput)
+                        != self->scratchpadManager()->nameFor(entry.get())
                     : entry->workspace() != preferredWorkspace);
         const bool alreadyFocused = entry->activated();
         kLog.debug(
@@ -658,14 +658,14 @@ namespace andromeda {
     if (compositorIssued) {
       if (Output* output = outputFromWlr(preferredOutput()); output != nullptr && output->workspaceGroup() != nullptr) {
         launchWorkspace = output->workspaceGroup()->active();
-        if (m_scratchpadManager != nullptr) {
-          watch->launchScratchpad = m_scratchpadManager->activeOn(output);
+        if (scratchpadManager() != nullptr) {
+          watch->launchScratchpad = scratchpadManager()->activeOn(output);
         }
       }
     } else if (watch->inputBacked && token->surface != nullptr) {
       if (View* source = viewForSurface(*this, token->surface); source != nullptr) {
-        if (m_scratchpadManager != nullptr) {
-          watch->launchScratchpad = m_scratchpadManager->nameFor(source);
+        if (scratchpadManager() != nullptr) {
+          watch->launchScratchpad = scratchpadManager()->nameFor(source);
         }
         launchWorkspace = source->workspace();
         if (source->pinned() || launchWorkspace == nullptr) {
@@ -678,8 +678,8 @@ namespace andromeda {
           source != nullptr && source->output() != nullptr && source->output()->workspaceGroup() != nullptr
       ) {
         launchWorkspace = source->output()->workspaceGroup()->active();
-        if (m_scratchpadManager != nullptr) {
-          watch->launchScratchpad = m_scratchpadManager->activeOn(source->output());
+        if (scratchpadManager() != nullptr) {
+          watch->launchScratchpad = scratchpadManager()->activeOn(source->output());
         }
       }
     }
@@ -820,7 +820,7 @@ namespace andromeda {
     std::vector<Ref<View>> roots;
     if (!receiver.mapped() || receiver.toplevel() == nullptr) return roots;
     const auto* root = receiver.rootSurface();
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view->mapped() && sameWaylandClient(root, view->rootSurface())) roots.emplace_back(view.get());
     }
     return roots;
@@ -980,7 +980,7 @@ namespace andromeda {
       server->m_qos->schedule();
     }
     if (server != nullptr && !tokenName.empty()) {
-      for (const auto& entry : server->m_registry.all()) {
+      for (const auto& entry : server->views()) {
         if (entry->cancelLaunchOrigin(tokenName)) {
           break;
         }
@@ -1000,8 +1000,8 @@ namespace andromeda {
       output->onViewRemoved(view);
     }
     const bool hadKeyboardFocus = m_seat->wlr()->keyboard_state.focused_surface == view->rootSurface();
-    if (m_scratchpadManager != nullptr) {
-      m_scratchpadManager->remove(view);
+    if (scratchpadManager() != nullptr) {
+      scratchpadManager()->remove(view);
     }
     View* replacement = nullptr;
     Output* output = nullptr;
@@ -1013,9 +1013,9 @@ namespace andromeda {
       view->detachWorkspace();
     }
     const bool restoreAfterRemoval = view->displacedHome().has_value();
-    m_registry.remove(view);
+    registry().remove(view);
     if (restoreAfterRemoval) {
-      scheduleDisplacedViewRestore();
+      m_displaced.scheduleRestore();
     }
     if (hadKeyboardFocus) {
       notifyKeyboardClearFocus();

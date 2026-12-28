@@ -28,7 +28,8 @@
 #include "util/tracked.h"
 #include "view/first_map_launch_receipt.h"
 #include "view/presence.h"
-#include "view/registry.h"
+#include "view/windows.h"
+#include "workspace/displaced_windows.h"
 
 extern "C" {
 #include <wlr/util/box.h>
@@ -239,7 +240,6 @@ namespace andromeda {
   class View;
   class Workspace;
   class WorkspaceGroup;
-  struct DisplacedWorkspace;
   struct WorkspaceLaunchAnchor;
   class ScratchpadManager;
   class ConfigBanner;
@@ -332,7 +332,7 @@ namespace andromeda {
     void setColorPort(ColorPort& port) { m_ports.color = &port; }
     // The blur recipe of appearance.blur; Liquid glass drops the frost's dimming and grain.
     void applyBlurData();
-    [[nodiscard]] ScratchpadManager* scratchpadManager() const { return m_scratchpadManager.get(); }
+    [[nodiscard]] ScratchpadManager* scratchpadManager() const { return m_windows.scratchpads(); }
     [[nodiscard]] Overview* overview() const { return m_overview.get(); }
     // The overview as windows, screens and workspaces reach it: noOverview() while none exists.
     [[nodiscard]] OverviewPort& overviewPort() const { return *m_ports.overview; }
@@ -380,7 +380,7 @@ namespace andromeda {
     void endOutputFrame() { --m_outputFrameDepth; }
 
     [[nodiscard]] AnimationLoop& animationLoop() const { return *m_animationLoop; }
-    [[nodiscard]] CloseSnapshots& closeSnapshots() const { return *m_closeSnapshots; }
+    [[nodiscard]] CloseSnapshots& closeSnapshots() const { return m_windows.closeSnapshots(); }
     [[nodiscard]] OutputConfigurator& outputConfigurator() const { return *m_outputConfigurator; }
     // The frame's animation work: one pass of the loop in one scene update, then the finished pictures go. Reports
     // whether anything is still animating.
@@ -485,11 +485,11 @@ namespace andromeda {
     // Read-only iteration over the registries. These replace the friend list: callers can walk the registry without
     // reaching into Server's internals or being able to add to and remove from it.
     [[nodiscard]] std::span<const std::unique_ptr<Output>> outputs() const { return m_screens.all(); }
-    [[nodiscard]] std::span<const std::unique_ptr<View>> views() const { return m_registry.all(); }
-    [[nodiscard]] ViewRegistry& registry() { return m_registry; }
-    [[nodiscard]] std::span<const std::unique_ptr<LayerSurface>> layerSurfaces() const { return m_layerSurfaces; }
-    // Puts every status surface back on top of its layer, and every cover above them (LayerSurface::Stacking).
-    void raiseStatusSurfaces();
+    [[nodiscard]] std::span<const std::unique_ptr<View>> views() const { return m_windows.all(); }
+    [[nodiscard]] ViewRegistry& registry() { return m_windows.registry(); }
+    [[nodiscard]] std::span<const std::unique_ptr<LayerSurface>> layerSurfaces() const {
+      return m_windows.layerSurfaces();
+    }
     // Registers a view created for a new toplevel of either shell role.
     View& adoptView(std::unique_ptr<View> view);
 
@@ -644,9 +644,6 @@ namespace andromeda {
     // A scroll, touch, pen tip or touchpad gesture: a held modifier key was used, not tapped.
     void otherInputUsed();
     void arrangeLayers(wlr_output* output);
-    // Re-send every surface's output scale (views, layer surfaces, popups). Run after anything that changes an output's
-    // scale or moves surfaces between outputs outside setWorkspace; the notifies dedup, so extra calls are cheap.
-    void refreshSurfaceScales();
     // Re-evaluate each output's policy after keyboard focus or a dynamic window rule changes.
     void refreshOutputPolicies();
     // Syncs every view and layer presence from the settled scene; only the idle that scheduleSuspensionSync adds calls it.
@@ -683,15 +680,6 @@ namespace andromeda {
     [[nodiscard]] Output* outputFromWlr(wlr_output* output) const { return m_screens.fromWlr(output); }
     [[nodiscard]] Output* outputAt(double lx, double ly) const { return m_screens.at(lx, ly); }
     [[nodiscard]] Output* outputFromName(const std::string& name) const { return m_screens.fromName(name); }
-    // Named workspaces on enabled outputs, with native local names taking precedence over displaced ones. A qualifier
-    // for an unavailable output identifies a displaced workspace's original output; positions remain output-local.
-    [[nodiscard]] std::expected<Workspace*, std::string> resolveNamedWorkspace(
-        std::string_view name, WorkspaceGroup* preferred = nullptr, std::string_view output = {}
-    ) const;
-    // Acquire a temporary destination for an absent workspace, including when a scratchpad return outlives its refuge.
-    Workspace* displacedWorkspaceDestination(
-        const std::shared_ptr<const DisplacedWorkspace>& home, Output* preferred, Output* excluded = nullptr
-    );
     void updateOutputManagerConfig();
     // Change logical desktop membership through the same atomic transaction as
     // wlr-output-management. Unlike DPMS, this displaces and restores views.
@@ -727,10 +715,6 @@ namespace andromeda {
     void removeOutput(Output* output);
     // Sends closed to every layer surface on `output`, for an output leaving the desktop for good or to mirror.
     void closeLayerSurfaces(wlr_output* output);
-    // With `joinActive`, views join destination's active workspace instead of separate refuge workspaces, so a
-    // mirror shows them.
-    void reassignOutputViews(Output* source, Output* destination, bool joinActive = false);
-    void scheduleDisplacedViewRestore();
     void rememberKeyboardInputSource(Keyboard& keyboard);
     // The keyboard synthetic keys run through; null when the seat has none.
     [[nodiscard]] Keyboard* syntheticKeyboard() const;
@@ -884,7 +868,6 @@ namespace andromeda {
     void emitIpcOutputsEvent();
     static void onLayerKeyboardFocusChange(wl_listener* listener, void* data);
     static void onDataControlFocusChange(wl_listener* listener, void* data);
-    static void onDisplacedRestoreIdle(void* data);
     static void onSuspensionSyncIdle(void* data);
 
     void trackActivationToken(wlr_xdg_activation_token_v1* token, bool compositorIssued);
@@ -1026,8 +1009,6 @@ namespace andromeda {
     // On the desktop by config and session choices, ignoring the lid.
     [[nodiscard]] bool policyOutputEnabled(const Output& output);
     void rememberOutputEnableOverride(const Output& output, bool enabled);
-    void restoreDisplacedViews();
-    void refreshDisplacedWorkspace(Workspace& workspace);
     [[nodiscard]] WorkspaceGroup* workspaceGroupFromHandle(wlr_ext_workspace_group_handle_v1* handle) const;
 
     struct IdleInhibitorWatch {
@@ -1124,6 +1105,7 @@ namespace andromeda {
     wlr_security_context_manager_v1* m_securityContextManager = nullptr;
     std::unique_ptr<AnimationLoop> m_animationLoop; // above m_effects, which reads its clock, and every owner it ticks
     ModelContext m_model;
+    DisplacedWindows m_displaced{m_model};
     EffectRegistry m_effects;
     EffectSelection m_effectSelection;
     EffectSlot m_cursorEffectSlot;
@@ -1388,20 +1370,10 @@ namespace andromeda {
     std::optional<PanelEdgeUp> m_testPanelEdge;
     std::optional<LidStateCoordinator::SourceId> m_testLidSource;
 #endif
-    wl_event_source* m_displacedRestoreIdle = nullptr;
     wl_event_source* m_suspensionSyncIdle = nullptr;
     // Coalesces renderer-loss notifications until their signal dispatch and
     // active render calls have unwound.
     wl_event_source* m_rendererRecoveryIdle = nullptr;
-    struct DisplacedWorkspaceSelection {
-      std::string outputName;
-      std::string workspaceName;
-      size_t workspaceIndex = 0;
-      bool workspaceNamed = false;
-    };
-    // Output objects do not survive physical hotplug, so selected workspaces
-    // wait here until the output with the same stable name returns.
-    std::vector<DisplacedWorkspaceSelection> m_displacedWorkspaceSelections;
     // Name to give the next output the backend hands over, set while createHeadlessOutput is adding one.
     std::string m_pendingOutputName;
     // The mode output-create asked for: the new output's first configured state stages it.
@@ -1483,9 +1455,7 @@ namespace andromeda {
     std::unique_ptr<LargeTextReader> m_largeText;     // destroyed by clearKeyboards()
     std::unique_ptr<ScreenReader> m_screenReader;     // destroyed by clearKeyboards()
     ManualShortcutsInhibit m_manualShortcutsInhibit;
-    ViewRegistry m_registry;
-    std::vector<std::unique_ptr<LayerSurface>> m_layerSurfaces;
-    std::unique_ptr<CloseSnapshots> m_closeSnapshots;
+    Windows m_windows;
     // unique_ptr because the animation loop holds raw pointers to these: a vector of
     // values would move them out from under it on reallocation.
     std::vector<std::unique_ptr<PopupReturn>> m_popupReturns;
@@ -1521,6 +1491,7 @@ namespace andromeda {
     void clearRegistry();
     void clearLayerSurfaces();
     void clearCloseSnapshots();
+    void dropScratchpads();
     void destroyDisplay();
     void destroyWlrCore();
     void destroyClients();
@@ -1536,7 +1507,7 @@ namespace andromeda {
     TeardownStep m_stepDisplay{this, &Server::destroyDisplay};
     std::unique_ptr<BackendManager> m_backendManager;
     TeardownStep m_stepWlrCore{this, &Server::destroyWlrCore};
-    std::unique_ptr<ScratchpadManager> m_scratchpadManager;
+    TeardownStep m_stepScratchpads{this, &Server::dropScratchpads};
     std::unique_ptr<QuitConfirm> m_quitConfirm;
     std::unique_ptr<SnapFlyout> m_snapFlyout;
     std::unique_ptr<TitleBarMotion> m_titleBarMotion;

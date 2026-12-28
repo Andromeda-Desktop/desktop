@@ -2902,7 +2902,7 @@ namespace andromeda {
     }
     if (view != nullptr && view->mapped() && target != nullptr) {
       applyDrop(
-          *m_server, *view, *target, grab->drop, grab->sourceWidth.has_value() ? &*grab->sourceWidth : nullptr,
+          m_server->model(), *view, *target, grab->drop, grab->sourceWidth.has_value() ? &*grab->sourceWidth : nullptr,
           /*animate=*/true
       );
     }

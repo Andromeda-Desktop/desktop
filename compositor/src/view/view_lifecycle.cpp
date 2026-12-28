@@ -33,12 +33,14 @@ extern "C" {
 #include "view/size_hints.h"
 #include "view/snap_flyout.h"
 #include "view/view_internal.h"
+#include "view/windows.h"
 // clang-format off
 #include <algorithm>
 #include <cmath>
 #include <utility>
 #include "wlr.h"
 // clang-format on
+#include "workspace/displaced_windows.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
@@ -46,9 +48,9 @@ namespace andromeda {
   namespace {
 
     // Greeter mode: one greeter window per output, so a new window takes the first output that shows none.
-    Output* greeterOutputFor(Server& server, const View* opening) {
-      for (const auto& output : server.outputs()) {
-        const bool taken = std::ranges::any_of(server.views(), [&](const std::unique_ptr<View>& view) {
+    Output* greeterOutputFor(const ModelContext& model, const View* opening) {
+      for (const auto& output : model.screens.all()) {
+        const bool taken = std::ranges::any_of(model.windows.all(), [&](const std::unique_ptr<View>& view) {
           return view.get() != opening
               && view->mapped()
               && view->workspace() != nullptr
@@ -59,7 +61,7 @@ namespace andromeda {
           return output.get();
         }
       }
-      return server.outputFromWlr(server.preferredOutput());
+      return model.screens.fromWlr(model.screens.preferred());
     }
     constexpr Logger kLog("view");
 
@@ -478,7 +480,7 @@ namespace andromeda {
     }
     bool assignedScratchpad = false;
     if (placed && rule.defaultScratchpad) {
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads();
           scratchpad != nullptr && scratchpad->hasScratchpad(*rule.defaultScratchpad)) {
         Workspace* restoreWorkspace = m_workspace;
         Output* restoreOutput = restoreWorkspace != nullptr && restoreWorkspace->group() != nullptr
@@ -509,7 +511,7 @@ namespace andromeda {
         && !launchRuleOverride
         && !m_launchScratchpad.empty()
         && !rule.defaultPinned.value_or(false)) {
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         Workspace* restoreWorkspace = m_workspace;
         Output* restoreOutput = restoreWorkspace != nullptr && restoreWorkspace->group() != nullptr
             ? restoreWorkspace->group()->output()
@@ -534,7 +536,7 @@ namespace andromeda {
       // Scratchpad admission has detached the view from its workspace, so its
       // assigned scratchpad output now supplies the correct usable area.
       placeInUsableArea(rule.defaultPosition);
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         scratchpad->syncViewPresentation(this);
       }
     } else if (!assignedScratchpad && !tiled()) {
@@ -576,8 +578,8 @@ namespace andromeda {
     const bool keepIncumbentFocus = incumbent != nullptr && incumbent != this && incumbent->shown();
     const bool launchPlacementSilent = keepIncumbentFocus
         || (launchPlacementUsed
-            && (assignedLaunchScratchpad ? m_server->scratchpadManager()->activeOn(preferredOutput)
-                            != m_server->scratchpadManager()->nameFor(this)
+            && (assignedLaunchScratchpad ? m_model.windows.scratchpads()->activeOn(preferredOutput)
+                        != m_model.windows.scratchpads()->nameFor(this)
                                          : m_workspace != preferredWorkspace));
     if (m_launchPlacementPending) {
       clearLaunchPlacement(!launchPlacementUsed, !launchPlacementUsed);
@@ -732,7 +734,7 @@ namespace andromeda {
     if (m_displacedHome) {
       // Snapshot peers retain their member ids while this view is unmapped.
       // Replay their shared structure now that this member is visible again.
-      m_server->scheduleDisplacedViewRestore();
+      m_model.displaced.scheduleRestore();
     }
     // Opening rules resolve before default_floating and default_pinned move the window, so the state selectors may
     // pick a different set of dynamic effects than the ones applied above.
@@ -842,8 +844,8 @@ namespace andromeda {
         setOnActiveWorkspace(m_workspace->active());
       }
     }
-    if (m_server->scratchpadManager() != nullptr) {
-      m_server->scratchpadManager()->remove(this);
+    if (m_model.windows.scratchpads() != nullptr) {
+      m_model.windows.scratchpads()->remove(this);
     }
     m_server->overviewPort().onViewUnmapped(this, animateClose);
     // The flyout's view reference clears below; left open it would keep the sheet and its keys with no window.
@@ -935,7 +937,7 @@ namespace andromeda {
       Output* output = m_workspace->group()->output();
       output->updateVrr();
       output->updateHdr();
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         scratchpad->syncStacking(output);
       }
     }
@@ -1001,7 +1003,7 @@ namespace andromeda {
     m_savedScrollingExtentPx.reset();
     m_savedScrollingExtent.reset();
     if (m_displacedHome) {
-      m_server->scheduleDisplacedViewRestore();
+      m_model.displaced.scheduleRestore();
     }
   }
 
@@ -1118,7 +1120,7 @@ namespace andromeda {
           config(), ruleText(appId()), ruleText(title()), m_xdgTag, m_contentType, openingState, m_server->uptimeMs()
       );
       applyOpeningRestore(rule, OpeningRestorePhase::Configure);
-      ScratchpadManager* scratchpadManager = m_server->scratchpadManager();
+      ScratchpadManager* scratchpadManager = m_model.windows.scratchpads();
       const bool launchRuleOverride = m_launchPlacementPending
           && (rule.defaultOutput.has_value()
               || rule.defaultWorkspace.has_value()
@@ -1150,12 +1152,14 @@ namespace andromeda {
       Workspace* target = launchRuleOverride
           ? nullptr
           : (m_workspace != nullptr ? m_workspace : (fullscreenOutput != nullptr ? nullptr : launchWorkspace));
-      Output* preferred = greeterMode() ? greeterOutputFor(*m_server, this)
+      Output* preferred = greeterMode() ? greeterOutputFor(m_model, this)
           : fullscreenOutput != nullptr ? fullscreenOutput
                                         : m_model.screens.fromWlr(m_model.screens.preferred());
       WorkspaceGroup* targetGroup = target != nullptr && !greeterMode()
           ? target->group()
-          : windowRuleWorkspaceGroup(*m_server, rule, preferred != nullptr ? preferred->workspaceGroup() : nullptr);
+          : windowRuleWorkspaceGroup(
+                m_model.screens, rule, preferred != nullptr ? preferred->workspaceGroup() : nullptr
+            );
       if (target == nullptr || greeterMode()) {
         target = windowRuleWorkspace(targetGroup, rule);
       }

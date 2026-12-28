@@ -50,7 +50,9 @@
 #include "view/popup.h"
 #include "view/snap_flyout.h"
 #include "view/view.h"
+#include "view/windows.h"
 #include "wlr.h"
+#include "workspace/displaced_windows.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
@@ -1274,7 +1276,7 @@ namespace andromeda {
       );
       // An apply deferred past a pending page flip lands after the reload told every surface its scale.
       if (m_output->scale != data.previousScale) {
-        m_server->refreshSurfaceScales();
+        m_model.windows.refreshScales();
         m_server->syncScreenCorners();
       }
     } else if (!desktopEnabled() && m_mirrorSource == nullptr) {
@@ -1428,7 +1430,7 @@ namespace andromeda {
     if (result == CommitResult::Applied) {
       m_server->updateOutputManagerConfig();
       // An output that comes up gets its workspace group with this commit: windows displaced from it return now.
-      m_server->scheduleDisplacedViewRestore();
+      m_model.displaced.scheduleRestore();
     }
     if (submit.origin == ConfiguredOrigin::SceneFrame) {
       PendingFrame& frame = *m_pendingFrame;
@@ -1490,7 +1492,7 @@ namespace andromeda {
   }
 
   bool Output::hasFullscreenView(const View* ignored) const {
-    const ScratchpadManager* pads = m_server->scratchpadManager();
+    const ScratchpadManager* pads = m_model.windows.scratchpads();
     return holdsFullscreenView(m_workspaceGroup != nullptr ? m_workspaceGroup->active() : nullptr, ignored)
         || (pads != nullptr && pads->fullscreenViewOn(this, ignored) != nullptr);
   }
@@ -1513,7 +1515,7 @@ namespace andromeda {
         return *it;
       }
     }
-    const ScratchpadManager* pads = m_server->scratchpadManager();
+    const ScratchpadManager* pads = m_model.windows.scratchpads();
     return pads != nullptr ? pads->fullscreenViewOn(this) : nullptr;
   }
 
@@ -1542,8 +1544,8 @@ namespace andromeda {
 
   View* Output::findAutoHdrCandidate() const {
     const auto candidate =
-        std::ranges::find_if(m_server->views(), [this](const auto& view) { return autoHdrEligible(view.get()); });
-    return candidate != m_server->views().end() ? candidate->get() : nullptr;
+        std::ranges::find_if(m_model.windows.all(), [this](const auto& view) { return autoHdrEligible(view.get()); });
+    return candidate != m_model.windows.all().end() ? candidate->get() : nullptr;
   }
 
   View* Output::fullscreenGame() const {
@@ -1852,7 +1854,7 @@ namespace andromeda {
         m_model.layers.updateLockBlank();
       }
       wlr_output_schedule_frame(m_output);
-      m_server->scheduleDisplacedViewRestore();
+      m_model.displaced.scheduleRestore();
     }
     m_server->scheduleSuspensionSync();
     m_server->updateOutputManagerConfig();
@@ -2321,7 +2323,7 @@ namespace andromeda {
       m_arrangedLayoutY = m_sceneOutput->y;
     }
 
-    if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+    if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
       scratchpad->refreshOutputGeometry(this);
     }
 
@@ -2346,7 +2348,7 @@ namespace andromeda {
       if (m_workspaceGroup != nullptr && m_workspaceGroup->active() != nullptr) {
         m_workspaceGroup->active()->markArrange(false);
       }
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         scratchpad->refitMaximized();
       }
     }
@@ -2481,8 +2483,8 @@ namespace andromeda {
 
   bool Output::greeterShowsNothing() const {
     return greeterMode()
-        && std::ranges::none_of(m_server->layerSurfaces(), [](const auto& layer) { return layer->mapped(); })
-        && std::ranges::none_of(m_server->views(), [](const auto& view) { return view->mapped(); });
+        && std::ranges::none_of(m_model.windows.layerSurfaces(), [](const auto& layer) { return layer->mapped(); })
+        && std::ranges::none_of(m_model.windows.all(), [](const auto& view) { return view->mapped(); });
   }
 
   void Output::advanceHeldFrame(HeldFrameEvent event) {
@@ -2567,14 +2569,14 @@ namespace andromeda {
   void Output::pollBackdrops() {
     int recheckMs = 0;
     const auto soonest = [&recheckMs](int ms) { recheckMs = ms > 0 && (recheckMs == 0 || ms < recheckMs) ? ms : recheckMs; };
-    for (const auto& layer : m_server->layerSurfaces()) {
+    for (const auto& layer : m_model.windows.layerSurfaces()) {
       if (layer->output() == this) {
         soonest(layer->pollBackdrop());
       }
     }
     GlassPanel::pollOpening(this);
     soonest(Popup::pollBackdrops(this));
-    for (const auto& view : m_server->views()) {
+    for (const auto& view : m_model.windows.all()) {
       if (view->currentOutput() == this) {
         soonest(view->pollBackdrop());
       }

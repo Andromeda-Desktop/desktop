@@ -3,10 +3,12 @@
 namespace andromeda {
 
   class AnimationLoop;
+  class DisplacedWindows;
   class RenderDevice;
   class SceneLayers;
   class Screens;
   class SessionState;
+  class Windows;
   struct ModelPorts;
 
   // What windows, screens, workspaces and layer surfaces stand on: one reference per owner. It holds no state and has no
@@ -15,6 +17,8 @@ namespace andromeda {
     RenderDevice& device;
     SceneLayers& layers;
     Screens& screens;
+    Windows& windows;
+    DisplacedWindows& displaced;
     const SessionState& session; // the model reads it, only Server writes it
     AnimationLoop& animation;
     const ModelPorts& ports;

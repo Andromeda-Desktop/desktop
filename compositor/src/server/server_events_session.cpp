@@ -93,7 +93,7 @@ namespace andromeda {
       if (std::ranges::find(ruleGlobals, std::string_view("zwlr_layer_shell_v1")) == ruleGlobals.end()) {
         if (self->m_deniedLayerShellApps.contains(app)) {
           LayerSurface* denied = surface.get();
-          self->m_layerSurfaces.push_back(std::move(surface));
+          self->m_windows.addLayerSurface(std::move(surface));
           // Sends closed; destroy removes the surface again.
           wlr_layer_surface_v1_destroy(denied->layerSurface());
           return;
@@ -124,8 +124,8 @@ namespace andromeda {
       self->holdQosThawIntent(true);
     }
     const bool awaiting = surface->awaitingAccess();
-    self->m_layerSurfaces.push_back(std::move(surface));
-    self->raiseStatusSurfaces();
+    self->m_windows.addLayerSurface(std::move(surface));
+    self->m_windows.raiseStatusSurfaces();
     self->scheduleIpcLayersEvent();
     if (awaiting) {
       self->promptLayerShellAccess();
@@ -367,7 +367,7 @@ namespace andromeda {
     }
     // Running window captures show black while locked and resume on unlock (output captures: redactedCaptureFrame).
     if (locked(from) != locked(next)) {
-      for (const auto& view : m_registry.all()) {
+      for (const auto& view : views()) {
         if (view != nullptr) {
           view->refreshCaptureHidden();
         }
@@ -456,7 +456,7 @@ namespace andromeda {
 
   void Server::closeLayerSurfaces(wlr_output* output) {
     std::vector<wlr_layer_surface_v1*> toClose;
-    for (const auto& ls : m_layerSurfaces) {
+    for (const auto& ls : layerSurfaces()) {
       if (ls->layerSurface() != nullptr && ls->layerSurface()->output == output) {
         toClose.push_back(ls->layerSurface());
       }
@@ -467,9 +467,7 @@ namespace andromeda {
   }
 
   void Server::removeLayerSurface(LayerSurface* layerSurface, wlr_output* output) {
-    std::erase_if(m_layerSurfaces, [layerSurface](const std::unique_ptr<LayerSurface>& entry) {
-      return entry.get() == layerSurface;
-    });
+    m_windows.removeLayerSurface(layerSurface);
     arrangeLayers(output);
     scheduleIpcLayersEvent();
   }

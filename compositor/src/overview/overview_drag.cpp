@@ -410,7 +410,8 @@ namespace andromeda {
         swapDragged(*view, *swapWith);
       } else if (target != nullptr && view->tiled()) {
         applyDrop(
-            *m_server, *view, *target, targetDrop, m_dragSourceWidth.has_value() ? &*m_dragSourceWidth : nullptr,
+            m_server->model(), *view, *target, targetDrop,
+            m_dragSourceWidth.has_value() ? &*m_dragSourceWidth : nullptr,
             /*animate=*/false
         );
       } else if (target != nullptr && dropState != nullptr) {
@@ -532,7 +533,7 @@ namespace andromeda {
     } else {
       beside.column = target.layout().columnOf(&other) + 1;
     }
-    applyDrop(*m_server, view, target, beside, nullptr, /*animate=*/false);
+    applyDrop(m_server->model(), view, target, beside, nullptr, /*animate=*/false);
     target.layout().swapViews(&view, &other);
     target.layoutDetach(&other, false);
     if (&target != m_dragSourceWorkspace.get()) {

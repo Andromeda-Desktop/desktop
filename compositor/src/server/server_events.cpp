@@ -127,15 +127,15 @@ namespace andromeda {
           break;
         }
       }
-      reassignOutputViews(output.get(), fallback);
+      m_displaced.evacuate(output.get(), fallback);
     }
-    scheduleDisplacedViewRestore();
+    m_displaced.scheduleRestore();
     updateOutputManagerConfig();
     // A disabled output must not keep keyboard focus: pull it onto a live one.
     refocus();
     // Scale may have changed; every surface must hear about it or scale-aware
     // clients keep mapping input with the stale scale.
-    refreshSurfaceScales();
+    m_windows.refreshScales();
     scheduleLidHoldReconcile();
   }
 
@@ -234,8 +234,8 @@ namespace andromeda {
         view->refreshConfigChrome();
       }
       Popup::applyGlassToAll();
-      if (m_scratchpadManager != nullptr) {
-        m_scratchpadManager->refreshBackdrops();
+      if (scratchpadManager() != nullptr) {
+        scratchpadManager()->refreshBackdrops();
       }
       // Screen and cursor presets take their palette from [colors] too.
       m_effects.applyOutputEffects();
@@ -249,16 +249,16 @@ namespace andromeda {
         view->applyDynamicRules();
       }
     }
-    if (effects.animation && m_scratchpadManager != nullptr) {
-      m_scratchpadManager->applyConfig();
+    if (effects.animation && scratchpadManager() != nullptr) {
+      scratchpadManager()->applyConfig();
     }
     // A maximized scratchpad window follows the gap, border, and struts it is sized with; no workspace arrange reaches
     // it.
-    if ((effects.workspaceLayout || effects.viewChrome) && m_scratchpadManager != nullptr) {
-      m_scratchpadManager->refitMaximized();
+    if ((effects.workspaceLayout || effects.viewChrome) && scratchpadManager() != nullptr) {
+      scratchpadManager()->refitMaximized();
     }
     if (effects.layerEffects) {
-      for (const auto& layer : m_layerSurfaces) {
+      for (const auto& layer : layerSurfaces()) {
         if (layer->mapped()) {
           layer->applyConfig();
         }
@@ -270,8 +270,8 @@ namespace andromeda {
     if (effects.dialogAttachment) {
       // Focus moves promote views in the registry, so walk a snapshot.
       std::vector<View*> views;
-      views.reserve(m_registry.all().size());
-      for (const auto& view : m_registry.all()) {
+      views.reserve(m_windows.all().size());
+      for (const auto& view : m_windows.all()) {
         views.push_back(view.get());
       }
       for (View* view : views) {
@@ -449,8 +449,8 @@ namespace andromeda {
           && m_globalShortcutService != nullptr) {
         m_globalShortcutService->applyConfig();
       }
-      if (result.change.scratchpads && m_scratchpadManager != nullptr) {
-        m_scratchpadManager->reconcileConfig();
+      if (result.change.scratchpads && scratchpadManager() != nullptr) {
+        scratchpadManager()->reconcileConfig();
       }
       if (result.effects.invalidatesOverview()) {
         // A four-finger gesture must not reopen a presentation this close invalidates.
@@ -527,17 +527,17 @@ namespace andromeda {
     clock_gettime(CLOCK_MONOTONIC, &now);
 
         self->m_backgroundFrameArmed = false;
-    for (const auto& view : self->m_registry.all()) {
-      if (!needsBackgroundFrame(*view)) {
-        continue;
-      }
-      view->forEachSurface(
-          [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
-            wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
-          },
-          &now
-      );
-    }
+        for (const auto& view : self->views()) {
+          if (!needsBackgroundFrame(*view)) {
+            continue;
+          }
+          view->forEachSurface(
+              [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* userData) {
+                wlr_surface_send_frame_done(surface, static_cast<timespec*>(userData));
+              },
+              &now
+          );
+        }
 
     self->armBackgroundFrameTimer();
     return 0;
@@ -549,7 +549,7 @@ namespace andromeda {
     }
         // Armed only while a hidden window waits for a callback, so an idle desktop gets no wakeup. A pending tick keeps its
     // deadline: a client that commits often must not push back the callbacks of the others.
-    const bool wanted = std::ranges::any_of(m_registry.all(), [](const auto& view) { return needsBackgroundFrame(*view); });
+    const bool wanted = std::ranges::any_of(views(), [](const auto& view) { return needsBackgroundFrame(*view); });
     if (wanted == m_backgroundFrameArmed) {
       return;
     }
@@ -558,11 +558,11 @@ namespace andromeda {
   }
 
   void Server::syncSuspendedViews() {
-    for (const auto& view : m_registry.all()) {
-            view->syncPresence();
+    for (const auto& view : views()) {
+      view->syncPresence();
     }
     if (m_dskSurfaces != nullptr) {
-      for (const auto& layer : m_layerSurfaces) {
+      for (const auto& layer : layerSurfaces()) {
         m_dskSurfaces->sendPresenceTree(layer->layerSurface()->surface, layerPresence(*layer));
       }
     }
@@ -589,7 +589,7 @@ namespace andromeda {
     auto* self = static_cast<Server*>(data);
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
-    for (const auto& view : self->m_registry.all()) {
+    for (const auto& view : self->views()) {
       if (!needsBackgroundRender(*view)) {
         continue;
       }
@@ -611,7 +611,7 @@ namespace andromeda {
       return;
     }
     int interval = 0;
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (needsBackgroundRender(*view)) {
         const int candidate = backgroundRenderIntervalMs(*view);
         interval = interval == 0 ? candidate : std::min(interval, candidate);
@@ -730,10 +730,10 @@ namespace andromeda {
 
   int Server::onStartupRulesTimer(void* data) {
     auto* self = static_cast<Server*>(data);
-    for (const auto& view : self->m_registry.all()) {
+    for (const auto& view : self->views()) {
       view->refreshStartupRuleEffects();
     }
-    for (const auto& layer : self->m_layerSurfaces) {
+    for (const auto& layer : self->layerSurfaces()) {
       layer->refreshStartupRuleEffects();
     }
     return 0;
@@ -821,7 +821,7 @@ namespace andromeda {
     effectRegistry().prepare(newRenderer);
     // Rebind existing caches before the old renderer invalidates its programs.
     // A frozen clock may deduplicate every subsequent animation tick.
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view->mapped()) {
         view->syncAnimationEffects();
       }
@@ -845,7 +845,7 @@ namespace andromeda {
       // All of it: a reset can take what is on screen too, and an idle desktop has no damage of its own.
       output->scheduleFullFrame();
     }
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view->m_captureSource != nullptr
           && !andromedafx_scene_capture_source_init_render(view->m_captureSource, newAllocator, newRenderer)) {
         andromedafx_scene_capture_source_destroy(view->m_captureSource);
@@ -865,7 +865,7 @@ namespace andromeda {
   }
 
   void Server::clientResponds(const wl_client* client) {
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view->toplevel() != nullptr && wl_resource_get_client(view->toplevel()->resource) == client) {
         view->setNotResponding(false);
       }
@@ -968,7 +968,7 @@ namespace andromeda {
   // `match.is_cast_target` follows the sessions on a window's source. Output sources match no view and change nothing.
   // Closing a cast window ends its session from inside ~View, while the registry holds the dying entry as null.
   void Server::refreshCaptureRuleEffects(const wlr_ext_image_capture_source_v1* source) {
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view != nullptr && view->capturesFrom(source)) {
         view->refreshStateRuleEffects();
       }

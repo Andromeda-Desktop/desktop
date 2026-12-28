@@ -51,7 +51,7 @@ namespace andromeda {
     void refocusAfterUnplug();
     // refocus() once displaced windows are back: a remembered window that shows again gets the keyboard back, unless
     // focus moved in the meantime.
-    void refocusAfterReplug();
+    void refocusAfterReplug() override;
 
     // Keyboard *and* pointer clear, for a session lock taking the seat away
     // entirely.

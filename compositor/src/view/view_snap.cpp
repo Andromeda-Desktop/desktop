@@ -1,16 +1,18 @@
 #include "config/config.h"
 #include "config/resolve.h"
+#include "model/model_context.h"
 #include "model/pointer_port.h"
 #include "server/server.h"
 #include "view/size_hints.h"
 #include "view/view.h"
 #include "view/view_internal.h"
+#include "view/windows.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 namespace andromeda {
   bool View::canSnap() const {
-    const ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    const ScratchpadManager* scratchpad = m_model.windows.scratchpads();
     return mapped()
         && !tiled()
         && !attached()

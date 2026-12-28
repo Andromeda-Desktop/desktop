@@ -24,6 +24,7 @@ extern "C" {
 #include "view/maximize.h"
 #include "view/size_hints.h"
 #include "view/view_internal.h"
+#include "view/windows.h"
 // clang-format off
 #include <algorithm>
 #include <cmath>
@@ -159,7 +160,7 @@ namespace andromeda {
     // Record the target before cancelSizeAnimation synchronizes the current
     // presentation back through ScratchpadManager.
     transitionPlacement({.event = maximized ? PlacementEvent::FloatMaximize : PlacementEvent::FloatUnmaximize});
-    const ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    const ScratchpadManager* scratchpad = m_model.windows.scratchpads();
     const bool visibleScratchpad = m_onActiveWorkspace && scratchpad != nullptr && scratchpad->contains(this);
     // A visible scratchpad has a manager-owned presentation even though it is
     // detached from a workspace, so its position and size can animate together.
@@ -664,7 +665,7 @@ namespace andromeda {
     if (mapped() && !attached()) {
       if (inheritScratchpadFromParent(tiled())) {
         placeInUsableArea(m_initialRules.defaultPosition);
-        if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+        if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
           scratchpad->syncViewPresentation(this);
         }
       }
@@ -901,7 +902,7 @@ namespace andromeda {
         "set_floating '{}' [{}] -> {} (tiled={}, pinned={}, fs={})", appId() != nullptr ? appId() : "?",
         static_cast<const void*>(this), floating, tiled(), placedPinned(), scheduledFullscreen()
     );
-    if (!floating && m_server->scratchpadManager() != nullptr && m_server->scratchpadManager()->contains(this)) {
+    if (!floating && m_model.windows.scratchpads() != nullptr && m_model.windows.scratchpads()->contains(this)) {
       return;
     }
     // A no-op request must stay a no-op: a redundant "make tiled" call must not unfullscreen or cancel the size
@@ -1262,7 +1263,7 @@ namespace andromeda {
                                                                                    : currentOutput()) {
       output->updateVrr();
       output->updateHdr();
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         scratchpad->syncStacking(output);
       }
     }

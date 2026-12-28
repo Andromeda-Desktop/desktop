@@ -15,6 +15,7 @@
 #include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
+#include "workspace/displaced_windows.h"
 #include "workspace/workspace.h"
 #include "workspace/workspace_settings.h"
 
@@ -1254,7 +1255,7 @@ namespace andromeda {
           }
         }
         if (workspace == nullptr) {
-          workspace = m_server->displacedWorkspaceDestination(origin, restoreOutput);
+          workspace = m_model.displaced.refugeFor(origin, restoreOutput);
         }
       }
       if (workspace != nullptr) {
@@ -1285,7 +1286,7 @@ namespace andromeda {
       home.configGeneration = origin->configGeneration;
       home.workspaceOrigin = origin;
       view->markDisplaced(std::move(home));
-      m_server->scheduleDisplacedViewRestore();
+      m_model.displaced.scheduleRestore();
     }
     if (entry.returnTiled) {
       view->setFloating(false, false);

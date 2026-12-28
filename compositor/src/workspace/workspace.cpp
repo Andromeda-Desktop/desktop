@@ -24,6 +24,7 @@
 #include "view/registry.h"
 #include "view/size_hints.h"
 #include "view/view.h"
+#include "view/windows.h"
 #include "workspace/scratchpad.h"
 // clang-format off
 #include <algorithm>
@@ -277,7 +278,7 @@ namespace andromeda {
       markArrange(false);
       m_group->output()->updateVrr();
       m_group->output()->updateHdr();
-      if (ScratchpadManager* scratchpad = m_group->server()->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_group->model().windows.scratchpads()) {
         scratchpad->syncStacking(m_group->output());
       }
     }
@@ -488,7 +489,7 @@ namespace andromeda {
   int Workspace::layoutAttachIndex(const View* view) const {
     int focusedColumn = m_layout->columnOf(m_focusedView);
     if (focusedColumn < 0 && m_group != nullptr) {
-      for (const auto& entry : m_group->server()->registry().placementRoots()) {
+      for (const auto& entry : m_group->model().windows.registry().placementRoots()) {
         View* candidate = entry.get();
         if (candidate != view && candidate->mapped() && candidate->tiled() && candidate->workspace() == this) {
           focusedColumn = m_layout->columnOf(candidate);
@@ -868,7 +869,7 @@ namespace andromeda {
       m_heldCloseSnapshots.push_back(snapshot);
     } else if (animation.enabled && animation.windowsMove.enabled) {
       // It fades as its neighbours slide into its space, which may wait for them to redraw.
-      m_group->server()->closeSnapshots().hold(snapshot);
+      m_group->model().windows.closeSnapshots().hold(snapshot);
       m_heldCloseSnapshots.push_back(snapshot);
     }
   }
@@ -878,7 +879,7 @@ namespace andromeda {
       return;
     }
     for (const CloseSnapshotId id : std::exchange(m_heldCloseSnapshots, {})) {
-      m_group->server()->closeSnapshots().release(id);
+      m_group->model().windows.closeSnapshots().release(id);
     }
   }
 
@@ -1754,7 +1755,7 @@ namespace andromeda {
     if (m_group == nullptr) {
       return;
     }
-    CloseSnapshots& snapshots = m_group->server()->closeSnapshots();
+    CloseSnapshots& snapshots = m_group->model().windows.closeSnapshots();
     std::erase_if(m_trackedCloseSnapshots, [&snapshots](const TrackedCloseSnapshot& snapshot) {
       return !snapshots.alive(snapshot.id);
     });
@@ -1769,7 +1770,7 @@ namespace andromeda {
 
   void Workspace::discardCloseSnapshots() {
     if (m_group != nullptr) {
-      CloseSnapshots& snapshots = m_group->server()->closeSnapshots();
+      CloseSnapshots& snapshots = m_group->model().windows.closeSnapshots();
       for (const TrackedCloseSnapshot& snapshot : m_trackedCloseSnapshots) {
         // Keep the snapshot alive until the normal post-tick reap. Destroying it while a WorkspaceGroup animation tick
         // runs would leave the pass a freed owner.
@@ -1888,7 +1889,7 @@ namespace andromeda {
     if (peers.empty()) {
       return target;
     }
-    for (const auto& entry : m_group->server()->registry().placementRoots()) {
+    for (const auto& entry : m_group->model().windows.registry().placementRoots()) {
       View* candidate = entry.get();
       if (candidate->mapped() && candidate->workspace() == this && std::ranges::find(peers, candidate) != peers.end()) {
         return candidate;
@@ -1998,7 +1999,7 @@ namespace andromeda {
     // Floating views have no layout successor: hand focus back to the most recently focused mapped view on this
     // workspace, since nothing else refocuses until a destroy-time fallback that unmap-only clients never reach.
     if (columnIndex < 0 || columnIndex >= static_cast<int>(columns.size())) {
-      for (const auto& entry : m_group->server()->registry().placementRoots()) {
+      for (const auto& entry : m_group->model().windows.registry().placementRoots()) {
         if (View* candidate = shownTab(entry.get()); mappedCandidate(candidate) && candidate->workspace() == this) {
           return candidate;
         }
@@ -2028,7 +2029,7 @@ namespace andromeda {
     }
     const auto recentInColumn = [&](int targetColumn) -> View* {
       const auto& members = columns[static_cast<size_t>(targetColumn)].views;
-      for (const auto& entry : m_group->server()->registry().placementRoots()) {
+      for (const auto& entry : m_group->model().windows.registry().placementRoots()) {
         View* candidate = shownTab(entry.get());
         if (mappedCandidate(candidate) && std::ranges::find(members, candidate) != members.end()) {
           return candidate;

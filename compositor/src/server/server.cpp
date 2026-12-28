@@ -671,8 +671,9 @@ namespace andromeda {
         || m_quitConfirm->visible()) {
       return;
     }
-    const auto waiting = std::ranges::find_if(m_layerSurfaces, [](const auto& layer) { return layer->awaitingAccess(); });
-    if (waiting == m_layerSurfaces.end()) {
+    const auto waiting =
+        std::ranges::find_if(layerSurfaces(), [](const auto& layer) { return layer->awaitingAccess(); });
+    if (waiting == layerSurfaces().end()) {
       return;
     }
     m_pendingLayerShellApp = (*waiting)->sandboxApp();
@@ -693,7 +694,7 @@ namespace andromeda {
     (allow ? m_allowedLayerShellApps : m_deniedLayerShellApps).insert(app);
     kLog.info("layer-shell access {} app='{}'", allow ? "granted" : "denied", app);
     std::vector<LayerSurface*> waiting;
-    for (const auto& layer : m_layerSurfaces) {
+    for (const auto& layer : layerSurfaces()) {
       if (layer->awaitingAccess() && layer->sandboxApp() == app) {
         waiting.push_back(layer.get());
       }
@@ -736,7 +737,7 @@ namespace andromeda {
       m_deniedLayerShellApps.clear();
     }
     std::vector<wlr_layer_surface_v1*> closing;
-    for (const auto& layer : m_layerSurfaces) {
+    for (const auto& layer : layerSurfaces()) {
       if (!layer->sandboxApp().empty() && !layer->awaitingAccess() && (all || layer->sandboxApp() == app)) {
         closing.push_back(layer->layerSurface());
       }
@@ -757,10 +758,9 @@ namespace andromeda {
   }
 
   void Server::layerShellRequestGone(const std::string& app) {
-    if (m_pendingLayerShellApp != app
-        || std::ranges::any_of(m_layerSurfaces, [&](const auto& layer) {
-             return layer->awaitingAccess() && layer->sandboxApp() == app;
-           })) {
+    if (m_pendingLayerShellApp != app || std::ranges::any_of(layerSurfaces(), [&](const auto& layer) {
+          return layer->awaitingAccess() && layer->sandboxApp() == app;
+        })) {
       return;
     }
     m_pendingLayerShellApp.reset();
@@ -1089,11 +1089,15 @@ namespace andromeda {
             .device = m_device,
             .layers = m_layers,
             .screens = m_screens,
+            .windows = m_windows,
+            .displaced = m_displaced,
             .session = m_sessionState,
             .animation = *m_animationLoop,
             .ports = m_ports,
         },
         m_effects(*this) {
+    m_ports.focus = m_focus.get();
+    m_ports.events = this;
     m_nested = nestedSession();
 
     m_device.setDisplay(wl_display_create());
@@ -1315,7 +1319,7 @@ namespace andromeda {
     }
     wlr_scene* scene = wlr_scene_create();
     m_layers.create(*scene, *layout);
-    m_closeSnapshots = std::make_unique<CloseSnapshots>(*m_animationLoop, m_effects, scene->tree);
+    m_windows.attachCloseSnapshots(std::make_unique<CloseSnapshots>(*m_animationLoop, m_effects, scene->tree));
     m_sceneBufferVisibility.notify = onSceneBufferVisibility;
     wl_signal_add(&scene->events.buffer_visibility, &m_sceneBufferVisibility);
     m_sceneInputRegion.notify = onSceneInputRegion;
@@ -1330,8 +1334,9 @@ namespace andromeda {
       }
     }
     applyBlurData();
-    m_scratchpadManager =
-        std::make_unique<ScratchpadManager>(*this, m_layers.scratchpads(), m_layers.raisedScratchpads());
+    m_windows.attachScratchpads(
+        std::make_unique<ScratchpadManager>(*this, m_layers.scratchpads(), m_layers.raisedScratchpads())
+    );
     m_effects.syncLightLayer();
 
     m_gammaManager = wlr_gamma_control_manager_v1_create(m_device.display());
@@ -1782,23 +1787,14 @@ namespace andromeda {
 
   void Server::clearManualShortcutsInhibit() { m_manualShortcutsInhibit.clear(); }
 
-  void Server::clearRegistry() { m_registry.clear(); }
+  void Server::clearRegistry() { registry().clear(); }
 
-  void Server::clearLayerSurfaces() { m_layerSurfaces.clear(); }
+  void Server::clearLayerSurfaces() { m_windows.clearLayerSurfaces(); }
 
-  void Server::raiseStatusSurfaces() {
-    LayerSurface::RaisedStack raised;
-    for (const auto rank : {LayerSurface::Stacking::Cover, LayerSurface::Stacking::Status}) {
-      for (const auto& layer : m_layerSurfaces | std::views::reverse) {
-        if (layer->stacking() == rank) {
-          layer->raiseUnder(raised);
-        }
-      }
-    }
-  }
+  void Server::dropScratchpads() { m_windows.dropScratchpads(); }
 
   void Server::clearCloseSnapshots() {
-    m_closeSnapshots->clear();
+    closeSnapshots().clear();
     m_popupReturns.clear();
     m_launchFeedback.clear();
     dropLaunchFrom();
@@ -3297,7 +3293,7 @@ namespace andromeda {
 
     std::erase_if(m_launchFeedback, [](const auto& entry) { return entry.second->finished(); });
     std::erase_if(m_popupReturns, [](const auto& picture) { return !picture->hasActiveAnimations(); });
-    m_closeSnapshots->reap();
+    closeSnapshots().reap();
     return active;
   }
 
@@ -3390,7 +3386,7 @@ namespace andromeda {
     if (m_animationLoop->active()) {
       return false;
     }
-    for (const auto& view : m_registry.all()) {
+    for (const auto& view : views()) {
       if (view->effectSelectionPending() || !configureSettled(view->configureState())) {
         return false;
       }

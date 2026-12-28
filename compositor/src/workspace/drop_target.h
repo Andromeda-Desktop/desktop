@@ -11,9 +11,9 @@ extern "C" {
 
 namespace andromeda {
 
-  class Server;
   class View;
   class Workspace;
+  struct ModelContext;
 
   struct DropColumnWidth {
     double fraction = 0.5;
@@ -60,8 +60,8 @@ namespace andromeda {
   // Inserts `view` at `drop` and focuses it. `columnWidth` restores a detached scrolling column when the drop opens a
   // new column; stack drops retain the destination column's width. The caller has already detached `view`.
   void applyDrop(
-      Server& server, View& view, Workspace& target, const DropTarget& drop, const DropColumnWidth* columnWidth,
-      bool animate
+      const ModelContext& model, View& view, Workspace& target, const DropTarget& drop,
+      const DropColumnWidth* columnWidth, bool animate
   );
 
 } // namespace andromeda

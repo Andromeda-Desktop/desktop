@@ -32,6 +32,7 @@ extern "C" {
 #include "server/server.h"
 #include "view/close_snapshots.h"
 #include "view/popup.h"
+#include "view/windows.h"
 #include "workspace/workspace.h"
 #include "wlr.h"
 
@@ -737,7 +738,7 @@ namespace andromeda {
     }
 
     wlr_scene_node_copy_animations_for_snapshot(&snap->node, &tree->node);
-    (void)m_server->closeSnapshots().animate(
+    (void)m_model.windows.closeSnapshots().animate(
         out, snap, snap, {}, {},
         CloseStyle{
             .durationMs = layers.durationMs, .curve = layers.hideCurve, .style = "fade", .event = AnimationEvent::Layers
@@ -847,7 +848,7 @@ namespace andromeda {
     }
     wlr_scene_node_reparent(&m_popupTree->node, out->layerPopupTree(layer));
     wlr_scene_node_reparent(&m_scene->tree->node, homeTree(*out, layer));
-    m_server->raiseStatusSurfaces();
+    m_model.windows.raiseStatusSurfaces();
   }
 
   void LayerSurface::lift(Output& output, wlr_scene_tree* tree) {
@@ -1845,7 +1846,7 @@ namespace andromeda {
     }
     // The tools around a game: without them, a crashed shell included, the game has its whole display back.
     if (ruleText(m_layerSurface->namespace_) == kGameViewNamespace) {
-      for (const auto& view : m_server->views()) {
+      for (const auto& view : m_model.windows.all()) {
         if (view->aside() && view->currentOutput() == output()) {
           view->setAside(std::nullopt);
         }

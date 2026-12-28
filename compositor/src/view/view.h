@@ -670,6 +670,8 @@ namespace andromeda {
   private:
     [[nodiscard]] CloseSnapshotId captureSnapshot(bool held);
     friend class Cursor;
+    friend class DisplacedWindows;
+    friend class Windows;
     friend class ScratchpadManager;
     friend class ColorManager;
     friend class Output;

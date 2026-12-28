@@ -17,6 +17,7 @@ extern "C" {
 }
 #include "view/size_hints.h"
 #include "view/view_internal.h"
+#include "view/windows.h"
 // clang-format off
 #include <algorithm>
 #include <ranges>
@@ -36,8 +37,8 @@ namespace andromeda {
     if (m_workspace != nullptr && m_workspace->group() != nullptr) {
       home = m_workspace->group()->output();
     }
-    if (home == nullptr && m_server != nullptr && m_server->scratchpadManager() != nullptr) {
-      home = m_server->scratchpadManager()->outputFor(this);
+    if (home == nullptr && m_model.windows.scratchpads() != nullptr) {
+      home = m_model.windows.scratchpads()->outputFor(this);
     }
     if (home == nullptr) {
       return m_model.screens.usableAreaAt(layoutX(), layoutY(), floats);

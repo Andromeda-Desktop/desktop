@@ -18,6 +18,7 @@
 #include "view/size_hints.h"
 #include "view/view.h"
 #include "view/view_internal.h"
+#include "view/windows.h"
 // clang-format off
 #include "wlr.h"
 // clang-format on
@@ -380,7 +381,7 @@ namespace andromeda {
       applyDynamicRules();
       return;
     }
-    ScratchpadManager* scratchpadManager = m_server->scratchpadManager();
+    ScratchpadManager* scratchpadManager = m_model.windows.scratchpads();
     const bool wasInScratchpad = scratchpadManager != nullptr && scratchpadManager->contains(this);
     const bool scratchpadChanged =
         unseenInitialRuleValue(rule.defaultScratchpad, m_initialRuleHistory, &ResolvedWindowRule::defaultScratchpad);
@@ -427,7 +428,7 @@ namespace andromeda {
 
     if (!wasInScratchpad && placementChanged && m_workspace != nullptr) {
       const bool wasActivated = m_activated;
-      WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(*m_server, rule, m_workspace->group());
+      WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(m_model.screens, rule, m_workspace->group());
       Workspace* target = windowRuleWorkspace(targetGroup, rule);
       if (target != nullptr && target != m_workspace) {
         setWorkspace(target, false);
@@ -501,7 +502,7 @@ namespace andromeda {
           : savedOutput;
       if (placementChanged) {
         WorkspaceGroup* fallbackGroup = targetOutput != nullptr ? targetOutput->workspaceGroup() : nullptr;
-        WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(*m_server, rule, fallbackGroup);
+        WorkspaceGroup* targetGroup = windowRuleWorkspaceGroup(m_model.screens, rule, fallbackGroup);
         targetWorkspace = windowRuleWorkspace(targetGroup, rule);
         targetOutput = targetGroup != nullptr ? targetGroup->output() : targetOutput;
       }

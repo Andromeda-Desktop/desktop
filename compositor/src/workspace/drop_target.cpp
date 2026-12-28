@@ -5,9 +5,11 @@
 #include "layout/master.h"
 #include "layout/scrolling.h"
 #include "model/focus_port.h"
+#include "model/model_context.h"
+#include "model/model_ports.h"
 #include "output/output.h"
-#include "server/server.h"
 #include "view/view.h"
+#include "view/windows.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
@@ -486,17 +488,17 @@ namespace andromeda {
   }
 
   void applyDrop(
-      Server& server, View& view, Workspace& target, const DropTarget& drop, const DropColumnWidth* columnWidth,
-      bool animate
+      const ModelContext& model, View& view, Workspace& target, const DropTarget& drop,
+      const DropColumnWidth* columnWidth, bool animate
   ) {
-    if (server.scratchpadManager() != nullptr && server.scratchpadManager()->contains(&view)) {
+    if (model.windows.scratchpads() != nullptr && model.windows.scratchpads()->contains(&view)) {
       return;
     }
     if (target.layoutMode() == LayoutMode::Floating) {
       view.floatForLayout();
       view.moveToWorkspace(&target);
       target.markArrange(animate);
-      server.focusPort().focusView(&view, FocusReason::DragDrop);
+      model.ports.focus->focusView(&view, FocusReason::DragDrop);
       return;
     }
     const auto restoreSceneParent = [&view, &target]() {
@@ -523,7 +525,7 @@ namespace andromeda {
       }
       restoreSceneParent();
       target.markArrange(animate);
-      server.focusPort().focusView(&view, FocusReason::DragDrop);
+      model.ports.focus->focusView(&view, FocusReason::DragDrop);
       return;
     }
 
@@ -559,7 +561,7 @@ namespace andromeda {
     }
     restoreSceneParent();
     target.markArrange(animate);
-    server.focusPort().focusView(&view, FocusReason::DragDrop);
+    model.ports.focus->focusView(&view, FocusReason::DragDrop);
   }
 
 } // namespace andromeda

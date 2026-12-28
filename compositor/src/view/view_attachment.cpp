@@ -14,6 +14,7 @@
 #include <vector>
 #include "wlr.h"
 // clang-format on
+#include "view/windows.h"
 #include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
@@ -120,7 +121,7 @@ namespace andromeda {
     if (std::ranges::none_of(config().windowRules, decides)) {
       return;
     }
-    for (const auto& entry : m_server->registry().all()) {
+    for (const auto& entry : m_model.windows.all()) {
       if (View* child = entry.get(); child != this && child->mapped() && child->shellParent() == this) {
         child->reconcileAttachment();
       }
@@ -138,7 +139,7 @@ namespace andromeda {
         setFullscreen(false);
       }
       transitionPlacement({.event = PlacementEvent::Unpin});
-      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+      if (ScratchpadManager* scratchpad = m_model.windows.scratchpads()) {
         scratchpad->remove(this);
       }
       if (m_workspace != nullptr) {
@@ -213,7 +214,7 @@ namespace andromeda {
     const bool heldInput = fromSurface(m_server->seat()->wlr()->keyboard_state.focused_surface) == this;
     View* root = placementRoot();
     unlinkAttachment();
-    ScratchpadManager* scratchpad = m_server->scratchpadManager();
+    ScratchpadManager* scratchpad = m_model.windows.scratchpads();
     if (root->m_workspace != nullptr) {
       setWorkspace(root->m_workspace, false);
     } else if (
