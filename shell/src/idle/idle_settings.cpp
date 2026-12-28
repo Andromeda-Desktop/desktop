@@ -268,7 +268,7 @@ const Schema<IdleSettings>& idleSettingsSchema() {
 
 const andromeda::config::FeatureSettings& idleFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<IdleSettings>(
-      "", "idle", "location", idleSettingsSchema(), resolveIdleSettings, nullptr, nullptr,
+      andromeda::config::RootPlace::AfterStore, "idle", idleSettingsSchema(), resolveIdleSettings, nullptr, nullptr,
       {.key = kBehaviorKey, .orderKey = kBehaviorOrderKey}
   );
   return feature;

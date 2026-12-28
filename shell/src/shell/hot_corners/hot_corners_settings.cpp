@@ -45,7 +45,7 @@ const Schema<HotCornersConfig>& hotCornersSettingsSchema() {
 
 const andromeda::config::FeatureSettings& hotCornersFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<HotCornersConfig>(
-      "", "hot_corners", "desktop_icons", hotCornersSettingsSchema()
+      andromeda::config::RootPlace::AfterStore, "hot_corners", hotCornersSettingsSchema()
   );
   return feature;
 }

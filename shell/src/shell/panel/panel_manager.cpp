@@ -21,6 +21,7 @@
 #include "bar/bar_reserved_zone.h"
 #include "shell/chrome_edges.h"
 #include "shell/panel/panel.h"
+#include "shell/panel/panel_settings.h"
 #include "shell/panel/panel_surface_style.h"
 #include "shell/screen_position.h"
 #include "ui/surface_shadow.h"
@@ -309,7 +310,7 @@ namespace {
     if (configService == nullptr) {
       return "auto";
     }
-    const auto& pc = configService->config().shell.panel;
+    const auto& pc = panelSettings(configService->config());
     if (panelId == "launcher") {
       return pc.launcherPosition;
     }
@@ -366,7 +367,7 @@ namespace {
       return false;
     }
     if (panelId == "control-center") {
-      return configService->config().shell.panel.openNearClickControlCenter;
+      return panelSettings(configService->config()).openNearClickControlCenter;
     }
     return false;
   }
@@ -868,7 +869,7 @@ void PanelManager::openPanel(const std::string& panelId, PanelOpenRequest reques
   const float pastY = request.sourceRect[3] + Tokens::spaceChromeGap;
   m_morphSourceRect[0] += isLeft ? pastX : (isRight ? -pastX : 0.0F);
   m_morphSourceRect[1] += (isLeft || isRight) ? 0.0F : (isBottom ? -pastY : pastY);
-  const std::int32_t panelGap = m_config->config().shell.panel.floatingOffset;
+  const std::int32_t panelGap = panelSettings(m_config->config()).floatingOffset;
   const auto screenPadding = static_cast<std::int32_t>(Style::spaceSm);
 
   std::int32_t resolvedOutputWidth = 0;

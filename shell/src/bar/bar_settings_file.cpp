@@ -280,8 +280,9 @@ const andromeda::config::FeatureSettings& barFeatureSettings() {
         .allowUnknownPaths = {},
         .knowsPath = isKnownBarPath,
     };
-    andromeda::config::FeatureSettings declared =
-        andromeda::config::declareRootSection<BarSettings>("", std::move(row), barSettingsEqual);
+    andromeda::config::FeatureSettings declared = andromeda::config::declareRootSection<BarSettings>(
+        andromeda::config::RootPlace::BeforeStore, std::move(row), barSettingsEqual
+    );
     declared.resolve = seedBar;
     declared.validate = validateBars;
     declared.overrides = barOverrideHooks();

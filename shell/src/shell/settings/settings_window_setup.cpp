@@ -23,6 +23,7 @@
 #include "ui/files/file_format.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "wallpaper/wallpaper_choices.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -1327,7 +1328,7 @@ void SettingsWindow::addSetupContent(float scale) {
         .dismissSelectDropdown = [this] { dismissOpenSelectDropdown(); },
         .registry = [this]() -> const std::vector<settings::SettingEntry>& { return m_settingsRegistry; },
         .config = [this]() -> const Config& { return m_config->config(); },
-        .wallpaper = [this] { return m_config->getDefaultWallpaperPath(); },
+        .wallpaper = [this] { return wallpaperChoices(*m_config).getDefaultWallpaperPath(); },
         .actions = [this]() -> std::span<const CompositorAction> {
           if (m_compositorSettings == nullptr) {
             return {};

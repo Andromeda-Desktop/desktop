@@ -30,6 +30,7 @@
 #include "shell/settings/duration_choices.h"
 #include "shell/settings/settings_choices.h"
 #include "wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_settings_schema.h"
 #include "system/sysmon_threshold_profile.h"
 #include "system/system_font.h"
 #include "theme/builtin_palettes.h"
@@ -264,18 +265,17 @@ namespace settings {
           std::move(select), "accent color colour highlight tint wallpaper custom theme"
       ));
     }
-    auto wallpaperRows =
-        generateSchemaEntries(andromeda::config::schema::wallpaperSchema(), cfg.wallpaper, {"wallpaper"});
+    auto wallpaperRows = generateSchemaEntries(wallpaperSettingsSchema(), wallpaperSettings(cfg), {"wallpaper"});
     auto automationRows = generateSchemaEntries(
-        andromeda::config::schema::wallpaperAutomationRowsSchema(), cfg.wallpaper.automation,
-        {"wallpaper", "automation"}
+        wallpaperAutomationRowsSchema(), wallpaperSettings(cfg).automation, {"wallpaper", "automation"}
     );
     const auto fillLeavesSpace = [](const Config& c) {
-      return c.wallpaper.fillMode == WallpaperFillMode::Center || c.wallpaper.fillMode == WallpaperFillMode::Fit;
+      return wallpaperSettings(c).fillMode == WallpaperFillMode::Center
+          || wallpaperSettings(c).fillMode == WallpaperFillMode::Fit;
     };
-    const auto slideshowOn = SettingVisibility{[](const Config& c) { return c.wallpaper.automation.enabled; }};
+    const auto slideshowOn = SettingVisibility{[](const Config& c) { return wallpaperSettings(c).automation.enabled; }};
     const auto byTheSun = [](const Config& c) {
-      return c.wallpaper.automation.order == WallpaperAutomationConfig::Order::TimeOfDay;
+      return wallpaperSettings(c).automation.order == WallpaperAutomationConfig::Order::TimeOfDay;
     };
     const bool severalDisplays =
         std::ranges::count_if(env.availableOutputs, [](const SelectOption& o) { return !o.value.empty(); }) > 1;
@@ -295,7 +295,7 @@ namespace settings {
         SettingsSection::Wallpaper, "directories", tr("settings.schema.wallpaper.directory.label"),
         tr("settings.schema.wallpaper.directory.description"), {"wallpaper", "directory"},
         TextSetting{
-            .value = cfg.wallpaper.directory,
+            .value = wallpaperSettings(cfg).directory,
             .placeholder = FileUtils::defaultPicturesDirectory().string(),
             .browseMode = TextSettingBrowseMode::SelectFolder,
             .browseFileExtensions = {}
@@ -306,7 +306,7 @@ namespace settings {
     const std::vector<std::string> perDisplayFolders{"wallpaper", "per_monitor_directories"};
     if (const auto it = std::ranges::find(entries, perDisplayFolders, &SettingEntry::path);
         it != entries.end() && !severalDisplays) {
-      it->visibleWhen = [](const Config& c) { return c.wallpaper.perMonitorDirectories; };
+      it->visibleWhen = [](const Config& c) { return wallpaperSettings(c).perMonitorDirectories; };
     }
     for (const auto& outputOpt : env.availableOutputs) {
       const std::string& connector = outputOpt.value;
@@ -321,13 +321,13 @@ namespace settings {
       };
       constexpr SettingsSection section = SettingsSection::Wallpaper;
       const WallpaperMonitorOverride* ovr = nullptr;
-      for (const auto& candidate : cfg.wallpaper.monitorOverrides) {
+      for (const auto& candidate : wallpaperSettings(cfg).monitorOverrides) {
         if (candidate.match == connector) {
           ovr = &candidate;
           break;
         }
       }
-      auto perMonOn = SettingVisibility{[](const Config& c) { return c.wallpaper.perMonitorDirectories; }};
+      auto perMonOn = SettingVisibility{[](const Config& c) { return wallpaperSettings(c).perMonitorDirectories; }};
       {
         auto e = makeEntry(
             section, "monitors", connector, tr("settings.schema.wallpaper.fill-color.label"), monitorPath("fill_color"),
@@ -391,7 +391,7 @@ namespace settings {
       }
     }
     {
-      const std::string choice = transitionChoice(cfg.wallpaper.transitions);
+      const std::string choice = transitionChoice(wallpaperSettings(cfg).transitions);
       std::vector<SelectOption> options{
           {std::string(kTransitionRandom), tr("settings.schema.wallpaper.transitions.random")}
       };
@@ -403,7 +403,7 @@ namespace settings {
         options.push_back({std::string(kTransitionSeveral), tr("settings.schema.wallpaper.transitions.several")});
       }
       SelectSetting select{std::move(options), choice};
-      select.groupedCommit = [stored = cfg.wallpaper.transitions](
+      select.groupedCommit = [stored = wallpaperSettings(cfg).transitions](
                                  std::string_view value, const std::vector<std::string>& primaryPath
                              ) {
         return std::vector<std::pair<std::vector<std::string>, ConfigOverrideValue>>{
@@ -422,10 +422,11 @@ namespace settings {
       auto row = makeEntry(
           SettingsSection::Wallpaper, "automation", tr("settings.schema.wallpaper.automation-interval.label"), {},
           {"wallpaper", "automation", "interval_seconds"},
-          durationSelect(kIntervals, cfg.wallpaper.automation.intervalSeconds, 1, {}), "rotate slideshow interval"
+          durationSelect(kIntervals, wallpaperSettings(cfg).automation.intervalSeconds, 1, {}),
+          "rotate slideshow interval"
       );
       row.visibleWhen = SettingVisibility{[byTheSun](const Config& c) {
-        return c.wallpaper.automation.enabled && !byTheSun(c);
+        return wallpaperSettings(c).automation.enabled && !byTheSun(c);
       }};
       entries.push_back(std::move(row));
     }
@@ -433,10 +434,11 @@ namespace settings {
     if (entries.back().path.back() == "order") {
       entries.back().visibleWhen = slideshowOn;
     }
-    for (const auto& [part, picture] : {std::pair{"morning", &cfg.wallpaper.automation.morning},
-                                        std::pair{"day", &cfg.wallpaper.automation.day},
-                                        std::pair{"evening", &cfg.wallpaper.automation.evening},
-                                        std::pair{"night", &cfg.wallpaper.automation.night}}) {
+    for (const auto& [part, picture] :
+         {std::pair{"morning", &wallpaperSettings(cfg).automation.morning},
+          std::pair{"day", &wallpaperSettings(cfg).automation.day},
+          std::pair{"evening", &wallpaperSettings(cfg).automation.evening},
+          std::pair{"night", &wallpaperSettings(cfg).automation.night}}) {
       auto row = makeEntry(
           SettingsSection::Wallpaper, "automation",
           tr(std::string("settings.schema.wallpaper.automation-") + part + ".label"), {},
@@ -450,7 +452,7 @@ namespace settings {
           "time of day dynamic sun picture"
       );
       row.visibleWhen = SettingVisibility{[byTheSun](const Config& c) {
-        return c.wallpaper.automation.enabled && byTheSun(c);
+        return wallpaperSettings(c).automation.enabled && byTheSun(c);
       }};
       entries.push_back(std::move(row));
     }

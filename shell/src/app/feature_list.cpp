@@ -1,7 +1,11 @@
 #include "alerts/battery_settings_schema.h"
 #include "bar/bar_settings_schema.h"
 #include "calendar/calendar_settings_schema.h"
+#include "capture/picture_text_settings_schema.h"
 #include "capture/screenshot_settings_schema.h"
+#include "dbus/mpris/mpris_settings_schema.h"
+#include "shell/greeter/greeter_sync_settings_schema.h"
+#include "shell/panel/panel_settings_schema.h"
 #include "config/accessibility_settings_schema.h"
 #include "config/feature_settings.h"
 #include "config/theme_settings_schema.h"
@@ -30,6 +34,7 @@
 #include "shell/osd/osd_settings_schema.h"
 #include "shell/osk/osk_settings_schema.h"
 #include "shell/switcher/window_switcher_settings_schema.h"
+#include "wallpaper/wallpaper_settings_schema.h"
 #include "widgets/plugin_setting_specs.h"
 
 #include <array>
@@ -37,40 +42,46 @@
 namespace andromeda::config {
 
   std::span<const FeatureSettings* const> featureSettings() {
+    // Root features stand in the order of the written file, those of [shell] in the order of its tables.
     static const std::array features{
         &barFeatureSettings(),
+        &settings::barWidgetsFeature(),
+        &storageFeatureSettings(),
+        &panelFeatureSettings(),
         &launcherFeatureSettings(),
         &windowSwitcherFeatureSettings(),
+        &mprisFeatureSettings(),
         &screenshotFeatureSettings(),
+        &pictureTextFeatureSettings(),
         &sessionFeatureSettings(),
-        &idleFeatureSettings(),
+        &greeterSyncFeatureSettings(),
+        &accessibilityFeatureSettings(),
+        &wallpaperFeatureSettings(),
+        &themeFeatureSettings(),
         &lockscreenFeatureSettings(),
         &notificationFeatureSettings(),
+        &osdFeatureSettings(),
+        &systemFeatureSettings(),
+        &weatherFeatureSettings(),
+        &calendarFeatureSettings(),
+        &notesFeatureSettings(),
+        &audioFeatureSettings(),
+        &brightnessFeatureSettings(),
+        &batteryFeatureSettings(),
+        &bluetoothFeatureSettings(),
+        &nightLightFeatureSettings(),
+        &locationFeatureSettings(),
+        &idleFeatureSettings(),
         &dockFeatureSettings(),
         &desktopIconsFeatureSettings(),
         &hotCornersFeatureSettings(),
         &onScreenKeyboardFeatureSettings(),
         &controlCenterFeatureSettings(),
-        &osdFeatureSettings(),
-        &systemFeatureSettings(),
-        &audioFeatureSettings(),
-        &batteryFeatureSettings(),
-        &bluetoothFeatureSettings(),
-        &settings::barWidgetsFeature(),
-        &storageFeatureSettings(),
-        &accessibilityFeatureSettings(),
         &scripting::pluginsFeature(),
         &settings::pluginSettingsFeature(),
+        &hooksFeatureSettings(),
         &desktop_settings::desktopWidgetsFeature(),
         &desktop_settings::lockscreenWidgetsFeature(),
-        &weatherFeatureSettings(),
-        &brightnessFeatureSettings(),
-        &nightLightFeatureSettings(),
-        &locationFeatureSettings(),
-        &notesFeatureSettings(),
-        &hooksFeatureSettings(),
-        &calendarFeatureSettings(),
-        &themeFeatureSettings(),
     };
     return features;
   }

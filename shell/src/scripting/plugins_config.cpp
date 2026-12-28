@@ -160,7 +160,7 @@ namespace scripting {
 
   const andromeda::config::FeatureSettings& pluginsFeature() {
     static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<PluginsConfig>(
-        "", "plugins", "control_center", pluginsSchema(), seedDefaultSources
+        andromeda::config::RootPlace::AfterStore, "plugins", pluginsSchema(), seedDefaultSources
     );
     return feature;
   }

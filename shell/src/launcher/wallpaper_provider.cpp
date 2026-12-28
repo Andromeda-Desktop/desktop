@@ -7,6 +7,7 @@
 #include "util/file_utils.h"
 #include "util/fuzzy_match.h"
 #include "util/string_utils.h"
+#include "wallpaper/wallpaper_choices.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
@@ -156,14 +157,15 @@ bool WallpaperProvider::activate(const LauncherResult& result) {
     return false;
   }
 
-  ConfigService::WallpaperBatch batch(*m_config);
+  WallpaperChoices& choices = wallpaperChoices(*m_config);
+  const WallpaperChoices::Batch batch(choices);
   if (m_wayland != nullptr) {
     for (const auto& out : m_wayland->outputs()) {
       if (!out.connectorName.empty()) {
-        m_config->setWallpaperPath(out.connectorName, result.id);
+        choices.setWallpaperPath(out.connectorName, result.id);
       }
     }
   }
-  m_config->setWallpaperPath(std::nullopt, result.id);
+  choices.setWallpaperPath(std::nullopt, result.id);
   return true;
 }

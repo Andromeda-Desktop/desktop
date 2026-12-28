@@ -33,7 +33,8 @@ const Schema<WeatherConfig>& weatherSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& weatherFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<WeatherConfig>("", "weather", "system", weatherSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<WeatherConfig>(
+      andromeda::config::RootPlace::AfterStore, "weather", weatherSettingsSchema()
+  );
   return feature;
 }

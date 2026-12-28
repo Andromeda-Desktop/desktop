@@ -2,6 +2,7 @@
 #include "core/deferred_call.h"
 #include "core/process/process.h"
 #include "dbus/mpris/mpris_service.h"
+#include "dbus/mpris/mpris_settings.h"
 #include "hooks/hook_settings.h"
 #include "hooks/legacy_env.h"
 #include "i18n/i18n.h"
@@ -348,12 +349,12 @@ void SettingsWindow::addServicesContent(
     return nullptr;
   };
 
-  const std::vector<std::string>& blacklist = m_config->config().shell.mpris.blacklist;
+  const std::vector<std::string>& blacklist = mprisSettings(m_config->config()).blacklist;
   const auto setHidden = [this](const MprisPlayerInfo& player, bool shown) {
     if (m_config == nullptr) {
       return;
     }
-    auto next = m_config->config().shell.mpris.blacklist;
+    auto next = mprisSettings(m_config->config()).blacklist;
     std::erase_if(next, [&](const std::string& token) { return mprisPlayerBlacklisted({token}, player); });
     if (!shown) {
       next.push_back(mprisPlayerBlacklistToken(player));

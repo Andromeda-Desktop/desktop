@@ -5,6 +5,8 @@
 #include "dbus/andromeda/wallpaper_bus_service.h"
 #include "dbus/session_bus.h"
 #include "test_check.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
@@ -73,6 +75,7 @@ int main() {
 
   SessionBus shell;
   ConfigService config;
+  const WallpaperChoices& choices = wallpaperChoices(config);
   std::vector<WaylandOutput> outputs(2);
   outputs[0].connectorName = "DP-1";
   outputs[1].connectorName = "HDMI-A-1";
@@ -103,12 +106,12 @@ int main() {
 
   // One output, then all of them.
   TEST_CHECK(ask(wire::kApply, std::string("DP-1"), first, false).empty());
-  TEST_CHECK(config.getWallpaperPath("DP-1") == first);
-  TEST_CHECK(config.getWallpaperPath("HDMI-A-1") != first);
+  TEST_CHECK(choices.getWallpaperPath("DP-1") == first);
+  TEST_CHECK(choices.getWallpaperPath("HDMI-A-1") != first);
   pump(shell, *client, [&told] { return told(wire::kOutputs); });
   TEST_CHECK(ask(wire::kApply, std::string(), second, false).empty());
-  TEST_CHECK(config.getWallpaperPath("DP-1") == second && config.getWallpaperPath("HDMI-A-1") == second);
-  TEST_CHECK(config.getDefaultWallpaperPath() == second);
+  TEST_CHECK(choices.getWallpaperPath("DP-1") == second && choices.getWallpaperPath("HDMI-A-1") == second);
+  TEST_CHECK(choices.getDefaultWallpaperPath() == second);
 
   // Refused input changes nothing.
   TEST_CHECK(ask(wire::kApply, std::string("DP-9"), first, false) == wire::kUnknownOutput);
@@ -117,19 +120,19 @@ int main() {
   TEST_CHECK(ask(wire::kApply, std::string(), (root / "pictures").string(), false) == wire::kBadPath);
   TEST_CHECK(ask(wire::kApply, std::string(), std::string("color:blue-ish"), false) == wire::kBadColor);
   TEST_CHECK(ask(wire::kApply, std::string(), "/" + std::string(wire::kMaxPathBytes, 'a'), false) == wire::kTooLong);
-  TEST_CHECK(config.getDefaultWallpaperPath() == second);
+  TEST_CHECK(choices.getDefaultWallpaperPath() == second);
   TEST_CHECK(ask(wire::kApply, std::string(), std::string("color:#102030"), false).empty());
-  TEST_CHECK(config.getDefaultWallpaperPath() == "color:#102030");
+  TEST_CHECK(choices.getDefaultWallpaperPath() == "color:#102030");
 
   signalled.clear();
   TEST_CHECK(ask(wire::kAddFavorite, std::string(), first).empty());
-  TEST_CHECK(config.isWallpaperFavorite(first));
+  TEST_CHECK(choices.isWallpaperFavorite(first));
   // Not the current wallpaper, so it brings no theme.
-  TEST_CHECK(!config.wallpaperFavorite(first)->themeMode.has_value());
+  TEST_CHECK(!choices.wallpaperFavorite(first)->themeMode.has_value());
   pump(shell, *client, [&told] { return told(wire::kFavorites); });
   std::filesystem::remove(first);
   TEST_CHECK(ask(wire::kRemoveFavorite, first).empty());
-  TEST_CHECK(!config.isWallpaperFavorite(first));
+  TEST_CHECK(!choices.isWallpaperFavorite(first));
 
   // A choice that is already the default is not written.
   TEST_CHECK(ask(wire::kSetView, std::string("name_asc"), false).empty());
@@ -141,7 +144,7 @@ int main() {
   TEST_CHECK(ask(wire::kSetView, std::string("by_size"), true) == wire::kBadValue);
 
   TEST_CHECK(ask(wire::kSetFillMode, std::string("fit")).empty());
-  TEST_CHECK(config.config().wallpaper.fillMode == WallpaperFillMode::Fit);
+  TEST_CHECK(wallpaperSettings(config.config()).fillMode == WallpaperFillMode::Fit);
   TEST_CHECK(ask(wire::kSetFillMode, std::string("tile")) == wire::kBadValue);
 
   std::filesystem::remove_all(root);

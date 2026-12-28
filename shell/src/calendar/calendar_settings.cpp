@@ -206,7 +206,8 @@ const Schema<CalendarConfig>& calendarSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& calendarFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<CalendarConfig>("", "calendar", "weather", calendarSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<CalendarConfig>(
+      andromeda::config::RootPlace::AfterStore, "calendar", calendarSettingsSchema()
+  );
   return feature;
 }

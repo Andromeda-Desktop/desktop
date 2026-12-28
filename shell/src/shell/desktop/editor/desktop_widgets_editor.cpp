@@ -34,6 +34,8 @@
 #include "ui/dialogs/file_dialog.h"
 #include "ui/palette.h"
 #include "ui/style.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/layer_surface.h"
 #include "wayland/wayland_connection.h"
 #include "wayland/wayland_seat.h"
@@ -200,7 +202,7 @@ namespace {
     if (custom.empty()) {
       return false;
     }
-    return custom != config->getWallpaperPath(std::string(connectorName));
+    return custom != wallpaperChoices(*config).getWallpaperPath(std::string(connectorName));
   }
 
   const WaylandOutput* outputAtGlobalPoint(const WaylandConnection& wayland, double globalX, double globalY) {
@@ -687,7 +689,7 @@ void DesktopWidgetsEditor::rebuildScene(OverlaySurface& surface) {
     auto wallpaper = std::make_unique<WallpaperNode>();
     surface.wallpaperPreview = wallpaper.get();
     wallpaper->setZIndex(-1);
-    const auto& wpConfig = m_config->config().wallpaper;
+    const auto& wpConfig = wallpaperSettings(m_config->config());
     wallpaper->setFillMode(wpConfig.fillMode);
     wallpaper->setFillColor(lockscreenWallpaperFillColor(wpConfig));
     wallpaper->setPosition(0.0F, 0.0F);

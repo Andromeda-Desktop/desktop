@@ -1,5 +1,6 @@
 #include "capture/screenshot_service.h"
 
+#include "capture/picture_text_settings.h"
 #include "cli/help.h"
 #include "cli/parse.h"
 #include "cli/schema.h"
@@ -568,7 +569,7 @@ void ScreenshotService::setTextReader(picture_text::Client& reader, std::functio
                 }
               },
           .copied = std::move(copied),
-          .keepBreaks = [this] { return m_configService.config().shell.pictureText.keepLineBreaks; },
+          .keepBreaks = [this] { return pictureTextSettings(m_configService.config()).keepLineBreaks; },
       }
   );
 }

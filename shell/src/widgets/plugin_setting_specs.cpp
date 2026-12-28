@@ -403,8 +403,9 @@ namespace settings {
           .allowUnknownPaths = {},
           .knowsPath = [](const std::vector<std::string>& path) { return path.size() <= 3; },
       };
-      andromeda::config::FeatureSettings declared =
-          andromeda::config::declareRootSection<PluginSettings>("plugins", std::move(row), pluginSettingsEqual);
+      andromeda::config::FeatureSettings declared = andromeda::config::declareRootSection<PluginSettings>(
+          andromeda::config::RootPlace::AfterStore, std::move(row), pluginSettingsEqual
+      );
       declared.validate = validatePluginSettings;
       declared.overrides = {.overrideInEffect = overrideInEffect};
       return declared;

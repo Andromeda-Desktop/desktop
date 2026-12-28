@@ -12,6 +12,7 @@
 #include "tests/test_check.h"
 #include "protocols/async_file_writer.h"
 #include "util/file_utils.h"
+#include "wallpaper/wallpaper_choices.h"
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
@@ -160,7 +161,7 @@ enabled = true
       TEST_CHECK(!config.features.get<DesktopWidgetsConfig>().enabled);
       TEST_CHECK(config.shell.avatarPath.empty());
       TEST_CHECK(!screenshotSettings(config).pipeToCommand);
-      TEST_CHECK(service.getDefaultWallpaperPath().ends_with("andromeda-wallpaper.png"));
+      TEST_CHECK(wallpaperChoices(service).getDefaultWallpaperPath().ends_with("andromeda-wallpaper.png"));
       for (const auto& commands : hooksSettings(config).commands) {
         TEST_CHECK(commands.empty());
       }

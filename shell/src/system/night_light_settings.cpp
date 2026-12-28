@@ -99,7 +99,8 @@ const Schema<NightLightConfig>& nightLightSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& nightLightFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<NightLightConfig>("", "nightlight", "bluetooth", nightLightSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<NightLightConfig>(
+      andromeda::config::RootPlace::AfterStore, "nightlight", nightLightSettingsSchema()
+  );
   return feature;
 }

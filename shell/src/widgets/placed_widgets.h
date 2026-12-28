@@ -167,8 +167,7 @@ namespace widgets {
   // The feature of one section. `kind` is a static; `settingsSchema` describes the section's plain keys.
   template <typename Section>
   andromeda::config::FeatureSettings declarePlacedSection(
-      const PlacedKind& kind, std::string_view after,
-      const andromeda::config::schema::Schema<Section>& (*settingsSchema)(),
+      const PlacedKind& kind, const andromeda::config::schema::Schema<Section>& (*settingsSchema)(),
       bool (*restore)(Config& candidate, const Config& active, std::string_view ownerPath)
   ) {
     namespace schema = andromeda::config::schema;
@@ -211,7 +210,7 @@ namespace widgets {
             },
     };
     andromeda::config::FeatureSettings declared = andromeda::config::declareRootSection<Section>(
-        after, std::move(row), +[](const Section& a, const Section& b) {
+        andromeda::config::RootPlace::AfterStore, std::move(row), +[](const Section& a, const Section& b) {
           return a.enabled == b.enabled
               && a.schemaVersion == b.schemaVersion
               && a.grid == b.grid

@@ -11,6 +11,7 @@
 #include "config/config_types.h"
 #include "launcher/launcher_settings.h"
 #include "shell/desktop_layout/desktop_layout.h"
+#include "shell/panel/panel_settings.h"
 #include "shell/settings/settings_registry.h"
 #include "util/file_utils.h"
 
@@ -92,7 +93,7 @@ namespace {
         bar.capsuleThickness, bar.widgetCapsuleRadius ? std::format("{}", *bar.widgetCapsuleRadius) : std::string("-"),
         widgetSetting(cfg, "status_battery", "show_label"), widgetSetting(cfg, "launcher_button", "glyph"),
         widgetSetting(cfg, "tray", "bar_slots"), static_cast<int>(launcherSettings(cfg).layout),
-        cfg.shell.panel.launcherPosition, cfg.shell.panel.floatingOffset
+        panelSettings(cfg).launcherPosition, panelSettings(cfg).floatingOffset
     );
   }
 

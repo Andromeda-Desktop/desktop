@@ -52,7 +52,8 @@ const Schema<StorageConfig>& storageSettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& storageFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<StorageConfig>("", "storage", "widget", storageSettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<StorageConfig>(
+      andromeda::config::RootPlace::BeforeStore, "storage", storageSettingsSchema()
+  );
   return feature;
 }

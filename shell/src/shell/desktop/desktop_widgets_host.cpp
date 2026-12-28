@@ -18,7 +18,9 @@
 #include "ui/builders.h"
 #include "ui/style.h"
 #include "util/plugin_id.h"
+#include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_depth.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/drag_and_drop.h"
 #include "wayland/layer_surface.h"
 #include "wayland/wayland_connection.h"
@@ -180,7 +182,7 @@ TextureCoverage DesktopWidgetsHost::wallpaperMaskCoverage(const std::string& out
   if (output == nullptr) {
     return {};
   }
-  return wallpaperTextureCoverage(m_wayland->outputs(), output->name, m_config->config().wallpaper.fillMode);
+  return wallpaperTextureCoverage(m_wayland->outputs(), output->name, wallpaperSettings(m_config->config()).fillMode);
 }
 
 void DesktopWidgetsHost::refreshWallpaperMasks() {
@@ -781,12 +783,13 @@ void DesktopWidgetsHost::updateWallpaperMask(DesktopWidgetInstance& instance) {
   if (maskIt == m_wallpaperMasks.end()
       || !maskIt->second.validated
       || output == nullptr
-      || m_config->getWallpaperPath(instance.placed.screen) != maskIt->second.descriptor.wallpaperPath) {
+      || wallpaperChoices(*m_config).getWallpaperPath(instance.placed.screen)
+          != maskIt->second.descriptor.wallpaperPath) {
     instance.surface->setWallpaperMask(std::nullopt);
     return;
   }
 
-  const auto fillMode = m_config->config().wallpaper.fillMode;
+  const auto fillMode = wallpaperSettings(m_config->config()).fillMode;
   maskIt->second.mask.setCoverage(wallpaperTextureCoverage(m_wayland->outputs(), output->name, fillMode));
   const TextureHandle texture = maskIt->second.mask.texture();
   if (!texture.valid() || texture.width <= 0 || texture.height <= 0) {

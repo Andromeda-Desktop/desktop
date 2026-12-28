@@ -50,6 +50,11 @@
 #include "shell/osk/osk_settings.h"
 #include "shell/switcher/window_switcher_settings.h"
 #include "util/plugin_id.h"
+#include "capture/picture_text_settings.h"
+#include "dbus/mpris/mpris_settings.h"
+#include "shell/greeter/greeter_sync_settings.h"
+#include "shell/panel/panel_settings.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
@@ -449,18 +454,19 @@ not_a_setting = true
         {"dim", true, 60, "lock", "", "", true},
         {"off", false, 300, "screen_off", "", "", true, 30},
     };
-    c.wallpaper.enabled = false;
-    c.wallpaper.fillColor = colorSpecFromConfigString("#ff8800");
-    c.wallpaper.transitions = {WallpaperTransition::Wipe, WallpaperTransition::Zoom};
-    c.wallpaper.directory = "/srv/wallpapers"; // absolute: expandUserPath leaves it unchanged
-    c.wallpaper.automation.enabled = true;
-    c.wallpaper.automation.intervalSeconds = 30;
-    c.wallpaper.automation.order = WallpaperAutomationConfig::Order::TimeOfDay;
-    c.wallpaper.automation.morning = "/pictures/morning.jpg";
-    c.wallpaper.automation.day = "/pictures/day.jpg";
-    c.wallpaper.automation.evening = "/pictures/evening.jpg";
-    c.wallpaper.automation.night = "/pictures/night.jpg";
-    c.wallpaper.monitorOverrides = {
+    auto& wallpaper = c.features.get<WallpaperConfig>();
+    wallpaper.enabled = false;
+    wallpaper.fillColor = colorSpecFromConfigString("#ff8800");
+    wallpaper.transitions = {WallpaperTransition::Wipe, WallpaperTransition::Zoom};
+    wallpaper.directory = "/srv/wallpapers"; // absolute: expandUserPath leaves it unchanged
+    wallpaper.automation.enabled = true;
+    wallpaper.automation.intervalSeconds = 30;
+    wallpaper.automation.order = WallpaperAutomationConfig::Order::TimeOfDay;
+    wallpaper.automation.morning = "/pictures/morning.jpg";
+    wallpaper.automation.day = "/pictures/day.jpg";
+    wallpaper.automation.evening = "/pictures/evening.jpg";
+    wallpaper.automation.night = "/pictures/night.jpg";
+    wallpaper.monitorOverrides = {
         {"DP-1", true, colorSpecFromConfigString("#00ff00"), std::string("/srv/wp1"), std::nullopt, std::nullopt},
     };
     c.features.get<AccessibilityConfig>().uiScale = 1.25F;
@@ -474,7 +480,7 @@ not_a_setting = true
     c.features.get<StorageConfig>().keyFile = "/run/agenix/noctalia-storage-key";
     c.shell.avatarPath = "/home/u/face.png";
     c.shell.settingsWindowTranslucent = true;
-    c.shell.panel.controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
+    c.shell.features.get<ShellPanelConfig>().controlCenterPlacement = PanelPlacement::Attached; // Keep an explicit join across a round trip.
     auto& launcher = c.shell.features.get<LauncherSettings>();
     launcher.layout = LauncherLayout::Simple;
     launcher.width = 680;
@@ -497,14 +503,14 @@ not_a_setting = true
     auto& windowSwitcher = c.shell.features.get<WindowSwitcherSettings>();
     windowSwitcher.style = WindowSwitcherStyle::Compact;
     windowSwitcher.mru = true;
-    c.shell.mpris.blacklist = {"firefox"};
+    c.shell.features.get<MprisConfig>().blacklist = {"firefox"};
     auto& screenshot = c.shell.features.get<ScreenshotSettings>();
     screenshot.directory = "/shots";
     screenshot.pipeToCommand = true;
     screenshot.appendModeSuffix = false;
     screenshot.format = ScreenshotFormat::Webp;
-    c.shell.pictureText.keepLineBreaks = false;
-    c.shell.pictureText.selectInViewer = false;
+    c.shell.features.get<PictureTextConfig>().keepLineBreaks = false;
+    c.shell.features.get<PictureTextConfig>().selectInViewer = false;
     auto& session = c.shell.features.get<SessionSettings>();
     session.actions = {
         SessionAction{

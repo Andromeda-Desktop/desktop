@@ -64,7 +64,7 @@ const Schema<AccessibilityConfig>& accessibilitySettingsSchema() {
 
 const andromeda::config::FeatureSettings& accessibilityFeatureSettings() {
   static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<AccessibilityConfig>(
-      "", "accessibility", "shell", accessibilitySettingsSchema()
+      andromeda::config::RootPlace::AfterStore, "accessibility", accessibilitySettingsSchema()
   );
   return feature;
 }

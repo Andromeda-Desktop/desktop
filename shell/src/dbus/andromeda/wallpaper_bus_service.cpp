@@ -7,8 +7,10 @@
 #include "dbus/session_bus.h"
 #include "render/core/color.h"
 #include "ui/palette.h"
+#include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_paths.h"
 #include "wallpaper/wallpaper_selection.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
 
 #include <algorithm>
@@ -145,7 +147,7 @@ WallpaperBusService::State WallpaperBusService::state() const {
 }
 
 wallpaper_wire::Selection WallpaperBusService::selection(const std::string& connector) const {
-  const WallpaperConfig& config = m_config.config().wallpaper;
+  const WallpaperConfig& config = wallpaperSettings(m_config.config());
   const auto& outputs = m_outputs();
   const std::string current = wallpaper::selectionWallpaper(m_config, connector);
 
@@ -186,12 +188,12 @@ std::vector<wallpaper_wire::Selection> WallpaperBusService::outputSelections() c
 }
 
 std::string WallpaperBusService::fillMode() const {
-  return std::string(enumToKey(kWallpaperFillModes, m_config.config().wallpaper.fillMode));
+  return std::string(enumToKey(kWallpaperFillModes, wallpaperSettings(m_config.config()).fillMode));
 }
 
 std::vector<wallpaper_wire::Favorite> WallpaperBusService::favorites() const {
   std::vector<wire::Favorite> favorites;
-  for (const auto& favorite : m_config.wallpaperFavorites()) {
+  for (const auto& favorite : wallpaperChoices(m_config).wallpaperFavorites()) {
     const std::string theme = favorite.themeMode == ThemeMode::Light ? "light"
         : favorite.themeMode == ThemeMode::Dark                      ? "dark"
                                                                      : "";
@@ -240,7 +242,7 @@ void WallpaperBusService::setFillMode(const std::string& mode) {
 void WallpaperBusService::addFavorite(const std::string& output, const std::string& path) {
   requireOutput(output);
   requirePicture(path);
-  if (m_config.isWallpaperFavorite(path)) {
+  if (wallpaperChoices(m_config).isWallpaperFavorite(path)) {
     return;
   }
   std::optional<WallpaperFavorite> preset;
@@ -249,14 +251,14 @@ void WallpaperBusService::addFavorite(const std::string& output, const std::stri
     preset = WallpaperFavorite{};
     preset->themeMode = themeSettings(m_config.config()).mode;
   }
-  m_config.addWallpaperFavorite(path, preset);
+  wallpaperChoices(m_config).addWallpaperFavorite(path, preset);
   refresh();
 }
 
 // A favourite whose file is gone can still be removed.
 void WallpaperBusService::removeFavorite(const std::string& path) {
   (void)requireWellFormed(path);
-  m_config.removeWallpaperFavorite(path);
+  wallpaperChoices(m_config).removeWallpaperFavorite(path);
   refresh();
 }
 

@@ -142,6 +142,7 @@
 #include "shell/control_center/control_center_panel.h"
 #include "shell/display_mode/display_mode_panel.h"
 #include "shell/greeter/greeter_appearance_sync.h"
+#include "shell/greeter/greeter_sync_settings.h"
 #include "shell/hover_click/hover_click_panel.h"
 #include "shell/large_text/large_text.h"
 #include "shell/launcher/launcher.h"
@@ -203,6 +204,7 @@
 #include "util/file_utils.h"
 #include "util/string_utils.h"
 #include "wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "widgets/placed_widgets.h"
 #include "widgets/plugin_setting_specs.h"
 
@@ -439,7 +441,7 @@ void Application::initUiRenderSurfacesAndSettings() {
   });
   m_settingsWindow.setSyncGreeterAppearance(
       [this] { m_greeterSync.sync(); },
-      [this] { return greeter::appearanceSyncAvailable(m_configService.config().shell.greeterSync); }
+      [this] { return greeter::appearanceSyncAvailable(greeterSyncSettings(m_configService.config())); }
   );
   m_settingsWindow.setWallpaperAccent([this] {
     refreshWallpaperAccent(true);
@@ -1251,7 +1253,7 @@ void Application::initPanelManagerAndPanels() {
       const ThemeMode mode = wallpaper::effectiveThemeMode(
           shellThemeMode(themeSettings(m_configService.config())), m_themeService.isLightMode()
       );
-      return wallpaper::resolveGlobalWallpaperDirectory(m_configService.config().wallpaper, mode);
+      return wallpaper::resolveGlobalWallpaperDirectory(wallpaperSettings(m_configService.config()), mode);
     }));
     launcherPanel->addProvider(std::make_unique<WindowProvider>(&m_compositorPlatform));
     launcherPanel->addProvider(std::make_unique<MenuProvider>(

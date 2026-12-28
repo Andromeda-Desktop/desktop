@@ -34,6 +34,8 @@
 #include "wallpaper/wallpaper_geometry.h"
 #include "ui/palette.h"
 #include "compositors/shell_wayland_connection.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
@@ -598,7 +600,9 @@ void LockScreen::onThemeChanged() {
   for (auto& instance : m_instances) {
     if (instance.surface != nullptr) {
       if (m_configService != nullptr) {
-        instance.surface->setWallpaperFillColor(resolveWallpaperFillColor(m_configService->config().wallpaper));
+        instance.surface->setWallpaperFillColor(
+            resolveWallpaperFillColor(wallpaperSettings(m_configService->config()))
+        );
       }
       instance.surface->onThemeChanged();
     }
@@ -1869,10 +1873,10 @@ std::string LockScreen::wallpaperPathForOutput(const std::string& connectorName)
   if (!customWallpaper.empty() && !desktop) {
     return customWallpaper;
   }
-  if (!config.wallpaper.enabled) {
+  if (!wallpaperSettings(config).enabled) {
     return {};
   }
-  return m_configService->getWallpaperPath(connectorName);
+  return wallpaperChoices(*m_configService).getWallpaperPath(connectorName);
 }
 
 std::string LockScreen::liveWallpaperType(const std::string& path) {
@@ -1896,14 +1900,17 @@ void LockScreen::applyWallpaperPath(LockSurface& surface, const std::string& con
   }
   // The helper draws a live wallpaper above this one; until its first frame the desktop look shows.
   const auto& config = m_configService->config();
-  surface.setWallpaperPath(config.wallpaper.enabled ? m_configService->getWallpaperPath(connectorName) : std::string{});
+  surface.setWallpaperPath(
+      wallpaperSettings(config).enabled ? wallpaperChoices(*m_configService).getWallpaperPath(connectorName)
+                                        : std::string{}
+  );
 }
 
 void LockScreen::applyWallpaperStyleToSurfaces() {
   if (!isActive() || m_configService == nullptr) {
     return;
   }
-  const auto& wallpaperConfig = m_configService->config().wallpaper;
+  const auto& wallpaperConfig = wallpaperSettings(m_configService->config());
   const WallpaperFillMode fillMode = wallpaperConfig.fillMode;
   const Color fillColor = resolveWallpaperFillColor(wallpaperConfig);
   for (auto& instance : m_instances) {
@@ -1937,14 +1944,14 @@ void LockScreen::createInstance(const WaylandOutput& output) {
   surface->setOutputKey(desktop_widgets::outputKey(output));
   if (m_configService != nullptr) {
     applyWallpaperPath(*surface, output.connectorName);
-    const WallpaperFillMode fillMode = m_configService->config().wallpaper.fillMode;
+    const WallpaperFillMode fillMode = wallpaperSettings(m_configService->config()).fillMode;
     surface->setWallpaperFillMode(fillMode);
     surface->setWallpaperCoverage(wallpaperTextureCoverage(m_wayland->outputs(), output.name, fillMode));
     surface->setWallpaperSpan(
         fillMode == WallpaperFillMode::Span ? computeWallpaperSpanParams(m_wayland->outputs(), output.name)
                                             : WallpaperSpanParams{}
     );
-    surface->setWallpaperFillColor(resolveWallpaperFillColor(m_configService->config().wallpaper));
+    surface->setWallpaperFillColor(resolveWallpaperFillColor(wallpaperSettings(m_configService->config())));
   }
   if (auto captureIt = m_desktopCaptures.find(output.output); captureIt != m_desktopCaptures.end()) {
     surface->setDesktopCapture(std::move(captureIt->second));

@@ -51,6 +51,7 @@
 #include "scripting/plugins_config.h"
 #include "session/session_settings.h"
 #include "shell/desktop_layout/desktop_layout.h"
+#include "shell/greeter/greeter_sync_settings.h"
 #include "shell/lockscreen/lock_screen.h"
 #include "shell/lockscreen/lock_thumbnail.h"
 #include "shell/hot_corners/hot_corners_settings_schema.h"
@@ -98,6 +99,8 @@
 #include "ui/style.h"
 #include "util/string_utils.h"
 #include "util/sys_utils.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings_schema.h"
 #include "wayland/toplevel_surface.h"
 #include "widgets/font_family_catalog.h"
 #include "widgets/placed_widgets.h"
@@ -475,7 +478,7 @@ namespace {
       return schema::writeTable(themeSettings(cfg), themeSettingsSchema());
     }
     if (section == "wallpaper") {
-      return schema::writeTable(cfg.wallpaper, schema::wallpaperSchema());
+      return schema::writeTable(wallpaperSettings(cfg), wallpaperSettingsSchema());
     }
     if (section == "weather") {
       return schema::writeTable(weatherSettings(cfg), weatherSettingsSchema());
@@ -1489,7 +1492,7 @@ std::vector<const settings::SettingEntry*> SettingsWindow::shownRows() const {
 }
 
 std::string SettingsWindow::pictureWallpaper() const {
-  std::string path = m_config != nullptr ? m_config->getWallpaperPath({}) : std::string{};
+  std::string path = m_config != nullptr ? wallpaperChoices(*m_config).getWallpaperPath({}) : std::string{};
   return path.starts_with("color:") ? std::string{} : path;
 }
 
@@ -2532,7 +2535,7 @@ void SettingsWindow::refreshSettingsRegistry(const Config& cfg) {
         .title = i18n::tr("settings.schema.shell.greeter-sync-auto.label"),
         .subtitle = i18n::tr("settings.schema.shell.greeter-sync-auto.description"),
         .path = {"shell", "greeter_sync", "auto_sync"},
-        .control = settings::ToggleSetting{cfg.shell.greeterSync.autoSync},
+        .control = settings::ToggleSetting{greeterSyncSettings(cfg).autoSync},
         .searchText = "greeter sync auto automatic",
     });
   }

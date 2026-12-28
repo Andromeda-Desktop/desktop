@@ -17,6 +17,8 @@
 #include "shell/desktop/desktop_widgets_host.h"
 #include "shell/desktop/glass_clock_widget.h"
 #include "time/time_format.h"
+#include "wallpaper/wallpaper_choices.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "wayland/wayland_connection.h"
 #include "widgets/desktop_widget_layout.h"
 
@@ -135,7 +137,7 @@ void DesktopWidgetsController::initialize(const DesktopWidgetsControllerServices
         [this](const ConfigChangeSet& change) {
           // A mask is dropped when its output's wallpaper path changes, which is not part of the config.
           return !m_wallpaperMasks.empty()
-              || change.wallpaper
+              || change.changed<WallpaperConfig>()
               || change.changed<CalendarConfig>()
               || change.changed<AccessibilityConfig>()
               || change.changed<DesktopWidgetsConfig>()
@@ -254,7 +256,7 @@ void DesktopWidgetsController::setWallpaperMask(
     kLog.warn("rejected wallpaper mask for unknown output {}", outputName);
     return;
   }
-  if (m_config == nullptr || m_config->getWallpaperPath(outputName) != mask->wallpaperPath) {
+  if (m_config == nullptr || wallpaperChoices(*m_config).getWallpaperPath(outputName) != mask->wallpaperPath) {
     kLog.warn("rejected wallpaper mask for stale wallpaper on {}", outputName);
     return;
   }
@@ -288,7 +290,7 @@ void DesktopWidgetsController::pruneWallpaperMasks() {
     return;
   }
   const auto removed = std::erase_if(m_wallpaperMasks, [this](const auto& item) {
-    return m_config->getWallpaperPath(item.first) != item.second.wallpaperPath;
+    return wallpaperChoices(*m_config).getWallpaperPath(item.first) != item.second.wallpaperPath;
   });
   if (removed != 0) {
     syncWallpaperMasks();

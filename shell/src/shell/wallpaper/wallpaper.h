@@ -8,6 +8,7 @@
 #include "shell/wallpaper/wallpaper_shuffle_state.h"
 #include "system/day_night_schedule.h"
 #include "wallpaper/shown_wallpaper.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <chrono>
 #include <cstdint>

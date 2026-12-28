@@ -20,6 +20,7 @@
 #include "app/store_install_face.h"
 #include "application.h"
 #include "application_internal.h"
+#include "capture/picture_text_settings.h"
 #include "capture/screen_recorder.h"
 #include "compositors/andromeda/andromeda_audio_provider.h"
 #include "compositors/compositor_detect.h"
@@ -154,7 +155,9 @@
 #include "ui/style.h"
 #include "util/file_utils.h"
 #include "util/string_utils.h"
+#include "wallpaper/wallpaper_choices.h"
 #include "wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_settings.h"
 
 #include <mutex>
 #include <atomic>
@@ -841,7 +844,7 @@ void Application::refreshWallpaperAccent(bool forSettingsRow) {
         m_wallpaperAccent
     );
   }
-  const std::string path = m_configService.getPaletteWallpaperPath();
+  const std::string path = wallpaperChoices(m_configService).getPaletteWallpaperPath();
   if (path.empty() || path == m_wallpaperAccentPath || (!fromWallpaper && !forSettingsRow)) {
     return;
   }
@@ -953,7 +956,7 @@ void Application::initStyleThemeAndWayland() {
     // Wallpapers are a shell surface, so they follow Noctalia's own mode.
     const ThemeMode mode = m_themeService.isLightMode() ? ThemeMode::Light : ThemeMode::Dark;
     m_scriptApi.setWallpaperDirectory(
-        wallpaper::resolveGlobalWallpaperDirectory(m_configService.config().wallpaper, mode)
+        wallpaper::resolveGlobalWallpaperDirectory(wallpaperSettings(m_configService.config()), mode)
     );
   };
 
@@ -982,7 +985,9 @@ void Application::initStyleThemeAndWayland() {
           .scale = out.scale,
           .focused = out.output == focused,
       });
-      wallpaperPaths.insert_or_assign(out.connectorName, m_configService.getWallpaperPath(out.connectorName));
+      wallpaperPaths.insert_or_assign(
+          out.connectorName, wallpaperChoices(m_configService).getWallpaperPath(out.connectorName)
+      );
     }
     m_scriptApi.setOutputs(std::move(infos));
     m_scriptApi.setWallpaperPaths(std::move(wallpaperPaths));
@@ -1143,7 +1148,8 @@ void Application::initStyleThemeAndWayland() {
       m_settingsPortal->setLanguage(config.shell.lang);
       m_settingsPortal->setClock(formatIs24Hour(config.shell.timeFormat));
       m_settingsPortal->setNoteReminders(notesSettings(config).reminders);
-      m_settingsPortal->setPictureText(config.shell.pictureText.keepLineBreaks, config.shell.pictureText.selectInViewer);
+      const PictureTextConfig& pictureText = pictureTextSettings(config);
+      m_settingsPortal->setPictureText(pictureText.keepLineBreaks, pictureText.selectInViewer);
       m_settingsPortal->publish();
     };
     publishAppSettings();
@@ -1153,8 +1159,8 @@ void Application::initStyleThemeAndWayland() {
             return std::tie(
                 accessibilitySettings(config).uiScale, accessibilitySettings(config).textScale,
                 config.shell.cornerRadiusScale, config.shell.lang, config.shell.timeFormat,
-                notesSettings(config).reminders, config.shell.pictureText.keepLineBreaks,
-                config.shell.pictureText.selectInViewer
+                notesSettings(config).reminders, pictureTextSettings(config).keepLineBreaks,
+                pictureTextSettings(config).selectInViewer
             );
           });
         },
@@ -1185,13 +1191,13 @@ void Application::initStyleThemeAndWayland() {
   m_configService.addReloadCallback(
       // The directory follows the light or dark mode too.
       [](const ConfigChangeSet& change) {
-        return change.wallpaper || change.changed<ThemeConfig>() || change.changed<LocationConfig>();
+        return change.changed<WallpaperConfig>() || change.changed<ThemeConfig>() || change.changed<LocationConfig>();
       },
       syncScriptApiWallpaperDirectory, "wallpaper-directory"
   );
   m_configService.addReloadCallback(
       [](const ConfigChangeSet& change) {
-        return change.wallpaper || change.changed<ThemeConfig>() || change.changed<LocationConfig>();
+        return change.changed<WallpaperConfig>() || change.changed<ThemeConfig>() || change.changed<LocationConfig>();
       },
       [this] { refreshWallpaperBus(); }, "wallpaper-bus"
   );
@@ -1320,7 +1326,7 @@ void Application::initWallpaperDepth() {
       // Accessibility and theme decide reduced transparency.
       [](const ConfigChangeSet& change) {
         return change.changed<LockscreenConfig>()
-            || change.wallpaper
+            || change.changed<WallpaperConfig>()
             || change.changed<AccessibilityConfig>()
             || change.changed<ThemeConfig>();
       },
@@ -1615,7 +1621,7 @@ void Application::initAuxServicesAndHooks() {
       [](const ConfigChangeSet& change) { return change.changed<ThemeConfig>(); }, [this] { refreshWallpaperAccent(); },
       "wallpaper-accent"
   );
-  m_configService.setWallpaperChangeCallback([this] {
+  wallpaperChoices(m_configService).setWallpaperChangeCallback([this] {
     refreshWallpaperAccent();
     const auto wallpaperChanges = m_wallpaper.onStateChange();
     if (m_syncScriptApiOutputs) {
@@ -1634,7 +1640,7 @@ void Application::initAuxServicesAndHooks() {
       );
     };
     if (wallpaperChanges.empty()) {
-      fireWallpaperChangedHook(m_configService.getPaletteWallpaperPath(), {});
+      fireWallpaperChangedHook(wallpaperChoices(m_configService).getPaletteWallpaperPath(), {});
     } else {
       for (const auto& change : wallpaperChanges) {
         fireWallpaperChangedHook(change.path, change.connector);

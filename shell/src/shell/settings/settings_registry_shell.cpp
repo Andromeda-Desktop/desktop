@@ -22,6 +22,7 @@
 #include "shell/settings/duration_choices.h"
 #include "shell/switcher/window_switcher_settings_schema.h"
 #include "wallpaper/wallpaper_paths.h"
+#include "wallpaper/wallpaper_settings.h"
 #include "system/sysmon_threshold_profile.h"
 #include "theme/builtin_palettes.h"
 #include "ui/app_icon_colorization.h"
@@ -131,7 +132,7 @@ namespace settings {
               .browseMode = TextSettingBrowseMode::OpenFile,
               .browseFileExtensions = DirectoryScanner::imageExtensionFilter(true),
               .browseFallbackDirectory = wallpaper::resolveGlobalWallpaperDirectory(
-                  cfg.wallpaper,
+                  wallpaperSettings(cfg),
                   wallpaper::effectiveThemeMode(
                       shellThemeMode(themeSettings(cfg)), shellThemeMode(themeSettings(cfg)) == ThemeMode::Light
                   )

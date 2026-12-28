@@ -68,7 +68,8 @@ const Schema<BatteryConfig>& batterySettingsSchema() {
 }
 
 const andromeda::config::FeatureSettings& batteryFeatureSettings() {
-  static const andromeda::config::FeatureSettings feature =
-      andromeda::config::declareSettings<BatteryConfig>("", "battery", "brightness", batterySettingsSchema());
+  static const andromeda::config::FeatureSettings feature = andromeda::config::declareSettings<BatteryConfig>(
+      andromeda::config::RootPlace::AfterStore, "battery", batterySettingsSchema()
+  );
   return feature;
 }
