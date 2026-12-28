@@ -742,6 +742,15 @@ test = "tests/e2e/lock_helper_crash.sh"
 build = "shell"
 
 [[feature]]
+name = "lock screen eye and logo"
+keywords = ["lock eye", "peeking eye", "lock logo", "eye", "logo motion", "mascot"]
+module = "shell"
+entry = ["shell/src/shell/auth/lock_eye_mind.cpp", "shell/src/shell/auth/lock_eye.cpp", "shell/src/shell/auth/logo_mark.cpp"]
+test = "shell/tests/lock_eye_test.cpp"
+build = "shell"
+notes = "lock_eye_mind.h decides what the eye does without drawing or a clock (lock_eye_mind_test); LockEye moves it. LOCK_EYE_FILM=<dir> build/lock_eye_test writes the frames of each state. The login screen has the whole logo (lockscreen.logo_on_login) and no eye of its own."
+
+[[feature]]
 name = "lock screen after crashes"
 keywords = ["plain lock", "simple lock screen", "lock keeps crashing", "lock recovery"]
 module = "shell"

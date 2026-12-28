@@ -2846,7 +2846,11 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 <tr>
 <td>logo</td>
-<td>the Andromeda logo without its tile (<code>lockscreen.logo</code>, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it</td>
+<td>the Andromeda logo without its tile (<code>lockscreen.logo</code>, off by default; on the login screen <code>lockscreen.logo_on_login</code>, on by default), the A 13.4 % of the output height (64 to 160), 24 above the date (Minimal: above the clock); it takes only free room and hides under 64. Glance and Split move the clock block down for it</td>
+</tr>
+<tr>
+<td>eye</td>
+<td>where the logo is off, its eye alone (<code>lockscreen.eye</code>, on by default), as large as on the logo; it stands over the top or bottom edge of the screen, away from the clock, the chrome and the field's texts, and takes no press. The login screen has none of its own</td>
 </tr>
 </tbody>
 </table>
@@ -3140,9 +3144,52 @@ listed in <code>deviations.md</code>). Values are at scale 1 on a 1280 x 800 out
 </tr>
 </tbody>
 </table>
-<p>Logo motion (<code>shell/auth/logo_motion.h</code>): after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
+<p>Logo motion (<code>shell/auth/logo_motion.h</code>), where the logo is on: after sleep the eye hops in from the left and lands on the A, the ring spins once and settles (4.7 s); the login
 screen plays two peeks over the bottom and top left edges first (9.4 s); every other lock shows it still. The greeting
 is written as the A draws itself. A typed key, click, touch or unlock ends it (200 ms). Reduce motion: a 300 ms fade.</p>
+<p>Eye motion (<code>shell/auth/lock_eye.h</code>, <code>lock_eye_mind.h</code>), where the logo is off:</p>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>The eye</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>waiting</td>
+<td>peeks 1.2 s after the lock screen comes up or the computer wakes, then 18 s and 45 s later, each time at another edge: up on <code>morph</code>, a look each way, a blink, down on <code>close</code> (2.6 s). Then it stays away until the user does something, so a lock screen left alone draws nothing</td>
+</tr>
+<tr>
+<td>the pointer moves</td>
+<td>comes up at an edge the pointer is not at and looks at it; goes 2.5 s after the pointer rests, and not back within 4 s</td>
+</tr>
+<tr>
+<td>typing, checking</td>
+<td>comes up under the password field and shuts its eyes tight (two flat lines) after 240 ms. It knows only that something is typed: no key and no length changes it</td>
+</tr>
+<tr>
+<td>wrong password</td>
+<td>opens its eyes and shakes its head with the field, on the same <code>snap</code></td>
+</tr>
+<tr>
+<td>unlock</td>
+<td>the logo's closed smile while it slips away; the unlock never waits for it</td>
+</tr>
+<tr>
+<td>on-screen keyboard open</td>
+<td>the top edge only</td>
+</tr>
+<tr>
+<td>power saver</td>
+<td>nothing on its own and nothing for the pointer; the rest stays</td>
+</tr>
+<tr>
+<td>reduced motion</td>
+<td>only while a password is typed: it fades in with its eyes shut, and out; no peeks, no shake</td>
+</tr>
+</tbody>
+</table>
 <p>Motion: lock and unlock P20; the auth sheet Grows on P5 springs; wrong password shake on snap; fail-delay
 countdown ticks without motion. Reduce motion: the sheet and the shake become fades.</p>
 <h3 id="ch-9-9-16-control-center">9.16 Control center</h3>

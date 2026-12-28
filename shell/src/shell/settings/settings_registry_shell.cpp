@@ -88,7 +88,12 @@ namespace settings {
       for (const auto* key : {"clock_style", "notification_content", "owner_message"}) {
         lockRow(key, andromedaOn);
       }
+      lockRow("eye", [](const Config& c) {
+        const LockscreenConfig& lock = lockscreenSettings(c);
+        return lock.enabled && lock.theme == "andromeda" && !lock.logo;
+      });
       lockRow("logo", andromedaOn);
+      lockRow("logo_on_login", andromedaOn);
       lockRow("greeting", andromedaOn);
       const SettingVisibility greetingOn = [](const Config& c) {
         const LockscreenConfig& lock = lockscreenSettings(c);
