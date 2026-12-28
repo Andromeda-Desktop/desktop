@@ -73,7 +73,7 @@ for card in /dev/dri/card*; do
 done
 # quickshare and link_mirror unshare a user and net namespace; the default seccomp profile refuses it.
 docker run --rm --security-opt seccomp=unconfined --user "$(id -u):$(id -g)" "${gpu[@]}" -e HOME=/tmp --cpus "${UBUNTU_BUILD_CPUS:-6}" -v "$OUT/src:/src" -w /src \
-  -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=3G -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/src/system/target" "${build_env[@]}" \
+  -v "$CACHE/ccache:/ccache" -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/src -e CCACHE_NOHASHDIR=1 -e CCACHE_MAXSIZE=3G -v "$CACHE/cargo:/tmp/.cargo" -v "$CACHE/target:/src/system/target" "${build_env[@]}" \
   -e USER="$(id -un)" -e E2E_PASSWORD=andromeda-e2e -e NOCTALIA -e SCRIPTS="${scripts[*]}" -e UBUNTU_E2E_SHARD -e PORTAL=/usr/libexec/xdg-desktop-portal "$IMAGE" bash -c '
   set -o pipefail
   step() { echo "time: $((SECONDS / 60))m$((SECONDS % 60))s $1"; }
