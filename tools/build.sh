@@ -38,6 +38,11 @@ done
 if [ "${1:-}" = meson ] && [[ "${2:-}" =~ ^(setup|configure)$ ]] && [[ -n "${3:-}" && "$3" != -* ]]; then
   dir=$(realpath -m "$3")
 fi
+# A new build dir with debug info gets the light kind: files, functions and lines for traces, no variables. An object
+# then takes a fifth of the space in ccache and its compiler a quarter less memory. CFLAGS=-g CXXFLAGS=-g gives all of it.
+if [ "${1:-} ${2:-}" = "meson setup" ] && [[ " $* " != *" --buildtype=plain "* && " $* " != *" --buildtype=release "* && " $* " != *" -Ddebug=false "* ]]; then
+  export CFLAGS=${CFLAGS:--g1} CXXFLAGS=${CXXFLAGS:--g1}
+fi
 key=$(printf '%s\0' "$PWD" "$@" | md5sum | cut -c1-16)
 
 # Inner stage: holds the dir lock (if any), skips a covered request, then takes the first free slot.
