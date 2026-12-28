@@ -789,8 +789,10 @@ namespace {
       }
       m_collapsed = collapsed;
       Flex* capsule = *search;
-      capsule->setMinWidth(collapsed ? iconWidth : searchMin);
-      capsule->setMaxWidth(collapsed ? iconWidth : searchMax);
+      // An open search takes the width the header leaves it, never one of its own (syncSearchMode).
+      const bool open = searchMode && searchMode();
+      capsule->setMinWidth(collapsed ? iconWidth : open ? 0.0F : searchMin);
+      capsule->setMaxWidth(collapsed ? iconWidth : open ? 0.0F : searchMax);
       capsule->setPadding(0.0F, collapsed ? 0.0F : searchPadding);
       capsule->setJustify(collapsed ? FlexJustify::Center : FlexJustify::Start);
       if (searchField != nullptr && *searchField != nullptr) {
@@ -824,10 +826,12 @@ namespace {
       };
       if (searchMode()) {
         setCollapsed(false);
-        show(t, true);
         for (std::size_t i = 0; i < kids.size(); ++i) {
           show(kids[i].get(), i == 0); // only the view switch stays beside the open search
         }
+        // And the switch only while it leaves the field its least width: iconWidth is the back button.
+        const float field = width - iconWidth - gap();
+        show(t, !kids.empty() && field - gap() - kids.front()->measure(renderer, {}).width >= searchMin);
         if (search != nullptr && *search != nullptr) {
           show(*search, true);
         }
@@ -1971,7 +1975,7 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   m_ui->slideFrom = 0.0F;
   m_ui->slideShown = 0.0F;
   m_ui->columnsFrom.reset();
-  // Mockup .tabs: 40 high, padding 4 8, gap 4; shown with 2 or more tabs.
+  // Mockup .tabs: 40 high, padding 4 8, gap 4.
   auto tabStrip = std::make_unique<TabStrip>();
   tabStrip->setDirection(FlexDirection::Horizontal);
   tabStrip->setAlign(FlexAlign::Center);
@@ -1984,7 +1988,8 @@ std::unique_ptr<Node> FileBrowser::buildContent(bool pathBar, bool crumbs) {
   content->addChild(std::move(tabStrip));
   // Mockup .findbar: 12 under the search field, 8 above the table header, gap 16; shown while the field has focus or
   // text. The header centres the field, so part of the 12 is already below it.
-  const float underField = (Tokens::componentWindowHeader - Tokens::sizeControlM) / 2.0F;
+  const float underField =
+      (Tokens::componentWindowHeader - Tokens::componentWindowHeaderTop - Tokens::sizeControlM) / 2.0F;
   content->addChild(ui::row({.out = &m_ui->chips, .align = FlexAlign::Center, .gap = Tokens::spaceP16 * s,
                              .visible = false}));
   m_ui->chips->setPadding((Tokens::spaceP12 - underField) * s, Tokens::spaceP16 * s, Tokens::spaceP8 * s,
@@ -2890,12 +2895,14 @@ void FileBrowser::refreshTabs() {
     tab->setDirection(FlexDirection::Horizontal);
     tab->setAlign(FlexAlign::Center);
     tab->setGap(Tokens::spaceP8 * s);
-    tab->setPadding(0.0F, Tokens::spaceP8 * s);
+    // A lone tab keeps the room of its close button, so it stays as it is when a second one brings the button.
+    const float closeRoom = m_tabs.size() < 2 ? (Tokens::spaceP8 + Tokens::spaceP20) * s : 0.0F;
+    tab->setPadding(0.0F, Tokens::spaceP8 * s + closeRoom, 0.0F, Tokens::spaceP8 * s);
     tab->setRadius(Style::scaledRadius(Tokens::radiusR8, s));
     tab->setFill(on ? clearColorSpec() : colorSpecFromRole(ColorRole::Fill1));
     tab->setMinHeight(Tokens::sizeControlM * s);
     tab->setMaxHeight(Tokens::sizeControlM * s);
-    tab->setFlexGrow(1.0F);
+    tab->setMaxWidth(Tokens::componentFilesTabWidth * s);
     const ColorSpec ink = colorSpecFromRole(on ? ColorRole::Label1 : ColorRole::Label2);
     tab->addChild(ui::glyph({.glyph = std::string("folder"), .glyphSize = Tokens::sizeSymbolInline * s, .color = ink}));
     tab->addChild(ui::label({.text = tabTitle(i), .fontSize = Style::fontSizeCaption * s, .fontWeight = FontWeight::Medium,

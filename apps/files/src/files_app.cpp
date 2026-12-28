@@ -782,7 +782,6 @@ AppWindow& FilesApp::createWindow() {
       .sidebarToggle = !photos,
       .sidebarResizable = !photos,
       .contentFollowsSize = true,
-      .headerTopInset = photos ? 0.0F : Tokens::spaceP4,
       .firstWidth = {.fraction = photos ? 0.0F : Tokens::componentFilesFirstWidthFraction,
                      .minimum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMinWidth),
                      .maximum = static_cast<std::uint32_t>(Tokens::componentFilesFirstMaxWidth)},

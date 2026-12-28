@@ -3,7 +3,8 @@
 # panel mode (2880x1800@120, scale 1.5), in the icons, list and Gallery views and with Get Info open. Shots go to
 # $OUT/<view>-<width>.png for the side-by-side review. Fails when:
 #   - the window does not reach a width (resize not applied),
-#   - a header part (title, tools, search, More, window buttons) overlaps another at any width,
+#   - a header part (title, tools, search, More, window buttons) overlaps another at any width, or once Ctrl+F opened the
+#     search there,
 #   - a frame callback takes more than 50 ms after the first frame (main-thread stall).
 set -euo pipefail
 OUT=${OUT:-$(pwd)/artifacts/files-layout}
@@ -104,6 +105,20 @@ for w in 1024 1440 800 640 480; do
   header_logged "$m" "$w"
   bad=$(header_overlap "$m")
   [[ -z $bad ]] || fail "at $w the header has $bad"
+done
+# An open search ends before the window buttons, also where it was folded to its circle. Narrowest first: at 480 it is.
+for w in 480 640 800 480; do
+  width "$w"
+  m=$(mark)
+  run wtype -s 200 -M ctrl -k f -m ctrl
+  wait_log "$m" "search mode on" || fail "Ctrl+F opened no search at $w"
+  shoot search "$w"
+  header_logged "$m" "the open search of $w"
+  bad=$(header_overlap "$m")
+  [[ -z $bad ]] || fail "at $w the open search has $bad"
+  m=$(mark)
+  run wtype -s 200 -k Escape
+  wait_log "$m" "search mode off" || fail "Escape did not close the search at $w"
 done
 action edit.select-all
 shoot selected 480 # the command bar at the narrowest width: icons with tooltips
