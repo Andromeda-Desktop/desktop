@@ -69,6 +69,12 @@ namespace shell::dock {
   // the icons before it plus half its own; the largest stays put and the rest spread out on both sides. sizes[i] is
   // icon i's rest main-axis size.
   [[nodiscard]] std::vector<float> hoverSpreadOffsets(const std::vector<float>& scales, const std::vector<float>& sizes);
+  struct MainSpan {
+    float start = 0.0F;
+    float end = 0.0F;
+  };
+  // The lens behind an icon drawn at `icon`: it keeps round it, its inset growing with it.
+  [[nodiscard]] MainSpan lensAround(MainSpan icon, float restSize, float restInset);
   [[nodiscard]] std::size_t dockLauncherButtonCount(DockLauncherPosition position);
   [[nodiscard]] std::size_t dockLauncherButtonCount(const DockSettings& cfg);
   // Cells drawn as a glyph (launcher without a custom image, trash), which use dockGlyphCellSize.

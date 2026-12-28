@@ -2032,6 +2032,7 @@ if build_tests
     'plugin_process',
     'plugin_source_locks',
     'plugin_source_paths',
+    'pixel_snap',
     'pixel_stream_client',
     'process',
     'qr_scan',

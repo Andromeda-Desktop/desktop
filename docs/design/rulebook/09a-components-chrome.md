@@ -79,7 +79,7 @@ bottom bar before this keeps its place.
 | open on another workspace | dot 3 label_2 on the same line |
 | app progress | bar 22 x 2 on that line, in place of the mark |
 | badge | h 13, danger, 700 8, inside the place's top right corner |
-| pointer | the icon under it grows as in the dock (its magnification, at most to 32, the width of a place) and its neighbours less, on the same curve. It grows up from its lower edge and stands up to 5 out of the pill, so its mark stays free; no place and no pill size changes. On open, and back on close. Off where the dock's magnification is off (user, 2026-12-28; until then the pill had only the fill) |
+| pointer | the dock's own motion, from the same code: the icon under it grows (the dock's magnification, at most to 32) and its neighbours less, and they move apart so the gaps stay even. The lens keeps round its icon as that grows and moves. The pill's ends go out with the icons, by up to half of the gap to the next pill (4): nothing beside the pill moves, the clock neither, and the icon under the pointer stays under it. An icon grows up from its lower edge and stands up to 5 out of the pill, as out of the dock, so its mark stays free. On open, and back on close; from there to the screen's edge the pointer is still on the pill. Off where the dock's magnification is off, and with reduced motion: then the fill (user, 2026-12-28) |
 | press | the place to 0.96 (P2) |
 | what changes | an app that opens grows into its place while the others and the pill make room on move; one that goes fades where it stood; a mark changes its shape and size on snap (user, 2026-12-28) |
 | order | an app keeps its place while it is there, whatever opens, closes or changes workspace; a new one comes last |

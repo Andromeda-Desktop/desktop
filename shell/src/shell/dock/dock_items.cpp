@@ -1299,13 +1299,13 @@ namespace shell::dock {
       const TooltipAnchorInsets in = scaledIconTooltipAnchor(area, edge, kCellPad, kCellPad, iSize, item.visualScale);
       const float k = iSize / shell::dock::designIconSize();
       const float drawn = vertical ? area->height() - in.top - in.bottom : area->width() - in.left - in.right;
-      const float inset = Tokens::componentDockLensInset * k * drawn / iSize;
       const float mainStart =
           vertical ? area->y() + area->translationY() + in.top : area->x() + area->translationX() + in.left;
       // Only the main axis grows: the dock does not thicken, so the magnified icon rises past a lens kept inside it.
       const float restInset = Tokens::componentDockLensInset * k;
+      const shell::dock::MainSpan lens = shell::dock::lensAround({mainStart, mainStart + drawn}, iSize, restInset);
       instance.lens.moveTo(
-          mainStart - inset, mainStart + drawn + inset, item.restCrossPos - restInset, iSize + 2.0F * restInset,
+          lens.start, lens.end, item.restCrossPos - restInset, iSize + 2.0F * restInset,
           Style::scaledRadius(Tokens::componentDockLensRadius, k), false
       );
     }
@@ -1572,6 +1572,12 @@ namespace shell::dock {
       }
       if (!instance.drag.active()) {
         syncHoveredTooltipAnchor(slot.area, cfg, slot.iconBaseX, slot.iconBaseY, slot.size, paintScale);
+      }
+    }
+
+    for (std::size_t itemIndex = 0; itemIndex < itemCount; ++itemIndex) {
+      if (Image* icon = instance.items[itemIndex].iconImage; icon != nullptr) {
+        icon->setSliding(zoomActive);
       }
     }
 

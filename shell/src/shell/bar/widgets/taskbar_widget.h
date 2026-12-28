@@ -157,6 +157,9 @@ public:
   [[nodiscard]] bool wantsBarHoverHighlight() const noexcept override { return false; }
   [[nodiscard]] bool isDock() const noexcept { return m_configOptions.dock; }
   [[nodiscard]] bool isWholeIsland() const noexcept override { return isDock(); }
+  [[nodiscard]] IslandSwell islandSwell() const noexcept override {
+    return {.start = m_motion.swell().start, .end = m_motion.swell().end};
+  }
   [[nodiscard]] bool noGapAroundMe() const noexcept override { return isDock(); }
   // For the dock-apps message: a line for each place, "app|state|unread|x,y".
   [[nodiscard]] std::string describeDock() const;
@@ -340,8 +343,8 @@ private:
   [[nodiscard]] static ModelComparison
   compareDockModels(const std::vector<TaskModel>& previous, const std::vector<TaskModel>& next);
   // The pointer is over `area`, a place of the dock; and it may have left the pill.
-  void pointDockAt(const InputArea& area, float localX);
-  void releaseDockPointer(const PointerEvent& event);
+  // Tells m_motion where the pointer is in the pill.
+  void trackDockPointer(const PointerEvent& event);
   void moveDockTile(const InputArea* area);
   void pressDockTile(const InputArea* area, bool down);
   void markWorkspacesShown(std::vector<TaskModel>& tasks, const std::vector<WorkspaceModel>& workspaces) const;

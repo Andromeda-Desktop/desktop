@@ -6,6 +6,7 @@
 #include "config/config_service.h"
 #include "core/deferred_call.h"
 #include "i18n/i18n.h"
+#include "render/animation/motion_service.h"
 #include "render/core/color.h"
 #include "render/core/renderer.h"
 #include "render/scene/accessible.h"
@@ -78,10 +79,28 @@ namespace {
   constexpr float kDockBadge = 13.0F;
   constexpr float kDockBadgeText = 8.0F;
   constexpr float kDockMoreDot = 6.0F;
-  // An icon under the pointer grows by as much as in the dock, up to the width of its place: it never reaches the next
-  // icon, which grows less.
+  // An icon under the pointer grows by as much as in the dock, up to 32: past the pill's top the bar has room for no more.
   constexpr float kDockIconZoom = 32.0F / 22.0F;
+  // The pill's ends move out for its grown icons by up to half of the gap to the next pill.
+  constexpr float kDockSwell = 0.5F;
   constexpr const char* kDockMorePlace = "+";
+
+  // The pictures of an icon: its image, and the hands on a clock's.
+  void addImages(Node* node, std::vector<Image*>& images) {
+    if (auto* image = dynamic_cast<Image*>(node); image != nullptr) {
+      images.push_back(image);
+    }
+    for (const auto& child : node->children()) {
+      addImages(child.get(), images);
+    }
+  }
+  [[nodiscard]] std::vector<Image*> imagesIn(Node* icon) {
+    std::vector<Image*> images;
+    if (icon != nullptr) {
+      addImages(icon, images);
+    }
+    return images;
+  }
 
   // The pane behind the app in use, and the lighter one under the pointer.
   struct DockLens {
@@ -481,6 +500,7 @@ void TaskbarWidget::placeDockTiles() {
         .name = tile.place,
         .tile = tile.area,
         .icon = tile.icon,
+        .images = imagesIn(tile.icon),
         .mark = tile.activeIndicator,
         .x = left + tile.area->x(),
     });
@@ -495,12 +515,14 @@ void TaskbarWidget::placeDockTiles() {
       std::move(places), m_root->width(),
       {
           .place = size,
+          .icon = m_taskTiles.empty() ? 0.0F : m_taskTiles.front().icon->width(),
           .lensInset = lens.x,
           .lensY = lens.y,
           .lensHeight = lens.height,
           .lensRadius = lens.radius,
           .markCentre = size - std::round(Tokens::spaceP2 * m_contentScale) - kDockMark * m_contentScale * 0.5F,
           .zoom = std::min(m_configOptions.dockMagnification, kDockIconZoom),
+          .swellRoom = kDockSwell * Tokens::componentIslandGap * m_contentScale,
       },
       dragged
   );
@@ -1681,7 +1703,7 @@ void TaskbarWidget::doLayout(Renderer& renderer, float containerWidth, float con
       }
       container->setFrameSize(m_motion.width(), m_root->height());
       container->setClipChildren(m_motion.resizing());
-      container->setClipOutset(0.0F, 0.0F, 0.0F, dockIconOverhang());
+      container->setClipOutset(dockIconOverhang(), dockIconOverhang(), 0.0F, dockIconOverhang());
       container->setVisible(!m_tasks.empty());
       container->setParticipatesInLayout(!m_tasks.empty());
     }
@@ -1831,7 +1853,9 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
   const bool showWindowTitle = m_showWindowTitle && windowTitleWidth > minWindowTitleWidth;
   const float tileWidthWithTitle = tileSize + (showWindowTitle ? windowTitleWidth + windowTitleGap : 0.0F);
 
-  auto attachHover = [this](InputArea& area, float width, float height, std::function<void(bool)> onHover = nullptr) {
+  // An icon that grows under the pointer says enough: a patch behind it would stay where the icon leaves.
+  auto attachHover = [this](InputArea& area, float width, float height, std::function<void(bool)> onHover = nullptr,
+                            bool grows = false) {
     // Running-bar mode (board 1) lights its cells with fill_2, as the buttons beside them.
     const bool cells = m_configOptions.runningBar;
     const DockLens lens = dockLens(width, height, m_contentScale);
@@ -1851,12 +1875,11 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
     auto* hoverBoxPtr = static_cast<Box*>(area.addChild(std::move(hoverBox)));
 
     auto progress = std::make_shared<float>(0.0F);
-    area.setOnEnter([this, hoverBoxPtr, progress, onHover, cells, place = &area](const InputArea::PointerData& data) {
-      pointDockAt(*place, data.localX);
+    area.setOnEnter([this, hoverBoxPtr, progress, onHover, cells, grows](const InputArea::PointerData&) {
       if (onHover) {
         onHover(true);
       }
-      if (m_animations == nullptr)
+      if (m_animations == nullptr || (grows && !MotionService::instance().reduced()))
         return;
       m_animations->cancelForOwner(hoverBoxPtr);
       const ColorSpec fill = cells ? colorSpecFromRole(ColorRole::Fill2) : widgetForegroundOr(colorSpecFromRole(ColorRole::Label1));
@@ -2021,7 +2044,6 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
                 >= Style::dragStartThreshold * m_contentScale) {
           m_touchHold = {};
         }
-        pointDockAt(*dragArea, data.localX);
         // Without the ownership check a plain hover would satisfy the distance check below and
         // start a drag on a tile nobody is holding.
         if (m_drag.area != dragArea) {
@@ -2181,7 +2203,8 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
         }
       });
       const std::string clockFace = task.icon.symbolic ? std::string() : shell::clockFacePath(task.icon.path);
-      const int decodeSize = static_cast<int>(std::round(iconSize));
+      // An icon that grows is decoded at twice its size: its half-size mip level is then the icon at rest, pixel for pixel.
+      const int decodeSize = static_cast<int>(std::round(iconSize)) * (isDock() && kDockIconZoom > 1.0F ? 2 : 1);
       const bool shown =
           image->load(
               renderer, clockFace.empty() ? task.icon.path : clockFace, {.targetSize = decodeSize, .mipmap = true}
@@ -2392,7 +2415,7 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       if (const TaskModel* near = entered && isDock() ? resolveTask(m_tasks, taskRef, m_taskVersion) : nullptr) {
         readAppMenus(*near, false);
       }
-    });
+    }, isDock() && m_configOptions.dockMagnification > 1.0F);
     m_taskTiles.back().hoverBox = hoverBox;
     if (m_configOptions.runningBar) {
       *pressBox = hoverBox;
@@ -2929,7 +2952,6 @@ void TaskbarWidget::buildTaskButtons(Renderer& renderer) {
       });
     }
     attachHover(*overflow, tileSize, tileSize);
-    overflow->setOnMotion([this, overflowPtr](const InputArea::PointerData& data) { pointDockAt(*overflowPtr, data.localX); });
     m_taskStrip->addChild(std::move(overflow));
   }
   if (fit.menuSlot) {
@@ -3982,30 +4004,31 @@ void TaskbarWidget::updateModels(bool combineWhenFull) {
   }
 }
 
-void TaskbarWidget::pointDockAt(const InputArea& area, float localX) {
-  if (isDock() && !m_drag.active) {
-    m_motion.pointAt(m_root->x() + m_taskStrip->x() + area.x() + localX);
+// The pill looks at the pointer itself and not through its icons: those move aside for it, and one that is built anew
+// under it is never told that it leaves. From an icon that is grown out of the pill to the screen's edge the pointer is
+// still on the pill, as on the dock.
+void TaskbarWidget::trackDockPointer(const PointerEvent& event) {
+  if (!isDock() || root() == nullptr || !root()->visible()) {
+    return;
   }
-}
-
-// The icon under the pointer may have been built anew meanwhile, and nothing tells the new one that the pointer leaves:
-// the pill looks itself.
-void TaskbarWidget::releaseDockPointer(const PointerEvent& event) {
-  if (!m_motion.pointed() || root() == nullptr) {
+  const bool moves = event.type == PointerEvent::Type::Enter || event.type == PointerEvent::Type::Motion;
+  if (!moves && event.type != PointerEvent::Type::Leave) {
     return;
   }
   float x = 0.0F;
   float y = 0.0F;
-  const bool over = event.type != PointerEvent::Type::Leave
+  const bool over = moves
       && Node::mapFromScene(root(), static_cast<float>(event.sx), static_cast<float>(event.sy), x, y) && x >= 0.0F
-      && y >= 0.0F && x < root()->width() && y < root()->height();
-  if (!over) {
+      && x < root()->width() && y >= (m_motion.pointed() ? -dockIconOverhang() : 0.0F);
+  if (over && !m_drag.active) {
+    m_motion.pointAt(x);
+  } else {
     m_motion.pointerLeft();
   }
 }
 
 bool TaskbarWidget::onPointerEvent(const PointerEvent& event) {
-  releaseDockPointer(event);
+  trackDockPointer(event);
   if (m_appMenu && event.type == PointerEvent::Type::Button && event.pressed) {
     m_previewOpenTimer.stop();
   }

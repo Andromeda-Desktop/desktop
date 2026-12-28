@@ -1025,7 +1025,8 @@ namespace {
 
     auto configureSlot = [&](Node* slot, float mainOffset, float mainSize) {
       slot->setClipChildren(true);
-      slot->setClipOutset(0.0F, 0.0F, 0.0F, dockIconRoom(instance.barConfig, isVertical));
+      const float room = dockIconRoom(instance.barConfig, isVertical);
+      slot->setClipOutset(room, 0.0F, 0.0F, room);
       if (isVertical) {
         slot->setPosition(0.0F, mainOffset);
         slot->setSize(slotCross, mainSize);
@@ -1539,7 +1540,8 @@ void Bar::buildScene(BarInstance& instance, std::uint32_t width, std::uint32_t h
   if (instance.contentClip != nullptr) {
     instance.contentClip->setPosition(barAreaX, barAreaY);
     instance.contentClip->setSize(barAreaW, barAreaH);
-    instance.contentClip->setClipOutset(0.0F, 0.0F, 0.0F, dockIconRoom(instance.barConfig, isVertical));
+    const float room = dockIconRoom(instance.barConfig, isVertical);
+    instance.contentClip->setClipOutset(room, 0.0F, 0.0F, room);
   }
 
   applyBarShadowStyle(instance, shadowConfig, w, h);

@@ -1,5 +1,6 @@
-// What moves in the dock's pill in the panel: the icon under the pointer rises and its neighbours a little less, and no
-// place moves for it; the lens travels to the next app and turns around without a jump; an app that opens or goes makes
+// What moves in the dock's pill in the panel: the icon under the pointer grows and its neighbours a little less, they move
+// apart for it, the lens keeps round its icon and the pill's ends go out a little, all without a step as the pointer
+// moves; the lens travels to the next app and turns around without a jump; an app that opens or goes makes
 // the places glide and the pill grow or shrink with them; marks change their shape. With reduced motion everything is
 // at its end at once.
 #include "dock/dock_geometry.h"
@@ -26,6 +27,8 @@ namespace {
   constexpr float kPad = 5.0F;
   constexpr float kZoom = 1.45F;
   constexpr float kLensInset = 1.0F;
+  constexpr float kIcon = 22.0F;
+  constexpr float kRoom = 4.0F;
   constexpr std::chrono::microseconds kFrame{16667};
 
   bool near(float a, float b, float by = 0.01F) { return std::abs(a - b) <= by; }
@@ -57,7 +60,7 @@ namespace {
         tile->setSize(kPlace, kPlace);
         tile->setPosition(x, 0.0F);
         auto icon = std::make_unique<Node>();
-        icon->setSize(22.0F, 22.0F);
+        icon->setSize(kIcon, kIcon);
         icons[app] = tile->addChild(std::move(icon));
         marks[app] = static_cast<Box*>(tile->addChild(std::make_unique<Box>()));
         tiles[app] = node.addChild(std::move(tile));
@@ -73,8 +76,8 @@ namespace {
       }
       motion.setPlaces(
           std::move(places), x + kPad,
-          {.place = kPlace, .lensInset = kLensInset, .lensY = 2.0F, .lensHeight = 28.0F, .lensRadius = 12.0F, .markCentre = 29.0F,
-           .zoom = kZoom},
+          {.place = kPlace, .icon = kIcon, .lensInset = kLensInset, .lensY = 2.0F, .lensHeight = 28.0F, .lensRadius = 12.0F, .markCentre = 29.0F,
+           .zoom = kZoom, .swellRoom = kRoom},
           false
       );
     }
@@ -89,6 +92,10 @@ namespace {
       }
       TEST_CHECK(!animations.hasActive());
     }
+    // The middle of the icon and its two sides, as drawn.
+    [[nodiscard]] float centre(const std::string& app) { return drawnX(app) + kPlace * 0.5F; }
+    [[nodiscard]] float left(const std::string& app) { return centre(app) - kIcon * icons.at(app)->scale() * 0.5F; }
+    [[nodiscard]] float right(const std::string& app) { return centre(app) + kIcon * icons.at(app)->scale() * 0.5F; }
     [[nodiscard]] float drawnX(const std::string& app) { return tiles.at(app)->x() + tiles.at(app)->translationX(); }
   };
 
@@ -131,10 +138,20 @@ namespace {
     // The wave follows the pointer at once.
     pill.motion.pointAt(placeOf(3) + kPlace * 0.5F);
     TEST_CHECK(near(pill.icons["d"]->scale(), kZoom));
-    for (int i = 0; const char* app : {"a", "b", "c", "d", "e"}) {
-      TEST_CHECK(near(pill.drawnX(app), placeOf(i++)));
+    // The icon under the pointer stays where it is, the others move out of its way, and the gaps stay even.
+    TEST_CHECK(near(pill.drawnX("d"), placeOf(3)));
+    TEST_CHECK(pill.drawnX("c") < placeOf(2) - 1.0F && pill.drawnX("e") > placeOf(4) + 1.0F);
+    for (const auto& [one, next] : {std::pair{"a", "b"}, {"b", "c"}, {"c", "d"}, {"d", "e"}}) {
+      TEST_CHECK(near(pill.left(next) - pill.right(one), kPlace - kIcon));
     }
+    // The pointer is always on an app between two of them: their places meet.
+    const auto end = [&](const char* app) { return pill.drawnX(app) + kPlace + pill.tiles[app]->hitTestOutset().right; };
+    const auto start = [&](const char* app) { return pill.drawnX(app) - pill.tiles[app]->hitTestOutset().left; };
+    TEST_CHECK(near(end("b"), start("c")) && near(end("c"), start("d")) && near(end("d"), start("e")));
+    // What the pill takes up among the others stays; only its look goes out, no further than it has room.
     TEST_CHECK(pill.motion.width() == width);
+    const DockPillMotion::Swell swell = pill.motion.swell();
+    TEST_CHECK(swell.start > 1.0F && swell.start <= kRoom + 0.01F && swell.end > 1.0F && swell.end <= kRoom + 0.01F);
 
     // An icon built anew under a resting pointer goes on as large as the old one was.
     pill.show({"a", "b", "c", "d", "e"});
@@ -142,9 +159,10 @@ namespace {
 
     pill.motion.pointerLeft();
     pill.settle();
-    for (const auto& [app, icon] : pill.icons) {
-      TEST_CHECK(near(icon->scale(), 1.0F));
+    for (int i = 0; const char* app : {"a", "b", "c", "d", "e"}) {
+      TEST_CHECK(near(pill.icons[app]->scale(), 1.0F) && near(pill.drawnX(app), placeOf(i++)));
     }
+    TEST_CHECK(pill.motion.swell() == DockPillMotion::Swell{});
 
     pill.motion.press("b", true);
     pill.settle();
@@ -152,6 +170,44 @@ namespace {
     pill.motion.press("b", false);
     pill.settle();
     TEST_CHECK(near(pill.tiles["b"]->scale(), 1.0F));
+  }
+
+  // The pointer goes over all icons in steps of a quarter pixel: nothing that is drawn jumps, and nothing goes back and
+  // forth from one step to the next.
+  void checkCrossing() {
+    Pill pill;
+    const std::vector<std::string> apps{"a", "b", "c", "d", "e"};
+    pill.show(apps);
+    pill.motion.setActive("c");
+    pill.motion.pointAt(0.0F);
+    pill.settle();
+    const auto look = [&] {
+      std::vector<float> at{pill.motion.lensStart(), pill.motion.lensEnd(), pill.motion.swell().start, pill.motion.swell().end};
+      for (const std::string& app : apps) {
+        at.push_back(pill.left(app));
+        at.push_back(pill.right(app));
+      }
+      return at;
+    };
+    constexpr float kStep = 0.25F;
+    std::vector<float> before = look();
+    std::vector<float> speed(before.size(), 0.0F);
+    for (float x = kStep; x < pill.motion.width(); x += kStep) {
+      pill.motion.pointAt(x);
+      TEST_CHECK(!pill.animations.hasActive()); // it is where the pointer puts it, at once
+      const std::vector<float> now = look();
+      for (std::size_t i = 0; i < now.size(); ++i) {
+        const float moved = now[i] - before[i];
+        TEST_CHECK(std::abs(moved) < kStep);
+        // At most a kink where an icon comes into the pointer's reach, never a step.
+        TEST_CHECK(x == kStep || std::abs(moved - speed[i]) < 0.03F);
+        speed[i] = moved;
+      }
+      // The lens stands round its icon by the same share of it, whatever its size.
+      const float inset = ((kPlace - kIcon) * 0.5F - kLensInset) * pill.icons["c"]->scale();
+      TEST_CHECK(near(pill.motion.lensStart(), pill.left("c") - inset) && near(pill.motion.lensEnd(), pill.right("c") + inset));
+      before = now;
+    }
   }
 
   void checkLens() {
@@ -267,6 +323,7 @@ int main() {
   MotionService::instance().setEnabled(true);
   checkCurve();
   checkHover();
+  checkCrossing();
   checkLens();
   checkPlaces();
   checkMarks();

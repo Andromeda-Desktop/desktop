@@ -197,6 +197,11 @@ namespace shell::dock {
     return offsets;
   }
 
+  MainSpan lensAround(MainSpan icon, float restSize, float restInset) {
+    const float inset = restSize > 0.0F ? restInset * (icon.end - icon.start) / restSize : restInset;
+    return {icon.start - inset, icon.end + inset};
+  }
+
   std::int32_t dockHoverZoomMainPad(const DockSettings& cfg) {
     const float peak = dockHoverZoomPeakScale(cfg);
     if (peak <= 1.0F) {

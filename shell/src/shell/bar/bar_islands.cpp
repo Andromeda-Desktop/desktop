@@ -301,6 +301,7 @@ namespace bar_detail {
       bool wholeStart = false;
       bool wholeEnd = false;
       bool vacant = true;
+      Widget::IslandSwell swell;
     };
 
     IslandEnds islandEnds(const std::vector<std::unique_ptr<Widget>>& widgets, std::size_t first, std::size_t last) {
@@ -312,6 +313,8 @@ namespace bar_detail {
         }
         ends.wholeStart = ends.content ? ends.wholeStart : widget.isWholeIsland();
         ends.wholeEnd = widget.isWholeIsland();
+        ends.swell.start = ends.content ? ends.swell.start : widget.islandSwell().start;
+        ends.swell.end = widget.islandSwell().end;
         ends.vacant = ends.vacant && widget.vacant();
         ends.content = true;
       }
@@ -563,7 +566,8 @@ namespace bar_detail {
         const IslandEnds ends = islandEnds(widgets, segments[j].first, std::min(segments[j].last, widgets.size()));
         place(
             island, shadow, shown && segmentEnd - segmentStart > 0.5F && !(ends.content && ends.vacant),
-            pose.opacity * contentOpacity(widgets, segments[j]), segmentStart, segmentEnd, islandInsets(ends, inset)
+            pose.opacity * contentOpacity(widgets, segments[j]), segmentStart - ends.swell.start,
+            segmentEnd + ends.swell.end, islandInsets(ends, inset)
         );
         segmentStart = nextStart;
       }
