@@ -201,7 +201,7 @@ namespace andromeda {
       // Before the Output exists: adding it to the layout advertises the name to clients, and it cannot change after.
       wlr_output_set_name(output, m_pendingOutputName.c_str());
     }
-    m_screens.add(std::make_unique<Output>(*this, output));
+    m_screens.add(std::make_unique<Output>(m_model, output));
     applyConfiguredMirrors();
     m_displaced.scheduleRestore();
     markDirty(Dirty::Backdrop | Dirty::Banner | Dirty::QuitConfirm);
@@ -504,6 +504,18 @@ namespace andromeda {
 
   bool Server::initialOutputEnabled(const Output& output) {
     return !lidHoldsOff(output) && policyOutputEnabled(output);
+  }
+
+  void Server::outputPropertiesChanged(Output& output) {
+    if (m_desktopOutputManager != nullptr) {
+      m_desktopOutputManager->outputPropertiesChanged(output);
+    }
+  }
+
+  void Server::broadcastOutput(Output& output) {
+    if (m_desktopOutputManager != nullptr) {
+      m_desktopOutputManager->broadcast(output);
+    }
   }
 
   bool Server::policyOutputEnabled(const Output& output) {

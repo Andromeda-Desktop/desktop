@@ -36,6 +36,7 @@
 #include "overview/app_icons.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
+#include "util/surface_client.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"
@@ -265,7 +266,7 @@ namespace andromeda {
   void Server::onNewXdgToplevel(wl_listener* listener, void* data) {
     Server* self;
     self = wl_container_of(listener, self, m_newXdgToplevel);
-    View& view = self->adoptView(std::make_unique<View>(*self, static_cast<wlr_xdg_toplevel*>(data)));
+    View& view = self->adoptView(std::make_unique<View>(self->m_model, static_cast<wlr_xdg_toplevel*>(data)));
     wlr_server_decoration* decoration = nullptr;
     wl_list_for_each(decoration, &self->m_serverDecorationManager->decorations, link) {
       if (decoration->surface == view.rootSurface()) {
@@ -327,7 +328,7 @@ namespace andromeda {
       return;
     }
     View* owner = View::fromSurface(popup->parent);
-    new Popup(popup, nullptr, owner != nullptr ? owner->captureTree() : nullptr, self);
+    new Popup(self->m_model, popup, nullptr, owner != nullptr ? owner->captureTree() : nullptr);
   }
 
   void Server::onNewXdgDecoration(wl_listener* listener, void* data) {
@@ -818,7 +819,7 @@ namespace andromeda {
   Server::DocumentOffer Server::markDocumentOpen(
       std::string_view tokenName, wl_client& issuer, View& source, std::string_view receiverRegistration
   ) {
-    if (m_xdgActivation == nullptr || m_dskSurfaces == nullptr || tokenName.empty() || sessionLocked()) {
+    if (m_xdgActivation == nullptr || m_protocols.dskSurfaces == nullptr || tokenName.empty() || sessionLocked()) {
       return DocumentOffer::Rejected;
     }
     const std::string name(tokenName);
@@ -831,7 +832,7 @@ namespace andromeda {
         || !documentOriginCurrent(*watch->documentOrigin, *this)) {
       return DocumentOffer::Rejected;
     }
-    auto* receiver = viewForSurface(*this, m_dskSurfaces->registeredDocumentReceiver(receiverRegistration));
+    auto* receiver = viewForSurface(*this, m_protocols.dskSurfaces->registeredDocumentReceiver(receiverRegistration));
     if (receiver == nullptr || sameWaylandClient(root, receiver->rootSurface())
         || receiver->workspace() == nullptr || receiver->currentOutput() == nullptr) {
       return DocumentOffer::Rejected;

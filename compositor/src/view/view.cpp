@@ -23,13 +23,14 @@
 #include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
+#include "server/client_protocols.h"
 #include "server/dsk_surface.h"
-#include "server/server.h"
-#include "server/toplevel_thumbnail.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
 }
+#include "util/surface_client.h"
 #include "view/size_hints.h"
+#include "view/thumbnail_source.h"
 #include "view/view_internal.h"
 #include "view/windows.h"
 // clang-format off
@@ -150,15 +151,15 @@ namespace andromeda {
   using view_detail::windowRuleWorkspace;
   using view_detail::windowRuleWorkspaceGroup;
 
-  View::View(Server& server, wlr_xdg_toplevel* toplevel)
-      : SceneNode(SceneNodeKind::View), m_server(&server), m_model(server.model()),
-        m_closeSnapshots(m_model.windows.closeSnapshots()), m_toplevel(toplevel) {
+  View::View(const ModelContext& model, wlr_xdg_toplevel* toplevel)
+      : SceneNode(SceneNodeKind::View), m_model(model), m_closeSnapshots(m_model.windows.closeSnapshots()),
+        m_toplevel(toplevel) {
     initCommon();
   }
 
-  View::View(Server& server, wlr_xwayland_surface* xsurface)
-      : SceneNode(SceneNodeKind::View), m_server(&server), m_model(server.model()),
-        m_closeSnapshots(m_model.windows.closeSnapshots()), m_xsurface(xsurface) {
+  View::View(const ModelContext& model, wlr_xwayland_surface* xsurface)
+      : SceneNode(SceneNodeKind::View), m_model(model), m_closeSnapshots(m_model.windows.closeSnapshots()),
+        m_xsurface(xsurface) {
     initCommon();
   }
 
@@ -278,7 +279,7 @@ namespace andromeda {
       syncXwaylandShape();
     }
 
-    if (wlr_foreign_toplevel_manager_v1* manager = m_server->foreignToplevelManager()) {
+    if (wlr_foreign_toplevel_manager_v1* manager = m_model.protocols.foreignToplevels) {
       m_foreign = wlr_foreign_toplevel_handle_v1_create(manager);
       if (m_foreign != nullptr) {
         m_foreign->data = this;
@@ -297,7 +298,7 @@ namespace andromeda {
       }
     }
 
-    if (wlr_ext_foreign_toplevel_list_v1* list = m_server->extForeignToplevelList()) {
+    if (wlr_ext_foreign_toplevel_list_v1* list = m_model.protocols.extForeignToplevels) {
       const wlr_ext_foreign_toplevel_handle_v1_state state = {
           .title = title(),
           .app_id = appId(),
@@ -395,7 +396,7 @@ namespace andromeda {
       const DskSurfaceManager* dsk;
       bool secure;
     };
-    Walk walk{.dsk = m_server->dskSurfaces(), .secure = false};
+    Walk walk{.dsk = m_model.protocols.dskSurfaces.get(), .secure = false};
     if (walk.dsk != nullptr && (walk.dsk->anySecure() || !walk.dsk->captureExcluded().empty())) {
       const auto visit = [](wlr_surface* surface, int /*sx*/, int /*sy*/, void* data) {
         auto* walk = static_cast<Walk*>(data);

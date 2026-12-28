@@ -4,13 +4,14 @@
 #include "core/animation_loop.h"
 #include "core/color.h"
 #include "core/log.h"
+#include "core/render_device.h"
 #include "design_tokens.h"
 #include "model/magnifier_port.h"
+#include "model/model_context.h"
 #include "output/output.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
 #include "scene/surface_shadow.h"
-#include "server/server.h"
 
 extern "C" {
 #include <wlr/util/transform.h>
@@ -33,16 +34,16 @@ namespace andromeda {
     }
   } // namespace
 
-  OutputZoom::OutputZoom(Server& server, Output& output) : m_server(server), m_output(output) {
+  OutputZoom::OutputZoom(const ModelContext& model, Output& output) : m_model(model), m_output(output) {
     m_view.setMetrics({.margin = Tokens::componentZoomMargin, .lens = Tokens::componentZoomLens});
-    m_server.animationLoop().add(*this);
+    m_model.animation.add(*this);
   }
 
   OutputZoom::~OutputZoom() {
     if (m_swapchain != nullptr) {
       wlr_swapchain_destroy(m_swapchain);
     }
-    m_server.animationLoop().remove(*this);
+    m_model.animation.remove(*this);
   }
 
   double OutputZoom::shown() const { return m_log.animating() ? std::max(1.0, std::exp(m_log.current())) : m_target; }
@@ -227,7 +228,7 @@ namespace andromeda {
         || state.buffer == nullptr) {
       return std::nullopt;
     }
-    m_server.model().ports.magnifier->settle(m_output);
+    m_model.ports.magnifier->settle(m_output);
     updateScreen();
     const int width = output->swapchain->width;
     const int height = output->swapchain->height;
@@ -259,7 +260,7 @@ namespace andromeda {
 
   bool OutputZoom::render(wlr_buffer* target, wlr_buffer* plain, const ZoomPlacement& shownNow) const {
     wlr_output* output = m_output.wlr();
-    wlr_renderer* renderer = m_server.renderer();
+    wlr_renderer* renderer = m_model.device.renderer();
     // The screen magnifies what it shows. A frame that holds a capture copy is magnified twice, so that captures of
     // the magnified frame (a mirror's) read the copy magnified.
     wlr_texture* texture = fx_texture_from_buffer_as_shown(renderer, plain);

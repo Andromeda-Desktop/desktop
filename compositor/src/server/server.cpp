@@ -71,6 +71,7 @@
 #include "util/main_loop_worker.h"
 #include "scene/shell_notice.h"
 #include "util/private_state_file.h"
+#include "util/surface_client.h"
 #include "view/close_snapshots.h"
 #include "scene/ssd_frame.h"
 #include "server/allocator.h"
@@ -1014,13 +1015,13 @@ namespace andromeda {
   }
 
   void Server::syncCaptureExclusion(wlr_surface* changed) {
-    if (m_dskSurfaces == nullptr) {
+    if (m_protocols.dskSurfaces == nullptr) {
       return;
     }
     // A mark covers the whole surface a subsurface belongs to, and lands on the trees that draw it.
     const auto mark = [this](wlr_surface* surface) {
       wlr_surface* root = wlr_surface_get_root_surface(surface);
-      const bool on = m_dskSurfaces->captureExcludedTree(root);
+      const bool on = m_protocols.dskSurfaces->captureExcludedTree(root);
       const auto set = [on](wlr_scene_tree* tree) {
         if (tree != nullptr) {
           wlr_scene_node_set_capture_excluded(&tree->node, on);
@@ -1041,7 +1042,7 @@ namespace andromeda {
     if (changed != nullptr) {
       mark(changed);
     }
-    std::ranges::for_each(m_dskSurfaces->captureExcluded(), mark);
+    std::ranges::for_each(m_protocols.dskSurfaces->captureExcluded(), mark);
   }
 
   bool Server::isSessionShell(const wl_client* client) {
@@ -1074,15 +1075,6 @@ namespace andromeda {
     }
   }
 
-  pid_t surfaceClientPid(const wlr_surface* surface) {
-    if (surface == nullptr || surface->resource == nullptr) {
-      return -1;
-    }
-    pid_t pid = -1;
-    wl_client_get_credentials(wl_resource_get_client(surface->resource), &pid, nullptr, nullptr);
-    return pid > 0 ? pid : -1;
-  }
-
   Server::Server()
       : m_focus(std::make_unique<FocusManager>(*this)), m_animationLoop(std::make_unique<AnimationLoop>()),
         m_model{
@@ -1096,6 +1088,7 @@ namespace andromeda {
             .effects = m_effects,
             .effectSlots = m_effectSlots,
             .popupReturns = m_popupReturns,
+            .protocols = m_protocols,
             .ports = m_ports,
         } {
     m_ports.activity = this;
@@ -1210,26 +1203,26 @@ namespace andromeda {
     wlr_viewporter_create(m_device.display());
     wlr_fractional_scale_manager_v1_create(m_device.display(), 1);
     wlr_presentation_create(m_device.display(), m_backend, 2);
-    m_tearingControlManager = wlr_tearing_control_manager_v1_create(m_device.display(), 1);
-    if (m_tearingControlManager == nullptr) {
+    m_protocols.tearingControl = wlr_tearing_control_manager_v1_create(m_device.display(), 1);
+    if (m_protocols.tearingControl == nullptr) {
       throw std::runtime_error("failed to create tearing-control manager");
     }
-    m_backgroundEffects = std::make_unique<BackgroundEffectManager>(m_device.display());
-    m_dskSurfaces = std::make_unique<DskSurfaceManager>(m_device.display());
-    m_dskSurfaces->setPresenceLookup([this](wlr_surface* surface) { return surfacePresence(surface); });
-    m_dskSurfaces->setAttentionHandler([](wlr_surface* root) {
+    m_protocols.backgroundEffects = std::make_unique<BackgroundEffectManager>(m_device.display());
+    m_protocols.dskSurfaces = std::make_unique<DskSurfaceManager>(m_device.display());
+    m_protocols.dskSurfaces->setPresenceLookup([this](wlr_surface* surface) { return surfacePresence(surface); });
+    m_protocols.dskSurfaces->setAttentionHandler([](wlr_surface* root) {
       View* view = root != nullptr ? View::fromSurface(root) : nullptr;
       if (view != nullptr && view->rootSurface() == root && view->toplevel() != nullptr
           && view->mapped() && !view->activated()) {
         view->setUrgent(true);
       }
     });
-    m_dskSurfaces->setDocumentReceiverPolicy([this](wlr_surface* root) {
+    m_protocols.dskSurfaces->setDocumentReceiverPolicy([this](wlr_surface* root) {
       const auto* view = root != nullptr ? View::fromSurface(root) : nullptr;
       return !sessionLocked() && view != nullptr && view->rootSurface() == root
           && view->toplevel() != nullptr && view->mapped() && !view->attached() && !view->pinned();
     });
-    m_dskSurfaces->setDocumentOpenProvider(
+    m_protocols.dskSurfaces->setDocumentOpenProvider(
         [this](wl_client& issuer, wlr_surface* root, std::string_view token, std::string_view receiver) {
           auto* view = root != nullptr ? View::fromSurface(root) : nullptr;
           return static_cast<uint32_t>(view != nullptr && view->rootSurface() == root
@@ -1241,7 +1234,7 @@ namespace andromeda {
         },
         [this] { return sessionActivityTicket(); }
     );
-    m_dskSurfaces->setOriginLookup([](wlr_surface* surface) -> std::optional<std::pair<int, int>> {
+    m_protocols.dskSurfaces->setOriginLookup([](wlr_surface* surface) -> std::optional<std::pair<int, int>> {
       // A surface that maps with this commit is not mapped yet, but its layer node is already placed.
       const LayerSurface* layer = surface != nullptr ? LayerSurface::fromSurface(surface) : nullptr;
       int x = 0;
@@ -1252,7 +1245,7 @@ namespace andromeda {
       wlr_scene_node_coords(&layer->scene()->tree->node, &x, &y);
       return std::pair{x, y};
     });
-    m_dskSurfaces->setSecureHandler([this](wlr_surface* surface, bool /*secure*/) {
+    m_protocols.dskSurfaces->setSecureHandler([this](wlr_surface* surface, bool /*secure*/) {
       if (View* view = View::fromSurface(wlr_surface_get_root_surface(surface))) {
         view->refreshCaptureHidden();
       }
@@ -1264,21 +1257,27 @@ namespace andromeda {
         }
       }
     });
-    m_dskSurfaces->setCaptureExclusionPolicy([this](const wl_client* client) { return isSessionShell(client); });
-    m_dskSurfaces->setCaptureExclusionHandler([this](wlr_surface* surface) { syncCaptureExclusion(surface); });
-    m_dskSurfaces->setLaunchFromHandler([this](wl_client* /*client*/, wlr_surface* surface, const wlr_box& box) {
-      setLaunchFrom(surface, box);
+    m_protocols.dskSurfaces->setCaptureExclusionPolicy([this](const wl_client* client) {
+      return isSessionShell(client);
     });
-    m_dskSurfaces->setWindowIconHandler([this](wlr_surface* surface, std::string_view identifier, const wlr_box& box) {
-      for (const auto& view : views()) {
-        const char* id = view->extForeignIdentifier();
-        if (id != nullptr && identifier == id) {
-          view->setDockIconBox(LayerSurface::boxToLayout(surface, box));
-          return;
+    m_protocols.dskSurfaces->setCaptureExclusionHandler([this](wlr_surface* surface) {
+      syncCaptureExclusion(surface);
+    });
+    m_protocols.dskSurfaces->setLaunchFromHandler(
+        [this](wl_client* /*client*/, wlr_surface* surface, const wlr_box& box) { setLaunchFrom(surface, box); }
+    );
+    m_protocols.dskSurfaces->setWindowIconHandler(
+        [this](wlr_surface* surface, std::string_view identifier, const wlr_box& box) {
+          for (const auto& view : views()) {
+            const char* id = view->extForeignIdentifier();
+            if (id != nullptr && identifier == id) {
+              view->setDockIconBox(LayerSurface::boxToLayout(surface, box));
+              return;
+            }
+          }
         }
-      }
-    });
-    m_fifoManager = std::make_unique<FifoManager>(m_device.display());
+    );
+    m_protocols.fifo = std::make_unique<FifoManager>(m_device.display());
     {
       const std::string state = xdg::stateHome();
       const std::filesystem::path dir = state.empty() ? std::filesystem::path() : std::filesystem::path(state) / "andromeda";
@@ -1339,13 +1338,13 @@ namespace andromeda {
     }
     applyBlurData();
     m_windows.attachScratchpads(
-        std::make_unique<ScratchpadManager>(*this, m_layers.scratchpads(), m_layers.raisedScratchpads())
+        std::make_unique<ScratchpadManager>(m_model, m_layers.scratchpads(), m_layers.raisedScratchpads())
     );
     m_effects.syncLightLayer();
 
-    m_gammaManager = wlr_gamma_control_manager_v1_create(m_device.display());
+    m_protocols.gamma = wlr_gamma_control_manager_v1_create(m_device.display());
     m_setGamma.notify = onSetGamma;
-    wl_signal_add(&m_gammaManager->events.set_gamma, &m_setGamma);
+    wl_signal_add(&m_protocols.gamma->events.set_gamma, &m_setGamma);
 
     // Version 6 adds the suspended state hidden tabs are given. The window-manager capabilities version 5 sends default
     // to every capability, which is what a client assumed before, so no client sees a change in what it may ask for.
@@ -1406,16 +1405,16 @@ namespace andromeda {
     m_newLayerSurface.notify = onNewLayerSurface;
     wl_signal_add(&m_layerShell->events.new_surface, &m_newLayerSurface);
 
-    m_foreignToplevelManager = wlr_foreign_toplevel_manager_v1_create(m_device.display());
-    m_extForeignToplevelList = wlr_ext_foreign_toplevel_list_v1_create(m_device.display(), 1);
+    m_protocols.foreignToplevels = wlr_foreign_toplevel_manager_v1_create(m_device.display());
+    m_protocols.extForeignToplevels = wlr_ext_foreign_toplevel_list_v1_create(m_device.display(), 1);
     m_toplevelCaptureSourceManager = wlr_ext_foreign_toplevel_image_capture_source_manager_v1_create(m_device.display(), 1);
     m_toplevelCaptureRequest.notify = onToplevelCaptureRequest;
     wl_signal_add(&m_toplevelCaptureSourceManager->events.new_request, &m_toplevelCaptureRequest);
     m_toplevelThumbnails = std::make_unique<ToplevelThumbnailManager>(*this);
 
-    m_workspaceManager = wlr_ext_workspace_manager_v1_create(m_device.display(), 1);
+    m_protocols.workspaces = wlr_ext_workspace_manager_v1_create(m_device.display(), 1);
     m_workspaceCommit.notify = onWorkspaceCommit;
-    wl_signal_add(&m_workspaceManager->events.commit, &m_workspaceCommit);
+    wl_signal_add(&m_protocols.workspaces->events.commit, &m_workspaceCommit);
 
     m_sessionLockManager = wlr_session_lock_manager_v1_create(m_device.display());
     m_newSessionLock.notify = onNewSessionLock;
@@ -1489,7 +1488,7 @@ namespace andromeda {
     wl_signal_add(&m_shortcutsInhibitManager->events.new_inhibitor, &m_newShortcutsInhibitor);
 
     m_screencopyManager = wlr_screencopy_manager_v1_create(m_device.display());
-    m_exportDmabufManager = wlr_export_dmabuf_manager_v1_create(m_device.display());
+    m_protocols.exportDmabuf = wlr_export_dmabuf_manager_v1_create(m_device.display());
     wlr_ext_output_image_capture_source_manager_v1_create(m_device.display(), 1);
     wlr_ext_image_copy_capture_manager_v1* imageCopyManager =
         wlr_ext_image_copy_capture_manager_v1_create(m_device.display(), 1);

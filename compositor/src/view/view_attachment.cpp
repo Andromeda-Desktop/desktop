@@ -6,7 +6,6 @@
 #include "model/overview_port.h"
 #include "output/output.h"
 #include "scene/scene_layers.h"
-#include "server/server.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>

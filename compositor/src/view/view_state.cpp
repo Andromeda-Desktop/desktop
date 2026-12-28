@@ -14,7 +14,6 @@
 #include "scene/effect_registry.h"
 #include "scene/scene_layers.h"
 #include "scene/surface_blur.h"
-#include "server/server.h"
 #include "server/session_settings.h"
 #include "view/view.h"
 extern "C" {

@@ -8,10 +8,12 @@ extern "C" {
 #include <wlr/util/box.h>
 }
 
+struct wlr_output;
 struct wlr_xdg_toplevel;
 
 namespace andromeda {
 
+  class LayerSurface;
   class Output;
   class View;
   class WorkspaceGroup;
@@ -47,6 +49,10 @@ namespace andromeda {
 
     // A layer surface mapped: the shell drew its first frame, so libinput may start.
     virtual void layerSurfaceMapped() = 0;
+    // Destroys `layerSurface` and arranges the layers of `output`.
+    virtual void removeLayerSurface(LayerSurface* layerSurface, wlr_output* output) = 0;
+    // A sandboxed app's last surface awaiting layer-shell access is gone.
+    virtual void layerShellRequestGone(const std::string& app) = 0;
     // Destroys `view`.
     virtual void removeView(View* view) = 0;
     // Records where the session window of `toplevel` is before it unmaps.

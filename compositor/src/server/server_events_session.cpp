@@ -76,7 +76,7 @@ namespace andromeda {
   void Server::onNewLayerSurface(wl_listener* listener, void* data) {
     Server* self;
     self = wl_container_of(listener, self, m_newLayerSurface);
-    auto surface = std::make_unique<LayerSurface>(*self, static_cast<wlr_layer_surface_v1*>(data));
+    auto surface = std::make_unique<LayerSurface>(self->m_model, static_cast<wlr_layer_surface_v1*>(data));
     if (surface->layerSurface() == nullptr) {
       return;
     }

@@ -25,6 +25,7 @@
 #include "server/focus.h"
 #include "server/global_shortcut_service.h"
 #include "server/server.h"
+#include "util/surface_client.h"
 #include "view/view.h"
 #include "view/snap.h"
 #include "server/app_menu.h"

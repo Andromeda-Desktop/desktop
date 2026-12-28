@@ -18,6 +18,10 @@ namespace andromeda {
 
     // Publishes the live state of every output to the clients that manage them.
     virtual void updateOutputManagerConfig() = 0;
+    // A property of `output` that those clients see changed.
+    virtual void outputPropertiesChanged(Output& output) = 0;
+    // Sends those clients the state of `output` alone.
+    virtual void broadcastOutput(Output& output) = 0;
     // Re-evaluate each output's policy after keyboard focus or a dynamic window rule changes.
     virtual void refreshOutputPolicies() = 0;
     // Sends closed to every layer surface on `output`, for an output leaving the desktop for good or to mirror.

@@ -1,15 +1,17 @@
 #include "output/screen_freeze.h"
 
 #include "core/log.h"
+#include "core/render_device.h"
 #include "model/model_context.h"
 #include "model/overlay_port.h"
 #include "model/still_port.h"
 #include "output/held_frame.h"
 #include "output/output.h"
 #include "scene/appearance_settings.h"
+#include "scene/scene_layers.h"
+#include "server/client_protocols.h"
 #include "server/color_description.h"
 #include "server/dsk_surface.h"
-#include "server/server.h"
 #include "wlr.h"
 
 #include <cmath>
@@ -57,7 +59,7 @@ namespace andromeda {
     }
   } // namespace
 
-  ScreenFreeze::ScreenFreeze(Server& server, Output& output) : m_server(server), m_output(output) {}
+  ScreenFreeze::ScreenFreeze(const ModelContext& model, Output& output) : m_model(model), m_output(output) {}
 
   ScreenFreeze::~ScreenFreeze() {
     if (m_timer != nullptr) {
@@ -69,7 +71,7 @@ namespace andromeda {
   void ScreenFreeze::abandon() {
     const bool unanswered = themeFreezeUnanswered(std::exchange(m_phase, FreezePhase::Idle));
     if (unanswered) {
-      m_server.model().ports.overlay->outputFrozen();
+      m_model.ports.overlay->outputFrozen();
     }
   }
 
@@ -85,7 +87,7 @@ namespace andromeda {
       m_themeFrame.reset();
     }
     if (m_timer == nullptr) {
-      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_server.display()), onTimer, this);
+      m_timer = wl_event_loop_add_timer(wl_display_get_event_loop(m_model.device.display()), onTimer, this);
     }
     wl_event_source_timer_update(m_timer, freezeTimerMs(*next));
     if (*next == ThemeFading) {
@@ -96,10 +98,10 @@ namespace andromeda {
       wlr_output_schedule_frame(m_output.wlr());
     }
     if (themeFreezeUnanswered(from) && !themeFreezeUnanswered(*next)) {
-      m_server.model().ports.overlay->outputFrozen();
+      m_model.ports.overlay->outputFrozen();
     }
     if (*next == Idle) {
-      m_server.model().ports.still->screenIdle();
+      m_model.ports.still->screenIdle();
     }
     return true;
   }
@@ -122,7 +124,7 @@ namespace andromeda {
       return;
     }
     std::unique_ptr<HeldFrame> copy =
-        HeldFrame::copy(m_output.wlr(), m_server.renderer(), frame, m_server.layers().heldFrame());
+        HeldFrame::copy(m_output.wlr(), m_model.device.renderer(), frame, m_model.layers.heldFrame());
     if (copy == nullptr) {
       kLog.warn("output '{}': theme frame copy failed; switching without a new fade", m_output.wlr()->name);
       (void)advance(FreezeEvent::TimedOut);
@@ -133,8 +135,8 @@ namespace andromeda {
     int height = 0;
     wlr_output_effective_resolution(m_output.wlr(), &width, &height);
     m_themeFrame->setBox(m_output.sceneOutput()->x, m_output.sceneOutput()->y, width, height);
-    wlr_scene_node_raise_to_top(&m_server.layers().heldFrame()->node);
-    m_server.layers().raiseScreenCorners();
+    wlr_scene_node_raise_to_top(&m_model.layers.heldFrame()->node);
+    m_model.layers.raiseScreenCorners();
     (void)advance(FreezeEvent::FrameTaken);
   }
 
@@ -153,7 +155,7 @@ namespace andromeda {
     if (!advance(FreezeEvent::StillAsked)) {
       return false;
     }
-    m_stillTree = wlr_scene_tree_create(m_server.layers().still());
+    m_stillTree = wlr_scene_tree_create(m_model.layers.still());
     const wlr_box box = m_output.layoutBox();
     wlr_scene_tree_set_clip(m_stillTree, &box);
     m_pictureTree = wlr_scene_tree_create(m_stillTree);
@@ -181,7 +183,7 @@ namespace andromeda {
     if (picture.hdr) {
       describeHdr(base);
     }
-    DskSurfaceManager* dsk = m_server.dskSurfaces();
+    DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     const wlr_box bounds{.x = 0, .y = 0, .width = picture.live->width, .height = picture.live->height};
     for (const wlr_box& secure : picture.secure) {
       wlr_box pixels{};
@@ -232,7 +234,7 @@ namespace andromeda {
   int ScreenFreeze::onTimer(void* data) {
     auto* self = static_cast<ScreenFreeze*>(data);
     if (stillCapturingPhase(self->m_phase)) {
-      self->m_server.model().ports.still->captureFailed(self->m_output);
+      self->m_model.ports.still->captureFailed(self->m_output);
       return 0;
     }
     if (themeCapturingPhase(self->m_phase)) {

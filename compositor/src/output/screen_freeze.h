@@ -16,7 +16,7 @@ namespace andromeda {
 
   class HeldFrame;
   class Output;
-  class Server;
+  struct ModelContext;
 
   // The buffers a held still shows on one output.
   struct StillPicture {
@@ -33,7 +33,7 @@ namespace andromeda {
   // and fades it out, a capture still holds it until it is released.
   class ScreenFreeze {
   public:
-    ScreenFreeze(Server& server, Output& output);
+    ScreenFreeze(const ModelContext& model, Output& output);
     ~ScreenFreeze();
     ScreenFreeze(const ScreenFreeze&) = delete;
     ScreenFreeze& operator=(const ScreenFreeze&) = delete;
@@ -63,7 +63,7 @@ namespace andromeda {
     void dropStillTree();
     static int onTimer(void* data);
 
-    Server& m_server;
+    const ModelContext& m_model;
     Output& m_output;
     FreezePhase m_phase = FreezePhase::Idle;
     wl_event_source* m_timer = nullptr;

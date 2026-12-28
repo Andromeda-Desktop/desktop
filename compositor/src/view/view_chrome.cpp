@@ -14,8 +14,8 @@
 #include "scene/ssd_frame_geometry.h"
 #include "scene/surface_blur.h"
 #include "server/background_effect.h"
+#include "server/client_protocols.h"
 #include "server/dsk_surface.h"
-#include "server/server.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>
@@ -318,9 +318,11 @@ namespace andromeda {
     // surface is its own root.
     const int radius = surfaceRadius();
     // Mapping briefly has no ring; that is not a transition to a square frame.
-    if (m_cardFrame.has_value() && mapped() && (decorated() || scheduledFullscreen() || maximizedToEdges())
-        && m_server->dskSurfaces() != nullptr) {
-      m_server->dskSurfaces()->sendFrameRadius(rootSurface(), radius);
+    if (m_cardFrame.has_value()
+        && mapped()
+        && (decorated() || scheduledFullscreen() || maximizedToEdges())
+        && m_model.protocols.dskSurfaces != nullptr) {
+      m_model.protocols.dskSurfaces->sendFrameRadius(rootSurface(), radius);
     }
     // Layout targets, resize animations, and pending floating restores can lead committed geometry. Round the
     // presented frame while the client redraws.
@@ -385,7 +387,7 @@ namespace andromeda {
     // Content and its backdrop share a square seam below the title bar.
     const fx_corner_radii corners =
         titleBarHeight() > 0 ? corner_radii_new(0, 0, radius, radius) : corner_radii_all(radius);
-    const BackgroundEffectManager* effects = m_server->backgroundEffects();
+    const BackgroundEffectManager* effects = m_model.protocols.backgroundEffects.get();
     const pixman_region32_t* surfaceRegion =
         effects != nullptr && rootSurface() != nullptr ? effects->blurRegion(rootSurface()) : nullptr;
     // The region is surface-local; the xdg scene helper puts the surface at (-geometry.x, -geometry.y) in the tree.
@@ -404,12 +406,12 @@ namespace andromeda {
     );
     pixman_region32_fini(&region);
     // Only a client with a dsk surface draws its tint from the density; other windows keep theirs.
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     m_decoration.setDensityProbe(dsk != nullptr && rootSurface() != nullptr && dsk->state(rootSurface()) != nullptr);
   }
 
   int View::pollBackdrop() {
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     if (dsk == nullptr || rootSurface() == nullptr) {
       return 0;
     }
@@ -525,7 +527,7 @@ namespace andromeda {
     syncModalShade();
   }
   const pixman_region32_t* View::clientBlurRegion(wlr_surface* surface) const {
-    const BackgroundEffectManager* effects = m_server->backgroundEffects();
+    const BackgroundEffectManager* effects = m_model.protocols.backgroundEffects.get();
     return effects != nullptr ? effects->blurRegion(surface) : nullptr;
   }
 

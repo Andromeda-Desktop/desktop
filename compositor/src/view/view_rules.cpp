@@ -17,7 +17,6 @@
 #include "scene/effect_registry.h"
 #include "scene/effect_slots.h"
 #include "scene/surface_blur.h"
-#include "server/server.h"
 #include "view/game_identity.h"
 #include "view/size_hints.h"
 #include "view/view.h"

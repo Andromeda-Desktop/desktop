@@ -27,6 +27,7 @@
 #include "scene/effect_slots.h"
 #include "scene/popup_motion.h"
 #include "scene/scene_layers.h"
+#include "server/client_protocols.h"
 #include "server/hang_watch.h"
 #include "server/xdg_session_state.h"
 #include "util/tracked.h"
@@ -173,13 +174,7 @@ namespace andromeda {
   // occlusion only from a long callback gap, and a slow tick reads as a slow display that drops video frames. The tick
   // runs only while such a view has a callback pending; its next commit with a callback arms it again.
   inline constexpr int kBackgroundFrameIntervalMs = 100;
-  // Longest windows_resize.wait_for_redraw holds a reflow for its clients before it switches without them.
-  inline constexpr double kRedrawWaitMs = 150.0;
   inline constexpr std::string_view kLaunchTokenEnvironment = "ANDROMEDA_LAUNCH_TOKEN";
-
-  // The pid of the process owning a surface's Wayland connection, or -1 when the surface has no client or the kernel
-  // cannot represent that pid in the compositor's pid namespace.
-  [[nodiscard]] pid_t surfaceClientPid(const wlr_surface* surface);
 
   enum class WheelDirection;
   struct Keybind;
@@ -209,7 +204,6 @@ namespace andromeda {
   class DskSurfaceManager;
   class XdgSessionManager;
   class GreeterChild;
-  class FifoManager;
   class AppMenuRegistry;
   class FocusGrabManager;
   class ToplevelThumbnailManager;
@@ -319,7 +313,6 @@ namespace andromeda {
     // The security-context metadata for a restricted client, or null for a
     // client on the ordinary socket.
     [[nodiscard]] const wlr_security_context_v1_state* clientSecurityContext(const wl_client* client) const;
-    [[nodiscard]] wlr_export_dmabuf_manager_v1* exportDmabufManager() const { return m_exportDmabufManager; }
     // True while a live cursor session is attached to a capture source of this output.
     [[nodiscard]] bool hasCopyCaptureFor(const wlr_output* output) const override;
     // Sends AppsBus `Presenting` when it changes: a non-shell capture session or a mirrored output exists.
@@ -328,7 +321,7 @@ namespace andromeda {
     [[nodiscard]] View* fullscreenGame() const;
     // Sends AppsBus `Game` and has the QoS tiers follow when fullscreenGame() changes.
     void updateGame() override;
-    [[nodiscard]] wlr_tearing_control_manager_v1* tearingControlManager() const { return m_tearingControlManager; }
+    [[nodiscard]] wlr_tearing_control_manager_v1* tearingControlManager() const { return m_protocols.tearingControl; }
     [[nodiscard]] ColorManager* colorManager() const { return m_colorManager.get(); }
     [[nodiscard]] ColorPort& colorPort() const { return *m_ports.color; }
     void setColorPort(ColorPort& port) { m_ports.color = &port; }
@@ -430,7 +423,7 @@ namespace andromeda {
     void revokeLayerShellAccess(std::string_view app, std::function<void(bool revoked)> done);
     [[nodiscard]] const LayerShellPermissions& layerShellPermissions() const { return *m_layerShellPermissions; }
     // A sandboxed app's last surface awaiting layer-shell access is gone.
-    void layerShellRequestGone(const std::string& app);
+    void layerShellRequestGone(const std::string& app) override;
     void dismissConfirmation();
     [[nodiscard]] HintRect& insertHint();
     void hideInsertHint();
@@ -449,10 +442,6 @@ namespace andromeda {
     [[nodiscard]] bool inSubmap() const { return !m_activeSubmaps.empty(); }
     void pushSubmap(const std::string& name);
     void popSubmap();
-    [[nodiscard]] wlr_foreign_toplevel_manager_v1* foreignToplevelManager() const { return m_foreignToplevelManager; }
-    [[nodiscard]] wlr_ext_foreign_toplevel_list_v1* extForeignToplevelList() const { return m_extForeignToplevelList; }
-    [[nodiscard]] wlr_ext_workspace_manager_v1* workspaceManager() const { return m_workspaceManager; }
-    [[nodiscard]] wlr_gamma_control_manager_v1* gammaManager() const { return m_gammaManager; }
     [[nodiscard]] wlr_pointer_constraints_v1* pointerConstraints() const { return m_pointerConstraints; }
     [[nodiscard]] wlr_relative_pointer_manager_v1* relativePointerManager() const { return m_relativePointerManager; }
     [[nodiscard]] wlr_pointer_gestures_v1* pointerGestures() const { return m_pointerGestures; }
@@ -645,14 +634,14 @@ namespace andromeda {
     // Start or, with a null source, stop a mirror at runtime; windows on the target move to the source, and the change
     // is saved to displays.toml.
     void setOutputMirror(Output& target, Output* source);
-    [[nodiscard]] DesktopOutputManager* desktopOutputManager() const { return m_desktopOutputManager.get(); }
     [[nodiscard]] bool isSessionShell(const wl_client* client);
     // Marks the scene trees of the surfaces dsk_surface_v1 leaves out of captures; `changed` may have lost its mark.
     void syncCaptureExclusion(wlr_surface* changed = nullptr) override;
     [[nodiscard]] DesktopShell* desktopShell() const { return m_desktopShell.get(); }
-    [[nodiscard]] const BackgroundEffectManager* backgroundEffects() const { return m_backgroundEffects.get(); }
-    [[nodiscard]] DskSurfaceManager* dskSurfaces() const { return m_dskSurfaces.get(); }
-    [[nodiscard]] FifoManager* fifoManager() const { return m_fifoManager.get(); }
+    [[nodiscard]] const BackgroundEffectManager* backgroundEffects() const {
+      return m_protocols.backgroundEffects.get();
+    }
+    [[nodiscard]] DskSurfaceManager* dskSurfaces() const { return m_protocols.dskSurfaces.get(); }
     [[nodiscard]] AppMenuRegistry* appMenus() const { return m_appMenus.get(); }
     [[nodiscard]] FocusGrabManager* focusGrabs() const { return m_focusGrabs.get(); }
     [[nodiscard]] DesktopSettingsManager* desktopSettingsManager() const { return m_desktopSettingsManager.get(); }
@@ -708,7 +697,7 @@ namespace andromeda {
     [[nodiscard]] bool syncingKeyboardLocks() const;
     void removeKeyboard(Keyboard* keyboard);
     void removeView(View* view) override;
-    void removeLayerSurface(LayerSurface* layerSurface, wlr_output* output);
+    void removeLayerSurface(LayerSurface* layerSurface, wlr_output* output) override;
     void removeSessionLock(SessionLock* lock);
     void activateSessionLock(SessionLock* lock);
     // Lock file, Locked state and the secure blank over every output.
@@ -995,6 +984,8 @@ namespace andromeda {
     static void onDisplayLayoutRestoreIdle(void* data);
     void restoreDisplayLayout();
     [[nodiscard]] bool initialOutputEnabled(const Output& output) override;
+    void outputPropertiesChanged(Output& output) override;
+    void broadcastOutput(Output& output) override;
     // On the desktop by config and session choices, ignoring the lid.
     [[nodiscard]] bool policyOutputEnabled(const Output& output);
     void rememberOutputEnableOverride(const Output& output, bool enabled);
@@ -1102,13 +1093,8 @@ namespace andromeda {
     wlr_xdg_decoration_manager_v1* m_xdgDecorationManager = nullptr;
     wlr_server_decoration_manager* m_serverDecorationManager = nullptr;
     wlr_layer_shell_v1* m_layerShell = nullptr;
-    wlr_foreign_toplevel_manager_v1* m_foreignToplevelManager = nullptr;
-    wlr_ext_foreign_toplevel_list_v1* m_extForeignToplevelList = nullptr;
     wlr_ext_foreign_toplevel_image_capture_source_manager_v1* m_toplevelCaptureSourceManager = nullptr;
-    wlr_export_dmabuf_manager_v1* m_exportDmabufManager = nullptr;
     wlr_screencopy_manager_v1* m_screencopyManager = nullptr;
-    wlr_tearing_control_manager_v1* m_tearingControlManager = nullptr;
-    wlr_ext_workspace_manager_v1* m_workspaceManager = nullptr;
     wlr_session_lock_manager_v1* m_sessionLockManager = nullptr;
     wlr_pointer_constraints_v1* m_pointerConstraints = nullptr;
     wlr_relative_pointer_manager_v1* m_relativePointerManager = nullptr;
@@ -1122,7 +1108,6 @@ namespace andromeda {
     std::unique_ptr<ScreenActivityRecorder> m_screenActivity;
     bool m_idleInhibited = false;
     wlr_xdg_activation_v1* m_xdgActivation = nullptr;
-    wlr_gamma_control_manager_v1* m_gammaManager = nullptr;
     wlr_output_manager_v1* m_outputManager = nullptr;
     uint64_t m_configuredCount = 0;
     std::unique_ptr<OutputConfigurator> m_outputConfigurator;
@@ -1504,10 +1489,8 @@ namespace andromeda {
     std::unique_ptr<ShmResidencyBarrier> m_shmResidencyBarrier;
     std::unique_ptr<ColorManager> m_colorManager;
     std::unique_ptr<CommitTimingManager> m_commitTimingManager;
-    std::unique_ptr<DskSurfaceManager> m_dskSurfaces;
+    ClientProtocols m_protocols;
     std::unique_ptr<XdgSessionManager> m_xdgSessions;
-    std::unique_ptr<BackgroundEffectManager> m_backgroundEffects;
-    std::unique_ptr<FifoManager> m_fifoManager;
     std::unique_ptr<AppMenuRegistry> m_appMenus;
     std::unique_ptr<FocusGrabManager> m_focusGrabs;
     std::unique_ptr<ToplevelThumbnailManager> m_toplevelThumbnails;

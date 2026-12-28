@@ -12,7 +12,6 @@
 #include "scene/animation_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
-#include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/displaced_windows.h"
@@ -63,8 +62,8 @@ namespace andromeda {
     }
   } // namespace
 
-  ScratchpadManager::ScratchpadManager(Server& server, wlr_scene_tree* root, wlr_scene_tree* raisedRoot)
-      : m_server(&server), m_model(server.model()), m_root(root), m_raisedRoot(raisedRoot) {
+  ScratchpadManager::ScratchpadManager(const ModelContext& model, wlr_scene_tree* root, wlr_scene_tree* raisedRoot)
+      : m_model(model), m_root(root), m_raisedRoot(raisedRoot) {
     m_model.animation.add(*this);
     const auto& scratchpads = scratchpadSettings();
     if (scratchpads.empty()) {
@@ -267,7 +266,7 @@ namespace andromeda {
   ) {
     assert(!view->attached());
     Scratchpad* scratchpad = findScratchpad(name);
-    if (scratchpad == nullptr || invokingOutput == nullptr || m_server == nullptr || m_root == nullptr) {
+    if (scratchpad == nullptr || invokingOutput == nullptr || m_root == nullptr) {
       return false;
     }
     if (view == nullptr || !view->mapped()) {
@@ -629,7 +628,7 @@ namespace andromeda {
   }
 
   void ScratchpadManager::refreshOutputGeometry(Output* output) {
-    if (output == nullptr || m_server == nullptr) {
+    if (output == nullptr) {
       return;
     }
     const wlr_box targetArea = floatingArea(m_model.screens, output);
@@ -1454,7 +1453,7 @@ namespace andromeda {
   }
 
   size_t ScratchpadManager::restoreDisplaced(Output* fallback) {
-    if (fallback == nullptr || m_server == nullptr) {
+    if (fallback == nullptr) {
       return 0;
     }
     size_t restored = 0;

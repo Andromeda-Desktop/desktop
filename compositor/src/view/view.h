@@ -65,7 +65,6 @@ struct wlr_xwayland_surface_configure_event;
 namespace andromeda {
 
   class CloseSnapshots;
-  class Server;
   struct FadeFacts;
   class SsdFrame;
   class ScratchpadManager;
@@ -87,8 +86,8 @@ namespace andromeda {
 
   class View : public SceneNode, public Animatable, public Trackable {
   public:
-    View(Server& server, wlr_xdg_toplevel* toplevel);
-    View(Server& server, wlr_xwayland_surface* xsurface);
+    View(const ModelContext& model, wlr_xdg_toplevel* toplevel);
+    View(const ModelContext& model, wlr_xwayland_surface* xsurface);
     ~View();
 
     View(const View&) = delete;
@@ -1212,7 +1211,6 @@ namespace andromeda {
     // The display the column this window opens in takes, from its opening rules.
     std::optional<ColumnDisplay> m_ruleColumnDisplay;
 
-    Server* m_server = nullptr;
     const ModelContext& m_model;
     CloseSnapshots& m_closeSnapshots;
     wlr_xdg_toplevel* m_toplevel = nullptr;

@@ -23,8 +23,8 @@
 #include "scene/scene_layers.h"
 #include "scene/ssd_frame.h"
 #include "scene/surface_blur.h"
+#include "server/client_protocols.h"
 #include "server/dsk_surface.h"
-#include "server/server.h"
 #include "view/close_snapshots.h"
 #include "view/view.h"
 extern "C" {
@@ -1059,7 +1059,7 @@ namespace andromeda {
     // The copies carry the opacity last applied, which can lag the one their own share is taken from.
     applyEffectiveOpacity();
     const std::vector<wlr_scene_buffer*> copies =
-        copyShownBuffers(wlr_scene_tree_from_node(surfaces), tree, m_server->dskSurfaces());
+        copyShownBuffers(wlr_scene_tree_from_node(surfaces), tree, m_model.protocols.dskSurfaces.get());
     if (copies.empty()) {
       wlr_scene_node_destroy(&tree->node);
       return;
@@ -1632,7 +1632,7 @@ namespace andromeda {
     }
     // dsk_shape_v1 animations the client hands over move the shape glass between commits.
     const bool shapeGlass = shapeGlassState() != nullptr;
-    if (shapeGlass && m_server->dskSurfaces()->tick(rootSurface(), nowMsec)) {
+    if (shapeGlass && m_model.protocols.dskSurfaces->tick(rootSurface(), nowMsec)) {
       updateShapeGlass();
     }
     m_decoration.tickShapeGlass(nowMsec);
@@ -1677,7 +1677,7 @@ namespace andromeda {
   }
 
   const DskSurfaceManager::State* View::shapeGlassState() const {
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     wlr_surface* surface = rootSurface();
     const DskSurfaceManager::State* state = dsk != nullptr && surface != nullptr ? dsk->state(surface) : nullptr;
     return state != nullptr && !state->shapes.empty() ? state : nullptr;
@@ -1710,7 +1710,7 @@ namespace andromeda {
         m_captureScene != nullptr ? wlr_scene_subsurface_tree_get_glass_tree(&m_captureScene->tree.node) : nullptr,
         surface, state, wlr_box{0, 0, surface->current.width, surface->current.height}
     );
-    m_decoration.sendShapeInks(surface, *m_server->dskSurfaces());
+    m_decoration.sendShapeInks(surface, *m_model.protocols.dskSurfaces);
   }
 
   wlr_box View::fullscreenArea() const {
@@ -1800,7 +1800,7 @@ namespace andromeda {
     CopyCtx ctx{
         content,
         &*m_model.ports.color,
-        m_server->dskSurfaces(),
+        m_model.protocols.dskSurfaces.get(),
         m_contentTree->node.x,
         m_contentTree->node.y,
         0,

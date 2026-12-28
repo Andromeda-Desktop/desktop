@@ -23,9 +23,9 @@
 #include "scene/surface_blur.h"
 #include "scene/update_batch.h"
 #include "server/background_effect.h"
+#include "server/client_protocols.h"
 #include "server/dsk_surface.h"
 #include "server/greeter_mode.h"
-#include "server/server.h"
 #include "view/border_ring.h"
 #include "view/game_identity.h"
 #include "view/view.h"
@@ -1076,8 +1076,8 @@ namespace andromeda {
   CommitLook::Role View::committedRole() const {
     wlr_surface* surface = rootSurface();
     const wlr_alpha_modifier_surface_v1_state* alpha = wlr_alpha_modifier_v1_get_surface_state(surface);
-    const BackgroundEffectManager* effects = m_server->backgroundEffects();
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const BackgroundEffectManager* effects = m_model.protocols.backgroundEffects.get();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     return {
         .geometry = geometryBox(),
         .hints = sizeHints(),
@@ -1227,7 +1227,7 @@ namespace andromeda {
               || wantMaximizeToEdges
               || (honorsRestoredMaximize() && requestedMaximized());
 
-      if (auto* dsk = m_server->dskSurfaces(); dsk != nullptr && m_toplevel != nullptr) {
+      if (auto* dsk = m_model.protocols.dskSurfaces.get(); dsk != nullptr && m_toplevel != nullptr) {
         const auto* state = dsk->state(rootSurface());
         m_cardFrame = state != nullptr ? state->cardFrame : std::nullopt;
         if (m_cardFrame.has_value()) {

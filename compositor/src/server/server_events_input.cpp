@@ -40,6 +40,7 @@
 #include "server/ipc.h"
 #include "server/server.h"
 #include "server/server_events_internal.h"
+#include "util/surface_client.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "wlr.h"

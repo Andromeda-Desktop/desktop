@@ -564,9 +564,9 @@ namespace andromeda {
     for (const auto& view : views()) {
       view->syncPresence();
     }
-    if (m_dskSurfaces != nullptr) {
+    if (m_protocols.dskSurfaces != nullptr) {
       for (const auto& layer : layerSurfaces()) {
-        m_dskSurfaces->sendPresenceTree(layer->layerSurface()->surface, layerPresence(*layer));
+        m_protocols.dskSurfaces->sendPresenceTree(layer->layerSurface()->surface, layerPresence(*layer));
       }
     }
     armBackgroundRenderTimer();
@@ -708,9 +708,9 @@ namespace andromeda {
   }
 
   bool Server::outputExportPending(const wlr_output* output) const {
-    if (m_exportDmabufManager != nullptr) {
+    if (m_protocols.exportDmabuf != nullptr) {
       wlr_export_dmabuf_frame_v1* frame = nullptr;
-      wl_list_for_each(frame, &m_exportDmabufManager->frames, link) {
+      wl_list_for_each(frame, &m_protocols.exportDmabuf->frames, link) {
         if (frame->output == output) {
           return true;
         }

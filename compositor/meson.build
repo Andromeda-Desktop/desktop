@@ -1131,6 +1131,8 @@ core_sources = files(
   'src/server/toplevel_thumbnail.cpp',
   'src/server/still_capture.cpp',
   'src/server/fifo.cpp',
+  'src/server/client_protocols.cpp',
+  'src/util/surface_client.cpp',
   'src/server/xdg_session.cpp',
   'src/server/commit_timing.cpp',
   'src/server/allocator.cpp',

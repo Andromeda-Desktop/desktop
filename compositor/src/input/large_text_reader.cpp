@@ -11,6 +11,7 @@
 #include "overview/overview.h"
 #include "server/dsk_surface.h"
 #include "server/server.h"
+#include "util/surface_client.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "xwayland/xwayland.h"

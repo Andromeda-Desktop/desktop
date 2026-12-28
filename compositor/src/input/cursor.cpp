@@ -28,6 +28,7 @@
 #include "server/area_scroller.h"
 #include "server/desktop_shell.h"
 #include "server/dsk_surface.h"
+#include "util/surface_client.h"
 #include "view/view.h"
 // clang-format off
 extern "C" {

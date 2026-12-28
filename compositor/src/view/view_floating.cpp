@@ -9,7 +9,6 @@
 #include "scene/appearance_settings.h"
 #include "scene/effect_registry.h"
 #include "scene/surface_blur.h"
-#include "server/server.h"
 #include "view/view.h"
 extern "C" {
 #include <andromedafx/render/effect.h>

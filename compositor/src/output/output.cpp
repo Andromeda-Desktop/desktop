@@ -43,11 +43,10 @@
 #include "scene/glass_panel.h"
 #include "scene/node.h"
 #include "scene/scene_layers.h"
-#include "server/desktop_output_manager.h"
+#include "server/client_protocols.h"
 #include "server/dsk_surface.h"
 #include "server/fifo.h"
 #include "server/greeter_mode.h"
-#include "server/server.h"
 #include "view/popup.h"
 #include "view/view.h"
 #include "view/windows.h"
@@ -230,8 +229,8 @@ namespace andromeda {
         : OutputIdentity{};
   }
 
-  Output::Output(Server& server, wlr_output* output)
-      : m_server(&server), m_model(server.model()), m_output(output), m_defaultScale(output->scale),
+  Output::Output(const ModelContext& model, wlr_output* output)
+      : m_model(model), m_output(output), m_defaultScale(output->scale),
         m_hdrStaticMetadata(hdrStaticMetadataForOutput(output)) {
     m_output->data = this;
     wlr_output_init_render(m_output, m_model.device.allocator(), m_model.device.renderer());
@@ -242,7 +241,7 @@ namespace andromeda {
       kLog.error("output '{}': failed to create scene output", m_output->name);
       std::abort();
     }
-    m_freeze = std::make_unique<ScreenFreeze>(*m_server, *this);
+    m_freeze = std::make_unique<ScreenFreeze>(m_model, *this);
     m_sceneOutput->request_tick = [](wlr_output* output) {
       if (auto* owner = static_cast<Output*>(output->data)) {
         owner->requestTick();
@@ -318,7 +317,7 @@ namespace andromeda {
     m_fullscreenRoot = wlr_scene_tree_create(m_model.layers.fullscreen());
     m_pinnedRoot = wlr_scene_tree_create(m_model.layers.pinned());
     arrangeLayers();
-    m_workspaceGroup = std::make_unique<WorkspaceGroup>(*m_server, *this);
+    m_workspaceGroup = std::make_unique<WorkspaceGroup>(m_model, *this);
   }
 
   bool Output::configuredEnabled() const {
@@ -423,7 +422,7 @@ namespace andromeda {
   int Output::externalRenderLocks() const { return m_output->attach_render_locks - (m_animationRenderLocked ? 1 : 0); }
 
   int Output::captureRenderLocks(int externalLocks) const {
-    if (wlr_export_dmabuf_manager_v1* manager = m_server->exportDmabufManager()) {
+    if (wlr_export_dmabuf_manager_v1* manager = m_model.protocols.exportDmabuf) {
       wlr_export_dmabuf_frame_v1* frame;
       wl_list_for_each(frame, &manager->frames, link) {
         if (frame->output == m_output) {
@@ -626,11 +625,11 @@ namespace andromeda {
   }
 
   bool Output::clientTearingHintAsync(const View* view) const {
-    if (view == nullptr || m_server->tearingControlManager() == nullptr) {
+    if (view == nullptr || m_model.protocols.tearingControl == nullptr) {
       return false;
     }
     return wlr_tearing_control_manager_v1_surface_hint_from_surface(
-               m_server->tearingControlManager(), view->rootSurface()
+               m_model.protocols.tearingControl, view->rootSurface()
            )
         == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
   }
@@ -726,7 +725,7 @@ namespace andromeda {
     }
     const float level = hdrActive() ? sdrWhite() : 0.0F;
     wlr_scene_output_set_sdr_white_level(m_sceneOutput, level);
-    updateSceneHdrWhitePoint(wlr_gamma_control_manager_v1_get_control(m_server->gammaManager(), m_output));
+    updateSceneHdrWhitePoint(wlr_gamma_control_manager_v1_get_control(m_model.protocols.gamma, m_output));
   }
 
   void Output::updateSceneHdrWhitePoint(wlr_gamma_control_v1* control) {
@@ -987,7 +986,7 @@ namespace andromeda {
         .apply =
             [&] {
               wlr_gamma_control_v1* control =
-                  wlr_gamma_control_manager_v1_get_control(m_server->gammaManager(), m_output);
+                  wlr_gamma_control_manager_v1_get_control(m_model.protocols.gamma, m_output);
               if (wlr_gamma_control_v1_apply(control, &state)) {
                 return true;
               }
@@ -1245,9 +1244,7 @@ namespace andromeda {
     }
     const bool hdrIsActive = hdrActive();
     if (hdrIsActive != std::exchange(m_colorProfileWaits, hdrIsActive) && !m_colorProfile.setting.empty()) {
-      if (DesktopOutputManager* manager = m_server->desktopOutputManager()) {
-        manager->outputPropertiesChanged(*this);
-      }
+      m_model.ports.outputPolicy->outputPropertiesChanged(*this);
     }
     if (hdrIsActive) {
       m_hdrAvailable = true;
@@ -1565,9 +1562,7 @@ namespace andromeda {
     }
     if (app != m_fullscreenApp) {
       m_fullscreenApp = std::move(app);
-      if (DesktopOutputManager* manager = m_server->desktopOutputManager()) {
-        manager->outputPropertiesChanged(*this);
-      }
+      m_model.ports.outputPolicy->outputPropertiesChanged(*this);
     }
     const HdrMode mode = hdrMode();
     if (mode == HdrMode::Fullscreen) {
@@ -1688,9 +1683,7 @@ namespace andromeda {
         (void)applyOutputState();
       }
     }
-    if (DesktopOutputManager* manager = m_server->desktopOutputManager()) {
-      manager->outputPropertiesChanged(*this);
-    }
+    m_model.ports.outputPolicy->outputPropertiesChanged(*this);
   }
 
   bool Output::refreshCapLimits() const {
@@ -2956,7 +2949,7 @@ namespace andromeda {
   }
 
   bool Output::captureExclusionWanted() const {
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     // A locked session's captures are black anyway.
     if (dsk == nullptr || dsk->captureExcluded().empty() || m_model.session.locked()) {
       return false;
@@ -2992,7 +2985,7 @@ namespace andromeda {
     // Captures show the screen unmagnified.
     wlr_buffer* plain = zoom != nullptr ? zoom->plain.get() : nullptr;
     const auto unredacted = [plain] { return plain != nullptr ? wlr_buffer_lock(plain) : nullptr; };
-    const DskSurfaceManager* dsk = m_server->dskSurfaces();
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     if (dsk == nullptr) {
       return unredacted();
     }
@@ -3579,7 +3572,7 @@ namespace andromeda {
         if (frame.still != nullptr) {
           sceneOptions.still = frame.still->frame.get();
           sceneOptions.still_written = &frame.still->written;
-          if (const DskSurfaceManager* dsk = m_server->dskSurfaces();
+          if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
               !sceneOptions.hide_capture_excluded && dsk != nullptr && !dsk->captureExcluded().empty()) {
             m_model.ports.activity->syncCaptureExclusion();
             sceneOptions.hide_capture_excluded = true;
@@ -3614,8 +3607,7 @@ namespace andromeda {
           if (hdrActive()) {
             m_gammaDirty = false;
           } else if (wlr_output_get_gamma_size(m_output) > 0) {
-            wlr_gamma_control_v1* control =
-                wlr_gamma_control_manager_v1_get_control(m_server->gammaManager(), m_output);
+            wlr_gamma_control_v1* control = wlr_gamma_control_manager_v1_get_control(m_model.protocols.gamma, m_output);
             if (!wlr_gamma_control_v1_apply(control, &state)) {
               if (control != nullptr) {
                 wlr_gamma_control_v1_send_failed_and_destroy(control);
@@ -3889,7 +3881,7 @@ namespace andromeda {
     m_model.ports.events->outputFrameEnded(*this);
 
     // After the commit, so an update a barrier held is latched no earlier than the next frame.
-    if (FifoManager* fifo = m_server->fifoManager()) {
+    if (FifoManager* fifo = m_model.protocols.fifo.get()) {
       fifo->latched(m_output);
     }
 
@@ -4070,9 +4062,7 @@ namespace andromeda {
       m_model.ports.outputPolicy->closeLayerSurfaces(m_output);
     }
     m_model.ports.outputPolicy->updateOutputManagerConfig();
-    if (DesktopOutputManager* manager = m_server->desktopOutputManager()) {
-      manager->broadcast(*this);
-    }
+    m_model.ports.outputPolicy->broadcastOutput(*this);
     m_model.ports.magnifier->outputsChanged();
   }
 
@@ -4186,7 +4176,8 @@ namespace andromeda {
         captured = captured || m_model.ports.activity->outputCaptureListening(output->m_output);
       }
     }
-    if (const DskSurfaceManager* dsk = m_server->dskSurfaces(); captured && dsk != nullptr && dsk->anySecure()) {
+    if (const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
+        captured && dsk != nullptr && dsk->anySecure()) {
       m_lastFrameSecure = secureFrameBoxes(*dsk, zoom);
     }
   }

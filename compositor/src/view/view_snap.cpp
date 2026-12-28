@@ -3,7 +3,6 @@
 #include "model/model_context.h"
 #include "model/model_events.h"
 #include "model/pointer_port.h"
-#include "server/server.h"
 #include "view/size_hints.h"
 #include "view/view.h"
 #include "view/view_internal.h"

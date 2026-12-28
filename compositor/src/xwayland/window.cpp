@@ -184,7 +184,7 @@ namespace andromeda {
     if (isPopup(m_xsurface)) {
       m_unmanaged = std::make_unique<XwaylandUnmanaged>(m_server, m_xsurface);
     } else {
-      m_view = &m_server.adoptView(std::make_unique<View>(m_server, m_xsurface));
+      m_view = &m_server.adoptView(std::make_unique<View>(m_server.model(), m_xsurface));
       if (m_xsurface->surface->mapped && !m_view->mapped()) {
         m_view->handleMap();
       }

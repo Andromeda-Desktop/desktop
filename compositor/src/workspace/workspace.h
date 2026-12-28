@@ -37,7 +37,6 @@ namespace andromeda {
   class MasterStackLayout;
   class Output;
   class ScrollingLayout;
-  class Server;
   class View;
   class Workspace;
   class WorkspaceGroup;
@@ -462,14 +461,13 @@ namespace andromeda {
 
   class WorkspaceGroup : public Animatable {
   public:
-    WorkspaceGroup(Server& server, Output& output);
+    WorkspaceGroup(const ModelContext& model, Output& output);
     ~WorkspaceGroup();
 
     WorkspaceGroup(const WorkspaceGroup&) = delete;
     WorkspaceGroup& operator=(const WorkspaceGroup&) = delete;
 
     [[nodiscard]] Output* output() const { return m_output; }
-    [[nodiscard]] Server* server() const { return m_server; }
     [[nodiscard]] const ModelContext& model() const { return m_model; }
     [[nodiscard]] wlr_ext_workspace_group_handle_v1* handle() const { return m_handle; }
     [[nodiscard]] Workspace* active() const { return m_active; }
@@ -628,7 +626,6 @@ namespace andromeda {
     // Sends the running slide to `workspace` from the position and speed on screen; false when it cannot show it.
     bool slideRetarget(Workspace* workspace);
 
-    Server* m_server = nullptr;
     const ModelContext& m_model;
     Output* m_output = nullptr;
     wlr_ext_workspace_group_handle_v1* m_handle = nullptr;

@@ -25,6 +25,12 @@ SKIP = re.compile(r"(^|/)(tests?|subprojects|build[^/]*)/|_test\.|^shell/src/gre
 
 # id: (why and owner, path prefixes, suffixes, pattern, owner paths exempt from the rule)
 RULES = {
+    "model-server": ("windows, screens, workspaces, layer surfaces and the scene stand on model/model_context.h and its "
+                     "ports; quit_confirm and shell_notice are policies",
+                     ("compositor/src/layer/", "compositor/src/output/", "compositor/src/scene/", "compositor/src/view/",
+                      "compositor/src/workspace/"), CPP,
+                     r"#\s*include \"server/(?:server|toplevel_thumbnail)\.h\"|(?<!friend )\bclass Server;|\bServer\s*[&*]|\bm_server\b",
+                     ("compositor/src/scene/quit_confirm", "compositor/src/scene/shell_notice")),
     "model-overview": ("windows, screens, workspaces and layer surfaces reach the overview through model/overview_port.h",
                        ("compositor/src/layer/", "compositor/src/output/", "compositor/src/view/",
                         "compositor/src/workspace/"), CPP,

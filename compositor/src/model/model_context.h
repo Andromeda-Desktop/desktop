@@ -5,6 +5,7 @@
 namespace andromeda {
 
   class AnimationLoop;
+  struct ClientProtocols;
   class DisplacedWindows;
   class EffectRegistry;
   class EffectSlots;
@@ -28,6 +29,7 @@ namespace andromeda {
     EffectRegistry& effects;
     EffectSlots& effectSlots;
     PopupReturns& popupReturns;
+    const ClientProtocols& protocols;
     const ModelPorts& ports;
   };
 

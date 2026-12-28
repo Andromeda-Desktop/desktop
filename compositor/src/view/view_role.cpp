@@ -10,8 +10,8 @@
 #include "output/screens.h"
 #include "protocols/ipc_channel.h"
 #include "scene/surface_shape.h"
+#include "server/client_protocols.h"
 #include "server/dsk_surface.h"
-#include "server/server.h"
 #include "server/session_settings.h"
 #include "view/floating.h"
 #include "view/size_hints.h"
@@ -185,15 +185,15 @@ namespace andromeda {
       m_presence = facts;
       m_model.ports.activity->scheduleQos();
     }
-    if (wlr_surface* root = rootSurface(); root != nullptr && m_server->dskSurfaces() != nullptr) {
+    if (wlr_surface* root = rootSurface(); root != nullptr && m_model.protocols.dskSurfaces != nullptr) {
       const bool moving =
           facts.presence == Presence::Shown && m_workspace != nullptr && m_workspace->switchTransitionActive();
       if (moving) {
-        m_server->dskSurfaces()->sendMoving(root, true);
+        m_model.protocols.dskSurfaces->sendMoving(root, true);
       }
-      m_server->dskSurfaces()->sendPresenceTree(root, facts.presence);
+      m_model.protocols.dskSurfaces->sendPresenceTree(root, facts.presence);
       if (!moving) {
-        m_server->dskSurfaces()->sendMoving(root, false);
+        m_model.protocols.dskSurfaces->sendMoving(root, false);
       }
     }
     setSuspendedState(!facts.drawsFrames);

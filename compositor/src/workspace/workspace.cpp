@@ -20,7 +20,7 @@
 #include "output/screens.h"
 #include "scene/effect_registry.h"
 #include "scene/scene_layers.h"
-#include "server/server.h"
+#include "server/client_protocols.h"
 #include "view/close_snapshots.h"
 #include "view/floating.h"
 #include "view/registry.h"
@@ -49,6 +49,9 @@ namespace andromeda {
 
   namespace {
     constexpr Logger kLog("workspace");
+
+    // Longest windows_resize.wait_for_redraw holds a reflow for its clients before it switches without them.
+    constexpr double kRedrawWaitMs = 150.0;
 
     constexpr uint32_t kWorkspaceCaps = EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_ACTIVATE
         | EXT_WORKSPACE_HANDLE_V1_WORKSPACE_CAPABILITIES_DEACTIVATE;
@@ -2973,10 +2976,9 @@ namespace andromeda {
     markArrange();
   }
 
-  WorkspaceGroup::WorkspaceGroup(Server& server, Output& output)
-      : m_server(&server), m_model(server.model()), m_output(&output) {
+  WorkspaceGroup::WorkspaceGroup(const ModelContext& model, Output& output) : m_model(model), m_output(&output) {
     m_model.animation.add(*this);
-    wlr_ext_workspace_manager_v1* manager = m_server->workspaceManager();
+    wlr_ext_workspace_manager_v1* manager = m_model.protocols.workspaces;
     m_handle = wlr_ext_workspace_group_handle_v1_create(manager, kGroupCaps);
     m_handle->data = this;
     wlr_ext_workspace_group_handle_v1_output_enter(m_handle, m_output->wlr());
@@ -3032,7 +3034,7 @@ namespace andromeda {
   }
 
   std::unique_ptr<Workspace> WorkspaceGroup::createConfiguredWorkspace(ResolvedWorkspace workspace, size_t index) {
-    wlr_ext_workspace_manager_v1* manager = m_server->workspaceManager();
+    wlr_ext_workspace_manager_v1* manager = m_model.protocols.workspaces;
     std::string id = nextWorkspaceId();
     wlr_ext_workspace_handle_v1* handle = wlr_ext_workspace_handle_v1_create(manager, id.c_str(), kWorkspaceCaps);
     // Group construction and the dynamic append/prepend/insert paths all funnel through here, and the payload is read

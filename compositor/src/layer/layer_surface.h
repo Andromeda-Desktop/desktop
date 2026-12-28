@@ -38,7 +38,6 @@ namespace andromeda {
   inline constexpr std::string_view kWindowSwitcherNamespace = "andromeda-window-switcher";
 
   class Output;
-  class Server;
   struct ModelContext;
 
   class LayerSurface : public SceneNode, public Animatable {
@@ -48,7 +47,7 @@ namespace andromeda {
     // A box local to a layer surface in layout coordinates; nullopt for an empty box or a surface that is no layer.
     [[nodiscard]] static std::optional<wlr_box> boxToLayout(wlr_surface* surface, const wlr_box& box);
 
-    LayerSurface(Server& server, wlr_layer_surface_v1* layerSurface);
+    LayerSurface(const ModelContext& model, wlr_layer_surface_v1* layerSurface);
     ~LayerSurface();
 
     LayerSurface(const LayerSurface&) = delete;
@@ -162,7 +161,6 @@ namespace andromeda {
     [[nodiscard]] wlr_scene_tree* surfaceTree() const;
     void beginCloseAnimation(wlr_scene_tree* tree);
 
-    Server* m_server = nullptr;
     const ModelContext& m_model;
     wlr_layer_surface_v1* m_layerSurface = nullptr;
     wlr_scene_layer_surface_v1* m_scene = nullptr;

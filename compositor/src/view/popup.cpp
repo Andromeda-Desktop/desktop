@@ -7,7 +7,8 @@
 #include "model/model_context.h"
 #include "output/output.h"
 #include "scene/node.h"
-#include "server/server.h"
+#include "server/client_protocols.h"
+#include "server/dsk_surface.h"
 #include "view/view.h"
 #include "wlr.h"
 
@@ -72,13 +73,13 @@ namespace andromeda {
   }
 
   const DskSurfaceManager::State* Popup::glassState() const {
-    const DskSurfaceManager* dsk = m_server != nullptr ? m_server->dskSurfaces() : nullptr;
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     const DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_popup->base->surface) : nullptr;
     return state != nullptr && !state->shapes.empty() ? state : nullptr;
   }
 
   void Popup::syncInks() {
-    const DskSurfaceManager* dsk = m_server != nullptr ? m_server->dskSurfaces() : nullptr;
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     DskSurfaceManager::State* state = dsk != nullptr ? dsk->state(m_popup->base->surface) : nullptr;
     if (state == nullptr) {
       return;
@@ -112,11 +113,11 @@ namespace andromeda {
   }
 
   void Popup::sendInks() {
-    if (DskSurfaceManager::State* state = m_server->dskSurfaces()->state(m_popup->base->surface)) {
+    if (DskSurfaceManager::State* state = m_model.protocols.dskSurfaces->state(m_popup->base->surface)) {
       state->openedOver = m_inks.openedOver();
     }
     for (const RoleInks::Change& change : m_inks.takeChanges()) {
-      m_server->dskSurfaces()->sendInk(m_popup->base->surface, change.identity, change.ink, change.animate);
+      m_model.protocols.dskSurfaces->sendInk(m_popup->base->surface, change.identity, change.ink, change.animate);
     }
     if (Output* out = m_inks.animating() ? parentOutput() : nullptr) {
       out->requestFrame();
@@ -164,7 +165,7 @@ namespace andromeda {
   }
 
   void Popup::densityChanged(bool glides) {
-    const DskSurfaceManager* dsk = m_server != nullptr ? m_server->dskSurfaces() : nullptr;
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     if (dsk != nullptr && m_density.measured()) {
       dsk->sendDensity(m_popup->base->surface, m_density.target());
     }
@@ -177,7 +178,7 @@ namespace andromeda {
 
   bool Popup::tickAnimations(double nowMsec) {
     // dsk_shape_v1 animations (an opacity fade the client hands over) move the glass between commits.
-    const DskSurfaceManager* dsk = m_server != nullptr ? m_server->dskSurfaces() : nullptr;
+    const DskSurfaceManager* dsk = m_model.protocols.dskSurfaces.get();
     const bool moved = dsk != nullptr && glassState() != nullptr
         && dsk->tick(m_popup->base->surface, nowMsec);
     if (m_inks.tick(nowMsec) || moved) {
@@ -208,8 +209,8 @@ namespace andromeda {
     });
   }
 
-  Popup::Popup(wlr_xdg_popup* popup, wlr_scene_tree* parentTree, wlr_scene_tree* captureTree, Server* server)
-      : m_popup(popup), m_server(server) {
+  Popup::Popup(const ModelContext& model, wlr_xdg_popup* popup, wlr_scene_tree* parentTree, wlr_scene_tree* captureTree)
+      : m_model(model), m_popup(popup) {
     if (parentTree == nullptr) {
       wlr_xdg_surface* parent = wlr_xdg_surface_try_from_wlr_surface(m_popup->parent);
       assert(parent != nullptr);
@@ -243,15 +244,11 @@ namespace andromeda {
     m_destroy.notify = onDestroy;
     wl_signal_add(&m_popup->events.destroy, &m_destroy);
     livePopups().push_back(this);
-    if (m_server != nullptr) {
-      m_server->animationLoop().add(*this);
-    }
+    m_model.animation.add(*this);
   }
 
   Popup::~Popup() {
-    if (m_server != nullptr) {
-      m_server->animationLoop().remove(*this);
-    }
+    m_model.animation.remove(*this);
     std::erase(livePopups(), this);
     if (m_commit.link.next != nullptr) {
       wl_list_remove(&m_commit.link);
@@ -297,7 +294,7 @@ namespace andromeda {
     if (!m_ownClient) {
       const PopupGlass glass = popupGlass();
       m_motion.close(
-          m_server->model().popupReturns, m_server->model().animation, m_server->dskSurfaces(), parentOutput(), place(),
+          m_model.popupReturns, m_model.animation, m_model.protocols.dskSurfaces.get(), parentOutput(), place(),
           m_blur.active() ? &glass : nullptr
       );
     }
@@ -353,7 +350,7 @@ namespace andromeda {
   void Popup::handleCommit() {
     if (std::exchange(m_mapping, false)) {
       // A popup without a grab is a tooltip or a completion list: it comes and goes under the user's hands.
-      m_motion.open(m_server->model().popupReturns, place(), m_popup->seat == nullptr);
+      m_motion.open(m_model.popupReturns, place(), m_popup->seat == nullptr);
     } else if (m_motion.animating()) {
       m_motion.apply(place());
     }
@@ -455,10 +452,9 @@ namespace andromeda {
   void Popup::handleMap() {
     m_mapping = !m_ownClient;
     // A popup misses every presence change of its owner while unmapped.
-    if (const std::optional<Presence> presence =
-            m_server->model().ports.activity->surfacePresence(m_popup->base->surface);
-        presence && m_server->dskSurfaces() != nullptr) {
-      m_server->dskSurfaces()->sendPresenceTree(m_popup->base->surface, *presence);
+    if (const std::optional<Presence> presence = m_model.ports.activity->surfacePresence(m_popup->base->surface);
+        presence && m_model.protocols.dskSurfaces.get() != nullptr) {
+      m_model.protocols.dskSurfaces->sendPresenceTree(m_popup->base->surface, *presence);
     }
     // Only a grabbing popup owns the keyboard. A toplevel's popup reaches it through its already focused window.
     if (m_popup->seat == nullptr) {

@@ -61,7 +61,6 @@ namespace andromeda {
   enum class SdrTransfer;
   class DskSurfaceManager;
   class ScreenFreeze;
-  class Server;
   class View;
   class WorkspaceGroup;
   struct ModelContext;
@@ -72,7 +71,7 @@ namespace andromeda {
   public:
     static constexpr uint32_t kLayerCount = 4;
 
-    Output(Server& server, wlr_output* output);
+    Output(const ModelContext& model, wlr_output* output);
     ~Output();
 
     Output(const Output&) = delete;
@@ -528,14 +527,13 @@ namespace andromeda {
     void noteCaptureExclusion(bool asked);
     void updateHdrAvailability(bool activationRejected = false);
 
-    Server* m_server = nullptr;
     const ModelContext& m_model;
     wlr_output* m_output = nullptr;
     float m_defaultScale = 1.0F;
     std::optional<HdrStaticMetadata> m_hdrStaticMetadata;
     std::optional<float> m_runtimeSdrWhite;
     wlr_scene_output* m_sceneOutput = nullptr;
-    OutputZoom m_zoom{*m_server, *this};
+    OutputZoom m_zoom{m_model, *this};
     wlr_scene_tree* m_layerTrees[kLayerCount]{};
     wlr_scene_tree* m_desktopCoverTree = nullptr; // see Server::desktopCoverTree
     wlr_scene_tree* m_layerPopupTrees[kLayerCount]{};
