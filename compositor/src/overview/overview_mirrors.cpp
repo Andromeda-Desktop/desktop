@@ -1,6 +1,8 @@
 #include "overview/overview_internal.h"
 #include "scene/appearance_settings.h"
+#include "server/client_protocols.h"
 #include "server/dsk_surface.h"
+#include "view/windows.h"
 
 namespace andromeda {
 
@@ -28,7 +30,7 @@ namespace andromeda {
           continue;
         }
         wlr_scene_tree* tree = wlr_scene_tree_from_node(child);
-        for (const auto& candidate : m_server->layerSurfaces()) {
+        for (const auto& candidate : m_context.model.windows.layerSurfaces()) {
           if (!candidate->mapped() || candidate->scene() == nullptr || candidate->scene()->tree != tree) {
             continue;
           }
@@ -107,7 +109,7 @@ namespace andromeda {
         continue;
       }
       wlr_scene_buffer_set_mirror(buffer, true);
-      if (DskSurfaceManager* dsk = m_server->dskSurfaces()) {
+      if (DskSurfaceManager* dsk = m_context.model.protocols.dskSurfaces.get()) {
         dsk->markMirror(buffer, source->surface);
       }
       wlr_scene_buffer_set_filter_mode(buffer, WLR_SCALE_FILTER_BILINEAR);
@@ -150,7 +152,7 @@ namespace andromeda {
           if (wlr_scene_buffer* live = sourceBufferForSurface(&mirror->source->tree->node, surface)) {
             wlr_scene_buffer_copy_color(mirror->buffer, live);
           }
-          if (ColorManager* colorManager = m_server->colorManager()) {
+          if (ColorManager* colorManager = m_context.parts.colors.get()) {
             colorManager->applySurfaceDescriptionToBuffer(surface, mirror->buffer);
           }
         }

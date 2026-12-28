@@ -18,7 +18,7 @@ struct wlr_scene_tree;
 namespace andromeda {
   class GlassPanel;
   class Output;
-  class Server;
+  struct PolicyContext;
   class View;
 
   // Snap Layouts flyout (Windows 11; DESIGN.md "Free mode Snap Layouts"): a thick sheet with the six layouts drawn
@@ -27,7 +27,7 @@ namespace andromeda {
   // it (rulebook P10); zone fills cross on the hover springs (P3).
   class SnapFlyout : public Animatable {
   public:
-    SnapFlyout(Server& server, wlr_scene_tree* parent);
+    SnapFlyout(const PolicyContext& context, wlr_scene_tree* parent);
     ~SnapFlyout();
     SnapFlyout(const SnapFlyout&) = delete;
     SnapFlyout& operator=(const SnapFlyout&) = delete;
@@ -75,7 +75,7 @@ namespace andromeda {
     void scheduleFrame();
     [[nodiscard]] bool shownOn(const Output& output) const;
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wlr_scene_tree* m_tree = nullptr;
     GrowMotion m_grow;
     // One premultiplied RGBA per zone rect, in m_zoneRects order.

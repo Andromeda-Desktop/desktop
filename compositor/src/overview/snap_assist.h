@@ -17,7 +17,7 @@ struct wlr_scene_tree;
 
 namespace andromeda {
   class GlassPanel;
-  class Server;
+  struct PolicyContext;
   class View;
   class ViewChromeAttachment;
   namespace ov {
@@ -31,7 +31,7 @@ namespace andromeda {
   // leaves its zone or workspace leaves the group.
   class SnapAssist : public Animatable {
   public:
-    SnapAssist(Server& server, wlr_scene_tree* parent);
+    SnapAssist(const PolicyContext& context, wlr_scene_tree* parent);
     ~SnapAssist() override;
     SnapAssist(const SnapAssist&) = delete;
     SnapAssist& operator=(const SnapAssist&) = delete;
@@ -115,7 +115,7 @@ namespace andromeda {
     bool anchorHolds();
     [[nodiscard]] std::optional<size_t> cardAt(double lx, double ly);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     wlr_scene_tree* m_tree = nullptr;
     std::array<Stage, 2> m_stages;
     size_t m_front = 0;

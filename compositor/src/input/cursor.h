@@ -28,9 +28,12 @@ struct wlr_input_device;
 struct wlr_output;
 struct wlr_pointer_axis_event;
 struct wlr_pointer_constraint_v1;
+struct wlr_pointer_constraints_v1;
+struct wlr_relative_pointer_manager_v1;
 struct wlr_seat_client;
 struct wlr_surface;
 struct wlr_tablet;
+struct wlr_tablet_manager_v2;
 struct wlr_tablet_tool;
 struct wlr_tablet_v2_tablet_tool;
 struct wlr_xcursor_manager;
@@ -40,12 +43,19 @@ namespace andromeda {
   class LayerSurface;
   class Layout;
   class Output;
-  class Server;
+  struct PolicyContext;
   class View;
   class Workspace;
   struct Keybind;
   struct ResizeGrab;
   struct SsdFrameHit;
+
+  // The protocol globals that only the cursor answers.
+  struct PointerProtocols {
+    wlr_pointer_constraints_v1* constraints = nullptr;
+    wlr_relative_pointer_manager_v1* relativePointers = nullptr;
+    wlr_tablet_manager_v2* tablets = nullptr;
+  };
 
   class Cursor final : public PointerPort {
     struct PassthroughGrab {};
@@ -167,7 +177,7 @@ namespace andromeda {
     };
 
   public:
-    explicit Cursor(Server& server);
+    Cursor(const PolicyContext& context, PointerProtocols protocols);
     ~Cursor();
 
     Cursor(const Cursor&) = delete;
@@ -550,7 +560,8 @@ namespace andromeda {
       Cursor& m_cursor;
     };
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
+    PointerProtocols m_protocols;
     wlr_cursor* m_cursor = nullptr;
     wlr_xcursor_manager* m_xcursorManager = nullptr;
     wlr_xcursor_manager* m_activeXcursorManager = nullptr;

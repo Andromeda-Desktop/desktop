@@ -2,8 +2,9 @@
 
 #include "layer/layer_surface.h"
 #include "output/output.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
 #include "server/focus.h"
-#include "server/server.h"
 #include "workspace/workspace.h"
 
 // clang-format off
@@ -43,7 +44,7 @@ namespace andromeda::cursor_detail {
   // hit test never reports it: what the hit test did find wins when it sits above the bar. Windows, their popups, X11
   // menus, and top or overlay panels do; background and bottom layer surfaces, a wallpaper, lie below it.
   inline std::optional<TabHit> tabBarHitAt(
-      Server& server, double lx, double ly, const wlr_surface* hitSurface, const View* hitView,
+      const PolicyContext& context, double lx, double ly, const wlr_surface* hitSurface, const View* hitView,
       const LayerSurface* hitLayer
   ) {
     const bool covered =
@@ -51,7 +52,7 @@ namespace andromeda::cursor_detail {
     if (covered) {
       return std::nullopt;
     }
-    Output* output = server.outputAt(lx, ly);
+    Output* output = context.model.screens.at(lx, ly);
     WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
     Workspace* workspace = group != nullptr ? group->active() : nullptr;
     return workspace != nullptr ? workspace->tabs().tabAt(lx, ly) : std::nullopt;

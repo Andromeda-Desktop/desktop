@@ -7,7 +7,6 @@ extern "C" {
 #include <andromedafx/render/effect.h>
 }
 
-#include "overview/overview_settings.h"
 #include "core/color.h"
 #include "core/log.h"
 #include "core/tracy.h"
@@ -23,6 +22,8 @@ extern "C" {
 #include "model/focus_port.h"
 #include "output/output.h"
 #include "overview/interact.h"
+#include "overview/overview_settings.h"
+#include "policy/policy_context.h"
 #include "scene/border_rect.h"
 #include "scene/effect_registry.h"
 #include "scene/hint_rect.h"
@@ -31,7 +32,6 @@ extern "C" {
 #include "scene/text_buffer.h"
 #include "server/color_manager.h"
 #include "server/desktop_shell.h"
-#include "server/server.h"
 #include "view/view.h"
 // clang-format off
 #include <algorithm>

@@ -5,14 +5,18 @@
 #include "core/animation_loop.h"
 #include "core/color.h"
 #include "design_tokens.h"
+#include "model/model_events.h"
 #include "output/output.h"
+#include "output/screens.h"
 #include "overview/app_icons.h"
 #include "overview/overview_internal.h"
+#include "policy/policy_context.h"
+#include "policy/server_requests.h"
 #include "scene/glass_panel.h"
 #include "scene/ssd_frame.h"
 #include "scene/text_buffer.h"
+#include "server/client_protocols.h"
 #include "server/dsk_surface.h"
-#include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/workspace.h"
@@ -20,7 +24,6 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace andromeda {
@@ -108,8 +111,9 @@ namespace andromeda {
     }
   } // namespace
 
-  SnapAssist::SnapAssist(Server& server, wlr_scene_tree* parent)
-      : m_server(server), m_tree(wlr_scene_tree_create(parent)), m_iconListener(server.appIcons().subscribe([this] {
+  SnapAssist::SnapAssist(const PolicyContext& context, wlr_scene_tree* parent)
+      : m_context(context), m_tree(wlr_scene_tree_create(parent)),
+        m_iconListener(context.requests.appIcons().subscribe([this] {
           if (active()) {
             build(front(), *front().mode.picture());
           }
@@ -120,13 +124,13 @@ namespace andromeda {
       stage.scrim = std::make_unique<GlassPanel>(stage.tree, glass::Role::Panel);
       stage.lens = std::make_unique<SelectionLens>(stage.tree);
     }
-    m_server.animationLoop().add(*this);
+    m_context.model.animation.add(*this);
   }
 
   // The scene owns the tree and frees it with the rest of the chrome at teardown.
   SnapAssist::~SnapAssist() {
-    m_server.appIcons().unsubscribe(m_iconListener);
-    m_server.animationLoop().remove(*this);
+    m_context.requests.appIcons().unsubscribe(m_iconListener);
+    m_context.model.animation.remove(*this);
   }
 
   SnapAssist::Picture::Picture(Picture&& other) noexcept
@@ -148,7 +152,7 @@ namespace andromeda {
   void SnapAssist::start(View& anchor, SnapZone zone) {
     m_members = {{Ref<View>(&anchor), zone}};
     m_zone = zone;
-    m_server.appIcons().refreshTheme();
+    m_context.requests.appIcons().refreshTheme();
     if (!showNextZone()) {
       end();
       m_members.clear();
@@ -193,7 +197,7 @@ namespace andromeda {
         anchor->workspace() != nullptr ? anchor->workspace()->layoutConfig() : resolveGlobalLayout(config());
     const wlr_box box =
         snapZoneBox(anchor->floatingMarginArea(anchor->floatingUsableArea(), &resolved), m_zone, resolved.totalGap);
-    const Output* output = m_server.outputAt(box.x + box.width / 2.0, box.y + box.height / 2.0);
+    const Output* output = m_context.model.screens.at(box.x + box.width / 2.0, box.y + box.height / 2.0);
     // The same zone again takes over the stage that shows it, at the opacity it has.
     if (front().mode.picture() != nullptr && !wlr_box_equal(&front().box, &box)) {
       leave(front());
@@ -364,7 +368,7 @@ namespace andromeda {
       });
       wlr_buffer* icon = nullptr;
       if (const char* appId = view->appId(); appId != nullptr) {
-        icon = m_server.appIcons().get(appId, rasterPixels(iconSize, scale));
+        icon = m_context.requests.appIcons().get(appId, rasterPixels(iconSize, scale));
       }
       int x = card.box.x;
       const int labelY = card.box.y + slotH + labelGap;
@@ -402,7 +406,7 @@ namespace andromeda {
     if (wlr_surface* root = view->rootSurface(); root != nullptr) {
       SurfaceWalk walk{
           .view = view,
-          .dsk = m_server.dskSurfaces(),
+          .dsk = m_context.model.protocols.dskSurfaces.get(),
           .parent = card.surfaces,
           .geometry = view->committedContentBox(),
           .zoom = card.zoom,
@@ -518,7 +522,7 @@ namespace andromeda {
       }
       std::erase_if(m_groups, [](const Group& group) { return group.members.size() < 2; });
       m_groups.push_back({.id = m_nextGroupId++, .members = std::move(m_members)});
-      m_server.scheduleIpcWindowsEvent();
+      m_context.model.ports.events->windowsChanged(true);
     }
     m_members.clear();
   }

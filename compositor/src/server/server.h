@@ -286,7 +286,7 @@ namespace andromeda {
     [[nodiscard]] wlr_scene* scene() const { return m_layers.scene(); }
 
     // The one app icon cache.
-    ov::AppIcons& appIcons();
+    ov::AppIcons& appIcons() override;
     [[nodiscard]] wlr_compositor* compositor() const { return m_compositor; }
     // Null when general.xwayland is off or the Xwayland server could not be created.
     [[nodiscard]] Xwayland* xwayland() const { return m_xwayland.get(); }
@@ -304,7 +304,7 @@ namespace andromeda {
     [[nodiscard]] MagnifierPort& magnifierPort() const { return *m_ports.magnifier; }
     void setMagnifierPort(MagnifierPort& port) { m_ports.magnifier = &port; }
     [[nodiscard]] AssistPointer& assistPointer() override;
-    [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const;
+    [[nodiscard]] bool physicalInputDevice(const wlr_input_device* device) const override;
     [[nodiscard]] wlr_backend* backend() const { return m_backend; }
     [[nodiscard]] ContentType surfaceContentType(wlr_surface* surface) const override;
     // The security-context metadata for a restricted client, or null for a
@@ -337,7 +337,7 @@ namespace andromeda {
     // Closes the Snap Layouts flyout and ends snap assist: on lock, workspace switch, overview open, output removal.
     void dismissSnapChrome() override;
     // Shows the Snap Layouts flyout for `view`: at the window's top centre, or at (x, y) when given (layout coordinates).
-    void openSnapLayouts(View& view, bool keyboard, std::optional<std::pair<int, int>> at = std::nullopt);
+    void openSnapLayouts(View& view, bool keyboard, std::optional<std::pair<int, int>> at = std::nullopt) override;
     [[nodiscard]] StillCapture* stillCapture() const { return m_stillCapture.get(); }
     [[nodiscard]] StillPort& stillPort() const { return *m_ports.still; }
     void setStillPort(StillPort& port) { m_ports.still = &port; }
@@ -422,18 +422,15 @@ namespace andromeda {
     // A sandboxed app's last surface awaiting layer-shell access is gone.
     void layerShellRequestGone(const std::string& app) override;
     void dismissConfirmation() override;
-    [[nodiscard]] HintRect& insertHint();
-    void hideInsertHint();
+    [[nodiscard]] HintRect& insertHint() override;
+    void hideInsertHint() override;
     [[nodiscard]] SessionLock* sessionLock() const { return m_sessionLock.get(); }
     [[nodiscard]] LockPort& lockPort() const { return *m_ports.lock; }
     void setLockPort(LockPort& port) { m_ports.lock = &port; }
     ConnectorHdrState& connectorHdrState() override { return m_connectorHdrState; }
     // A lock client was granted the lock and the desktop still shows: key presses belong to nobody.
     [[nodiscard]] bool lockPending() const override;
-    [[nodiscard]] wlr_pointer_constraints_v1* pointerConstraints() const { return m_pointerConstraints; }
-    [[nodiscard]] wlr_relative_pointer_manager_v1* relativePointerManager() const { return m_relativePointerManager; }
     [[nodiscard]] wlr_virtual_pointer_manager_v1* virtualPointerManager() const { return m_virtualPointerManager; }
-    [[nodiscard]] wlr_tablet_manager_v2* tabletManager() const { return m_tabletManager; }
     [[nodiscard]] Gestures* gestures() const { return m_gestures.get(); }
     [[nodiscard]] bool nested() const { return m_nested; }
     [[nodiscard]] Keybinds& keybinds() const { return *m_keybinds; }
@@ -505,7 +502,7 @@ namespace andromeda {
     [[nodiscard]] bool outputExportPending(const wlr_output* output) const override;
 
     void keyboardLayoutChanged() override;
-    void notifyOverviewChanged();
+    void notifyOverviewChanged() override;
     // Coalesced windows-event notification: at most one idle callback per frame
     // regardless of how many window-list-relevant changes happened. A change that crash restore ignores (a title) passes
     // false, so it does not rewrite session.json.
@@ -572,7 +569,7 @@ namespace andromeda {
     void inputDevicesChanged();
     // input.touch.enabled, and also while a 2-in-1 is folded or no mouse or touchpad is switched on: touch may be the
     // only way to turn it on again.
-    [[nodiscard]] bool touchOn() const;
+    [[nodiscard]] bool touchOn() const override;
     [[nodiscard]] wlr_output* preferredOutput() const { return m_screens.preferred(); }
     [[nodiscard]] Output* outputFromWlr(wlr_output* output) const { return m_screens.fromWlr(output); }
     [[nodiscard]] Output* outputAt(double lx, double ly) const { return m_screens.at(lx, ly); }
@@ -595,13 +592,13 @@ namespace andromeda {
     [[nodiscard]] bool lidClosedForHold() const;
     // Recompute the mapping for every tablet: focused window, focused output, named output, or full layout. Called at
     // the start of every tablet event so dynamic targets reflect current focus without signal hooks.
-    void remapTablets();
+    void remapTablets() override;
     // Maps each touchscreen to its output (input.touch.map_to_output, else its panel), or while that output mirrors
     // another, to the source image it shows. Also called on every touch down, so a reconfigured target applies to the
     // next touch sequence.
-    void remapTouches();
+    void remapTouches() override;
     // The tablet-v2 handle for a wlroots tablet, or nullptr when unknown.
-    [[nodiscard]] wlr_tablet_v2_tablet* tabletV2FromWlr(const wlr_tablet* tablet) const;
+    [[nodiscard]] wlr_tablet_v2_tablet* tabletV2FromWlr(const wlr_tablet* tablet) const override;
 
     // Create and destroy headless outputs at runtime, which is how a test drives a monitor being unplugged and coming
     // back. `mode` sizes the new output and paces its frames; without one it starts at 1280x720. Returns the new
@@ -641,7 +638,7 @@ namespace andromeda {
     void refocus();
     void refocus(Output* preferred);
     void refocusExplicit(Output* preferred);
-    void reconcileDynamicWorkspaces();
+    void reconcileDynamicWorkspaces() override;
     void clearKeyboardFocus();
     void deactivateViews(View* except = nullptr);
     [[nodiscard]] LayerSurface* exclusiveKeyboardLayer() const;

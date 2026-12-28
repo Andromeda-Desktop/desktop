@@ -51,7 +51,7 @@ namespace andromeda {
   enum class KeybindAction;
   class LayerSurface;
   class Output;
-  class Server;
+  struct PolicyContext;
   class View;
   class Workspace;
   class WorkspaceGroup;
@@ -63,7 +63,7 @@ namespace andromeda {
   // close, drag to relocate), so it owns pointer and keyboard input while open.
   class Overview final : public Animatable, public OverviewPort {
   public:
-    explicit Overview(Server& server);
+    explicit Overview(const PolicyContext& context);
     ~Overview();
 
     Overview(const Overview&) = delete;
@@ -763,7 +763,7 @@ namespace andromeda {
     void showWorkspaceInsertHint(Output* output, const wlr_box& box);
     void hideDropHint();
 
-    Server* m_server = nullptr;
+    const PolicyContext& m_context;
     wlr_scene_tree* m_tree = nullptr; // Server::overviewTree()
     // Which places of the deck bake plane hold a slot, across outputs; a slot takes the lowest free one.
     std::vector<bool> m_deckPlaces;

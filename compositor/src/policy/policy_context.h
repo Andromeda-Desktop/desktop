@@ -11,12 +11,14 @@ namespace andromeda {
   }
 
   class AssistKeyboard;
+  class ColorManager;
   class Cursor;
   class DesktopSettingsManager;
   class DesktopShell;
   class EisInput;
   class FocusGrabManager;
   class FocusManager;
+  class Gestures;
   class GlobalShortcutService;
   class HoverClicker;
   class InputCapture;
@@ -40,11 +42,13 @@ namespace andromeda {
   // so it is null before the part exists and once teardown dropped it. Ask here for every call.
   struct PolicyParts {
     const std::unique_ptr<AssistKeyboard>& assistKeyboard;
+    const std::unique_ptr<ColorManager>& colors;
     const std::unique_ptr<Cursor>& cursor;
     const std::unique_ptr<DesktopSettingsManager>& desktopSettings;
     const std::unique_ptr<DesktopShell>& desktopShell;
     const std::unique_ptr<EisInput>& eisInput;
     const std::unique_ptr<FocusGrabManager>& focusGrabs;
+    const std::unique_ptr<Gestures>& gestures;
     const std::unique_ptr<GlobalShortcutService>& globalShortcuts;
     const std::unique_ptr<HoverClicker>& hoverClicker;
     const std::unique_ptr<InputCapture>& inputCapture;

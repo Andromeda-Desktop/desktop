@@ -4,15 +4,24 @@
 #include <functional>
 #include <memory>
 #include <nlohmann/json_fwd.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <sys/types.h>
+#include <utility>
 
 struct wlr_input_device;
+struct wlr_tablet;
+struct wlr_tablet_v2_tablet;
 
 namespace andromeda {
 
+  namespace ov {
+    class AppIcons;
+  }
+
   class AssistPointer;
+  class HintRect;
   class SessionLock;
   class View;
   struct Keybind;
@@ -39,6 +48,14 @@ namespace andromeda {
     virtual void addPointer(wlr_input_device* device) = 0;
     // Made at the first call; it leaves with the settings that need it.
     [[nodiscard]] virtual AssistPointer& assistPointer() = 0;
+    // Whether the user moves `device` by hand; false for the ones a program drives.
+    [[nodiscard]] virtual bool physicalInputDevice(const wlr_input_device* device) const = 0;
+    // Whether touch works now: switched on, or the only way left to switch it on.
+    [[nodiscard]] virtual bool touchOn() const = 0;
+    // Each touch or tablet event starts with the output its device covers now.
+    virtual void remapTouches() = 0;
+    virtual void remapTablets() = 0;
+    [[nodiscard]] virtual wlr_tablet_v2_tablet* tabletV2FromWlr(const wlr_tablet* tablet) const = 0;
 
     // Continuations such as releases and repeats still reset the idle timer, but only a new press or motion may wake
     // outputs that were powered off through a DPMS action.
@@ -64,6 +81,16 @@ namespace andromeda {
     virtual void confirmationHidden(bool globalShortcuts) = 0;
     // Takes over a new window and places it by the launch that opened it.
     virtual View& adoptView(std::unique_ptr<View> view) = 0;
+    // Shows the Snap Layouts flyout for `view`: at the window's top centre, or at (x, y) when given (layout
+    // coordinates).
+    virtual void openSnapLayouts(View& view, bool keyboard, std::optional<std::pair<int, int>> at) = 0;
+    // The rectangle that shows where a dragged window will land.
+    [[nodiscard]] virtual HintRect& insertHint() = 0;
+    virtual void hideInsertHint() = 0;
+    // The one app icon cache.
+    virtual ov::AppIcons& appIcons() = 0;
+    virtual void notifyOverviewChanged() = 0;
+    virtual void reconcileDynamicWorkspaces() = 0;
     // Runs `action` as `andromeda msg <action>` does, and returns its reply.
     virtual nlohmann::json runAction(std::string_view action) = 0;
     // Runs the action of `bind`, which has a handler (actions.h). False, and why in `error`, when it did nothing.

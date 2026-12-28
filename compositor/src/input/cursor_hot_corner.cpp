@@ -1,9 +1,13 @@
+#include "core/render_device.h"
+#include "core/session_state.h"
 #include "input/cursor.h"
 #include "input/gesture_settings.h"
 #include "input/keybinds.h"
 #include "input/seat.h"
 #include "output/output.h"
-#include "server/server.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
+#include "server/focus.h"
 #include "view/view.h"
 // clang-format off
 // clang-format on
@@ -18,20 +22,20 @@ namespace andromeda {
 
   const Keybind* Cursor::hotCornerAction(size_t* cornerIndex) const {
     const HotCornersSettings& configured = hotCornersSettings();
-    if (!isPassthrough() || m_server->sessionLocked() || m_server->exclusiveKeyboardLayer() != nullptr) {
+    if (!isPassthrough() || m_context.model.session.locked() || m_context.focus.exclusiveKeyboardLayer() != nullptr) {
       return nullptr;
     }
-    const wlr_seat* seat = m_server->seat()->wlr();
+    const wlr_seat* seat = m_context.parts.seat->wlr();
     if (seat->drag != nullptr || seat->pointer_state.button_count != 0) {
       return nullptr;
     }
 
-    const Output* andromedaOutput = m_server->outputAt(m_cursor->x, m_cursor->y);
+    const Output* andromedaOutput = m_context.model.screens.at(m_cursor->x, m_cursor->y);
     wlr_box box{};
     if (andromedaOutput == nullptr) {
       return nullptr;
     }
-    wlr_output_layout_get_box(m_server->outputLayout(), andromedaOutput->wlr(), &box);
+    wlr_output_layout_get_box(m_context.model.screens.layout(), andromedaOutput->wlr(), &box);
 
     // A small logical area lets delayed corners remain reachable beside another output.
     const double horizontalExtent = std::min(kHotCornerExtent, box.width / 2.0);
@@ -107,7 +111,7 @@ namespace andromeda {
     if (delayMs == 0) {
       m_hotCornerTriggered = true;
       Keybind triggered = *action;
-      m_server->keybinds().executeKeybindAction(triggered, KeybindSource::Input);
+      m_context.keybinds.executeKeybindAction(triggered, KeybindSource::Input);
       return;
     }
     if (m_hotCornerPending) {
@@ -115,7 +119,7 @@ namespace andromeda {
     }
     if (m_hotCornerTimer == nullptr) {
       m_hotCornerTimer =
-          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onHotCornerTimer, this);
+          wl_event_loop_add_timer(wl_display_get_event_loop(m_context.model.device.display()), onHotCornerTimer, this);
       if (m_hotCornerTimer == nullptr) {
         return;
       }
@@ -132,7 +136,7 @@ namespace andromeda {
         action != nullptr && cornerIndex == cursor->m_hotCornerIndex) {
       cursor->m_hotCornerTriggered = true;
       Keybind triggered = *action;
-      cursor->m_server->keybinds().executeKeybindAction(triggered, KeybindSource::Input);
+      cursor->m_context.keybinds.executeKeybindAction(triggered, KeybindSource::Input);
     }
     return 0;
   }

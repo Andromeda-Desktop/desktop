@@ -1100,11 +1100,13 @@ namespace andromeda {
             .parts =
                 {
                     .assistKeyboard = m_assistKeyboard,
+                    .colors = m_colorManager,
                     .cursor = m_cursor,
                     .desktopSettings = m_desktopSettingsManager,
                     .desktopShell = m_desktopShell,
                     .eisInput = m_eisInput,
                     .focusGrabs = m_focusGrabs,
+                    .gestures = m_gestures,
                     .globalShortcuts = m_globalShortcutService,
                     .hoverClicker = m_hoverClicker,
                     .inputCapture = m_inputCapture,
@@ -1557,8 +1559,15 @@ namespace andromeda {
     m_requestActivate.notify = onRequestActivate;
     wl_signal_add(&m_xdgActivation->events.request_activate, &m_requestActivate);
 
-    m_magnifier = std::make_unique<Magnifier>(*this);
-    m_cursor = std::make_unique<Cursor>(*this);
+    m_magnifier = std::make_unique<Magnifier>(m_policy);
+    m_cursor = std::make_unique<Cursor>(
+        m_policy,
+        PointerProtocols{
+            .constraints = m_pointerConstraints,
+            .relativePointers = m_relativePointerManager,
+            .tablets = m_tabletManager,
+        }
+    );
     // Registered after the cursor attaches to the layout: wlr_cursor's own listener clamps the pointer first.
     m_outputLayoutChange.notify = onOutputLayoutChange;
     wl_signal_add(&layout->events.change, &m_outputLayoutChange);
@@ -1573,7 +1582,7 @@ namespace andromeda {
     m_keyboardLift = std::make_unique<KeyboardLift>(m_policy);
     m_keyboards->startLeds();
     m_gestures = std::make_unique<Gestures>(m_policy, m_pointerGestures);
-    m_overview = std::make_unique<Overview>(*this);
+    m_overview = std::make_unique<Overview>(m_policy);
     updateSeatCapabilities();
 
     m_newOutput.notify = onNewOutput;
@@ -2711,9 +2720,9 @@ namespace andromeda {
     watchFiles();
     showConfigDiagnostics();
     m_quitConfirm = std::make_unique<QuitConfirm>(m_policy, m_layers.quitConfirm());
-    m_snapFlyout = std::make_unique<SnapFlyout>(*this, m_layers.snapFlyout());
+    m_snapFlyout = std::make_unique<SnapFlyout>(m_policy, m_layers.snapFlyout());
     m_titleBarMotion = std::make_unique<TitleBarMotion>(*m_animationLoop, m_screens);
-    m_snapAssist = std::make_unique<SnapAssist>(*this, m_layers.snapAssist());
+    m_snapAssist = std::make_unique<SnapAssist>(m_policy, m_layers.snapAssist());
     m_snapFlyout->setOnSnapped([this](View& view, SnapZone zone) { m_snapAssist->start(view, zone); });
     m_startupCmd = startupCmd;
     return m_startPhase == StartPhase::ImportingEnvironment || finishStart();

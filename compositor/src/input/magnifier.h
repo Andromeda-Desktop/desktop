@@ -12,7 +12,7 @@ struct wlr_surface;
 namespace andromeda {
 
   class Output;
-  class Server;
+  struct PolicyContext;
 
   // What assistive technology reports of the focused window.
   enum class ZoomTarget : uint8_t { Caret, Focus };
@@ -20,7 +20,7 @@ namespace andromeda {
   // The screen magnifier: it owns the settings, the key steps that change them, and which output each cause goes to.
   class Magnifier final : public MagnifierPort {
   public:
-    explicit Magnifier(Server& server);
+    explicit Magnifier(const PolicyContext& context);
     ~Magnifier();
     Magnifier(const Magnifier&) = delete;
     Magnifier& operator=(const Magnifier&) = delete;
@@ -74,7 +74,7 @@ namespace andromeda {
     // Returns where the surface was, when it is on the screen.
     std::optional<std::pair<int, int>> follow(wlr_surface* surface, const wlr_box& rect);
 
-    Server& m_server;
+    const PolicyContext& m_context;
     ZoomSettings m_settings;
     bool m_largeText = false;
     // The output of the last pointer, caret or focus; compared, never read, once it may be gone.

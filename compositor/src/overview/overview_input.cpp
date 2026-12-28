@@ -1,6 +1,9 @@
 #include "i18n/strings.h"
+#include "input/cursor.h"
 #include "input/keybinds.h"
+#include "output/screens.h"
 #include "overview/overview_internal.h"
+#include "server/focus.h"
 
 namespace andromeda {
 
@@ -190,7 +193,7 @@ namespace andromeda {
   }
 
   Workspace* Overview::preferredWorkspace() const {
-    Output* output = m_server->outputFromWlr(m_server->preferredOutput());
+    Output* output = m_context.model.screens.fromWlr(m_context.model.screens.preferred());
     if (output == nullptr || output->workspaceGroup() == nullptr) {
       return nullptr;
     }
@@ -199,10 +202,10 @@ namespace andromeda {
 
   void Overview::clearMiddlePress() {
     if (m_middleScrolling) {
-      m_server->gestures()->endPointerScroll(true, 0);
+      m_context.parts.gestures->endPointerScroll(true, 0);
     }
     if (m_middleDragging) {
-      m_server->cursor()->overrideCursor(nullptr);
+      m_context.parts.cursor->overrideCursor(nullptr);
     }
     m_middlePressCard = nullptr;
     m_middleOutput = nullptr;
@@ -233,7 +236,7 @@ namespace andromeda {
         const bool closeCard = m_middlePressed && !m_middleDragging;
         if (m_middleScrolling) {
           // A release settles the strip; clearMiddlePress() cancels whatever is still running.
-          m_server->gestures()->endPointerScroll(false, timeMsec);
+          m_context.parts.gestures->endPointerScroll(false, timeMsec);
           m_middleScrolling = false;
         }
         clearMiddlePress();
@@ -417,8 +420,7 @@ namespace andromeda {
     }
     // The live target resolves through preferredOutput(), and the overview owns motion while it is up: repaint when
     // the pointer crosses outputs, whether by hand or through the warp a keybind performs to change output.
-    if (Output* output = m_server->outputAt(lx, ly);
-        output != m_pointerOutput) {
+    if (Output* output = m_context.model.screens.at(lx, ly); output != m_pointerOutput) {
       m_pointerOutput = output;
       activateLiveTarget();
       applyProgress();
@@ -436,19 +438,19 @@ namespace andromeda {
         // Travel across the workspace axis pans the strip; travel along it steps rows.
         m_middlePanning = (std::abs(dx) > std::abs(dy)) != horizontal;
         if (m_middlePanning) {
-          m_middleScrolling = m_server->gestures()->beginPointerScroll(m_middlePressX, m_middlePressY);
+          m_middleScrolling = m_context.parts.gestures->beginPointerScroll(m_middlePressX, m_middlePressY);
           if (m_middleScrolling) {
-            m_server->gestures()->updatePointerScroll(dx, dy, timeMsec);
+            m_context.parts.gestures->updatePointerScroll(dx, dy, timeMsec);
           }
         }
         m_middleAccum = 0;
         m_middlePressX = lx;
         m_middlePressY = ly;
-        m_server->cursor()->overrideCursor("grabbing");
+        m_context.parts.cursor->overrideCursor("grabbing");
       }
       if (m_middlePanning) {
         if (m_middleScrolling) {
-          m_server->gestures()->updatePointerScroll(lx - m_middlePressX, ly - m_middlePressY, timeMsec);
+          m_context.parts.gestures->updatePointerScroll(lx - m_middlePressX, ly - m_middlePressY, timeMsec);
         }
         m_middlePressX = lx;
         m_middlePressY = ly;
@@ -479,7 +481,7 @@ namespace andromeda {
           return;
         }
         m_thumbDragging = true;
-        m_server->cursor()->overrideCursor("grabbing");
+        m_context.parts.cursor->overrideCursor("grabbing");
       }
       updateThumbDrag(lx, ly);
       return;
@@ -522,7 +524,7 @@ namespace andromeda {
       return false;
     }
     if (output == nullptr) {
-      output = m_server->outputFromWlr(m_server->preferredOutput());
+      output = m_context.model.screens.fromWlr(m_context.model.screens.preferred());
     }
     if (output == nullptr || output->workspaceGroup() == nullptr) {
       return false;
@@ -752,7 +754,7 @@ namespace andromeda {
       if (workspace != nullptr && workspace->layoutMode() != mode) {
         workspace->overrideLayoutMode(mode);
         // The same swap as workspace-set-layout: a tiled resize on the old layout is stale.
-        m_server->cursor()->cancelStaleTiledResize();
+        m_context.parts.cursor->cancelStaleTiledResize();
       }
     }
   }
@@ -990,7 +992,7 @@ namespace andromeda {
     if (!interactive()) {
       return true;
     }
-    Output* output = m_server->outputAt(lx, ly);
+    Output* output = m_context.model.screens.at(lx, ly);
     const WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
     const bool horizontalWorkspaces = group != nullptr && group->workspaceAxis() == WorkspaceAxis::Horizontal;
     const int sign = direction < 0 ? -1 : 1;
@@ -1011,7 +1013,7 @@ namespace andromeda {
       return true;
     }
     if (workspace->active()) {
-      m_server->focusView(target, FocusReason::Gesture);
+      m_context.focus.focusView(target, FocusReason::Gesture);
     } else {
       workspace->setFocusedView(target);
     }
@@ -1025,7 +1027,7 @@ namespace andromeda {
     if (!interactive()) {
       return nullptr;
     }
-    OutputState* state = stateFor(m_server->outputAt(lx, ly));
+    OutputState* state = stateFor(m_context.model.screens.at(lx, ly));
     // While the rows travel, the one under the point is only passing: the input is meant for the one they stop at.
     if (const WorkspaceGroup* group = state != nullptr ? state->output->workspaceGroup() : nullptr;
         group != nullptr && state->rowScroll.animating() && thumbAt(lx, ly) == nullptr) {
@@ -1055,7 +1057,7 @@ namespace andromeda {
     if (!interactive() || dragging() || pointer == nullptr) {
       return;
     }
-    Output* output = m_server->outputAt(lx, ly);
+    Output* output = m_context.model.screens.at(lx, ly);
     if (output == nullptr || output->workspaceGroup() == nullptr) {
       return;
     }
@@ -1260,7 +1262,7 @@ namespace andromeda {
     // panned. Its selected card will receive focus if the user enters that row.
     if (target != nullptr) {
       if (workspace->active()) {
-        m_server->focusView(target, FocusReason::Gesture);
+        m_context.focus.focusView(target, FocusReason::Gesture);
       } else {
         workspace->setFocusedView(target);
       }
@@ -1367,7 +1369,7 @@ namespace andromeda {
   }
 
   std::vector<Overview::Card*> Overview::selectableCards(bool stepping) {
-    Output* preferred = m_server->outputFromWlr(m_server->preferredOutput());
+    Output* preferred = m_context.model.screens.fromWlr(m_context.model.screens.preferred());
     struct Entry {
       Card* card;
       std::tuple<bool, size_t, bool, size_t, int, int> key;
@@ -1435,7 +1437,7 @@ namespace andromeda {
       workspace->group()->select(workspace);
     }
     if (workspace->active()) {
-      m_server->focusView(view, FocusReason::Gesture);
+      m_context.focus.focusView(view, FocusReason::Gesture);
     } else {
       workspace->setFocusedView(view);
     }
@@ -1540,7 +1542,7 @@ namespace andromeda {
       return true;
     }
     // Nothing open matches: hand the query to the launcher, which opens over the overview with it typed in.
-    if (DesktopShell* shell = m_server->desktopShell()) {
+    if (DesktopShell* shell = m_context.parts.desktopShell.get()) {
       (void)shell->sendAction(std::format("panel-open launcher {}", m_filter), KeybindSource::Program);
     }
     return true;
@@ -1676,7 +1678,7 @@ namespace andromeda {
     }
     if (m_filter.empty()) {
       if (const int digit = ov::workspaceDigit(keysym); digit >= 0) {
-        Output* output = m_server->outputFromWlr(m_server->preferredOutput());
+        Output* output = m_context.model.screens.fromWlr(m_context.model.screens.preferred());
         WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
         if (group != nullptr && static_cast<size_t>(digit) < group->workspaceCount()) {
           group->select(group->workspaceAt(static_cast<size_t>(digit)));
@@ -1691,7 +1693,7 @@ namespace andromeda {
     auto dispatch = [this](KeybindAction action) {
       Keybind bind;
       bind.action = action;
-      return m_server->keybinds().executeKeybindAction(bind, KeybindSource::Input);
+      return m_context.keybinds.executeKeybindAction(bind, KeybindSource::Input);
     };
     // Local windows first, exactly like the composite focus actions. Only an arrow
     // pointing along the output's workspace axis falls through to a workspace step.

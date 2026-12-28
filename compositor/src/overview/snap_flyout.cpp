@@ -5,16 +5,16 @@
 #include "core/color.h"
 #include "design_tokens.h"
 #include "output/output.h"
+#include "output/screens.h"
+#include "policy/policy_context.h"
 #include "scene/animation_settings.h"
 #include "scene/appearance_settings.h"
 #include "scene/glass_panel.h"
-#include "server/server.h"
 #include "view/view.h"
 #include "wlr.h"
 
 #include <algorithm>
 #include <cmath>
-
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace andromeda {
@@ -34,9 +34,9 @@ namespace andromeda {
 
   } // namespace
 
-  SnapFlyout::SnapFlyout(Server& server, wlr_scene_tree* parent)
-      : m_server(server), m_tree(wlr_scene_tree_create(parent)) {
-    m_server.animationLoop().add(*this);
+  SnapFlyout::SnapFlyout(const PolicyContext& context, wlr_scene_tree* parent)
+      : m_context(context), m_tree(wlr_scene_tree_create(parent)) {
+    m_context.model.animation.add(*this);
     if (m_tree == nullptr) {
       return;
     }
@@ -51,7 +51,7 @@ namespace andromeda {
   }
 
   // The scene owns the tree and frees it with the rest of the chrome at teardown.
-  SnapFlyout::~SnapFlyout() { m_server.animationLoop().remove(*this); }
+  SnapFlyout::~SnapFlyout() { m_context.model.animation.remove(*this); }
 
   void SnapFlyout::open(View& view, int x, int y, const wlr_box& bounds, bool keyboard) {
     if (m_tree == nullptr) {
@@ -87,11 +87,13 @@ namespace andromeda {
     m_open = true;
     m_lit = keyboard ? std::optional<SnapZone>(SnapZone{}) : std::nullopt;
     if (!m_grow.shown()) {
-      m_panel->open(m_server.outputAt(m_box.x + m_box.width / 2.0, m_box.y + m_box.height / 2.0), m_box, [this] {
-        retargetZones(false);
-        draw();
-        scheduleFrame();
-      });
+      m_panel->open(
+          m_context.model.screens.at(m_box.x + m_box.width / 2.0, m_box.y + m_box.height / 2.0), m_box, [this] {
+            retargetZones(false);
+            draw();
+            scheduleFrame();
+          }
+      );
     }
     retargetZones(m_grow.shown());
     // It grows from its top centre, under the button that opened it.
@@ -119,7 +121,7 @@ namespace andromeda {
   }
 
   void SnapFlyout::scheduleFrame() {
-    for (const auto& output : m_server.outputs()) {
+    for (const auto& output : m_context.model.screens.all()) {
       if (shownOn(*output)) {
         output->requestFrame();
       }
@@ -128,8 +130,9 @@ namespace andromeda {
 
   bool SnapFlyout::shownOn(const Output& output) const {
     // The sheet's own output can be gone, and a fade must still finish: any output may tick it then.
-    return output.overlaps(m_box)
-        || std::ranges::none_of(m_server.outputs(), [this](const auto& other) { return other->overlaps(m_box); });
+    return output.overlaps(m_box) || std::ranges::none_of(m_context.model.screens.all(), [this](const auto& other) {
+             return other->overlaps(m_box);
+           });
   }
 
   void SnapFlyout::retargetZones(bool animate) {

@@ -244,7 +244,7 @@ namespace andromeda {
       m_state = State::Idle;
       break;
     case State::Tracker:
-      m_context.model.protocols.dskSurfaces.get()->cancelSwipe();
+      m_context.model.protocols.dskSurfaces->cancelSwipe();
       m_state = State::Idle;
       break;
     case State::AppSwitch:
@@ -396,7 +396,7 @@ namespace andromeda {
       m_state = State::Idle;
       break;
     case State::Tracker:
-      m_context.model.protocols.dskSurfaces.get()->cancelSwipe();
+      m_context.model.protocols.dskSurfaces->cancelSwipe();
       m_state = State::Idle;
       break;
     case State::AppSwitch:
@@ -530,7 +530,7 @@ namespace andromeda {
     if (const wlr_seat_pointer_state& pointer = m_context.parts.seat->wlr()->pointer_state;
         pointer.focused_surface != nullptr
         && m_context.model.protocols.dskSurfaces != nullptr
-        && m_context.model.protocols.dskSurfaces.get()->beginSwipe(
+        && m_context.model.protocols.dskSurfaces->beginSwipe(
             pointer.focused_surface, pointer.sx, pointer.sy, event->fingers, event->time_msec
         )) {
       m_state = State::Tracker;
@@ -558,7 +558,7 @@ namespace andromeda {
     }
 
     if (m_state == State::Tracker) {
-      m_context.model.protocols.dskSurfaces.get()->updateSwipe(event->dx, event->dy, event->time_msec);
+      m_context.model.protocols.dskSurfaces->updateSwipe(event->dx, event->dy, event->time_msec);
       scheduleTrackerFrames();
       return;
     }
@@ -799,7 +799,7 @@ namespace andromeda {
     }
 
     if (m_state == State::Tracker) {
-      m_context.model.protocols.dskSurfaces.get()->endSwipe(event->time_msec);
+      m_context.model.protocols.dskSurfaces->endSwipe(event->time_msec);
       m_state = State::Idle;
       scheduleTrackerFrames();
       return;
@@ -1087,7 +1087,7 @@ namespace andromeda {
     if (const wlr_seat_pointer_state& pointer = m_context.parts.seat->wlr()->pointer_state;
         pointer.focused_surface != nullptr
         && m_context.model.protocols.dskSurfaces != nullptr
-        && m_context.model.protocols.dskSurfaces.get()->beginPinch(
+        && m_context.model.protocols.dskSurfaces->beginPinch(
             pointer.focused_surface, pointer.sx, pointer.sy, event->fingers, event->time_msec
         )) {
       m_trackerPinch = true;
@@ -1183,7 +1183,7 @@ namespace andromeda {
       return;
     }
     if (m_trackerPinch) {
-      m_context.model.protocols.dskSurfaces.get()->updatePinch(event->scale, event->time_msec);
+      m_context.model.protocols.dskSurfaces->updatePinch(event->scale, event->time_msec);
       scheduleTrackerFrames();
       return;
     }
@@ -1233,7 +1233,7 @@ namespace andromeda {
     m_context.requests.notifyIdleActivity();
     if (m_trackerPinch) {
       m_trackerPinch = false;
-      m_context.model.protocols.dskSurfaces.get()->endSwipe(event->time_msec);
+      m_context.model.protocols.dskSurfaces->endSwipe(event->time_msec);
       scheduleTrackerFrames();
       return;
     }
