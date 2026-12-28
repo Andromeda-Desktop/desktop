@@ -1046,6 +1046,11 @@ _noctalia_source_paths = [
 # Code that runs on a user action or a rare event compiles for size: -Os halves its code at no measured cost. Frame,
 # layout, start-up and search paths stay at the build's level; debug builds stay unoptimised.
 _noctalia_cold_args = get_option('optimization') in ['0', 'g'] ? [] : ['-Os']
+# The quick build (just quick <feature>) compiles without optimization and reads the standard headers once.
+_quick_build = get_option('optimization') == '0'
+_std_pch = _quick_build ? ['pch/std.h'] : []
+_quick_args = _quick_build ? ['--param=ggc-min-expand=1000', '--param=ggc-min-heapsize=1048576'] : []
+_feature_pch = _quick_build ? ['pch/feature.h'] : []
 _noctalia_cold_dirs = ['src/shell/settings/', 'src/calendar/', 'src/compositors/', 'src/dbus/']
 # In a header of its own, so that switching the option rebuilds only what includes it.
 _growth_build = configuration_data()
@@ -1233,7 +1238,8 @@ launcher_model_lib = static_library('launcher_model',
   dependencies: [desk_ui_dep, desk_system_dep],
   link_with: atomic_file_lib,
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args,
+  cpp_args: [_noctalia_cpp_args, _quick_args],
+  cpp_pch: _std_pch,
 )
 
 launcher_model_dep = declare_dependency(
@@ -1460,7 +1466,8 @@ launcher_lib = static_library('launcher',
   ) + _protocol_headers,
   dependencies: _noctalia_dependencies,
   include_directories: _noctalia_inc,
-  cpp_args: _noctalia_cpp_args,
+  cpp_args: [_noctalia_cpp_args, _quick_args],
+  cpp_pch: _feature_pch,
 )
 
 noctalia_core_lib = static_library('noctalia_core',
@@ -2108,10 +2115,11 @@ if build_tests
     dependencies: launcher_dep,
   )
 
+  _feature_tests = {}
   foreach _test_group : [
-    [noctalia_core_dep, _cpp_test_names],
-    [launcher_model_dep, _launcher_model_test_names],
-    [launcher_test_dep, _launcher_test_names],
+    [noctalia_core_dep, _cpp_test_names, '', []],
+    [launcher_model_dep, _launcher_model_test_names, 'launcher', _std_pch],
+    [launcher_test_dep, _launcher_test_names, 'launcher', _std_pch],
   ]
     _test_dep = _test_group[0]
     foreach test_name : _test_group[1]
@@ -2122,7 +2130,12 @@ if build_tests
         sources: files('tests' / (test_name + '_test.cpp')),
         dependencies: test_name == 'color_profile' ? [_test_dep, dependency('zlib')] : [_test_dep],
         override_options: ['b_ndebug=false'],
+        cpp_pch: _test_group[3],
+        cpp_args: _quick_args,
       )
+      if _test_group[2] != ''
+        _feature_tests += {_test_group[2]: _feature_tests.get(_test_group[2], []) + [test_exe]}
+      endif
       test_args = []
       if test_name == 'app_access' or test_name == 'desktop_entry_localization' or test_name == 'emoji_provider' or test_name == 'launcher_settings' or test_name == 'settings_reachable_rows' or test_name == 'settings_search'
         test_args = [_assets_dir]
@@ -2143,8 +2156,11 @@ if build_tests
       endif
       # render_occlusion: 12800 GPU renders with readback; ~40 s on a debug build, more on llvmpipe.
       test(test_name, test_exe, args: test_args, depends: test_name == 'math_provider' ? [noctalia_calc_module] : [],
-        timeout: test_name == 'render_occlusion' ? 240 : 30)
+        timeout: test_name == 'render_occlusion' ? 240 : 30, suite: _test_group[2])
     endforeach
+  endforeach
+  foreach _feature, _exes : _feature_tests
+    alias_target(_feature + '-tests', _exes, noctalia_calc_module)
   endforeach
 
   fake_nvml = shared_library('nvidia-ml',
