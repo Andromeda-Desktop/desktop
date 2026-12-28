@@ -36,4 +36,5 @@ int main() {
   TEST_CHECK(busiestBeside(busy, "app-game.scope", 20.0)->key == "terminal");
   TEST_CHECK(busiestBeside(busy, "app-game.scope", 40.0) == nullptr);
   TEST_CHECK(busiestBeside(std::vector<ActivityRow>{busy[0], busy[1]}, "app-game.scope", 20.0) == nullptr);
+  TEST_CHECK(busiestBeside(busy, "", 20.0) == nullptr); // the busiest might be the game itself
 }

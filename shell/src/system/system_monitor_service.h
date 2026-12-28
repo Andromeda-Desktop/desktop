@@ -43,7 +43,7 @@ struct SystemStats {
   bool cpuTempAvailable{false};
   double cpuFreqMhz{0.0};
   std::optional<double> cpuMaxFreqMhz;
-  bool cpuThrottled{false}; // for heat, a moment ago; Intel only, read with the temperature
+  bool cpuThrottled{false}; // for heat, now or a moment ago; Intel only
   bool cpuFreqAvailable{false};
   std::optional<double> gpuTempC;
   std::optional<double> gpuUsagePercent;

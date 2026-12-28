@@ -2,6 +2,7 @@
 // rate, and whose volume its sliders move.
 
 #include "system/game_tools.h"
+#include "system/throttle_watch.h"
 
 #include "tests/test_check.h"
 
@@ -85,5 +86,29 @@ int main() {
     played = keepPlayed(played, "game" + std::to_string(i), "Game");
   }
   TEST_CHECK(played.size() == 24 && played.front() == "game39 Game");
+
+  using std::chrono::seconds;
+  const ThrottleWatch::Clock::time_point start{};
+  ThrottleWatch short_spells;
+  TEST_CHECK(!short_spells.sample(start, 0, 0, 95.0));
+  TEST_CHECK(short_spells.sample(start + seconds(2), 500, 3, 95.0));
+  TEST_CHECK(!short_spells.sample(start + seconds(40), 500, 3, 95.0));
+  // One long spell: counted when it starts, timed only when it ends.
+  ThrottleWatch spell;
+  TEST_CHECK(!spell.sample(start, 0, 0, std::nullopt));
+  TEST_CHECK(!spell.sample(start + seconds(20), 0, 1, std::nullopt)); // nobody reads the temperature
+  TEST_CHECK(spell.sample(start + seconds(60), 0, 1, 97.0));
+  TEST_CHECK(spell.sample(start + seconds(62), 61000, 1, 97.0));
+  TEST_CHECK(!spell.sample(start + seconds(72), 61000, 1, 97.0));
+  // A start too short to add time never ends; a cool processor has none running.
+  ThrottleWatch blip;
+  TEST_CHECK(!blip.sample(start, 0, 0, 95.0));
+  TEST_CHECK(blip.sample(start + seconds(2), 0, 1, 95.0));
+  TEST_CHECK(blip.sample(start + seconds(4), 0, 1, 80.0)); // what was felt stands a little
+  TEST_CHECK(!blip.sample(start + seconds(20), 0, 1, 95.0));
+  // A millisecond apart and nothing new is no throttling.
+  ThrottleWatch twice;
+  TEST_CHECK(!twice.sample(start, 7, 1, 95.0));
+  TEST_CHECK(!twice.sample(start + std::chrono::microseconds(900), 7, 1, 95.0));
   return 0;
 }

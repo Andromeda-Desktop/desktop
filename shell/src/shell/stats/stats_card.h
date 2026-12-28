@@ -34,9 +34,13 @@ namespace stats_card {
     return out;
   }
 
-  // The busiest app outside `unit` that takes at least `percent` of the whole processor; none otherwise.
+  // The busiest app outside `unit` that takes at least `percent` of the whole processor; none otherwise, nor without
+  // a unit to tell the game by.
   [[nodiscard]] inline const ActivityRow*
   busiestBeside(std::span<const ActivityRow> rows, std::string_view unit, double percent) {
+    if (unit.empty()) {
+      return nullptr;
+    }
     const ActivityRow* out = nullptr;
     for (const ActivityRow& row : rows) {
       const bool app = row.hasWindow || !row.appId.empty();

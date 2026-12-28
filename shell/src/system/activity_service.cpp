@@ -89,10 +89,22 @@ void ActivityService::sampleAsync(std::chrono::steady_clock::time_point now, std
   );
 }
 
+void ActivityService::forgetRates() {
+  // The last sample stays, for the memory it shows.
+  for (auto& [name, history] : m_history) {
+    history.erase(history.begin(), history.end() - 1);
+    history.back().stale = true;
+  }
+  rebuild();
+}
+
 void ActivityService::apply(std::chrono::steady_clock::time_point now, Readings readings) {
   m_sampled = true;
   for (auto& [name, reading] : readings) {
     auto& history = m_history[name];
+    if (!history.empty() && history.back().stale) {
+      history.clear();
+    }
     history.push_back({now, std::move(reading)});
     // Keep one sample at or before the window start so the rate spans the full window.
     while (history.size() > 2 && now - history[1].at >= kRateWindow) {
