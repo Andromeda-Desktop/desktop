@@ -48,7 +48,7 @@ lit 1280 || fail "the second output shows no clock"
 
 # G8: clicks on empty spots keep the keyboard on the password field.
 click 200 600
-click 1100 650
+click 1100 450
 run wtype "wrong" -k Return
 wait_for "typing after clicks did not reach the password" posted wrong
 wait_for "no new session after the wrong password" atleast create_session 2
