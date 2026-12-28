@@ -103,7 +103,7 @@ namespace andromeda {
             .workspaceNamed = origin->workspaceNamed,
             .layoutSnapshot = nullptr,
             .layoutMember = 0,
-            .ownsNamedScrollingColumnExtent = view->m_ownsNamedScrollingColumnExtent,
+            .ownsNamedScrollingColumnExtent = view->m_columnClaim.ownsExtent,
             .pendingNamedScrollingColumnExtentPx = std::nullopt,
             .pendingNamedScrollingColumnExtent = std::nullopt,
             .layoutModeOverride = workspace->layoutModeOverride(),
@@ -268,7 +268,7 @@ namespace andromeda {
       home.layoutMember = member.id;
       home.layoutModeOverride = workspace.layoutModeOverride();
       home.configGeneration = configStore().generation();
-      home.ownsNamedScrollingColumnExtent = view->m_ownsNamedScrollingColumnExtent;
+      home.ownsNamedScrollingColumnExtent = view->m_columnClaim.ownsExtent;
       view->markDisplaced(std::move(home));
     }
   }
@@ -572,7 +572,7 @@ namespace andromeda {
         for (View* view : exact->views) {
           const bool ownsNamedScrollingColumnExtent = view->displacedHome()->ownsNamedScrollingColumnExtent;
           view->setWorkspace(workspace, false);
-          view->m_ownsNamedScrollingColumnExtent = ownsNamedScrollingColumnExtent;
+          view->m_columnClaim.ownsExtent = ownsNamedScrollingColumnExtent;
           if (view->workspace() == workspace && view->mapped() && view->tiled()) {
             exactViews.push_back(view);
           }

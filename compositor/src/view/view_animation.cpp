@@ -304,24 +304,7 @@ namespace andromeda {
   bool View::scaleOnlyOpening() const { return !m_customFade && fullscreenOpeningActive(); }
 
   wlr_box View::openingInsetBox(const wlr_box& box) const {
-    wlr_box presented = box;
-    if (openingInsetActive() && m_openingFrom) {
-      // Overshoot of the open spring carries through, so the window settles into its box.
-      const double progress = m_fade.current();
-      presented.x = static_cast<int>(std::lround(std::lerp(m_openingFrom->x, box.x, progress)));
-      presented.y = static_cast<int>(std::lround(std::lerp(m_openingFrom->y, box.y, progress)));
-      presented.width = static_cast<int>(std::lround(std::lerp(m_openingFrom->width, box.width, progress)));
-      presented.height = static_cast<int>(std::lround(std::lerp(m_openingFrom->height, box.height, progress)));
-    } else if (openingInsetActive()) {
-      const double progress = std::clamp(m_fade.current(), 0.0, 1.0);
-      const double scale = std::lerp(m_openingScale, 1.0, progress);
-      presented.width = static_cast<int>(std::lround(box.width * scale));
-      presented.height = static_cast<int>(std::lround(box.height * scale));
-      presented.x = box.x + (box.width - presented.width) / 2;
-      presented.y = box.y
-          + (box.height - presented.height) / 2
-          + static_cast<int>(std::lround(std::lerp(m_openingSlide, 0.0, progress)));
-    }
+    wlr_box presented = openingInsetActive() ? m_openingInset.boxAt(box, m_fade.current()) : box;
     presented.width = std::max(1, presented.width);
     presented.height = std::max(1, presented.height);
     return presented;
@@ -348,9 +331,7 @@ namespace andromeda {
     if (!openingInsetPending()) {
       return;
     }
-    m_openingScale = 1.0;
-    m_openingSlide = 0;
-    m_openingFrom.reset();
+    m_openingInset.clear();
     if (!mapped()) {
       return;
     }
@@ -909,9 +890,7 @@ namespace andromeda {
     }
     m_launchIconBox.reset();
     m_customFade = false;
-    m_openingScale = 1.0;
-    m_openingSlide = 0;
-    m_openingFrom.reset();
+    m_openingInset.clear();
     m_fade.snap(1.0);
     setFadeAlpha(1.0F);
     settleFocusChrome();
@@ -948,9 +927,7 @@ namespace andromeda {
     const auto& open = animation.windowsIn;
     m_customFade =
         animation.enabled && open.enabled && effectRegistry().animationEffect(AnimationEvent::WindowsIn) != nullptr;
-    m_openingScale = 1.0;
-    m_openingSlide = 0;
-    m_openingFrom.reset();
+    m_openingInset.clear();
     if (!animation.enabled
         || !open.enabled
         || (open.style == "none" && effectRegistry().animationEffect(AnimationEvent::WindowsIn) == nullptr)) {
@@ -963,11 +940,11 @@ namespace andromeda {
       // Focus at map started a border transition; the fade-in covers it, so it ends now.
       settleFocusChrome();
       if (!m_customFade && (open.style == "popin" || open.style == "zoom")) {
-        m_openingScale = std::clamp(open.style == "zoom" ? 0.5 : open.scale, 0.0, 1.0);
-        m_openingFrom = from;
+        m_openingInset.setScale(std::clamp(open.style == "zoom" ? 0.5 : open.scale, 0.0, 1.0));
+        m_openingInset.setFrom(from);
         // A floating window tweens its own box (the inset serves tiled and fullscreen): restore grows from the dock.
         if (from && !tiled() && !layoutFullscreen()) {
-          growFloatingOpen(from, m_openingScale);
+          growFloatingOpen(from, m_openingInset.scale());
         }
       }
       scheduleFrame();

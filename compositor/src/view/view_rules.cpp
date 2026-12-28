@@ -259,8 +259,8 @@ namespace andromeda {
     if (m_workspace->wouldBeAloneInLayout(
             this, alone.defaultScrollingColumn.value_or(""), alone.defaultScrollingColumnOrder
         )) {
-      m_namedScrollingColumnName = alone.defaultScrollingColumn;
-      m_namedScrollingColumnOrder = alone.defaultScrollingColumnOrder;
+      m_columnClaim.name = alone.defaultScrollingColumn;
+      m_columnClaim.order = alone.defaultScrollingColumnOrder;
     }
   }
 
@@ -368,9 +368,9 @@ namespace andromeda {
 
     const bool namedScrollingColumnTupleUnseen = m_opening.unseenColumn(rule);
     const bool namedScrollingColumnNameChanged =
-        namedScrollingColumnTupleUnseen && rule.defaultScrollingColumn != m_namedScrollingColumnName;
+        namedScrollingColumnTupleUnseen && rule.defaultScrollingColumn != m_columnClaim.name;
     const bool namedScrollingColumnOrderChanged =
-        namedScrollingColumnTupleUnseen && rule.defaultScrollingColumn == m_namedScrollingColumnName;
+        namedScrollingColumnTupleUnseen && rule.defaultScrollingColumn == m_columnClaim.name;
     std::optional<Workspace::NamedScrollingColumnChange> namedScrollingColumnChange;
     if (namedScrollingColumnNameChanged) {
       namedScrollingColumnChange = Workspace::NamedScrollingColumnChange::Name;
@@ -378,8 +378,8 @@ namespace andromeda {
       namedScrollingColumnChange = Workspace::NamedScrollingColumnChange::Order;
     }
     if (namedScrollingColumnChange) {
-      m_namedScrollingColumnName = rule.defaultScrollingColumn;
-      m_namedScrollingColumnOrder = rule.defaultScrollingColumnOrder;
+      m_columnClaim.name = rule.defaultScrollingColumn;
+      m_columnClaim.order = rule.defaultScrollingColumnOrder;
     }
 
     if (!wasInScratchpad && placementChanged && m_workspace != nullptr) {
@@ -501,21 +501,17 @@ namespace andromeda {
         rule, &ResolvedWindowRule::defaultScrollingExtentPx, &ResolvedWindowRule::defaultScrollingExtent
     );
     const bool ownsNamedScrollingColumnExtent =
-        m_displacedHome ? m_displacedHome->ownsNamedScrollingColumnExtent : m_ownsNamedScrollingColumnExtent;
-    if (defaultExtentChanged
-        && tiled()
-        && m_namedScrollingColumnName
-        && m_displacedHome
-        && ownsNamedScrollingColumnExtent) {
+        m_displacedHome ? m_displacedHome->ownsNamedScrollingColumnExtent : m_columnClaim.ownsExtent;
+    if (defaultExtentChanged && tiled() && m_columnClaim.name && m_displacedHome && ownsNamedScrollingColumnExtent) {
       m_displacedHome->pendingNamedScrollingColumnExtentPx = rule.defaultScrollingExtentPx;
       m_displacedHome->pendingNamedScrollingColumnExtent = rule.defaultScrollingExtent;
     }
     const bool canResizeCurrentNamedScrollingColumn =
-        ownsNamedScrollingColumnExtent && (!m_displacedHome || m_ownsNamedScrollingColumnExtent);
+        ownsNamedScrollingColumnExtent && (!m_displacedHome || m_columnClaim.ownsExtent);
     if (defaultExtentChanged
         && tiled()
         && scrolling != nullptr
-        && (!m_namedScrollingColumnName || canResizeCurrentNamedScrollingColumn)) {
+        && (!m_columnClaim.name || canResizeCurrentNamedScrollingColumn)) {
       const int column = scrolling->columnOf(this);
       if (column >= 0) {
         if (rule.defaultScrollingExtentPx) {

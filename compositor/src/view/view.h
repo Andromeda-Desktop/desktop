@@ -26,6 +26,7 @@
 #include "view/floating.h"
 #include "view/frame_limit.h"
 #include "view/launch_origin.h"
+#include "view/opening_inset.h"
 #include "view/opening_rules.h"
 #include "view/placement_state.h"
 #include "view/presence.h"
@@ -248,10 +249,8 @@ namespace andromeda {
     }
     [[nodiscard]] bool isAloneInLayout() const;
     [[nodiscard]] bool isOnlyWindowOnWorkspace() const;
-    [[nodiscard]] const std::optional<std::string>& namedScrollingColumnName() const {
-      return m_namedScrollingColumnName;
-    }
-    [[nodiscard]] std::optional<int> namedScrollingColumnOrder() const { return m_namedScrollingColumnOrder; }
+    [[nodiscard]] const std::optional<std::string>& namedScrollingColumnName() const { return m_columnClaim.name; }
+    [[nodiscard]] std::optional<int> namedScrollingColumnOrder() const { return m_columnClaim.order; }
     [[nodiscard]] bool pinned() const {
       return m_attachedTo != nullptr ? m_attachedTo->pinned() : m_placement.arrangement == Arrangement::Pinned;
     }
@@ -959,9 +958,7 @@ namespace andromeda {
     [[nodiscard]] bool scaleOnlyOpening() const;
     // A built-in popin, zoom, or slide open offsets the presented box inside the box the layout assigned it, until
     // the fade that drives it reaches rest.
-    [[nodiscard]] bool openingInsetPending() const {
-      return m_openingScale < 1.0 || m_openingSlide != 0 || m_openingFrom.has_value();
-    }
+    [[nodiscard]] bool openingInsetPending() const { return m_openingInset.active(); }
     [[nodiscard]] bool openingInsetActive() const {
       return openingInsetPending() && (tiledOpeningActive() || fullscreenOpeningActive());
     }
@@ -1169,13 +1166,7 @@ namespace andromeda {
     WindowRuleState m_appliedRuleState;
     AloneEffect m_alone;
     OpeningRules m_opening;
-    std::optional<std::string> m_namedScrollingColumnName;
-    std::optional<int> m_namedScrollingColumnOrder;
-    // True for the member that created its current named scrolling column.
-    // Its own late width rule still applies after peers have joined.
-    bool m_ownsNamedScrollingColumnExtent = false;
-    // The display the column this window opens in takes, from its opening rules.
-    std::optional<ColumnDisplay> m_ruleColumnDisplay;
+    ColumnClaim m_columnClaim;
 
     const ModelContext& m_model;
     CloseSnapshots& m_closeSnapshots;
@@ -1370,14 +1361,11 @@ namespace andromeda {
     MotionAnchor m_layoutMotionAnchor{};
     // Inset a built-in windows_in style starts an opener at, interpolated to rest by the fade: a popin or zoom scale
     // (1.0 = none) and a slide offset in logical pixels (0 = none).
-    double m_openingScale = 1.0;
+    OpeningInset m_openingInset;
     // A float's presented size while windows_in runs; the client's first commits do not resize the opening frame.
     std::optional<std::array<int, 2>> m_openingFloatingSize;
     // The size the client last drew as a plain float; unset once the compositor asks for another size.
     std::optional<ClientSize> m_ownFloatSize;
-    int m_openingSlide = 0;
-    // Rulebook P15: the launch icon's layout box a popin or zoom open grows from instead of its own centre.
-    std::optional<wlr_box> m_openingFrom;
     // The launch icon's box from the first map, until the opening takes it.
     std::optional<wlr_box> m_launchIconBox;
     // The dock icon a taskbar set for this window (foreign-toplevel set_rectangle), in layout coordinates: minimize

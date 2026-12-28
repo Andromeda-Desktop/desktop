@@ -2,10 +2,12 @@
 
 #include "check.h"
 #include "view/alone_effect.h"
+#include "view/opening_inset.h"
 
 using andromeda::AloneEffect;
 using andromeda::ContentType;
 using andromeda::CurrentRules;
+using andromeda::OpeningInset;
 using andromeda::OpeningRules;
 using andromeda::ResolvedWindowRule;
 using andromeda::RuleIdentityRef;
@@ -73,6 +75,27 @@ ANDROMEDA_TEST(anUndoneAloneEffectKeepsWhatWasTried) {
   CHECK(alone.triedLast(wide));
   alone.forgetTried();
   CHECK(!alone.triedLast(wide));
+}
+
+ANDROMEDA_TEST(anOpeningPictureGoesFromItsStartToItsPlace) {
+  constexpr wlr_box rest{100, 100, 400, 200};
+  const auto same = [](const wlr_box& a, const wlr_box& b) {
+    return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+  };
+  OpeningInset inset;
+  CHECK(!inset.active());
+  inset.setScale(0.5);
+  inset.setSlide(10);
+  CHECK(inset.active());
+  CHECK(same(inset.startFor(rest), {200, 160, 200, 100}));
+  CHECK(same(inset.boxAt(rest, 0.0), inset.startFor(rest)));
+  CHECK(same(inset.boxAt(rest, 1.2), rest));
+  inset.setFrom(wlr_box{0, 0, 40, 40});
+  CHECK(same(inset.boxAt(rest, 0.0), {0, 0, 40, 40}));
+  CHECK(same(inset.boxAt(rest, 1.0), rest));
+  CHECK(inset.boxAt(rest, 1.2).width > rest.width);
+  inset.clear();
+  CHECK(!inset.active());
 }
 
 int main() { return RUN_TESTS(); }

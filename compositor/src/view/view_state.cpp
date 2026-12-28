@@ -1077,7 +1077,7 @@ namespace andromeda {
       ScrollingLayout* scrolling = m_workspace->scrollingLayout();
       const int column = scrolling->columnOf(this);
       if (column >= 0) {
-        const bool ownsExtent = !m_namedScrollingColumnName || m_ownsNamedScrollingColumnExtent;
+        const bool ownsExtent = !m_columnClaim.name || m_columnClaim.ownsExtent;
         if (ownsExtent) {
           m_savedExtent.applyTo(*scrolling, column, m_workspace->scrollViewportExtent());
         }

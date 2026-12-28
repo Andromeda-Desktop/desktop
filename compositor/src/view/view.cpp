@@ -673,9 +673,7 @@ namespace andromeda {
     if (!m_hasEverMapped && m_launch.pending()) {
       clearLaunchPlacement(true, true);
     }
-    m_openingScale = 1.0;
-    m_openingSlide = 0;
-    m_openingFrom.reset();
+    m_openingInset.clear();
     setOnActiveWorkspace(true);
   }
 

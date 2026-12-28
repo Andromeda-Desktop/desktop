@@ -396,9 +396,9 @@ namespace andromeda {
     );
     applyOpeningRestore(rule, OpeningRestorePhase::Map);
     m_opening.open(rule, ruleIdentity(), openingState);
-    m_namedScrollingColumnName = rule.defaultScrollingColumn;
-    m_namedScrollingColumnOrder = rule.defaultScrollingColumnOrder;
-    m_ruleColumnDisplay = rule.defaultColumnDisplay;
+    m_columnClaim.name = rule.defaultScrollingColumn;
+    m_columnClaim.order = rule.defaultScrollingColumnOrder;
+    m_columnClaim.display = rule.defaultColumnDisplay;
     const bool launchRuleOverride = m_launch.pending()
         && (rule.defaultOutput.has_value() || rule.defaultWorkspace.has_value() || rule.defaultScratchpad.has_value());
     if (guardedOpening) {
@@ -703,8 +703,8 @@ namespace andromeda {
           if (layoutFullscreen()) {
             // The output box this window rests in is assigned by the arrange that follows this map, so the inset is
             // applied against that box on every fade tick instead of tweening a node it has not been placed in yet.
-            m_openingScale = scale;
-            m_openingFrom = icon;
+            m_openingInset.setScale(scale);
+            m_openingInset.setFrom(icon);
             const wlr_box area = fullscreenLayoutBox();
             setLayoutTarget(area.x, area.y);
             presentBox(area);
@@ -713,7 +713,7 @@ namespace andromeda {
           }
         } else if (!m_customFade && open.style == "slide") {
           if (layoutFullscreen()) {
-            m_openingSlide = kOpenSlidePx;
+            m_openingInset.setSlide(kOpenSlidePx);
             const wlr_box area = fullscreenLayoutBox();
             setLayoutTarget(area.x, area.y);
             presentBox(area);
@@ -969,9 +969,7 @@ namespace andromeda {
       pointer.resetMode();
     }
     m_opening.clear();
-    m_namedScrollingColumnName.reset();
-    m_namedScrollingColumnOrder.reset();
-    m_ownsNamedScrollingColumnExtent = false;
+    m_columnClaim.release();
     m_ruleOpacity = 1.0F;
     m_appliedRuleState = {};
     // An unmapped window keeps no layout state. The detach released its alone effect when the column survives it.

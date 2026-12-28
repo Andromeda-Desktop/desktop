@@ -615,7 +615,7 @@ namespace andromeda {
     const std::optional<NamedScrollingColumnPlacement> placement = scrolling != nullptr && name
         ? namedScrollingColumnPlacement(*scrolling, view, *name, view->namedScrollingColumnOrder())
         : std::nullopt;
-    view->m_ownsNamedScrollingColumnExtent = scrolling != nullptr && name.has_value() && !placement;
+    view->m_columnClaim.ownsExtent = scrolling != nullptr && name.has_value() && !placement;
     if (placement) {
       joinNamedScrollingColumn(*scrolling, view, *placement);
     } else if (DwindleLayout* dwindle = dwindleLayout(); dwindle != nullptr && m_layoutConfig.dwindle.newTowardCursor) {
@@ -636,8 +636,8 @@ namespace andromeda {
     }
     // An opening window's rules can set how the column it opens in shows its windows.
     if (TabbedContainers* containers = m_layout->tabbedContainers();
-        containers != nullptr && origin == LayoutAttachOrigin::OpeningView && view->m_ruleColumnDisplay) {
-      containers->setTabbed(view, *view->m_ruleColumnDisplay == ColumnDisplay::Tabbed);
+        containers != nullptr && origin == LayoutAttachOrigin::OpeningView && view->m_columnClaim.display) {
+      containers->setTabbed(view, *view->m_columnClaim.display == ColumnDisplay::Tabbed);
     }
 
     if (scrolling != nullptr && !placement) {
@@ -742,7 +742,7 @@ namespace andromeda {
         namedScrollingColumnPlacement(*scrolling, view, name, view->namedScrollingColumnOrder());
     switch (change) {
     case NamedScrollingColumnChange::Name:
-      view->m_ownsNamedScrollingColumnExtent = !placement;
+      view->m_columnClaim.ownsExtent = !placement;
       break;
     case NamedScrollingColumnChange::Order:
       if (placement && static_cast<int>(placement->column) != scrolling->columnOf(view)) {

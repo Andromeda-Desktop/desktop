@@ -48,6 +48,24 @@ namespace andromeda {
     WindowRuleState m_state;
   };
 
+  // The scrolling column a rule names for a window.
+  struct ColumnClaim {
+    std::optional<std::string> name;
+    std::optional<int> order;
+    // True for the member that created its current named column: its own late width rule still applies after peers
+    // joined.
+    bool ownsExtent = false;
+    // The display the column takes when the window opens in it.
+    std::optional<ColumnDisplay> display;
+
+    // The display is chosen again at every map, before anything reads it.
+    void release() {
+      name.reset();
+      order.reset();
+      ownsExtent = false;
+    }
+  };
+
   // The one-shot rules a window opened with. A title or content type that arrives late may still select some, and the
   // history of every resolution keeps an earlier value from replaying when identity signals go away and come back.
   class OpeningRules {
