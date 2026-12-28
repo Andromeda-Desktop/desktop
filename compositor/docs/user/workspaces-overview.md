@@ -36,7 +36,8 @@ Background blur uses `[appearance.blur]`. Preview backgrounds use `colors.overvi
 - `"spaces"`: the current workspace fills the middle of the screen, with every workspace as a thumbnail along the top.
 - `"taskview"`: the current workspace's windows spread out side by side, with workspaces as thumbnails along the bottom.
 - `"strip"`: each workspace is a scaled-down row stacked along the output's [workspace axis](workspaces.md#workspace-axis). `zoom` sets the scale.
-- `"grid"`: every workspace as an equal tile in a grid.
+- `"deck"`: the current workspace stands in the middle, with its neighbours turned to the sides.
+- `"grid"`: every workspace as an equal tile in rows and columns. Pointing at one enlarges it in place, and a click opens it. The arrow keys move from workspace to workspace.
 
 The style changes only how the overview looks. Each workspace keeps its own layout.
 
