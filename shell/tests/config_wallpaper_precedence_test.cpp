@@ -195,6 +195,8 @@ namespace {
     ::setenv("ANDROMEDA_DATA_HOME", (root / "data").c_str(), 1);
     const auto sidecar = root / "state" / "andromeda" / "shell" / "overrides.toml";
 
+    // Before the setup is complete the bundled picture stands in for a missing one.
+    std::ofstream(root / "state" / "andromeda" / "shell" / ".setup-complete") << "";
     std::ofstream(root / "config" / "andromeda" / "shell" / "config.toml") << "[wallpaper\n";
     std::ofstream(sidecar) << "[wallpaper.default]\npath = \"/tmp/chosen.png\"\n\n"
                               "[wallpaper.monitors.DP-1]\npath = \"/tmp/dp1.png\"\n";
